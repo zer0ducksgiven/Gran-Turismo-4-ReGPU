@@ -7,6 +7,7 @@
 //    so a relocated word can never be mistaken for an unrelocated one.
 // 3. The PS2 entry (0x00100008, hand-written start-up) is replaced by its call sequence
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
+extern "C" void gt4_fpe_thread_init();
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -325,6 +326,7 @@ void Call(uint32_t ps2, const char* what)
 
 DWORD WINAPI GameThread(void*)
 {
+    gt4_fpe_thread_init();
     KernelInit();
     // The PS2 entry at 0x00100008, as a call sequence.
     Call(0x005B7560, "SDK initialiser");

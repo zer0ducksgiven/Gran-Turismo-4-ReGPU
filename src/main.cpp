@@ -2,6 +2,9 @@
 //   gt4pc                     window + calibration frame (until the GS back end draws the game)
 //   gt4pc --check-disc <iso>  verifies the disc image and unpacks CORE.GT4
 #include <set>
+#include <xmmintrin.h>
+#include <float.h>
+#include <cstdlib>
 #include <windows.h>
 #include <tlhelp32.h>
 #include <atomic>
@@ -308,11 +311,256 @@ extern "C" void gt4_watch_enter(const char* name)
     if (g_watchOffset && !strcmp(name, g_watchAt) && !armed.exchange(true))
         RaiseException(kWatchArm, 0, 0, nullptr);
 }
+// GT4_FPE_TRAP=1: unmask the SSE/x87 invalid-operation and divide-by-zero exceptions on every game
+// thread and log the first 64 unique faulting eips (the EE FPU has no NaN or inf, so each one is a
+// place where the port produces a value the PS2 never could). Optional GT4_FPE_TRAP_AFTER=<seconds>
+// delays the logging (the traps are still taken and ignored before that).
+namespace
+{
+const bool g_fpeOn = GetEnvironmentVariableA("GT4_FPE_TRAP", nullptr, 0) != 0;
+double FpeAfter()
+{
+    char b[32];
+    return GetEnvironmentVariableA("GT4_FPE_TRAP_AFTER", b, sizeof(b)) ? atof(b) : 0.0;
+}
+const double g_fpeAfter = g_fpeOn ? FpeAfter() : 0.0;
+const ULONGLONG g_fpeT0 = GetTickCount64();
+thread_local bool t_fpeRearm = false;
+
+DWORD& CtxMxcsr(CONTEXT* c) { return *reinterpret_cast<DWORD*>(&c->ExtendedRegisters[24]); }
+void FpeUnmask(CONTEXT* c)
+{
+    CtxMxcsr(c) = (CtxMxcsr(c) & ~((1u << 7) | (1u << 9))) & ~0x3Fu; // IM, ZM; stale sticky flags would blur the kind
+    c->FloatSave.ControlWord &= ~5ul;        // x87 IM, ZM
+}
+void FpeMask(CONTEXT* c)
+{
+    CtxMxcsr(c) = (CtxMxcsr(c) | (1u << 7) | (1u << 9)) & ~0x3Fu; // mask IM, ZM; clear sticky flags
+    c->FloatSave.ControlWord |= 5ul;
+    c->FloatSave.StatusWord &= ~0x80FFul; // clear x87 exception flags and busy
+}
+const int kFpeCap = 512;
+int FpeMax()
+{
+    char b[16];
+    const int v = GetEnvironmentVariableA("GT4_FPE_MAX", b, sizeof(b)) ? atoi(b) : 64;
+    return v < 1 ? 1 : v > kFpeCap ? kFpeCap : v;
+}
+const int g_fpeMax = g_fpeOn ? FpeMax() : 64;
+char g_fpeRec[kFpeCap][1400];
+volatile LONG g_fpeReady[kFpeCap];
+volatile long g_fpeTotal = 0;
+DWORD WINAPI FpeFlusher(void*)
+{
+    int done = 0;
+    long lastTotal = 0;
+    for (;;)
+    {
+        Sleep(20);
+        while (done < kFpeCap && g_fpeReady[done])
+        {
+            Log("%s", g_fpeRec[done]);
+            done++;
+            LogFlush();
+        }
+        const long tot = g_fpeTotal;
+        if (tot >= lastTotal * 10 && tot >= 10)
+            lastTotal = tot, Log("fpe: %ld traps taken so far (%d unique eips)", tot, done), LogFlush();
+    }
+}
+bool FpeEffectiveAddress(const CONTEXT* c, const BYTE* ip, DWORD* ea, bool* push)
+{
+    int k = 0;
+    while (ip[k] == 0x66 || ip[k] == 0xF2 || ip[k] == 0xF3)
+        k++;
+    if (ip[k] == 0x0F)
+        k += 2;
+    else if (ip[k] >= 0xD8 && ip[k] <= 0xDF)
+        k++;
+    else
+        return false;
+    const int modrm = ip[k++], mod = modrm >> 6, reg = (modrm >> 3) & 7, rm = modrm & 7;
+    const int op = ip[k - 2 >= 0 ? k - 2 : 0];
+    (void)op;
+    const DWORD r[8] = { c->Eax, c->Ecx, c->Edx, c->Ebx, c->Esp, c->Ebp, c->Esi, c->Edi };
+    DWORD a = 0;
+    if (mod == 3)
+        return false;
+    if (rm == 4)
+    {
+        const int sib = ip[k++], ss = sib >> 6, idx = (sib >> 3) & 7, base = sib & 7;
+        if (idx != 4)
+            a += r[idx] << ss;
+        if (base == 5 && mod == 0)
+            a += *reinterpret_cast<const DWORD*>(ip + k), k += 4;
+        else
+            a += r[base];
+    }
+    else if (rm == 5 && mod == 0)
+        a = *reinterpret_cast<const DWORD*>(ip + k), k += 4;
+    else
+        a = r[rm];
+    if (mod == 1)
+        a += DWORD(int(signed char(ip[k])));
+    else if (mod == 2)
+        a += *reinterpret_cast<const DWORD*>(ip + k);
+    *ea = a;
+    (void)reg;
+    (void)push;
+    return true;
+}
+// x87 instruction at ip pushes (fld/fild/fld1/fldz/fld st(i)): its stack fault is an overflow
+bool FpeX87Push(const BYTE* ip)
+{
+    int k = 0;
+    while (ip[k] == 0x66 || ip[k] == 0x9B)
+        k++;
+    const int o = ip[k], m = ip[k + 1], reg = (m >> 3) & 7, mod = m >> 6;
+    if (o == 0xD9 && mod != 3)
+        return reg == 0;
+    if (o == 0xDD && mod != 3)
+        return reg == 0;
+    if (o == 0xDB && mod != 3)
+        return reg == 0 || reg == 5;
+    if (o == 0xDF && mod != 3)
+        return reg == 0 || reg == 5;
+    if (o == 0xD9 && (m >= 0xC0 && m <= 0xC7 || m >= 0xE8 && m <= 0xEE))
+        return true;
+    return false;
+}
+void FpeReadMem(DWORD ea, DWORD out[4])
+{
+    __try
+    {
+        for (int i = 0; i < 4; i++)
+            out[i] = reinterpret_cast<const DWORD*>(uintptr_t(ea))[i];
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        out[0] = out[1] = out[2] = out[3] = 0xDEADDEAD;
+    }
+}
+bool FpeHandle(EXCEPTION_POINTERS* info)
+{
+    CONTEXT* c = info->ContextRecord;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == EXCEPTION_SINGLE_STEP && t_fpeRearm)
+    {
+        t_fpeRearm = false;
+        c->EFlags &= ~0x100u;
+        FpeUnmask(c);
+        return true;
+    }
+    if (code != 0xC0000090 && code != 0xC000008E && code != 0xC00002B4 && code != 0xC00002B5 && code != 0xC0000092)
+        return false;
+    const DWORD mx = CtxMxcsr(c);
+    const DWORD sw = c->FloatSave.StatusWord;
+    const char* kind = "?";
+    const char* unit = "sse";
+    if (mx & 1)
+        kind = "invalid";
+    else if (mx & 4)
+        kind = "divide-by-zero";
+    else if (sw & 1)
+        kind = "invalid", unit = "x87";
+    else if (sw & 4)
+        kind = "divide-by-zero", unit = "x87";
+    if (code == 0xC0000092)
+        kind = FpeX87Push(reinterpret_cast<const BYTE*>(uintptr_t(c->Eip))) ? "x87-stack-overflow" : "x87-stack-underflow", unit = "x87";
+    if (mx & 1 && mx & 4)
+        kind = "invalid+divzero";
+    const ULONGLONG ms = GetTickCount64() - g_fpeT0;
+    const double t = double(ms) / 1000.0;
+    // No Log (it takes a lock the faulting thread may hold), no heap: fixed records, written out by
+    // FpeFlusher on a thread whose FP exceptions stay masked.
+    static std::atomic<int> lock{ 0 };
+    while (lock.exchange(1))
+        Sleep(0);
+    static DWORD seen[kFpeCap];
+    static int nseen = 0;
+    bool fresh = false;
+    if (t >= g_fpeAfter && nseen < g_fpeMax)
+    {
+        fresh = true;
+        for (int i = 0; i < nseen; i++)
+            if (seen[i] == c->Eip)
+                fresh = false;
+        if (fresh)
+            seen[nseen++] = c->Eip;
+    }
+    static long total = 0;
+    total++;
+    if (fresh)
+    {
+        char* o = g_fpeRec[nseen - 1];
+        const int cap = int(sizeof(g_fpeRec[0]));
+        const BYTE* ip = reinterpret_cast<const BYTE*>(uintptr_t(c->Eip));
+        int n = snprintf(o, cap, "fpe: %s(%s) eip %08lX thread %lu t=%lu.%03lu code %08lX mxcsr %08lX x87sw %04lX bytes %02X %02X %02X %02X %02X %02X %02X %02X\n",
+                         kind, unit, c->Eip, GetCurrentThreadId(), unsigned long(ms / 1000), unsigned long(ms % 1000), code, mx, sw, ip[0], ip[1], ip[2],
+                         ip[3], ip[4], ip[5], ip[6], ip[7]);
+        n += snprintf(o + n, cap - n, "fpe:   regs");
+        for (int i = 0; i < 8; i++)
+        {
+            const DWORD* v = reinterpret_cast<const DWORD*>(&c->ExtendedRegisters[160 + 16 * i]);
+            n += snprintf(o + n, cap - n, " xmm%d=%08lX,%08lX,%08lX,%08lX", i, v[0], v[1], v[2], v[3]);
+        }
+        DWORD ea = 0, mem[4];
+        bool pushed = false;
+        if (FpeEffectiveAddress(c, ip, &ea, &pushed))
+        {
+            FpeReadMem(ea, mem);
+            n += snprintf(o + n, cap - n, "\nfpe:   mem@%08lX = %08lX %08lX %08lX %08lX", ea, mem[0], mem[1], mem[2], mem[3]);
+        }
+        n += snprintf(o + n, cap - n, "\nfpe:   eax %08lX ecx %08lX edx %08lX ebx %08lX esi %08lX edi %08lX; code words above esp:", c->Eax, c->Ecx, c->Edx,
+                      c->Ebx, c->Esi, c->Edi);
+        const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
+        int found = 0;
+        for (int k = 0; k < 128 && found < 8; k++)
+            if (sp[k] >= 0x60001000 && sp[k] < 0x64000000)
+                n += snprintf(o + n, cap - n, " %08lX", sp[k]), found++;
+        g_fpeReady[nseen - 1] = 1;
+    }
+    g_fpeTotal = total;
+    lock = 0;
+    // GT4_FPE_X87_RESET=1 (diagnostic, changes behaviour): on an x87 stack fault empty the x87 stack
+    // (what emms does) instead of masking, so the leak does not fill the stack again at once and
+    // the sites after it become visible.
+    static const bool x87Reset = GetEnvironmentVariableA("GT4_FPE_X87_RESET", nullptr, 0) != 0;
+    if (x87Reset && code == 0xC0000092)
+    {
+        c->FloatSave.StatusWord &= ~0xB8FFul; // TOP, exception flags, busy
+        c->FloatSave.TagWord = 0xFFFF;
+        *reinterpret_cast<WORD*>(&c->ExtendedRegisters[2]) &= ~0xB8FFu;
+        c->ExtendedRegisters[4] = 0;
+        return true;
+    }
+    FpeMask(c);
+    c->EFlags |= 0x100u; // trap flag: re-unmask after this instruction
+    t_fpeRearm = true;
+    return true;
+}
+}
+extern "C" void gt4_fpe_thread_init()
+{
+    if (!g_fpeOn)
+        return;
+    static bool flusher = (CloseHandle(CreateThread(nullptr, 0, FpeFlusher, nullptr, 0, nullptr)), true);
+    (void)flusher;
+    _mm_setcsr(_mm_getcsr() & ~(unsigned((1u << 7) | (1u << 9)) | 0x3Fu));
+    static std::atomic<int> n{ 0 };
+    if (n++ < 8)
+        Log("fpe: trap armed on thread %lu (MXCSR %08X)", GetCurrentThreadId(), _mm_getcsr());
+    _clearfp();
+    _control87(0, _EM_INVALID | _EM_ZERODIVIDE);
+
+}
 namespace
 {
 LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
 {
     const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (g_fpeOn && FpeHandle(info))
+        return EXCEPTION_CONTINUE_EXECUTION;
     if (code == kWatchArm)
     {
         CONTEXT* c = info->ContextRecord;

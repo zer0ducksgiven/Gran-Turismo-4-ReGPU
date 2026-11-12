@@ -13,6 +13,7 @@
 // there; otherwise the running thread takes them at its next kernel call. Handlers call only the
 // i-variants (negative numbers), which never block; a reschedule they cause waits until the
 // handler chain is done.
+extern "C" void gt4_fpe_thread_init();
 #include "hal/kernel.h"
 
 #include <windows.h>
@@ -409,6 +410,7 @@ int CreateThreadK(const ThreadParam* p)
 
 DWORD WINAPI ThreadMain(void* param)
 {
+    gt4_fpe_thread_init();
     const int id = int(uintptr_t(param));
     Thread* t;
     {
