@@ -140,6 +140,143 @@ DWORD g_watchAbs = 0;
 char g_watchAt[64];
 const DWORD kWatchArm = 0xE0475434;
 
+// GT4_WATCH_EXEC=<hex ps2 address>[,<hex>[,<hex>]] (task 4.2): hardware execute breakpoints (Dr1..Dr3,
+// Dr0 stays the data watch) on the native versions of those game functions, in every thread (a helper
+// thread arms new threads as they appear). Each hit logs the calling thread and the first arguments
+// (cdecl, at esp+4..), and for an argument that points into RAM the fields the race start depends on,
+// read both as a RaceBase (+0x6C organization, +0xD48) and as the organization (+0xB0 +0xB4 +0xBC +0x900).
+// Reads only; the first 24 hits of each address are logged, then every 256th.
+DWORD g_execAddr[3];
+DWORD g_execNative[3];
+int g_execCount = 0;
+std::atomic<unsigned> g_execHits[3];
+volatile DWORD g_execDataAddr = 0, g_execDataOwner = 0; // the GT4_WATCH_EXEC_DATA address and the thread that armed it
+
+bool RamPtr(DWORD p)
+{
+    return p >= 0x00100000 && p < 0x01FFFF00 && !(p & 3);
+}
+DWORD RamWord(DWORD p)
+{
+    return RamPtr(p) ? *reinterpret_cast<const DWORD*>(uintptr_t(p)) : 0xDEADDEAD;
+}
+void ExecWatchHit(CONTEXT* c, int slot)
+{
+    const unsigned n = ++g_execHits[slot];
+    if (n > 24 && (n & 255))
+        return;
+    const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
+    const DWORD a0 = sp[1], a1 = sp[2], a2 = sp[3];
+    Log("watchexec: %08lX hit %u thread %lu a0 %08lX a1 %08lX a2 %08lX ret %08lX", g_execAddr[slot], n, GetCurrentThreadId(), a0, a1, a2, sp[0]);
+    if (RamPtr(a0))
+    {
+        const DWORD org = RamWord(a0 + 0x6C);
+        Log("watchexec:   a0 as RaceBase: +6C org %08lX +D48 %08lX +CC8 %08lX +CD0 %08lX; org +B0 %08lX +B4 %08lX +BC %08lX +900 %08lX", org,
+            RamWord(a0 + 0xD48), RamWord(a0 + 0xCC8), RamWord(a0 + 0xCD0), RamWord(org + 0xB0), RamWord(org + 0xB4), RamWord(org + 0xBC),
+            RamWord(org + 0x900));
+        Log("watchexec:   a0 as org: +B0 %08lX +B4 %08lX +BC %08lX +900 %08lX", RamWord(a0 + 0xB0), RamWord(a0 + 0xB4), RamWord(a0 + 0xBC),
+            RamWord(a0 + 0x900));
+    }
+    // GT4_WATCH_EXEC_DATA=R<hex>|O<hex>: on the first hit of the first address, also write-watch (Dr0, this
+    // thread, same log as GT4_WATCH=abs:) the word at that offset in a0 taken as the RaceBase (R) or
+    // as the organization at RaceBase+0x6C (O), so the object addresses need not be known beforehand.
+    char dv[32];
+    if (n == 1 && slot == 0 && RamPtr(a0) && !g_watchAbs && GetEnvironmentVariableA("GT4_WATCH_EXEC_DATA", dv, sizeof(dv)) && dv[0])
+    {
+        const DWORD off = strtoul(dv + 1, nullptr, 16);
+        const DWORD base = (dv[0] == 'O' || dv[0] == 'o') ? RamWord(a0 + 0x6C) : a0;
+        if (RamPtr(base))
+        {
+            g_watchAbs = base + off;
+            g_watchOffset = 1;
+            g_execDataOwner = GetCurrentThreadId();
+            g_execDataAddr = g_watchAbs;
+            c->Dr0 = g_watchAbs;
+            c->Dr7 = (c->Dr7 & ~0xF0003ul) | 1 | (1ul << 16) | (3ul << 18);
+            c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+            Log("watchexec: data watch armed on %08lX (%c+%lX), holds %08lX", g_watchAbs, dv[0], off, RamWord(g_watchAbs));
+        }
+    }
+    LogFlush();
+}
+DWORD WINAPI ExecWatchThread(LPVOID)
+{
+    std::set<DWORD> armed, dataArmed;
+    DWORD dataAddr = 0;
+    for (;;)
+    {
+        Sleep(200);
+        if (g_execDataAddr != dataAddr)
+            dataArmed.clear(), dataAddr = g_execDataAddr;
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            continue;
+        THREADENTRY32 te = { sizeof(te) };
+        for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+        {
+            if (te.th32OwnerProcessID != GetCurrentProcessId() || te.th32ThreadID == GetCurrentThreadId())
+                continue;
+            const bool needExec = !armed.count(te.th32ThreadID);
+            const bool needData = dataAddr && !dataArmed.count(te.th32ThreadID) && te.th32ThreadID != g_execDataOwner;
+            if (!needExec && !needData)
+                continue;
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, te.th32ThreadID);
+            if (!th)
+                continue;
+            if (SuspendThread(th) != DWORD(-1))
+            {
+                CONTEXT c = {};
+                c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+                if (GetThreadContext(th, &c))
+                {
+                    DWORD* dr[3] = { &c.Dr1, &c.Dr2, &c.Dr3 };
+                    if (needData)
+                    {
+                        c.Dr0 = dataAddr; // same write watch as the owning thread
+                        c.Dr7 = (c.Dr7 & ~0xF0003ul) | 1 | (1ul << 16) | (3ul << 18);
+                        dataArmed.insert(te.th32ThreadID);
+                        Log("watchexec: data watch armed in thread %lu", te.th32ThreadID);
+                    }
+                    for (int i = 0; needExec && i < g_execCount; i++)
+                    {
+                        *dr[i] = g_execNative[i];
+                        c.Dr7 = (c.Dr7 & ~((0xFul << (20 + i * 4)) | (3ul << ((i + 1) * 2)))) | (1ul << ((i + 1) * 2)); // execute, 1 byte
+                    }
+                    c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+                    if (SetThreadContext(th, &c) && needExec)
+                    {
+                        armed.insert(te.th32ThreadID);
+                        Log("watchexec: armed thread %lu", te.th32ThreadID);
+                    }
+                }
+                ResumeThread(th);
+            }
+            CloseHandle(th);
+        }
+        CloseHandle(snap);
+    }
+}
+void ExecWatchStart()
+{
+    char buf[96];
+    if (!GetEnvironmentVariableA("GT4_WATCH_EXEC", buf, sizeof(buf)))
+        return;
+    char* save = nullptr;
+    for (char* t = strtok_s(buf, ",", &save); t && g_execCount < 3; t = strtok_s(nullptr, ",", &save))
+    {
+        const DWORD ps2 = strtoul(t, nullptr, 16);
+        void* native = hal::NativeFunction(ps2);
+        Log("watchexec: %08lX -> native %p", ps2, native);
+        if (native)
+        {
+            g_execAddr[g_execCount] = ps2;
+            g_execNative[g_execCount++] = DWORD(uintptr_t(native));
+        }
+    }
+    if (g_execCount)
+        CreateThread(nullptr, 0, ExecWatchThread, nullptr, 0, nullptr);
+}
+
 void WatchStart()
 {
     char buf[96];
@@ -184,6 +321,16 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
         Log("watch: armed on %08lX (esp %08lX), holds %08lX", c->Dr0, c->Esp,
             g_watchAbs ? *reinterpret_cast<const DWORD*>(uintptr_t(c->Dr0)) : 0ul);
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (code == EXCEPTION_SINGLE_STEP && g_execCount && (info->ContextRecord->Dr6 & 0xE))
+    {
+        CONTEXT* c = info->ContextRecord;
+        for (int i = 0; i < g_execCount; i++)
+            if (c->Dr6 & (2ul << i))
+                ExecWatchHit(c, i);
+        c->Dr6 = 0;
+        c->EFlags |= 0x10000; // RF: resume past the breakpointed instruction
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code == EXCEPTION_SINGLE_STEP && g_watchOffset)
@@ -370,6 +517,7 @@ int wmain(int argc, wchar_t** argv)
     if (!hal::GuestMemoryMapped())
         return 3;
     WatchStart();
+    ExecWatchStart();
     Log("memory: EE RAM at 0x%08X (mirrors at 0x%08X, 0x%08X), scratchpad at 0x%08X", hal::kRamFirst, hal::kUncachedMirror + hal::kRamFirst,
         hal::kUncachedAccelMirror + hal::kRamFirst, hal::kScratchpad);
     LoadSettings(ExeDir() / "gt4.ini");
