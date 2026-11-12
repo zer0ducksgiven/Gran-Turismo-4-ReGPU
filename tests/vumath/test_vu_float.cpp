@@ -913,12 +913,20 @@ OpRes port_op(POp op, int dest, const hal::Vf& S, const hal::Vf& T, const hal::V
             case PMUL: ut[j] = a * b; break;
             case PMADD: ut[j] = hal::VuIn(ACC.f[j]) + a * b; break;
             case PMSUB: ut[j] = hal::VuIn(ACC.f[j]) - a * b; break;
-            case PMAX: ut[j] = std::fmax(a, b); break;
-            case PMINI: ut[j] = std::fmin(a, b); break;
+            case PMAX: case PMINI: break; // raw-bit path below
             default: break;
             }
         }
-    hal::VuWrite(v, &d, 1, dest, ut);
+    if (op == PMAX || op == PMINI)
+    {   // what the translator now emits for MAX/MINI (vu1_translate.py arith): raw bits, VuWriteRaw, no flags
+        uint32_t rb[4] = {};
+        for (int j = 0; j < 4; j++)
+            if (dest & (8 >> j))
+                rb[j] = op == PMAX ? hal::VuFpMax(S.u[j], T.u[j]) : hal::VuFpMin(S.u[j], T.u[j]);
+        hal::VuWriteRaw(v, &d, 1, dest, rb);
+    }
+    else
+        hal::VuWrite(v, &d, 1, dest, ut);
     OpRes r;
     for (int j = 0; j < 4; j++)
         r.lane[j] = d.u[j];
@@ -998,15 +1006,31 @@ static void test_differential()
         check("agree MAX(-1,-2) = -1 (fp_max: both negative -> min of s32)", m.lane[0], FM1);
         check("agree MAX(-1,-2) port", p.lane[0], FM1);
         check("agree MAX(-1,1)", m.lane[1] == p.lane[1] ? 1u : 0u, 1);
-        check("DIVERGENCE MAX(+Inf,1): model passes Inf through (no clamp)", m.lane[2], PINF);
-        check("DIVERGENCE MAX(+Inf,1): port clamps operand to max", p.lane[2], FMAX);
+        check("agree MAX(+Inf,1): model passes Inf through (no clamp)", m.lane[2], PINF);
+        check("agree MAX(+Inf,1): port passes Inf through (raw bits)", p.lane[2], PINF);
         check("DIVERGENCE MAX(denormal,-2): model keeps raw denormal bits", m.lane[3], DEN1);
-        check("DIVERGENCE MAX(denormal,-2): port flushes to +0", p.lane[3], P0);
-        check("DIVERGENCE MAX: port sets MAC flags via VuWrite", p.mac != 0 ? 1u : 0u, 1);
-        check("DIVERGENCE MAX: model leaves MAC alone", m.mac, 0);
+        check("agree MAX(denormal,-2): port keeps raw denormal bits", p.lane[3], DEN1);
+        check("agree MAX: port leaves MAC alone", p.mac, 0);
+        check("agree MAX: model leaves MAC alone", m.mac, 0);
+        check("agree MAX: port leaves status alone", port_op(PMAX, 15, S, T, ACC, 0x30u).stat, 0x30u);
+        for (int j = 0; j < 4; j++)
+            check("agree MAX all lanes port==model", p.lane[j], m.lane[j]);
         const OpRes pm = port_op(PMINI, 15, S, T, ACC, 0), mm = model_op(PMINI, 15, S, T, ACC, 0);
         check("agree MINI(-1,-2) = -2", mm.lane[0], FM2);
         check("agree MINI(-1,-2) port", pm.lane[0], FM2);
+        for (int j = 0; j < 4; j++)
+            check("agree MINI all lanes port==model", pm.lane[j], mm.lane[j]);
+        check("agree MINI: port leaves MAC alone", pm.mac, 0);
+        {   // +-0 and exponent 255 ordering by raw bits
+            const hal::Vf S2 = pvf(P0, N0, NINF, PINF), T2 = pvf(N0, P0, F1, FM1);
+            const OpRes a = port_op(PMAX, 15, S2, T2, ACC, 0), b = model_op(PMAX, 15, S2, T2, ACC, 0);
+            const OpRes c = port_op(PMINI, 15, S2, T2, ACC, 0), d = model_op(PMINI, 15, S2, T2, ACC, 0);
+            for (int j = 0; j < 4; j++)
+            {
+                check("agree MAX raw edge lanes", a.lane[j], b.lane[j]);
+                check("agree MINI raw edge lanes", c.lane[j], d.lane[j]);
+            }
+        }
     }
     {   // status D/I: model keeps old&0xFF0 on a non-FSSET entry ([OPS]:62); port keeps old&0xFC0
         const hal::Vf O = pvf(F1, F1, F1, F1);

@@ -47,6 +47,16 @@ def upper(w):
             'max': 'std::fmax(a, b)', 'mini': 'std::fmin(a, b)',
         }
         reads = 'VuStall(v, %d); VuStall(v, %d);' % (fs, ft)
+        if base in ('max', 'mini'):
+            # PCSX2 fp_max/fp_min (VUops.cpp:785-798): integer compare of the raw bits, no operand
+            # clamp, no MAC/status update (microVU_Upper.inl:270-272). ACC is never a destination.
+            assert dst != 'acc' and b2.startswith('VuIn(') and b2.endswith(')')
+            fn = 'VuFpMax' if base == 'max' else 'VuFpMin'
+            inner = b2[5:-1]
+            rawb = inner.replace('.f[', '.u[') if inner.startswith('v.vf[') else 'VuU(%s)' % inner
+            comp = ('uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
+                    'ut[j] = %s(v.vf[%d].u[j], %s); }' % (dest, fn, fs, rawb))
+            return reads, comp, 'VuWriteRaw(v, &v.vf[%d], %d, %d, ut);' % (dst, dst, dest)
         comp = ('float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
                 'const float a = VuIn(v.vf[%d].f[j]), b = %s; ut[j] = %s; }' % (dest, fs, b2, exprs[base]))
         if dst == 'acc':

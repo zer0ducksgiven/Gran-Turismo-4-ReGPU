@@ -108,6 +108,35 @@ inline void VuDiv(Vu1& v, float r, int lat)
     v.qReady = v.cyc + lat;
 }
 
+inline uint32_t VuU(float x)
+{
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    return u;
+}
+// PCSX2 fp_max / fp_min (VUops.cpp:785-793): float order on the raw sign-magnitude bits
+inline uint32_t VuFpMax(uint32_t a, uint32_t b)
+{
+    const int32_t sa = int32_t(a), sb = int32_t(b);
+    return (sa < 0 && sb < 0) ? uint32_t(sa < sb ? sa : sb) : uint32_t(sa > sb ? sa : sb);
+}
+inline uint32_t VuFpMin(uint32_t a, uint32_t b)
+{
+    const int32_t sa = int32_t(a), sb = int32_t(b);
+    return (sa < 0 && sb < 0) ? uint32_t(sa > sb ? sa : sb) : uint32_t(sa < sb ? sa : sb);
+}
+
+// write lanes `dest` of `t` (raw bits) to a register with no MAC/status update (MAX/MINI)
+inline void VuWriteRaw(Vu1& v, Vf* d, int reg, int dest, const uint32_t* t)
+{
+    if (reg == 0)
+        return;
+    for (int j = 0; j < 4; j++)
+        if (dest & (8 >> j))
+            d->u[j] = t[j];
+    v.vfReady[reg] = v.cyc + 4;
+}
+
 // write lanes `dest` (x=8,y=4,z=2,w=1) of `t` to a register, with MAC/status flags
 inline void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t)
 {
