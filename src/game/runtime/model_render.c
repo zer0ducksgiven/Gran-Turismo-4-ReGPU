@@ -595,6 +595,61 @@ static int VCallF(u8 *obj, int slot, float arg)
     return ((int (*)(void *, float))(*(void **)(e + 4)))(obj + *(s16 *)e, arg);
 }
 
+
+/* GT4_TRACE_RACE=1 probes (task 0.4): counters per frame plus the first few calls, via the hal
+ * (src/hal/gs.cpp). With the variable unset every probe is one test of a cached flag. */
+extern int gt4_trace_race(void);
+extern unsigned gt4_trace_frame(void);
+extern void gt4_trace_logf(const char *fmt, ...);
+#define TRACE_DETAIL 8 /* calls logged one by one per frame */
+static struct
+{
+    unsigned frame;
+    int renders, vis[4], d308, cmdCount, detail;
+} Tr;
+static void TraceFrame(const u8 *self)
+{
+    const unsigned f = gt4_trace_frame();
+    int j;
+    if (f == Tr.frame && Tr.renders + Tr.d308)
+        return;
+    if (Tr.renders | Tr.d308)
+        gt4_trace_logf("frame %u: ModelSet2___render x%d (visible none/0/1/2 = %d/%d/%d/%d), func_0049D308 x%d, sum cmd->count %d",
+                       Tr.frame, Tr.renders, Tr.vis[3], Tr.vis[0], Tr.vis[1], Tr.vis[2], Tr.d308, Tr.cmdCount);
+    __builtin_memset(&Tr, 0, sizeof Tr);
+    Tr.frame = f;
+    gt4_trace_logf("frame %u: first ModelSet2___render self %p (render_course/render_course_2 are third_party code, not hookable here)", f, (const void *)self);
+    for (j = 20; j < 28; j++)
+        gt4_trace_logf("  vf%d %g %g %g %g", j, gt4_vu0_vf[j][0], gt4_vu0_vf[j][1], gt4_vu0_vf[j][2], gt4_vu0_vf[j][3]);
+    for (j = 0; j < 4; j++)
+        gt4_trace_logf("  vu0_m[%d] %g %g %g %g   ctx+0xED0[%d] %g %g %g %g   ctx+0xF10[%d] %g %g %g %g", j,
+                       gt4_vu0_m[j][0], gt4_vu0_m[j][1], gt4_vu0_m[j][2], gt4_vu0_m[j][3],
+                       j, ((float *)(CTX + 0xED0))[j * 4], ((float *)(CTX + 0xED0))[j * 4 + 1], ((float *)(CTX + 0xED0))[j * 4 + 2], ((float *)(CTX + 0xED0))[j * 4 + 3],
+                       j, ((float *)(CTX + 0xF10))[j * 4], ((float *)(CTX + 0xF10))[j * 4 + 1], ((float *)(CTX + 0xF10))[j * 4 + 2], ((float *)(CTX + 0xF10))[j * 4 + 3]);
+}
+/* vis: Visible() result, 3 when the model has no bounds test */
+static void TraceRender(const u8 *self, int index, int vis, int firstOp)
+{
+    TraceFrame(self);
+    Tr.renders++;
+    Tr.vis[vis]++;
+    if (Tr.detail++ < TRACE_DETAIL)
+        gt4_trace_logf("  render index %d visible %d first opcode %d", index, vis == 3 ? -1 : vis, firstOp);
+}
+/* func_0049D308(cmd) is func_0049D328(cmd, CTX): cmd->count is the u16 at +10 (decomp Cmd) */
+static int Draw308(int cmd)
+{
+    if (gt4_trace_race())
+    {
+        const int count = cmd ? *(u16 *)(cmd + 10) : -1;
+        Tr.d308++;
+        if (count > 0)
+            Tr.cmdCount += count;
+        if (Tr.detail++ < TRACE_DETAIL)
+            gt4_trace_logf("  func_0049D308 cmd %p count %d", (void *)cmd, count);
+    }
+    return func_0049D308(cmd);
+}
 /* 0x00455708 */
 int model_render(u8 *self, int index, u8 *arg) __asm__("_ModelSet2___render");
 int model_render(u8 *self, int index, u8 *arg)
@@ -614,6 +669,8 @@ int model_render(u8 *self, int index, u8 *arg)
     {
         model_49E3E0();
         v = Visible(*(u8 **)(model + 4), n);
+        if (gt4_trace_race())
+            TraceRender(self, index, v, pc[0]);
         if (v == 0)
             return 0;
         if (v == 1)
@@ -622,6 +679,8 @@ int model_render(u8 *self, int index, u8 *arg)
             func_004AB040(0x11);
         }
     }
+    else if (gt4_trace_race())
+        TraceRender(self, index, 3, pc[0]);
     if (!arg)
         arg = *(u8 **)(self + 0x7C);
     if (GI(0x006238A8))
@@ -650,7 +709,7 @@ int model_render(u8 *self, int index, u8 *arg)
         case 5:
             if (op == 4) { v = pc[0]; pc += 1; }
             else { v = RdU16(pc); pc += 2; }
-            func_0049D308((*(s32 **)(self + 0x3C))[v]);
+            Draw308((*(s32 **)(self + 0x3C))[v]);
             GI(0x006238BC)++;
             break;
         case 53:
@@ -662,7 +721,7 @@ int model_render(u8 *self, int index, u8 *arg)
             if (!(i < count))
                 i = count - 1;
             func_004A7B40(t - (float)i);
-            func_0049D308((*(s32 **)(self + 0x3C))[base + i]);
+            Draw308((*(s32 **)(self + 0x3C))[base + i]);
             GI(0x006238BC)++;
             break;
         }

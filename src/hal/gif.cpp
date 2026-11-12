@@ -9,6 +9,7 @@
 
 #include <windows.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <utility>
@@ -210,7 +211,10 @@ void VifWords(const uint32_t* w, uint32_t count)
             continue;
         }
         if (cmd == 0x14 || cmd == 0x15)
-            g_vif1.mscalSeen[imm]++;
+        {
+            if (g_vif1.mscalSeen[imm]++ == 0 && getenv("GT4_TRACE_RACE"))
+                Log("trace: vif1 cmd %02X imm %04X first seen (vu1 pc %04X)", unsigned(cmd), unsigned(imm), unsigned(imm) * 8);
+        }
         if (!hal::Vu1Command(code, nullptr, 0) && cmd != 0x00 && cmd != 0x06 && cmd != 0x07 && (cmd < 0x10 || cmd > 0x13) && !g_vifLogged)
         {
             g_vifLogged = true;

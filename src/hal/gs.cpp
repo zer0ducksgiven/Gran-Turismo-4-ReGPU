@@ -12,6 +12,8 @@
 #include <intrin.h>
 
 #include <cmath>
+#include <cstdarg>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -147,6 +149,11 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.scissor = g_regs[0x40 + ctx];
     p.xyoffset = g_regs[0x18 + ctx];
     p.texa = g_regs[0x3B];
+    p.fogcol = g_regs[0x3D];
+    p.colclamp = g_regs[0x46];
+    p.dthe = g_regs[0x45];
+    p.pabe = g_regs[0x49];
+    p.fba = g_regs[0x4A + ctx];
     p.count = need;
     for (int i = 0; i < need; i++)
         p.v[i] = g_queue[i];
@@ -475,4 +482,25 @@ uint64_t GsStats(uint64_t* prims, uint64_t* uploads)
         *uploads = g_uploadCount;
     return g_frameNumber;
 }
+}
+
+// GT4_TRACE_RACE=1: race probes (task 0.4), off by default. The game-side probes in
+// src/game/runtime/model_render.c ask these three; nothing here changes behaviour.
+extern "C" int gt4_trace_race(void)
+{
+    static const int on = getenv("GT4_TRACE_RACE") != nullptr;
+    return on;
+}
+extern "C" unsigned gt4_trace_frame(void)
+{
+    return unsigned(*reinterpret_cast<volatile uint64_t*>(&g_frameNumber));
+}
+extern "C" void gt4_trace_logf(const char* fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    Log("trace: %s", buf);
 }

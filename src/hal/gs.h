@@ -27,6 +27,7 @@ struct GsPrim
     int type;          // PRIM.PRIM: 0 point, 1 line, 2 strip line, 3 triangle, 4 strip, 5 fan, 6 sprite
     uint32_t prim;     // the full PRIM register
     uint64_t tex0, tex1, clamp, alpha, test, frame, zbuf, scissor, texa;
+    uint64_t fogcol, colclamp, dthe, pabe, fba; // GS regs 0x3D, 0x46, 0x45, 0x49, 0x4A+ctx (ps2sdk gs_gp.h), for GT4_PRIMLOG
     uint64_t xyoffset; // XYOFFSET of the drawing context (the vertices already have it removed)
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
