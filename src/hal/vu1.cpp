@@ -1,0 +1,214 @@
+// VU1 as VIF1 drives it: data memory filled by UNPACK (with STCYCL/STMASK/STMOD/ROW/COL and
+// BASE/OFFSET double buffering) and microprograms started by MSCAL. The programs are the image
+// func_004A0540 uploads at boot (0x3FF0 bytes from EE 0x00624DD0, build/vu1_micro.bin),
+// translated ahead of time by tools/vu1_translate.py into vu1_gen.cpp.
+#include "hal/vu1.h"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+
+#include "hal/vu1_rt.h"
+#include "host/log.h"
+
+namespace
+{
+alignas(16) uint8_t g_data[0x4000];
+alignas(16) uint8_t g_micro[0x4000];
+
+struct Vif1Regs
+{
+    uint32_t cl = 1, wl = 1;   // STCYCL
+    uint32_t mode = 0;         // STMOD: 0 normal, 1 offset, 2 difference
+    uint32_t mask = 0;         // STMASK
+    uint32_t row[4] = {}, col[4] = {};
+    uint32_t base = 0, ofst = 0, tops = 0, top = 0, dbf = 0;
+    uint32_t itops = 0, itop = 0;
+} g_r;
+
+hal::Vu1 g_vu;
+uint32_t g_endPc = 0; // where the last program stopped (MSCNT continues there)
+std::set<uint32_t> g_missing;
+
+void MsCal(uint32_t entry)
+{
+    // double buffering: the program sees TOP = TOPS, then the buffers swap
+    g_r.top = g_r.tops;
+    g_r.itop = g_r.itops;
+    g_r.dbf ^= 1;
+    g_r.tops = g_r.base + (g_r.dbf ? g_r.ofst : 0);
+    if (!g_vu.mem)
+    {
+        g_vu.mem = g_data;
+        g_vu.vf[0].f[3] = 1.0f;
+    }
+    g_vu.top = g_r.top;
+    g_vu.itop = g_r.itop;
+    const uint32_t pc = entry == 0xFFFFFFFFu ? g_endPc : entry * 8;
+    {
+        // GT4_VU1_STATS=t: the programs started during 70 ms, t seconds in, go to the log
+        static double at = getenv("GT4_VU1_STATS") ? atof(getenv("GT4_VU1_STATS")) : -1;
+        static const ULONGLONG start = GetTickCount64();
+        static std::map<uint32_t, unsigned> hist;
+        static ULONGLONG from = 0;
+        if (at >= 0)
+        {
+            const ULONGLONG now = GetTickCount64();
+            if ((now - start) / 1000.0 >= at)
+            {
+                if (!from)
+                    from = now;
+                hist[pc]++;
+                if (now - from > 70)
+                {
+                    for (const auto& [p, n] : hist)
+                        Log("vu1stats: program %04X x%u", p, n);
+                    at = -1;
+                }
+            }
+        }
+    }
+    const uint32_t end = hal::Vu1Exec(g_vu, pc);
+    if (end == 0xFFFFFFFFu)
+    {
+        if (g_missing.insert(g_vu.bad).second)
+            Log("vu1: no translated code at %04X (program %04X)", g_vu.bad, pc);
+        return;
+    }
+    g_endPc = end;
+}
+
+// one 32-bit field of an UNPACK element
+uint32_t Field(const uint8_t* src, uint32_t vl, uint32_t idx, bool usn)
+{
+    switch (vl)
+    {
+    case 0: { uint32_t v; memcpy(&v, src + idx * 4, 4); return v; }
+    case 1: { uint16_t v; memcpy(&v, src + idx * 2, 2); return usn ? v : uint32_t(int32_t(int16_t(v))); }
+    default: { const uint8_t v = src[idx]; return usn ? v : uint32_t(int32_t(int8_t(v))); }
+    }
+}
+
+void Unpack(uint32_t code, const uint32_t* payload)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
+    const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3;
+    const bool masked = cmd & 0x10, usn = code & 0x4000, flg = code & 0x8000;
+    uint32_t addr = (code & 0x3FF) + (flg ? g_r.tops : 0);
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(payload);
+    const uint32_t bytesPer = vn == 3 && vl == 3 ? 2 : (4u >> vl) * (vn + 1);
+    const uint32_t cl = g_r.cl, wl = g_r.wl ? g_r.wl : 1;
+    uint32_t cycle = 0, consumed = 0;
+    for (uint32_t n = 0; n < num; n++)
+    {
+        uint32_t v[4];
+        const bool fill = wl > cl && cycle >= cl; // fill write: no data, use the mask's row/col
+        if (!fill)
+        {
+            const uint8_t* e = src + consumed * bytesPer;
+            consumed++;
+            if (vn == 3 && vl == 3) // V4-5: 5:5:5:1
+            {
+                uint16_t c;
+                memcpy(&c, e, 2);
+                v[0] = (c & 0x1F) << 3; v[1] = (c >> 5 & 0x1F) << 3; v[2] = (c >> 10 & 0x1F) << 3; v[3] = (c >> 15 & 1) << 7;
+            }
+            else
+            {
+                for (uint32_t j = 0; j <= vn; j++)
+                    v[j] = Field(e, vl, j, usn);
+                if (vn == 0) v[1] = v[2] = v[3] = v[0];
+                else if (vn == 1) { v[2] = v[0]; v[3] = v[1]; }
+                else if (vn == 2) v[3] = 0;
+            }
+        }
+        else
+            v[0] = v[1] = v[2] = v[3] = 0;
+        uint32_t* dst = reinterpret_cast<uint32_t*>(g_data + (addr & 0x3FF) * 16);
+        const uint32_t row = cycle < 3 ? cycle : 3;
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            uint32_t m = masked ? (g_r.mask >> (row * 8 + j * 2) & 3) : 0;
+            if (fill && m == 0)
+                m = 1;
+            switch (m)
+            {
+            case 0:
+                if (g_r.mode == 1) dst[j] = v[j] + g_r.row[j];
+                else if (g_r.mode == 2) dst[j] = g_r.row[j] = v[j] + g_r.row[j];
+                else dst[j] = v[j];
+                break;
+            case 1: dst[j] = g_r.row[j]; break;
+            case 2: dst[j] = g_r.col[row]; break;
+            default: break; // write protect
+            }
+        }
+        // cycle: write wl vectors, then skip cl - wl (skipping write) or wrap (filling write)
+        addr++;
+        if (++cycle == wl)
+        {
+            if (cl > wl)
+                addr += cl - wl;
+            cycle = 0;
+        }
+    }
+}
+}
+
+namespace hal
+{
+uint8_t* Vu1Data() { return g_data; }
+uint8_t* Vu1Micro() { return g_micro; }
+
+uint32_t Vu1PayloadWords(uint32_t code)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, num = code >> 16 & 0xFF;
+    if (cmd == 0x20) return 1;
+    if (cmd == 0x30 || cmd == 0x31) return 4;
+    if (cmd == 0x4A) return (num ? num : 256) * 2;
+    if (cmd >= 0x60)
+    {
+        const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3, n = num ? num : 256;
+        const uint32_t cl = g_r.cl, wl = g_r.wl ? g_r.wl : 1;
+        const uint32_t data = wl <= cl ? n : (n / wl) * cl + (n % wl < cl ? n % wl : cl);
+        const uint32_t bits = vn == 3 && vl == 3 ? 16 : (32u >> vl) * (vn + 1);
+        return (data * bits + 31) / 32;
+    }
+    return 0;
+}
+
+bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, imm = code & 0xFFFF;
+    switch (cmd)
+    {
+    case 0x01: g_r.cl = imm & 0xFF; g_r.wl = imm >> 8 & 0xFF; return true;
+    case 0x02: g_r.ofst = imm & 0x3FF; g_r.dbf = 0; g_r.tops = g_r.base; return true;
+    case 0x03: g_r.base = imm & 0x3FF; return true;
+    case 0x04: g_r.itops = imm & 0x3FF; return true;
+    case 0x05: g_r.mode = imm & 3; return true;
+    case 0x14: case 0x15: MsCal(imm); return true;
+    case 0x17: MsCal(0xFFFFFFFF); return true; // MSCNT: continue where the last program stopped
+    case 0x20: g_r.mask = p[0]; return true;
+    case 0x30: memcpy(g_r.row, p, 16); return true;
+    case 0x31: memcpy(g_r.col, p, 16); return true;
+    case 0x4A:
+    {
+        const uint32_t num = code >> 16 & 0xFF ? code >> 16 & 0xFF : 256;
+        for (uint32_t k = 0; k < num; k++)
+            memcpy(g_micro + ((imm + k) & 0x7FF) * 8, p + k * 2, 8);
+        return true;
+    }
+    default:
+        if (cmd >= 0x60)
+        {
+            Unpack(code, p);
+            return true;
+        }
+        return false;
+    }
+}
+}

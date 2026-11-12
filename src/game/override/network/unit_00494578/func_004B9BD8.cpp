@@ -1,0 +1,39 @@
+#include "types.h"
+
+struct Rep {
+    s32 len;
+    s32 cap;
+    s32 ref;
+    s32 sel;
+};
+
+struct Str {
+    char *p;
+    char pad[0xC];
+};
+
+struct S00659988 {
+    const char *name;
+};
+
+extern "C" void func_004AE6B0(void *, void *);
+extern "C" s32 malloc(s32);
+extern "C" void func_004AE370(void *, void *, void *, s32);
+extern "C" void free(s32);
+
+extern "C" s32 func_004B9BD8(s32 *arg0, void *arg1) {
+    s32 buf0[4 * 2]; /* one buffer: the decomp split it into 2 pieces */
+    s32 buf2[4 * 2]; /* one buffer: the decomp split it into 2 pieces */
+    s32 v_s0;
+    func_004AE6B0(buf0, arg0);
+    *(s32 *)(char *)arg1 = buf0[2];
+    v_s0 = malloc(buf0[2]);
+    buf0[1] = *(s32 *)(char *)arg1;
+    buf0[0] = v_s0;
+    func_004AE370(buf2, arg0, buf0, 0x1);
+    if (buf2[0] != 0) {
+        free(v_s0);
+        return 0;
+    }
+    return v_s0;
+}

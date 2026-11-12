@@ -1,0 +1,10 @@
+# Copy to gt4.ini beside gt4pc.exe.
+width = 2560
+height = 1080
+fullscreen = false
+# native (fill the window: 16:9, 21:9, 32:9), 16:9, or 4:3
+aspect = native
+vsync = true
+max_fps = 60
+render_scale = 1.0
+disc = D:\GT4\SCUS-97328 (1.01).iso

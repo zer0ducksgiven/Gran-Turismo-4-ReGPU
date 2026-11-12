@@ -1,0 +1,17 @@
+/* GT4 port: the race code is 64-bit (EE $a1, formatted with %016lX, an EE long). The native
+   formatter reads a 32-bit long, so the code is printed as two 32-bit halves. */
+extern char D_006235A8[];
+extern "C" void func_00447378(char *a0);
+extern "C" int func_005A5A30(char *str, unsigned int size, const char *fmt, ...);
+extern "C" void *func_004AE230(void *self, const char *path, int mode);
+extern "C" int SPEC_DATABASE__RaceSpec__loadEnemyInfo(char *arg0, long long code) {
+    int obj[8];
+    char buf[0x100];
+    func_00447378(arg0);
+    func_005A5A30(buf, sizeof buf, "%sRACES/%08X%08X", D_006235A8 + 8, (unsigned)(code >> 32), (unsigned)code);
+    func_004AE230(obj, buf, 1);
+    if (obj[0] == 9)
+        return 0;
+    *(int *)(arg0 + 0xA8) = obj[4];
+    return 1;
+}

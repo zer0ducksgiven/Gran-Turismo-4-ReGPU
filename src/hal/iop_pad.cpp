@@ -1,0 +1,236 @@
+// The controller service (dbcman/ds2u on the IOP, libdbc on the EE), natively. For now it only
+// lets the EE library start: 0x80001300 function 0x80001363 reports the module version the
+// library checks for ((version >> 4) == 0x31); every other call answers success and is logged
+// once. A controller in port 0 is fed from the keyboard (KeyboardButtons has the key map).
+#include <windows.h>
+
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "hal/iop.h"
+#include "hal/kernel.h"
+#include "hal/memory.h"
+#include "host/log.h"
+
+namespace
+{
+std::mutex g_mutex;
+std::set<uint64_t> g_seen;
+
+void Answer(uint32_t sid, uint32_t fno, void* recv, uint32_t rsize, uint32_t value)
+{
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_seen.insert((uint64_t(sid) << 32) | fno).second)
+            Log("pad: server %08X function %08X (recv %u): answering %u", sid, fno, rsize, value);
+    }
+    if (recv && rsize)
+    {
+        memset(recv, 0, rsize);
+        if (rsize >= 4)
+            memcpy(recv, &value, 4);
+    }
+}
+
+// sockets handed out by 0x80001301, and the EE connection table registered by 0x80001304 (one int
+// per socket, 1 = a controller is there; the IOP keeps it current by DMA)
+uint32_t g_nextSocket = 0;
+uint32_t g_connTable = 0;
+uint32_t g_socketBuf[16] = {};
+uint32_t g_stamp = 0;
+
+// The keyboard as a DualShock 2: buttons active-low in the classic order (byte 0: Select, L3, R3,
+// Start, Up, Right, Down, Left; byte 1: L2, R2, L1, R1, Triangle, Circle, Cross, Square), sticks
+// centred. Only while one of this process's windows has focus.
+// GT4_INPUT=time:button,...: presses each button for a quarter second at that many seconds after
+// the pad starts, inside the process (a test aid; buttons: select l3 r3 start up right down left
+// l2 r2 l1 r1 triangle circle cross square)
+double ScriptNow()
+{
+    return hal::GameSeconds(); // game time (vsyncs), hal/kernel.h
+}
+
+uint16_t Scripted()
+{
+    struct Press { double at; int bit; };
+    static const std::vector<Press> presses = [] {
+        static const char* const names[16] = { "select", "l3", "r3", "start", "up", "right", "down", "left",
+                                               "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square" };
+        std::vector<Press> v;
+        const char* e = getenv("GT4_INPUT");
+        for (const char* c = e ? e : ""; *c;)
+        {
+            const double at = atof(c);
+            const char* colon = strchr(c, ':');
+            if (!colon)
+                break;
+            const char* end = strchr(colon, ',');
+            const std::string name(colon + 1, end ? end : colon + strlen(colon));
+            for (int b = 0; b < 16; b++)
+                if (name == names[b])
+                    v.push_back({ at, b });
+            c = end ? end + 1 : "";
+        }
+        return v;
+    }();
+    const double now = ScriptNow();
+    uint16_t bits = 0;
+    for (const Press& p : presses)
+        if (now >= p.at && now < p.at + 0.25)
+        {
+            bits |= uint16_t(1u << p.bit);
+            static double logged = -1;
+            if (logged != p.at)
+            {
+                logged = p.at;
+                Log("pad: scripted press bit %d at %.2f s", p.bit, now);
+            }
+        }
+    return bits;
+}
+
+// GT4_INPUT also takes time:text=CHARS: types the characters one per 0.15 s from that time, as
+// key events with the character as the key id (as a USB keyboard's would be)
+extern "C" int gt4_scripted_char()
+{
+    struct Typed { double at; int ch; };
+    static std::vector<Typed> typed = [] {
+        std::vector<Typed> v;
+        const char* e = getenv("GT4_INPUT");
+        for (const char* c = e ? e : ""; *c;)
+        {
+            const double at = atof(c);
+            const char* colon = strchr(c, ':');
+            if (!colon)
+                break;
+            const char* end = strchr(colon, ',');
+            const std::string item(colon + 1, end ? end : colon + strlen(colon));
+            if (item.rfind("text=", 0) == 0)
+                for (size_t i = 5; i < item.size(); i++)
+                    v.push_back({ at + 0.15 * double(i - 5), (unsigned char)item[i] });
+            c = end ? end + 1 : "";
+        }
+        return v;
+    }();
+    static size_t next = 0;
+    if (next >= typed.size())
+        return 0;
+    if (ScriptNow() < typed[next].at)
+        return 0;
+    Log("pad: scripted char '%c'", typed[next].ch);
+    return typed[next++].ch;
+}
+
+uint16_t KeyboardButtons()
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId())
+        return uint16_t(~Scripted());
+    struct { int vk; int bit; } const map[] = {
+        { VK_BACK, 0 }, { VK_RETURN, 3 }, { VK_UP, 4 }, { VK_RIGHT, 5 }, { VK_DOWN, 6 }, { VK_LEFT, 7 },
+        { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'W', 11 }, { 'S', 12 }, { 'X', 13 }, { 'Z', 14 }, { VK_SPACE, 14 }, { 'A', 15 },
+    };
+    uint16_t pressed = Scripted();
+    for (const auto& m : map)
+        if (GetAsyncKeyState(m.vk) & 0x8000)
+            pressed |= uint16_t(1u << m.bit);
+    return uint16_t(~pressed);
+}
+
+// Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
+// the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
+void WriteReport(uint32_t socket)
+{
+    if (socket >= 16 || !g_socketBuf[socket])
+        return;
+    uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0);
+    const uint16_t buttons = KeyboardButtons();
+    const uint8_t payload[6] = { uint8_t(buttons), uint8_t(buttons >> 8), 0x80, 0x80, 0x80, 0x80 };
+    // fields 0-15 buttons, 16-19 the analog sticks: mask 0xFFFFF, which the game's input bridge
+    // (0x551ED0) identifies as a DualShock
+    const uint8_t fields[5] = { 0xFF, 0xFF, 0x0F, 0x00, 0x00 };
+    memset(slot, 0, 0x80);
+    slot[0] = 1;                  // connected
+    slot[2] = sizeof payload;
+    slot[3] = sizeof fields;
+    const uint32_t status = 1;
+    memcpy(slot + 4, &status, 4);
+    memcpy(slot + 0x1C, payload, sizeof payload);
+    memcpy(slot + 0x1C + sizeof payload, fields, sizeof fields);
+    const uint32_t stamp = ++g_stamp;
+    memcpy(slot + 0x7C, &stamp, 4);
+}
+
+int Main(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    // send and receive share the RPC buffer: copy the request before the reply clears it
+    uint32_t req[0x90 / 4] = {};
+    if (send)
+        memcpy(req, send, ssize < sizeof req ? ssize : sizeof req);
+    const uint32_t* in = send ? req : nullptr;
+    Answer(0x80001300, fno, recv, rsize, fno == 0x80001363 ? 0x310u : 1u);
+    if (fno == 0x80001304 && in && ssize >= 8)
+    {
+        g_connTable = in[1];
+        Log("pad: connection table at %08X", g_connTable);
+    }
+    if (fno == 0x80001301 && recv && rsize >= 0x28)
+    {
+        // CreateSocket: the socket id comes back at +0x24; ports 0 and 1 get sockets 0 and 1
+        const uint32_t socket = g_nextSocket++;
+        memcpy(static_cast<uint8_t*>(recv) + 0x24, &socket, 4);
+        Log("pad: socket %u (buffer %08X)", socket, in && ssize >= 0x2C ? in[0x28 / 4] : 0);
+        if (socket < 16 && in)
+            g_socketBuf[socket] = in[0x28 / 4];
+        if (g_connTable && socket < 16 && socket < 1) // one controller, in port 0
+            reinterpret_cast<uint32_t*>(hal::Ptr(g_connTable))[socket] = 1;
+        if (socket < 1)
+            WriteReport(socket);
+    }
+    if (fno == 0x8000131A && recv && rsize >= 0x90 && in)
+    {
+        // ReceiveData {socket, request, count}: answers the connected byte (buf[0] = 1, count 1,
+        // result 0) and refreshes the DMA slot the poll reads next
+        const uint32_t socket = in[0];
+        uint8_t* r = static_cast<uint8_t*>(recv);
+        memset(r, 0, 0x90);
+        const uint32_t count = 1;
+        memcpy(r + 8, &count, 4);
+        r[0x0C] = socket < 1 ? 1 : 0;
+        WriteReport(socket);
+    }
+    return 0;
+}
+int Ctrl(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
+{
+    Answer(0x8000131C, fno, recv, rsize, 1);
+    return 0;
+}
+int Port0(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
+{
+    Answer(0x8000131E, fno, recv, rsize, 1);
+    return 0;
+}
+int Port1(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
+{
+    Answer(0x8000131F, fno, recv, rsize, 1);
+    return 0;
+}
+}
+
+namespace hal
+{
+void PadInit()
+{
+    RegisterRpcServer(0x80001300, Main);
+    RegisterRpcServer(0x8000131C, Ctrl);
+    RegisterRpcServer(0x8000131E, Port0);
+    RegisterRpcServer(0x8000131F, Port1);
+}
+}
+

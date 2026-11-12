@@ -1,0 +1,1033 @@
+// The EE kernel, natively (docs/ARCHITECTURE.md, "HAL").
+//
+// The game's SDK library (libkernl) reaches the PS2 BIOS kernel through `syscall` stubs; the
+// generated stubs (tools/port_link.py) forward the call number and a0-a3 to gt4_syscall here.
+//
+// Threads. Every EE thread is a host thread, but only one runs game code at a time (the EE has one
+// core and a priority scheduler that only switches at kernel calls and interrupts). The thread that
+// may run is `g_current`; a thread that blocks hands the CPU to the highest-priority ready thread
+// (lowest number, FIFO within a priority) and waits on its own event until it is chosen again.
+// The game's own thread stacks go unused: host threads get host stacks.
+//
+// Interrupts (VBLANK, alarms) come from a host timer thread. When no EE thread is running they run
+// there; otherwise the running thread takes them at its next kernel call. Handlers call only the
+// i-variants (negative numbers), which never block; a reschedule they cause waits until the
+// handler chain is done.
+#include "hal/kernel.h"
+
+#include <windows.h>
+
+#include <timeapi.h>
+
+#include <algorithm>
+#include <atomic>
+#include <intrin.h>
+#include <cstdint>
+#include <cstdlib>
+#include <deque>
+#include <cstdio>
+#include <map>
+#include <mutex>
+#include <utility>
+#include <vector>
+
+#include "hal/dmac.h"
+#include "hal/game.h"
+#include "hal/gs.h"
+#include "host/log.h"
+
+using namespace hal;
+
+namespace
+{
+VideoMode g_video;
+// EE thread status bits (ReferThreadStatus)
+constexpr int kRun = 0x01, kReady = 0x02, kWait = 0x04, kSuspend = 0x08, kDormant = 0x10;
+constexpr int kWaitNone = 0, kWaitSleep = 1, kWaitSema = 2;
+
+struct ThreadParam // the EE kernel's struct ThreadParam
+{
+    int status;
+    uint32_t func;
+    uint32_t stack;
+    int stackSize;
+    uint32_t gpReg;
+    int initPriority;
+    int currentPriority;
+    uint32_t attr;
+    uint32_t option;
+    int waitType;
+    int waitId;
+    int wakeupCount;
+};
+struct SemaParam // struct SemaParam
+{
+    int count;
+    int maxCount;
+    int initCount;
+    int waitThreads;
+    uint32_t attr;
+    uint32_t option;
+};
+
+struct Thread
+{
+    int id = 0;
+    int status = kDormant;
+    int priority = 0, initPriority = 0;
+    uint32_t func = 0, arg = 0, stack = 0, gp = 0, attr = 0, option = 0;
+    int stackSize = 0;
+    int waitType = kWaitNone, waitId = 0;
+    int wakeups = 0;
+    bool suspended = false;
+    HANDLE event = nullptr; // set when this thread becomes g_current
+    HANDLE host = nullptr;
+    DWORD hostTid = 0; // the host thread's id (asking Windows for it is a system call)
+};
+struct Sema
+{
+    int count = 0, max = 0, init = 0;
+    uint32_t attr = 0, option = 0;
+    std::deque<int> waiters;
+};
+struct Handler
+{
+    int id;
+    int cause;
+    uint32_t func, arg;
+    bool enabled = true;
+};
+struct Alarm
+{
+    int id;
+    uint64_t due; // in hsyncs
+    uint32_t func, arg;
+    uint16_t time;
+};
+
+std::recursive_mutex g_k;
+// how deeply this host thread holds g_k: a kernel call made from a handler or callback that runs
+// inside another kernel call nests it, and a thread that waits must release every level
+thread_local int t_depth = 0;
+std::atomic<uint32_t> g_syscallCount[256];
+uint32_t g_lastCaller[256];
+std::atomic<DWORD> g_owner{ 0 };
+std::atomic<ULONGLONG> g_ownerSince{ 0 };
+struct KLock
+{
+    KLock() { g_k.lock(); t_depth++; g_owner = GetCurrentThreadId(); g_ownerSince = GetTickCount64(); }
+    ~KLock() { if (--t_depth == 0) g_owner = 0; g_k.unlock(); }
+};
+void UnlockAll(int depth) { if (depth) g_owner = 0; for (int i = 0; i < depth; i++) g_k.unlock(); }
+void RelockAll(int depth) { for (int i = 0; i < depth; i++) g_k.lock(); if (depth) g_owner = GetCurrentThreadId(), g_ownerSince = GetTickCount64(); }
+std::map<int, Thread> g_threads;
+std::map<int, Sema> g_semas;
+std::vector<Handler> g_intc, g_dmac;
+std::vector<Alarm> g_alarms;
+uint32_t g_intcMask = 0, g_dmacMask = 0;
+int g_nextThread = 1, g_nextSema = 1, g_nextHandler = 1, g_nextAlarm = 1;
+int g_current = 0;           // the EE thread allowed to run, 0 when the CPU is idle
+bool g_dispatchDisabled = false;
+bool g_inHandler = false;    // inside an interrupt handler chain: no switching
+bool g_needResched = false;
+uint32_t g_pendingIntc = 0;  // causes raised while a thread was running
+uint32_t g_pendingDmac = 0;  // DMA channels completed, handlers not run yet
+// SIF RPC end callbacks: on the PS2 they run in interrupt context when the IOP's reply arrives,
+// after sceSifCallRpc has returned (callers finish setting up before then)
+std::vector<std::pair<uint32_t, uint32_t>> g_sifDone;
+uint32_t g_vsyncFlag = 0, g_vsyncCsr = 0;
+std::atomic<uint64_t> g_hsync{ 0 };
+std::atomic<uint64_t> g_vsyncs{ 0 };
+HANDLE g_idleEvent = nullptr; // the CPU went idle or an interrupt is pending
+
+template <class T>
+T* Guest(uint32_t a) { return reinterpret_cast<T*>(uintptr_t(a)); }
+
+// --- scheduling (g_k held) -------------------------------------------------------------------
+std::map<int, std::deque<int>> g_ready; // priority -> thread ids
+
+void MakeReady(Thread& t, bool front = false)
+{
+    t.status = kReady;
+    auto& q = g_ready[t.priority];
+    front ? q.push_front(t.id) : q.push_back(t.id);
+}
+void Unready(Thread& t)
+{
+    auto it = g_ready.find(t.priority);
+    if (it == g_ready.end())
+        return;
+    for (auto i = it->second.begin(); i != it->second.end(); ++i)
+        if (*i == t.id)
+        {
+            it->second.erase(i);
+            break;
+        }
+    if (it->second.empty())
+        g_ready.erase(it);
+}
+int PickReady()
+{
+    for (auto& [prio, q] : g_ready)
+        if (!q.empty())
+            return q.front();
+    return 0;
+}
+
+void RunHandlers(uint32_t causes);
+
+// Give the CPU to the best ready thread and, if that is not `self`, wait until `self` is chosen
+// again. `self` must already be in its new state (ready, waiting, ...). Releases every level of g_k this thread holds while it waits.
+void Reschedule(int self)
+{
+    // Interrupt handlers are atomic: a wake-up made inside one (iWakeupThread, iSignalSema, ...)
+    // takes effect when the handler chain returns, never in the middle of it. Switching away
+    // there left the rest of the chain, and every other interrupt, waiting on that thread.
+    if (g_inHandler && self && g_threads[self].status == kRun)
+    {
+        g_needResched = true;
+        return;
+    }
+    for (;;)
+    {
+        if (g_pendingIntc && !g_inHandler)
+        {
+            const uint32_t c = g_pendingIntc;
+            g_pendingIntc = 0;
+            RunHandlers(c);
+        }
+        Thread* me = self ? &g_threads[self] : nullptr;
+        const int next = PickReady();
+        if (me && me->status == kRun)
+        {
+            // still runnable: only yield to a strictly higher priority
+            if (!next || g_threads[next].priority >= me->priority || g_dispatchDisabled)
+                return;
+            MakeReady(*me, true);
+        }
+        if (next)
+        {
+            Thread& n = g_threads[next];
+            Unready(n);
+            n.status = kRun;
+            g_current = next;
+            if (next == self)
+                return;
+            SetEvent(n.event);
+        }
+        else
+        {
+            g_current = 0;
+            SetEvent(g_idleEvent);
+        }
+        if (!self)
+            return;
+        // wait to be chosen
+        const int depth = t_depth;
+        if (getenv("GT4_SCHED_LOG")) Log("sched: thread %d waits (current %d, depth %d)", self, g_current, depth);
+        UnlockAll(depth);
+        WaitForSingleObject(me->event, INFINITE);
+        RelockAll(depth);
+        if (getenv("GT4_SCHED_LOG")) Log("sched: thread %d woke (current %d)", self, g_current);
+        if (g_current == self && g_threads[self].status == kRun)
+            return;
+    }
+}
+
+// --- interrupts ------------------------------------------------------------------------------
+using HandlerFn = int(__cdecl*)(int, uint32_t, uint32_t);
+using AlarmFn = void(__cdecl*)(int, uint16_t, uint32_t);
+
+void RunHandlers(uint32_t causes)
+{
+    const bool was = g_inHandler;
+    g_inHandler = true;
+    for (int cause = 0; cause < 32; cause++)
+    {
+        if (!(causes & (1u << cause)) || !(g_intcMask & (1u << cause)))
+            continue;
+        if (cause == kIntcVblankStart && g_vsyncFlag)
+        {
+            *Guest<uint32_t>(g_vsyncFlag) = 1;
+            if (g_vsyncCsr)
+                *Guest<uint64_t>(g_vsyncCsr) = 0x8 | (g_vsyncs & 1 ? 0x2000 : 0); // VSINT, FIELD
+        }
+        const auto list = g_intc; // a handler may add or remove handlers
+        for (const Handler& h : list)
+            if (h.cause == cause && h.enabled)
+            {
+                reinterpret_cast<HandlerFn>(uintptr_t(h.func))(cause, h.arg, 0);
+            }
+    }
+    g_inHandler = was;
+}
+
+void RunDmacHandlers(uint32_t channels)
+{
+    const bool was = g_inHandler;
+    g_inHandler = true;
+    // a channel's interrupt is on through EnableDmac or, as libraries also do, by toggling its CIM
+    // bit in D_STAT (bits 16-25)
+    const uint32_t enabled = g_dmacMask | (DmacStatus() >> 16);
+    for (int ch = 0; ch < 16; ch++)
+    {
+        if (!(channels & (1u << ch)) || !(enabled & (1u << ch)))
+            continue;
+        const auto list = g_dmac;
+        for (const Handler& h : list)
+            if (h.cause == ch && h.enabled)
+            {
+                reinterpret_cast<HandlerFn>(uintptr_t(h.func))(ch, h.arg, 0);
+            }
+    }
+    g_inHandler = was;
+}
+
+void RunSifCallbacks()
+{
+    const bool was = g_inHandler;
+    g_inHandler = true;
+    while (!g_sifDone.empty())
+    {
+        const auto list = std::exchange(g_sifDone, {});
+        for (const auto& [fn, arg] : list)
+            reinterpret_cast<void (*)(uint32_t)>(uintptr_t(fn))(arg);
+    }
+    g_inHandler = was;
+}
+
+void RunAlarms()
+{
+    const uint64_t now = g_hsync;
+    for (size_t i = 0; i < g_alarms.size();)
+    {
+        if (g_alarms[i].due <= now)
+        {
+            const Alarm a = g_alarms[i];
+            g_alarms.erase(g_alarms.begin() + i);
+            const bool was = g_inHandler;
+            g_inHandler = true;
+            reinterpret_cast<AlarmFn>(uintptr_t(a.func))(a.id, a.time, a.arg);
+            g_inHandler = was;
+            i = 0;
+        }
+        else
+            i++;
+    }
+}
+
+// The interrupt source: NTSC timing, 15734 hsyncs and 59.94 vsyncs a second.
+DWORD WINAPI TimerThread(void*)
+{
+    LARGE_INTEGER freq, start, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&start);
+    uint64_t lastV = 0;
+    timeBeginPeriod(1);
+    // GT4_SPEED=N: the PS2 clock runs N times real time (scripted test runs; the game waits on
+    // vsyncs, so menus, movies and loads go N times faster while the host keeps up)
+    const char* sp = getenv("GT4_SPEED");
+    const double speed = sp && atof(sp) > 0 ? atof(sp) : 1.0;
+    for (;;)
+    {
+        // wake for the next hsync batch, or at once when an interrupt is raised while the CPU idles
+        WaitForSingleObject(g_idleEvent, 1);
+        QueryPerformanceCounter(&now);
+        const double secs = speed * double(now.QuadPart - start.QuadPart) / double(freq.QuadPart);
+        g_hsync = uint64_t(secs * 15734.26);
+        const uint64_t v = uint64_t(secs * 59.94);
+        KLock lock;
+        uint32_t causes = 0;
+        if (v != lastV)
+        {
+            lastV = v;
+            g_vsyncs++;
+            // GS CSR: VSINT, and FIELD (the game's VBLANK handler reads it to pick the field to draw)
+            {
+                volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000));
+                if (g_vsyncs & 1)
+                    _InterlockedOr(csr, 0x2008);
+                else
+                    _InterlockedOr(csr, 0x8), _InterlockedAnd(csr, ~0x2000L);
+            }
+            hal::GsEndFrame();
+            causes |= (1u << kIntcVblankStart) | (1u << kIntcVblankEnd);
+        }
+        if (g_current == 0)
+        {
+            // idle CPU: run interrupts here, then start whatever they woke
+            if (causes || g_pendingIntc)
+                RunHandlers(causes | std::exchange(g_pendingIntc, 0));
+            if (g_pendingDmac)
+                RunDmacHandlers(std::exchange(g_pendingDmac, 0));
+            RunSifCallbacks();
+            RunAlarms();
+            if (PickReady())
+                Reschedule(0);
+        }
+        else
+        {
+            g_pendingIntc |= causes;
+            bool alarmDue = false;
+            for (const Alarm& a : g_alarms)
+                alarmDue |= a.due <= g_hsync;
+            if (alarmDue)
+                g_pendingIntc |= 0x80000000u; // marker: alarms due
+        }
+    }
+}
+
+// --- the calls -------------------------------------------------------------------------------
+// A code address the game passed: native already (a C function pointer), or a PS2 address the
+// code wrote as a constant, which the function table translates.
+uint32_t NativeCode(uint32_t f)
+{
+    if (f >= 0x00100000 && f < 0x00620000)
+        if (void* n = hal::NativeFunction(f))
+            return uint32_t(uintptr_t(n));
+    return f;
+}
+
+std::map<int, bool> g_unknownSeen;
+
+int CreateThreadK(const ThreadParam* p)
+{
+    Thread t;
+    t.id = g_nextThread++;
+    t.func = NativeCode(p->func);
+    t.stack = p->stack;
+    t.stackSize = p->stackSize;
+    t.gp = p->gpReg;
+    t.priority = t.initPriority = p->initPriority;
+    t.attr = p->attr;
+    t.option = p->option;
+    t.status = kDormant;
+    t.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_threads[t.id] = t;
+    return t.id;
+}
+
+DWORD WINAPI ThreadMain(void* param)
+{
+    const int id = int(uintptr_t(param));
+    Thread* t;
+    {
+        KLock lock;
+        t = &g_threads[id];
+    }
+    WaitForSingleObject(t->event, INFINITE);
+    using Entry = void(__cdecl*)(uint32_t);
+    reinterpret_cast<Entry>(uintptr_t(t->func))(t->arg);
+    // returning from the entry is ExitThread
+    KLock lock;
+    t->status = kDormant;
+    Reschedule(0);
+    return 0;
+}
+
+int StartThreadK(int id, uint32_t arg)
+{
+    auto it = g_threads.find(id);
+    if (it == g_threads.end() || it->second.status != kDormant)
+        return -1;
+    Thread& t = it->second;
+    t.arg = arg;
+    t.wakeups = 0;
+    t.priority = t.initPriority;
+    if (t.host)
+        CloseHandle(t.host);
+    // host stack: generous, the native code's frames are larger than the EE's
+    t.host = CreateThread(nullptr, std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id),
+                          STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    t.hostTid = GetThreadId(t.host);
+    MakeReady(t);
+    return 0;
+}
+
+void Block(Thread& me, int waitType, int waitId)
+{
+    me.status = kWait;
+    me.waitType = waitType;
+    me.waitId = waitId;
+    Reschedule(me.id);
+}
+
+void Wake(Thread& t)
+{
+    t.waitType = kWaitNone;
+    t.waitId = 0;
+    if (t.suspended)
+        t.status = kSuspend;
+    else
+        MakeReady(t);
+    g_needResched = true;
+}
+
+int SignalSemaK(int id)
+{
+    auto it = g_semas.find(id);
+    if (it == g_semas.end())
+        return -1;
+    Sema& s = it->second;
+    if (!s.waiters.empty())
+    {
+        const int tid = s.waiters.front();
+        s.waiters.pop_front();
+        Wake(g_threads[tid]);
+    }
+    else if (s.count < s.max || s.max <= 0)
+        s.count++;
+    return id;
+}
+
+int ReferThread(int id, ThreadParam* p)
+{
+    if (id == 0)
+        id = g_current;
+    auto it = g_threads.find(id);
+    if (it == g_threads.end())
+        return -1;
+    const Thread& t = it->second;
+    p->status = t.status;
+    p->func = t.func;
+    p->stack = t.stack;
+    p->stackSize = t.stackSize;
+    p->gpReg = t.gp;
+    p->initPriority = t.initPriority;
+    p->currentPriority = t.priority;
+    p->attr = t.attr;
+    p->option = t.option;
+    p->waitType = t.waitType;
+    p->waitId = t.waitId;
+    p->wakeupCount = t.wakeups;
+    return t.status;
+}
+
+int AddHandler(std::vector<Handler>& list, int cause, uint32_t func, int next, uint32_t arg)
+{
+    Handler h{ g_nextHandler++, cause, NativeCode(func), arg };
+    if (next == 0)
+        list.insert(list.begin(), h);
+    else
+        list.push_back(h);
+    return h.id;
+}
+int RemoveHandler(std::vector<Handler>& list, int id)
+{
+    for (auto i = list.begin(); i != list.end(); ++i)
+        if (i->id == id)
+        {
+            list.erase(i);
+            return 0;
+        }
+    return -1;
+}
+int SetHandlerEnabled(std::vector<Handler>& list, int id, bool on)
+{
+    for (Handler& h : list)
+        if (h.id == id)
+        {
+            h.enabled = on;
+            return 0;
+        }
+    return -1;
+}
+
+int Dispatch(int n, int a0, int a1, int a2, int a3)
+{
+    const bool isr = n < 0; // the i-variants
+    const int c = isr ? -n : n;
+    Thread* me = g_current ? &g_threads[g_current] : nullptr;
+    switch (c)
+    {
+    case 0x02: // SetGsCrt(interlace, mode, field)
+        Log("kernel: SetGsCrt(interlace %d, mode %d, field %d)", a0, a1, a2);
+        SetVideoMode(a0, a1, a2);
+        return 0;
+    case 0x04: // Exit
+        Log("kernel: Exit(%d)", a0);
+        ExitProcess(a0);
+    case 0x10: return AddHandler(g_intc, a0, uint32_t(a1), a2, uint32_t(a3)); // AddIntcHandler
+    case 0x11: return RemoveHandler(g_intc, a1);                              // RemoveIntcHandler(cause, id)
+    case 0x12: return AddHandler(g_dmac, a0, uint32_t(a1), a2, uint32_t(a3)); // AddDmacHandler
+    case 0x13: return RemoveHandler(g_dmac, a1);
+    case 0x14: { const int was = (g_intcMask >> a0) & 1; g_intcMask |= 1u << a0; return was; } // EnableIntc
+    case 0x15: { const int was = (g_intcMask >> a0) & 1; g_intcMask &= ~(1u << a0); return was; }
+    case 0x16: { const int was = (g_dmacMask >> a0) & 1; g_dmacMask |= 1u << a0; return was; }
+    case 0x17: { const int was = (g_dmacMask >> a0) & 1; g_dmacMask &= ~(1u << a0); return was; }
+    case 0x18: // SetAlarm(time, handler, arg)
+    case 0x1E: // iSetAlarm
+    {
+        Alarm a{ g_nextAlarm++, g_hsync + uint32_t(a0 & 0xFFFF), NativeCode(uint32_t(a1)), uint32_t(a2), uint16_t(a0) };
+        g_alarms.push_back(a);
+        return a.id;
+    }
+    case 0x19:
+    case 0x1F: // ReleaseAlarm
+        for (auto i = g_alarms.begin(); i != g_alarms.end(); ++i)
+            if (i->id == a0)
+            {
+                g_alarms.erase(i);
+                return 0;
+            }
+        return -1;
+    case 0x1A: case 0x1B: case 0x1C: case 0x1D: // i{Enable,Disable}{Intc,Dmac}: as above
+        return Dispatch(c - 6, a0, a1, a2, a3);
+    case 0x20: return CreateThreadK(Guest<ThreadParam>(uint32_t(a0)));
+    case 0x21: // DeleteThread
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end() || it->second.status != kDormant)
+            return -1;
+        g_threads.erase(it);
+        return 0;
+    }
+    case 0x22: // StartThread
+    {
+        const int r = StartThreadK(a0, uint32_t(a1));
+        if (r == 0 && !isr && me)
+            Reschedule(me->id);
+        return r;
+    }
+    case 0x23: // ExitThread
+    case 0x24: // ExitDeleteThread
+        if (me)
+        {
+            me->status = kDormant;
+            Reschedule(0);
+            UnlockAll(t_depth);
+            ExitThread(0);
+        }
+        return 0;
+    case 0x25: // TerminateThread
+    case 0x26:
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end() || a0 == g_current)
+            return -1;
+        Thread& t = it->second;
+        Unready(t);
+        for (auto& [id, s] : g_semas)
+            for (auto i = s.waiters.begin(); i != s.waiters.end(); ++i)
+                if (*i == t.id)
+                {
+                    s.waiters.erase(i);
+                    break;
+                }
+        t.status = kDormant;
+        if (t.host)
+        {
+            TerminateThread(t.host, 0); // it is parked on its event: never inside game code
+            CloseHandle(t.host);
+            t.host = nullptr;
+        }
+        return 0;
+    }
+    case 0x27: g_dispatchDisabled = true; return 0;  // DisableDispatchThread
+    case 0x28: g_dispatchDisabled = false; return 0; // EnableDispatchThread
+    case 0x29: // ChangeThreadPriority
+    case 0x2A:
+    {
+        auto it = g_threads.find(a0 == 0 ? g_current : a0);
+        if (it == g_threads.end())
+            return -1;
+        Thread& t = it->second;
+        const int old = t.priority;
+        if (t.status == kReady)
+        {
+            Unready(t);
+            t.priority = a1;
+            MakeReady(t);
+        }
+        else
+            t.priority = a1;
+        if (!isr && me)
+        {
+            if (me->id == t.id && me->status == kRun)
+            {
+                // a running thread that lowers itself yields to equal priorities too
+                MakeReady(*me);
+                Reschedule(me->id);
+            }
+            else
+                Reschedule(me->id);
+        }
+        return old;
+    }
+    case 0x2B: // RotateThreadReadyQueue(priority)
+    case 0x2C:
+    {
+        auto it = g_ready.find(a0);
+        if (it != g_ready.end() && it->second.size() > 1)
+        {
+            it->second.push_back(it->second.front());
+            it->second.pop_front();
+        }
+        if (!isr && me && me->priority == a0)
+        {
+            MakeReady(*me);
+            Reschedule(me->id);
+        }
+        return 0;
+    }
+    case 0x2D: // ReleaseWaitThread
+    case 0x2E:
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end() || it->second.status != kWait)
+            return -1;
+        Thread& t = it->second;
+        if (t.waitType == kWaitSema)
+        {
+            auto& w = g_semas[t.waitId].waiters;
+            for (auto i = w.begin(); i != w.end(); ++i)
+                if (*i == t.id)
+                {
+                    w.erase(i);
+                    break;
+                }
+        }
+        Wake(t);
+        if (!isr && me)
+            Reschedule(me->id);
+        return 0;
+    }
+    case 0x2F: return g_current; // GetThreadId
+    case 0x30: // ReferThreadStatus
+    case 0x31: return ReferThread(a0, Guest<ThreadParam>(uint32_t(a1)));
+    case 0x32: // SleepThread
+        if (!me)
+            return -1;
+        if (me->wakeups > 0)
+        {
+            me->wakeups--;
+            return 0;
+        }
+        Block(*me, kWaitSleep, 0);
+        return 0;
+    case 0x33: // WakeupThread
+    case 0x34:
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end())
+            return -1;
+        Thread& t = it->second;
+        if (t.status == kWait && t.waitType == kWaitSleep)
+            Wake(t);
+        else
+            t.wakeups++;
+        if (!isr && me)
+            Reschedule(me->id);
+        return 0;
+    }
+    case 0x35: // CancelWakeupThread
+    case 0x36:
+    {
+        auto it = g_threads.find(a0 == 0 ? g_current : a0);
+        if (it == g_threads.end())
+            return -1;
+        return std::exchange(it->second.wakeups, 0);
+    }
+    case 0x37: // SuspendThread
+    case 0x38:
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end())
+            return -1;
+        Thread& t = it->second;
+        t.suspended = true;
+        if (t.status == kReady)
+        {
+            Unready(t);
+            t.status = kSuspend;
+        }
+        if (t.id == g_current && !isr)
+        {
+            t.status = kSuspend;
+            Reschedule(t.id);
+        }
+        return 0;
+    }
+    case 0x39: // ResumeThread
+    case 0x3A:
+    {
+        auto it = g_threads.find(a0);
+        if (it == g_threads.end())
+            return -1;
+        Thread& t = it->second;
+        t.suspended = false;
+        if (t.status == kSuspend)
+            Wake(t);
+        if (!isr && me)
+            Reschedule(me->id);
+        return 0;
+    }
+    case 0x3C: return a1 + a2; // SetupThread(gp, stack, size, args, root): top of stack
+    case 0x3D: return a0;      // SetupHeap(start, size)
+    case 0x3E: return 0;       // EndOfHeap
+    case 0x40: // CreateSema
+    {
+        const SemaParam* p = Guest<SemaParam>(uint32_t(a0));
+        Sema s;
+        s.count = s.init = p->initCount;
+        s.max = p->maxCount;
+        s.attr = p->attr;
+        s.option = p->option;
+        const int id = g_nextSema++;
+        g_semas[id] = s;
+        return id;
+    }
+    case 0x41: // DeleteSema
+    {
+        auto it = g_semas.find(a0);
+        if (it == g_semas.end())
+            return -1;
+        for (int tid : it->second.waiters)
+            Wake(g_threads[tid]);
+        g_semas.erase(it);
+        if (me)
+            Reschedule(me->id);
+        return a0;
+    }
+    case 0x42: // SignalSema
+    case 0x43:
+    {
+        const int r = SignalSemaK(a0);
+        if (!isr && me)
+            Reschedule(me->id);
+        return r;
+    }
+    case 0x44: // WaitSema
+    {
+        auto it = g_semas.find(a0);
+        if (it == g_semas.end() || !me)
+            return -1;
+        if (it->second.count > 0)
+        {
+            it->second.count--;
+            return a0;
+        }
+        it->second.waiters.push_back(me->id);
+        Block(*me, kWaitSema, a0);
+        return g_semas.count(a0) ? a0 : -1;
+    }
+    case 0x45: // PollSema
+    case 0x46:
+    {
+        auto it = g_semas.find(a0);
+        if (it == g_semas.end() || it->second.count <= 0)
+            return -1;
+        it->second.count--;
+        return a0;
+    }
+    case 0x47: // ReferSemaStatus
+    case 0x48:
+    {
+        auto it = g_semas.find(a0);
+        if (it == g_semas.end())
+            return -1;
+        SemaParam* p = Guest<SemaParam>(uint32_t(a1));
+        p->count = it->second.count;
+        p->maxCount = it->second.max;
+        p->initCount = it->second.init;
+        p->waitThreads = int(it->second.waiters.size());
+        p->attr = it->second.attr;
+        p->option = it->second.option;
+        return a0;
+    }
+    case 0x4A: case 0x4B: return 0; // Set/GetOsdConfigParam (GetOsdConfigParam fills a zeroed config)
+    case 0x5C: return SetHandlerEnabled(g_intc, a1, true);  // EnableIntcHandler(cause, id)
+    case 0x5D: return SetHandlerEnabled(g_intc, a1, false);
+    case 0x5E: return SetHandlerEnabled(g_dmac, a1, true);
+    case 0x5F: return SetHandlerEnabled(g_dmac, a1, false);
+    case 0x64: case 0x68: return 0; // FlushCache, iFlushCache
+    case 0x70: return int(*Guest<uint64_t>(0x12001010));  // GsGetIMR
+    case 0x71: // GsPutIMR: the GS interrupt masks, which SIGNAL/FINISH honour (src/hal/gs.cpp)
+    {
+        const int was = int(*Guest<uint64_t>(0x12001010));
+        *Guest<uint64_t>(0x12001010) = uint64_t(uint32_t(a0));
+        return was;
+    }
+    case 0x72: return 0; // SetPgifHandler
+    case 0x73: // SetVSyncFlag(flag, csr)
+        g_vsyncFlag = uint32_t(a0);
+        g_vsyncCsr = uint32_t(a1);
+        return 0;
+    case 0x74: case 0x75: return 0; // SetSyscall: kernel patches have no meaning here
+    case 0x76: return -1; // sceSifDmaStat: every SIF DMA is complete
+    case 0x77: return 1;  // sceSifSetDma: queued (the IOP side is native, src/hal/iop*)
+    case 0x78: return 0;  // sceSifSetDChain
+    case 0x79: return 0; // sceSifSetReg
+    case 0x7A: // sceSifGetReg: SMFLAG (4) says the IOP has booted and its SIF and command layers are up
+        return a0 == 4 ? 0x70000 : 0;
+    case 0x7D: return 0;  // PSMode
+    case 0x7E: return 0;  // MachineType
+    case 0x7F: return 32 << 20; // GetMemorySize
+    case 0x83: // FindAddress(start, end, pattern): libkernl locates a BIOS routine to patch
+        // (func_005B7450 searches for two patterns 0x20C and 0x168 bytes into it and loops until
+        // both agree). Answer as if the routine started at `start`; the patch is never applied
+        // (SetSyscall is a no-op).
+        return a0 + (uint32_t(a2) == 0x005B73C8 ? 0x20C : uint32_t(a2) == 0x005B7390 ? 0x168 : 0);
+    default:
+        if (!g_unknownSeen[n])
+        {
+            g_unknownSeen[n] = true;
+            Log("kernel: syscall %d (0x%02X%s) not implemented, args %08X %08X %08X %08X, returning 0", n, c, isr ? ", interrupt variant" : "",
+                a0, a1, a2, a3);
+        }
+        return 0;
+    }
+}
+}
+
+extern "C" int gt4_syscall(int number, int a0, int a1, int a2, int a3)
+{
+    g_syscallCount[number & 0xFF]++;
+    g_lastCaller[number & 0xFF] = uint32_t(uintptr_t(_ReturnAddress()));
+    KLock lock;
+    if (g_pendingIntc && !g_inHandler)
+    {
+        const uint32_t c = std::exchange(g_pendingIntc, 0);
+        RunHandlers(c & 0x7FFFFFFF);
+        if (c & 0x80000000u)
+            RunAlarms();
+    }
+    if (g_pendingDmac && !g_inHandler)
+        RunDmacHandlers(std::exchange(g_pendingDmac, 0));
+    if (!g_sifDone.empty() && !g_inHandler)
+        RunSifCallbacks();
+    const int r = Dispatch(number, a0, a1, a2, a3);
+    if (g_needResched && !g_inHandler && g_current)
+    {
+        g_needResched = false;
+        Reschedule(g_current);
+    }
+    return r;
+}
+
+extern "C" void gt4_sif_complete(uint32_t fn, uint32_t arg)
+{
+    KLock lock;
+    g_sifDone.emplace_back(fn, arg);
+}
+
+namespace hal
+{
+void RaiseDmac(int channel)
+{
+    KLock lock;
+    g_pendingDmac |= 1u << channel;
+    if (g_current == 0)
+        SetEvent(g_idleEvent); // idle CPU: let the timer thread run the handler now
+}
+
+void KernelBarrier() { KLock lock; }
+bool IntcEnabled(int cause) { return (g_intcMask >> cause) & 1; }
+
+uint32_t ThreadFuncOfHost(unsigned long tid)
+{
+    for (const auto& [id, t] : g_threads) // unlocked: a diagnostic (crash report, watchpoints)
+        if (t.host && t.hostTid == tid)
+            return t.func;
+    return 0;
+}
+
+// On the EE an interrupt preempts the running thread at any instruction; here handlers run at the
+// running thread's next kernel call. A thread that polls a device for a long time without one
+// (the movie decoder issues an IPU command per macroblock and spins on IPU_CTRL: a whole picture,
+// some 20 ms) would hold every interrupt off, VBLANK included, so the device read polls here.
+void KernelPoll()
+{
+    if (!(g_pendingIntc | g_pendingDmac) && !g_needResched)
+        return; // unlocked peek: a miss is caught by the next poll
+    KLock lock;
+    if (g_inHandler || !g_current)
+        return;
+    const Thread& me = g_threads[g_current];
+    if (!me.host || me.hostTid != GetCurrentThreadId())
+        return; // not the running game thread (a device thread, or a thread waiting its turn)
+    if (g_pendingIntc)
+    {
+        const uint32_t c = std::exchange(g_pendingIntc, 0);
+        RunHandlers(c & 0x7FFFFFFF);
+        if (c & 0x80000000u)
+            RunAlarms();
+    }
+    if (g_pendingDmac)
+        RunDmacHandlers(std::exchange(g_pendingDmac, 0));
+    if (!g_sifDone.empty())
+        RunSifCallbacks();
+    if (g_needResched && g_current)
+    {
+        g_needResched = false;
+        Reschedule(g_current);
+    }
+}
+
+void RaiseIntc(int cause)
+{
+    KLock lock;
+    g_pendingIntc |= 1u << cause;
+    if (g_current == 0)
+        SetEvent(g_idleEvent); // idle CPU: let the timer thread run the handler now
+}
+
+VideoMode GetVideoMode() { return g_video; }
+void SetVideoMode(int interlace, int mode, int field) { g_video = { interlace, mode, field }; }
+uint64_t VsyncCount() { return g_vsyncs; }
+double GameSeconds() { return double(g_vsyncs) / 59.94; }
+
+void KernelInit()
+{
+    g_idleEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    // the main thread (the one that runs the start-up sequence) is thread 1, running
+    KLock lock;
+    Thread t;
+    t.id = g_nextThread++;
+    t.status = kRun;
+    t.priority = t.initPriority = 1;
+    t.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &t.host, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    g_threads[t.id] = t;
+    g_current = t.id;
+    CloseHandle(CreateThread(nullptr, 0, TimerThread, nullptr, 0, nullptr));
+    DmacStart();
+}
+
+void KernelDescribe()
+{
+    Log("kernel: lock held by host thread %lu for %llu ms (describing from %lu)", DWORD(g_owner), g_owner ? GetTickCount64() - g_ownerSince : 0ull,
+        GetCurrentThreadId());
+    for (int n = 0; n < 256; n++)
+        if (g_syscallCount[n] > 1000)
+            Log("kernel: syscall %d (0x%02X) called %u times, last from %08X", n, n, uint32_t(g_syscallCount[n]), g_lastCaller[n]);
+    KLock lock;
+    Log("kernel: current thread %d, %zu threads, %zu semaphores, intc mask %08X", g_current, g_threads.size(), g_semas.size(), g_intcMask);
+    for (auto& [id, t] : g_threads)
+    {
+        Log("kernel:   thread %d (host %lu) status %d prio %d wait %d/%d func %08X", id, t.host ? GetThreadId(t.host) : 0ul, t.status, t.priority, t.waitType, t.waitId, t.func);
+        if (!t.host || SuspendThread(t.host) == DWORD(-1))
+            continue;
+        CONTEXT ctx{};
+        ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        if (GetThreadContext(t.host, &ctx))
+        {
+            // eip, then words on the stack that look like return addresses into the executable
+            char line[1400];
+            int n = snprintf(line, sizeof line, "eip %08lX stack", ctx.Eip);
+            const uint32_t* sp = reinterpret_cast<const uint32_t*>(uintptr_t(ctx.Esp));
+            MEMORY_BASIC_INFORMATION mbi;
+            VirtualQuery(sp, &mbi, sizeof mbi);
+            const uint32_t* top = reinterpret_cast<const uint32_t*>(static_cast<const char*>(mbi.BaseAddress) + mbi.RegionSize);
+            for (int found = 0; sp < top && found < 120 && n < int(sizeof line) - 12; sp++)
+                if (*sp >= 0x60001000 && *sp < 0x64000000)
+                {
+                    n += snprintf(line + n, sizeof line - n, " %08X", *sp);
+                    found++;
+                }
+            Log("kernel:     %s", line);
+        }
+        ResumeThread(t.host);
+    }
+}
+}

@@ -1,0 +1,5 @@
+extern int func_00204D00();
+int func_00229270(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3)
+{
+    return func_00204D00(gt4_a0, gt4_a1, gt4_a2, gt4_a3);
+}

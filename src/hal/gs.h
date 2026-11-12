@@ -1,0 +1,53 @@
+// The GS back end (src/hal/gs.cpp): GS register state, vertex kicks, local-memory uploads; the
+// primitives of each frame go to the D3D12 renderer (src/host/gs_renderer.cpp).
+#pragma once
+#include <memory>
+#include "hal/gs_tex.h"
+#include <cstdint>
+#include <vector>
+
+namespace hal
+{
+void GsPacked(int reg, uint64_t lo, uint64_t hi); // a PACKED-mode GIF quadword
+void GsWrite(int address, uint64_t value);        // an A+D register write (or REGLIST)
+inline void GsRegisterList(int reg, uint64_t value) { GsWrite(reg, value); }
+void GsReadback(uint8_t* dst, uint32_t qwc);        // local -> host transfer data (VIF1, FDR)
+void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
+
+struct GsVertex
+{
+    float x, y;     // pixels in the frame buffer (XYOFFSET removed)
+    uint32_t z;
+    uint32_t rgba;
+    float s, t, q;  // STQ, or UV/texture size when FST
+    uint8_t fog;
+};
+struct GsPrim
+{
+    int type;          // PRIM.PRIM: 0 point, 1 line, 2 strip line, 3 triangle, 4 strip, 5 fan, 6 sprite
+    uint32_t prim;     // the full PRIM register
+    uint64_t tex0, tex1, clamp, alpha, test, frame, zbuf, scissor, texa;
+    uint64_t xyoffset; // XYOFFSET of the drawing context (the vertices already have it removed)
+    GsVertex v[3];
+    int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
+    int tex = -1;      // GsFrame::textures index: the texture as local memory held it at this draw
+    int fbTex = -1;    // or: the texture is a frame buffer drawn earlier, this FBP in blocks (feedback)
+};
+struct GsFrame
+{
+    std::vector<GsPrim> prims;
+    std::vector<std::shared_ptr<const GsTexture>> textures;
+    uint64_t displayFb = 0;  // DISPFB2 (or DISPFB1) at the frame's end
+    uint64_t display = 0;    // DISPLAY2
+    uint64_t pmode = 0;
+    uint64_t smode2 = 0;     // SMODE2: INT (bit 0), FFMD (bit 1)
+    uint64_t number = 0;
+};
+
+// The last complete frame (the GS back end closes a frame at each VBLANK).
+bool GsTakeFrame(GsFrame& out);
+bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
+void GsEndFrame(); // VBLANK (src/hal/kernel.cpp)
+uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
+uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
+}

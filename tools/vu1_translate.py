@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Translate VU micro code to C++ (src/hal/vu1_gen.cpp), ahead of time, for src/hal/vu1_rt.h.
+
+Usage: py -3 tools/vu1_translate.py [--name Vu0Exec] <micro.bin> <out.cpp> [entry ...]
+Entries are byte addresses. With none, the MSCAL jump table GT4's VU1 image starts at 0x1B08
+(slots of 5 instruction pairs, each starting with `bal vi15, L0000`) is scanned.
+
+Every reachable instruction pair becomes a labelled block; control flow is gotos. A branch's
+delay slot is copied inline after the branch, an E-bit pair is followed by its successor and a
+return. jr goes through one dispatch switch over every label. See vu1_rt.h for the timing
+model (Q, flags, branch-read of a just-written vi)."""
+import struct
+import sys
+
+LANES = 'xyzw'
+
+
+def sx(v, bits):
+    return v - (1 << bits) if v & (1 << (bits - 1)) else v
+
+
+def dest_of(w):
+    return w >> 21 & 0xF  # bit3 = x ... bit0 = w
+
+
+def lanes(dest):
+    return [j for j in range(4) if dest & (8 >> j)]
+
+
+class Unsupported(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- upper ----
+# returns (reads, compute, commit) C snippets
+def upper(w):
+    dest = dest_of(w)
+    ft, fs, fd = w >> 16 & 31, w >> 11 & 31, w >> 6 & 31
+    op = w & 63
+    BCN = ['add', 'sub', 'madd', 'msub', 'max', 'mini', 'mul']
+
+    def arith(base, b2, dst):
+        # b2: C expression for operand 2 in lane j (uses `j`)
+        exprs = {
+            'add': 'a + b', 'sub': 'a - b', 'mul': 'a * b',
+            'madd': 'VuIn(v.acc.f[j]) + a * b', 'msub': 'VuIn(v.acc.f[j]) - a * b',
+            'max': 'std::fmax(a, b)', 'mini': 'std::fmin(a, b)',
+        }
+        reads = 'VuStall(v, %d); VuStall(v, %d);' % (fs, ft)
+        comp = ('float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
+                'const float a = VuIn(v.vf[%d].f[j]), b = %s; ut[j] = %s; }' % (dest, fs, b2, exprs[base]))
+        if dst == 'acc':
+            commit = 'VuWrite(v, &v.acc, -1, %d, ut);' % dest
+        else:
+            commit = 'VuWrite(v, &v.vf[%d], %d, %d, ut);' % (dst, dst, dest)
+        return reads, comp, commit
+
+    bc = lambda l: 'VuIn(v.vf[%d].f[%d])' % (ft, l)
+    vec = 'VuIn(v.vf[%d].f[j])' % ft
+    if op < 0x1C:
+        return arith(BCN[op >> 2], bc(op & 3), fd)
+    simple3 = {0x28: 'add', 0x29: 'madd', 0x2A: 'mul', 0x2B: 'max', 0x2C: 'sub', 0x2D: 'msub', 0x2F: 'mini'}
+    if op in simple3:
+        return arith(simple3[op], vec, fd)
+    if op == 0x2E:  # opmsub fd = acc - fs.yzx * ft.zxy
+        return ('VuStall(v, %d); VuStall(v, %d);' % (fs, ft),
+                'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
+                'ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); '
+                'ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
+                'VuWrite(v, &v.vf[%d], %d, %d, ut);' % (fd, fd, dest))
+    qi = {0x1C: ('mul', 'Q'), 0x1D: ('max', 'I'), 0x1E: ('mul', 'I'), 0x1F: ('mini', 'I'),
+          0x20: ('add', 'Q'), 0x21: ('madd', 'Q'), 0x22: ('add', 'I'), 0x23: ('madd', 'I'),
+          0x24: ('sub', 'Q'), 0x25: ('msub', 'Q'), 0x26: ('sub', 'I'), 0x27: ('msub', 'I')}
+    if op in qi:
+        n, r = qi[op]
+        return arith(n, 'VuIn(v.i)', fd) if r == 'I' else _q(arith(n, 'qv', fd))
+    if op >= 0x3C:
+        x = (fd << 2) | (op & 3)
+        if x < 0x10:
+            return arith(['add', 'sub', 'madd', 'msub'][x >> 2], bc(x & 3), 'acc')
+        if 0x18 <= x < 0x1C:
+            return arith('mul', bc(x & 3), 'acc')
+        if 0x10 <= x < 0x18:
+            sh = (0, 4, 12, 15)[x & 3]
+            if (x >> 2) & 1:  # ftoi ft, fs
+                comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.i[j] = VuFtoi(v.vf[%d].f[j], %d.0f);' % (ft, dest, fs, 1 << sh)
+            else:  # itof ft, fs
+                comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.f[j] = float(v.vf[%d].i[j]) / %d.0f;' % (ft, dest, fs, 1 << sh)
+            commit = ('v.vf[%d] = ut; v.vfReady[%d] = v.cyc + 4;' % (ft, ft)) if ft else ''
+            return 'VuStall(v, %d);' % fs, comp, commit
+        if x == 0x1D:
+            comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.f[j] = std::fabs(VuIn(v.vf[%d].f[j]));' % (ft, dest, fs)
+            return 'VuStall(v, %d);' % fs, comp, ('v.vf[%d] = ut; v.vfReady[%d] = v.cyc + 4;' % (ft, ft)) if ft else ''
+        if x == 0x1F:
+            return 'VuStall(v, %d); VuStall(v, %d);' % (fs, ft), 'const Vf us = v.vf[%d]; const float uw = v.vf[%d].f[3];' % (fs, ft), 'VuClip(v, us, uw);'
+        aq = {0x1C: ('mul', 'Q'), 0x1E: ('mul', 'I'), 0x20: ('add', 'Q'), 0x21: ('madd', 'Q'),
+              0x22: ('add', 'I'), 0x23: ('madd', 'I'), 0x24: ('sub', 'Q'), 0x25: ('msub', 'Q'),
+              0x26: ('sub', 'I'), 0x27: ('msub', 'I')}
+        if x in aq:
+            n, r = aq[x]
+            return arith(n, 'VuIn(v.i)', 'acc') if r == 'I' else _q(arith(n, 'qv', 'acc'))
+        a3 = {0x28: 'add', 0x29: 'madd', 0x2A: 'mul', 0x2C: 'sub', 0x2D: 'msub'}
+        if x in a3:
+            return arith(a3[x], vec, 'acc')
+        if x == 0x2E:  # opmula ACC = fs.yzx * ft.zxy
+            return ('VuStall(v, %d); VuStall(v, %d);' % (fs, ft),
+                    'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
+                    'ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
+                    'VuWrite(v, &v.acc, -1, %d, ut);' % dest)
+        if x == 0x2F:
+            return '', '', ''
+    raise Unsupported('upper %08x' % w)
+
+
+def _q(t):
+    r, c, m = t
+    return r, 'const float qv = VuQ(v); ' + c, m
+
+
+# ---------------------------------------------------------------- lower ----
+# returns (code, branch) where branch = None or (kind, target_expr_or_addr, cond_expr, link)
+def lower(w, pc):
+    dest = dest_of(w)
+    it, is_, id_ = w >> 16 & 31, w >> 11 & 31, w >> 6 & 31
+    it &= 15; is_ &= 15; id_ &= 15
+    ft, fs = w >> 16 & 31, w >> 11 & 31
+    imm11 = sx(w & 0x7FF, 11)
+    imm15 = ((w >> 10) & 0x7800) | (w & 0x7FF)
+    imm24 = w & 0xFFFFFF
+    imm12 = ((w >> 10) & 0x800) | (w & 0x7FF)
+    fsf, ftf = w >> 21 & 3, w >> 23 & 3
+    tgt = (pc + 8 + imm11 * 8) & 0x3FFF
+    op = w >> 25
+    L = lanes(dest)
+
+    def load(addr):
+        if ft == 0:
+            return ''
+        return '{ const Vf& m = VuMem(v, %s); %s }' % (addr, ' '.join('v.vf[%d].u[%d] = m.u[%d];' % (ft, j, j) for j in L))
+
+    def store(addr):
+        return 'VuStall(v, %d); { Vf& m = VuMem(v, %s); %s }' % (fs, addr, ' '.join('m.u[%d] = v.vf[%d].u[%d];' % (j, fs, j) for j in L))
+
+    if op == 0x00: return load('v.vi[%d] + %d' % (is_, imm11)), None
+    if op == 0x01: return store('v.vi[%d] + %d' % (it, imm11)), None
+    if op == 0x04: return 'VuSetVi(v, %d, VuMem(v, v.vi[%d] + %d).u[%d] & 0xFFFF);' % (it, is_, imm11, L[0]), None
+    if op == 0x05: return '{ Vf& m = VuMem(v, v.vi[%d] + %d); %s }' % (is_, imm11, ' '.join('m.u[%d] = v.vi[%d];' % (j, it) for j in L)), None
+    if op == 0x08: return 'VuSetVi(v, %d, v.vi[%d] + %d);' % (it, is_, imm15), None
+    if op == 0x09: return 'VuSetVi(v, %d, v.vi[%d] - %d);' % (it, is_, imm15), None
+    if op == 0x10: return 'VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0xFFFFFF) == 0x%06X);' % imm24, None
+    if op == 0x11: return 'v.clip.Push(v.cyc, 0x%06X);' % imm24, None
+    if op == 0x12: return 'VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x%06X) != 0);' % imm24, None
+    if op == 0x13: return 'VuSetViFlag(v, 1, ((v.clip.Read(v.cyc) | 0x%06X) & 0xFFFFFF) == 0xFFFFFF);' % imm24, None
+    if op == 0x14: return 'VuSetViFlag(v, %d, (v.stat.Read(v.cyc) & 0xFFF) == 0x%03X);' % (it, imm12), None
+    if op == 0x15: return 'v.stat.Push(v.cyc, (v.stat.Latest() & 0x3F) | 0x%03X);' % (imm12 & 0xFC0), None
+    if op == 0x16: return 'VuSetViFlag(v, %d, v.stat.Read(v.cyc) & 0x%03X);' % (it, imm12), None
+    if op == 0x17: return 'VuSetViFlag(v, %d, v.stat.Read(v.cyc) | 0x%03X);' % (it, imm12), None
+    if op == 0x18: return 'VuSetViFlag(v, %d, (v.mac.Read(v.cyc) & 0xFFFF) == v.vi[%d]);' % (it, is_), None
+    if op == 0x1A: return 'VuSetViFlag(v, %d, v.mac.Read(v.cyc) & v.vi[%d]);' % (it, is_), None
+    if op == 0x1B: return 'VuSetViFlag(v, %d, v.mac.Read(v.cyc) | v.vi[%d]);' % (it, is_), None
+    if op == 0x1C: return 'VuSetViFlag(v, %d, v.clip.Read(v.cyc) & 0xFFF);' % it, None
+    if op == 0x20: return '', ('b', tgt, 'true', None)
+    if op == 0x21: return '', ('b', tgt, 'true', it)
+    if op == 0x24: return '', ('jr', 'v.vi[%d] * 8u' % is_, 'true', None)
+    if op == 0x25: return '', ('jr', 'v.vi[%d] * 8u' % is_, 'true', it)
+    if op == 0x28: return '', ('b', tgt, 'VuBr(v, %d) == VuBr(v, %d)' % (it, is_), None)
+    if op == 0x29: return '', ('b', tgt, 'VuBr(v, %d) != VuBr(v, %d)' % (it, is_), None)
+    br1 = {0x2C: '<', 0x2D: '>', 0x2E: '<=', 0x2F: '>='}
+    if op in br1: return '', ('b', tgt, 'VuBr(v, %d) %s 0' % (is_, br1[op]), None)
+    if op == 0x40:
+        f = w & 63
+        if f == 0x30: return 'VuSetVi(v, %d, v.vi[%d] + v.vi[%d]);' % (id_, is_, it), None
+        if f == 0x31: return 'VuSetVi(v, %d, v.vi[%d] - v.vi[%d]);' % (id_, is_, it), None
+        if f == 0x32: return 'VuSetVi(v, %d, v.vi[%d] + %d);' % (it, is_, sx(w >> 6 & 31, 5)), None
+        if f == 0x34: return 'VuSetVi(v, %d, v.vi[%d] & v.vi[%d]);' % (id_, is_, it), None
+        if f == 0x35:
+            if id_ == 0: return '', None
+            return 'VuSetVi(v, %d, v.vi[%d] | v.vi[%d]);' % (id_, is_, it), None
+        if f >= 0x3C:
+            x = ((w >> 6 & 31) << 2) | (f & 3)
+            if x == 0x30:
+                if ft == 0: return '', None
+                return 'VuStall(v, %d); %s' % (fs, ' '.join('v.vf[%d].u[%d] = v.vf[%d].u[%d];' % (ft, j, fs, j) for j in L)), None
+            if x == 0x31:
+                if ft == 0: return '', None
+                return 'VuStall(v, %d); { const Vf s = v.vf[%d]; %s }' % (fs, fs, ' '.join('v.vf[%d].u[%d] = s.u[%d];' % (ft, j, (j + 1) & 3) for j in L)), None
+            if x == 0x34: return load('v.vi[%d]' % is_) + ' VuSetVi(v, %d, v.vi[%d] + 1);' % (is_, is_), None
+            if x == 0x35: return store('v.vi[%d]' % it) + ' VuSetVi(v, %d, v.vi[%d] + 1);' % (it, it), None
+            if x == 0x36: return 'VuSetVi(v, %d, v.vi[%d] - 1); ' % (is_, is_) + load('v.vi[%d]' % is_), None
+            if x == 0x37: return 'VuSetVi(v, %d, v.vi[%d] - 1); ' % (it, it) + store('v.vi[%d]' % it), None
+            if x == 0x38:
+                return ('VuStall(v, %d); VuStall(v, %d); { const float a = VuIn(v.vf[%d].f[%d]), b = VuIn(v.vf[%d].f[%d]); '
+                        'VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); }'
+                        % (fs, ft, fs, fsf, ft, ftf)), None
+            if x == 0x39:
+                return 'VuStall(v, %d); VuDiv(v, std::sqrt(std::fabs(VuIn(v.vf[%d].f[%d]))), 7);' % (ft, ft, ftf), None
+            if x == 0x3A:
+                return ('VuStall(v, %d); VuStall(v, %d); { const float a = VuIn(v.vf[%d].f[%d]), b = std::sqrt(std::fabs(VuIn(v.vf[%d].f[%d]))); '
+                        'VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, a), 13); }' % (fs, ft, fs, fsf, ft, ftf)), None
+            if x == 0x3B: return 'VuWaitQ(v);', None
+            if x == 0x3C: return 'VuStall(v, %d); VuSetVi(v, %d, v.vf[%d].u[%d] & 0xFFFF);' % (fs, it, fs, fsf), None
+            if x == 0x3D:
+                if ft == 0: return '', None
+                return ' '.join('v.vf[%d].i[%d] = int16_t(v.vi[%d]);' % (ft, j, is_) for j in L), None
+            if x == 0x3E: return 'VuSetVi(v, %d, VuMem(v, v.vi[%d]).u[%d] & 0xFFFF);' % (it, is_, L[0]), None
+            if x == 0x3F: return '{ Vf& m = VuMem(v, v.vi[%d]); %s }' % (is_, ' '.join('m.u[%d] = v.vi[%d];' % (j, it) for j in L)), None
+            if x == 0x64:  # MFP
+                if ft == 0: return '', None
+                return '{ Vf pv; pv.f[0] = v.p; %s }' % ' '.join('v.vf[%d].u[%d] = pv.u[0];' % (ft, j) for j in L), None
+            if x == 0x73:  # ERLENG: the programs wait for P (WAITP) before MFP, so it is set at once
+                return ('VuStall(v, %d); { const float a = VuIn(v.vf[%d].f[0]), b = VuIn(v.vf[%d].f[1]), c = VuIn(v.vf[%d].f[2]); '
+                        'const float l = std::sqrt(a * a + b * b + c * c); v.p = VuF(l != 0.0f ? 1.0f / l : 3.40282347e38f); }'
+                        % (fs, fs, fs, fs)), None
+            if x == 0x7B: return '', None  # WAITP
+            if x == 0x68: return 'VuSetVi(v, %d, v.top);' % it, None
+            if x == 0x69: return 'VuSetVi(v, %d, v.itop);' % it, None
+            if x == 0x6C: return 'GifPath1(v.mem, v.vi[%d]);' % is_, None
+    raise Unsupported('lower %08x at %04X' % (w, pc))
+
+
+# ---------------------------------------------------------------- program ----
+def decode(img, pc):
+    lo, up = struct.unpack_from('<II', img, pc)
+    reads, comp, commit = upper(up)
+    if up >> 31 & 1:
+        lcode, br = 'v.i = %s;' % float_lit(lo), None
+    else:
+        lcode, br = lower(lo, pc)
+    return dict(pc=pc, up=up, lo=lo, reads=reads, comp=comp, commit=commit, lcode=lcode, br=br, e=bool(up >> 30 & 1))
+
+
+def float_lit(u):
+    return 'VuBits(0x%08Xu)' % u
+
+
+def pair_code(d):
+    parts = ['v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++;', d['reads'], '{', d['comp'], d['lcode'], d['commit'], '}']
+    return ' '.join(p for p in parts if p)
+
+
+def reach(img, seeds):
+    seen, queue, walked = {}, list(seeds), set()
+    while queue:
+        pc = queue.pop()
+        while pc not in walked and 0 <= pc < len(img):
+            d = seen.get(pc) or decode(img, pc)
+            seen[pc] = d
+            walked.add(pc)
+            br = d['br']
+            if d['e']:
+                if pc + 8 not in seen:
+                    seen[pc + 8] = decode(img, pc + 8)
+                break
+            if br:
+                kind, tgt, cond, link = br
+                if pc + 8 not in seen:
+                    seen[pc + 8] = decode(img, pc + 8)
+                if link is not None:
+                    queue.append(pc + 16)  # return point, reached through jr
+                if kind == 'b':
+                    queue.append(tgt)
+                    if cond == 'true':
+                        break
+                    queue.append(pc + 16)
+                    break
+                break  # jr
+            pc += 8
+    return seen, walked
+
+
+def table_entries(img):
+    out, pc = [], 0x1B08
+    while pc + 8 <= len(img):
+        lo, up = struct.unpack_from('<II', img, pc)
+        if (lo >> 25) != 0x21:  # bal
+            break
+        out.append(pc)
+        pc += 0x28
+    return out
+
+
+def main(argv):
+    name = 'Vu1Exec'  # --name Vu0Exec: the VU0 image (src/hal/vu0_gen.cpp), entries are its vcallms targets
+    if '--name' in argv:
+        k = argv.index('--name')
+        name = argv[k + 1]
+        argv = argv[:k] + argv[k + 2:]
+    img = open(argv[0], 'rb').read()
+    img += b'\0' * (0x4000 - len(img))
+    seeds = [int(a, 0) for a in argv[2:]]
+    if not seeds:
+        # each table entry is "bal init" and can also be entered one pair later (no init)
+        for pc in table_entries(img):
+            seeds += [pc, pc + 8]
+        # the routines below the table are entered through ITOP (jr vi1) with addresses the
+        # game keeps in its data, so every pair there can be an entry
+        seeds += range(0x58, 0x1B08, 8)
+    # the entries load the address of their program into vi15 (iaddiu vi15, vi0, n) and the
+    # common code jumps through it: those are code too
+    while True:
+        seen, walked = reach(img, seeds)
+        more = set()
+        for pc in walked:
+            w = struct.unpack_from('<I', img, pc)[0]
+            if (w >> 25) == 0x08 and ((w >> 16) & 31) == 15 and ((w >> 11) & 31) == 0:
+                t = (((w >> 10) & 0x7800) | (w & 0x7FF)) * 8
+                if t not in walked and t < len(img):
+                    more.add(t)
+        if not more:
+            break
+        seeds += sorted(more)
+    labels = sorted(walked)
+    L = ['// Generated by tools/vu1_translate.py from %s: do not edit.' % argv[0].replace('\\', '/'),
+         '// Entries: %s' % ' '.join('%04X' % s for s in seeds),
+         '#include "hal/vu1_rt.h"', '',
+         '#pragma clang diagnostic ignored "-Wunused-label"',
+         'namespace hal', '{', 'uint32_t %s(Vu1& v, uint32_t pc)' % name, '{', '    uint32_t jt = pc;',
+         'dispatch:', '    switch (jt)', '    {']
+    for pc in labels:
+        L.append('    case 0x%04X: goto L_%04X;' % (pc, pc))
+    L += ['    default: v.bad = jt; return 0xFFFFFFFFu;', '    }']
+    for pc in labels:
+        d = seen[pc]
+        L.append('L_%04X:' % pc)
+        L.append('    ' + pair_code(d))
+        if d['e']:
+            nxt = seen[pc + 8]
+            L.append('    ' + pair_code(nxt))
+            L.append('    return 0x%04X;' % (pc + 16))
+            continue
+        if d['br']:
+            kind, tgt, cond, link = d['br']
+            nxt = seen[pc + 8]
+            if nxt['br'] or nxt['e']:
+                raise Unsupported('branch in delay slot at %04X' % pc)
+            pre = []
+            if kind == 'jr':
+                pre.append('{ const uint32_t tj = %s;' % tgt)
+            else:
+                pre.append('{ const bool tk = %s;' % cond)
+            if link is not None:
+                pre.append('VuSetVi(v, %d, 0x%X);' % (link, (pc + 16) // 8))
+            L.append('    ' + ' '.join(pre))
+            L.append('    ' + pair_code(nxt))
+            if kind == 'jr':
+                L.append('    jt = tj; goto dispatch; }')
+            elif cond == 'true':
+                L.append('    (void)tk; goto L_%04X; }' % tgt)
+            else:
+                L.append('    if (tk) goto L_%04X; goto L_%04X; }' % (tgt, pc + 16))
+            continue
+        if pc + 8 not in walked:
+            raise Unsupported('falls off reachable code at %04X' % pc)
+        idx = labels.index(pc)
+        if idx + 1 >= len(labels) or labels[idx + 1] != pc + 8:
+            L.append('    goto L_%04X;' % (pc + 8))
+    L += ['}', '}', '']
+    open(argv[1], 'w', newline='\n').write('\n'.join(L))
+    print('%d entries, %d instruction pairs -> %s' % (len(seeds), len(labels), argv[1]))
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 3:
+        print(__doc__)
+        sys.exit(1)
+    main(sys.argv[1:])

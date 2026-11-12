@@ -1,0 +1,366 @@
+#include "presenter.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cwchar>
+
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <windows.h>
+#include <wrl/client.h>
+
+#include "log.h"
+#include "precise_sleep.h"
+#include "settings.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+constexpr UINT kBuffers = 3;
+
+struct Presenter
+{
+    HWND window = nullptr;
+    bool closed = false;
+    bool fullscreen = false;
+    RECT windowedRect{};
+    UINT width = 0, height = 0;
+    bool resizePending = false;
+    bool tearing = false;
+
+    ComPtr<IDXGIFactory6> factory;
+    ComPtr<ID3D12Device> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<IDXGISwapChain3> swapChain;
+    ComPtr<ID3D12DescriptorHeap> rtvHeap;
+    UINT rtvStride = 0;
+    ComPtr<ID3D12Resource> backBuffers[kBuffers];
+    ComPtr<ID3D12CommandAllocator> allocators[kBuffers];
+    ComPtr<ID3D12GraphicsCommandList> list;
+    ComPtr<ID3D12Fence> fence;
+    UINT64 fenceValues[kBuffers] = {};
+    UINT64 nextFence = 1;
+    HANDLE fenceEvent = nullptr;
+    std::chrono::steady_clock::time_point nextFrame{};
+};
+
+Presenter g_p;
+
+void Check(HRESULT hr, const char* what)
+{
+    if (FAILED(hr))
+        Fatal("presenter: %s failed (%08lX)", what, hr);
+}
+
+void WaitIdle()
+{
+    if (!g_p.queue)
+        return;
+    const UINT64 v = g_p.nextFence++;
+    g_p.queue->Signal(g_p.fence.Get(), v);
+    if (g_p.fence->GetCompletedValue() < v)
+    {
+        g_p.fence->SetEventOnCompletion(v, g_p.fenceEvent);
+        WaitForSingleObject(g_p.fenceEvent, INFINITE);
+    }
+}
+
+void CreateTargets()
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_p.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    for (UINT i = 0; i < kBuffers; i++)
+    {
+        Check(g_p.swapChain->GetBuffer(i, IID_PPV_ARGS(&g_p.backBuffers[i])), "GetBuffer");
+        g_p.device->CreateRenderTargetView(g_p.backBuffers[i].Get(), nullptr, rtv);
+        rtv.ptr += g_p.rtvStride;
+    }
+}
+
+void Resize(UINT w, UINT h)
+{
+    if (!g_p.swapChain || w == 0 || h == 0 || (w == g_p.width && h == g_p.height))
+        return;
+    WaitIdle();
+    for (auto& b : g_p.backBuffers)
+        b.Reset();
+    Check(g_p.swapChain->ResizeBuffers(kBuffers, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, g_p.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0),
+        "ResizeBuffers");
+    g_p.width = w, g_p.height = h;
+    CreateTargets();
+    Log("presenter: output %ux%u (%.3f:1)", w, h, double(w) / double(h));
+}
+
+// Borderless fullscreen over the window's current monitor (Alt+Enter toggles). No exclusive mode:
+// flip-model swap chains get independent flip in a borderless window anyway.
+void SetFullscreen(bool on)
+{
+    if (on == g_p.fullscreen)
+        return;
+    g_p.fullscreen = on;
+    if (on)
+    {
+        GetWindowRect(g_p.window, &g_p.windowedRect);
+        MONITORINFO mi{ sizeof(mi) };
+        GetMonitorInfoW(MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST), &mi);
+        SetWindowLongW(g_p.window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(g_p.window, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+            mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    }
+    else
+    {
+        SetWindowLongW(g_p.window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        const RECT& r = g_p.windowedRect;
+        SetWindowPos(g_p.window, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER);
+    }
+}
+
+LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+    case WM_CLOSE:
+        g_p.closed = true;
+        return 0;
+    case WM_SIZE:
+        g_p.resizePending = true;
+        return 0;
+    case WM_SYSKEYDOWN:
+        if (wp == VK_RETURN && (lp & (1 << 29)))
+        {
+            SetFullscreen(!g_p.fullscreen);
+            return 0;
+        }
+        break;
+    case WM_APP + 1: // PresenterEndFrame's FPS count (posted, since presenting runs on another thread)
+    {
+        wchar_t title[64];
+        swprintf(title, 64, L"GT4 PC - %u fps", unsigned(wp));
+        SetWindowTextW(hwnd, title);
+        return 0;
+    }
+    case WM_SYSCHAR:
+        if (wp == VK_RETURN)
+            return 0; // no beep on Alt+Enter
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void ClearRect(D3D12_CPU_DESCRIPTOR_HANDLE rtv, LONG x, LONG y, LONG w, LONG h, float r, float g, float b)
+{
+    const float color[4] = { r, g, b, 1.0f };
+    const D3D12_RECT rect{ x, y, x + w, y + h };
+    g_p.list->ClearRenderTargetView(rtv, color, 1, &rect);
+}
+}
+
+bool PresenterInit()
+{
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const Settings& s = GetSettings();
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = WindowProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"gt4port";
+    wc.hbrBackground = HBRUSH(GetStockObject(BLACK_BRUSH));
+    RegisterClassW(&wc);
+
+    RECT r{ 0, 0, LONG(s.width), LONG(s.height) };
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForSystem());
+    g_p.window = CreateWindowExW(0, wc.lpszClassName, L"GT4 PC", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+        r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!g_p.window)
+        Fatal("presenter: CreateWindow failed (%lu)", GetLastError());
+
+    if (getenv("GT4_D3D12_DEBUG"))
+    {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))
+        {
+            debug->EnableDebugLayer();
+            Log("presenter: D3D12 debug layer on");
+        }
+    }
+    Check(CreateDXGIFactory2(0, IID_PPV_ARGS(&g_p.factory)), "CreateDXGIFactory2");
+    Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
+    D3D12_COMMAND_QUEUE_DESC qd{};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    Check(g_p.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g_p.queue)), "CreateCommandQueue");
+
+    BOOL tearing = FALSE;
+    g_p.factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing));
+    g_p.tearing = tearing != FALSE;
+
+    RECT client{};
+    GetClientRect(g_p.window, &client);
+    g_p.width = UINT(client.right), g_p.height = UINT(client.bottom);
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = g_p.width;
+    sd.Height = g_p.height;
+    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = kBuffers;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.Flags = g_p.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    ComPtr<IDXGISwapChain1> sc1;
+    Check(g_p.factory->CreateSwapChainForHwnd(g_p.queue.Get(), g_p.window, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
+    g_p.factory->MakeWindowAssociation(g_p.window, DXGI_MWA_NO_ALT_ENTER); // we handle Alt+Enter
+    Check(sc1.As(&g_p.swapChain), "IDXGISwapChain3");
+
+    D3D12_DESCRIPTOR_HEAP_DESC hd{};
+    hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    hd.NumDescriptors = kBuffers;
+    Check(g_p.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_p.rtvHeap)), "CreateDescriptorHeap");
+    g_p.rtvStride = g_p.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    CreateTargets();
+    for (auto& a : g_p.allocators)
+        Check(g_p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
+    Check(g_p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_p.allocators[0].Get(), nullptr, IID_PPV_ARGS(&g_p.list)),
+        "CreateCommandList");
+    g_p.list->Close();
+    Check(g_p.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_p.fence)), "CreateFence");
+    g_p.fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+
+    if (s.fullscreen)
+        SetFullscreen(true);
+    Log("presenter: D3D12 up, output %ux%u, tearing %s", g_p.width, g_p.height, g_p.tearing ? "supported" : "not supported");
+    g_p.nextFrame = std::chrono::steady_clock::now();
+    return true;
+}
+
+bool PresenterPump()
+{
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+    {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    if (g_p.resizePending)
+    {
+        g_p.resizePending = false;
+        RECT client{};
+        GetClientRect(g_p.window, &client);
+        Resize(UINT(client.right), UINT(client.bottom));
+    }
+    return !g_p.closed;
+}
+
+void PresenterOutputSize(uint32_t& width, uint32_t& height) { width = g_p.width, height = g_p.height; }
+
+namespace
+{
+UINT g_frameIndex = 0;
+D3D12_RESOURCE_BARRIER g_backBarrier{};
+}
+
+ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
+{
+    if (IsIconic(g_p.window))
+    {
+        Sleep(16);
+        return nullptr;
+    }
+    const UINT index = g_p.swapChain->GetCurrentBackBufferIndex();
+    g_frameIndex = index;
+    if (g_p.fence->GetCompletedValue() < g_p.fenceValues[index])
+    {
+        g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
+        WaitForSingleObject(g_p.fenceEvent, INFINITE);
+    }
+    g_p.allocators[index]->Reset();
+    g_p.list->Reset(g_p.allocators[index].Get(), nullptr);
+
+    D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
+    barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = g_p.backBuffers[index].Get();
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    g_p.list->ResourceBarrier(1, &barrier);
+
+    rtv = g_p.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += SIZE_T(index) * g_p.rtvStride;
+    const float black[4] = { 0, 0, 0, 1 };
+    g_p.list->ClearRenderTargetView(rtv, black, 0, nullptr);
+    return g_p.list.Get();
+}
+
+ID3D12Resource* PresenterBackBuffer() { return g_p.backBuffers[g_frameIndex].Get(); }
+
+void PresenterEndFrame()
+{
+    D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
+    std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+    g_p.list->ResourceBarrier(1, &barrier);
+    g_p.list->Close();
+    ID3D12CommandList* lists[] = { g_p.list.Get() };
+    g_p.queue->ExecuteCommandLists(1, lists);
+
+    const Settings& s = GetSettings();
+    const bool vsync = s.vsync;
+    g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
+    g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
+
+    // FPS in the title bar, once a second
+    {
+        static unsigned frames = 0;
+        static auto since = std::chrono::steady_clock::now();
+        frames++;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - since >= std::chrono::seconds(1))
+        {
+            const double secs = std::chrono::duration<double>(now - since).count();
+            PostMessageW(g_p.window, WM_APP + 1, WPARAM(frames / secs + 0.5), 0);
+            frames = 0;
+            since = now;
+        }
+    }
+
+    // Frame cap (the game's 60 Hz tick until frame interpolation exists).
+    if (s.maxFps)
+    {
+        g_p.nextFrame += std::chrono::nanoseconds(1'000'000'000LL / s.maxFps);
+        const auto now = std::chrono::steady_clock::now();
+        if (g_p.nextFrame < now - std::chrono::milliseconds(50))
+            g_p.nextFrame = now; // fell far behind (a drag, a breakpoint): don't sprint to catch up
+        PreciseSleepUntil(g_p.nextFrame, 500);
+    }
+}
+
+void PresenterWaitIdle() { WaitIdle(); }
+
+void PresenterDrawTestFrame(uint64_t frame)
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv;
+    if (!PresenterBeginFrame(rtv))
+        return;
+    // Calibration image: the picture rectangle (dark blue), the 16:9 area (blue) and the 4:3 area
+    // (light blue) centred in it, and a bar sweeping the full picture width each second so tearing
+    // and pacing are visible.
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    ClearRect(rtv, LONG(px), LONG(py), LONG(pw), LONG(ph), 0.05f, 0.08f, 0.20f);
+    const LONG w169 = std::min<LONG>(LONG(pw), LONG(ph * 16 / 9)), w43 = std::min<LONG>(LONG(pw), LONG(ph * 4 / 3));
+    ClearRect(rtv, LONG(px + (pw - w169) / 2), LONG(py), w169, LONG(ph), 0.10f, 0.18f, 0.40f);
+    ClearRect(rtv, LONG(px + (pw - w43) / 2), LONG(py), w43, LONG(ph), 0.16f, 0.30f, 0.60f);
+    const LONG barX = LONG(px + (frame % 60) * pw / 60);
+    ClearRect(rtv, barX, LONG(py), std::max<LONG>(4, LONG(pw / 120)), LONG(ph), 0.95f, 0.75f, 0.20f);
+    PresenterEndFrame();
+}
+
+void PresenterShutdown()
+{
+    WaitIdle();
+    if (g_p.window)
+        DestroyWindow(g_p.window);
+}
+
+ID3D12Device* RenderDevice() { return g_p.device.Get(); }
+ID3D12CommandQueue* RenderQueue() { return g_p.queue.Get(); }

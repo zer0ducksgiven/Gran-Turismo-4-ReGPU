@@ -1,0 +1,180 @@
+// Runtime for VU1 microcode translated by tools/vu1_translate.py (src/hal/vu1_gen.cpp).
+//
+// Register values are applied in program order: the VU interlocks on vf/vi data hazards, so a
+// read always sees the latest write. Only the things the VU does NOT interlock are timed, with a
+// cycle count (one per instruction pair, plus stalls on vf hazards and FDIV):
+//   - Q: div/sqrt/rsqrt results appear 7 (13 for rsqrt) cycles after issue; reading Q earlier
+//     gets the previous Q (waitq waits).
+//   - MAC/status/clip flags: an FMAC result's flags become visible 4 cycles after issue.
+//   - a conditional branch reads a vi written by the instruction just before it as the old value.
+// Within one pair the lower instruction reads the registers before the upper one writes.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+namespace hal
+{
+union Vf
+{
+    float f[4];
+    uint32_t u[4];
+    int32_t i[4];
+};
+
+struct FlagHist
+{
+    uint64_t ready[8] = {};
+    uint32_t val[8] = {};
+    uint32_t head = 0;
+    void Push(uint64_t at, uint32_t v)
+    {
+        head = (head + 1) & 7;
+        ready[head] = at;
+        val[head] = v;
+    }
+    uint32_t Read(uint64_t now) const
+    {
+        for (uint32_t k = 0; k < 8; k++)
+        {
+            const uint32_t i = (head - k) & 7;
+            if (ready[i] <= now)
+                return val[i];
+        }
+        return val[(head + 1) & 7];
+    }
+    uint32_t Latest() const { return val[head]; }
+};
+
+struct Vu1
+{
+    Vf vf[32];
+    Vf acc;
+    uint16_t vi[16];
+    float q = 0, qNew = 0, i = 0;
+    float p = 0;
+    uint64_t qReady = 0, cyc = 0;
+    uint64_t vfReady[32] = {};
+    FlagHist mac, stat, clip;
+    int bk = -1, pbk = -1; // vi written by the previous instruction and its old value (branch reads)
+    uint16_t bkv = 0, pbkv = 0;
+    uint32_t top = 0, itop = 0;
+    uint32_t bad = 0; // the jump target Vu1Exec had no code for
+    uint8_t* mem = nullptr; // 16 KB data memory
+};
+
+// the VU has no infinities or NaNs: results saturate at +-max
+inline float VuF(float x)
+{
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    if ((u & 0x7F800000) == 0x7F800000)
+        u = (u & 0x80000000) | 0x7F7FFFFF;
+    else if ((u & 0x7F800000) == 0)
+        u &= 0x80000000; // denormals flush to zero
+    memcpy(&x, &u, 4);
+    return x;
+}
+inline float VuBits(uint32_t u)
+{
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+// operands: exponent 255 is a large number, not inf/NaN
+inline float VuIn(float x) { return VuF(x); }
+
+inline void VuStall(Vu1& v, int r)
+{
+    if (r && v.vfReady[r] > v.cyc)
+        v.cyc = v.vfReady[r];
+}
+inline float VuQ(Vu1& v)
+{
+    if (v.cyc >= v.qReady)
+        v.q = v.qNew;
+    return v.q;
+}
+inline void VuWaitQ(Vu1& v)
+{
+    if (v.cyc < v.qReady)
+        v.cyc = v.qReady;
+    v.q = v.qNew;
+}
+inline void VuDiv(Vu1& v, float r, int lat)
+{
+    VuWaitQ(v);
+    v.qNew = VuF(r);
+    v.qReady = v.cyc + lat;
+}
+
+// write lanes `dest` (x=8,y=4,z=2,w=1) of `t` to a register, with MAC/status flags
+inline void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t)
+{
+    uint32_t mac = 0;
+    for (int j = 0; j < 4; j++)
+    {
+        if (!(dest & (8 >> j)))
+            continue;
+        const float x = VuF(t[j]);
+        if (x == 0.0f) mac |= 8u >> j;
+        if (std::signbit(x)) mac |= 0x80u >> j;
+        if (reg != 0)
+            d->f[j] = x;
+    }
+    const uint32_t old = v.stat.Latest();
+    uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+    st |= (old & 0xFC0) | (st << 6);
+    v.mac.Push(v.cyc + 4, mac);
+    v.stat.Push(v.cyc + 4, st);
+    if (reg > 0)
+        v.vfReady[reg] = v.cyc + 4;
+}
+
+inline void VuClip(Vu1& v, const Vf& s, float w)
+{
+    const float a = std::fabs(VuIn(w));
+    uint32_t c = 0;
+    for (int j = 0; j < 3; j++)
+    {
+        const float x = VuIn(s.f[j]);
+        if (x > a) c |= 1u << (j * 2);
+        if (x < -a) c |= 2u << (j * 2);
+    }
+    v.clip.Push(v.cyc + 4, ((v.clip.Latest() << 6) | c) & 0xFFFFFF);
+}
+
+inline void VuSetVi(Vu1& v, int r, uint32_t x)
+{
+    if (r == 0)
+        return;
+    v.bk = r;
+    v.bkv = v.vi[r];
+    v.vi[r] = uint16_t(x);
+}
+// a flag instruction's result (FMAND, FSAND, FCAND, FCGET, ...): a branch right after it reads
+// the new value (PCSX2's microVU: no VI backup when the writer reads flags)
+inline void VuSetViFlag(Vu1& v, int r, uint32_t x)
+{
+    if (r != 0)
+        v.vi[r] = uint16_t(x);
+}
+// a branch's view of vi r: the value before the previous instruction's write
+inline int16_t VuBr(const Vu1& v, int r) { return int16_t(r == v.pbk ? v.pbkv : v.vi[r]); }
+
+inline Vf& VuMem(Vu1& v, uint32_t a) { return *reinterpret_cast<Vf*>(v.mem + (a & 0x3FF) * 16); }
+
+inline int32_t VuFtoi(float x, float scale)
+{
+    const double d = double(VuIn(x)) * scale;
+    if (d >= 2147483647.0) return 0x7FFFFFFF;
+    if (d <= -2147483648.0) return int32_t(0x80000000);
+    return int32_t(d);
+}
+
+void GifPath1(const uint8_t* mem, uint32_t qaddr);
+
+// the translated programs: run from `pc` (byte address) to the end (E bit); returns the address
+// after the end, or 0xFFFFFFFF if `pc` isn't a translated entry
+uint32_t Vu1Exec(Vu1& v, uint32_t pc);
+}

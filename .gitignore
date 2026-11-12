@@ -1,0 +1,19 @@
+/build/
+/ref/
+*.iso
+*.bin
+*.img
+*.VOL
+CORE.GT4
+gt4.ini
+*.log
+/tools/llvm/
+/tools/dl/
+/third_party/gt4-decomp/
+__pycache__/
+# run outputs and reference captures (game imagery, regenerated each run)
+/frame_*.png
+/port_arc*/
+/ref_pcsx2/
+/prof.txt
+/tools/pcsx2*/

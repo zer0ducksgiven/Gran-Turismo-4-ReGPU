@@ -1,0 +1,55 @@
+cmake_minimum_required(VERSION 3.25)
+project(gt4pc C CXX)
+
+# 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
+# data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
+# x86 MSVC environment and clang-cl.
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # clang-cl is the target compiler: the decompiled sources lean on GCC extensions MSVC lacks.
+    # MSVC builds the host layer for now.
+    message(WARNING "Building with ${CMAKE_CXX_COMPILER_ID}; install Visual Studio's C++ Clang tools for clang-cl")
+endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR "gt4pc is a 32-bit build (use build.cmd)")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+include(FetchContent)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5) # zlib's own CMakeLists predates CMake 4
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(zlib
+    URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+    URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+FetchContent_MakeAvailable(zlib)
+
+file(GLOB_RECURSE GT4_SOURCES CONFIGURE_DEPENDS src/host/*.cpp src/host/*.h src/disc/*.cpp src/disc/*.h src/hal/*.cpp src/hal/*.h src/main.cpp)
+# The game code (docs/GAME-BUILD.md): tools/port_link.py writes build/game/gt4game.lib and the
+# link options it needs (name redirections). Without it gt4pc builds without the game.
+set(GT4_GAME_LIB "${CMAKE_SOURCE_DIR}/build/game/gt4game.lib")
+if(NOT EXISTS "${GT4_GAME_LIB}")
+    list(FILTER GT4_SOURCES EXCLUDE REGEX "src/hal/game\\.cpp$")
+endif()
+add_executable(gt4pc ${GT4_SOURCES})
+target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
+target_compile_definitions(gt4pc PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(gt4pc PRIVATE -msse4.1 -fno-strict-aliasing)
+else()
+    target_compile_options(gt4pc PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
+endif()
+target_link_libraries(gt4pc PRIVATE zlibstatic d3d12 dxgi d3dcompiler bcrypt winmm onecore)
+# The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
+# (src/hal/memory.h); the default 0x00400000 would collide with it.
+target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /BASE:0x60000000 /MAP /SAFESEH:NO)
+if(EXISTS "${GT4_GAME_LIB}")
+    target_compile_definitions(gt4pc PRIVATE GT4_HAVE_GAME=1)
+    # /FORCE:MULTIPLE: some decomp sources also define helpers they inlined (docs/GAME-BUILD.md).
+    # The two /INCLUDEs pull in the function table (which references every game function) and
+    # the object carrying the name redirections as linker directives (tools/port_link.py).
+    target_link_options(gt4pc PRIVATE "/INCLUDE:_gt4_functable" "/INCLUDE:_gt4_alternates_anchor" /FORCE:MULTIPLE)
+    target_link_libraries(gt4pc PRIVATE "${GT4_GAME_LIB}")
+    set_property(TARGET gt4pc APPEND PROPERTY LINK_DEPENDS "${GT4_GAME_LIB}")
+endif()

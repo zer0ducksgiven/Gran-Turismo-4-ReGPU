@@ -1,0 +1,33 @@
+#pragma once
+// Window and D3D12 swap chain. The swap chain always matches the window's client area in physical
+// pixels, so any resolution and any aspect (ultrawide included) is drawn at native size; the game
+// picture is placed inside it by Settings::PictureRect. Structure follows ReGPU's presenter
+// (src/render/presenter.cpp there), without its Xenos coupling.
+#include <cstdint>
+
+struct ID3D12Device;
+struct ID3D12CommandQueue;
+struct ID3D12GraphicsCommandList;
+struct ID3D12Resource;
+
+bool PresenterInit();
+// Pumps window messages; false once the window is closed.
+bool PresenterPump();
+// Current output size (the swap chain).
+void PresenterOutputSize(uint32_t& width, uint32_t& height);
+// Draws a frame. Until the GS back end exists this is a calibration image: black bars, the game
+// picture rectangle, and the 4:3 and 16:9 areas inside it.
+void PresenterDrawTestFrame(uint64_t frame);
+void PresenterShutdown();
+
+// A frame drawn by someone else (the GS renderer): the command list is open, the back buffer is
+// cleared to black and bound for rendering at `rtv`; EndFrame submits and presents. Begin returns
+// null when the window is minimised (then skip the frame and do not call End).
+struct D3D12_CPU_DESCRIPTOR_HANDLE;
+ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv);
+void PresenterEndFrame();
+void PresenterWaitIdle();
+ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
+
+ID3D12Device* RenderDevice();
+ID3D12CommandQueue* RenderQueue();

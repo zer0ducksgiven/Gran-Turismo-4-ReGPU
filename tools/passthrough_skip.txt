@@ -1,0 +1,10 @@
+# sources the asm-argument fixer leaves alone (its rewrite stops them compiling)
+engine/unit_0046A050/func_0047FD60.cpp
+media/unit_001C0E78/func_001C1850.cpp
+media/unit_001C0E78/func_001C18B0.cpp
+network/unit_00494578/func_004A20C8.cpp
+network/unit_00494578/func_004A23F0.cpp
+network/unit_00494578/func_004EF238.cpp
+race/unit_00343220/AutomobileControlRecord__Manager__save.cpp
+runtime/unit_0059BE80/__divdi3.c
+runtime/unit_0059BE80/__moddi3.c

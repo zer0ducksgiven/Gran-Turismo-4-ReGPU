@@ -1,0 +1,478 @@
+// The GS back end: register state, vertex queue and drawing kicks, local-memory uploads.
+//
+// The GS draws a primitive when a vertex write (XYZ2/XYZF2) completes one; its state then
+// (PRIM, the context registers TEX0/ALPHA/TEST/FRAME/ZBUF/...) travels with it. Primitives are
+// gathered per frame and handed to the D3D12 renderer at each VBLANK; uploads (BITBLTBUF/TRXPOS/
+// TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
+// layout, from which the renderer decodes textures.
+#include <iterator>
+#include "hal/gs.h"
+#include "hal/gs_mem.h"
+
+#include <intrin.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <condition_variable>
+#include <unordered_map>
+
+#include "hal/kernel.h"
+#include "host/log.h"
+#include <chrono>
+
+namespace
+{
+std::mutex g_mutex;
+std::condition_variable g_frameReady;
+uint64_t g_regs[0x100];
+uint64_t g_prim = 0;
+// the drawing attributes (IIP..CTXT): PRIM's own with PRMODECONT.AC set, else PRMODE's; the type is always PRIM's
+const bool g_prmodecontReset = (g_regs[0x1A] = 1, true); // PRMODECONT.AC is 1 after reset
+uint64_t Attr() { return (g_regs[0x1A] & 1) ? g_prim : ((g_prim & 7) | (g_regs[0x1B] & 0x7F8)); }
+uint32_t g_rgbaq = 0xFF808080;
+float g_q = 1.0f;
+float g_s = 0, g_t = 0;
+uint32_t g_u = 0, g_v = 0;
+hal::GsVertex g_queue[3];
+int g_queued = 0;
+hal::GsFrame g_building, g_done;
+bool g_haveDone = false;
+uint64_t g_frameNumber = 0;
+uint64_t g_primCount = 0, g_uploadCount = 0;
+// Decoded textures kept across uploads and frames. An entry stays valid until an upload touches
+// one of the 8 KB pages of local memory it was decoded from (texels or CLUT).
+struct TexEntry
+{
+    std::shared_ptr<hal::GsTexture> tex; // null: no decoder for the format
+    uint64_t pages[8] = {};              // pages read, one bit each (512 pages of 8 KB)
+    uint64_t stamp = 0;                  // g_uploadCount when decoded
+    uint64_t frame = ~0ull;              // g_frameNumber of the frame whose list holds it at `index`
+    int index = -1;
+};
+std::unordered_map<uint64_t, TexEntry> g_texCache;
+uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
+// g_uploadCount + 1 at the last draw into the frame buffer that starts at each page: a texture read
+// there after that, with no upload in between, reads what was drawn (the renderer's target), not
+// local memory, which drawing does not fill
+uint64_t g_fbDrawn[512];
+uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
+uint64_t g_buildSerial = 0; // identifies the frame being built
+alignas(64) uint8_t g_mem[4u << 20];
+
+// page of local memory holding pixel (x, y) of a buffer in format psm
+uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    using namespace hal::gsmem;
+    switch (psm)
+    {
+    case 0x02: return Addr16(bp, bw, x, y) >> 13;
+    case 0x0A: return Addr16(bp, bw, x, y, true) >> 13;
+    case 0x13: return Addr8(bp, bw, x, y) >> 13;
+    case 0x14: return Nib4(bp, bw, x, y) >> 14;
+    default: return Addr32(bp, bw, x, y) >> 13;
+    }
+}
+
+// image transfer state
+uint32_t g_trxX = 0, g_trxY = 0, g_trxLeft = 0;
+
+float AsFloat(uint32_t v)
+{
+    float f;
+    memcpy(&f, &v, 4);
+    return f;
+}
+
+int PrimVertices(int type)
+{
+    switch (type)
+    {
+    case 0: return 1;
+    case 1: case 2: case 6: return 2;
+    default: return 3;
+    }
+}
+
+void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
+{
+    const int ctx = (Attr() >> 9) & 1; // CTXT
+    const uint64_t xyoffset = g_regs[0x18 + ctx];
+    hal::GsVertex v;
+    v.x = (float(xyz_x) - float(xyoffset & 0xFFFF)) / 16.0f;
+    v.y = (float(xyz_y) - float((xyoffset >> 32) & 0xFFFF)) / 16.0f;
+    v.z = z;
+    v.rgba = g_rgbaq;
+    v.fog = fog;
+    const bool fst = (Attr() >> 8) & 1;
+    if (fst)
+    {
+        v.s = float(g_u) / 16.0f;
+        v.t = float(g_v) / 16.0f;
+        v.q = 1.0f;
+    }
+    else
+    {
+        v.s = g_s;
+        v.t = g_t;
+        v.q = g_q;
+    }
+    const int type = int(g_prim & 7);
+    const int need = PrimVertices(type);
+    // the queue: strips and fans keep earlier vertices
+    if (g_queued < need)
+        g_queue[g_queued++] = v;
+    else
+    {
+        switch (type)
+        {
+        case 2: case 4: g_queue[0] = g_queue[1]; if (need == 3) g_queue[1] = g_queue[2]; g_queue[need - 1] = v; break; // strips
+        case 5: g_queue[1] = g_queue[2]; g_queue[2] = v; break;                                                        // fan
+        default: g_queue[0] = v; g_queued = 1; break;
+        }
+    }
+    if (!drawing || g_queued < need)
+        return;
+    hal::GsPrim p{};
+    p.type = type;
+    p.prim = uint32_t(Attr());
+    p.tex0 = g_regs[0x06 + ctx];
+    p.tex1 = g_regs[0x14 + ctx];
+    p.clamp = g_regs[0x08 + ctx];
+    p.alpha = g_regs[0x42 + ctx];
+    p.test = g_regs[0x47 + ctx];
+    p.frame = g_regs[0x4C + ctx];
+    p.zbuf = g_regs[0x4E + ctx];
+    p.scissor = g_regs[0x40 + ctx];
+    p.xyoffset = g_regs[0x18 + ctx];
+    p.texa = g_regs[0x3B];
+    p.count = need;
+    for (int i = 0; i < need; i++)
+        p.v[i] = g_queue[i];
+    const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
+    if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5] && texBp != uint32_t(p.frame & 0x1FF) * 32)
+        p.fbTex = int(texBp);
+    else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
+    {
+        const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull);
+        TexEntry& e = g_texCache[key];
+        bool valid = e.stamp != 0;
+        for (int w = 0; valid && w < 8; w++)
+            for (int b = 0; b < 64 && e.pages[w] >> b; b++)
+                if (((e.pages[w] >> b) & 1) && g_pageStamp[w * 64 + b] >= e.stamp) { valid = false; break; }
+        if (!valid)
+        {
+            auto t = std::make_shared<hal::GsTexture>();
+            e.tex = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t) ? std::move(t) : nullptr;
+            e.stamp = g_uploadCount + 1; // a later upload into one of its pages stamps that page >= this
+            e.frame = ~0ull;
+            memset(e.pages, 0, sizeof e.pages);
+            auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= 1ull << (pg & 63); };
+            const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
+            const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
+            for (uint32_t y = 0; y < th; y += 8)
+                for (uint32_t x = 0; x < tw; x += 8)
+                    mark(PageOf(psm, tbp, tbw, x, y));
+            if (hal::gsmem::TransferBits(psm) <= 8 && psm != 0x01)
+            {
+                const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
+                for (uint32_t y = 0; y < 16; y += 8)
+                    for (uint32_t x = 0; x < 16; x += 8)
+                        mark(PageOf(cpsm == 0 ? 0 : cpsm == 0xA ? 0x0A : 0x02, cbp, 1, x, y));
+            }
+        }
+        if (e.frame != g_buildSerial)
+        {
+            e.frame = g_buildSerial;
+            e.index = e.tex ? int(g_building.textures.size()) : -1;
+            if (e.tex)
+                g_building.textures.push_back(e.tex);
+        }
+        p.tex = e.index;
+    }
+    if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu)
+        g_fbDrawn[p.frame & 0x1FF] = g_uploadCount + 1;
+    g_building.prims.push_back(p);
+    g_primCount++;
+    if (type == 0 || type == 1 || type == 3 || type == 6)
+        g_queued = 0; // lists start over
+}
+
+// PSMCT32 local memory addressing (GS manual: page 64x32 pixels, blocks of 8x8 in a fixed order,
+// columns of 2 rows in a block). Other formats are stored through this layout for now.
+constexpr int kBlockTable32[4][8] = { { 0, 1, 4, 5, 16, 17, 20, 21 }, { 2, 3, 6, 7, 18, 19, 22, 23 },
+                                      { 8, 9, 12, 13, 24, 25, 28, 29 }, { 10, 11, 14, 15, 26, 27, 30, 31 } };
+constexpr int kColumnTable32[8][8] = { { 0, 1, 4, 5, 8, 9, 12, 13 }, { 2, 3, 6, 7, 10, 11, 14, 15 },
+                                       { 16, 17, 20, 21, 24, 25, 28, 29 }, { 18, 19, 22, 23, 26, 27, 30, 31 },
+                                       { 32, 33, 36, 37, 40, 41, 44, 45 }, { 34, 35, 38, 39, 42, 43, 46, 47 },
+                                       { 48, 49, 52, 53, 56, 57, 60, 61 }, { 50, 51, 54, 55, 58, 59, 62, 63 } };
+
+uint32_t Address32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    const uint32_t page = (y / 32) * (bw ? bw : 1) + x / 64;
+    const uint32_t block = kBlockTable32[(y / 8) & 3][(x / 8) & 7];
+    const uint32_t word = kColumnTable32[y & 7][x & 7];
+    return ((bp * 64 + page * 2048 + block * 64 + word) * 4) & ((4u << 20) - 1);
+}
+
+void Upload(const uint8_t* data, uint32_t qwc)
+{
+    const uint64_t bitbltbuf = g_regs[0x50], trxreg = g_regs[0x52], trxpos = g_regs[0x51];
+    const uint32_t dbp = uint32_t((bitbltbuf >> 32) & 0x3FFF);
+    const uint32_t dbw = uint32_t((bitbltbuf >> 48) & 0x3F);
+    const uint32_t dpsm = uint32_t((bitbltbuf >> 56) & 0x3F);
+    const uint32_t rrw = uint32_t(trxreg & 0xFFF);
+    const uint32_t dsax = uint32_t((trxpos >> 32) & 0x7FF), dsay = uint32_t((trxpos >> 48) & 0x7FF);
+    g_uploadCount++;
+    if (rrw == 0)
+        return;
+    // every format through its swizzled layout; the stream packs pixels at 32/24/16/8/4 bits,
+    // low nibble first for 4-bit
+    const uint32_t bits = hal::gsmem::TransferBits(dpsm);
+    if (!bits)
+        return;
+    const uint64_t total = uint64_t(qwc) * 128;
+    // The pages this chunk writes are stamped only if it changes what they hold: the game sends
+    // the same textures again every frame, and those need no new decode.
+    const uint32_t firstRow = dsay + g_trxY;
+    const uint32_t rows = uint32_t((g_trxX + std::min<uint64_t>(total / bits, g_trxLeft) + rrw - 1) / rrw);
+    auto stamp = [&] {
+        for (uint32_t y = firstRow & ~7u; y < firstRow + rows; y += 8)
+            for (uint32_t x = dsax & ~7u; x < dsax + rrw; x += 8)
+                g_pageStamp[PageOf(dpsm, dbp, dbw, x, y) & 511] = g_uploadCount;
+    };
+    // any upload, changed or not, makes the pages local-memory textures again (not frame buffer feedback)
+    for (uint32_t y = firstRow & ~7u; y < firstRow + rows; y += 8)
+        for (uint32_t x = dsax & ~7u; x < dsax + rrw; x += 8)
+            g_pageTouched[PageOf(dpsm, dbp, dbw, x, y) & 511] = g_uploadCount;
+    uint32_t changed = 0;
+    if (dpsm == 0) // 32-bit: whole words, no per-pixel format switch
+    {
+        uint32_t n = uint32_t(std::min<uint64_t>(uint64_t(qwc) * 4, g_trxLeft));
+        g_trxLeft -= n;
+        const uint32_t pw = dbw ? dbw : 1;
+        while (n)
+        {
+            const uint32_t y = dsay + g_trxY, run = std::min(n, rrw - g_trxX);
+            const uint32_t rowBase = dbp * 64 + (y / 32) * pw * 2048;
+            const uint8_t* blk = hal::gsmem::kBlock32[(y / 8) & 3];
+            const uint8_t* col = hal::gsmem::kColumn32[y & 7];
+            uint32_t x = dsax + g_trxX;
+            for (uint32_t i = 0; i < run; i++, x++, data += 4)
+            {
+                uint8_t* d = g_mem + (((rowBase + (x / 64) * 2048 + blk[(x / 8) & 7] * 64 + col[x & 7]) * 4) & hal::gsmem::kMemMask);
+                uint32_t nv, ov;
+                memcpy(&nv, data, 4);
+                memcpy(&ov, d, 4);
+                changed |= nv ^ ov;
+                memcpy(d, &nv, 4);
+            }
+            n -= run;
+            if ((g_trxX += run) == rrw)
+            {
+                g_trxX = 0;
+                g_trxY++;
+            }
+        }
+        if (changed)
+            stamp();
+        return;
+    }
+    const uint32_t mask = bits == 32 ? ~0u : (1u << bits) - 1;
+    for (uint64_t bit = 0; bit + bits <= total && g_trxLeft; bit += bits)
+    {
+        uint32_t px = 0;
+        if (bits >= 8)
+            memcpy(&px, data + bit / 8, bits / 8);
+        else
+            px = (data[bit / 8] >> (bit & 7)) & 0xF;
+        changed |= (hal::gsmem::ReadPixel(g_mem, dpsm, dbp, dbw, dsax + g_trxX, dsay + g_trxY) ^ px) & mask;
+        hal::gsmem::WritePixel(g_mem, dpsm, dbp, dbw, dsax + g_trxX, dsay + g_trxY, px);
+        if (++g_trxX == rrw)
+        {
+            g_trxX = 0;
+            g_trxY++;
+        }
+        g_trxLeft--;
+    }
+    if (changed)
+        stamp();
+}
+}
+
+namespace hal
+{
+void GsWrite(int address, uint64_t value)
+{
+    std::unique_lock lock(g_mutex);
+    bool raise = false;
+    address &= 0xFF;
+    g_regs[address] = value;
+    switch (address)
+    {
+    case 0x00: g_prim = value; g_queued = 0; break;
+    case 0x01: g_rgbaq = uint32_t(value); g_q = AsFloat(uint32_t(value >> 32)); break;
+    case 0x02: g_s = AsFloat(uint32_t(value)); g_t = AsFloat(uint32_t(value >> 32)); break;
+    case 0x03: g_u = uint32_t(value & 0x3FFF); g_v = uint32_t((value >> 16) & 0x3FFF); break;
+    case 0x04: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), true); break;
+    case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, true); break;
+    case 0x0C: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), false); break;
+    case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, false); break;
+    case 0x1A: case 0x1B: break; // PRMODECONT, PRMODE: primitive attributes come from PRIM
+    case 0x60: // SIGNAL: CSR.SIGNAL and its interrupt unless IMR.SIGMSK
+    case 0x61: // FINISH: drawing is synchronous here, so it is done now: CSR.FINISH, the interrupt unless IMR.FINISHMSK
+    {
+        volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000)); // shared with the VBLANK timer
+        const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12001010));
+        const uint64_t bit = address == 0x60 ? 1 : 2;
+        _InterlockedOr(csr, long(bit));
+        if (!(*imr & (bit << 8)))
+            raise = true;
+        break;
+    }
+    case 0x53: // TRXDIR: start of a transfer
+    {
+        const uint64_t trxreg = g_regs[0x52];
+        g_trxX = g_trxY = 0;
+        g_trxLeft = uint32_t(trxreg & 0xFFF) * uint32_t((trxreg >> 32) & 0xFFF);
+        break;
+    }
+    default: break;
+    }
+    if (raise)
+    {
+        lock.unlock(); // the kernel lock is taken before this one at VBLANK
+        hal::RaiseIntc(hal::kIntcGs);
+    }
+}
+
+void GsPacked(int reg, uint64_t lo, uint64_t hi)
+{
+    switch (reg)
+    {
+    case 0x0: GsWrite(0x00, lo & 0x7FF); break;
+    case 0x1: // RGBAQ: Q from the last ST
+    {
+        const uint32_t rgba = uint32_t(lo & 0xFF) | uint32_t(((lo >> 32) & 0xFF) << 8) | uint32_t((hi & 0xFF) << 16) | uint32_t(((hi >> 32) & 0xFF) << 24);
+        uint32_t q;
+        memcpy(&q, &g_q, 4);
+        GsWrite(0x01, rgba | (uint64_t(q) << 32));
+        break;
+    }
+    case 0x2: // ST, and Q into the RGBAQ register
+        GsWrite(0x02, lo);
+        g_q = AsFloat(uint32_t(hi));
+        break;
+    case 0x3: GsWrite(0x03, (lo & 0x3FFF) | (((lo >> 32) & 0x3FFF) << 16)); break;
+    case 0x4: // XYZF2/3
+    {
+        const uint64_t v = (lo & 0xFFFF) | (((lo >> 32) & 0xFFFF) << 16) | (((hi >> 4) & 0xFFFFFF) << 32) | (((hi >> 36) & 0xFF) << 56);
+        GsWrite((hi >> 47) & 1 ? 0x0C : 0x04, v);
+        break;
+    }
+    case 0x5: // XYZ2/3
+    {
+        const uint64_t v = (lo & 0xFFFF) | (((lo >> 32) & 0xFFFF) << 16) | ((hi & 0xFFFFFFFF) << 32);
+        GsWrite((hi >> 47) & 1 ? 0x0D : 0x05, v);
+        break;
+    }
+    case 0xA: GsWrite(0x0A, ((hi >> 36) & 0xFF) << 56); break; // FOG
+    case 0xE: GsWrite(int(hi & 0xFF), lo); break;               // A+D
+    case 0xF: break;                                             // NOP
+    default: GsWrite(reg, lo); break;                            // TEX0_1 .. CLAMP_2 etc.: as is
+    }
+}
+
+// A local -> host transfer (TRXDIR 1) read out over VIF1: the BITBLTBUF source rectangle, packed
+// in its pixel format. Frame buffers are drawn by the renderer, not into this memory, so a
+// rectangle of one reads what was last uploaded there.
+void GsReadback(uint8_t* dst, uint32_t qwc)
+{
+    std::lock_guard lock(g_mutex);
+    const uint64_t bb = g_regs[0x50], pos = g_regs[0x51], reg = g_regs[0x52];
+    const uint32_t sbp = uint32_t(bb & 0x3FFF), sbw = uint32_t((bb >> 16) & 0x3F), spsm = uint32_t((bb >> 24) & 0x3F);
+    const uint32_t sx = uint32_t(pos & 0x7FF), sy = uint32_t((pos >> 16) & 0x7FF);
+    const uint32_t w = uint32_t(reg & 0xFFF), h = uint32_t((reg >> 32) & 0xFFF);
+    const uint32_t bytes = spsm == 0 ? 4 : spsm == 1 ? 3 : (spsm == 2 || spsm == 0x0A) ? 2 : 1;
+    Log("gs readback: sbp %X sbw %u spsm %X pos %u,%u size %ux%u qwc %u to %p", sbp, sbw, spsm, sx, sy, w, h, qwc, (void*)dst);
+    uint8_t* end = dst + size_t(qwc) * 16;
+    memset(dst, 0, size_t(qwc) * 16);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++)
+        {
+            if (dst + bytes > end)
+                return;
+            const uint32_t px = hal::gsmem::ReadPixel(g_mem, spsm, sbp, sbw, sx + x, sy + y);
+            memcpy(dst, &px, bytes);
+            dst += bytes;
+        }
+}
+
+void GsImage(const uint8_t* data, uint32_t qwc)
+{
+    std::lock_guard lock(g_mutex);
+    Upload(data, qwc);
+}
+
+void GsEndFrame()
+{
+    std::lock_guard lock(g_mutex);
+    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
+    g_building.pmode = priv[0];             // PMODE
+    g_building.smode2 = priv[0x20 / 8];     // SMODE2
+    g_building.displayFb = priv[0x90 / 8];  // DISPFB2
+    g_building.display = priv[0xA0 / 8];    // DISPLAY2
+    g_building.number = g_frameNumber++;
+    // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
+    // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
+    if (g_haveDone && !g_done.prims.empty())
+    {
+        const int base = int(g_done.textures.size());
+        for (hal::GsPrim& q : g_building.prims)
+            if (q.tex >= 0)
+                q.tex += base;
+        g_done.textures.insert(g_done.textures.end(), std::make_move_iterator(g_building.textures.begin()),
+                               std::make_move_iterator(g_building.textures.end()));
+        g_building.textures = std::move(g_done.textures);
+        g_done.prims.insert(g_done.prims.end(), std::make_move_iterator(g_building.prims.begin()),
+                            std::make_move_iterator(g_building.prims.end()));
+        g_building.prims = std::move(g_done.prims);
+    }
+    g_done = std::move(g_building);
+    g_haveDone = true;
+    g_frameReady.notify_one();
+    g_building = {};
+    g_buildSerial++;
+    if (g_texCache.size() > 2048)
+        g_texCache.clear();
+}
+
+bool GsWaitFrame(unsigned ms)
+{
+    std::unique_lock lock(g_mutex);
+    return g_frameReady.wait_for(lock, std::chrono::milliseconds(ms), [] { return g_haveDone; });
+}
+
+bool GsTakeFrame(GsFrame& out)
+{
+    std::lock_guard lock(g_mutex);
+    if (!g_haveDone)
+        return false;
+    out = std::move(g_done);
+    g_haveDone = false;
+    return true;
+}
+
+uint8_t* GsLocalMemory() { return g_mem; }
+
+uint64_t GsStats(uint64_t* prims, uint64_t* uploads)
+{
+    std::lock_guard lock(g_mutex);
+    if (prims)
+        *prims = g_primCount;
+    if (uploads)
+        *uploads = g_uploadCount;
+    return g_frameNumber;
+}
+}

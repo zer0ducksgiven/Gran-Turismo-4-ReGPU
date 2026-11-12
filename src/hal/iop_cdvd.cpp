@@ -1,0 +1,658 @@
+// The CD/DVD file server (cdvdfsv on the IOP), natively: libcdvd's RPC servers answered from the
+// disc image. Requests are carried out at once (the EE side's later sync calls find them done).
+//
+// Servers (libcdvd): 0x80000592 init, 0x80000593 S-commands (clock, media mode, ...),
+// 0x80000595 N-commands (read), 0x80000596 file search, 0x80000597 disk ready.
+#include <windows.h>
+
+#include <cstdio>
+#include <algorithm>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "disc/iso9660.h"
+#include "hal/iop.h"
+#include "host/log.h"
+
+namespace
+{
+IsoImage g_iso;
+bool g_open = false;
+std::mutex g_mutex;
+
+// A guest pointer as a host pointer: guest RAM is identity-mapped, so only the EE's uncached
+// mirrors (0x2xxxxxxx, 0x3xxxxxxx) need their top bits stripped. Buffers on the game's native stack
+// or heap are host addresses already and pass through.
+uint8_t* Ee(uint32_t address)
+{
+    if ((address >> 28) == 2 || (address >> 28) == 3)
+        address &= 0x0FFFFFFF;
+    return reinterpret_cast<uint8_t*>(uintptr_t(address));
+}
+
+void Dump(const char* what, const void* p, uint32_t n)
+{
+    char line[256];
+    int k = snprintf(line, sizeof line, "%s:", what);
+    const uint8_t* b = static_cast<const uint8_t*>(p);
+    for (uint32_t i = 0; i < n && i < 48 && k < int(sizeof line) - 4; i++)
+        k += snprintf(line + k, sizeof line - k, " %02X", b[i]);
+    Log("cdvd:   %s", line);
+}
+
+void SetResult(void* recv, uint32_t rsize, uint32_t value)
+{
+    if (recv && rsize >= 4)
+    {
+        memset(recv, 0, rsize);
+        memcpy(recv, &value, 4);
+    }
+}
+
+int Init(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    Log("cdvd: init function %u", fno);
+    SetResult(recv, rsize, 1);
+    return 0;
+}
+
+int SCommand(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    switch (fno)
+    {
+    case 0x01: // ReadClock: { result, second, minute, hour, pad, day, month, year } in BCD
+    {
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        auto bcd = [](int v) { return uint8_t(((v / 10) << 4) | (v % 10)); };
+        if (recv && rsize >= 12)
+        {
+            memset(recv, 0, rsize);
+            uint8_t* r = static_cast<uint8_t*>(recv);
+            r[0] = 1;
+            r[4] = 0; // stat
+            r[5] = bcd(t.wSecond);
+            r[6] = bcd(t.wMinute);
+            r[7] = bcd(t.wHour);
+            r[9] = bcd(t.wDay);
+            r[10] = bcd(t.wMonth);
+            r[11] = bcd(t.wYear % 100);
+        }
+        return 0;
+    }
+    default:
+    {
+        static uint32_t seen[64];
+        if (fno < 64 && !seen[fno]++)
+        {
+            Log("cdvd: S-command %02X (send %u, recv %u): answering success", fno, ssize, rsize);
+            if (send && ssize)
+                Dump("send", send, ssize);
+        }
+        SetResult(recv, rsize, 1);
+        return 0;
+    }
+    }
+}
+
+int NCommand(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    const uint32_t* s = static_cast<const uint32_t*>(send);
+    switch (fno)
+    {
+    case 0x01: // sceCdRead { lsn, sectors, buf, mode }
+    {
+        std::lock_guard lock(g_mutex);
+        const uint32_t lsn = s[0], sectors = s[1], buf = s[2];
+        const bool ok = g_open && g_iso.Read(uint64_t(lsn) * 2048, Ee(buf), size_t(sectors) * 2048);
+        static int logged = 0;
+        if (logged++ < 40)
+            Log("cdvd: read lsn %u, %u sectors -> %08X%s", lsn, sectors, buf, ok ? "" : " (failed)");
+        SetResult(recv, rsize, ok ? 1 : 0);
+        return 0;
+    }
+    default:
+    {
+        static uint32_t seen[64];
+        if (fno < 64 && !seen[fno]++)
+        {
+            Log("cdvd: N-command %02X (send %u, recv %u): answering success", fno, ssize, rsize);
+            if (send && ssize)
+                Dump("send", send, ssize);
+        }
+        SetResult(recv, rsize, 1);
+        return 0;
+    }
+    }
+}
+
+// sceCdSearchFile: the request holds a sceCdlFILE { lsn, size, name[16], date[8] } to fill, the
+// path, and the EE address of the caller's sceCdlFILE.
+int SearchFile(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    uint8_t* s = static_cast<uint8_t*>(send);
+    const char* path = reinterpret_cast<const char*>(s + 0x24);
+    std::string name(path, strnlen(path, 256));
+    std::string clean;
+    for (char c : name)
+        clean += c == '\\' ? '/' : c;
+    while (!clean.empty() && clean[0] == '/')
+        clean.erase(0, 1);
+    if (const size_t semi = clean.find(';'); semi != std::string::npos)
+        clean.resize(semi);
+    uint32_t eeFile = 0;
+    if (ssize >= 0x24 + 256 + 4)
+        memcpy(&eeFile, s + 0x24 + 256, 4);
+    std::lock_guard lock(g_mutex);
+    auto e = g_open ? g_iso.Find(clean) : std::nullopt;
+    Log("cdvd: search \"%s\"%s", name.c_str(), e ? "" : " (not found)");
+    if (e)
+    {
+        uint8_t file[0x24] = {};
+        const uint32_t lsn = uint32_t(e->offset / 2048);
+        memcpy(file, &lsn, 4);
+        memcpy(file + 4, &e->size, 4);
+        strncpy(reinterpret_cast<char*>(file + 8), e->name.c_str(), 16);
+        memcpy(s, file, sizeof file);
+        if (eeFile)
+            memcpy(Ee(eeFile), file, sizeof file);
+    }
+    SetResult(recv, rsize, e ? 1 : 0);
+    return 0;
+}
+
+int DiskReady(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    SetResult(recv, rsize, 2); // SCECdComplete: ready
+    return 0;
+}
+}
+
+// ---- fileio (server 0x80000001): open/read/lseek/close on cdrom0: paths, from the disc image.
+// Request layouts are those of the SDK's old fileio RPC; anything else is logged once.
+namespace
+{
+struct OpenFile
+{
+    uint64_t base = 0;
+    uint32_t size = 0, pos = 0;
+};
+OpenFile g_files[32];
+bool g_used[32];
+
+std::string DiscPath(const char* p)
+{
+    std::string s(p, strnlen(p, 256));
+    if (const size_t c = s.find(':'); c != std::string::npos)
+        s.erase(0, c + 1);
+    for (char& ch : s)
+        if (ch == '\\')
+            ch = '/';
+    while (!s.empty() && s[0] == '/')
+        s.erase(0, 1);
+    if (const size_t semi = s.find(';'); semi != std::string::npos)
+        s.resize(semi);
+    return s;
+}
+
+int FileIo(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    uint32_t* s = static_cast<uint32_t*>(send);
+    std::lock_guard lock(g_mutex);
+    int result = -1;
+    switch (fno)
+    {
+    case 0: // open { mode, name[] }
+    {
+        const std::string path = DiscPath(reinterpret_cast<const char*>(s + 1));
+        auto e = g_open ? g_iso.Find(path) : std::nullopt;
+        if (e)
+            for (int fd = 0; fd < 32; fd++)
+                if (!g_used[fd])
+                {
+                    g_used[fd] = true;
+                    g_files[fd] = { e->offset, e->size, 0 };
+                    result = fd + 1;
+                    break;
+                }
+        Log("fileio: open \"%s\" -> %d", path.c_str(), result);
+        break;
+    }
+    case 1: // close { fd }
+        if (s[0] >= 1 && s[0] <= 32)
+            g_used[s[0] - 1] = false, result = 0;
+        break;
+    case 2: // read { fd, buf, size }
+    {
+        const uint32_t fd = s[0] - 1;
+        if (fd < 32 && g_used[fd])
+        {
+            OpenFile& f = g_files[fd];
+            const uint32_t n = std::min(s[2], f.size - std::min(f.pos, f.size));
+            if (g_iso.Read(f.base + f.pos, Ee(s[1]), n))
+                f.pos += n, result = int(n);
+        }
+        break;
+    }
+    case 4: // lseek { fd, offset, whence }
+    {
+        const uint32_t fd = s[0] - 1;
+        if (fd < 32 && g_used[fd])
+        {
+            OpenFile& f = g_files[fd];
+            const int64_t base = s[2] == 0 ? 0 : s[2] == 1 ? f.pos : f.size;
+            f.pos = uint32_t(base + int32_t(s[1]));
+            result = int(f.pos);
+        }
+        break;
+    }
+    default:
+    {
+        static uint32_t seen[256];
+        if (fno < 256 && !seen[fno]++)
+        {
+            Log("fileio: function %02X (send %u, recv %u): answering 0", fno, ssize, rsize);
+            if (send && ssize)
+                Dump("send", send, ssize);
+        }
+        result = 0;
+    }
+    }
+    SetResult(recv, rsize, uint32_t(result));
+    return 0;
+}
+}
+
+namespace hal
+{
+void CdvdInit(const wchar_t* disc)
+{
+    g_open = g_iso.Open(disc);
+    RegisterRpcServer(0x80000001, FileIo);
+    RegisterRpcServer(0x80000592, Init);
+    RegisterRpcServer(0x80000593, SCommand);
+    RegisterRpcServer(0x80000595, NCommand);
+    RegisterRpcServer(0x80000596, SearchFile);
+    RegisterRpcServer(0x80000597, DiskReady);
+    Log("cdvd: native server up on the disc image%s", g_open ? "" : " (image did not open)");
+}
+}
+
+// Direct sector reads for the game's own ISO 9660 reader (0x00548640), which reaches the
+// drive through its stream server on the PS2.
+extern "C" int gt4_cd_read_sectors(void* buf, uint32_t lsn, uint32_t bytes)
+{
+    std::lock_guard lock(g_mutex);
+    return g_open && g_iso.Read(uint64_t(lsn) * 2048, buf, bytes) ? 1 : 0;
+}
+
+// ---- the PDI disc stream server (pdicdvd.irx, server 'PCDV' 0x50434456), the game's own
+// reader of GT4.VOL and the ISO 9660 tree (client at 0x0086CB80, tools: build/m2c). Requests
+// are 64 bytes; replies 64 bytes, word 0 = 0 on success.
+//   1 init; 2 { volume descriptor lsn, path table info }; 3 read { lsn, bytes, EE buffer, flags };
+//   4 status -> { 1, disc type }
+// 'Pcdv' 0x50636476 is its event channel to the EE: nothing to send natively.
+namespace
+{
+// Dual-layer image: layer 0's volume space size, minus 16, is where layer 1 begins when the
+// image carries a second ISO 9660 descriptor there; 0 on a single-layer disc.
+uint32_t Layer1Start()
+{
+    static uint32_t start = ~0u;
+    std::lock_guard lock(g_mutex);
+    if (start != ~0u || !g_open)
+        return start == ~0u ? 0 : start;
+    start = 0;
+    uint8_t pvd[2048];
+    if (g_iso.Read(16 * 2048, pvd, sizeof pvd))
+    {
+        uint32_t space;
+        memcpy(&space, pvd + 80, 4);
+        uint8_t d[2048];
+        if (space > 16 && g_iso.Read(uint64_t(space) * 2048, d, sizeof d) && !memcmp(d + 1, "CD001", 5))
+            start = space - 16;
+    }
+    Log("pdi: layer 1 starts at lsn %u", start);
+    return start;
+}
+int Pdi(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    const uint32_t* s = static_cast<const uint32_t*>(send);
+    uint32_t reply[2] = { 0, 0 };
+    switch (fno)
+    {
+    case 1:
+        Log("pdi: init");
+        break;
+    case 2:
+        Log("pdi: volume at lsn %u (%08X)", s[0], s[1]);
+        break;
+    case 3:
+    {
+        std::lock_guard lock(g_mutex);
+        const bool ok = g_open && g_iso.Read(uint64_t(s[0]) * 2048, Ee(s[2]), s[1]);
+        static int logged = 0;
+        if (logged++ < 40 || !ok)
+            Log("pdi: read lsn %u, %u bytes -> %08X%s", s[0], s[1], s[2], ok ? "" : " (failed)");
+        reply[0] = ok ? 0 : 1;
+        break;
+    }
+    case 4: // { valid, layer 1 start }: the second layer's volume descriptor sits 16 past it
+        reply[0] = 1;
+        reply[1] = Layer1Start();
+        break;
+    default:
+    {
+        static uint32_t seen[64];
+        if (fno < 64 && !seen[fno]++)
+        {
+            Log("pdi: function %u (send %u, recv %u): answering 0", fno, ssize, rsize);
+            if (send && ssize)
+                Dump("send", send, ssize);
+        }
+    }
+    }
+    if (recv && rsize)
+    {
+        memset(recv, 0, rsize);
+        memcpy(recv, reply, std::min<uint32_t>(rsize, sizeof reply));
+    }
+    return 0;
+}
+int PdiEvents(uint32_t, void*, uint32_t, void* recv, uint32_t rsize)
+{
+    if (recv && rsize)
+        memset(recv, 0, rsize);
+    return 0;
+}
+}
+
+// ---- the PDI stream server (pdistr.irx, 'STRP' 0x53545250): the game's file streams (client at
+// 0x0086F800, request { a, b, c, ..., path at +0x14 } in 64 bytes):
+//   3 open { byte offset into path, or the sector for "" (the raw disc), length limit, flags, path } -> handle
+//   6 open by name { 0, -1, flags, path } -> handle;  2 close { handle }
+//   4 read { handle, EE buffer, bytes } into EE memory;  5 seek { handle, offset, whence }
+// Others are logged once and answered 0.
+namespace
+{
+struct Stream
+{
+    bool used = false;
+    uint64_t base = 0, size = 0, pos = 0;
+};
+Stream g_streams[64];
+
+int StrOpen(const uint32_t* s, const char* rawPath)
+{
+    const std::string path = DiscPath(rawPath);
+    uint64_t base = 0, size = uint64_t(1) << 40; // the raw disc: reads past the end fail
+    if (!path.empty())
+    {
+        auto e = g_open ? g_iso.Find(path) : std::nullopt;
+        if (!e)
+        {
+            Log("strp: open \"%s\" (not found)", path.c_str());
+            return 0;
+        }
+        base = e->offset, size = e->size;
+    }
+    // a path open starts at a byte offset into the file, a raw-disc open at a sector
+    const uint64_t off = path.empty() ? uint64_t(s[0]) * 2048 : s[0];
+    base += off;
+    size = off < size ? size - off : 0;
+    if (s[1] != 0xFFFFFFFFu && s[1] != 0x7FFFFFFFu)
+        size = std::min<uint64_t>(size, s[1]);
+    for (int h = 1; h < 64; h++)
+        if (!g_streams[h].used)
+        {
+            g_streams[h] = { true, base, size, 0 };
+            static int logged;
+            if (logged++ < 40)
+                Log("strp: open \"%s\" +%u -> %d", path.c_str(), s[0], h);
+            return h;
+        }
+    return 0;
+}
+
+int Strp(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    const uint32_t* s = static_cast<const uint32_t*>(send);
+    int result = 0;
+    std::lock_guard lock(g_mutex);
+    switch (fno)
+    {
+    case 3:
+    case 6:
+        result = StrOpen(s, reinterpret_cast<const char*>(s) + 0x14);
+        break;
+    case 2:
+        if (s[0] < 64)
+            g_streams[s[0]].used = false;
+        break;
+    case 4:
+        if (s[0] < 64 && g_streams[s[0]].used)
+        {
+            Stream& f = g_streams[s[0]];
+            const uint64_t n = std::min<uint64_t>(s[2], f.size - std::min(f.pos, f.size));
+            const uint32_t dst = uint32_t(uintptr_t(Ee(s[1])));
+            if (dst < 0x600000 || dst + s[2] < dst)  // the unmapped low megabytes
+            {
+                Log("strp: read %u bytes to bad guest address %08X (stream %u, pos %llu)", s[2], s[1], s[0], (unsigned long long)f.pos);
+                break;
+            }
+            if (n && g_iso.Read(f.base + f.pos, Ee(s[1]), size_t(n)))
+                f.pos += n, result = int(n);
+            if (n < s[2])
+                memset(static_cast<uint8_t*>(Ee(s[1])) + n, 0, s[2] - n);
+        }
+        break;
+    case 5:
+        if (s[0] < 64 && g_streams[s[0]].used)
+        {
+            Stream& f = g_streams[s[0]];
+            const int64_t from = s[2] == 0 ? 0 : s[2] == 1 ? int64_t(f.pos) : int64_t(f.size);
+            f.pos = uint64_t(from + int32_t(s[1]));
+            result = int(f.pos);
+        }
+        break;
+    default:
+    {
+        static uint32_t seen[64];
+        if (fno < 64 && !seen[fno]++)
+        {
+            Log("strp: function %u (send %u, recv %u): answering 0", fno, ssize, rsize);
+            if (send && ssize)
+                Dump("send", send, std::min<uint32_t>(ssize, 64));
+        }
+    }
+    }
+    if (recv && rsize)
+    {
+        memset(recv, 0, rsize);
+        memcpy(recv, &result, std::min<uint32_t>(rsize, 4));
+    }
+    return 0;
+}
+
+// pdispu2.irx (server 0x046D046D), the SPU2 sound driver. Placeholder until native sound: it
+// answers the version query (function 0xC: word 1 = 0x010B2400, which the EE side checks) and
+// zeros everything else.
+int Spu2(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    static uint32_t seen[64];
+    if (fno < 64 && !seen[fno]++)
+        Log("pdispu2: function %u (send %u, recv %u)", fno, ssize, rsize);
+    if (recv && rsize)
+        memset(recv, 0, rsize);
+    if (fno == 0xC && recv && rsize >= 8)
+        static_cast<uint32_t*>(recv)[1] = 0x010B2400;
+    return 0;
+}
+// 'MPG1': the IOP side of libstream's movie player. Command 1 opens a movie by disc sector
+// {flags, sector, sectorCount, name}; command 2 {buffer, size} fills the buffer with 0x1400-byte
+// chunks, each holding one video PES packet's body as a record {len, skip, pesLen, 0} + data,
+// which the EE's feeder (func_0054F420) turns back into a PES packet. The module demultiplexes the
+// MPEG program stream; audio packets are skipped for now.
+struct Movie
+{
+    std::vector<uint8_t> data;
+    size_t pos = 0;
+    const uint8_t* rest = nullptr; // the unsent payload of a PES too big for one sector
+    uint32_t restLen = 0;
+    bool mpeg2 = false;
+    bool loop = false; // open flag 0x10: the stream restarts at its end (the title screen's clips)
+} g_movie;
+
+// The length of a video PES body's header (MPEG-1 or MPEG-2 syntax).
+uint32_t PesHeaderLen(const uint8_t* b, uint32_t n, bool& mpeg2)
+{
+    mpeg2 = n >= 3 && (b[0] & 0xC0) == 0x80;
+    if (mpeg2)
+        return 3 + b[2];
+    uint32_t i = 0;
+    while (i < n && b[i] == 0xFF)
+        i++;
+    if (i < n && (b[i] & 0xC0) == 0x40)
+        i += 2;
+    if (i < n && (b[i] & 0xF0) == 0x20)
+        return i + 5;
+    if (i < n && (b[i] & 0xF0) == 0x30)
+        return i + 10;
+    return i + 1; // 0x0F
+}
+
+// The next video PES body in the program stream, or false at its end.
+bool NextVideo(const uint8_t*& body, uint32_t& len)
+{
+    auto& d = g_movie.data;
+    while (g_movie.pos + 6 <= d.size())
+    {
+        const uint8_t* p = d.data() + g_movie.pos;
+        if (p[0] != 0 || p[1] != 0 || p[2] != 1)
+        {
+            g_movie.pos++;
+            continue;
+        }
+        const uint8_t id = p[3];
+        if (id == 0xB9)
+            return false;
+        if (id == 0xBA)
+        {
+            if ((p[4] & 0xC0) == 0x40) // MPEG-2 pack header: 14 bytes + stuffing
+                g_movie.pos += 14 + (g_movie.pos + 13 < d.size() ? (p[13] & 7) : 0);
+            else
+                g_movie.pos += 12;
+            continue;
+        }
+        if (id < 0xBB)
+        {
+            g_movie.pos += 4;
+            continue;
+        }
+        const uint32_t n = uint32_t(p[4]) << 8 | p[5];
+        g_movie.pos += 6 + n;
+        if (id == 0xE0 && g_movie.pos <= d.size())
+        {
+            body = p + 6;
+            len = n;
+            return true;
+        }
+    }
+    return false;
+}
+
+int Mpg1(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    const uint32_t* s = static_cast<const uint32_t*>(send);
+    if (recv && rsize)
+        memset(recv, 0, rsize);
+    std::lock_guard lock(g_mutex);
+    if (fno == 1)
+    {
+        const uint64_t bytes = uint64_t(s[2]) * 2048;
+        g_movie.data.assign(size_t(bytes), 0);
+        g_movie.pos = 0;
+        g_movie.restLen = 0;
+        g_movie.loop = (s[0] & 0x10) != 0;
+        const bool ok = g_open && bytes && g_iso.Read(uint64_t(s[1]) * 2048, g_movie.data.data(), size_t(bytes));
+        Log("mpg: open flags %X sector %u (%u sectors)%s, starts %02X %02X %02X %02X", s[0], s[1], s[2], ok ? "" : " FAILED",
+            bytes ? g_movie.data[0] : 0, bytes > 1 ? g_movie.data[1] : 0, bytes > 2 ? g_movie.data[2] : 0, bytes > 3 ? g_movie.data[3] : 0);
+        if (!ok)
+            g_movie.data.clear();
+        if (const char* cut = getenv("GT4_MOVIE_CUT"); cut && !g_movie.loop) // test runs: end a one-shot movie after N MB
+            g_movie.data.resize(std::min(g_movie.data.size(), size_t(atoi(cut)) << 20));
+        return 0;
+    }
+    if (fno == 2)
+    {
+        uint8_t* buf = Ee(s[0]);
+        for (uint32_t off = 0; off + 0x1400 <= s[1]; off += 0x1400)
+        {
+            uint8_t* chunk = buf + off;
+            memset(chunk, 0, 0x1400);
+            // one PES packet per sector; a bigger one goes out as several, each continuation with a
+            // minimal header (no time stamps)
+            constexpr uint32_t kMax = 0x13E0;
+            uint8_t tmp[0x1400];
+            uint32_t len = 0;
+            if (g_movie.restLen)
+            {
+                const uint32_t hdr = g_movie.mpeg2 ? 3 : 1;
+                if (g_movie.mpeg2)
+                    tmp[0] = 0x80, tmp[1] = 0, tmp[2] = 0;
+                else
+                    tmp[0] = 0x0F;
+                const uint32_t n = std::min(g_movie.restLen, kMax - hdr);
+                memcpy(tmp + hdr, g_movie.rest, n);
+                g_movie.rest += n;
+                g_movie.restLen -= n;
+                len = hdr + n;
+            }
+            else
+            {
+                const uint8_t* body;
+                uint32_t n;
+                bool got = NextVideo(body, n);
+                if (!got && g_movie.loop && g_movie.pos)
+                {
+                    g_movie.pos = 0;
+                    got = NextVideo(body, n);
+                }
+                if (!got || n == 0)
+                    continue; // all zeros: the feeder writes an end code
+                if (n > kMax)
+                {
+                    const uint32_t hdr = PesHeaderLen(body, n, g_movie.mpeg2);
+                    g_movie.rest = body + kMax;
+                    g_movie.restLen = n - kMax;
+                    (void)hdr;
+                    n = kMax;
+                }
+                memcpy(tmp, body, n);
+                len = n;
+            }
+            const uint32_t rec[4] = { len, 0, len, 0 };
+            memcpy(chunk, rec, 16);
+            memcpy(chunk + 16, tmp, len);
+        }
+        return 0;
+    }
+    static int seen;
+    if (seen++ < 20)
+        Log("mpg: function %u (send %u, recv %u)", fno, ssize, rsize);
+    return 0;
+}
+}
+namespace hal
+{
+void PdiInit()
+{
+    RegisterRpcServer(0x4D504731, Mpg1);
+    RegisterRpcServer(0x046D046D, Spu2);
+    RegisterRpcServer(0x50434456, Pdi);
+    RegisterRpcServer(0x50636476, PdiEvents);
+    RegisterRpcServer(0x53545250, Strp);
+}
+}

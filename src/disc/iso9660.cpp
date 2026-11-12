@@ -1,0 +1,123 @@
+#include "iso9660.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+
+#include "host/log.h"
+
+namespace
+{
+constexpr uint32_t kSector = 2048;
+
+uint32_t Le32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+
+bool SameName(const std::string& a, const std::string& b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::toupper((unsigned char)x) == std::toupper((unsigned char)y); });
+}
+}
+
+IsoImage::~IsoImage()
+{
+    if (file_)
+        fclose(file_);
+}
+
+bool IsoImage::Read(uint64_t offset, void* out, size_t size)
+{
+    return _fseeki64(file_, int64_t(offset), SEEK_SET) == 0 && fread(out, 1, size, file_) == size;
+}
+
+bool IsoImage::Open(const std::filesystem::path& path)
+{
+    file_ = _wfopen(path.c_str(), L"rb");
+    if (!file_)
+    {
+        Log("iso: cannot open %s", path.string().c_str());
+        return false;
+    }
+    uint8_t pvd[kSector];
+    if (!Read(16ull * kSector, pvd, kSector) || pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5) != 0)
+    {
+        Log("iso: %s has no ISO 9660 primary volume descriptor", path.string().c_str());
+        return false;
+    }
+    volumeId_.assign(reinterpret_cast<const char*>(pvd + 40), 32);
+    volumeId_.erase(volumeId_.find_last_not_of(' ') + 1);
+    const uint8_t* rootRec = pvd + 156;
+    root_.offset = uint64_t(Le32(rootRec + 2)) * kSector;
+    root_.size = Le32(rootRec + 10);
+    root_.directory = true;
+    return true;
+}
+
+std::vector<IsoImage::Entry> IsoImage::List(const Entry& dir)
+{
+    std::vector<Entry> out;
+    std::vector<uint8_t> data(dir.size);
+    if (!Read(dir.offset, data.data(), data.size()))
+        return out;
+    for (size_t pos = 0; pos < data.size();)
+    {
+        const uint8_t len = data[pos];
+        if (len == 0)
+        {
+            pos = (pos / kSector + 1) * kSector; // records never cross a sector; padding to the next
+            continue;
+        }
+        if (pos + len > data.size() || len < 34)
+            break;
+        const uint8_t* r = &data[pos];
+        const uint8_t nameLen = r[32];
+        std::string name(reinterpret_cast<const char*>(r + 33), nameLen);
+        if (!(nameLen == 1 && (name[0] == 0 || name[0] == 1))) // skip "." and ".."
+        {
+            if (auto semi = name.find(';'); semi != std::string::npos)
+                name.resize(semi);
+            if (!name.empty() && name.back() == '.')
+                name.pop_back();
+            out.push_back({ name, uint64_t(Le32(r + 2)) * kSector, Le32(r + 10), (r[25] & 2) != 0 });
+        }
+        pos += len;
+    }
+    return out;
+}
+
+std::optional<IsoImage::Entry> IsoImage::Find(const std::string& path)
+{
+    Entry cur = root_;
+    size_t start = 0;
+    while (start <= path.size())
+    {
+        size_t end = path.find_first_of("/\\", start);
+        if (end == std::string::npos)
+            end = path.size();
+        const std::string part = path.substr(start, end - start);
+        start = end + 1;
+        if (part.empty())
+            continue;
+        if (!cur.directory)
+            return std::nullopt;
+        bool found = false;
+        for (const Entry& e : List(cur))
+            if (SameName(e.name, part))
+            {
+                cur = e;
+                found = true;
+                break;
+            }
+        if (!found)
+            return std::nullopt;
+    }
+    return cur;
+}
+
+std::vector<uint8_t> IsoImage::ReadFile(const Entry& file)
+{
+    std::vector<uint8_t> data(file.size);
+    if (!Read(file.offset, data.data(), data.size()))
+        data.clear();
+    return data;
+}

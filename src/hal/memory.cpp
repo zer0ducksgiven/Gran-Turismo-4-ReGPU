@@ -1,0 +1,136 @@
+#include <utility>
+#include "memory.h"
+
+#include <windows.h>
+
+#include "host/log.h"
+
+static_assert(sizeof(void*) == 4, "the guest memory map needs a 32-bit process");
+
+// Why a relaunch: by the time main() runs, Windows has put the main stack, the process heap, NLS
+// tables and loader thread stacks across 0x00100000-0x02000000. So the process starts itself again
+// suspended, maps the guest RAM views into that child at their addresses before its loader runs
+// (it then puts its own allocations elsewhere), resumes it and waits. The child is the game.
+namespace hal
+{
+namespace
+{
+struct View
+{
+    uint32_t address, offset, size;
+};
+constexpr uint32_t kViewSize = kRamSize - kRamFirst;
+constexpr View kViews[] = {
+    { kRamFirst, kRamFirst, kViewSize },
+    { kUncachedMirror + kRamFirst, kRamFirst, kViewSize },
+    { kUncachedAccelMirror + kRamFirst, kRamFirst, kViewSize },
+};
+
+void LogOccupant(HANDLE process, uint32_t address, uint32_t size)
+{
+    MEMORY_BASIC_INFORMATION mbi{};
+    for (uintptr_t a = address; a < uintptr_t(address) + size;)
+    {
+        if (!VirtualQueryEx(process, reinterpret_cast<void*>(a), &mbi, sizeof(mbi)))
+            break;
+        if (mbi.State != MEM_FREE)
+            Log("memory:   in use: %p-%p (allocation %p, state 0x%lX, type 0x%lX)", mbi.BaseAddress,
+                reinterpret_cast<void*>(uintptr_t(mbi.BaseAddress) + mbi.RegionSize), mbi.AllocationBase, mbi.State, mbi.Type);
+        a = uintptr_t(mbi.BaseAddress) + mbi.RegionSize;
+    }
+}
+}
+
+bool GuestMemoryMapped()
+{
+    // Set by the launcher for the child only; without it something else may sit at these
+    // addresses (a read-only system mapping can start exactly at 0x00100000).
+    if (!GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0))
+        return false;
+    MEMORY_BASIC_INFORMATION mbi{};
+    for (const View& v : kViews)
+        if (!VirtualQuery(Ptr(v.address), &mbi, sizeof(mbi)) || mbi.Type != MEM_MAPPED || mbi.AllocationBase != Ptr(v.address) ||
+            mbi.RegionSize < v.size || mbi.Protect != PAGE_READWRITE)
+        {
+            Log("memory: guest RAM view at 0x%08X is missing in the game process", v.address);
+            return false;
+        }
+    // A write through the cached address must be visible through both uncached mirrors.
+    volatile uint32_t* probe = reinterpret_cast<volatile uint32_t*>(Ptr(kRamFirst));
+    const uint32_t old = *probe;
+    *probe = 0x47543450;
+    const bool mirrored = *reinterpret_cast<volatile uint32_t*>(Ptr(kUncachedMirror + kRamFirst)) == 0x47543450 &&
+                          *reinterpret_cast<volatile uint32_t*>(Ptr(kUncachedAccelMirror + kRamFirst)) == 0x47543450;
+    *probe = old;
+    if (!mirrored)
+        Log("memory: RAM mirrors do not alias");
+    return mirrored;
+}
+
+int RunWithGuestMemory()
+{
+    HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kRamSize, nullptr);
+    if (!ram)
+    {
+        Log("memory: CreateFileMapping failed (%lu)", GetLastError());
+        return 3;
+    }
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    STARTUPINFOW si{ sizeof(si) };
+    PROCESS_INFORMATION pi{};
+    SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", L"1"); // inherited by the child only
+    const BOOL started = CreateProcessW(exe, GetCommandLineW(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+    SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr);
+    if (!started)
+    {
+        Log("memory: cannot start the game process (%lu)", GetLastError());
+        return 3;
+    }
+    bool ok = true;
+    for (const View& v : kViews)
+    {
+        void* p = MapViewOfFile2(ram, pi.hProcess, v.offset, reinterpret_cast<void*>(uintptr_t(v.address)), v.size, 0, PAGE_READWRITE);
+        if (p != reinterpret_cast<void*>(uintptr_t(v.address)))
+        {
+            Log("memory: cannot map 0x%08X-0x%08X into the game process (%lu)", v.address, v.address + v.size, GetLastError());
+            LogOccupant(pi.hProcess, v.address, v.size);
+            ok = false;
+            break;
+        }
+    }
+    if (ok && VirtualAllocEx(pi.hProcess, Ptr(kScratchpad), 64u << 10, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(kScratchpad))
+    {
+        Log("memory: cannot allocate the scratchpad at 0x%08X (%lu)", kScratchpad, GetLastError());
+        ok = false;
+    }
+    // Hardware register windows as plain memory: EE registers (timers, DMAC, INTC, VIF/GIF
+    // FIFOs), VU micro/data memory, GS privileged registers. The native device thread
+    // (src/hal/devices.cpp) acts on what the game writes there, as the hardware runs beside the CPU.
+    for (const auto& [address, size] : { std::pair<uint32_t, uint32_t>{ kEeRegisters, 0x10000 }, { kVuMemory, 0x10000 }, { kGsPrivileged, 0x10000 } })
+    {
+        if (ok && VirtualAllocEx(pi.hProcess, Ptr(address), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(address))
+        {
+            Log("memory: cannot allocate the register window at 0x%08X (%lu)", address, GetLastError());
+            LogOccupant(pi.hProcess, address, size);
+            ok = false;
+        }
+    }
+    CloseHandle(ram); // the child's views keep the section alive
+    if (!ok)
+    {
+        TerminateProcess(pi.hProcess, 3);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return 3;
+    }
+    Log("memory: guest RAM mapped into the game process (pid %lu), starting it", pi.dwProcessId);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 3;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    return int(code);
+}
+}

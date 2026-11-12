@@ -1,0 +1,243 @@
+/* Input natives with no decomp source, from the R5900 disassembly:
+ *  - 0x005666E0, the pad packet source's "current packet" vtable method (slot +0x10), and
+ *  - 0x00252A50 (map name mButtonPressEvent__structor_0), the per-window pointer/button event
+ *    dispatcher of the UI root (called from func_002531D8 when a window has flag 4).
+ * Packets are the 0xAE-byte buffers of the libstream packet code (see packet_natives.c). */
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+
+struct PacketBuffer { u16 length, type; u16 data[0x55]; };
+
+short func_0055EF50(void *words, int i);          /* word i of a word-list block */
+void func_0055F250(struct PacketBuffer *dst, u32 type, const void *words, const void *bits, const void *sized);
+void func_00576788(void *lock);
+void func_005767C0(void *lock);
+int func_005554E0(void *owner, int idx, void *out); /* pad state of port idx; 2 = ok */
+void *func_005A48D8(void *, int, unsigned int);    /* memset */
+unsigned int func_00566460(unsigned int in);        /* button bits by pad kind */
+unsigned int func_005664B0(unsigned int in);
+unsigned int func_005665E8(unsigned int in);
+unsigned int func_00566578(unsigned int k);
+
+/* 0x005666E0: under the source's lock (self+4) poll pad port self[0x34] into self+0x3C (a 0x2C-byte
+ * state, zeroed when the poll fails), then build a packet of kind 1/2/3 by the pad id at self+0x3C
+ * (0x46DC293/294/298): three analog words and a 32-bit button set (pad bits plus stick-threshold
+ * bits). self+0x38 counts consecutive successful polls; the bitset mask is 3 once it is non-zero. */
+struct PacketBuffer game_5666E0(char *self) __asm__("_func_005666E0");
+struct PacketBuffer game_5666E0(char *self)
+{
+    struct PacketBuffer out;
+    struct { u16 x0, count; u16 w[3]; } words;          /* sp+0xB0 */
+    struct { u16 x0, mask; u8 nbits; u8 bytes[4]; } bits; /* sp+0x100 */
+    int info[11];                                         /* sp+0x130 */
+    u32 b = 0, kind = 0, id;
+    int st, i;
+
+    func_00576788(self + 4);
+    st = func_005554E0((void *)0x0064CD00u, *(int *)(self + 0x34), info);
+    words.x0 = 0; /* never written on the PS2 */
+    bits.x0 = 0;
+    if (st == 2)
+    {
+        info[7] >>= 8;
+        info[8] >>= 8;
+        info[1] >>= 2;
+        for (i = 0; i < 11; i++)
+            ((int *)(self + 0x3C))[i] = info[i];
+    }
+    else
+        func_005A48D8(self + 0x3C, 0, 0x2C);
+    words.count = 0;
+    bits.mask = 0;
+    bits.nbits = 0;
+    if (st == 0)
+        *(int *)(self + 0x38) = 0;
+    else
+    {
+        if (*(int *)(self + 0x38) != 0)
+            bits.mask = 3;
+        *(int *)(self + 0x38) += 1;
+    }
+
+    id = *(u32 *)(self + 0x3C);
+    if (id == 0x046DC293u || id == 0x046DC294u)
+    {
+        if (id == 0x046DC293u)
+        {
+            b = func_00566460(*(u32 *)(self + 0x64)) | 0x10000;
+            kind = 1;
+        }
+        else
+        {
+            b = func_005664B0(*(u32 *)(self + 0x64)) | 0x20000;
+            kind = 2;
+            b |= func_00566578(*(u32 *)(self + 0x60));
+        }
+        words.count = 3;
+        words.w[0] = *(u16 *)(self + 0x40);
+        words.w[1] = *(u16 *)(self + 0x58);
+        words.w[2] = *(u16 *)(self + 0x5C);
+        if (func_0055EF50(&words, 0) < -0x1000)
+            b |= 0x1000000;
+        if (func_0055EF50(&words, 0) > 0x1000)
+            b |= 0x2000000;
+    }
+    else if (id == 0x046DC298u)
+    {
+        b = func_005665E8(*(u32 *)(self + 0x64)) | 0x40000;
+        kind = 3;
+        b |= func_00566578(*(u32 *)(self + 0x60));
+        words.w[0] = *(u16 *)(self + 0x40);
+        words.w[1] = *(u16 *)(self + 0x58);
+        words.w[2] = *(u16 *)(self + 0x5C);
+        words.count = 3;
+    }
+    if (kind != 0)
+    {
+        if (func_0055EF50(&words, 1) >= 0x80)
+            b |= 0x40000000;
+        if (func_0055EF50(&words, 2) >= 0x80)
+            b |= 0x80000000u;
+    }
+    bits.nbits = 0x20;
+    bits.bytes[0] = (u8)b;
+    bits.bytes[1] = (u8)(b >> 8);
+    bits.bytes[2] = (u8)(b >> 16);
+    bits.bytes[3] = (u8)(b >> 24);
+    func_0055F250(&out, kind, &words, &bits, 0);
+    func_005767C0(self + 4);
+    return out;
+}
+
+/* ---- 0x00252A50 ---- */
+struct VEntry { short delta, index; void *fn; }; /* gcc 2.96 vtable entry */
+
+void func_00231020(void *win, float dx, float dy);
+void func_00230EC0(void *win, float *x, float *y);
+void *func_00326750(int size, int align, const char *name);
+void func_0026BB40(void *ev, void *win, void *target); /* event base ctor */
+void func_002A95E0(void *h, void *pp);  /* handle ctors (take ownership of *pp) */
+void func_0027F2F0(void *h, void *pp);
+void func_00250CE0(void *root, void *h); /* post event */
+void func_002AA7B0(void *h, int);        /* handle dtors */
+void func_002AB508(void *h, int);
+void func_00280630(void *h, int);
+void func_002811A0(void *h, int);
+void *func_0022F1F0(void *win);          /* grabbing widget */
+void *func_0022F350(void *win);          /* focused widget */
+
+static void *VCall(char *o, int slot, int arg)
+{
+    const struct VEntry *e = (const struct VEntry *)(*(char **)(o + 4) + slot);
+    return ((void *(*)(void *, int))e->fn)(o + e->delta, arg);
+}
+
+static void *NewEvent(int size, void *win, void *target, u32 vtbl, u32 stamp, float x, float y)
+{
+    char *ev = (char *)func_00326750(size, 4, (const char *)0x00699798u);
+    func_0026BB40(ev, win, target);
+    *(float *)(ev + 0x28) = x;
+    *(float *)(ev + 0x2C) = y;
+    *(u32 *)(ev + 0x4) = vtbl;
+    *(u32 *)(ev + 0x24) = stamp;
+    return ev;
+}
+
+/* 0x00252A50 (self = UI root, port idx, window, target widget): pointer input of pad idx. Moves the
+ * window's cursor by the pad's delta, posts one 0x34-byte event per entry of the pad's first
+ * list (vtable 0x66D768; +0x30 = same id as last time, self+0xB4) and one 0x30-byte event per
+ * entry of its second list (vtable 0x66D910, resets self+0xB4 to 0xFFFFFF), then button press
+ * (vtable 0x6695C0, buttons 1..5) and release (0x669768, buttons 1..3) events for the edges
+ * of the pad's button word against the copy kept at self+0x4C+idx*16. Returns 1 when anything
+ * was posted / a pad was present. */
+int game_252A50(char *self, int idx, void *win, void *target) __asm__("_mButtonPressEvent__structor_0");
+int game_252A50(char *self, int idx, void *win, void *target)
+{
+    int *info = (int *)VCall(self, 0x1E8, idx); /* pad state: [0] present, [1] u16 buttons @+4, [2..3] delta */
+    int *list;
+    void *ev;
+    char h[16];
+    float x, y;
+    int ret = 0, i, n;
+    u32 stamp, cur, diff, edge;
+    char *w;
+
+    if (info[0] != 0)
+        func_00231020(win, (float)info[2], (float)info[3]);
+    func_00230EC0(win, &x, &y);
+    list = (int *)VCall(self, 0x1F0, idx); /* a1 is junk on the PS2 here */
+    stamp = (u32)list[0x88 / 4];
+
+    if (list[0] > 0)
+    {
+        u32 id = 0;
+        for (i = 0; i < list[0]; i++)
+        {
+            id = (u32)list[1 + i];
+            {
+                const int same = *(u32 *)(self + 0xB4) == id;
+                ev = NewEvent(0x34, win, target, 0x0066D768u, stamp, x, y);
+                *(u32 *)((char *)ev + 0x20) = id;
+                *(int *)((char *)ev + 0x30) = same;
+            }
+            func_002A95E0(h, &ev);
+            func_00250CE0(self, h);
+            func_002AA7B0(h, 2);
+        }
+        *(u32 *)(self + 0xB4) = id;
+        ret = 1;
+    }
+    n = list[0x44 / 4];
+    if (n > 0)
+    {
+        for (i = 0; i < list[0x44 / 4]; i++)
+        {
+            ev = NewEvent(0x30, win, target, 0x0066D910u, stamp, x, y);
+            *(int *)((char *)ev + 0x20) = list[0x48 / 4 + i];
+            func_002A95E0(h, &ev);
+            func_00250CE0(self, h);
+            func_002AB508(h, 2);
+        }
+        ret = 1;
+        *(u32 *)(self + 0xB4) = 0x00FFFFFFu;
+    }
+    if (info[0] == 0)
+        return ret;
+
+    {
+        void *wid = func_0022F1F0(win);
+        if (wid == 0)
+            wid = func_0022F350(win);
+        if (wid == 0)
+            return 1;
+        w = self + idx * 16;
+        cur = *(u16 *)((char *)info + 4);
+        diff = *(u16 *)(w + 0x50) ^ cur;
+        if (diff == 0)
+            return 1;
+        edge = diff & cur; /* pressed */
+        for (i = 0; i < 5; i++)
+            if (edge & (1u << i))
+            {
+                ev = NewEvent(0x30, win, wid, 0x006695C0u, stamp, x, y);
+                *(short *)((char *)ev + 0x20) = (short)(i + 1);
+                func_0027F2F0(h, &ev);
+                func_00250CE0(self, h);
+                func_00280630(h, 2);
+            }
+        edge = diff & ~cur; /* released */
+        for (i = 0; i < 3; i++)
+            if (edge & (1u << i))
+            {
+                ev = NewEvent(0x30, win, wid, 0x00669768u, stamp, x, y);
+                *(short *)((char *)ev + 0x20) = (short)(i + 1);
+                func_0027F2F0(h, &ev);
+                func_00250CE0(self, h);
+                func_002811A0(h, 2);
+            }
+        for (i = 0; i < 4; i++)
+            ((int *)(w + 0x4C))[i] = info[i];
+    }
+    return 1;
+}

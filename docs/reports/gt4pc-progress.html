@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}</style>
+<title>GT4 PC Port Progress</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a pit-wall timing board — milestone "sectors" as a lap strip, then telemetry tiles, then the boot log */
+:root{
+  --bg:#f3f5f7; --panel:#ffffff; --fg:#14181d; --muted:#5b6672; --line:#d8dee5;
+  --accent:#d6331f; --done:#1f8a4c; --live:#c98a06; --todo:#9aa4ae;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --body:"IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1317;--panel:#171c22;--fg:#e8ecf0;--muted:#94a0ac;--line:#2a323b;--accent:#ff5a43;--done:#3cc77a;--live:#f0b429;--todo:#5d6873;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1317;--panel:#171c22;--fg:#e8ecf0;--muted:#94a0ac;--line:#2a323b;--accent:#ff5a43;--done:#3cc77a;--live:#f0b429;--todo:#5d6873;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.5;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1040px;margin:0 auto;padding-block:32px 56px;display:grid;gap:36px}
+h1,h2{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.2rem,6vw,3.4rem);line-height:1}
+h2{font-size:1.5rem}
+.eyebrow{font-family:var(--mono);font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lede{color:var(--muted);max-width:65ch;margin:8px 0 0}
+.mono{font-family:var(--mono)}
+/* lap strip */
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.seg{background:var(--panel);border-top:6px solid var(--todo);padding:10px 10px 12px;min-width:0}
+.seg.done{border-color:var(--done)} .seg.live{border-color:var(--live)}
+.seg b{font-family:var(--display);font-size:1.4rem;display:block;line-height:1}
+.seg span{font-size:.8rem;color:var(--muted);display:block}
+.seg em{font-style:normal;font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
+.seg.done em{color:var(--done)} .seg.live em{color:var(--live)} .seg em{color:var(--todo)}
+@media (max-width:720px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);padding:14px 16px}
+.tile .v{font-family:var(--display);font-size:2.2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05}
+.tile .k{font-size:.85rem;color:var(--muted)}
+.bar{height:6px;background:var(--line);margin-top:10px}
+.bar i{display:block;height:100%;background:var(--done)}
+/* milestone detail */
+.ms{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:90px 1fr;gap:16px;background:var(--panel);border:1px solid var(--line);padding:14px 16px}
+.row .id{font-family:var(--display);font-size:1.6rem;font-weight:700}
+.row p{margin:4px 0 0;color:var(--muted);font-size:.92rem;max-width:72ch}
+.pill{display:inline-block;font-family:var(--mono);font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border:1px solid currentColor;margin-left:8px;vertical-align:2px}
+.p-done{color:var(--done)} .p-live{color:var(--live)} .p-todo{color:var(--todo)}
+@media (max-width:520px){.row{grid-template-columns:1fr;gap:4px}}
+/* boot timeline */
+.tl{background:var(--panel);border:1px solid var(--line);overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.9rem}
+td,th{padding:9px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500}
+td.t{font-family:var(--mono);white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.stop td{color:var(--accent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);padding:16px 18px;min-width:0}
+.box ul{margin:8px 0 0;padding-left:18px} .box li{margin:4px 0}
+code{font-family:var(--mono);font-size:.85em}
+footer{color:var(--muted);font-size:.82rem}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Status · 10 Nov 2026 · SCUS-97328 v1.01</div>
+    <h1>Gran Turismo 4, native on PC</h1>
+    <p class="lede">A recompiled port built from gt4-decomp: the game's own code compiled for x86 with clang, a D3D12 renderer in place of the GS, and native replacements wherever the decomp has no source. Nothing is emulated. Right now it boots through the splash, plays the intro movie through a native IPU, draws the title and main menu, and opens Gran Turismo Mode: the home screen shows its credits, date, cursor and help text at 60 fps. The 3D map on that screen is still black, because the model renderer has no native code yet.</p>
+  </header>
+
+  <section aria-label="Milestones">
+    <div class="strip">
+      <div class="seg done"><b>M0</b><span>Skeleton</span><em>done</em></div>
+      <div class="seg done"><b>M1</b><span>Compiles &amp; links</span><em>done</em></div>
+      <div class="seg done"><b>M2</b><span>Boots</span><em>done</em></div>
+      <div class="seg live"><b>M3</b><span>2D &amp; menus</span><em>in progress</em></div>
+      <div class="seg live"><b>M4</b><span>3D / VU1</span><em>in progress</em></div>
+      <div class="seg"><b>M5</b><span>Sound</span><em>not started</em></div>
+      <div class="seg"><b>M6</b><span>Playable</span><em>not started</em></div>
+      <div class="seg"><b>M7</b><span>Modern PC</span><em>not started</em></div>
+    </div>
+  </section>
+
+  <section class="tiles" aria-label="Key numbers">
+    <div class="tile"><div class="v">99.6%</div><div class="k">of 30,244 decomp sources compile natively</div><div class="bar"><i style="width:99.6%"></i></div></div>
+    <div class="tile"><div class="v">452</div><div class="k">functions still stubbed (no native code yet)</div></div>
+    <div class="tile"><div class="v">60 fps</div><div class="k">frame loop, up from one frame every 2 s</div></div>
+    <div class="tile"><div class="v">0 crashes</div><div class="k">in a 55 s scripted run into Gran Turismo Mode</div></div>
+    <div class="tile"><div class="v">600/600</div><div class="k">decoded movie pictures match the stream</div></div>
+  </section>
+
+  <section class="ms">
+    <h2>Milestones</h2>
+    <div class="row"><div class="id">M0</div><div><strong>Skeleton</strong><span class="pill p-done">done</span><p>32-bit build, D3D12 window at any size incl. ultrawide, settings file, ISO reader, CORE.GT4 unpacked, guest RAM mapped at PS2 addresses.</p></div></div>
+    <div class="row"><div class="id">M1</div><div><strong>Game code compiles and links</strong><span class="pill p-done">done</span><p>Pinned decomp imported through <code>port_import</code> transforms: gcc 2.96 vtables, destructor flags, bool returns, member pointers, 64-bit argument widths. Hardware calls go to <code>src/hal</code>; missing functions are logged stubs.</p></div></div>
+    <div class="row"><div class="id">M2</div><div><strong>Boots</strong><span class="pill p-done">done</span><p>Kernel threads, semaphores, alarms and vsync on Windows threads. GT4.VOL reader. The Adhoc script VM runs <code>boot.adc</code>; <code>boot.mproject</code> loads with all its root widgets.</p></div></div>
+    <div class="row"><div class="id">M3</div><div><strong>2D and menus</strong><span class="pill p-live">in progress</span><p>DMA, VIF1 and GIF paths feed the GS back end. VIF1 and GS interrupts, field toggling and the per-frame clear/sprite routines now work, so the boot splash draws and fades. Native IPU decoder with toIPU DMA chain tracking plays the intro MPEG. In-process pad input (Start) works. The title, main menu, Arcade Mode selection and the Gran Turismo Mode home screen draw. Still needed: the 3D parts of those screens, memory card.</p></div></div>
+    <div class="row"><div class="id">M4–M7</div><div><strong>3D, sound, playable, modern PC</strong><span class="pill p-todo">not started</span><p>VU1 microcode translation for cars and courses, native audio over the SIF interface, a full race, then FSR/MSAA and frame pacing.</p></div></div>
+  </section>
+
+  <section>
+    <h2>Boot timeline today</h2>
+    <div class="tl"><table>
+      <thead><tr><th>Time</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td class="t">0.00 s</td><td>SDK init, C runtime, 370 global constructors, IOP modules and CD init</td></tr>
+        <tr><td class="t">0.06 s</td><td>Fonts, <code>GT4Application.adc</code>, menu class definitions, <code>config-main.adc</code></td></tr>
+        <tr><td class="t">0.42 s</td><td><code>boot.mproject</code> loads; <code>boot.adc</code> scripts run; car list loads</td></tr>
+        <tr><td class="t">0.07–3.9 s</td><td>Splash screen draws each frame, fades in over 0.5 s, holds 3 s, fades out</td></tr>
+        <tr><td class="t">4.12 s</td><td>Boot project continues: <code>rtext.rt2</code>, blink actors, root-window focus setup</td></tr>
+        <tr><td class="t">~4.2 s</td><td>Car list set up; intro movie streams from disc through the Mpg1 server</td></tr>
+        <tr><td class="t">4–180 s+</td><td>Intro movie decodes and plays cleanly (thin blue line at frame edges still under investigation)</td></tr>
+        <tr><td class="t">movie end / Start</td><td>Car availability check, then the cursor and arcade menu projects (<code>TopRoot.gpb</code>) load</td></tr>
+        <tr><td class="t">title</td><td>Title screen and main menu draw through translated VU1 microcode; Arcade Mode opens Mode Selection</td></tr>
+        <tr class="stop"><td class="t">GT Mode</td><td>Gran Turismo Mode home screen: credits (10,000), date, cursor, tooltip and scrolling help text draw at 60 fps. The 3D model renderer runs natively (bytecode interpreter, lighting, VU1 shape programs) with no stubs hit, and the whole map draws: background, labels and all the lit 3D location models, with the GS alpha test and a Z buffer. Side by side with PCSX2 at the same moments (see below) the map, models, colours and text now match; the rotating Home model is clean. The selection cursor on the Home model now matches too. Still different: at 40 s our map is still in its opening scroll, which PCSX2 has finished.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="two">
+    <div class="box">
+      <h2>Fixed recently</h2>
+      <ul>
+        <li><b>The race screen draws.</b> The Arcade route now goes past the grid, with no crash, into the race itself. The in-race HUD draws: course map, "Lap" panel, tachometer, speedometer and gear strip (<span class="mono">docs/reports/race_hud_frame139.png</span>). Still missing: the 3D view is black and the picture doesn't change between frames 92 and 139. Stubs still hit on this path: 0x40DDC0, 0x463EA8, 0x41CB20, 0x3D03E0, 0x4A81A8 and 0x4806B0. Fixed on the way:
+          <ul>
+            <li>A float-order declaration written after another declaration on the same line was missed (func_0040DD38 → func_0040DC08)</li>
+            <li>45 CarGeometry forwarding getters now carry their real parameters and float results, taken from GT HD's symbols and the MIPS (<code>tools/gen_cargeo_wrappers.py</code>)</li>
+            <li>An index argument passed through to func_00344E98 was dropped</li>
+            <li>Recompiler <code>lq</code> / <code>ld</code> with the loaded register as its own base</li>
+            <li>Hidden return pointers for classes with constructors, in the recompiler's signatures</li>
+            <li>Float signatures taken from named declarations (AutomaticFader::fadein)</li>
+            <li><code>RaceMessageDisplay::setMessage</code> dropped its second float</li>
+            <li>A new import transform (<code>tools/fix_float_wrappers.py</code>) gives generated pass-through wrappers their callee's float signature</li>
+          </ul>
+          <code>RaceDisplay::initialize</code> is now recompiled; it was the stub that left the race display without its dynamics conductor</li>
+        <li><b>Race path, second pass.</b> All six race functions that were stubs now recompile (<code>render_world</code>, <code>RaceDisplay::update</code>, <code>RaceCarModel::virtual_33</code>, <code>RigidBody::Update</code>, <code>startStreamEx</code>, 0x393D20), and the recompiler is up to 1,606 natives. New in the recompiler: <code>swc1 $f28</code> no longer counts as a use of <code>gp</code>; it now checks whether a callee really reads the float registers left in f12 and up; a callee whose float parameters the decomp dropped gets its signature worked out from the EE code (<code>tools/recomp_synth_sigs.json</code>); unaligned stores split around a call are handled; and calls through pointers with floats go through <code>gt4_fcall</code>, which looks up the target's signature at run time. Import fixes: tail-call wrappers now pass their arguments on (24 files), and classes with a data union keep the gcc 2.9 vtable layout. The route now reaches 24 s of game time. Next blockers: 0x49B2C8 (VU0 <code>vclipw</code>), 0x33F2E8 (an unaligned load with address arithmetic between its halves) and 0x497838, then a crash in the script interpreter</li>
+        <li><b>Arcade race loads and starts running.</b> The scripted Arcade route now gets through race set-up and runs the race loop for a few seconds (<code>RaceDisplay::update</code> and <code>render_world</code> are called every frame) before the next crash, in the script value release (0x4768C0). Still link stubs on that path: <code>RacePS2Base::render_world</code>, <code>RaceDisplay::update</code>, <code>RaceCarModel::virtual_33</code>, <code>RigidBody::Update</code>, <code>MSound::startStreamEx</code> and 0x393D20, so nothing of the race draws yet and there is no PCSX2 comparison for it</li>
+        <li><b>Build loop.</b> <code>bash tools/rebuild.sh</code>: 17 s for a runtime or recompiler change, 23 s after editing one game source override, about 2 min after changing an import tool (all 30,244 sources are rewritten, on every core). It was about 10 min, then 40&ndash;55 s. The import skips unchanged sources by size and time without reading them, the compile step builds only what the import rewrote, the recompiler's output is 12 files compiled side by side, and a failed step now stops the script instead of linking stale objects</li>
+        <li>Three import bugs that each hit many files, found on the race path: narrow integer returns read as int by another source (368 definitions now return the whole register, <code>fix_narrow_returns.py</code>); classes with a constructor returned by value, which g++ 2.96 returns through memory (49 files, <code>fix_ctor_struct_returns.py</code>); and a struct member mistaken for a local because of a comment in front of the struct (5 files, the script engine's map)</li>
+        <li>Recompiler: the EE's 128-bit parallel (MMI) instructions, VU0 micro programs called from game code (<code>vcallms</code>, 14 programs translated ahead of time), the VU0 random register, leaf functions that return through a copied <code>ra</code>, float arguments set in a branch delay slot, and functions reached only by a tail call or a data pointer: 1,489 natives</li>
+        <li>New checker <code>tools/check_implicit_ctor_args.py</code>: 31 constructors declared without the arguments the EE code passes through in registers (one fixed by hand, the script widget constructor 0x4792F8)</li>
+        <li><b>PCSX2 reference captures.</b> <code>tools/pcsx2_drive.py</code> runs a separate, portable PCSX2 (<span class="mono">build/pcsx2_ref</span>: native resolution, 4:3, no game patches, no shade boost; the user's own PCSX2 setup is untouched) over its PINE socket. It drives the game with the same input script as the port (button presses written into the pad buffer), lines its clock up on the title logo, and saves screenshots at the same seconds (<span class="mono">ref_pcsx2/pcsx2_NN.png</span>, side by side as <span class="mono">cmp_NN.png</span>). The first comparisons found the three fixes below</li>
+        <li>Broken Home model (spikes, holes, wrong colours on the rotating house): the VU1 shape program culls back faces with <code>fmand vi01</code> followed at once by a branch on vi01. The translator gave that branch the value from before the <code>fmand</code>, the rule for integer ALU results, so culling ran one triangle late. As in PCSX2's microVU, a branch now sees flag-instruction results (FMAND, FSAND, FCAND, FCGET and the rest) at once</li>
+        <li>Loading-screen dial did not turn: the loader passes its frame time in a float register it never touches, and the decomp call dropped it, so the angle grew by a pointer's bits read as a float (about 1e-38 a frame). New checker <code>tools/check_short_float_calls.py</code> (80 calls that pass fewer arguments than the callee takes, a float among the missing) and fixer <code>tools/fix_float_passthrough.py</code>, which uses the assembly to confirm the pass-through: 14 calls fixed. The dial now turns 720&deg;/s</li>
+        <li>Arcade Mode reaches car selection: Mode Selection, the track category, track select (N&uuml;rburgring) and the manufacturer list match PCSX2. Fixed on the way: the game's own printf engine (0x493C70, with GT4's <code>%t</code> fixed-point numbers) was a stub, so "Course length" printed raw bytes; it is now native and reads "12.94miles". The car-list loader (0x1D5078) read its result from the wrong half of a buffer the decomp had split in two</li>
+        <li>Recompiler now handles the FPU: arithmetic, the accumulator ops, compares, <code>bc1</code> branches and conversions, with float parameters and results taken from the declared signatures. 70 more stubs became natives (1,313 in all), including the car setup from its spec (0x361908), and calls to float-returning functions now go through a float prototype instead of leaking an x87 value. <span class="mono">GT4_RECOMP_TRACE=1</span> logs each recompiled function's first call and the last 64 calls at a crash</li>
+        <li>Selection cursor on the map sat to the upper left of the Home model, the wrong way round: the native replacements for the game's cosine (0x57D1F0) and sine (0x57D2B8) were swapped, which affected every rotation built from them. Found by comparing EE RAM: <code>tools/pcsx2_drive.py --ram</code> keeps PCSX2's memory at each shot and <span class="mono">GT4_SHOT_RAM=1</span> dumps ours, and the cursor's 2D matrix held (sin, cos) where PCSX2 held (cos, sin)</li>
+        <li>Specular light blocks for VU1 (0x49E780, 0x49E918, 0x49EB90) were link stubs; they are now native</li>
+        <li>Map labels and background vanished after the debug probes were removed: an x87 floating-point stack overflow (a prototype disagreeing about a float return) turned alpha into NaN; the UI draw entry now clears the x87 stack. All temporary debug probes are gone</li>
+        <li>Gran Turismo Mode crashed on entry and now loads. The game uploads a movie texture from a null frame pointer on that screen (the original code has no check either), and two port bugs turned that into a jump through garbage: the recompiled packet builder lost the upper half of a 64-bit GIF tag, so image data was parsed as GS register writes, and the DMA dropped data whose source lies below mapped RAM, leaving the GIF mid-packet. The recompiler now tracks the upper halves of 64-bit values through and/or/xor, conditional moves and 64-bit adds, and unmapped DMA sources read as zeros</li>
+        <li>Attribute stack overrun in <code>pglPopAttrib</code>: 64-bit shifts in recompiled code</li>
+        <li>DMA: one walker per channel (the DMA thread and a stalled channel's service loop could both walk the same chain), GS local-to-host readback through VIF1, and the CHCR mask on restart</li>
+        <li>New import checkers: split buffers, and float parameters passed to functions declared without them (659 hits, no bulk fix yet)</li>
+        <li>Intro movie stutter on a busy machine: decoding cost about twice what it needed (a system call or a thread wake-up for nearly every one of the 9,000 IPU commands in a picture, a floating-point IDCT, a 256 KB VLC table). Commands now finish on the game's own thread, the IDCT is the integer Chen-Wang one and short codes use a 256-entry table; the process also runs at above-normal priority. With 12 processor-bound programs running alongside, the movie went from 21 to 30 pictures a second</li>
+        <li>Title screen movie slow on a busy machine: the GS thread decoded about 920,000 texels every frame, because any upload threw away every decoded texture and the game sends its textures again each frame. Decoded textures are now kept until an upload actually changes the memory pages they came from, and the decode and 32-bit upload loops no longer work out the full swizzled address per pixel. GS thread load at the title fell from 87% to 37%; with 8 processor-bound programs alongside, the title clip went from 20 to 30 pictures a second, and a full run (200 s intro, then title) held 299–300 pictures in every 10 s</li>
+        <li>Title screen background clip froze after 21 s: it is opened with the loop flag (0x10), and the stream server now restarts it at its end instead of sending end codes forever. Idle for 5 minutes, it keeps playing</li>
+        <li>Movie and screen-change freezes (3 s each): an interrupt handler that woke a thread was switched away part-way through, so the VIF1 interrupt it had already taken never ran; handler chains now finish before any thread switch</li>
+        <li>Movie jitter: the decoder thread runs a whole picture without a kernel call, so vblank arrived up to 28 ms late; interrupts are now taken at IPU register reads (about 0.01 ms), and masked IPU interrupts are no longer raised. Pictures arrive every 33.4 ms with no repeated fields</li>
+        <li>Flicker: a present with no new game frame (2&ndash;5% of them, the window runs at the monitor's rate) showed black; it now keeps the last picture</li>
+        <li>Interlace: fields are drawn at twice the line count, so every frame is a full 640&times;448 progressive picture instead of a stretched 224-line field</li>
+        <li>Movie bounce: movie pictures are fields of an interlaced frame; the lower field is now placed one frame line lower, which stops the whole movie shaking up and down every field</li>
+        <li>Blue bar and picture shake: GS pixel centres are now mapped to D3D's (the right-hand column was never drawn and showed Z-buffer contents), and the per-field quarter-line XYOFFSET offset is removed</li>
+        <li>Main menu reached and drawn; Arcade Mode opens its Mode Selection screen; Gran Turismo Mode loads its project files</li>
+        <li>Recompiler: 1,254 natives, including functions reached only through data pointers, 64-bit shifts and unaligned 64-bit loads; link stubs down to 457</li>
+        <li>Derived classes with a virtual ancestor now get their own vtable pointer</li>
+        <li>VU1: VIF1 now fills VU1 data memory (UNPACK with cycle, mask, mode and double buffering) and XGKICK feeds GIF PATH1</li>
+        <li>VU1 microcode translator (<code>tools/vu1_translate.py</code>): 1,821 instruction pairs (table entries plus the shared shape routines) become C++, with Q, flag and branch timing modelled</li>
+        <li><code>isCarAvailable</code> crash: the 64-bit car key is now passed as one value, not a misaligned struct</li>
+        <li>Matrix push/pop, X/Y/Z rotation and the screen-matrix packet nativized from VU0 code; stub calls after the movie went from ~1,250/s to 0</li>
+        <li>Intro movie smearing: refe/end DMA tags now advance TADR, so no 16 KB block is replayed</li>
+        <li>toIPU chain: CHCR tag field kept across restarts, so the ES ring keeps feeding</li>
+        <li>Host-side start-code seek: about 2× decode throughput (removed 18 M FDECs)</li>
+        <li>IPU_BP now reports FIFO qwords, so colour conversion resumes at the right bit</li>
+        <li>Movie sector packing split across 0x13E0-byte PES payloads</li>
+        <li>VIF1 interrupt bit and GS FINISH/SIGNAL: the frame draw list now goes out every vsync</li>
+        <li>Five per-frame graphics routines rewritten natively from EE assembly</li>
+        <li>Arcade car selection no longer crashes: undersized struct locals fixed across 1686 files (fix_structs), found with the new GT4_WATCH write-watch</li>
+        <li>Recompiler: jump tables and MMI (1418 natives), and float arguments that are read and later overwritten (11 functions, including the full-screen blend passes that left the showroom black)</li>
+        <li>GS: frame-buffer feedback (a render target used as a texture), the real blend equations and channel masks; GT4_PRIMLOG dumps a frame's primitives</li>
+        <li>Script string formatter passes its values in the host's argument layout: "Power:" and "Elevation change:" no longer show "(null)"</li>
+        <li>Three more model natives; member-function pointers held in struct members (fix_pmf)</li>
+        <li>GS CSR field bit toggles, so the splash fade advances</li>
+        <li>Duplicate vtable slots in derived classes (19 files)</li>
+        <li>gcc 2.96 member-function pointers in 58 script attribute calls</li>
+        <li>Destructor delete flags (159), handle copies, bool returns (36), soft-float helpers</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h2>Up next</h2>
+      <ul>
+        <li>Race: the 3D view is black and the HUD doesn't change. Next are the stubs still hit (0x40DDC0, 0x463EA8, 0x41CB20, 0x3D03E0, 0x4A81A8, 0x4806B0), then a PCSX2 reference of the race to compare against</li>
+        <li>Two float-order declarations that <code>check_float_order.py</code> still reports (func_00396098, func_0042C4B8), and the pass-through drops listed by <code>check_float_drop_args.py</code></li>
+        <li>The other 30 constructors from <code>check_implicit_ctor_args.py</code></li>
+        <li>Bulk fix for the 659 float-parameter mismatches</li>
+        <li>Arcade: capture the PCSX2 reference for the race and compare; our scripted run lands on the Ford Ka where the PCSX2 run lands on the Focus ST170, so the showroom shots are not yet like for like</li>
+        <li>Showroom: about 5 host frames per game frame; the Ka's front half draws black in one shot</li>
+        <li>Map opening scroll: still under way in ours at 40 s, already finished in PCSX2</li>
+        <li>The other 66 short float calls (callers that need a float parameter themselves, or compute the value): a manual pass</li>
+        <li>Movie audio (MPG2 server)</li>
+        <li>Memory card</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="box">
+      <h2>Known issues</h2>
+      <ul>
+        <li>Intro movie freezes or stutters now and then in a normal windowed run. It is intermittent: scripted runs, including full 200 s intros with 8 processor-bound programs alongside, hold 30 pictures a second, so the cause seen on the desktop has not been reproduced yet. Two real slowdowns (IPU command overhead, per-frame texture decoding) were fixed along the way; the freeze still shows up sometimes. To be investigated later</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>Numbers come from the latest scripted runs (<span class="mono">gt4.log</span>) and the import/link tool output. In-process captures of the GT Mode screen are in the project folder (<span class="mono">frame_30.png</span>, <span class="mono">frame_40.png</span>, <span class="mono">frame_50.png</span>).</footer>
+</div>
+</body>
+</html>

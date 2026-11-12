@@ -1,0 +1,262 @@
+// The EE DMA controller, natively (docs/ARCHITECTURE.md, "HAL").
+//
+// The game starts a transfer by writing a channel's CHCR with STR set (into the register window,
+// src/hal/memory.h) and then polls CHCR or waits for the DMAC interrupt. Like the hardware, a
+// device thread here runs beside the CPU: it watches the channels, walks each started transfer
+// (normal or source-chain mode), hands the data to the device on that channel (the GIF path to
+// the GS back end; VIF1 to the VIF unpacker) and completes it: STR clear, D_STAT CIS set, DMAC
+// handlers run.
+#include "hal/dmac.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "hal/gif.h"
+#include "hal/vu0.h"
+#include "hal/gs.h"
+#include "hal/kernel.h"
+#include "hal/memory.h"
+#include "host/log.h"
+
+namespace
+{
+uint64_t GsUploadsNow() { uint64_t prims = 0, uploads = 0; hal::GsStats(&prims, &uploads); return uploads; }
+constexpr uint32_t kChannelBase[10] = { 0x10008000, 0x10009000, 0x1000A000, 0x1000B000, 0x1000B400,
+                                        0x1000C000, 0x1000C400, 0x1000C800, 0x1000D000, 0x1000D400 };
+constexpr uint32_t CHCR = 0x00, MADR = 0x10, QWC = 0x20, TADR = 0x30;
+
+volatile uint32_t& Reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(address)); }
+
+// A DMA address: main RAM (any mirror), or scratchpad when bit 31 (SPR) is set.
+const uint8_t* Source(uint32_t address, bool spr)
+{
+    if (spr || (address & 0x70000000) == 0x70000000)
+        return reinterpret_cast<const uint8_t*>(uintptr_t(hal::kScratchpad + (address & 0x3FF0)));
+    address &= 0x01FFFFF0;
+    if (address < hal::kRamFirst)
+        return nullptr; // the code region: never a DMA source in this build
+    return reinterpret_cast<const uint8_t*>(uintptr_t(address));
+}
+
+// The data a tag refers to. The EE code region is not mapped in this build, so a transfer from
+// below it (GT4 uploads a movie texture from a null frame pointer while no movie plays) reads as
+// zeros: the quadwords still go out, which keeps the GIF packet stream in step as on hardware.
+const uint8_t* DataSource(uint32_t address, bool spr)
+{
+    if (const uint8_t* p = Source(address, spr))
+        return p;
+    static const uint8_t zeros[0x10000 * 16] = {};
+    static bool told;
+    if (!told)
+    {
+        told = true;
+        Log("dmac: transfer from unmapped %08X reads as zeros", address);
+    }
+    return zeros;
+}
+
+std::atomic<bool> g_run{ true };
+std::atomic<uint64_t> g_transfers{ 0 };
+
+// GIF arbitration between PATH2 (VIF1 DIRECT) and PATH3 (channel 2). PATH2 has priority at packet
+// boundaries, and GT4 leans on it: a VIF1 interrupt (FLUSH with the i bit) has the handler send
+// the next texture through PATH3, and once it lands the game resumes VIF1, whose draws use it. The
+// completion handler may already start the following texture's transfer before that resume; on the
+// hardware the resumed draws win the GIF, so here a PATH3 transfer started after the awaited one
+// completed is held until VIF1 stalls again or its transfer ends.
+std::atomic<bool> g_vifStalled{ false }, g_path3Held{ false };
+
+void Deliver(int channel, const uint8_t* data, uint32_t qwc)
+{
+    if (!data || !qwc)
+        return;
+    switch (channel)
+    {
+    case 0: hal::Vif0Data(data, qwc); break;
+    case 1: hal::Vif1Data(data, qwc); break;
+    case 2: hal::GifPath3(data, qwc); break;
+    default: break; // IPU, SIF, SPR: not yet
+    }
+}
+
+void RunChannelLocked(int ch);
+std::atomic<bool> g_chBusy[10];
+// One walker per channel: the DMA thread and a stalled channel's service loop both start
+// transfers, and two of them on one chain would interleave its packets.
+void RunChannel(int ch)
+{
+    if (g_chBusy[ch].exchange(true))
+        return;
+    if (Reg(kChannelBase[ch] + CHCR) & 0x100)
+        RunChannelLocked(ch);
+    g_chBusy[ch] = false;
+}
+
+void RunChannelLocked(int ch)
+{
+    const uint32_t base = kChannelBase[ch];
+    const uint32_t chcr = Reg(base + CHCR);
+    const int mode = (chcr >> 2) & 3;
+    const bool tte = (chcr >> 6) & 1;
+    const uint64_t uploadsBefore = GsUploadsNow();
+    if (ch == 1 && (Reg(0x10003C00) & 0x800000)) // VIF1 STAT.FDR: the GS's local -> host data comes back to memory
+    {
+        const uint32_t qwc = Reg(base + QWC) & 0xFFFF;
+        if (uint8_t* dst = const_cast<uint8_t*>(Source(Reg(base + MADR), false)))
+            hal::GsReadback(dst, qwc);
+        Reg(base + MADR) += qwc * 16;
+        Reg(base + QWC) = 0;
+    }
+    else if (mode == 0) // normal
+    {
+        Deliver(ch, DataSource(Reg(base + MADR), false), Reg(base + QWC) & 0xFFFF);
+        Reg(base + MADR) += (Reg(base + QWC) & 0xFFFF) * 16;
+        Reg(base + QWC) = 0;
+    }
+    else if (mode == 1) // source chain
+    {
+        uint32_t tadr = Reg(base + TADR);
+        uint32_t stack[2];
+        int sp = (chcr >> 4) & 3;
+        if (Reg(base + QWC) & 0xFFFF) // a transfer left over before the first tag
+        {
+            Deliver(ch, Source(Reg(base + MADR), false), Reg(base + QWC) & 0xFFFF);
+            Reg(base + QWC) = 0;
+        }
+        for (int guard = 0; guard < 1 << 20; guard++)
+        {
+            const uint8_t* tagp = Source(tadr, false);
+            if (!tagp)
+            {
+                Log("dmac: channel %d tag address %08X outside RAM, stopping", ch, tadr);
+                break;
+            }
+            uint64_t tag;
+            memcpy(&tag, tagp, 8);
+            const uint32_t qwc = uint32_t(tag & 0xFFFF);
+            const int id = int((tag >> 28) & 7);
+            const bool irq = (tag >> 31) & 1;
+            const uint32_t addr = uint32_t((tag >> 32) & 0x7FFFFFF0);
+            const bool spr = (tag >> 63) & 1;
+            Reg(base + CHCR) = (Reg(base + CHCR) & 0xFFFF) | uint32_t(tag & 0xFFFF0000);
+            if (tte && ch == 1)
+                hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
+            bool end = false;
+            switch (id)
+            {
+            case 0: Deliver(ch, DataSource(addr, spr), qwc); end = true; break;                  // refe
+            case 1: Deliver(ch, tagp + 16, qwc); tadr += 16 + qwc * 16; break;               // cnt
+            case 2: Deliver(ch, tagp + 16, qwc); tadr = addr; break;                         // next
+            case 3: case 4: Deliver(ch, DataSource(addr, spr), qwc); tadr += 16; break;          // ref, refs
+            case 5: // call
+                Deliver(ch, tagp + 16, qwc);
+                if (sp < 2)
+                    stack[sp++] = tadr + 16 + qwc * 16;
+                tadr = addr;
+                break;
+            case 6: // ret
+                Deliver(ch, tagp + 16, qwc);
+                if (sp > 0)
+                    tadr = stack[--sp];
+                else
+                    end = true;
+                break;
+            case 7: Deliver(ch, tagp + 16, qwc); end = true; break;                          // end
+            }
+            if (end || (irq && ((chcr >> 7) & 1)))
+                break;
+        }
+        Reg(base + TADR) = tadr;
+        Reg(base + QWC) = 0;
+    }
+    else
+    {
+        Log("dmac: channel %d interleave mode not supported, completing", ch);
+    }
+    if (ch == 2 && g_vifStalled && GsUploadsNow() != uploadsBefore)
+        g_path3Held = true; // a texture landed: the stalled draws come first
+    if (ch == 1)
+        g_path3Held = false;
+    Reg(base + CHCR) &= ~0x100u; // STR off: the game's polls see it done
+    hal::DmacStatusRaise(1u << ch);     // CIS
+    g_transfers++;
+    hal::RaiseDmac(ch);
+}
+
+DWORD WINAPI DmacThread(void*)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    unsigned idle = 0;
+    while (g_run)
+    {
+        bool any = false;
+        for (int ch = 0; ch < 10; ch++)
+        {
+            if (ch == 2 && (g_path3Held || (Reg(kChannelBase[1] + CHCR) & 0x100)))
+                continue; // PATH2 first: a VIF1 transfer started meanwhile runs before this one
+            if (ch == 3 || ch == 4)
+                continue; // fromIPU / toIPU: src/hal/ipu.cpp moves their data as the IPU consumes and produces it
+            if (Reg(kChannelBase[ch] + CHCR) & 0x100)
+            {
+                RunChannel(ch);
+                any = true;
+            }
+        }
+        // spin briefly after activity, then sleep: transfers come in bursts each frame
+        if (any)
+            idle = 0;
+        else if (++idle > 2000)
+            Sleep(0);
+        else
+            YieldProcessor();
+    }
+    return 0;
+}
+}
+
+namespace hal
+{
+void DmacStart()
+{
+    CloseHandle(CreateThread(nullptr, 0, DmacThread, nullptr, 0, nullptr));
+}
+uint64_t DmacTransfers() { return g_transfers; }
+bool DmacPath3Held() { return g_path3Held; }
+void DmacVif1Stall(bool stalled)
+{
+    if (stalled)
+        g_path3Held = false; // VIF1 waits for PATH3 again
+    g_vifStalled = stalled;
+}
+void DmacServiceOthers(int stalled)
+{
+    for (int ch = 0; ch < 10; ch++)
+    {
+        if (ch == stalled || ch == 3 || ch == 4 || !(Reg(kChannelBase[ch] + CHCR) & 0x100))
+            continue;
+        if (ch == 2 && g_path3Held)
+        {
+            // The handler that restarted the GIF may be about to resume VIF1 as well (it does
+            // both under the kernel lock): once it has finished, a VIF1 still stalled is waiting
+            // for this very transfer (its IRQ tag is what resumes VIF1), so it must run.
+            hal::KernelBarrier();
+            if (Reg(0x10003C10) & 8u)
+                continue;
+            g_path3Held = false;
+        }
+        RunChannel(ch);
+    }
+}
+void DmacComplete(int ch)
+{
+    if (ch != 3 && ch != 4) // the IPU module keeps those channels' registers (src/hal/ipu.cpp) and has cleared STR
+        Reg(kChannelBase[ch] + CHCR) &= ~0x100u;
+    hal::DmacStatusRaise(1u << ch);
+    g_transfers++;
+    RaiseDmac(ch);
+}
+}

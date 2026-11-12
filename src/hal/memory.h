@@ -1,0 +1,39 @@
+#pragma once
+// The PS2's memory map, recreated at its own addresses inside this 32-bit process.
+//
+// Main RAM (32 MB) is one file-mapping section viewed at 0x00000000-relative addresses, plus the
+// EE's uncached mirrors (0x20000000, 0x30000000) as further views of the same section, so a write
+// through one address is seen through all of them, as on the console. Scratchpad (16 KB) sits at
+// 0x70000000. This is ordinary host memory that the game's native code reads and writes
+// directly. Nothing is interpreted; it only means the pointers baked into the game's data and code
+// stay valid as they are.
+//
+// Below 0x00600000 nothing is mapped. On the PS2 that is the kernel (0x0-0xFFFFF) and the game's
+// code (0x00100000-0x00617A14, pure .text per gt4-decomp config/gt4.yaml), which this port never
+// needs as data because it runs native code. In a WoW64 process Windows owns that range anyway
+// (the 64-bit side's stack and bookkeeping sit at 0x00100000-0x00400000 before any of our code
+// runs). Native code that reads a PS2 code address as data faults there, loudly, by design.
+// The game's data starts at 0x00617A80.
+#include <cstdint>
+
+namespace hal
+{
+constexpr uint32_t kRamSize = 32u << 20;
+constexpr uint32_t kRamFirst = 0x00600000; // first mapped byte (64 KB aligned, below the data at 0x00617A80)
+constexpr uint32_t kUncachedMirror = 0x20000000;
+constexpr uint32_t kUncachedAccelMirror = 0x30000000;
+constexpr uint32_t kScratchpad = 0x70000000;
+constexpr uint32_t kEeRegisters = 0x10000000;  // 64 KB: timers, IPU, GIF, VIF, DMAC, INTC, SIF
+constexpr uint32_t kVuMemory = 0x11000000;     // VU0/VU1 micro and data memory
+constexpr uint32_t kGsPrivileged = 0x12000000; // PMODE ... CSR, IMR, SIGLBLID
+constexpr uint32_t kScratchpadSize = 16u << 10;
+
+// True in the game process, where the launcher mapped everything above (memory.cpp says why it
+// takes a relaunch).
+bool GuestMemoryMapped();
+// The launcher: starts this executable again with the guest memory mapped, waits, and returns
+// its exit code.
+int RunWithGuestMemory();
+
+inline uint8_t* Ptr(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(address)); }
+}
