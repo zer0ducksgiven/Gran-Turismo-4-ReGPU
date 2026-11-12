@@ -19,6 +19,20 @@ Standard main-tree verify loop ("LOOP"):
    `tools/pcsx2_drive.py` of the same moment.
 4. Unit/checker scripts named in the task.
 
+## STATUS (updated at HEAD fd497f2; read before the task list below)
+- Done: 0.2, 0.3, 0.4, 1.1 (3D50/3EA0 translated), 1.3, 1.4, 1.8, 3.2, 3.3, plus unplanned swarm 4 work (EE-FPU NaN
+  constants, x87 float-return leaks, tail-call wrappers, GT4_FPE_TRAP, RTV/DSV heaps 256).
+- The 3D world now draws (sky, terrain, map, tach). VU1 programs 3D50/3EA0 were not the black-world cause.
+- Phase 4 premise corrected: event 4 is only a HUD countdown notice. At 0x3883EC a start-type getter result of 0 or 3
+  stores -1 (no countdown), 1 keeps the option value, 2 stores 3. The race starts in raceStart 0x389D48, called from
+  updateCommon 0x389758 when byte org+0x900 > 0. racePreUpdate is 0x3C0208. Read tasks 4.1, 4.2 and 4.4 below with
+  that in mind; the open question is why org+0x900 never becomes > 0 and who writes it.
+- Open: 1151 qNaN words near 0x1BE5C00 (5 blocks, stride 0x35E0, vtable 0x686570) and 183 near 0x1C27614, writer
+  unknown; black streaks across the sky (GS or VU1); unfilled lap-time box; sim frozen; untouched checker counts
+  (short_float_calls 63, float_params 638, wide_returns 8).
+- Next order: NaN writer (GT4_WATCH_EXEC_DATA at func_0041B898) -> org+0x900 / raceStart -> 3.4-3.8 streaks and GS ->
+  4.4-4.5 -> 5 -> 6 -> 7. Probe flags and commits are listed in docs/HANDOVER.md.
+
 ---------------------------------------------------------------------------------------------------------------
 
 ## Conflicts and unverified claims in the inputs (read first)
