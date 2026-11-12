@@ -268,6 +268,31 @@ def reach(img, seeds):
     return seen, walked
 
 
+def walk_ok(img, seed):
+    """True if every pair reachable from seed decodes and emits (no Unsupported, no fall-off)."""
+    try:
+        seen, walked = reach(img, [seed])
+        for pc in walked:
+            d = seen[pc]
+            pair_code(d)
+            if d['e'] or d['br']:
+                nxt = seen[pc + 8]
+                pair_code(nxt)
+                if d['br'] and (nxt['br'] or nxt['e']):
+                    return False
+                if d['br'] and d['br'][0] == 'b' and d['br'][1] not in walked:
+                    return False
+                if d['br'] and d['br'][3] is not None and pc + 16 not in walked:
+                    return False
+                if d['br'] and d['br'][0] == 'b' and d['br'][2] != 'true' and pc + 16 not in walked:
+                    return False
+            elif pc + 8 not in walked:
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def table_entries(img):
     out, pc = [], 0x1B08
     while pc + 8 <= len(img):
@@ -295,6 +320,12 @@ def main(argv):
         # the routines below the table are entered through ITOP (jr vi1) with addresses the
         # game keeps in its data, so every pair there can be an entry
         seeds += range(0x58, 0x1B08, 8)
+        # programs above the table (3D50, 3EA0, ...) are entered by MSCAL immediates: seed every
+        # remaining pair and keep only the ones whose whole walk translates (data pairs are dropped)
+        have = set(seeds)
+        for pc in range(0, 0x4000, 8):
+            if pc not in have and walk_ok(img, pc):
+                seeds.append(pc)
     # the entries load the address of their program into vi15 (iaddiu vi15, vi0, n) and the
     # common code jumps through it: those are code too
     while True:
