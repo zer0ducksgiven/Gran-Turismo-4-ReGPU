@@ -263,6 +263,44 @@ bool LoadGame(const std::filesystem::path& disc)
     const uint32_t relocated = RelocateCodePointers(dataFirst, dataLast);
     Log("game: data 0x%08X-0x%08X placed, %u code pointers relocated (%u native functions)", dataFirst, dataLast, relocated,
         gt4_functable_count);
+    // The EE FPU has no NaN or infinity: a word with exponent 255 is an ordinary value, and
+    // 0x7FFFFFFF is the largest float. The game loads these words with lwc1 as "bigger than
+    // anything" seeds for minimum searches; on x86 they are NaN and every compare fails. Give
+    // each the largest IEEE float of the same sign. List: tools/scan_fpu_nonfinite_consts.py
+    // (0x006AF790 is left alone: it feeds VU0, whose model clamps).
+    static const uint32_t kEeHugeFloats[] = {
+    0x0069F3B8u, // 7FFFFFFF, lwc1 at 0x0033D1EC
+    0x006A0344u, // 7FFFFFFF, lwc1 at 0x00395CFC
+    0x006A0348u, // 7FFFFFFF, lwc1 at 0x00395F30
+    0x006A05D0u, // 7FFFFFFF, lwc1 at 0x0039CC5C
+    0x006A14C0u, // 7FFFFFFF, lwc1 at 0x003A5CE4
+    0x006A14C4u, // 7FFFFFFF, lwc1 at 0x003A5D14
+    0x006A14DCu, // 7FFFFFFF, lwc1 at 0x003A5D70
+    0x006A1628u, // 7FFFFFFF, lwc1 at 0x003A9868
+    0x006A162Cu, // 7FFFFFFF, lwc1 at 0x003A98B8
+    0x006A1630u, // 7FFFFFFF, lwc1 at 0x003A9948
+    0x006A2364u, // 7FFFFFFF, lwc1 at 0x003B0244
+    0x006A28A0u, // 7FFFFFFF, lwc1 at 0x003BE258
+    0x006A2918u, // 7FFFFFFF, lwc1 at 0x003BE678
+    0x006A29D4u, // 7FFFFFFF, lwc1 at 0x003C0FA0
+    0x006A3620u, // 7FFFFFFF, lwc1 at 0x003DD7E0
+    0x006A396Cu, // 7FFFFFFF, lwc1 at 0x003E4784
+    0x006A39F8u, // 7FFFFFFF, lwc1 at 0x003E690C
+    0x006AB060u, // FFFFFFFF, lwc1 at 0x0045762C
+    0x006AB064u, // 7FFFFFFF, lwc1 at 0x00458184
+    };
+    int hugeFixed = 0;
+    for (uint32_t a : kEeHugeFloats)
+    {
+        uint32_t w;
+        memcpy(&w, Ptr(a), 4);
+        if (((w >> 23) & 0xFF) != 0xFF)
+            continue;
+        w = (w & 0x80000000u) | 0x7F7FFFFFu;
+        memcpy(Ptr(a), &w, 4);
+        hugeFixed++;
+    }
+    Log("game: %d EE huge-float constants made finite for the host FPU", hugeFixed);
     CdvdInit(disc.c_str());
     PadInit();
     PdiInit();
