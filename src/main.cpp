@@ -350,9 +350,123 @@ const int g_fpeMax = g_fpeOn ? FpeMax() : 64;
 char g_fpeRec[kFpeCap][1400];
 volatile LONG g_fpeReady[kFpeCap];
 volatile long g_fpeTotal = 0;
+// GT4_X87_STEP=<seconds>: once the first FP trap on a thread after that time fires, single-step that
+// thread and track the x87 stack depth across calls. A call that returns with the stack deeper and a
+// next instruction that is not an x87 one is a float/double-returning function that the caller treats
+// as returning nothing or an integer (the value stays on the x87 stack: a leak that ends in a stack
+// overflow and a QNaN, which the PS2 FPU has no equivalent of). Logged as "fpe: x87 leak".
+struct X87Leak { DWORD callee, ret, caller, delta; };
+const int kX87Cap = 128;
+X87Leak g_x87Leak[kX87Cap];
+volatile LONG g_x87Ready[kX87Cap];
+int g_x87N = 0;
+volatile LONG g_x87Steps = 0;
+thread_local bool t_x87Step = false;
+thread_local int t_x87Prev = 0; // 1 call, 2 ret
+struct X87Frame { int depth; DWORD ret, callee; };
+thread_local X87Frame t_x87Stack[512];
+thread_local int t_x87Sp = 0;
+int X87Depth(const CONTEXT* c)
+{
+    int n = 0;
+    for (int b = c->ExtendedRegisters[4]; b; b >>= 1)
+        n += b & 1;
+    return n;
+}
+thread_local int t_x87PendSp = -1;
+thread_local DWORD t_x87PendCallee = 0, t_x87PendRet = 0;
+bool X87Inside(DWORD eip)
+{
+    static const DWORD base = DWORD(uintptr_t(GetModuleHandleA(nullptr)));
+    static const DWORD size = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(uintptr_t(base))->e_lfanew)->OptionalHeader.SizeOfImage;
+    return eip >= base && eip < base + size;
+}
+struct X87Ev { DWORD at, prev; int depth; };
+X87Ev g_x87Ring[64];
+volatile LONG g_x87RingDump = 0;
+thread_local DWORD t_x87PrevEip = 0;
+thread_local int t_x87PrevDepth = 0, t_x87RingN = 0;
+void X87Step(CONTEXT* c)
+{
+    g_x87Steps++;
+    {
+        const int dd = X87Depth(c);
+        if (dd != t_x87PrevDepth)
+        {
+            if (dd >= 7 && !g_x87RingDump)
+            {
+                g_x87Ring[t_x87RingN++ & 63] = { c->Eip, t_x87PrevEip, dd };
+                if (!InterlockedExchange(&g_x87RingDump, 1))
+                    g_x87RingDump = 2 + (t_x87RingN & 63) * 0; // flag, then the flusher dumps the ring
+                g_x87RingDump = 2;
+            }
+            else
+                g_x87Ring[t_x87RingN++ & 63] = { c->Eip, t_x87PrevEip, dd };
+            t_x87PrevDepth = dd;
+        }
+        t_x87PrevEip = c->Eip;
+    }
+    if (c->Dr6 & 1) // the breakpoint on the return address of a call into a system DLL
+    {
+        c->Dr6 = 0;
+        c->Dr7 &= ~3ul;
+        c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+        t_x87Prev = 2;
+    }
+    const BYTE* ip = reinterpret_cast<const BYTE*>(uintptr_t(c->Eip));
+    const int d = X87Depth(c);
+    int k = 0;
+    while (ip[k] == 0x66 || ip[k] == 0x9B)
+        k++;
+    const bool isX87 = ip[k] >= 0xD8 && ip[k] <= 0xDF;
+    if (t_x87PendSp >= 0)
+    {
+        if (t_x87Sp < t_x87PendSp) // the caller returned without ever touching the value
+        {
+            if (g_x87N < kX87Cap)
+            {
+                g_x87Leak[g_x87N] = { t_x87PendCallee, t_x87PendRet, c->Eip, 1 };
+                g_x87Ready[g_x87N] = 1;
+                g_x87N++;
+            }
+            t_x87PendSp = -1;
+        }
+        else if (isX87 && t_x87Sp == t_x87PendSp)
+            t_x87PendSp = -1;
+    }
+    if (t_x87Prev == 1 && t_x87Sp < 512)
+        t_x87Stack[t_x87Sp++] = { d, *reinterpret_cast<const DWORD*>(uintptr_t(c->Esp)), c->Eip };
+    else if (t_x87Prev == 2 && t_x87Sp > 0)
+    {
+        const X87Frame f = t_x87Stack[--t_x87Sp];
+        if (f.ret == c->Eip && d > f.depth && t_x87PendSp < 0)
+        {
+            t_x87PendSp = t_x87Sp, t_x87PendCallee = f.callee, t_x87PendRet = f.ret;
+            if (isX87) // consumed by the very next instruction
+                t_x87PendSp = -1;
+        }
+    }
+    if (!X87Inside(c->Eip))
+    {
+        // outside the game image (a system DLL, where single-stepping would only be slow): run
+        // free to the return address, which is at esp right after a call (or a thunk's jump)
+        c->Dr0 = *reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
+        c->Dr7 = (c->Dr7 & ~0xF0003ul) | 1;
+        c->Dr6 = 0;
+        c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+        c->EFlags &= ~0x100u;
+        return;
+    }
+    t_x87Prev = 0;
+    if (ip[0] == 0xE8 || (ip[0] == 0xFF && (((ip[1] >> 3) & 7) == 2 || ((ip[1] >> 3) & 7) == 3)))
+        t_x87Prev = 1;
+    else if (ip[0] == 0xC3 || ip[0] == 0xC2)
+        t_x87Prev = 2;
+    c->EFlags |= 0x100u;
+}
 DWORD WINAPI FpeFlusher(void*)
 {
-    int done = 0;
+    int done = 0, x87Done = 0;
     long lastTotal = 0;
     for (;;)
     {
@@ -361,6 +475,25 @@ DWORD WINAPI FpeFlusher(void*)
         {
             Log("%s", g_fpeRec[done]);
             done++;
+            LogFlush();
+        }
+        while (x87Done < kX87Cap && g_x87Ready[x87Done])
+        {
+            Log("fpe: x87 leak: callee %08lX returned to %08lX (+%lu x87 slot) and the caller returned without using it", g_x87Leak[x87Done].callee, g_x87Leak[x87Done].ret, g_x87Leak[x87Done].delta);
+            x87Done++;
+            LogFlush();
+        }
+        {
+            static LONG lastSteps = 0;
+            const LONG st = g_x87Steps;
+            if (st >= lastSteps * 4 && st >= 1000)
+                lastSteps = st, Log("fpe: x87 step: %ld instructions stepped, %d leaks", st, g_x87N), LogFlush();
+        }
+        if (g_x87RingDump == 2)
+        {
+            g_x87RingDump = 3;
+            for (int i = 0; i < 64; i++)
+                Log("fpe: x87 depth event: now %d at eip %08lX (previous instruction at %08lX)", g_x87Ring[i].depth, g_x87Ring[i].at, g_x87Ring[i].prev);
             LogFlush();
         }
         const long tot = g_fpeTotal;
@@ -444,11 +577,16 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
 {
     CONTEXT* c = info->ContextRecord;
     const DWORD code = info->ExceptionRecord->ExceptionCode;
-    if (code == EXCEPTION_SINGLE_STEP && t_fpeRearm)
+    if (code == EXCEPTION_SINGLE_STEP && (t_fpeRearm || t_x87Step))
     {
-        t_fpeRearm = false;
-        c->EFlags &= ~0x100u;
-        FpeUnmask(c);
+        if (t_fpeRearm)
+        {
+            t_fpeRearm = false;
+            c->EFlags &= ~0x100u;
+            FpeUnmask(c);
+        }
+        if (t_x87Step)
+            X87Step(c);
         return true;
     }
     if (code != 0xC0000090 && code != 0xC000008E && code != 0xC00002B4 && code != 0xC00002B5 && code != 0xC0000092)
@@ -476,7 +614,7 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
     static std::atomic<int> lock{ 0 };
     while (lock.exchange(1))
         Sleep(0);
-    static DWORD seen[kFpeCap];
+    static DWORD seen[kFpeCap], owner[kFpeCap];
     static int nseen = 0;
     bool fresh = false;
     if (t >= g_fpeAfter && nseen < g_fpeMax)
@@ -486,7 +624,7 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
             if (seen[i] == c->Eip)
                 fresh = false;
         if (fresh)
-            seen[nseen++] = c->Eip;
+            owner[nseen] = GetCurrentThreadId(), seen[nseen++] = c->Eip;
     }
     static long total = 0;
     total++;
@@ -534,6 +672,12 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
         c->ExtendedRegisters[4] = 0;
         return true;
     }
+    static const double x87StepAt = GetEnvironmentVariableA("GT4_X87_STEP", nullptr, 0) ? atof([] { static char b[32]; GetEnvironmentVariableA("GT4_X87_STEP", b, sizeof(b)); return b; }()) : -1.0;
+    int owned = 0; // the game thread is the one that first hit most of the unique sites
+    for (int i = 0; i < nseen; i++)
+        owned += owner[i] == GetCurrentThreadId();
+    if (x87StepAt >= 0 && t >= x87StepAt && !t_x87Step && owned >= 2)
+        t_x87Step = true, t_x87Sp = 0, t_x87Prev = 0, t_x87PendSp = -1;
     FpeMask(c);
     c->EFlags |= 0x100u; // trap flag: re-unmask after this instruction
     t_fpeRearm = true;

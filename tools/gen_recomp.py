@@ -269,6 +269,8 @@ SIG_EXTRA = {
 # decomp dropped a float that passes through a wrapper: func_0039CDA8(self, on) hands f12, the
 # fade time, to AutomaticFader::fadein). Such a function is recompiled from the EE code with
 # its declared integers first and the floats after them, and its callers here pass them so.
+# soft-float routines whose native version returns a double: dpadd, dpsub, dpmul, dpdiv, fptodp, litodp
+DP_DOUBLE_RET = {0x0057F578, 0x0057FA38, 0x0057F8B8, 0x0057F768, 0x0057FB50, 0x0057FB88}
 SYNTH_FILE = Path(__file__).resolve().parent / "recomp_synth_sigs.json"
 try:
     SYNTH = {int(k, 16): tuple(v) for k, v in __import__("json").loads(SYNTH_FILE.read_text()).items()}
@@ -286,6 +288,7 @@ def load_synth():
     time the signature table build reached names defined further down (WSIG_EXTRA, _WSIGS), the
     exception was swallowed, and a half-built table stayed behind, so sinf / tanf read as
     unknown and a different set of functions translated on each run (240 / 173 stubs)."""
+    sig(0)  # builds _NATURAL
     for a, v in list(SYNTH.items()):
         if a in SIG_EXTRA:
             continue
@@ -293,9 +296,15 @@ def load_synth():
         if len(v[1]) <= 8 and not _synth_still_needed(a):
             del SYNTH[a]
             continue
-        SIG_EXTRA[a] = (v[0], v[1])
+        # the return kind the decomp's declarations give wins over the one stored with the row: a
+        # row made while no declaration was known says 'i' for a function that returns a float,
+        # and its callers then took the call as returning an integer (the float left on the x87
+        # stack at every call, which ends in a stack overflow and QNaNs, and f0 lost)
+        nat = _NATURAL.get(a)
+        rk = nat[0] if nat and nat[0] == "f" else v[0]
+        SIG_EXTRA[a] = (rk, v[1])
         if _SIGS is not None:
-            _SIGS[a] = (v[0], v[1])
+            _SIGS[a] = (rk, v[1])
 
 
 WANT = {}  # address -> float registers it needs, noted where a translation gave up for lack of a signature
@@ -624,6 +633,9 @@ def translate(start):
                 S64.add(R.index(ARGS[n]))
         if wo[0] == "w":
             S64.add(2)
+    for a in seen:
+        if (w(a) >> 26) == 3 and ((w(a) & 0x3FFFFFF) << 2) in DP_DOUBLE_RET:
+            S64.add(2)  # a soft-float result is 64 bits in $v0
     for a in seen:
         i = w(a)
         if (i >> 26) in (0x3F, 0x2C, 0x2D) and ((i >> 21) & 31) != 29 and (i >> 16) & 31:
@@ -1183,6 +1195,14 @@ def translate(start):
     fret = set()
 
     def callstmt(tgt, kind):
+        if tgt in DP_DOUBLE_RET:
+            # libgcc's soft-float routines: the native definition returns a double (x87 st0 on x86)
+            # where the EE returns its bits in $v0. Calling it as int left the value on the x87
+            # stack at every call (a stack overflow and QNaNs after eight) and lost the result.
+            expr = call(f"cf_{tgt:08X}", kind)
+            inner = expr[len(f"cf_{tgt:08X}"):]
+            return (f"    {{ double r_ = ((double (*)())cf_{tgt:08X}){inner}; long long b_; __builtin_memcpy(&b_, &r_, 8); v0 = (int)b_;"
+                    " h_v0 = (int)(b_ >> 32); }")
         wk = wsig(tgt)
         if wk and "w" in wk and "f" not in wk and len(wk) <= 9 and not any(12 <= f < 20 for f in fdirty):
             # 64-bit integers: one EE register each, a long long natively (two cdecl slots)
