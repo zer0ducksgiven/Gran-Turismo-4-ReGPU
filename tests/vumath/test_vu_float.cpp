@@ -925,6 +925,8 @@ OpRes port_op(POp op, int dest, const hal::Vf& S, const hal::Vf& T, const hal::V
                 rb[j] = op == PMAX ? hal::VuFpMax(S.u[j], T.u[j]) : hal::VuFpMin(S.u[j], T.u[j]);
         hal::VuWriteRaw(v, &d, 1, dest, rb);
     }
+    else if (op == POPMSUB)
+        hal::VuWriteOpm(v, &d, 1, ut);
     else
         hal::VuWrite(v, &d, 1, dest, ut);
     OpRes r;
@@ -1041,8 +1043,8 @@ static void test_differential()
         const hal::Vf S = pvf(F1, F2, F3, F5), T = pvf(F2, F3, F1, F5);
         const OpRes p = port_op(POPMSUB, 15, S, T, ACC, 0), m = model_op(POPMSUB, 15, S, T, ACC, 0);
         check("OPMSUB xyz agree (exact operands)", (p.lane[0] == m.lane[0] && p.lane[1] == m.lane[1] && p.lane[2] == m.lane[2]) ? 1u : 0u, 1);
-        check("DIVERGENCE OPMSUB w: model leaves fd.w", m.lane[3], 0x44444444u);
-        check("DIVERGENCE OPMSUB w: port writes 0", p.lane[3], 0u);
+        check("agree OPMSUB w: model leaves fd.w", m.lane[3], 0x44444444u);
+        check("agree OPMSUB w: port leaves fd.w (VuWriteOpm, xyz only)", p.lane[3], 0x44444444u);
     }
     {   // vf00 write protection: port VuWrite(reg 0) must not write
         hal::Vu1 v;
@@ -1061,7 +1063,7 @@ static void test_differential()
                 {
                     hal::Vu1 v;
                     v.clip.Push(0, 0x123456u);
-                    hal::VuClip(v, pvf(x, y, F1, 0), hal::VuBits(w));
+                    hal::VuClip(v, pvf(x, y, F1, 0), w);
                     VuState s;
                     s.clipflag = 0x123456u;
                     vu_set(s.vf[2], x, y, F1, 0);
@@ -1070,7 +1072,7 @@ static void test_differential()
                     cases++;
                     mism += (v.clip.Latest() != s.clipflag) ? 1 : 0;
                 }
-        std::printf("note differential CLIP: %d of %d edge cases differ (port float compare vs model int compare)\n", mism, cases);
+        check("agree CLIP: port integer compare == model (13^3 edge cases)", uint32_t(mism), 0);
         check("differential CLIP sweep ran", uint32_t(cases), 13u * 13u * 13u);
     }
 }

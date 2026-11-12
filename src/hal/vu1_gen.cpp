@@ -4758,9 +4758,9 @@ L_21A8:
 L_21B0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 8); { Vf ut = v.vf[17]; for (int j = 0; j < 4; j++) if (15 & (8 >> j)) ut.i[j] = VuFtoi(v.vf[8].f[j], 16.0f); { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = v.cyc + 4; }
 L_21B8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 15); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[15]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 15); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[15]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
 L_21C0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 15); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[15]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 15); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[15]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_21C8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[4].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = a * b; } VuWrite(v, &v.vf[8], 8, 15, ut); }
     { const bool tk = VuBr(v, 8) == VuBr(v, 6);
@@ -4790,9 +4790,9 @@ L_2210:
 L_2218:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 8); { Vf ut = v.vf[17]; for (int j = 0; j < 4; j++) if (15 & (8 >> j)) ut.i[j] = VuFtoi(v.vf[8].f[j], 16.0f); { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = v.cyc + 4; }
 L_2220:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 15); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[15]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 15); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[15]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
 L_2228:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 15); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[15]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 15); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[15]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_2230:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[5].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = a * b; } VuWrite(v, &v.vf[8], 8, 15, ut); }
     { const bool tk = VuBr(v, 8) != VuBr(v, 6);
@@ -4885,7 +4885,7 @@ L_2330:
 L_2338:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); }
 L_2340:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_2348:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[1] = v.vi[0]; } VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2350:
@@ -4905,7 +4905,7 @@ L_2380:
 L_2388:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2390:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const float uw = v.vf[4].f[3]; VuStall(v, 0); VuStall(v, 4); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[4].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuStall(v, 0); VuStall(v, 4); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[4].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_2398:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 7); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[7].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuSetVi(v, 9, v.vi[9] - 1); VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_23A0:
@@ -4927,7 +4927,7 @@ L_23D8:
 L_23E0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_23E8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const float uw = v.vf[5].f[3]; VuStall(v, 0); VuStall(v, 5); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[5].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuStall(v, 0); VuStall(v, 5); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[5].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_23F0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 7); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[7].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_23F8:
@@ -4952,7 +4952,7 @@ L_2430:
 L_2438:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2440:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_2448:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 7); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[7].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuWrite(v, &v.vf[8], 8, 15, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
@@ -4989,11 +4989,11 @@ L_24A0:
 L_24A8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_24B0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const float uw = v.vf[12].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
 L_24B8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const float uw = v.vf[13].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
 L_24C0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const float uw = v.vf[14].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
 L_24C8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 871); m.u[3] = v.vi[5]; } }
 L_24D0:
@@ -5001,9 +5001,9 @@ L_24D0:
 L_24D8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 872); m.u[3] = v.vi[9]; } }
 L_24E0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const float uw = v.vf[4].f[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
 L_24E8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const float uw = v.vf[5].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuClip(v, us, uw); }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { Vf& m = VuMem(v, v.vi[0] + 873); m.u[0] = v.vi[10]; } VuWrite(v, &v.acc, -1, 15, ut); }
     if (tk) goto L_2440; goto L_24F8; }
@@ -5036,7 +5036,7 @@ L_2538:
 L_2540:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2548:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const float uw = v.vf[4].f[3]; VuStall(v, 0); VuStall(v, 4); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[4].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuStall(v, 0); VuStall(v, 4); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[4].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_2550:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 7); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[7].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuWrite(v, &v.vf[8], 8, 15, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
@@ -5096,11 +5096,11 @@ L_25F0:
 L_25F8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2600:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const float uw = v.vf[12].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
 L_2608:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const float uw = v.vf[13].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
 L_2610:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const float uw = v.vf[14].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
 L_2618:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 871); m.u[3] = v.vi[5]; } }
 L_2620:
@@ -5108,9 +5108,9 @@ L_2620:
 L_2628:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 872); m.u[3] = v.vi[9]; } }
 L_2630:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const float uw = v.vf[5].f[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
 L_2638:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuClip(v, us, uw); }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { Vf& m = VuMem(v, v.vi[0] + 873); m.u[0] = v.vi[10]; } VuWrite(v, &v.acc, -1, 15, ut); }
     if (tk) goto L_2548; goto L_2648; }
@@ -5143,7 +5143,7 @@ L_2688:
 L_2690:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2698:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const float uw = v.vf[5].f[3]; VuStall(v, 0); VuStall(v, 5); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[5].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuStall(v, 0); VuStall(v, 5); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[5].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_26A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 7); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[7].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuWrite(v, &v.vf[8], 8, 15, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
@@ -5203,11 +5203,11 @@ L_2740:
 L_2748:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2750:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const float uw = v.vf[12].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, us, uw); }
 L_2758:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const float uw = v.vf[13].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[1] = v.vi[3]; } VuClip(v, us, uw); }
 L_2760:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const float uw = v.vf[14].f[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[2] = v.vi[4]; } VuClip(v, us, uw); }
 L_2768:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 871); m.u[3] = v.vi[5]; } }
 L_2770:
@@ -5215,9 +5215,9 @@ L_2770:
 L_2778:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 872); m.u[3] = v.vi[9]; } }
 L_2780:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViFlag(v, 1, (v.clip.Read(v.cyc) & 0x03FFFF) != 0); VuClip(v, us, uw); }
 L_2788:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const float uw = v.vf[4].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuClip(v, us, uw); }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 26); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[26].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } { Vf& m = VuMem(v, v.vi[0] + 873); m.u[0] = v.vi[10]; } VuWrite(v, &v.acc, -1, 15, ut); }
     if (tk) goto L_2698; goto L_2798; }
@@ -5247,7 +5247,7 @@ L_27D8:
 L_27E0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); }
 L_27E8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_27F0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } VuSetVi(v, 5, v.vi[2] + 63); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_27F8:
@@ -5273,7 +5273,7 @@ L_2840:
 L_2848:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2850:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
 L_2858:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2860:
@@ -5299,7 +5299,7 @@ L_28A8:
 L_28B0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_28B8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, us, uw); }
 L_28C0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_28C8:
@@ -5327,16 +5327,16 @@ L_2900:
 L_2908:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[4].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_2910:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) == VuBr(v, 8);
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
     if (tk) goto L_2990; goto L_2920; }
 L_2918:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_2920:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2928:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, us, uw); }
 L_2930:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2938:
@@ -5364,16 +5364,16 @@ L_2970:
 L_2978:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[5].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_2980:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
     if (tk) goto L_28B0; goto L_2990; }
 L_2988:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_2990:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2998:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuClip(v, us, uw); }
 L_29A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_29A8:
@@ -5501,7 +5501,7 @@ L_2B08:
 L_2B10:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { const Vf& m = VuMem(v, v.vi[2]); v.vf[2].u[0] = m.u[0]; v.vf[2].u[1] = m.u[1]; v.vf[2].u[2] = m.u[2]; v.vf[2].u[3] = m.u[3]; } VuSetVi(v, 2, v.vi[2] + 1); }
 L_2B18:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, us, uw); }
 L_2B20:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } VuSetVi(v, 5, v.vi[2] + 63); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2B28:
@@ -5527,7 +5527,7 @@ L_2B70:
 L_2B78:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2B80:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
 L_2B88:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2B90:
@@ -5553,7 +5553,7 @@ L_2BD8:
 L_2BE0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2BE8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, us, uw); }
 L_2BF0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2BF8:
@@ -5581,16 +5581,16 @@ L_2C30:
 L_2C38:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 4); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[4].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_2C40:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) == VuBr(v, 8);
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
     if (tk) goto L_2CC0; goto L_2C50; }
 L_2C48:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_2C50:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2C58:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, us, uw); }
 L_2C60:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2C68:
@@ -5618,16 +5618,16 @@ L_2CA0:
 L_2CA8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 5); VuStall(v, 25); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[5].f[j]), b = VuIn(v.vf[25].f[j]); ut[j] = VuIn(v.acc.f[j]) + a * b; } VuStall(v, 0); VuStall(v, 3); { const float a = VuIn(v.vf[0].f[3]), b = VuIn(v.vf[3].f[3]); VuDiv(v, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWrite(v, &v.vf[8], 8, 15, ut); }
 L_2CB0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 17); { float ut[4] = {}; { const Vf& s = v.vf[16]; const Vf& t = v.vf[17]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
     if (tk) goto L_2BE0; goto L_2CC0; }
 L_2CB8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.vf[0], 0, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 17); VuStall(v, 16); { float ut[4] = {}; { const Vf& s = v.vf[17]; const Vf& t = v.vf[16]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuStall(v, 18); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpm(v, &v.vf[0], 0, ut); }
 L_2CC0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 24); { uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; ut[j] = VuFpMin(v.vf[3].u[j], v.vf[24].u[j]); } { const Vf& m = VuMem(v, v.vi[3]); v.vf[9].u[0] = m.u[0]; v.vf[9].u[1] = m.u[1]; } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, &v.vf[6], 6, 15, ut); }
 L_2CC8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const float uw = v.vf[3].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 3); VuStall(v, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuClip(v, us, uw); }
 L_2CD0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 28); VuStall(v, 2); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[28].f[j]), b = VuIn(v.vf[2].f[0]); ut[j] = a * b; } VuStall(v, 10); { Vf& m = VuMem(v, v.vi[6]); m.u[0] = v.vf[10].u[0]; m.u[1] = v.vf[10].u[1]; m.u[2] = v.vf[10].u[2]; m.u[3] = v.vf[10].u[3]; } VuSetVi(v, 6, v.vi[6] + 1); VuWrite(v, &v.acc, -1, 15, ut); }
 L_2CD8:
@@ -5771,11 +5771,11 @@ L_2E78:
 L_2E80:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 23); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[21].f[j]), b = VuIn(v.vf[23].f[j]); ut[j] = a * b; } VuWrite(v, &v.vf[14], 14, 15, ut); }
 L_2E88:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const float uw = v.vf[12].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; VuClip(v, us, uw); }
 L_2E90:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const float uw = v.vf[13].f[3]; VuSetVi(v, 7, v.vi[15] - 1313); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; VuSetVi(v, 7, v.vi[15] - 1313); VuClip(v, us, uw); }
 L_2E98:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const float uw = v.vf[14].f[3]; VuSetVi(v, 1, v.vi[15] - 1429); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; VuSetVi(v, 1, v.vi[15] - 1429); VuClip(v, us, uw); }
 L_2EA0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 20); VuStall(v, 19); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[20].f[j]), b = VuIn(v.vf[19].f[j]); ut[j] = a - b; } VuSetVi(v, 7, v.vi[7] & v.vi[1]); VuWrite(v, &v.vf[13], 13, 15, ut); }
 L_2EA8:
@@ -5792,12 +5792,12 @@ L_2EC0:
 L_2EC8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 0); VuStall(v, 14); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(2 & (8 >> j))) continue; const float a = VuIn(v.vf[0].f[j]), b = VuIn(v.vf[14].f[3]); ut[j] = a + b; } VuWrite(v, &v.vf[14], 14, 2, ut); }
 L_2ED0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 20); VuStall(v, 20); { const Vf us = v.vf[20]; const float uw = v.vf[20].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 20); VuStall(v, 20); { const Vf us = v.vf[20]; const uint32_t uw = v.vf[20].u[3]; VuClip(v, us, uw); }
     { const uint32_t tj = v.vi[15] * 8u;
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const float uw = v.vf[21].f[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const uint32_t uw = v.vf[21].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
     jt = tj; goto dispatch; }
 L_2ED8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const float uw = v.vf[21].f[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const uint32_t uw = v.vf[21].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, us, uw); }
 L_2EE0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { }
     { const bool tk = VuBr(v, 7) == VuBr(v, 0);
@@ -5806,16 +5806,16 @@ L_2EE0:
 L_2EE8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { }
 L_2EF0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 13); { float ut[4] = {}; { const Vf& s = v.vf[14]; const Vf& t = v.vf[13]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 13); { float ut[4] = {}; { const Vf& s = v.vf[14]; const Vf& t = v.vf[13]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
     { const bool tk = true;
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.vf[13], 13, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.vf[13], 13, ut); }
     (void)tk; goto L_2F10; }
 L_2EF8:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.vf[13], 13, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.vf[13], 13, ut); }
 L_2F00:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.acc, -1, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 14); { float ut[4] = {}; { const Vf& s = v.vf[13]; const Vf& t = v.vf[14]; ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.acc, -1, ut); }
 L_2F08:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 13); { float ut[4] = {}; { const Vf& s = v.vf[14]; const Vf& t = v.vf[13]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWrite(v, &v.vf[13], 13, 14, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 13); { float ut[4] = {}; { const Vf& s = v.vf[14]; const Vf& t = v.vf[13]; ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); } VuWriteOpm(v, &v.vf[13], 13, ut); }
 L_2F10:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 0); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[0].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a + b; } VuWrite(v, &v.vf[1], 1, 15, ut); }
 L_2F18:
@@ -5878,7 +5878,7 @@ L_2FD0:
 L_2FD8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 873); m.u[0] = v.vi[10]; } }
 L_2FE0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const float uw = v.vf[12].f[3]; { Vf& m = VuMem(v, v.vi[0] + 873); m.u[1] = v.vi[11]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 12); VuStall(v, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 873); m.u[1] = v.vi[11]; } VuClip(v, us, uw); }
 L_2FE8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { { Vf& m = VuMem(v, v.vi[0] + 873); m.u[2] = v.vi[12]; } }
 L_2FF0:
@@ -5896,7 +5896,7 @@ L_3018:
 L_3020:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuStall(v, 17); { Vf& m = VuMem(v, v.vi[0] + 934); m.u[0] = v.vf[17].u[0]; m.u[1] = v.vf[17].u[1]; } }
 L_3028:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const float uw = v.vf[13].f[3]; { Vf& m = VuMem(v, v.vi[0] + 934); m.u[3] = v.vi[10]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 13); VuStall(v, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; { Vf& m = VuMem(v, v.vi[0] + 934); m.u[3] = v.vi[10]; } VuClip(v, us, uw); }
 L_3030:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuStall(v, 18); { Vf& m = VuMem(v, v.vi[0] + 935); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } }
 L_3038:
@@ -5916,7 +5916,7 @@ L_3068:
 L_3070:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuStall(v, 17); { Vf& m = VuMem(v, v.vi[0] + 939); m.u[0] = v.vf[17].u[0]; m.u[1] = v.vf[17].u[1]; } }
 L_3078:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const float uw = v.vf[14].f[3]; { Vf& m = VuMem(v, v.vi[0] + 939); m.u[3] = v.vi[1]; } VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 14); VuStall(v, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; { Vf& m = VuMem(v, v.vi[0] + 939); m.u[3] = v.vi[1]; } VuClip(v, us, uw); }
 L_3080:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuStall(v, 18); { Vf& m = VuMem(v, v.vi[0] + 940); m.u[0] = v.vf[18].u[0]; m.u[1] = v.vf[18].u[1]; m.u[2] = v.vf[18].u[2]; m.u[3] = v.vf[18].u[3]; } }
 L_3088:
@@ -6067,7 +6067,7 @@ L_3288:
 L_3290:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_3298:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_32A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_32A8:
@@ -6192,7 +6192,7 @@ L_3440:
 L_3448:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_3450:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_3458:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_3460:
@@ -6317,7 +6317,7 @@ L_35F8:
 L_3600:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_3608:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_3610:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_3618:
@@ -6442,7 +6442,7 @@ L_37B0:
 L_37B8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_37C0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_37C8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_37D0:
@@ -6567,7 +6567,7 @@ L_3968:
 L_3970:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_3978:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_3980:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_3988:
@@ -6692,7 +6692,7 @@ L_3B20:
 L_3B28:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 16); VuStall(v, 0); { const float qv = VuQ(v); float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[16].f[j]), b = qv; ut[j] = a * b; } VuSetVi(v, 13, v.vi[13] + 5); VuWrite(v, &v.vf[16], 16, 15, ut); }
 L_3B30:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const float uw = v.vf[1].f[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, us, uw); }
 L_3B38:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 1); VuStall(v, 1); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[1].f[j]), b = VuIn(v.vf[1].f[3]); ut[j] = a + b; } VuStall(v, 12); { Vf& m = VuMem(v, v.vi[12] + 0); m.u[0] = v.vf[12].u[0]; m.u[1] = v.vf[12].u[1]; m.u[2] = v.vf[12].u[2]; m.u[3] = v.vf[12].u[3]; } VuWrite(v, &v.vf[15], 15, 15, ut); }
 L_3B40:
@@ -6837,9 +6837,9 @@ L_3D28:
 L_3D30:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; { VuSetVi(v, 11, VuMem(v, v.vi[0] + 873).u[1] & 0xFFFF); }
 L_3D38:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 20); VuStall(v, 20); { const Vf us = v.vf[20]; const float uw = v.vf[20].f[3]; VuSetVi(v, 12, VuMem(v, v.vi[0] + 873).u[2] & 0xFFFF); VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 20); VuStall(v, 20); { const Vf us = v.vf[20]; const uint32_t uw = v.vf[20].u[3]; VuSetVi(v, 12, VuMem(v, v.vi[0] + 873).u[2] & 0xFFFF); VuClip(v, us, uw); }
 L_3D40:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const float uw = v.vf[21].f[3]; VuClip(v, us, uw); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 21); VuStall(v, 21); { const Vf us = v.vf[21]; const uint32_t uw = v.vf[21].u[3]; VuClip(v, us, uw); }
     { const uint32_t tj = v.vi[15] * 8u;
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; v.cyc++; VuStall(v, 27); VuStall(v, 0); { float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(15 & (8 >> j))) continue; const float a = VuIn(v.vf[27].f[j]), b = VuIn(v.vf[0].f[3]); ut[j] = a * b; } VuSetVi(v, 13, v.vi[0] + 63); VuWrite(v, &v.acc, -1, 15, ut); }
     jt = tj; goto dispatch; }

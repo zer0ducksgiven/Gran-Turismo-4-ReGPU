@@ -77,7 +77,7 @@ def upper(w):
                 'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
                 'ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); '
                 'ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
-                'VuWrite(v, &v.vf[%d], %d, %d, ut);' % (fd, fd, dest))
+                'VuWriteOpm(v, &v.vf[%d], %d, ut);' % (fd, fd))
     qi = {0x1C: ('mul', 'Q'), 0x1D: ('max', 'I'), 0x1E: ('mul', 'I'), 0x1F: ('mini', 'I'),
           0x20: ('add', 'Q'), 0x21: ('madd', 'Q'), 0x22: ('add', 'I'), 0x23: ('madd', 'I'),
           0x24: ('sub', 'Q'), 0x25: ('msub', 'Q'), 0x26: ('sub', 'I'), 0x27: ('msub', 'I')}
@@ -102,7 +102,7 @@ def upper(w):
             comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.f[j] = std::fabs(VuIn(v.vf[%d].f[j]));' % (ft, dest, fs)
             return 'VuStall(v, %d);' % fs, comp, ('v.vf[%d] = ut; v.vfReady[%d] = v.cyc + 4;' % (ft, ft)) if ft else ''
         if x == 0x1F:
-            return 'VuStall(v, %d); VuStall(v, %d);' % (fs, ft), 'const Vf us = v.vf[%d]; const float uw = v.vf[%d].f[3];' % (fs, ft), 'VuClip(v, us, uw);'
+            return 'VuStall(v, %d); VuStall(v, %d);' % (fs, ft), 'const Vf us = v.vf[%d]; const uint32_t uw = v.vf[%d].u[3];' % (fs, ft), 'VuClip(v, us, uw);'
         aq = {0x1C: ('mul', 'Q'), 0x1E: ('mul', 'I'), 0x20: ('add', 'Q'), 0x21: ('madd', 'Q'),
               0x22: ('add', 'I'), 0x23: ('madd', 'I'), 0x24: ('sub', 'Q'), 0x25: ('msub', 'Q'),
               0x26: ('sub', 'I'), 0x27: ('msub', 'I')}
@@ -116,7 +116,7 @@ def upper(w):
             return ('VuStall(v, %d); VuStall(v, %d);' % (fs, ft),
                     'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
                     'ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
-                    'VuWrite(v, &v.acc, -1, %d, ut);' % dest)
+                    'VuWriteOpm(v, &v.acc, -1, ut);')
         if x == 0x2F:
             return '', '', ''
     raise Unsupported('upper %08x' % w)

@@ -160,15 +160,36 @@ inline void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t)
         v.vfReady[reg] = v.cyc + 4;
 }
 
-inline void VuClip(Vu1& v, const Vf& s, float w)
+// OPMULA/OPMSUB: xyz lanes only, dest field ignored; MAC w bits keep their old value (VUops.cpp:841-870)
+inline void VuWriteOpm(Vu1& v, Vf* d, int reg, const float* t)
 {
-    const float a = std::fabs(VuIn(w));
+    uint32_t mac = v.mac.Latest() & 0x11u;
+    for (int j = 0; j < 3; j++)
+    {
+        const float x = VuF(t[j]);
+        if (x == 0.0f) mac |= 8u >> j;
+        if (std::signbit(x)) mac |= 0x80u >> j;
+        if (reg != 0)
+            d->f[j] = x;
+    }
+    const uint32_t old = v.stat.Latest();
+    uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+    st |= (old & 0xFC0) | (st << 6);
+    v.mac.Push(v.cyc + 4, mac);
+    v.stat.Push(v.cyc + 4, st);
+    if (reg > 0)
+        v.vfReady[reg] = v.cyc + 4;
+}
+
+// CLIP: sign-magnitude integer compare, denormal |w| becomes 0x007FFFFF (VUops.cpp:908-925)
+inline void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
+{
+    const int32_t w = (wbits & 0x7F800000u) ? int32_t(wbits & 0x7FFFFFFFu) : 0x007FFFFF;
     uint32_t c = 0;
     for (int j = 0; j < 3; j++)
     {
-        const float x = VuIn(s.f[j]);
-        if (x > a) c |= 1u << (j * 2);
-        if (x < -a) c |= 2u << (j * 2);
+        if (int32_t(s.u[j]) > w) c |= 1u << (j * 2);
+        if (int32_t(s.u[j] ^ 0x80000000u) > w) c |= 2u << (j * 2);
     }
     v.clip.Push(v.cyc + 4, ((v.clip.Latest() << 6) | c) & 0xFFFFFF);
 }
