@@ -185,10 +185,29 @@ void game_4A5400(void)
  * two rows: a' = c*a + s*b, b' = c*b - s*a for (r1,r2), (r2,r0), (r0,r1). */
 float sinf(float);
 float cosf(float);
+extern int gt4_trace_race(void);
+extern void gt4_trace_logf(const char *fmt, ...);
+/* GT4_TRACE_RACE=1: log the first rotations whose angle or matrix rows are not finite (task NAN) */
+static void TraceRotate(int a, int b, float deg, float s, float c)
+{
+    static int n;
+    int j, bad = !(deg - deg == 0.0f) || !(s - s == 0.0f);
+    for (j = 0; j < 4; j++)
+        bad |= !(gt4_vu0_m[a][j] - gt4_vu0_m[a][j] == 0.0f) || !(gt4_vu0_m[b][j] - gt4_vu0_m[b][j] == 0.0f);
+    if (bad && n++ < 12) {
+        unsigned du;
+        __builtin_memcpy(&du, &deg, 4);
+        gt4_trace_logf("rotate rows %d,%d deg %g (0x%08X) s %g c %g; row a %g %g %g %g row b %g %g %g %g", a, b, deg, du, s, c,
+                       gt4_vu0_m[a][0], gt4_vu0_m[a][1], gt4_vu0_m[a][2], gt4_vu0_m[a][3],
+                       gt4_vu0_m[b][0], gt4_vu0_m[b][1], gt4_vu0_m[b][2], gt4_vu0_m[b][3]);
+    }
+}
 static void Rotate(int a, int b, float deg)
 {
     const float r = deg * 0.0174532925f, s = sinf(r), c = cosf(r);
     int j;
+    if (gt4_trace_race())
+        TraceRotate(a, b, deg, s, c);
     DIRTY();
     for (j = 0; j < 4; j++) {
         const float x = gt4_vu0_m[a][j], y = gt4_vu0_m[b][j];

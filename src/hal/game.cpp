@@ -120,6 +120,54 @@ extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, 
     const FsigEntry* end = gt4_fsig_table + gt4_fsig_count;
     const FsigEntry* e = std::lower_bound(gt4_fsig_table, end, ps2, [](const FsigEntry& x, unsigned a) { return x.ps2 < a; });
     const char* sig = e != end && e->ps2 == ps2 && ps2 ? e->sig : nullptr;
+    // GT4_TRACE_FCALL=<hex PS2 address>: log the arguments of calls through a pointer to that function
+    // (first 8 calls), to see what a float argument holds (task NAN); off by default
+    static const unsigned traceFcall = getenv("GT4_TRACE_FCALL") ? unsigned(strtoul(getenv("GT4_TRACE_FCALL"), nullptr, 16)) : 0;
+    if (traceFcall && ps2 == traceFcall)
+    {
+        static int logged = 0;
+        if (logged++ < 8)
+        {
+            float f0, f1;
+            memcpy(&f0, &fa[0], 4);
+            memcpy(&f1, &fa[1], 4);
+            Log("fcall: 0x%08X sig %s ints %08X %08X %08X %08X floats %08X (%g) %08X (%g) nf %X", ps2, sig ? sig : "?", ia[0], ia[1], ia[2], ia[3],
+                fa[0], f0, fa[1], f1, nf);
+            // the object this+0 and its table entries +0x48 / +0x50 (short delta, short index, code pointer)
+            const unsigned obj = *reinterpret_cast<const unsigned*>(uintptr_t(ia[0]));
+            if (obj >= 0x00100000 && obj < 0x02000000)
+            {
+                const unsigned tab = *reinterpret_cast<const unsigned*>(uintptr_t(obj));
+                if (tab >= 0x00100000 && tab < 0x02000000)
+                {
+                    const unsigned* e48 = reinterpret_cast<const unsigned*>(uintptr_t(tab + 0x48));
+                    const unsigned* e50 = reinterpret_cast<const unsigned*>(uintptr_t(tab + 0x50));
+                    Log("fcall:   object %08X table %08X  +48: %08X %08X  +50: %08X %08X", obj, tab, e48[0], e48[1], e50[0], e50[1]);
+                    // call the slot +0x50 getter (func_003D72A0: x, y, z of wheel i) and show its inputs
+                    typedef void (*VecFn)(float*, const void*, int, float);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float v[3] = {};
+                        float t;
+                        memcpy(&t, &fa[0], 4);
+                        reinterpret_cast<VecFn>(uintptr_t(e50[1]))(v, reinterpret_cast<const void*>(uintptr_t(obj)), i, t);
+                        unsigned h[3];
+                        memcpy(h, v, 12);
+                        const unsigned self = *reinterpret_cast<const unsigned*>(uintptr_t(obj + 4));
+                        const int n = *reinterpret_cast<const signed char*>(uintptr_t(obj + i + 12));
+                        Log("fcall:   wheel %d -> %08X %08X %08X; self %08X n %d  self+0x554 %08X  self+0x16C+236n %08X  self+0x900+4n %08X", i, h[0], h[1],
+                            h[2], self, n, *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x554)),
+                            *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x16C + 236 * n)),
+                            *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x900 + 4 * n)));
+                    }
+                }
+                else
+                    Log("fcall:   object %08X table %08X (not a pointer)", obj, tab);
+            }
+            else
+                Log("fcall:   this+0 = %08X (not an object pointer)", obj);
+        }
+    }
     int argv[12] = {};
     int n = 0, ni = 0, nfl = 0;
     if (!sig && !(nf & 0xFF))

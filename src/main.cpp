@@ -17,6 +17,7 @@
 #include "hal/dmac.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
+#include "hal/vu0.h"
 #include "hal/memory.h"
 #if GT4_HAVE_GAME
 #include "hal/game.h"
@@ -144,7 +145,15 @@ void WatchStart()
     char buf[96];
     if (GetEnvironmentVariableA("GT4_WATCH", buf, sizeof(buf)))
     {
-        if (!strncmp(buf, "abs:", 4))
+        int vfn = 0;
+        if (!strncmp(buf, "vu0:", 4) && sscanf(buf + 4, "%d@%63s", &vfn, g_watchAt) == 2 && vfn >= 0 && vfn < 32)
+        {
+            // GT4_WATCH=vu0:<vf index>@<fn>: lane x of that VU0 register (the shared native/recompiled
+            // file, hal::Vu0()); with GT4_WATCH_NAN set only writes that leave a NaN are logged
+            g_watchAbs = DWORD(uintptr_t(&hal::Vu0().vf[vfn]));
+            g_watchOffset = 1;
+        }
+        else if (!strncmp(buf, "abs:", 4))
         {
             sscanf(buf + 4, "%lx@%63s", &g_watchAbs, g_watchAt);
             g_watchOffset = 1;
@@ -173,7 +182,8 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         c->Dr0 = g_watchAbs ? g_watchAbs : reinterpret_cast<const DWORD*>(NtCurrentTeb())[1] - g_watchOffset;
         c->Dr7 = (c->Dr7 & ~0xF0003ul) | 1 | (1ul << 16) | (3ul << 18); // L0, write, 4 bytes
         c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
-        Log("watch: armed on %08lX (esp %08lX)", c->Dr0, c->Esp);
+        Log("watch: armed on %08lX (esp %08lX), holds %08lX", c->Dr0, c->Esp,
+            g_watchAbs ? *reinterpret_cast<const DWORD*>(uintptr_t(c->Dr0)) : 0ul);
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code == EXCEPTION_SINGLE_STEP && g_watchOffset)
@@ -184,7 +194,11 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         static DWORD lastEip, lastEsp, lastV;
         const CONTEXT* c = info->ContextRecord;
         const DWORD v = *reinterpret_cast<volatile DWORD*>(uintptr_t(c->Dr0));
-        if (g_watchAbs && logged < 60)
+        static const bool nanOnly = GetEnvironmentVariableA("GT4_WATCH_NAN", nullptr, 0) != 0;
+        if (g_watchAbs && nanOnly && (v & 0x7F800000) != 0x7F800000)
+        {
+        }
+        else if (g_watchAbs && logged < 60)
         {
             logged++;
             const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
