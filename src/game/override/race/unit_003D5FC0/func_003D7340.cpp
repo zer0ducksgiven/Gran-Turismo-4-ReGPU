@@ -9,7 +9,7 @@ struct Obj {
 
 extern "C" float func_00344CE8(s32 self, s8 index);
 
-extern "C" s32 func_003D7340(Obj *self, s32 index) {
+extern "C" float func_003D7340(Obj *self, s32 index) {
     char *entry = (char *)self + index;
     return func_00344CE8(self->unk4, *(s8 *)(entry + 0xC));
 }

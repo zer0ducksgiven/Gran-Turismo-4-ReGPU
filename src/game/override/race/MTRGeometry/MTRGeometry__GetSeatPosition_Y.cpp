@@ -7,6 +7,6 @@ struct Obj {
 
 extern "C" float MTRGeometry__getSeatY(Obj *arg0, s32 arg1);
 
-extern "C" s32 MTRGeometry__GetSeatPosition_Y(Obj *arg0) {
+extern "C" float MTRGeometry__GetSeatPosition_Y(Obj *arg0) {
     return MTRGeometry__getSeatY(arg0, arg0->unk4 < 1);
 }

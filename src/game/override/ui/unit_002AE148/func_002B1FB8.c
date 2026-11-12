@@ -9,10 +9,10 @@ struct func_002B1FB8_arg0 {
     s32 unkB0;
 };
 
-void func_002B1FB8(struct func_002B1FB8_arg0 *arg0) {
+float func_002B1FB8(struct func_002B1FB8_arg0 *arg0) {
     if (arg0->unkB0 == 0) {
-        mWidget__getWindowH(arg0);
-        return;
+        return mWidget__getWindowH(arg0);
+        
     }
-    mWidget__getWindowW(arg0);
+    return mWidget__getWindowW(arg0);
 }

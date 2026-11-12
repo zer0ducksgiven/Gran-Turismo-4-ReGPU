@@ -688,11 +688,11 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
 // x87 stack depth reaches a new maximum, with the eip and the code addresses on the stack (leak hunting).
 namespace
 {
-HANDLE g_x87Threads[16];
+HANDLE g_x87Threads[256];
 int g_x87ThreadN = 0;
 DWORD WINAPI X87Sampler(void*)
 {
-    int best[16] = {};
+    int best[256] = {};
     for (;;)
     {
         Sleep(1);
@@ -729,7 +729,7 @@ DWORD WINAPI X87Sampler(void*)
 }
 extern "C" void gt4_fpe_thread_init()
 {
-    if (GetEnvironmentVariableA("GT4_X87_SAMPLE", nullptr, 0) && g_x87ThreadN < 16)
+    if (GetEnvironmentVariableA("GT4_X87_SAMPLE", nullptr, 0) && g_x87ThreadN < 256)
     {
         static bool started = (CloseHandle(CreateThread(nullptr, 0, X87Sampler, nullptr, 0, nullptr)), true);
         (void)started;

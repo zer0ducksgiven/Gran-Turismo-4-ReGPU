@@ -26,6 +26,20 @@ RAM = (ROOT / "build" / "core" / "ram.bin").read_bytes()
 FLOAT = ("float", "f32")
 
 
+SYM = {}
+for _l in (ROOT / "third_party" / "gt4-decomp" / "config" / "symbol_addrs.txt").read_text(errors="replace").splitlines():
+    _m = re.match(r"(\w+)\s*=\s*0x([0-9A-Fa-f]+);\s*//\s*type:func", _l)
+    if _m:
+        SYM.setdefault(int(_m.group(2), 16), []).append(_m.group(1))
+
+
+SYMREV = {n: a for a, ns in SYM.items() for n in ns}
+
+
+def names_at(t):
+    return ["func_%08X" % t] + SYM.get(t, [])
+
+
 def word(a):
     return struct.unpack_from("<I", RAM, a)[0]
 
@@ -80,10 +94,15 @@ def main():
         changed = 0
         for name, (f, ret, m) in sorted(defs.items()):
             fm = re.fullmatch(r"func_([0-9A-F]{8})", name)
-            if ret != "void" or not fm:
+            if ret not in ("void", "s32", "int", "u32") or name in ("func_0044DFC8", "func_0044DFE8"):  # these two wrap a variadic function (see check_float_returns.py SKIP_FILES)
                 continue
-            a = int(fm.group(1), 16)
-            tgt = [t for t in exits(a) if "func_%08X" % t in fl]
+            if fm:
+                a = int(fm.group(1), 16)
+            elif name in SYMREV:  # a named function (decomp symbol_addrs.txt)
+                a = SYMREV[name]
+            else:
+                continue
+            tgt = [t for t in exits(a) if any(n in fl for n in names_at(t))]
             if not tgt:
                 continue
             raw = files[f]
@@ -96,26 +115,25 @@ def main():
                     break
                 k += 1
             body = raw[open_at + 1:k]
-            callees = {"func_%08X" % t for t in tgt}
+            callees = {n for t in tgt for n in names_at(t)}
             # tail statement: `g(...);` followed by `return;` or by the end of the body
-            nb = re.sub(r"(?<![\w.>])((?:func_[0-9A-F]{8}|\w+__\w+))\s*(\((?:[^;{}]|\([^()]*\))*\)\s*;)\s*(?:return\s*;)?(?=\s*(?:\}|$|return\s*;)|\s*$)",
-                        lambda mm: ("return " + mm.group(1) + mm.group(2)) if (mm.group(1) in callees or mm.group(1) in fl) else mm.group(0), body)
-            if nb == body:
+            nb = re.sub(r"(?<![\w.>])((?:func_[0-9A-F]{8}|\w+__\w+))\s*(\((?:[^;{}]|\([^()]*\))*\)\s*;)(\s*)(?:return\s*;)?(?=\s*(?:\}|$|return\s*;)|\s*$)",
+                        lambda mm: ("return " + mm.group(1) + mm.group(2) + mm.group(3)) if (mm.group(1) in callees or mm.group(1) in fl) else mm.group(0), body)
+            nb = re.sub(r"return\s+return", "return", nb)
+            has_ret = re.search(r"\breturn\s+(?:" + "|".join(map(re.escape, sorted(callees | fl & {n for t in tgt for n in names_at(t)}))) + r")\s*\(", nb)
+            if nb == body and (ret == "void" or not has_ret):
                 print(f"{f.relative_to(SRC)}: {name}: MIPS tail-jumps to float {sorted(callees)} but no matching C tail statement")
                 continue
-            ls = text.rfind("\n", 0, m.start()) + 1
-            head = raw[ls:m.start()]
-            new_head = re.sub(r"\bvoid\b\s*", "float ", head, count=1)
-            nb = nb if nb.endswith(chr(10)) else nb + chr(10)
-            # a local prototype of this function and local shims of the float callees
-            raw = re.sub(r"\bvoid(\s+)" + name + r"\s*\(", r"float\1" + name + "(", raw)
+            raw = raw[:open_at + 1] + nb + raw[k:]
+            # the definition's return type, and any local prototype of this function, become float
+            raw = re.sub(r"\b(?:void|s32|int|u32)(\s+)" + name + r"\s*\(", lambda mm: "float" + mm.group(1) + name + "(", raw)
             for c in callees:
                 raw = re.sub(r"\b(?:s32|int|void)(\s+)(" + c + r"(?:__gt4ford)?\s*\()", r"float\1\2", raw)
                 raw = re.sub(r"\bstatic inline (?:s32|int|void)(\s+" + c + r"\s*\()", r"static inline float\1", raw)
-            raw = re.sub(r"return\s+return", "return", raw)
+            raw = re.sub(r"return\s+return", "return", raw)
             files[f] = raw
             changed += 1
-            print(f"{f.relative_to(SRC)}: void {name} -> float (tail-jumps to {sorted(callees)})")
+            print(f"{f.relative_to(SRC)}: {ret} {name} -> float (tail-jumps to {sorted(callees)})")
         total += changed
         if not changed:
             break

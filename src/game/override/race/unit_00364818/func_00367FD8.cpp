@@ -8,7 +8,7 @@ struct Ob367FD8 {
 extern "C" float func_00367DD0(f32 x);
 extern "C" float func_00367EB8(f32 x);
 
-extern "C" s32 func_00367FD8(struct Ob367FD8 *arg0, f32 fparg0) {
+extern "C" float func_00367FD8(struct Ob367FD8 *arg0, f32 fparg0) {
     f32 var_f12;
     u8 *p;
 
