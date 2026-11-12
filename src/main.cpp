@@ -684,8 +684,59 @@ bool FpeHandle(EXCEPTION_POINTERS* info)
     return true;
 }
 }
+// GT4_X87_SAMPLE=1: a sampler thread suspends each game thread every ~1 ms and logs "x87sample:" when its
+// x87 stack depth reaches a new maximum, with the eip and the code addresses on the stack (leak hunting).
+namespace
+{
+HANDLE g_x87Threads[16];
+int g_x87ThreadN = 0;
+DWORD WINAPI X87Sampler(void*)
+{
+    int best[16] = {};
+    for (;;)
+    {
+        Sleep(1);
+        for (int i = 0; i < g_x87ThreadN; i++)
+        {
+            if (SuspendThread(g_x87Threads[i]) == DWORD(-1))
+                continue;
+            CONTEXT c = {};
+            c.ContextFlags = CONTEXT_FULL | CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS;
+            if (GetThreadContext(g_x87Threads[i], &c))
+            {
+                const int d = X87Depth(&c);
+                if (d > best[i])
+                {
+                    best[i] = d;
+                    std::string s;
+                    const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c.Esp));
+                    int k = 0;
+                    for (int j = 0; j < 400 && k < 14 && !IsBadReadPtr(sp + j, 4); j++)
+                        if (sp[j] >= 0x60001000 && sp[j] < 0x64000000)
+                        {
+                            char b[16];
+                            snprintf(b, sizeof(b), " %08lX", sp[j]);
+                            s += b;
+                            k++;
+                        }
+                    Log("x87sample: thread %d depth %d eip %08lX stack:%s", i, d, c.Eip, s.c_str());
+                }
+            }
+            ResumeThread(g_x87Threads[i]);
+        }
+    }
+}
+}
 extern "C" void gt4_fpe_thread_init()
 {
+    if (GetEnvironmentVariableA("GT4_X87_SAMPLE", nullptr, 0) && g_x87ThreadN < 16)
+    {
+        static bool started = (CloseHandle(CreateThread(nullptr, 0, X87Sampler, nullptr, 0, nullptr)), true);
+        (void)started;
+        HANDLE h = nullptr;
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        g_x87Threads[g_x87ThreadN++] = h;
+    }
     if (!g_fpeOn)
         return;
     static bool flusher = (CloseHandle(CreateThread(nullptr, 0, FpeFlusher, nullptr, 0, nullptr)), true);

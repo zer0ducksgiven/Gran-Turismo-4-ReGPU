@@ -8,6 +8,7 @@
 // 3. The PS2 entry (0x00100008, hand-written start-up) is replaced by its call sequence
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
 extern "C" void gt4_fpe_thread_init();
+extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -327,6 +328,7 @@ void Call(uint32_t ps2, const char* what)
 DWORD WINAPI GameThread(void*)
 {
     gt4_fpe_thread_init();
+    gt4_watch_enter("@start");
     KernelInit();
     // The PS2 entry at 0x00100008, as a call sequence.
     Call(0x005B7560, "SDK initialiser");
