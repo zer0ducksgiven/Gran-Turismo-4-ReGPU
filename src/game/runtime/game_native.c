@@ -522,7 +522,7 @@ void game_4A0D00(int ch, int chcr)
 
 /* 0x004A7454: VU0 vf28-vf31 = identity (the matrix 0x0049FFA0 stores); flags the scratchpad */
 void game_4A7454(void) __asm__("_func_004A7454");
-extern float gt4_vu0_m[4][4];
+#include "gt4_vu0.h"
 void game_4A7454(void)
 {
     for (int i = 0; i < 4; i++)

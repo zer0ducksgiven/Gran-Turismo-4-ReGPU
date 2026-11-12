@@ -5,9 +5,8 @@
  * Each change sets the "matrix dirty" byte at scratchpad 0x70002000. */
 typedef unsigned char u8;
 typedef unsigned short u16;
+#include "gt4_vu0.h"
 
-float gt4_vu0_m[4][4];
-u16 gt4_vu0_vi13;
 
 #define S ((volatile u8 *)0x70002000)
 #define DIRTY() (S[0] = 1)
@@ -156,7 +155,7 @@ void game_4A5348(int slot)
 }
 
 /* VU0 data memory (4 KB, 256 qwords), as far as the matrix push/pop microprograms use it */
-static float g_vu0_mem[256][4];
+#define g_vu0_mem GT4_VU0_DATA
 
 /* 0x004A53F8: vcallms 0x900, push the matrix: sqi vf28..vf31, (vi13++) */
 void game_4A53F8(void) __asm__("_func_004A53F8");

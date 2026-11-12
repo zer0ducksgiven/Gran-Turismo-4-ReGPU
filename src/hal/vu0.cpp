@@ -151,3 +151,14 @@ void Vif0Data(const uint8_t* data, uint32_t qwc)
 // The recompiled EE code (src/game/runtime/recomp_gen.c) reaches VU0 through these.
 extern "C" hal::Vu1* gt4_vu0 = &hal::Vu0();
 extern "C" void gt4_vu0_callms(unsigned pc) { hal::Vu0CallMs(pc); }
+
+// The C side (src/game/runtime/gt4_vu0.h, tools/gen_recomp.py header) reads hal::Vu1 through struct
+// gt4_vu0_regs { vf[32][4]; acc[4]; vi[16]; q, qnew, i }: the offsets must match.
+#include <cstddef>
+static_assert(sizeof(hal::Vf) == 16, "gt4_vu0_regs vf row is 4 floats");
+static_assert(offsetof(hal::Vu1, vf) == 0, "gt4_vu0_regs.vf");
+static_assert(offsetof(hal::Vu1, acc) == 512, "gt4_vu0_regs.acc");
+static_assert(offsetof(hal::Vu1, vi) == 528, "gt4_vu0_regs.vi");
+static_assert(offsetof(hal::Vu1, q) == 560, "gt4_vu0_regs.q");
+static_assert(offsetof(hal::Vu1, qNew) == 564, "gt4_vu0_regs.qnew");
+static_assert(offsetof(hal::Vu1, i) == 568, "gt4_vu0_regs.i");

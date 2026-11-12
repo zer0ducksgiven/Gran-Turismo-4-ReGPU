@@ -11,7 +11,7 @@ typedef unsigned long long u64;
 typedef int s32;
 typedef long long s64;
 
-float gt4_vu0_vf[32][4];
+#include "gt4_vu0.h"
 
 #define CTX ((u8 *)0x70002000)
 
@@ -23,7 +23,6 @@ void game_49A360(u8 *ctx, int a, int n, int xy, int st) __asm__("_func_0049A360"
 void game_49A4F8(u8 *ctx, int a, int n, int xy, int col) __asm__("_func_0049A4F8");
 void game_49A6A0(u8 *ctx, int a, int n, int xy, int st, int col) __asm__("_func_0049A6A0");
 
-extern float gt4_vu0_m[4][4];  /* vf28..vf31 (gfx_matrix.c) */
 void gt4_vu0_prog678(void);
 void gt4_vu0_prog700(void);
 void gt4_vu0_prog858(void);

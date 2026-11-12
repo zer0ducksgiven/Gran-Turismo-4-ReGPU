@@ -5,7 +5,7 @@
  * the float slots, as on the VU. */
 typedef union { float f; int i; } V;
 
-extern float gt4_vu0_vf[32][4];
+#include "gt4_vu0.h"
 #define VF gt4_vu0_vf
 
 static void SetI(float *r, int lane, int v) { ((V *)r)[lane].i = v; }

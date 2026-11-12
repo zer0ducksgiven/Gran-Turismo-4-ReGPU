@@ -14,8 +14,7 @@ typedef short s16;
 typedef unsigned int u32;
 typedef int s32;
 
-extern float gt4_vu0_m[4][4];
-extern float gt4_vu0_vf[32][4];
+#include "gt4_vu0.h"
 float sqrtf(float);
 float cosf(float);
 float sinf(float);
