@@ -272,6 +272,12 @@ bool LoadGame(const std::filesystem::path& disc)
     // (0x006AF790 is left alone: it feeds VU0, whose model clamps).
     static const uint32_t kEeHugeFloats[] = {
     0x0069F3B8u, // 7FFFFFFF, lwc1 at 0x0033D1EC
+    0x0069F3BCu, // FFFFFFFF, lwc1 at 0x0033D238 0x0033D2BC
+    0x006A0110u, // 7FFFFFFF, returned by RaceBGMBase::nextTiming
+    0x006A39F4u, // 7FFFFFFF, lwc1 at 0x003E6048: RunwayData::checkHit nearest-hit seed (cars had no course position)
+    0x006AFC04u, // 7FFFFFFF, returned by func_004A78C8
+    0x006CC938u, // 7FFFFFFF, returned on overflow by func_0057D488
+    0x006CC93Cu, // FFFFFFFF, returned by func_0057D5A8
     0x006A0344u, // 7FFFFFFF, lwc1 at 0x00395CFC
     0x006A0348u, // 7FFFFFFF, lwc1 at 0x00395F30
     0x006A05D0u, // 7FFFFFFF, lwc1 at 0x0039CC5C
