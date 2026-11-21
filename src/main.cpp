@@ -170,7 +170,8 @@ void ExecWatchHit(CONTEXT* c, int slot)
         return;
     const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
     const DWORD a0 = sp[1], a1 = sp[2], a2 = sp[3];
-    Log("watchexec: %08lX hit %u thread %lu a0 %08lX a1 %08lX a2 %08lX ret %08lX", g_execAddr[slot], n, GetCurrentThreadId(), a0, a1, a2, sp[0]);
+    Log("watchexec: %08lX hit %u thread %lu a0 %08lX a1 %08lX a2 %08lX ret %08lX; args 4-9 %08lX %08lX %08lX %08lX %08lX %08lX", g_execAddr[slot], n,
+        GetCurrentThreadId(), a0, a1, a2, sp[0], sp[4], sp[5], sp[6], sp[7], sp[8], sp[9]);
     if (RamPtr(a0))
     {
         const DWORD org = RamWord(a0 + 0x6C);

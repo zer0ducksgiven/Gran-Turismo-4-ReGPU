@@ -292,8 +292,12 @@ def load_synth():
     for a, v in list(SYNTH.items()):
         if a in SIG_EXTRA:
             continue
-        # (floats after all eight integer slots: a recompiled function's own form, which stays)
-        if len(v[1]) <= 8 and not _synth_still_needed(a):
+        # A row is only for a function nothing declares with floats. Once a declaration gives the
+        # floats, native callers pass them in its order, so the row (floats after all eight integer
+        # slots) would make the recompiled body read them from the wrong slots: atan's core
+        # (0x57D008, float(float)) took a stack word as its argument and every atan2 was wrong.
+        d = fsig(f"cf_{a:08X}")
+        if d and "f" in d and d != v[1]:
             del SYNTH[a]
             continue
         # the return kind the decomp's declarations give wins over the one stored with the row: a

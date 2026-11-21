@@ -4,61 +4,6 @@
   "iiiiiiiiff",
   "func_00121DD0"
  ],
- "002B20A0": [
-  "i",
-  "iiiiiiiiff",
-  "func_002B20A0"
- ],
- "003335F8": [
-  "i",
-  "iiiiiiiif",
-  "func_003335F8"
- ],
- "00333680": [
-  "i",
-  "iiiiiiiif",
-  "func_00333680"
- ],
- "0033E6E0": [
-  "i",
-  "iiiiiiiifff",
-  "func_0033E6E0"
- ],
- "003485D0": [
-  "i",
-  "iiiiiiiiff",
-  "func_003485D0"
- ],
- "00348800": [
-  "i",
-  "iiiiiiiif",
-  "func_00348800"
- ],
- "00356E58": [
-  "i",
-  "iiiiiiiif",
-  "func_00356E58"
- ],
- "0035FFB0": [
-  "i",
-  "iiiiiiiiff",
-  "func_0035FFB0"
- ],
- "003600E8": [
-  "i",
-  "iiiiiiiiff",
-  "func_003600E8"
- ],
- "00360158": [
-  "i",
-  "iiiiiiiiff",
-  "func_00360158"
- ],
- "00360258": [
-  "i",
-  "iiiiiiiiff",
-  "func_00360258"
- ],
  "003602A0": [
   "i",
   "iiiiff",
@@ -79,65 +24,10 @@
   "iiiiff",
   "func_00360320"
  ],
- "00368548": [
-  "i",
-  "iiiiiiiiff",
-  "func_00368548"
- ],
- "0036CCD8": [
-  "i",
-  "iiiiiiiiffff",
-  "func_0036CCD8"
- ],
- "0036D738": [
-  "i",
-  "iiiiiiiif",
-  "func_0036D738"
- ],
- "0036EB58": [
-  "i",
-  "iiiiiiiif",
-  "func_0036EB58"
- ],
- "0036EB98": [
-  "i",
-  "iiiiiiiiff",
-  "func_0036EB98"
- ],
- "0036F778": [
-  "i",
-  "iiiiiiiif",
-  "func_0036F778"
- ],
  "0037EA08": [
   "f",
   "iif",
   "func_0037EA08"
- ],
- "0037FEE0": [
-  "i",
-  "iiiiiiiiffff",
-  "func_0037FEE0"
- ],
- "00381428": [
-  "i",
-  "iiiiiiiif",
-  "func_00381428"
- ],
- "00384928": [
-  "i",
-  "iiiiiiiiff",
-  "func_00384928"
- ],
- "00384A70": [
-  "i",
-  "iiiiiiiiff",
-  "func_00384A70"
- ],
- "00384B70": [
-  "i",
-  "iiiiiiiif",
-  "func_00384B70"
  ],
  "0038E7F8": [
   "i",
@@ -148,11 +38,6 @@
   "i",
   "iiiiiiiif",
   "RaceCarModel__virtual_08"
- ],
- "00390660": [
-  "i",
-  "iiiiiiiif",
-  "RaceCarModel__virtual_37"
  ],
  "00390770": [
   "i",
@@ -184,20 +69,10 @@
   "iif",
   "func_0039CDA8"
  ],
- "003A4FC8": [
-  "i",
-  "iiiiiiiif",
-  "RaceEventDisplay__virtual_09"
- ],
  "003AE330": [
   "i",
   "iiiiiiiif",
   "RaceMusicDisplay__virtual_09"
- ],
- "003B7C98": [
-  "i",
-  "iiiiiiiiff",
-  "func_003B7C98"
  ],
  "003BEE58": [
   "i",
@@ -209,21 +84,6 @@
   "iiiiiiiiff",
   "func_003CA698"
  ],
- "003D3618": [
-  "i",
-  "iiiiiiiifff",
-  "func_003D3618"
- ],
- "003D3950": [
-  "i",
-  "iiiiiiiiffff",
-  "func_003D3950"
- ],
- "003D50C8": [
-  "i",
-  "iiiiiiiif",
-  "func_003D50C8"
- ],
  "003D5610": [
   "i",
   "iiiif",
@@ -234,31 +94,6 @@
   "iif",
   "func_003ED928"
  ],
- "003F2798": [
-  "i",
-  "iiiiiiiif",
-  "func_003F2798"
- ],
- "003F7CA8": [
-  "i",
-  "iiiiiiiif",
-  "func_003F7CA8"
- ],
- "003FC8E8": [
-  "i",
-  "iiiiiiiif",
-  "func_003FC8E8"
- ],
- "003FC948": [
-  "i",
-  "iiiiiiiifff",
-  "func_003FC948"
- ],
- "003FFC68": [
-  "i",
-  "iiiiiiiif",
-  "func_003FFC68"
- ],
  "00404890": [
   "i",
   "iiiiiiiif",
@@ -268,26 +103,6 @@
   "i",
   "iifff",
   "func_00409B48"
- ],
- "00409B68": [
-  "i",
-  "iiiiiiiifff",
-  "func_00409B68"
- ],
- "0040C130": [
-  "i",
-  "iiiiiiiiff",
-  "func_0040C130"
- ],
- "0040F718": [
-  "i",
-  "iiiiiiiiff",
-  "func_0040F718"
- ],
- "00415D38": [
-  "i",
-  "iiiiiiiiff",
-  "SingleHandedHandleSolver__virtual_01"
  ],
  "00417110": [
   "i",
@@ -304,30 +119,10 @@
   "iiiiiiiiff",
   "func_0041FEA0"
  ],
- "00420F00": [
-  "i",
-  "iiiiiiiif",
-  "func_00420F00"
- ],
- "00423BF8": [
-  "i",
-  "iiiiiiiif",
-  "func_00423BF8"
- ],
  "00453A58": [
   "i",
   "iiiiiiiiffff",
   "func_00453A58"
- ],
- "00464E88": [
-  "i",
-  "iiiiiiiif",
-  "func_00464E88"
- ],
- "00468478": [
-  "i",
-  "iiiiiiiif",
-  "func_00468478"
  ],
  "004684A8": [
   "i",
@@ -343,11 +138,6 @@
   "i",
   "iiiiiiiif",
   "func_004729E8"
- ],
- "00490890": [
-  "i",
-  "iiiiiiiiff",
-  "func_00490890"
  ],
  "004961B8": [
   "i",
@@ -369,35 +159,10 @@
   "iiiiiiiiffff",
   "func_0049B528"
  ],
- "0049F4C8": [
-  "i",
-  "iiiiiiiif",
-  "func_0049F4C8"
- ],
  "0049F658": [
   "i",
   "iiiiiiiifff",
   "func_0049F658"
- ],
- "004A2750": [
-  "i",
-  "iiiiiiiif",
-  "func_004A2750"
- ],
- "004A3620": [
-  "i",
-  "iiiiiiiif",
-  "func_004A3620"
- ],
- "004A5F48": [
-  "i",
-  "iiiiiiiiff",
-  "func_004A5F48"
- ],
- "004A6E20": [
-  "i",
-  "iiiiiiiif",
-  "func_004A6E20"
  ],
  "004A8AD0": [
   "i",
@@ -408,30 +173,5 @@
   "i",
   "iiiiiiiif",
   "func_004A8BB0"
- ],
- "004AC118": [
-  "i",
-  "iiiiiiiiff",
-  "func_004AC118"
- ],
- "004AC41C": [
-  "i",
-  "iiiiiiiif",
-  "func_004AC41C"
- ],
- "0057D008": [
-  "i",
-  "iiiiiiiif",
-  "func_0057D008"
- ],
- "0057D6E8": [
-  "i",
-  "iiiiiiiif",
-  "func_0057D6E8"
- ],
- "0057D738": [
-  "i",
-  "iiiiiiiif",
-  "func_0057D738"
  ]
 }
