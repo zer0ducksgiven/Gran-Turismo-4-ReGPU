@@ -103,6 +103,21 @@ struct FsigEntry
 };
 extern "C" const FsigEntry gt4_fsig_table[];
 extern "C" const unsigned gt4_fsig_count;
+
+// Called by recompiled code right after a call through a pointer that it typed as returning int.
+// A call starts with the x87 stack empty (cdecl) and an int return leaves it empty, so anything
+// there now is the result of a target that returns float: the EE had it in $f0, which the caller
+// does not read. Left alone it leaks a slot per call (RaceCarModel::virtual_33 lost one per car per
+// frame) until every float load is NaN. This file does its float math in SSE, so the x87 stack holds
+// only what the target left.
+extern "C" void gt4_x87_drop()
+{
+    unsigned short sw;
+    __asm fxam
+    __asm fnstsw sw
+    if ((sw & 0x4500) != 0x4100) // C3 C0 = empty
+        __asm emms
+}
 extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, int* f0)
 {
     static std::once_flag once;
@@ -198,8 +213,10 @@ extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, 
         memcpy(f0, &r, 4);
         return 0;
     }
-    return reinterpret_cast<IntFn>(uintptr_t(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9],
-                                                      argv[10], argv[11]);
+    const int r = reinterpret_cast<IntFn>(uintptr_t(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8],
+                                                             argv[9], argv[10], argv[11]);
+    gt4_x87_drop();
+    return r;
 }
 
 namespace hal

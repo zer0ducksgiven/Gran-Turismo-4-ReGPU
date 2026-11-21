@@ -882,8 +882,60 @@ int Dispatch(int n, int a0, int a1, int a2, int a3)
 }
 }
 
+// A call must find the x87 stack empty (cdecl), so anything held on entry to a syscall was leaked by
+// game code that dropped a float return (a float function declared int or void somewhere). Left
+// alone, eight leaks fill the stack and every later float load becomes NaN; drop them here.
+// GT4_X87_SYSCALL=1 also logs when a thread enters with more registers in use than at its previous
+// syscall, so the leak lies between the two calls. GT4_X87_KEEP=1 leaves the stack as it is.
+static void X87SyscallProbe(int number)
+{
+    static const bool on = GetEnvironmentVariableA("GT4_X87_SYSCALL", nullptr, 0) != 0;
+    static const bool keep = GetEnvironmentVariableA("GT4_X87_KEEP", nullptr, 0) != 0;
+    if (!on)
+    {
+        if (!keep)
+            __asm emms
+        return;
+    }
+    static thread_local int last = 0;
+    static thread_local uint32_t lastCaller = 0;
+    unsigned char env[28];
+    __asm fnstenv env
+    __asm fldenv env
+    const uint16_t tags = uint16_t(env[8] | (env[9] << 8));
+    int depth = 0;
+    for (int i = 0; i < 8; i++)
+        depth += ((tags >> (2 * i)) & 3) != 3;
+    const uint32_t caller = uint32_t(uintptr_t(_ReturnAddress()));
+    if (depth > last)
+    {
+        std::string s;
+        const DWORD* sp = reinterpret_cast<const DWORD*>(_AddressOfReturnAddress());
+        int k = 0;
+        for (int j = 0; j < 300 && k < 12 && !IsBadReadPtr(sp + j, 4); j++)
+            if (sp[j] >= 0x60001000 && sp[j] < 0x64000000)
+            {
+                char b[16];
+                snprintf(b, sizeof(b), " %08lX", sp[j]);
+                s += b;
+                k++;
+            }
+        Log("x87syscall: thread %lu depth %d -> %d at syscall 0x%X, previous syscall from %08X, stack:%s", GetCurrentThreadId(),
+            last, depth, number & 0xFF, lastCaller, s.c_str());
+    }
+    lastCaller = caller;
+    if (keep)
+        last = depth;
+    else
+    {
+        last = 0;
+        __asm emms
+    }
+}
+
 extern "C" int gt4_syscall(int number, int a0, int a1, int a2, int a3)
 {
+    X87SyscallProbe(number);
     g_syscallCount[number & 0xFF]++;
     g_lastCaller[number & 0xFF] = uint32_t(uintptr_t(_ReturnAddress()));
     KLock lock;

@@ -1367,10 +1367,10 @@ def translate(start):
                 fl = [f"f{f}" for f in fa]
                 args = [fl.pop(0) if c == "f" else ints.pop(0) for c in jsig] + ints
                 ptypes = ", ".join("float" if c == "f" else "int" for c in jsig) + ", int" * (8 - jsig.count("i"))
-                lines.append(f"    v0 = ((int (*)({ptypes})){reg})({', '.join(args[:len(jsig) + 8 - jsig.count('i')])});" + H_V0())
+                lines.append(f"    v0 = ((int (*)({ptypes})){reg})({', '.join(args[:len(jsig) + 8 - jsig.count('i')])}); gt4_x87_drop();" + H_V0())
             else:
-                lines.append(f"    v0 = ((int (*)(int, int, int, int, int, int, int, int)){reg})({', '.join(store_val(R.index(r), consts) for r in ARGS)});" + H_V0())
-            consts = {k: v for k, v in consts.items() if k >= 16 and k != 24 and k != 25}
+                lines.append(f"    v0 = ((int (*)(int, int, int, int, int, int, int, int)){reg})({', '.join(store_val(R.index(r), consts) for r in ARGS)}); gt4_x87_drop();" + H_V0())
+            consts ={k: v for k, v in consts.items() if k >= 16 and k != 24 and k != 25}
         elif kind == "jr":
             if tgt != 31:  # a switch: the table holds PS2 addresses of labels in this function
                 lines.append(f"    {{ unsigned j_ = {rv(tgt)}; {body(slot, consts) or ''}")
@@ -1763,6 +1763,8 @@ def write_out(out, skipped, decls, stubs, want):
            "extern int gt4_recomp_tracing; /* GT4_RECOMP_TRACE, src/hal/game.cpp */\n"
            "void gt4_recomp_enter(const char *name);\n"
            "int gt4_fcall(unsigned target, const int *ia, const int *fa, int nf, int *f0);\n"
+           "/* after a call through a pointer typed int: drop a float the target left on the x87 stack */\n"
+           "void gt4_x87_drop(void);\n"
            "static inline float FL(int x) { union { int i; float f; } u; u.i = x; return u.f; }\n"
            "static inline int FI(float f) { union { int i; float f; } u; u.f = f; return u.i; }\n"
            "/* the R5900 FPU: x/0 gives the largest float of the right sign, sqrt ignores the sign,\n"
