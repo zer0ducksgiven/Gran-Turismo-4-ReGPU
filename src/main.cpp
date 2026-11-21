@@ -762,6 +762,14 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         c->Dr0 = g_watchAbs ? g_watchAbs : reinterpret_cast<const DWORD*>(NtCurrentTeb())[1] - g_watchOffset;
         c->Dr7 = (c->Dr7 & ~0xF0003ul) | 1 | (1ul << 16) | (3ul << 18); // L0, write, 4 bytes
         c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+        if (g_watchAbs && !g_execDataAddr)
+        {
+            // an absolute address can be written by any thread: the watch thread copies Dr0 to the others
+            g_execDataOwner = GetCurrentThreadId();
+            g_execDataAddr = g_watchAbs;
+            if (!g_execCount)
+                CreateThread(nullptr, 0, ExecWatchThread, nullptr, 0, nullptr);
+        }
         Log("watch: armed on %08lX (esp %08lX), holds %08lX", c->Dr0, c->Esp,
             g_watchAbs ? *reinterpret_cast<const DWORD*>(uintptr_t(c->Dr0)) : 0ul);
         return EXCEPTION_CONTINUE_EXECUTION;
