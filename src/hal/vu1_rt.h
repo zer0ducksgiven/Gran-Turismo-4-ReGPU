@@ -13,6 +13,13 @@
 #include <cstdint>
 #include <cstring>
 
+// MSVC stops inlining inside the huge translated Vu1Exec: force the per-op helpers in
+#ifdef _MSC_VER
+#define VU_INLINE __forceinline
+#else
+#define VU_INLINE inline __attribute__((always_inline))
+#endif
+
 namespace hal
 {
 union Vf
@@ -27,13 +34,13 @@ struct FlagHist
     uint64_t ready[8] = {};
     uint32_t val[8] = {};
     uint32_t head = 0;
-    void Push(uint64_t at, uint32_t v)
+    VU_INLINE void Push(uint64_t at, uint32_t v)
     {
         head = (head + 1) & 7;
         ready[head] = at;
         val[head] = v;
     }
-    uint32_t Read(uint64_t now) const
+    VU_INLINE uint32_t Read(uint64_t now) const
     {
         for (uint32_t k = 0; k < 8; k++)
         {
@@ -43,7 +50,7 @@ struct FlagHist
         }
         return val[(head + 1) & 7];
     }
-    uint32_t Latest() const { return val[head]; }
+    VU_INLINE uint32_t Latest() const { return val[head]; }
 };
 
 struct Vu1
@@ -64,7 +71,7 @@ struct Vu1
 };
 
 // the VU has no infinities or NaNs: results saturate at +-max
-inline float VuF(float x)
+VU_INLINE float VuF(float x)
 {
     uint32_t u;
     memcpy(&u, &x, 4);
@@ -75,59 +82,59 @@ inline float VuF(float x)
     memcpy(&x, &u, 4);
     return x;
 }
-inline float VuBits(uint32_t u)
+VU_INLINE float VuBits(uint32_t u)
 {
     float f;
     memcpy(&f, &u, 4);
     return f;
 }
 // operands: exponent 255 is a large number, not inf/NaN
-inline float VuIn(float x) { return VuF(x); }
+VU_INLINE float VuIn(float x) { return VuF(x); }
 
-inline void VuStall(Vu1& v, int r)
+VU_INLINE void VuStall(Vu1& v, int r)
 {
     if (r && v.vfReady[r] > v.cyc)
         v.cyc = v.vfReady[r];
 }
-inline float VuQ(Vu1& v)
+VU_INLINE float VuQ(Vu1& v)
 {
     if (v.cyc >= v.qReady)
         v.q = v.qNew;
     return v.q;
 }
-inline void VuWaitQ(Vu1& v)
+VU_INLINE void VuWaitQ(Vu1& v)
 {
     if (v.cyc < v.qReady)
         v.cyc = v.qReady;
     v.q = v.qNew;
 }
-inline void VuDiv(Vu1& v, float r, int lat)
+VU_INLINE void VuDiv(Vu1& v, float r, int lat)
 {
     VuWaitQ(v);
     v.qNew = VuF(r);
     v.qReady = v.cyc + lat;
 }
 
-inline uint32_t VuU(float x)
+VU_INLINE uint32_t VuU(float x)
 {
     uint32_t u;
     memcpy(&u, &x, 4);
     return u;
 }
 // PCSX2 fp_max / fp_min (VUops.cpp:785-793): float order on the raw sign-magnitude bits
-inline uint32_t VuFpMax(uint32_t a, uint32_t b)
+VU_INLINE uint32_t VuFpMax(uint32_t a, uint32_t b)
 {
     const int32_t sa = int32_t(a), sb = int32_t(b);
     return (sa < 0 && sb < 0) ? uint32_t(sa < sb ? sa : sb) : uint32_t(sa > sb ? sa : sb);
 }
-inline uint32_t VuFpMin(uint32_t a, uint32_t b)
+VU_INLINE uint32_t VuFpMin(uint32_t a, uint32_t b)
 {
     const int32_t sa = int32_t(a), sb = int32_t(b);
     return (sa < 0 && sb < 0) ? uint32_t(sa > sb ? sa : sb) : uint32_t(sa < sb ? sa : sb);
 }
 
 // write lanes `dest` of `t` (raw bits) to a register with no MAC/status update (MAX/MINI)
-inline void VuWriteRaw(Vu1& v, Vf* d, int reg, int dest, const uint32_t* t)
+VU_INLINE void VuWriteRaw(Vu1& v, Vf* d, int reg, int dest, const uint32_t* t)
 {
     if (reg == 0)
         return;
@@ -137,8 +144,10 @@ inline void VuWriteRaw(Vu1& v, Vf* d, int reg, int dest, const uint32_t* t)
     v.vfReady[reg] = v.cyc + 4;
 }
 
-// write lanes `dest` (x=8,y=4,z=2,w=1) of `t` to a register, with MAC/status flags
-inline void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t)
+// write lanes `dest` (x=8,y=4,z=2,w=1) of `t` to a register, with MAC/status flags; M/S false
+// (tools/vu1_translate.py: nothing can read that flag's result) skips that flag's update
+template <bool M, bool S>
+VU_INLINE void VuWriteT(Vu1& v, Vf* d, int reg, int dest, const float* t)
 {
     uint32_t mac = 0;
     for (int j = 0; j < 4; j++)
@@ -146,43 +155,97 @@ inline void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t)
         if (!(dest & (8 >> j)))
             continue;
         const float x = VuF(t[j]);
-        if (x == 0.0f) mac |= 8u >> j;
-        if (std::signbit(x)) mac |= 0x80u >> j;
+        if (M || S)
+        {
+            if (x == 0.0f) mac |= 8u >> j;
+            if (VuU(x) >> 31) mac |= 0x80u >> j;
+        }
         if (reg != 0)
             d->f[j] = x;
     }
-    const uint32_t old = v.stat.Latest();
-    uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
-    st |= (old & 0xFC0) | (st << 6);
-    v.mac.Push(v.cyc + 4, mac);
-    v.stat.Push(v.cyc + 4, st);
+    if (S)
+    {
+        const uint32_t old = v.stat.Latest();
+        uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+        st |= (old & 0xFC0) | (st << 6);
+        v.stat.Push(v.cyc + 4, st);
+    }
+    if (M)
+        v.mac.Push(v.cyc + 4, mac);
+    if (reg > 0)
+        v.vfReady[reg] = v.cyc + 4;
+}
+VU_INLINE void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t) { VuWriteT<true, true>(v, d, reg, dest, t); }
+
+// VuWriteT with the lane mask a constant, each lane written out (the translated code's form)
+template <bool M, bool S, int D>
+VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, const float* t)
+{
+    uint32_t mac = 0;
+    float x0 = 0, x1 = 0, x2 = 0, x3 = 0;
+    if (D & 8) x0 = VuF(t[0]);
+    if (D & 4) x1 = VuF(t[1]);
+    if (D & 2) x2 = VuF(t[2]);
+    if (D & 1) x3 = VuF(t[3]);
+    if (M || S)
+    {
+        if (D & 8) mac |= (x0 == 0.0f ? 8u : 0u) | (VuU(x0) >> 31 << 7);
+        if (D & 4) mac |= (x1 == 0.0f ? 4u : 0u) | (VuU(x1) >> 31 << 6);
+        if (D & 2) mac |= (x2 == 0.0f ? 2u : 0u) | (VuU(x2) >> 31 << 5);
+        if (D & 1) mac |= (x3 == 0.0f ? 1u : 0u) | (VuU(x3) >> 31 << 4);
+    }
+    if (reg != 0)
+    {
+        if (D & 8) d->f[0] = x0;
+        if (D & 4) d->f[1] = x1;
+        if (D & 2) d->f[2] = x2;
+        if (D & 1) d->f[3] = x3;
+    }
+    if (S)
+    {
+        const uint32_t old = v.stat.Latest();
+        uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+        st |= (old & 0xFC0) | (st << 6);
+        v.stat.Push(v.cyc + 4, st);
+    }
+    if (M)
+        v.mac.Push(v.cyc + 4, mac);
     if (reg > 0)
         v.vfReady[reg] = v.cyc + 4;
 }
 
 // OPMULA/OPMSUB: xyz lanes only, dest field ignored; MAC w bits keep their old value (VUops.cpp:841-870)
-inline void VuWriteOpm(Vu1& v, Vf* d, int reg, const float* t)
+template <bool M, bool S>
+VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, const float* t)
 {
-    uint32_t mac = v.mac.Latest() & 0x11u;
+    uint32_t mac = (M || S) ? v.mac.Latest() & 0x11u : 0;
     for (int j = 0; j < 3; j++)
     {
         const float x = VuF(t[j]);
-        if (x == 0.0f) mac |= 8u >> j;
-        if (std::signbit(x)) mac |= 0x80u >> j;
+        if (M || S)
+        {
+            if (x == 0.0f) mac |= 8u >> j;
+            if (VuU(x) >> 31) mac |= 0x80u >> j;
+        }
         if (reg != 0)
             d->f[j] = x;
     }
-    const uint32_t old = v.stat.Latest();
-    uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
-    st |= (old & 0xFC0) | (st << 6);
-    v.mac.Push(v.cyc + 4, mac);
-    v.stat.Push(v.cyc + 4, st);
+    if (S)
+    {
+        const uint32_t old = v.stat.Latest();
+        uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+        st |= (old & 0xFC0) | (st << 6);
+        v.stat.Push(v.cyc + 4, st);
+    }
+    if (M)
+        v.mac.Push(v.cyc + 4, mac);
     if (reg > 0)
         v.vfReady[reg] = v.cyc + 4;
 }
+VU_INLINE void VuWriteOpm(Vu1& v, Vf* d, int reg, const float* t) { VuWriteOpmT<true, true>(v, d, reg, t); }
 
 // CLIP: sign-magnitude integer compare, denormal |w| becomes 0x007FFFFF (VUops.cpp:908-925)
-inline void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
+VU_INLINE void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
 {
     const int32_t w = (wbits & 0x7F800000u) ? int32_t(wbits & 0x7FFFFFFFu) : 0x007FFFFF;
     uint32_t c = 0;
@@ -194,7 +257,7 @@ inline void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
     v.clip.Push(v.cyc + 4, ((v.clip.Latest() << 6) | c) & 0xFFFFFF);
 }
 
-inline void VuSetVi(Vu1& v, int r, uint32_t x)
+VU_INLINE void VuSetVi(Vu1& v, int r, uint32_t x)
 {
     if (r == 0)
         return;
@@ -204,17 +267,17 @@ inline void VuSetVi(Vu1& v, int r, uint32_t x)
 }
 // a flag instruction's result (FMAND, FSAND, FCAND, FCGET, ...): a branch right after it reads
 // the new value (PCSX2's microVU: no VI backup when the writer reads flags)
-inline void VuSetViFlag(Vu1& v, int r, uint32_t x)
+VU_INLINE void VuSetViFlag(Vu1& v, int r, uint32_t x)
 {
     if (r != 0)
         v.vi[r] = uint16_t(x);
 }
 // a branch's view of vi r: the value before the previous instruction's write
-inline int16_t VuBr(const Vu1& v, int r) { return int16_t(r == v.pbk ? v.pbkv : v.vi[r]); }
+VU_INLINE int16_t VuBr(const Vu1& v, int r) { return int16_t(r == v.pbk ? v.pbkv : v.vi[r]); }
 
-inline Vf& VuMem(Vu1& v, uint32_t a) { return *reinterpret_cast<Vf*>(v.mem + (a & 0x3FF) * 16); }
+VU_INLINE Vf& VuMem(Vu1& v, uint32_t a) { return *reinterpret_cast<Vf*>(v.mem + (a & 0x3FF) * 16); }
 
-inline int32_t VuFtoi(float x, float scale)
+VU_INLINE int32_t VuFtoi(float x, float scale)
 {
     const double d = double(VuIn(x)) * scale;
     if (d >= 2147483647.0) return 0x7FFFFFFF;

@@ -691,19 +691,107 @@ namespace
 {
 HANDLE g_x87Threads[256];
 int g_x87ThreadN = 0;
+// GT4_PROF=<game seconds>: from then on the same sampler counts each game thread's eip (a thread
+// outside the exe, blocked in the OS, counts under the first exe return address on its stack, tagged
+// "w") and logs the 40 busiest every 10 wall seconds as "prof:" lines (symbolize with addr2func.py).
+struct ProfSlot { DWORD eip; DWORD n; };
+ProfSlot g_prof[1 << 16];
+DWORD g_profTotal = 0, g_profWait = 0;
+void ProfCount(const CONTEXT& c)
+{
+    DWORD eip = c.Eip;
+    if (eip < 0x60001000 || eip >= 0x64000000)
+    {
+        g_profWait++;
+        g_profTotal++;
+        return;
+    }
+    g_profTotal++;
+    for (DWORD h = (eip * 2654435761u) >> 16;; h = (h + 1) & 0xFFFF)
+        if (g_prof[h].eip == eip || !g_prof[h].eip) { g_prof[h].eip = eip; g_prof[h].n++; return; }
+}
+// every thread of the process (host GS/presenter threads too), with its CPU time at the last dump
+struct ProfThread { DWORD id; HANDLE h; ULONGLONG cpu; };
+ProfThread g_profThreads[512];
+int g_profThreadN = 0;
+ULONGLONG ThreadCpu(HANDLE h)
+{
+    FILETIME a, b, k, u;
+    if (!GetThreadTimes(h, &a, &b, &k, &u)) return 0;
+    return ((ULONGLONG(k.dwHighDateTime) << 32 | k.dwLowDateTime) + (ULONGLONG(u.dwHighDateTime) << 32 | u.dwLowDateTime)) / 10000;
+}
+void ProfThreadsRefresh()
+{
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te = { sizeof(te) };
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+    {
+        if (te.th32OwnerProcessID != GetCurrentProcessId() || te.th32ThreadID == GetCurrentThreadId()) continue;
+        int k = 0;
+        while (k < g_profThreadN && g_profThreads[k].id != te.th32ThreadID) k++;
+        if (k == g_profThreadN && k < 512)
+        {
+            HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+            if (!h) continue;
+            g_profThreads[g_profThreadN++] = { te.th32ThreadID, h, ThreadCpu(h) };
+        }
+    }
+    CloseHandle(snap);
+}
+void ProfDump()
+{
+    Log("prof: %lu samples, %lu outside the exe", g_profTotal, g_profWait);
+    for (int k = 0; k < g_profThreadN; k++)
+    {
+        const ULONGLONG c = ThreadCpu(g_profThreads[k].h);
+        if (c - g_profThreads[k].cpu >= 100)
+            Log("prof: thread %lu used %llu ms CPU", g_profThreads[k].id, c - g_profThreads[k].cpu);
+        g_profThreads[k].cpu = c;
+    }
+    bool used[1 << 16] = {};
+    for (int k = 0; k < 3000; k++)
+    {
+        int b = -1;
+        for (int h = 0; h < (1 << 16); h++)
+            if (g_prof[h].eip && !used[h] && (b < 0 || g_prof[h].n > g_prof[b].n)) b = h;
+        if (b < 0) break;
+        used[b] = true;
+        Log("prof: %6lu %s%08lX", g_prof[b].n, (g_prof[b].eip & 0x80000000u) ? "w " : "  ", g_prof[b].eip & 0x7FFFFFFFu);
+    }
+}
 DWORD WINAPI X87Sampler(void*)
 {
     int best[256] = {};
+    const char* profEnv = getenv("GT4_PROF");
+    const double profAt = profEnv ? atof(profEnv) : -1;
+    ULONGLONG profNext = 0;
     for (;;)
     {
         Sleep(1);
+        const bool prof = profAt >= 0 && hal::GameSeconds() >= profAt;
+        if (prof && !profNext) profNext = GetTickCount64() + 10000, ProfThreadsRefresh();
+        if (prof && GetTickCount64() >= profNext) { profNext += 10000; ProfDump(); ProfThreadsRefresh(); }
+        if (prof)
+        {
+            for (int i = 0; i < g_profThreadN; i++)
+            {
+                if (SuspendThread(g_profThreads[i].h) == DWORD(-1)) continue;
+                CONTEXT c = {};
+                c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                if (GetThreadContext(g_profThreads[i].h, &c)) ProfCount(c);
+                ResumeThread(g_profThreads[i].h);
+            }
+            continue;
+        }
         for (int i = 0; i < g_x87ThreadN; i++)
         {
             if (SuspendThread(g_x87Threads[i]) == DWORD(-1))
                 continue;
             CONTEXT c = {};
             c.ContextFlags = CONTEXT_FULL | CONTEXT_FLOATING_POINT | CONTEXT_EXTENDED_REGISTERS;
-            if (GetThreadContext(g_x87Threads[i], &c))
+            if (GetThreadContext(g_x87Threads[i], &c) && prof)
+                ProfCount(c);
+            else if (GetThreadContext(g_x87Threads[i], &c) && profAt < 0)
             {
                 const int d = X87Depth(&c);
                 if (d > best[i])
@@ -730,7 +818,7 @@ DWORD WINAPI X87Sampler(void*)
 }
 extern "C" void gt4_fpe_thread_init()
 {
-    if (GetEnvironmentVariableA("GT4_X87_SAMPLE", nullptr, 0) && g_x87ThreadN < 256)
+    if ((GetEnvironmentVariableA("GT4_X87_SAMPLE", nullptr, 0) || GetEnvironmentVariableA("GT4_PROF", nullptr, 0)) && g_x87ThreadN < 256)
     {
         static bool started = (CloseHandle(CreateThread(nullptr, 0, X87Sampler, nullptr, 0, nullptr)), true);
         (void)started;

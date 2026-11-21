@@ -55,6 +55,22 @@ struct TexEntry
 };
 std::unordered_map<uint64_t, TexEntry> g_texCache;
 uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
+// decoded textures by a hash of TEX0, TEXA and the bytes of every page they were read from
+std::unordered_map<uint64_t, std::pair<std::shared_ptr<hal::GsTexture>, bool>> g_texByContent;
+size_t g_texByContentBytes = 0; // their pixels (a 32-bit process: kept under 96 MB)
+uint64_t PageHash(uint64_t h, const uint8_t* page)
+{
+    uint64_t a = h, b = h ^ 0xC2B2AE3D27D4EB4Full;
+    const uint64_t* q = reinterpret_cast<const uint64_t*>(page);
+    for (int i = 0; i < 1024; i += 2)
+    {
+        a = (a ^ q[i]) * 0x9E3779B97F4A7C15ull;
+        b = (b ^ q[i + 1]) * 0xC2B2AE3D27D4EB4Full;
+        a ^= a >> 29;
+        b ^= b >> 31;
+    }
+    return a ^ (b * 0x165667B19E3779F9ull);
+}
 // g_uploadCount + 1 at the last draw into the frame buffer that starts at each page: a texture read
 // there after that, with no upload in between, reads what was drawn (the renderer's target), not
 // local memory, which drawing does not fill
@@ -170,8 +186,6 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
                 if (((e.pages[w] >> b) & 1) && g_pageStamp[w * 64 + b] >= e.stamp) { valid = false; break; }
         if (!valid)
         {
-            auto t = std::make_shared<hal::GsTexture>();
-            e.tex = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t) ? std::move(t) : nullptr;
             e.stamp = g_uploadCount + 1; // a later upload into one of its pages stamps that page >= this
             e.frame = ~0ull;
             memset(e.pages, 0, sizeof e.pages);
@@ -188,6 +202,23 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
                     for (uint32_t x = 0; x < 16; x += 8)
                         mark(PageOf(cpsm == 0 ? 0 : cpsm == 0xA ? 0x0A : 0x02, cbp, 1, x, y));
             }
+            // The game streams textures through the same pages several times a frame: one decoded
+            // before from the same bytes (pages read, TEX0, TEXA) is reused, not decoded again.
+            uint64_t h = key * 0x9E3779B97F4A7C15ull;
+            for (int w = 0; w < 8; w++)
+                for (int b = 0; b < 64; b++)
+                    if ((e.pages[w] >> b) & 1)
+                        h = PageHash(h ^ uint64_t(w * 64 + b), g_mem + size_t(w * 64 + b) * 8192);
+            auto& known = g_texByContent[h];
+            if (!known.second)
+            {
+                auto t = std::make_shared<hal::GsTexture>();
+                known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t) ? std::move(t) : nullptr;
+                known.second = true;
+                if (known.first)
+                    g_texByContentBytes += known.first->pixels.size() * 4;
+            }
+            e.tex = known.first;
         }
         if (e.frame != g_buildSerial)
         {
@@ -453,6 +484,8 @@ void GsEndFrame()
     g_buildSerial++;
     if (g_texCache.size() > 2048)
         g_texCache.clear();
+    if (g_texByContentBytes > (96u << 20))
+        g_texByContent.clear(), g_texByContentBytes = 0;
 }
 
 bool GsWaitFrame(unsigned ms)

@@ -71,7 +71,29 @@ void MsCal(uint32_t entry)
             }
         }
     }
+    // GT4_PROF: VU1 programs run, their cycles and wall time, every 5 s
+    static const bool rate = getenv("GT4_PROF") != nullptr;
+    LARGE_INTEGER t0 = {}, t1 = {};
+    const uint64_t c0 = g_vu.cyc;
+    if (rate)
+        QueryPerformanceCounter(&t0);
     const uint32_t end = hal::Vu1Exec(g_vu, pc);
+    if (rate)
+    {
+        static uint64_t calls = 0, cycles = 0, ticks = 0;
+        static ULONGLONG next = GetTickCount64() + 5000;
+        QueryPerformanceCounter(&t1);
+        calls++, cycles += g_vu.cyc - c0, ticks += uint64_t(t1.QuadPart - t0.QuadPart);
+        if (GetTickCount64() >= next)
+        {
+            LARGE_INTEGER f;
+            QueryPerformanceFrequency(&f);
+            Log("vu1rate: %llu programs, %llu cycles, %.0f ms in Vu1Exec (%.1f ns/cycle) over 5 s", calls, cycles,
+                ticks * 1000.0 / f.QuadPart, cycles ? ticks * 1e9 / f.QuadPart / cycles : 0.0);
+            calls = cycles = ticks = 0;
+            next += 5000;
+        }
+    }
     if (end == 0xFFFFFFFFu)
     {
         if (g_missing.insert(g_vu.bad).second)

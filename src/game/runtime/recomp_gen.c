@@ -492,7 +492,10 @@ float cff_0040CE90() __asm__("_func_0040CE90");
 float cff_0040CEA0() __asm__("_func_0040CEA0");
 float cff_0040CEB0() __asm__("_func_0040CEB0");
 float cff_0040D068() __asm__("_func_0040D068");
+float cff_0040F5C0() __asm__("_func_0040F5C0");
 float cff_0040F670() __asm__("_func_0040F670");
+float cff_0040F718() __asm__("_func_0040F718");
+float cff_0040F7C8() __asm__("_func_0040F7C8");
 float cff_00412BF0() __asm__("_func_00412BF0");
 float cff_00412C30() __asm__("_func_00412C30");
 float cff_004145C8() __asm__("_func_004145C8");
@@ -2030,7 +2033,10 @@ int cf_0040DA48() __asm__("_func_0040DA48");
 int cf_0040DC08() __asm__("_func_0040DC08");
 int cf_0040DD38() __asm__("_func_0040DD38");
 int cf_0040DDC0() __asm__("_func_0040DDC0");
+int cf_0040F5C0() __asm__("_func_0040F5C0");
 int cf_0040F670() __asm__("_func_0040F670");
+int cf_0040F718() __asm__("_func_0040F718");
+int cf_0040F7C8() __asm__("_func_0040F7C8");
 int cf_00410630() __asm__("_func_00410630");
 int cf_00410880() __asm__("_func_00410880");
 int cf_00410B70() __asm__("_func_00410B70");
@@ -2297,6 +2303,8 @@ int cf_004684A8() __asm__("_func_004684A8");
 int cf_00468A40() __asm__("_func_00468A40");
 int cf_00468BC8() __asm__("_func_00468BC8");
 int cf_00469490() __asm__("_func_00469490");
+int cf_00469868() __asm__("_func_00469868");
+int cf_00469888() __asm__("_func_00469888");
 int cf_00469AE8() __asm__("_func_00469AE8");
 int cf_00469E58() __asm__("_func_00469E58");
 int cf_00469F08() __asm__("_func_00469F08");
@@ -18946,6 +18954,30 @@ int gr_0026C588_240(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
 L_0026C588:;
     v0 = 0x006A0000;
     v0 = v0 + -23744;
+    return v0;
+    return v0;
+}
+
+/* func_0026DC30__LoadKanjiFont (0x0026DC20) */
+int gr_0026DC20_241(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0026DC30__LoadKanjiFont");
+int gr_0026DC20_241(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_0026DC30__LoadKanjiFont");
+L_0026DC20:;
+    return v0;
+    return v0;
+}
+
+/* func_0026DC30__UnloadKanjiFont (0x0026DC28) */
+int gr_0026DC28_242(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0026DC30__UnloadKanjiFont");
+int gr_0026DC28_242(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_0026DC30__UnloadKanjiFont");
+L_0026DC28:;
     return v0;
     return v0;
 }

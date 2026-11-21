@@ -1447,6 +1447,10 @@ def translate(start):
                     WANT[start] = tuple(need)
             elif fin == list(range(12, 12 + len(fin))) and not (own and "f" in own[1]):
                 WANT[start] = tuple(fin)
+        if own and fin[0] >= 12 and fin[-1] < 12 + own[1].count("f"):
+            # declared floats the code never reads still take their slots (func_00469918
+            # reads only f14, f15 of four)
+            fin = list(range(12, fin[-1] + 1))
         if not own or own[1].count("f") < len(fin) or fin != list(range(12, 12 + len(fin))):
             raise Skip("float arguments" + (f" {fin}" if WHY else ""))
         ints, fl = iter(ARGS + [f"sa{k}" for k in range(nsa)]), iter(fin)
