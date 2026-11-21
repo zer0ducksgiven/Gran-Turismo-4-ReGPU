@@ -9,9 +9,11 @@
 
 #include <windows.h>
 
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -115,6 +117,94 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
     }
 }
 
+// The GS thread. The GIF paths and VBLANK queue their data here, copied, in order; one thread
+// feeds it to the GS back end (src/hal/gs.cpp), which then has a single owner. The DMA thread
+// goes on with VIF1/VU1 meanwhile (the GS used to be half its time).
+enum : uint32_t { kRecPath1, kRecPath2, kRecPath3, kRecEndFrame };
+struct GsQueue
+{
+    std::mutex m;
+    std::condition_variable work, space, idle;
+    std::vector<uint8_t> buf;
+    bool busy = false, started = false;
+} g_gsq;
+constexpr size_t kQueueLimit = 16u << 20;
+
+void RunRecords(const uint8_t* p, const uint8_t* end)
+{
+    while (p < end)
+    {
+        uint32_t kind, qwc;
+        memcpy(&kind, p, 4);
+        memcpy(&qwc, p + 4, 4);
+        const uint8_t* data = p + 16;
+        p = data + size_t(qwc) * 16;
+        if (kind == kRecEndFrame)
+        {
+            uint64_t priv[4];
+            memcpy(priv, data, sizeof priv);
+            hal::GsCloseFrame(priv);
+        }
+        else if (kind == kRecPath1)
+        {
+            // XGKICK: through the packet with EOP (the copy holds exactly that)
+            GifState& s = g_path[0];
+            s.inPacket = false;
+            for (uint32_t n = 0; n < qwc; n++)
+            {
+                GifData(s, data + size_t(n) * 16, 1);
+                if (!s.inPacket && s.eop)
+                    break;
+            }
+        }
+        else
+            GifData(g_path[kind], data, qwc);
+    }
+}
+
+DWORD WINAPI GsThread(void*)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    std::vector<uint8_t> local;
+    for (;;)
+    {
+        {
+            std::unique_lock lock(g_gsq.m);
+            g_gsq.busy = false;
+            if (g_gsq.buf.empty())
+                g_gsq.idle.notify_all();
+            g_gsq.work.wait(lock, [] { return !g_gsq.buf.empty(); });
+            local.clear();
+            std::swap(local, g_gsq.buf);
+            g_gsq.busy = true;
+            g_gsq.space.notify_all();
+        }
+        RunRecords(local.data(), local.data() + local.size());
+    }
+}
+
+// a record: kind and size in a quadword, then the data; `wait` false never blocks (VBLANK, which
+// holds the kernel lock the GS thread may need for an interrupt)
+void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true)
+{
+    std::unique_lock lock(g_gsq.m);
+    if (!g_gsq.started)
+    {
+        g_gsq.started = true;
+        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+    }
+    if (wait)
+        g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+    const size_t at = g_gsq.buf.size();
+    g_gsq.buf.resize(at + 16 + size_t(qwc) * 16);
+    uint8_t* r = g_gsq.buf.data() + at;
+    memset(r, 0, 16);
+    memcpy(r, &kind, 4);
+    memcpy(r + 4, &qwc, 4);
+    memcpy(r + 16, data, size_t(qwc) * 16);
+    g_gsq.work.notify_one();
+}
+
 // VIF1
 struct VifState
 {
@@ -175,7 +265,7 @@ void VifWords(const uint32_t* w, uint32_t count)
             const uint32_t n = std::min(avail, g_vif1.pendingDirect);
             if (n == 0)
                 return; // DIRECT data is quadword aligned; a partial quadword cannot happen
-            GifData(g_path[1], reinterpret_cast<const uint8_t*>(w + i), n);
+            Queue(kRecPath2, reinterpret_cast<const uint8_t*>(w + i), n);
             g_vif1.pendingDirect -= n;
             i += n * 4;
             continue;
@@ -232,16 +322,40 @@ namespace hal
 // XGKICK: GIF packets from VU1 data memory starting at quadword `qaddr`, through the one with EOP
 void GifPath1(const uint8_t* mem, uint32_t qaddr)
 {
-    GifState& s = g_path[0];
-    s.inPacket = false;
-    for (uint32_t n = 0; n < 0x400; n++, qaddr++)
+    // the packets' extent from their tags, copied out of the (wrapping) data memory
+    uint8_t copy[0x400 * 16];
+    uint32_t n = 0;
+    while (n < 0x400)
     {
-        GifData(s, mem + (qaddr & 0x3FF) * 16, 1);
-        if (!s.inPacket && s.eop)
-            return;
+        const uint8_t* q = mem + ((qaddr + n) & 0x3FF) * 16;
+        uint64_t tag;
+        memcpy(&tag, q, 8);
+        const uint32_t nloop = uint32_t(tag & 0x7FFF), flg = uint32_t((tag >> 58) & 3);
+        uint32_t nreg = uint32_t((tag >> 60) & 0xF);
+        if (nreg == 0)
+            nreg = 16;
+        const uint32_t body = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) / 2 : nloop;
+        const bool eop = (tag >> 15) & 1;
+        for (uint32_t k = 0; k <= body && n < 0x400; k++, n++)
+            memcpy(copy + size_t(n) * 16, mem + ((qaddr + n) & 0x3FF) * 16, 16);
+        if (eop)
+            break;
     }
+    Queue(kRecPath1, copy, n);
 }
-void GifPath3(const uint8_t* data, uint32_t qwc) { GifData(g_path[2], data, qwc); }
+void GifPath3(const uint8_t* data, uint32_t qwc) { Queue(kRecPath3, data, qwc); }
+void GsEndFrame()
+{
+    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
+    // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
+    const uint64_t regs[4] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8] };
+    Queue(kRecEndFrame, reinterpret_cast<const uint8_t*>(regs), 2, false);
+}
+void GsDrain()
+{
+    std::unique_lock lock(g_gsq.m);
+    g_gsq.idle.wait(lock, [] { return g_gsq.buf.empty() && !g_gsq.busy; });
+}
 void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<const uint32_t*>(data), qwc * 4); }
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }
 }

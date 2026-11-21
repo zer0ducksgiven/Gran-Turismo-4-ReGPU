@@ -102,10 +102,15 @@ void RunChannelLocked(int ch)
     const uint32_t chcr = Reg(base + CHCR);
     const int mode = (chcr >> 2) & 3;
     const bool tte = (chcr >> 6) & 1;
-    const uint64_t uploadsBefore = GsUploadsNow();
+    // the GS thread counts uploads as it gets to them: up to date only once it has caught up
+    const bool watchUploads = ch == 2 && g_vifStalled;
+    if (watchUploads)
+        hal::GsDrain();
+    const uint64_t uploadsBefore = watchUploads ? GsUploadsNow() : 0;
     if (ch == 1 && (Reg(0x10003C00) & 0x800000)) // VIF1 STAT.FDR: the GS's local -> host data comes back to memory
     {
         const uint32_t qwc = Reg(base + QWC) & 0xFFFF;
+        hal::GsDrain(); // the transfer setup (BITBLTBUF, TRXDIR) went through the GS queue
         if (uint8_t* dst = const_cast<uint8_t*>(Source(Reg(base + MADR), false)))
             hal::GsReadback(dst, qwc);
         Reg(base + MADR) += qwc * 16;
@@ -177,7 +182,7 @@ void RunChannelLocked(int ch)
     {
         Log("dmac: channel %d interleave mode not supported, completing", ch);
     }
-    if (ch == 2 && g_vifStalled && GsUploadsNow() != uploadsBefore)
+    if (watchUploads && (hal::GsDrain(), GsUploadsNow()) != uploadsBefore)
         g_path3Held = true; // a texture landed: the stalled draws come first
     if (ch == 1)
         g_path3Held = false;

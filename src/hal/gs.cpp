@@ -52,6 +52,7 @@ struct TexEntry
     uint64_t stamp = 0;                  // g_uploadCount when decoded
     uint64_t frame = ~0ull;              // g_frameNumber of the frame whose list holds it at `index`
     int index = -1;
+    uint64_t checked = 0;                // g_uploadCount + 1 when its pages were last found unchanged
 };
 std::unordered_map<uint64_t, TexEntry> g_texCache;
 uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
@@ -181,9 +182,11 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
         const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull);
         TexEntry& e = g_texCache[key];
         bool valid = e.stamp != 0;
-        for (int w = 0; valid && w < 8; w++)
+        // no upload since the last check: still valid (most primitives in a row share a texture)
+        for (int w = 0; valid && e.checked != g_uploadCount + 1 && w < 8; w++)
             for (int b = 0; b < 64 && e.pages[w] >> b; b++)
                 if (((e.pages[w] >> b) & 1) && g_pageStamp[w * 64 + b] >= e.stamp) { valid = false; break; }
+        e.checked = g_uploadCount + 1;
         if (!valid)
         {
             e.stamp = g_uploadCount + 1; // a later upload into one of its pages stamps that page >= this
@@ -341,9 +344,10 @@ void Upload(const uint8_t* data, uint32_t qwc)
 
 namespace hal
 {
+// GsWrite/GsPacked/GsRegisterList/GsImage run on the GS thread only (src/hal/gif.cpp queues the
+// GIF paths to it), so they take no lock; g_mutex guards the finished frame the renderer takes.
 void GsWrite(int address, uint64_t value)
 {
-    std::unique_lock lock(g_mutex);
     bool raise = false;
     address &= 0xFF;
     g_regs[address] = value;
@@ -379,10 +383,7 @@ void GsWrite(int address, uint64_t value)
     default: break;
     }
     if (raise)
-    {
-        lock.unlock(); // the kernel lock is taken before this one at VBLANK
         hal::RaiseIntc(hal::kIntcGs);
-    }
 }
 
 void GsPacked(int reg, uint64_t lo, uint64_t hi)
@@ -449,18 +450,18 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
 
 void GsImage(const uint8_t* data, uint32_t qwc)
 {
-    std::lock_guard lock(g_mutex);
     Upload(data, qwc);
 }
 
-void GsEndFrame()
+// VBLANK, on the GS thread in order with the GIF data: PMODE, SMODE2, DISPFB2, DISPLAY2 as they
+// were at the VBLANK
+void GsCloseFrame(const uint64_t priv[4])
 {
     std::lock_guard lock(g_mutex);
-    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
-    g_building.pmode = priv[0];             // PMODE
-    g_building.smode2 = priv[0x20 / 8];     // SMODE2
-    g_building.displayFb = priv[0x90 / 8];  // DISPFB2
-    g_building.display = priv[0xA0 / 8];    // DISPLAY2
+    g_building.pmode = priv[0];
+    g_building.smode2 = priv[1];
+    g_building.displayFb = priv[2];
+    g_building.display = priv[3];
     g_building.number = g_frameNumber++;
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
@@ -480,7 +481,10 @@ void GsEndFrame()
     g_done = std::move(g_building);
     g_haveDone = true;
     g_frameReady.notify_one();
+    const size_t prims = g_done.prims.size(), textures = g_done.textures.size();
     g_building = {};
+    g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
+    g_building.textures.reserve(textures + textures / 4);
     g_buildSerial++;
     if (g_texCache.size() > 2048)
         g_texCache.clear();

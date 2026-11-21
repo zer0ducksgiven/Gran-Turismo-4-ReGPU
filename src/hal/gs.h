@@ -48,7 +48,9 @@ struct GsFrame
 // The last complete frame (the GS back end closes a frame at each VBLANK).
 bool GsTakeFrame(GsFrame& out);
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
-void GsEndFrame(); // VBLANK (src/hal/kernel.cpp)
+void GsEndFrame(); // VBLANK (src/hal/kernel.cpp): queued to the GS thread (src/hal/gif.cpp)
+void GsCloseFrame(const uint64_t priv[4]); // the GS thread's end of frame
+void GsDrain(); // waits until the GS thread has processed everything queued
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
 }
