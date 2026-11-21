@@ -617,18 +617,21 @@ void GsRendererFrame()
                     const hal::GsVertex quad[6] = { a, c1, b, a, b, c2 };
                     for (const auto& v : quad)
                     {
-                        vb[used] = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
-                        vb[used].u *= su, vb[used].v *= sv;
-                        vb[used++].z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
+                        // vb is write-combined upload memory: build the vertex here, store it once
+                        Vertex o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
+                        o.u *= su, o.v *= sv;
+                        o.z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
+                        vb[used++] = o;
                     }
                 }
                 else if (p.type >= 3 && p.type <= 5)
                 {
                     for (int k = 0; k < 3; k++)
                     {
-                        vb[used] = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
-                        vb[used].u *= su, vb[used].v *= sv;
-                        vb[used++].z = float(p.v[k].z) / zmax;
+                        Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
+                        o.u *= su, o.v *= sv;
+                        o.z = float(p.v[k].z) / zmax;
+                        vb[used++] = o;
                     }
                 }
             }

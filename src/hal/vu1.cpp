@@ -234,3 +234,31 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     }
 }
 }
+
+// GT4_VUF_TEST: check hal::VuF / VuU against the plain bit-twiddling definitions over a sweep of
+// 32-bit patterns (exits with the mismatch count)
+extern "C" int gt4_vuf_selftest()
+{
+    auto ref = [](uint32_t u) {
+        if ((u & 0x7F800000) == 0x7F800000)
+            u = (u & 0x80000000) | 0x7F7FFFFF;
+        else if ((u & 0x7F800000) == 0)
+            u &= 0x80000000;
+        return u;
+    };
+    unsigned bad = 0;
+    for (uint64_t i = 0; i < 0x100000000ull; i += 0x101)
+    {
+        const uint32_t u = uint32_t(i);
+        float f;
+        memcpy(&f, &u, 4);
+        const float r = hal::VuF(f);
+        uint32_t ur;
+        memcpy(&ur, &r, 4);
+        if (ur != ref(u) || hal::VuU(f) != u)
+            if (bad++ < 5)
+                Log("vuftest: %08X -> %08X, want %08X", u, ur, ref(u));
+    }
+    Log("vuftest: %u mismatches", bad);
+    return int(bad);
+}

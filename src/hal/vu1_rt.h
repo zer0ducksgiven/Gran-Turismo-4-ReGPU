@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <emmintrin.h>
 
 // MSVC stops inlining inside the huge translated Vu1Exec: force the per-op helpers in
 #ifdef _MSC_VER
@@ -70,17 +71,19 @@ struct Vu1
     uint8_t* mem = nullptr; // 16 KB data memory
 };
 
-// the VU has no infinities or NaNs: results saturate at +-max
+// the VU has no infinities or NaNs: results saturate at +-max; denormals flush to zero.
+// Branch-free in an SSE register (the per-operand clamp is the translated code's hottest path).
 VU_INLINE float VuF(float x)
 {
-    uint32_t u;
-    memcpy(&u, &x, 4);
-    if ((u & 0x7F800000) == 0x7F800000)
-        u = (u & 0x80000000) | 0x7F7FFFFF;
-    else if ((u & 0x7F800000) == 0)
-        u &= 0x80000000; // denormals flush to zero
-    memcpy(&x, &u, 4);
-    return x;
+    const __m128i em = _mm_set1_epi32(0x7F800000), sm = _mm_set1_epi32(int(0x80000000u));
+    __m128i u = _mm_castps_si128(_mm_set_ss(x));
+    const __m128i e = _mm_and_si128(u, em);
+    const __m128i isMax = _mm_cmpeq_epi32(e, em);
+    const __m128i isZero = _mm_cmpeq_epi32(e, _mm_setzero_si128());
+    const __m128i mx = _mm_or_si128(_mm_and_si128(u, sm), _mm_set1_epi32(0x7F7FFFFF));
+    u = _mm_or_si128(_mm_andnot_si128(isMax, u), _mm_and_si128(isMax, mx));
+    u = _mm_andnot_si128(_mm_andnot_si128(sm, isZero), u);
+    return _mm_cvtss_f32(_mm_castsi128_ps(u));
 }
 VU_INLINE float VuBits(uint32_t u)
 {
@@ -115,12 +118,7 @@ VU_INLINE void VuDiv(Vu1& v, float r, int lat)
     v.qReady = v.cyc + lat;
 }
 
-VU_INLINE uint32_t VuU(float x)
-{
-    uint32_t u;
-    memcpy(&u, &x, 4);
-    return u;
-}
+VU_INLINE uint32_t VuU(float x) { return uint32_t(_mm_cvtsi128_si32(_mm_castps_si128(_mm_set_ss(x)))); }
 // PCSX2 fp_max / fp_min (VUops.cpp:785-793): float order on the raw sign-magnitude bits
 VU_INLINE uint32_t VuFpMax(uint32_t a, uint32_t b)
 {

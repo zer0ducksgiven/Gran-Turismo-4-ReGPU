@@ -1045,6 +1045,7 @@ std::filesystem::path ExeDir()
 }
 }
 
+extern "C" int gt4_vuf_selftest();
 int wmain(int argc, wchar_t** argv)
 {
     // The game's threads, the device threads and the renderer hand work to one another many times a
@@ -1052,6 +1053,12 @@ int wmain(int argc, wchar_t** argv)
     // intro movie drops to two thirds speed with the processors loaded). Run ahead of normal work.
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     AddVectoredExceptionHandler(1, CrashHandler);
+    if (GetEnvironmentVariableW(L"GT4_VUF_TEST", nullptr, 0))
+    {
+        const int bad = gt4_vuf_selftest();
+        LogFlush();
+        return bad;
+    }
     if (!GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0))
         return hal::RunWithGuestMemory();
     if (!hal::GuestMemoryMapped())
