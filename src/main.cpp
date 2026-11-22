@@ -716,10 +716,10 @@ int g_x87ThreadN = 0;
 // GT4_PROF=<game seconds>: from then on the same sampler counts each game thread's eip (a thread
 // outside the exe, blocked in the OS, counts under the first exe return address on its stack, tagged
 // "w") and logs the 40 busiest every 10 wall seconds as "prof:" lines (symbolize with addr2func.py).
-struct ProfSlot { DWORD eip; DWORD n; };
+struct ProfSlot { DWORD eip; DWORD n; DWORD tid; };
 ProfSlot g_prof[1 << 16];
 DWORD g_profTotal = 0, g_profWait = 0;
-void ProfCount(const CONTEXT& c)
+void ProfCount(const CONTEXT& c, DWORD tid = 0)
 {
     DWORD eip = c.Eip;
     if (eip < 0x60001000 || eip >= 0x64000000)
@@ -729,8 +729,9 @@ void ProfCount(const CONTEXT& c)
         return;
     }
     g_profTotal++;
-    for (DWORD h = (eip * 2654435761u) >> 16;; h = (h + 1) & 0xFFFF)
-        if (g_prof[h].eip == eip || !g_prof[h].eip) { g_prof[h].eip = eip; g_prof[h].n++; return; }
+    // per thread: the dump names the thread, so the game thread's share reads apart from the GS thread's
+    for (DWORD h = ((eip ^ tid * 40503u) * 2654435761u) >> 16;; h = (h + 1) & 0xFFFF)
+        if ((g_prof[h].eip == eip && g_prof[h].tid == tid) || !g_prof[h].eip) { g_prof[h].eip = eip; g_prof[h].tid = tid; g_prof[h].n++; return; }
 }
 // every thread of the process (host GS/presenter threads too), with its CPU time at the last dump
 struct ProfThread { DWORD id; HANDLE h; ULONGLONG cpu; };
@@ -778,7 +779,7 @@ void ProfDump()
             if (g_prof[h].eip && !used[h] && (b < 0 || g_prof[h].n > g_prof[b].n)) b = h;
         if (b < 0) break;
         used[b] = true;
-        Log("prof: %6lu %s%08lX", g_prof[b].n, (g_prof[b].eip & 0x80000000u) ? "w " : "  ", g_prof[b].eip & 0x7FFFFFFFu);
+        Log("prof: %6lu %s%08lX t%lu", g_prof[b].n, (g_prof[b].eip & 0x80000000u) ? "w " : "  ", g_prof[b].eip & 0x7FFFFFFFu, g_prof[b].tid);
     }
 }
 DWORD WINAPI X87Sampler(void*)
@@ -800,7 +801,7 @@ DWORD WINAPI X87Sampler(void*)
                 if (SuspendThread(g_profThreads[i].h) == DWORD(-1)) continue;
                 CONTEXT c = {};
                 c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-                if (GetThreadContext(g_profThreads[i].h, &c)) ProfCount(c);
+                if (GetThreadContext(g_profThreads[i].h, &c)) ProfCount(c, g_profThreads[i].id);
                 ResumeThread(g_profThreads[i].h);
             }
             continue;

@@ -79,6 +79,7 @@ uint64_t PageHash(uint64_t h, const uint8_t* page)
 uint64_t g_fbDrawn[512];
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
 uint64_t g_buildSerial = 0; // identifies the frame being built
+uint64_t g_clutVersion = 0, g_fbDrawnVersion = 0; // bumped on every CLUT load / g_fbDrawn change (Kick's memo)
 alignas(64) uint8_t g_mem[4u << 20];
 
 // page of local memory holding pixel (x, y) of a buffer in format psm
@@ -176,7 +177,17 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     for (int i = 0; i < need; i++)
         p.v[i] = g_queue[i];
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
-    if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5] && texBp != uint32_t(p.frame & 0x1FF) * 32)
+    // Runs of primitives share a texture: when nothing the lookup below reads has changed since
+    // the last primitive (TEX0, TEXA, TME, FRAME, uploads, the CLUT, frame buffer draws, the
+    // frame being built), its result is the same, so it is reused instead of hashed again.
+    struct TexMemo { uint64_t tex0, texa, frame, uploads, clut, fbDrawn, serial; uint32_t tme; int tex, fbTex; bool ok; };
+    static TexMemo memo{};
+    const uint32_t tme = (p.prim >> 4) & 1;
+    const bool hit = memo.ok && memo.tex0 == p.tex0 && memo.texa == p.texa && memo.frame == p.frame && memo.tme == tme && memo.uploads == g_uploadCount &&
+        memo.clut == g_clutVersion && memo.fbDrawn == g_fbDrawnVersion && memo.serial == g_buildSerial;
+    if (hit)
+        p.tex = memo.tex, p.fbTex = memo.fbTex;
+    else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5] && texBp != uint32_t(p.frame & 0x1FF) * 32)
         p.fbTex = int(texBp);
     else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
     {
@@ -249,8 +260,9 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
         }
         p.tex = e.index;
     }
-    if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu)
-        g_fbDrawn[p.frame & 0x1FF] = g_uploadCount + 1;
+    memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex, true };
+    if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu && g_fbDrawn[p.frame & 0x1FF] != g_uploadCount + 1)
+        g_fbDrawn[p.frame & 0x1FF] = g_uploadCount + 1, g_fbDrawnVersion++;
     g_building.prims.push_back(p);
     g_primCount++;
     if (type == 0 || type == 1 || type == 3 || type == 6)
@@ -378,13 +390,14 @@ void GsWrite(int address, uint64_t value)
     case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, true); break;
     case 0x0C: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), false); break;
     case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, false); break;
-    case 0x06: case 0x07: hal::ClutLoad(g_mem, value, g_clut); break; // TEX0: CLUT load by CLD
+    case 0x06: case 0x07: hal::ClutLoad(g_mem, value, g_clut), g_clutVersion++; break; // TEX0: CLUT load by CLD
     case 0x16: case 0x17: // TEX2: TEX0's PSM and CLUT fields, then the load
     {
         const uint64_t m = (0x3Full << 20) | (0x7FFFFFFull << 37);
         uint64_t& t0 = g_regs[address - 0x10];
         t0 = (t0 & ~m) | (value & m);
         hal::ClutLoad(g_mem, t0, g_clut);
+        g_clutVersion++;
         break;
     }
     case 0x1A: case 0x1B: break; // PRMODECONT, PRMODE: primitive attributes come from PRIM
@@ -489,6 +502,22 @@ void GsCloseFrame(const uint64_t priv[4])
     g_building.displayFb = priv[2];
     g_building.display = priv[3];
     g_building.number = g_frameNumber++;
+    // GT4_PROF: game frames (DISPFB2 flips) per 5 s of vblanks
+    {
+        static const bool prof = getenv("GT4_PROF") != nullptr;
+        static uint64_t lastFb = 0, vblanks = 0, flips = 0;
+        if (prof)
+        {
+            vblanks++;
+            if (priv[2] != lastFb)
+                flips++, lastFb = priv[2];
+            if (vblanks == 300)
+            {
+                Log("gameframes: %llu flips in 300 vblanks", flips);
+                vblanks = flips = 0;
+            }
+        }
+    }
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
     if (g_haveDone && !g_done.prims.empty())

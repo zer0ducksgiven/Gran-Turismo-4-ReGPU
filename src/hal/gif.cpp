@@ -194,7 +194,28 @@ void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true)
         CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
     }
     if (wait)
+    {
+        // GT4_PROF: time the EE spends waiting on the GS thread, every 5 s
+        static const bool prof = getenv("GT4_PROF") != nullptr;
+        if (prof && g_gsq.buf.size() >= kQueueLimit)
+        {
+            static LONGLONG waited = 0;
+            static ULONGLONG next = GetTickCount64() + 5000;
+            LARGE_INTEGER a, b, f;
+            QueryPerformanceCounter(&a);
+            g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+            QueryPerformanceCounter(&b);
+            waited += b.QuadPart - a.QuadPart;
+            if (GetTickCount64() >= next)
+            {
+                QueryPerformanceFrequency(&f);
+                Log("gswait: %.0f ms waiting on the GS thread over 5 s", waited * 1000.0 / f.QuadPart);
+                waited = 0;
+                next += 5000;
+            }
+        }
         g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+    }
     const size_t at = g_gsq.buf.size();
     g_gsq.buf.resize(at + 16 + size_t(qwc) * 16);
     uint8_t* r = g_gsq.buf.data() + at;
