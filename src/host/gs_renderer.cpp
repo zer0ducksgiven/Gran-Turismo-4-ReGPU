@@ -138,6 +138,17 @@ struct Renderer
     uint64_t number = 0;
     std::map<uint32_t, Target> targets;           // by FBP
     std::unordered_map<uint64_t, Texture> textures; // by TEX0 bits that select the texture
+    // local -> host readbacks of targets (hal::GsReadbackRects): copied at a frame's end, handed to
+    // the GS back end when that frame's slot comes round again (its GPU work is then done)
+    struct Readback
+    {
+        ComPtr<ID3D12Resource> buf;
+        hal::GsReadbackRect r{};
+        UINT pitch = 0, s = 1, sy = 1;
+        bool pending = false;
+    };
+    std::vector<Readback> readbacks[kFrames];
+    std::vector<uint32_t> drawn; // the FBPs drawn this frame
 } g_r;
 
 bool Check(HRESULT hr, const char* what)
@@ -359,7 +370,7 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
 // blend: 0 none, else 0x100 | ALPHA's A, B, C, D (two bits each) | 0x200 when the frame buffer keeps
 // no alpha (PSMCT24: Ad reads as 0x80). The GS computes (A - B) * C + D with A, B, D one of Cs, Cd, 0
 // and C one of As, Ad, FIX (the blend factor); alpha is written unblended.
-// ztst: TEST.ZTST 1 always, 2 gequal, 3 greater. mask: bit 0 RGB written, bit 1 alpha written.
+// ztst: TEST.ZTST 1 always, 2 gequal, 3 greater. mask: the channels written, as D3D12_COLOR_WRITE_ENABLE (R 1, G 2, B 4, A 8).
 ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned mask)
 {
     ComPtr<ID3D12PipelineState>& pso = g_r.pso[blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15];
@@ -369,8 +380,7 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     pd.VS = { g_r.vsCode->GetBufferPointer(), g_r.vsCode->GetBufferSize() };
     pd.PS = { g_r.psCode->GetBufferPointer(), g_r.psCode->GetBufferSize() };
     auto& bt = pd.BlendState.RenderTarget[0];
-    bt.RenderTargetWriteMask = UINT8(((mask & 1) ? D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE : 0) |
-                                     ((mask & 2) ? D3D12_COLOR_WRITE_ENABLE_ALPHA : 0));
+    bt.RenderTargetWriteMask = UINT8(mask & D3D12_COLOR_WRITE_ENABLE_ALL);
     bt.BlendEnable = blend != 0;
     if (blend)
     {
@@ -505,6 +515,82 @@ Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, 
 }
 }
 
+// The readback rectangles in targets drawn this frame: copied out of the target (one sample per GS
+// pixel is used later), into a readback buffer of this frame's slot
+void StartReadbacks(ID3D12GraphicsCommandList* list)
+{
+    const UINT s = Scale(), sy = ScaleY();
+    for (const hal::GsReadbackRect& r : hal::GsReadbackRects())
+    {
+        if ((r.psm != 0 && r.psm != 1) || r.w == 0 || r.h == 0 || r.x + r.w > kTargetW || r.y + r.h > kTargetH ||
+            std::find(g_r.drawn.begin(), g_r.drawn.end(), r.bp) == g_r.drawn.end())
+            continue;
+        auto it = g_r.targets.find(r.bp);
+        if (it == g_r.targets.end())
+            continue;
+        auto& slot = g_r.readbacks[g_r.frame];
+        auto rb = std::find_if(slot.begin(), slot.end(), [&](const Renderer::Readback& b) { return b.r == r; });
+        if (rb == slot.end())
+        {
+            slot.emplace_back();
+            rb = slot.end() - 1;
+            rb->r = r;
+        }
+        const UINT w = r.w * s, h = r.h * sy, pitch = (w * 4 + 255) & ~255u;
+        if (!rb->buf || rb->pitch != pitch || rb->s != s || rb->sy != sy)
+        {
+            D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+            D3D12_RESOURCE_DESC rd{};
+            rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            rd.Width = UINT64(pitch) * h;
+            rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+            rd.SampleDesc.Count = 1;
+            rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            rb->buf.Reset();
+            g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb->buf));
+            rb->pitch = pitch, rb->s = s, rb->sy = sy;
+        }
+        if (!rb->buf)
+            continue;
+        Target& t = it->second;
+        Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_TEXTURE_COPY_LOCATION dst{ rb->buf.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+        src.SubresourceIndex = 0;
+        const D3D12_BOX box{ r.x * s, r.y * sy, 0, r.x * s + w, r.y * sy + h, 1 };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        rb->pending = true;
+    }
+}
+
+// This slot's readbacks, from kFrames frames ago: to GS pixels (the target holds alpha 0x80 as
+// 1.0, so alpha comes back as 0..0x80) for the GS back end
+void FinishReadbacks()
+{
+    for (Renderer::Readback& rb : g_r.readbacks[g_r.frame])
+    {
+        if (!rb.pending)
+            continue;
+        rb.pending = false;
+        void* m = nullptr;
+        const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
+        if (FAILED(rb.buf->Map(0, &range, &m)))
+            continue;
+        std::vector<uint32_t> px(size_t(rb.r.w) * rb.r.h);
+        for (uint32_t y = 0; y < rb.r.h; y++)
+            for (uint32_t x = 0; x < rb.r.w; x++)
+            {
+                const uint8_t* c = static_cast<const uint8_t*>(m) + size_t(y * rb.sy) * rb.pitch + size_t(x * rb.s) * 4;
+                const uint32_t a = (uint32_t(c[3]) * 128 + 127) / 255;
+                px[size_t(y) * rb.r.w + x] = uint32_t(c[0]) | uint32_t(c[1]) << 8 | uint32_t(c[2]) << 16 | a << 24;
+            }
+        const D3D12_RANGE none{ 0, 0 };
+        rb.buf->Unmap(0, &none);
+        hal::GsReadbackDrawn(rb.r, std::move(px));
+    }
+}
+
 void GsRendererFrame()
 {
     if (!g_r.ready && !Init())
@@ -525,6 +611,8 @@ void GsRendererFrame()
     g_r.frame = (g_r.frame + 1) % kFrames;
     g_r.uploads[g_r.frame].clear();
     g_r.number++;
+    FinishReadbacks();
+    g_r.drawn.clear();
     ID3D12DescriptorHeap* heaps[] = { g_r.srvHeap.Get() };
     list->SetDescriptorHeaps(1, heaps);
     list->SetGraphicsRootSignature(g_r.root.Get());
@@ -554,6 +642,8 @@ void GsRendererFrame()
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
             Target& t = TargetFor(fbp, list);
             Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
+                g_r.drawn.push_back(fbp);
             const bool textured = (p0.prim >> 4) & 1;
             const bool blend = (p0.prim >> 6) & 1;
             // frame buffer feedback: the texture is a target drawn earlier (a target spans
@@ -695,10 +785,14 @@ void GsRendererFrame()
                         else
                             zw = false;
                     }
-                    // FRAME.FBMSK: channels wholly masked are not written (partial masks are not kept)
+                    // FRAME.FBMSK, per channel: a channel wholly masked is not written (partial masks within a
+                    // channel are not kept)
                     const uint32_t fbmsk = uint32_t(p0.frame >> 32);
                     const bool noAlpha = ((p0.frame >> 24) & 0xF) == 1; // PSMCT24: no alpha channel
-                    const unsigned mask = !colour ? 0 : ((fbmsk & 0xFFFFFF) != 0xFFFFFF ? 1 : 0) | ((fbmsk >> 24) != 0xFF && !noAlpha ? 2 : 0);
+                    unsigned mask = 0;
+                    for (int c = 0; colour && c < 4; c++)
+                        if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && noAlpha))
+                            mask |= 1u << c;
                     const unsigned eq = blend && colour ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) : 0;
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     const float factor[4] = { std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f) };
@@ -714,6 +808,9 @@ void GsRendererFrame()
             i = std::max(j, i + 1);
         }
     }
+
+    if (have)
+        StartReadbacks(list);
 
     // the displayed buffer into the window's picture rectangle
     const uint64_t dispfb = f.displayFb, display = f.display;

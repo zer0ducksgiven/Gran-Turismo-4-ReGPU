@@ -14,6 +14,16 @@ inline void GsRegisterList(int reg, uint64_t value) { GsWrite(reg, value); }
 void GsReadback(uint8_t* dst, uint32_t qwc);        // local -> host transfer data (VIF1, FDR)
 void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
 
+// Local -> host readbacks of rectangles the renderer draws: the renderer copies what it drew in
+// each rectangle the game has read back, and later readbacks see that instead of local memory.
+struct GsReadbackRect
+{
+    uint32_t bp, bw, psm, x, y, w, h;
+    bool operator==(const GsReadbackRect& o) const { return bp == o.bp && bw == o.bw && psm == o.psm && x == o.x && y == o.y && w == o.w && h == o.h; }
+};
+std::vector<GsReadbackRect> GsReadbackRects();                      // the latest 8 PSMCT32/24 rectangles read back
+void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px); // w*h pixels in GS PSMCT32 form
+
 struct GsVertex
 {
     float x, y;     // pixels in the frame buffer (XYOFFSET removed)

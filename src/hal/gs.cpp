@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <algorithm>
 #include <condition_variable>
 #include <unordered_map>
 
@@ -28,6 +29,19 @@ namespace
 {
 std::mutex g_mutex;
 std::condition_variable g_frameReady;
+// local -> host readbacks: the rectangles read back so far, and what the renderer drew in them
+std::vector<hal::GsReadbackRect> g_rbRects;
+struct RbDrawn
+{
+    hal::GsReadbackRect r;
+    std::vector<uint32_t> px;
+    void Pixel(uint32_t x, uint32_t y, uint32_t& v) const
+    {
+        if (x >= r.x && y >= r.y && x - r.x < r.w && y - r.y < r.h)
+            v = px[size_t(y - r.y) * r.w + (x - r.x)];
+    }
+};
+std::vector<RbDrawn> g_rbDrawn;
 uint64_t g_regs[0x100];
 uint64_t g_prim = 0;
 // the drawing attributes (IIP..CTXT): PRIM's own with PRMODECONT.AC set, else PRMODE's; the type is always PRIM's
@@ -463,8 +477,9 @@ void GsPacked(int reg, uint64_t lo, uint64_t hi)
 }
 
 // A local -> host transfer (TRXDIR 1) read out over VIF1: the BITBLTBUF source rectangle, packed
-// in its pixel format. Frame buffers are drawn by the renderer, not into this memory, so a
-// rectangle of one reads what was last uploaded there.
+// in its pixel format. Frame buffers are drawn by the renderer, not into this memory: for a
+// rectangle the renderer has drawn, what it drew there last (a few frames late) is read instead
+// of the bytes last uploaded (the sun's visibility test in a race, read back every frame).
 void GsReadback(uint8_t* dst, uint32_t qwc)
 {
     std::lock_guard lock(g_mutex);
@@ -472,6 +487,18 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
     const uint32_t sbp = uint32_t(bb & 0x3FFF), sbw = uint32_t((bb >> 16) & 0x3F), spsm = uint32_t((bb >> 24) & 0x3F);
     const uint32_t sx = uint32_t(pos & 0x7FF), sy = uint32_t((pos >> 16) & 0x7FF);
     const uint32_t w = uint32_t(reg & 0xFFF), h = uint32_t((reg >> 32) & 0xFFF);
+    const GsReadbackRect rect{ sbp, sbw, spsm, sx, sy, w, h };
+    // the latest 8 (frame buffer formats only: PSMCT32, PSMCT24)
+    if ((spsm == 0 || spsm == 1) && std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end())
+    {
+        if (g_rbRects.size() == 8)
+            g_rbRects.erase(g_rbRects.begin());
+        g_rbRects.push_back(rect);
+    }
+    const RbDrawn* drawn = nullptr;
+    for (const RbDrawn& d : g_rbDrawn)
+        if (d.r.bp == sbp && d.r.bw == sbw && d.r.psm == spsm)
+            drawn = &d;
     const uint32_t bytes = spsm == 0 ? 4 : spsm == 1 ? 3 : (spsm == 2 || spsm == 0x0A) ? 2 : 1;
     Log("gs readback: sbp %X sbw %u spsm %X pos %u,%u size %ux%u qwc %u to %p", sbp, sbw, spsm, sx, sy, w, h, qwc, (void*)dst);
     uint8_t* end = dst + size_t(qwc) * 16;
@@ -481,10 +508,30 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
         {
             if (dst + bytes > end)
                 return;
-            const uint32_t px = hal::gsmem::ReadPixel(g_mem, spsm, sbp, sbw, sx + x, sy + y);
+            uint32_t px = hal::gsmem::ReadPixel(g_mem, spsm, sbp, sbw, sx + x, sy + y);
+            if (drawn)
+                drawn->Pixel(sx + x, sy + y, px);
             memcpy(dst, &px, bytes);
             dst += bytes;
         }
+}
+
+std::vector<GsReadbackRect> GsReadbackRects()
+{
+    std::lock_guard lock(g_mutex);
+    return g_rbRects;
+}
+
+void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px)
+{
+    std::lock_guard lock(g_mutex);
+    for (RbDrawn& d : g_rbDrawn)
+        if (d.r == r)
+        {
+            d.px = std::move(px);
+            return;
+        }
+    g_rbDrawn.push_back({ r, std::move(px) });
 }
 
 void GsImage(const uint8_t* data, uint32_t qwc)
