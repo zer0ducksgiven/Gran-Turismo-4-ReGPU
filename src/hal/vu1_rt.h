@@ -32,16 +32,16 @@ union Vf
 
 struct FlagHist
 {
-    uint64_t ready[8] = {};
+    uint32_t ready[8] = {};
     uint32_t val[8] = {};
     uint32_t head = 0;
-    VU_INLINE void Push(uint64_t at, uint32_t v)
+    VU_INLINE void Push(uint32_t at, uint32_t v)
     {
         head = (head + 1) & 7;
         ready[head] = at;
         val[head] = v;
     }
-    VU_INLINE uint32_t Read(uint64_t now) const
+    VU_INLINE uint32_t Read(uint32_t now) const
     {
         for (uint32_t k = 0; k < 8; k++)
         {
@@ -61,8 +61,9 @@ struct Vu1
     uint16_t vi[16];
     float q = 0, qNew = 0, i = 0;
     float p = 0;
-    uint64_t qReady = 0, cyc = 0;
-    uint64_t vfReady[32] = {};
+    // 32-bit (64-bit arithmetic is slow in the 32-bit build): VuRebase keeps them clear of the wrap
+    uint32_t qReady = 0, cyc = 0;
+    uint32_t vfReady[32] = {};
     FlagHist mac, stat, clip;
     int bk = -1, pbk = -1; // vi written by the previous instruction and its old value (branch reads)
     uint16_t bkv = 0, pbkv = 0;
@@ -85,6 +86,19 @@ VU_INLINE float VuF(float x)
     u = _mm_andnot_si128(_mm_andnot_si128(sm, isZero), u);
     return _mm_cvtss_f32(_mm_castsi128_ps(u));
 }
+// VuF on four lanes at once (the translated FMAC ops work on whole registers)
+VU_INLINE __m128 VuF4(__m128 x)
+{
+    const __m128i em = _mm_set1_epi32(0x7F800000), sm = _mm_set1_epi32(int(0x80000000u));
+    __m128i u = _mm_castps_si128(x);
+    const __m128i e = _mm_and_si128(u, em);
+    const __m128i isMax = _mm_cmpeq_epi32(e, em);
+    const __m128i isZero = _mm_cmpeq_epi32(e, _mm_setzero_si128());
+    const __m128i mx = _mm_or_si128(_mm_and_si128(u, sm), _mm_set1_epi32(0x7F7FFFFF));
+    u = _mm_or_si128(_mm_andnot_si128(isMax, u), _mm_and_si128(isMax, mx));
+    u = _mm_andnot_si128(_mm_andnot_si128(sm, isZero), u);
+    return _mm_castsi128_ps(u);
+}
 VU_INLINE float VuBits(uint32_t u)
 {
     float f;
@@ -93,6 +107,25 @@ VU_INLINE float VuBits(uint32_t u)
 }
 // operands: exponent 255 is a large number, not inf/NaN
 VU_INLINE float VuIn(float x) { return VuF(x); }
+
+VU_INLINE __m128 VuIn4(const Vf& r) { return VuF4(_mm_loadu_ps(r.f)); }
+
+// At a program's start, once the cycle count is large: move it and every pending time stamp
+// down together. Stamps in the past become 0 (still in the past), later ones keep their distance,
+// so every comparison the translated code makes comes out as before.
+VU_INLINE void VuRebase(Vu1& v)
+{
+    if (v.cyc < 0x40000000u)
+        return;
+    const uint32_t b = v.cyc - 0x10000u;
+    auto down = [b](uint32_t& s) { s = s > b ? s - b : 0; };
+    down(v.qReady);
+    for (uint32_t& s : v.vfReady) down(s);
+    FlagHist* const flags[3] = { &v.mac, &v.stat, &v.clip };
+    for (FlagHist* h : flags)
+        for (uint32_t& s : h->ready) down(s);
+    v.cyc -= b;
+}
 
 VU_INLINE void VuStall(Vu1& v, int r)
 {
@@ -212,6 +245,43 @@ VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, const float* t)
         v.vfReady[reg] = v.cyc + 4;
 }
 
+// VuWriteD on a whole register's result: the same clamp and MAC bits, four lanes at a time
+template <bool M, bool S, int D>
+VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, __m128 t)
+{
+    // movemask puts lane j in bit j; the VU's lane masks put x (lane 0) in bit 3
+    static constexpr uint8_t rev[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
+    const __m128 x = VuF4(t);
+    uint32_t mac = 0;
+    if (M || S)
+        mac = (rev[_mm_movemask_ps(_mm_cmpeq_ps(x, _mm_setzero_ps()))] & D) | (uint32_t(rev[_mm_movemask_ps(x)] & D) << 4);
+    if (reg != 0)
+    {
+        if (D == 15)
+            _mm_storeu_ps(d->f, x);
+        else
+        {
+            alignas(16) float l[4];
+            _mm_store_ps(l, x);
+            if (D & 8) d->f[0] = l[0];
+            if (D & 4) d->f[1] = l[1];
+            if (D & 2) d->f[2] = l[2];
+            if (D & 1) d->f[3] = l[3];
+        }
+    }
+    if (S)
+    {
+        const uint32_t old = v.stat.Latest();
+        uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+        st |= (old & 0xFC0) | (st << 6);
+        v.stat.Push(v.cyc + 4, st);
+    }
+    if (M)
+        v.mac.Push(v.cyc + 4, mac);
+    if (reg > 0)
+        v.vfReady[reg] = v.cyc + 4;
+}
+
 // OPMULA/OPMSUB: xyz lanes only, dest field ignored; MAC w bits keep their old value (VUops.cpp:841-870)
 template <bool M, bool S>
 VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, const float* t)
@@ -239,6 +309,40 @@ VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, const float* t)
         v.mac.Push(v.cyc + 4, mac);
     if (reg > 0)
         v.vfReady[reg] = v.cyc + 4;
+}
+// VuWriteOpmT on a whole register's result (lane w is ignored)
+template <bool M, bool S>
+VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, __m128 t)
+{
+    static constexpr uint8_t rev[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
+    const __m128 x = VuF4(t);
+    uint32_t mac = 0;
+    if (M || S)
+        mac = (v.mac.Latest() & 0x11u) | (rev[_mm_movemask_ps(_mm_cmpeq_ps(x, _mm_setzero_ps()))] & 14u) |
+              (uint32_t(rev[_mm_movemask_ps(x)] & 14u) << 4);
+    if (reg != 0)
+    {
+        alignas(16) float l[4];
+        _mm_store_ps(l, x);
+        d->f[0] = l[0], d->f[1] = l[1], d->f[2] = l[2];
+    }
+    if (S)
+    {
+        const uint32_t old = v.stat.Latest();
+        uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
+        st |= (old & 0xFC0) | (st << 6);
+        v.stat.Push(v.cyc + 4, st);
+    }
+    if (M)
+        v.mac.Push(v.cyc + 4, mac);
+    if (reg > 0)
+        v.vfReady[reg] = v.cyc + 4;
+}
+// OPMULA/OPMSUB's products: fs.yzx * ft.zxy
+VU_INLINE __m128 VuOpm(const Vf& s, const Vf& t)
+{
+    const __m128 a = VuIn4(s), b = VuIn4(t);
+    return _mm_mul_ps(_mm_shuffle_ps(a, a, _MM_SHUFFLE(3, 0, 2, 1)), _mm_shuffle_ps(b, b, _MM_SHUFFLE(3, 1, 0, 2)));
 }
 VU_INLINE void VuWriteOpm(Vu1& v, Vf* d, int reg, const float* t) { VuWriteOpmT<true, true>(v, d, reg, t); }
 

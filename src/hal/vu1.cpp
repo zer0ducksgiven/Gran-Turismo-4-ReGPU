@@ -79,7 +79,8 @@ void MsCal(uint32_t entry)
     // GT4_PROF: VU1 programs run, their cycles and wall time, every 5 s
     static const bool rate = getenv("GT4_PROF") != nullptr;
     LARGE_INTEGER t0 = {}, t1 = {};
-    const uint64_t c0 = g_vu.cyc;
+    hal::VuRebase(g_vu);
+    const uint32_t c0 = g_vu.cyc;
     if (rate)
         QueryPerformanceCounter(&t0);
     const uint32_t k0 = hal::g_path1Kicks;

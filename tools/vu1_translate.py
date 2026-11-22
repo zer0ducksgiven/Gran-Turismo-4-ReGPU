@@ -58,8 +58,18 @@ def upper(w):
             comp = ('uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
                     'ut[j] = %s(v.vf[%d].u[j], %s); }' % (dest, fn, fs, rawb))
             return reads, comp, 'VuWriteRaw(v, &v.vf[%d], %d, %d, ut);' % (dst, dst, dest)
-        comp = ('float ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
-                'const float a = VuIn(v.vf[%d].f[j]), b = %s; ut[j] = %s; }' % (dest, fs, b2, exprs[base]))
+        # packed: every lane computed (VuWriteD keeps the dest lanes), each lane's IEEE ops as in
+        # the scalar form, so the results are the same bits
+        m = re.fullmatch(r'VuIn\(v\.vf\[(\d+)\]\.f\[(j|\d)\]\)', b2)
+        if m and m.group(2) == 'j':
+            b4 = 'VuIn4(v.vf[%s])' % m.group(1)
+        else:
+            b4 = '_mm_set1_ps(%s)' % b2
+        ops = {
+            'add': '_mm_add_ps(a, b)', 'sub': '_mm_sub_ps(a, b)', 'mul': '_mm_mul_ps(a, b)',
+            'madd': '_mm_add_ps(VuIn4(v.acc), _mm_mul_ps(a, b))', 'msub': '_mm_sub_ps(VuIn4(v.acc), _mm_mul_ps(a, b))',
+        }
+        comp = '__m128 ut; { const __m128 a = VuIn4(v.vf[%d]), b = %s; ut = %s; }' % (fs, b4, ops[base])
         if dst == 'acc':
             commit = 'VuWrite(v, &v.acc, -1, %d, ut);' % dest
         else:
@@ -75,9 +85,7 @@ def upper(w):
         return arith(simple3[op], vec, fd)
     if op == 0x2E:  # opmsub fd = acc - fs.yzx * ft.zxy
         return ('VuStall(v, %d); VuStall(v, %d);' % (fs, ft),
-                'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
-                'ut[0] = VuIn(v.acc.f[0]) - VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(v.acc.f[1]) - VuIn(s.f[2]) * VuIn(t.f[0]); '
-                'ut[2] = VuIn(v.acc.f[2]) - VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
+                '__m128 ut = _mm_sub_ps(VuIn4(v.acc), VuOpm(v.vf[%d], v.vf[%d]));' % (fs, ft),
                 'VuWriteOpm(v, &v.vf[%d], %d, ut);' % (fd, fd))
     qi = {0x1C: ('mul', 'Q'), 0x1D: ('max', 'I'), 0x1E: ('mul', 'I'), 0x1F: ('mini', 'I'),
           0x20: ('add', 'Q'), 0x21: ('madd', 'Q'), 0x22: ('add', 'I'), 0x23: ('madd', 'I'),
@@ -115,8 +123,7 @@ def upper(w):
             return arith(a3[x], vec, 'acc')
         if x == 0x2E:  # opmula ACC = fs.yzx * ft.zxy
             return ('VuStall(v, %d); VuStall(v, %d);' % (fs, ft),
-                    'float ut[4] = {}; { const Vf& s = v.vf[%d]; const Vf& t = v.vf[%d]; '
-                    'ut[0] = VuIn(s.f[1]) * VuIn(t.f[2]); ut[1] = VuIn(s.f[2]) * VuIn(t.f[0]); ut[2] = VuIn(s.f[0]) * VuIn(t.f[1]); }' % (fs, ft),
+                    '__m128 ut = VuOpm(v.vf[%d], v.vf[%d]);' % (fs, ft),
                     'VuWriteOpm(v, &v.acc, -1, ut);')
         if x == 0x2F:
             return '', '', ''

@@ -27,6 +27,10 @@ for t in build_float build_divconv build_intctrl; do
   grep -h "IDENTICAL\|ALL PASS\|MISMATCH" "$OUT/vumath_$t.log" | sed 's/^/        /'
 done
 
+# the translator's packed VU code against the scalar form it replaced (bit-identical)
+step vu1_packed bash tests/hw/build_vu1_packed.sh
+note vu1_packed
+
 step struct_offsets_selftest $PY tools/check_struct_offsets.py --selftest
 note struct_offsets_selftest
 

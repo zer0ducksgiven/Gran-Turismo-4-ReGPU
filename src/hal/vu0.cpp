@@ -94,6 +94,7 @@ void Vu0CallMs(uint32_t pc)
 {
     Vu1& v = g_vu0;
     v.mem = Ptr(kVu0Data);
+    VuRebase(v);
     Vu0Exec(v, pc & (kVu0Size - 1));
     v.q = v.qNew; // the EE reads Q after the program: every divide has landed
     v.vf[0].f[0] = v.vf[0].f[1] = v.vf[0].f[2] = 0.0f;
