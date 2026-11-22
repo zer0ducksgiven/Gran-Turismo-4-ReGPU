@@ -3507,7 +3507,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00121688u, "iifii" },
     { 0x001218C0u, "iiiiiff" },
     { 0x00121C00u, "iiiff" },
-    { 0x00121DD0u, "iiiiiiiiiff" },
+    { 0x00121DD0u, "iiiiiff" },
     { 0x00121FF0u, "iiiif" },
     { 0x001226C8u, "iiif" },
     { 0x00122830u, "iif" },
@@ -4023,7 +4023,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0038E6D8u, "fif" },
     { 0x0038E708u, "fif" },
     { 0x0038E7C8u, "iiif" },
-    { 0x0038E7F8u, "iiiiiiiiif" },
+    { 0x0038E7F8u, "iiiif" },
     { 0x0038F408u, "iiif" },
     { 0x003904E8u, "iif" },
     { 0x00390570u, "iif" },
@@ -4953,6 +4953,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00497838u, "iiiiifff" },
     { 0x00497AF0u, "iifiiiiiiiiii" },
     { 0x00497C48u, "iiiffff" },
+    { 0x00497F48u, "iiifff" },
     { 0x00497F98u, "iiiffff" },
     { 0x00497FD0u, "iiff" },
     { 0x004980A0u, "iiiff" },
@@ -4984,7 +4985,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0049F3C0u, "iif" },
     { 0x0049F4C8u, "iif" },
     { 0x0049F640u, "iff" },
-    { 0x0049F658u, "iiiiiiiiifff" },
+    { 0x0049F658u, "ifff" },
     { 0x0049F7D8u, "iffffff" },
     { 0x004A2750u, "iif" },
     { 0x004A2808u, "iif" },
@@ -6403,8 +6404,8 @@ L_00121880:;
 }
 
 /* func_00121DD0 (0x00121DD0) */
-int gr_00121DD0_20(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in, int f13_in) __asm__("_func_00121DD0");
-int gr_00121DD0_20(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in, int f13_in)
+int gr_00121DD0_20(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3) __asm__("_func_00121DD0");
+int gr_00121DD0_20(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;

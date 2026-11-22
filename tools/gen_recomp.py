@@ -270,6 +270,12 @@ SIG_EXTRA = {
     # RacePS2Base::render_cars(buf, aux, view, car, t): reads t0 (only cars with that index, -1 all)
     # and f12 (the frame time); func_0033EAB8 calls it through the vtable in this order
     0x00340950: ("i", "iiiiif"),
+    # Worked out from the code alone these got eight integer slots before their floats, while
+    # their C callers declare exactly the integers the code reads: the floats came in from the
+    # wrong stack slots (check_synth_callers.py)
+    0x00121DD0: ("i", "iiiiff"),    # func_001226C8: (obj, i, callback, entry, f12, f13)
+    0x0038E7F8: ("i", "iiif"),      # RacePS2Base::render_reflection_cars: (ctx, env, tex, f12)
+    0x0049F658: ("i", "fff"),       # func_0049F7A0: (x, y, z)
 }
 # Signatures this generator worked out itself (tools/recomp_synth_sigs.json, rewritten by each
 # run): a function whose code reads f12.. while no declaration gives it float parameters (the
