@@ -885,6 +885,7 @@ void GsRendererFrame()
                 if (mem)
                     Log("primlog:      mem: indices %s %d (fbw %u), clut %s %d (fbw %u)", mi ? "target" : "local", mi ? p0.memIdxFbp : p0.memIdx, p0.memIdxFbw,
                         mc ? "target" : "local", mc ? p0.memClutFbp : p0.memPal, p0.memClutFbw);
+                Log("primlog:      xyoff %llX v0 %.3f,%.3f st %.5f,%.5f,%.3f v1 %.3f,%.3f st %.5f,%.5f", (unsigned long long)p0.xyoffset, p0.v[0].x, p0.v[0].y, p0.v[0].s, p0.v[0].t, p0.v[0].q, p0.v[1].x, p0.v[1].y, p0.v[1].s, p0.v[1].t);
                 Log("primlog:      tex0 cbp %X cpsm %X csm %d csa %d cld %d | tex1 %llX | clamp %llX | texa %llX | colclamp %d pabe %d fba %d dthe %d fogcol %06X",
                     unsigned((p0.tex0 >> 37) & 0x3FFF), unsigned((p0.tex0 >> 51) & 0xF), int((p0.tex0 >> 55) & 1), int((p0.tex0 >> 56) & 0x1F), int((p0.tex0 >> 61) & 7),
                     (unsigned long long)p0.tex1, (unsigned long long)p0.clamp, (unsigned long long)p0.texa, int(p0.colclamp & 1), int(p0.pabe & 1), int(p0.fba & 1), int(p0.dthe & 1),
@@ -1039,7 +1040,12 @@ void GsRendererFrame()
             ComPtr<ID3D12Resource> rb;
             if (SUCCEEDED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))))
             {
-                ID3D12Resource* from = win ? PresenterBackBuffer() : t.tex.Get();
+                // GT4_SHOT_FBP=<fbp in blocks>: capture that render target instead of the shown one
+                Target* tt = &t;
+                if (const char* e = getenv("GT4_SHOT_FBP"))
+                    if (auto f2 = g_r.targets.find(uint32_t(atoi(e))); f2 != g_r.targets.end())
+                        tt = &f2->second, Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
                 bb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -1048,7 +1054,7 @@ void GsRendererFrame()
                 if (win)
                     list->ResourceBarrier(1, &bb);
                 else
-                    Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    Transition(list, *tt, D3D12_RESOURCE_STATE_COPY_SOURCE);
                 D3D12_TEXTURE_COPY_LOCATION dst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ from, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
                 dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
                 src.SubresourceIndex = 0;
@@ -1059,6 +1065,7 @@ void GsRendererFrame()
                     std::swap(bb.Transition.StateBefore, bb.Transition.StateAfter);
                     list->ResourceBarrier(1, &bb);
                 }
+                Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
                 PresenterWaitIdle();

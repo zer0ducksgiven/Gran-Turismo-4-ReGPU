@@ -684,9 +684,17 @@ void GsCloseFrame(const uint64_t priv[4])
     if (g_haveDone && !g_done.prims.empty())
     {
         const int base = int(g_done.textures.size());
+        // every GsFrame::textures index moves, the GS-addressed reads' raw indices and CLUT too
+        // (missing those painted the colour-LUT tile pass from another frame's textures: black)
         for (hal::GsPrim& q : g_building.prims)
+        {
             if (q.tex >= 0)
                 q.tex += base;
+            if (q.memIdx >= 0)
+                q.memIdx += base;
+            if (q.memPal >= 0)
+                q.memPal += base;
+        }
         g_done.textures.insert(g_done.textures.end(), std::make_move_iterator(g_building.textures.begin()),
                                std::make_move_iterator(g_building.textures.end()));
         g_building.textures = std::move(g_done.textures);

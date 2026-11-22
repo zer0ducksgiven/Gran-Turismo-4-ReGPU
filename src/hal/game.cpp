@@ -417,3 +417,12 @@ extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
 {
     Log("tty: %s %016llX", what, v);
 }
+
+// Debug switches for game code (overrides have no getenv): nonzero when the variable is set to
+// anything but "0".
+extern "C" int gt4_envflag(const char* name)
+{
+    char buf[16];
+    DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
+    return n > 0 && n < sizeof buf && !(n == 1 && buf[0] == '0');
+}
