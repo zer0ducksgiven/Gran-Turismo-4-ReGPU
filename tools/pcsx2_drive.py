@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import time
+import shutil
 import zipfile
 
 # A portable copy of PCSX2 (build/pcsx2_ref, portable.ini beside the exe) with reference settings:
@@ -108,7 +109,7 @@ def connect(deadline):
     sys.exit("PINE not reachable: enable it in PCSX2 (Settings > Advanced > Enable PINE)")
 
 
-def shot(p, path, ram=None):
+def shot(p, path, ram=None, keep=False):
     """save a state, keep its screenshot at path (and with ram, its EE memory at that path)"""
     before = set(glob.glob(os.path.join(SSTATES, f"*.{STATE_SLOT:02d}.p2s")))
     t0 = time.time()
@@ -129,7 +130,10 @@ def shot(p, path, ram=None):
             with open(path, "wb") as f:
                 f.write(data)
             try:
-                os.remove(c)
+                if keep:  # the whole state: GS.bin holds GS memory, vu1Memory.bin VU1 data memory
+                    shutil.move(c, path[:-4] + ".p2s")
+                else:
+                    os.remove(c)
             except OSError:
                 pass
             return True
@@ -186,6 +190,7 @@ def main():
     ap.add_argument("--input", default="")
     ap.add_argument("--shot", default="")
     ap.add_argument("--ram", action="store_true", help="also keep EE memory at each shot as pcsx2_NN.ram")
+    ap.add_argument("--state", action="store_true", help="also keep the whole save state at each shot as pcsx2_NN.p2s")
     ap.add_argument("--out", default="D:/GT4/ref_pcsx2")
     ap.add_argument("--fastboot", action="store_true", help="skip the BIOS boot animation, as the port does")
     ap.add_argument("--sync-title", type=float, default=None, metavar="T",
@@ -221,7 +226,7 @@ def main():
                 if t not in done and now >= t:
                     done.add(t)
                     path = os.path.join(a.out, f"pcsx2_{int(t):02d}.png")
-                    if shot(p, path, path[:-4] + ".ram" if a.ram else None):
+                    if shot(p, path, path[:-4] + ".ram" if a.ram else None, a.state):
                         print(f"shot {path} at {time.time() - start:.1f} s", flush=True)
             time.sleep(0.001 if held else 0.01)
     finally:

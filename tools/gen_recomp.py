@@ -12,7 +12,7 @@ Anything outside that subset skips the function, which stays a stub.
 
 Writes src/game/runtime/recomp_gen.c. Re-run after port_link.py when the stub list changes.
 Usage: py -3 tools/gen_recomp.py [NAME_OR_ADDR ...]   (default: every stub)"""
-import re, struct, sys
+import os, re, struct, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -127,13 +127,14 @@ def sig(addr):
                 return None
             return rk, "".join("f" if re.match(r"(const\s+)?(float|f32)\b[^*]*$", x) else "i" for x in ps)
 
-        def wkinds(ret, ps):
-            """kinds() with 64-bit integers as 'w': the return kind, then the parameters"""
+        def wkinds(ret, ps, alias=None):
+            """kinds() with 64-bit integers as 'w': the return kind, then the parameters
+            (alias: a file's own typedef names for 64-bit integers, as U64 or DItype)"""
             k = kinds(ret, ps)
             if not k:
                 return None
             ps = [x.strip() for x in ps.split(",") if x.strip() and x.strip() != "void"]
-            wide = lambda x: bool(WIDE_T.search(x.split("=")[0])) and "*" not in x
+            wide = lambda x: bool(WIDE_T.search(x.split("=")[0]) or (alias and alias.search(x.split("=")[0]))) and "*" not in x
             return ("w" if wide(ret.strip()) else k[0]) + "".join("w" if c == "i" and wide(x) else c for c, x in zip(k[1], ps))
         votes, wvotes = {}, {}
         for f in (ROOT / "src" / "game" / "runtime").glob("*.c"):
@@ -144,8 +145,11 @@ def sig(addr):
                 if k:
                     _SIGS[int(a, 16)] = k
                     _WSIGS[int(a, 16)] = wkinds(ret, ps)
+        wide_td = re.compile(r"typedef\s+(?:unsigned\s+|signed\s+)?long\s+long(?:\s+int)?\s+(\w+)\s*;")
         for f in (ROOT / "build" / "game" / "src").rglob("*.c*"):
             text = f.read_text(errors="replace")
+            td = [n for n in wide_td.findall(text) if not WIDE_T.search(n)]
+            alias = re.compile(r"\b(%s)\b" % "|".join(td)) if td else None
             for ret, a, ps, end in decl.findall(text):
                 if not ret.strip():
                     continue  # a call statement
@@ -153,7 +157,7 @@ def sig(addr):
                 if not k:
                     continue
                 a = int(a, 16)
-                wk = wkinds(ret, ps)
+                wk = wkinds(ret, ps, alias)
                 if f.suffix == ".cpp" and memory_return(text, ret):
                     k, wk = (k[0], "i" + k[1]), wk and wk[0] + "i" + wk[1:]
                 if end == "{":
@@ -625,6 +629,19 @@ def discover(start):
     return seen, targets
 
 
+STK64_LIST = []
+# Only func_4A81A8 (the tile-pass header builder: its sd/ld of the packed scissor at sp+0x50 lost
+# the row count) for now: enabled for every function, the race hangs at ~50 s; bisect pending.
+STK64_LO, STK64_HI = [int(x, 16) for x in os.environ.get("GT4GEN_STK64", "4A81A8,4A81A8").split(",")]
+
+
+def stk64(start):
+    """64-bit stack spills (sd/ld of a tracked register at sp): GT4GEN_STK64=lo,hi bisects by function."""
+    if start not in STK64_LIST:
+        STK64_LIST.append(start)
+    return STK64_LO <= start <= STK64_HI
+
+
 def translate(start):
     RA_ALIAS[0] = ra_alias(start)
     seen, targets = discover(start)
@@ -1030,7 +1047,8 @@ def translate(start):
         if op == 0x0A: return dst(rt, f"{A} < {off}")
         if op == 0x0B: return dst(rt, f"(unsigned){A} < (unsigned){off}")
         if op in (0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x37):
-            if op == 0x37 and rs != 29:
+            if op == 0x37 and (rs != 29 or (rt in S64 and off < frame[0] and stk64(start))):
+                # off the stack, or a 64-bit local spilled to the frame (sd/ld of a tracked register)
                 lo_ = dst(rt, f"*(int *)({A} + {off})").split(" h_")[0]
                 # the upper word first: `ld $v0, 0($v0)` must not read it through the new v0
                 return (f"h_{R[rt]} = *(int *)({A} + {off + 4}); " if rt in S64 else "") + lo_
@@ -1043,7 +1061,7 @@ def translate(start):
             ty = {0x20: "signed char", 0x21: "short", 0x23: "int", 0x24: "unsigned char", 0x25: "unsigned short", 0x27: "int", 0x37: "int"}[op]
             return dst(rt, f"*({ty} *)({A} + {off})")
         if op in (0x28, 0x29, 0x2B, 0x3F):
-            if op == 0x3F and rs != 29 and rt != 0:
+            if op == 0x3F and rt != 0 and (rs != 29 or (rt in S64 and off < frame[0] and stk64(start))):
                 return f"*(int *)({A} + {off}) = {store_val(rt, consts)}; *(int *)({A} + {off + 4}) = {h(rt)};"
             if rs == 29 and off >= frame[0]:
                 if op in (0x2B, 0x3F) and (off - frame[0]) % 8 == 0:

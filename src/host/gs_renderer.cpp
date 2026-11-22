@@ -38,6 +38,8 @@ namespace
 constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame buffer target
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
+constexpr UINT kSrvs = 4096; // shader-visible descriptors: targets and cached textures
+constexpr UINT kConsts = 28; // the shader's cbuffer C, in 32-bit values
 
 struct Vertex
 {
@@ -48,9 +50,54 @@ struct Vertex
 };
 
 const char* kShader = R"(
-cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; };
+cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; };
 Texture2D tex : register(t0);
+Texture2D pal : register(t1);
 SamplerState samp : register(s0);
+// GS local memory addressing (src/hal/gs_mem.h): 32-bit blocks and columns, 8-bit columns
+static const uint kB32[32] = { 0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31 };
+static const uint kInvB32[32] = { 0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31 };
+static const uint kC32[64] = { 0, 1, 4, 5, 8, 9, 12, 13, 2, 3, 6, 7, 10, 11, 14, 15, 16, 17, 20, 21, 24, 25, 28, 29, 18, 19, 22, 23, 26, 27, 30, 31, 32, 33, 36, 37, 40, 41, 44, 45, 34, 35, 38, 39, 42, 43, 46, 47, 48, 49, 52, 53, 56, 57, 60, 61, 50, 51, 54, 55, 58, 59, 62, 63 };
+static const uint kInvC32[64] = { 0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15, 16, 17, 24, 25, 18, 19, 26, 27, 20, 21, 28, 29, 22, 23, 30, 31, 32, 33, 40, 41, 34, 35, 42, 43, 36, 37, 44, 45, 38, 39, 46, 47, 48, 49, 56, 57, 50, 51, 58, 59, 52, 53, 60, 61, 54, 55, 62, 63 };
+static const uint kC8[256] = { 0, 4, 16, 20, 32, 36, 48, 52, 2, 6, 18, 22, 34, 38, 50, 54, 8, 12, 24, 28, 40, 44, 56, 60, 10, 14, 26, 30, 42, 46, 58, 62, 33, 37, 49, 53, 1, 5, 17, 21, 35, 39, 51, 55, 3, 7, 19, 23, 41, 45, 57, 61, 9, 13, 25, 29, 43, 47, 59, 63, 11, 15, 27, 31, 96, 100, 112, 116, 64, 68, 80, 84, 98, 102, 114, 118, 66, 70, 82, 86, 104, 108, 120, 124, 72, 76, 88, 92, 106, 110, 122, 126, 74, 78, 90, 94, 65, 69, 81, 85, 97, 101, 113, 117, 67, 71, 83, 87, 99, 103, 115, 119, 73, 77, 89, 93, 105, 109, 121, 125, 75, 79, 91, 95, 107, 111, 123, 127, 128, 132, 144, 148, 160, 164, 176, 180, 130, 134, 146, 150, 162, 166, 178, 182, 136, 140, 152, 156, 168, 172, 184, 188, 138, 142, 154, 158, 170, 174, 186, 190, 161, 165, 177, 181, 129, 133, 145, 149, 163, 167, 179, 183, 131, 135, 147, 151, 169, 173, 185, 189, 137, 141, 153, 157, 171, 175, 187, 191, 139, 143, 155, 159, 224, 228, 240, 244, 192, 196, 208, 212, 226, 230, 242, 246, 194, 198, 210, 214, 232, 236, 248, 252, 200, 204, 216, 220, 234, 238, 250, 254, 202, 206, 218, 222, 193, 197, 209, 213, 225, 229, 241, 245, 195, 199, 211, 215, 227, 231, 243, 247, 201, 205, 217, 221, 233, 237, 249, 253, 203, 207, 219, 223, 235, 239, 251, 255 };
+// A word of a 32-bit target (relative to its FBP, FBW pages a row) to its GS pixel
+uint2 WordPixel(uint w, uint fbw) {
+    fbw = max(fbw, 1u);
+    uint page = w >> 11, r = w & 2047, b = kInvB32[r >> 6], c = kInvC32[r & 63];
+    return uint2((page % fbw) * 64 + (b & 7) * 8 + (c & 7), (page / fbw) * 32 + (b >> 3) * 8 + (c >> 3));
+}
+// CLAMP for one axis: 0 REPEAT, 1 CLAMP, 2 REGION_CLAMP (min, max), 3 REGION_REPEAT (mask, fix)
+uint GsWrap(int t, uint size, uint mode, uint a, uint b) {
+    if (mode == 0) return uint(t) & (size - 1);
+    if (mode == 1) return uint(clamp(t, 0, int(size) - 1));
+    if (mode == 2) return uint(clamp(t, int(a), int(b)));
+    return (uint(t) & a) | b;
+}
+// m0: on, indices from the target (t0) else raw indices (t0), CLUT from the target (t1) else colours (t1)
+// m1: TW, TH, TBW, the index target's FBW; m2: TBP and CBP as words into their targets, the CLUT target's FBW
+// m3: target samples per GS pixel (x, y), CLAMP.WMS | WMT << 2, the field's line offset (dy); m4: CLAMP MINU, MAXU, MINV, MAXV
+float4 MemTexel(float2 uv) {
+    uint tw = uint(m1.x), th = uint(m1.y);
+    int2 tc = int2(floor(uv * float2(tw, th) + 1.0 / 64.0)); // GS UVs are exact fixed point: a texel edge must not round down
+    uint x = GsWrap(tc.x, tw, uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, th, uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
+    uint idx;
+    if (m0.y > 0.5) {
+        uint tbw = uint(m1.z), ppr = tbw >= 2 ? tbw / 2 : 1;
+        uint a = uint(m2.x) * 4 + (((y >> 6) * ppr + (x >> 7)) * 2048 + kB32[((y >> 4) & 3) * 8 + ((x >> 4) & 7)] * 64) * 4 + kC8[(y & 15) * 16 + (x & 15)];
+        uint2 p = WordPixel(a >> 2, uint(m1.w));
+        float4 c = tex.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0));
+        uint lane = a & 3;
+        float v = lane == 0 ? c.r * 255.0 : lane == 1 ? c.g * 255.0 : lane == 2 ? c.b * 255.0 : c.a * 128.0; // target alpha: 0x80 = 1.0
+        idx = min(uint(v + 0.5), 255u);
+    } else
+        idx = min(uint(tex.Load(int3(x, y, 0)).r * 255.0 + 0.5), 255u);
+    if (m0.z > 0.5) { // CSM1: entry i at (j & 15, j >> 4) of a 16x16 32-bit block group, bits 3 and 4 of i swapped
+        uint j = (idx & 0xE7) | ((idx & 8) << 1) | ((idx & 16) >> 1), cx = j & 15, cy = j >> 4;
+        uint2 p = WordPixel(uint(m2.y) + kB32[((cy >> 3) & 3) * 8 + ((cx >> 3) & 7)] * 64 + kC32[(cy & 7) * 8 + (cx & 7)], uint(m2.z));
+        return pal.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0));
+    }
+    return pal.Load(int3(idx, 0, 0));
+}
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
 struct P { float4 p : SV_Position; float4 c : COLOR; float4 t : TEXCOORD; };
 P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; return o; }
@@ -58,7 +105,21 @@ float4 ps(P i) : SV_Target {
     float4 c = i.c;
     float ga = c.a * 128.0; // alpha in GS units (0x80 = 1.0), for the alpha test
     if (i.t.w > 0.5) {
-        float4 t = tex.Sample(samp, i.t.xy / i.t.z);
+        float2 uv = i.t.xy / i.t.z;
+        // GS addressing samples at the GS pixel's own position: with more than one target row per
+        // GS line, a target row's centre is a fraction of a line off it, which a minifying
+        // sprite (the colour-LUT tiles read every 4th row) turns into the wrong texel
+        float2 duvx = ddx(uv), duvy = ddy(uv);
+        if (m0.x > 0.5) {
+            // both target rows of a GS line take the line's own sample point: its centre, where the
+            // geometry (moved by the field offset m3.w) puts it
+            float2 p0 = floor(i.p.xy / m3.xy) * m3.xy + 0.5; // the GS line's first target row
+            float2 g = float2(p0.x / m3.x - 0.5, p0.y / m3.y - 0.5 - m3.w);
+            float2 dh = (floor(g + 0.5 - 1.0 / 64.0) - g) * m3.xy + (p0 - i.p.xy);
+            if (m3.x > 1.5) uv += duvx * dh.x;
+            uv += duvy * dh.y;
+        }
+        float4 t = m0.x > 0.5 ? MemTexel(uv) : tex.Sample(samp, uv);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
         // GS texture functions (TEX0.TFX), alpha from the texture only with TEX0.TCC (mode.y)
         float3 rgb; float a;
@@ -130,6 +191,7 @@ struct Renderer
     std::map<uint32_t, Depth> depths;             // by ZBP
     UINT rtvStride = 0, srvStride = 0;
     UINT nextRtv = 0, nextSrv = 1; // srv 0: a 1x1 white texture
+    std::vector<UINT> freeSrv;     // slots of retired textures (AllocSrv)
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> vb[kFrames];
     Vertex* vbMapped[kFrames] = {};
@@ -236,21 +298,23 @@ bool Init()
     g_r.device = RenderDevice();
     if (!g_r.device)
         return false;
-    D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0 };
-    D3D12_ROOT_PARAMETER params[2]{};
+    D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0 }, range1{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0, 0 };
+    D3D12_ROOT_PARAMETER params[3]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    params[0].Constants.Num32BitValues = 8;
+    params[0].Constants.Num32BitValues = kConsts;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[1].DescriptorTable.NumDescriptorRanges = 1;
     params[1].DescriptorTable.pDescriptorRanges = &range;
     params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[2] = params[1];
+    params[2].DescriptorTable.pDescriptorRanges = &range1;
     D3D12_STATIC_SAMPLER_DESC samp{};
     samp.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp.AddressU = samp.AddressV = samp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     samp.MaxLOD = D3D12_FLOAT32_MAX;
-    D3D12_ROOT_SIGNATURE_DESC rs{ 2, params, 1, &samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    D3D12_ROOT_SIGNATURE_DESC rs{ 3, params, 1, &samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -289,7 +353,7 @@ bool Init()
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 256 }; // one per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
-    hd = { D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4096, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
+    hd = { D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvs, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 256 };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.dsvHeap));
@@ -314,6 +378,29 @@ UINT Scale() { return std::max(1u, UINT(GetSettings().renderScale + 0.5f)); }
 // progressive frames, so nothing has to be woven from alternate fields.
 UINT ScaleY() { return Scale() * 2; }
 
+// A descriptor slot. When the heap is full, textures no frame in flight can still read are
+// retired (their slots were handed out again by a plain wrap before, which overwrote live
+// textures' and targets' views: a long-cached CLUT then read some other texture).
+UINT AllocSrv()
+{
+    if (g_r.freeSrv.empty() && g_r.nextSrv < kSrvs)
+        return g_r.nextSrv++;
+    if (g_r.freeSrv.empty())
+    {
+        for (auto it = g_r.textures.begin(); it != g_r.textures.end();)
+            if (it->second.lastUse + kFrames < g_r.number)
+                g_r.freeSrv.push_back(it->second.srv), it = g_r.textures.erase(it);
+            else
+                ++it;
+        Log("gs renderer: descriptor heap full, %zu textures retired, %zu kept", g_r.freeSrv.size(), g_r.textures.size());
+        if (g_r.freeSrv.empty())
+            Fatal("gs renderer: out of texture descriptors (%zu textures in use)", g_r.textures.size());
+    }
+    const UINT srv = g_r.freeSrv.back();
+    g_r.freeSrv.pop_back();
+    return srv;
+}
+
 Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
 {
     auto it = g_r.targets.find(fbp);
@@ -324,7 +411,7 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
     t.tex = Texture2D(kTargetW * Scale(), kTargetH * ScaleY(), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
     t.rtv = g_r.nextRtv++;
-    t.srv = g_r.nextSrv++;
+    t.srv = AllocSrv();
     g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, Rtv(t.rtv));
     MakeSrv(t.tex.Get(), t.srv);
     list->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr);
@@ -457,7 +544,7 @@ UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     t.lastUse = g_r.number;
     t.tex = Texture2D(tw, th, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
     if (!t.srv)
-        t.srv = g_r.nextSrv++ % 4096;
+        t.srv = AllocSrv();
     MakeSrv(t.tex.Get(), t.srv);
     const UINT pitch = (tw * 4 + 255) & ~255u;
     auto up = Buffer(UINT64(pitch) * th, D3D12_HEAP_TYPE_UPLOAD);
@@ -591,6 +678,7 @@ void FinishReadbacks()
     }
 }
 
+
 void GsRendererFrame()
 {
     if (!g_r.ready && !Init())
@@ -651,7 +739,18 @@ void GsRendererFrame()
             Target* fb = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) != fbp ? &TargetFor(uint32_t(p0.fbTex), list) : nullptr;
             if (fb)
                 Transition(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            const UINT srv = fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            // an 8-bit texture read through GS addressing (hal::GsPrim::Mem): t0 the indices (a target, or
+            // the raw indices), t1 the CLUT (a target, or its colours)
+            const bool mem = textured && p0.Mem();
+            Target* mi = mem && p0.memIdxFbp >= 0 ? &TargetFor(uint32_t(p0.memIdxFbp), list) : nullptr;
+            Target* mc = mem && p0.memClutFbp >= 0 ? &TargetFor(uint32_t(p0.memClutFbp), list) : nullptr;
+            if (mi)
+                Transition(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            if (mc)
+                Transition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            const UINT srv = mem ? (mi ? mi->srv : TextureFor(*f.textures[p0.memIdx], list))
+                           : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : 0;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
@@ -666,7 +765,8 @@ void GsRendererFrame()
             for (; j < f.prims.size() && used + 6 <= kMaxVertices; j++)
             {
                 const hal::GsPrim& p = f.prims[j];
-                if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex)) ||
+                if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
+                                  p.memClutFbp != p0.memClutFbp || (p0.Mem() && p.clamp != p0.clamp) || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
                     p.test != p0.test || p.zbuf != p0.zbuf)
                     break;
                 const bool fst = (p.prim >> 8) & 1;
@@ -739,7 +839,8 @@ void GsRendererFrame()
                     unsigned(p0.frame >> 32), unsigned(p0.zbuf & 0x1FF) * 32, int(textured), unsigned(p0.tex0 & 0x3FFF), unsigned((p0.tex0 >> 14) & 0x3F),
                     unsigned((p0.tex0 >> 20) & 0x3F), 1u << ((p0.tex0 >> 26) & 0xF), 1u << ((p0.tex0 >> 30) & 0xF), p0.tex, p0.fbTex, int((p0.tex0 >> 34) & 1), int(tfx), p0.v[0].rgba, int(blend),
                     (unsigned long long)p0.alpha, (unsigned long long)p0.test, x0, y0, x1, y1);
-                if (textured && p0.tex >= 0 && f.textures[p0.tex]) // its texture as primtex_<frame>_<tex>.png
+                static const bool texPng = getenv("GT4_PRIMLOG_TEX") != nullptr; // GT4_PRIMLOG_TEX=1: also its texture as primtex_<frame>_<tex>.png
+                if (texPng && textured && p0.tex >= 0 && f.textures[p0.tex])
                 {
                     const hal::GsTexture& tx = *f.textures[p0.tex];
                     char nm[64];
@@ -748,6 +849,9 @@ void GsRendererFrame()
                     memcpy(px.data(), tx.pixels.data(), px.size());
                     WritePng(nm, tx.w, tx.h, px);
                 }
+                if (mem)
+                    Log("primlog:      mem: indices %s %d (fbw %u), clut %s %d (fbw %u)", mi ? "target" : "local", mi ? p0.memIdxFbp : p0.memIdx, p0.memIdxFbw,
+                        mc ? "target" : "local", mc ? p0.memClutFbp : p0.memPal, p0.memClutFbw);
                 Log("primlog:      tex0 cbp %X cpsm %X csm %d csa %d cld %d | tex1 %llX | clamp %llX | texa %llX | colclamp %d pabe %d fba %d dthe %d fogcol %06X",
                     unsigned((p0.tex0 >> 37) & 0x3FFF), unsigned((p0.tex0 >> 51) & 0xF), int((p0.tex0 >> 55) & 1), int((p0.tex0 >> 56) & 0x1F), int((p0.tex0 >> 61) & 7),
                     (unsigned long long)p0.tex1, (unsigned long long)p0.clamp, (unsigned long long)p0.texa, int(p0.colclamp & 1), int(p0.pabe & 1), int(p0.fba & 1), int(p0.dthe & 1),
@@ -766,6 +870,7 @@ void GsRendererFrame()
                 list->RSSetViewports(1, &vp);
                 list->RSSetScissorRects(1, &rect);
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(srv));
+                list->SetGraphicsRootDescriptorTable(2, SrvGpu(srv1));
                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
                                               sizeof(Vertex) };
                 list->IASetVertexBuffers(0, 1, &vbv);
@@ -798,10 +903,18 @@ void GsRendererFrame()
                     const float factor[4] = { std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f) };
                     list->OMSetBlendFactor(factor);
                     list->SetPipelineState(PsoFor(eq, ztst, zw, mask));
-                    const float consts[8] = { 2.0f / float(kTargetW * s), 2.0f / float(kTargetH * sy), float(atst), float(aref),
+                    const uint32_t tbp = uint32_t(p0.tex0 & 0x3FFF), cbp = uint32_t((p0.tex0 >> 37) & 0x3FFF);
+                    const float consts[kConsts] = { 2.0f / float(kTargetW * s), 2.0f / float(kTargetH * sy), float(atst), float(aref),
                                               float(tfx), float((p0.tex0 >> 34) & 1), float(failing),
-                                              fb && ((p0.tex0 >> 20) & 0x3F) == 1 ? 1.0f + float(p0.texa & 0xFF) / 128.0f : 0.0f }; // PSMCT24: alpha is TEXA.TA0
-                    list->SetGraphicsRoot32BitConstants(0, 8, consts, 0);
+                                              fb && ((p0.tex0 >> 20) & 0x3F) == 1 ? 1.0f + float(p0.texa & 0xFF) / 128.0f : 0.0f, // PSMCT24: alpha is TEXA.TA0
+                                              // m0..m3: MemTexel
+                                              mem ? 1.0f : 0.0f, mi ? 1.0f : 0.0f, mc ? 1.0f : 0.0f, 0.0f,
+                                              float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 30) & 0xF))),
+                                              float((p0.tex0 >> 14) & 0x3F), float(p0.memIdxFbw),
+                                              mi ? float((tbp - uint32_t(p0.memIdxFbp)) * 64) : 0.0f, mc ? float((cbp - uint32_t(p0.memClutFbp)) * 64) : 0.0f, float(p0.memClutFbw), 0.0f,
+                                              float(s), float(sy), float(p0.clamp & 15), (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f,
+                                              float((p0.clamp >> 4) & 0x3FF), float((p0.clamp >> 14) & 0x3FF), float((p0.clamp >> 24) & 0x3FF), float((p0.clamp >> 34) & 0x3FF) };
+                    list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
             }
@@ -849,6 +962,7 @@ void GsRendererFrame()
         list->RSSetScissorRects(1, &rect);
         list->SetPipelineState(g_r.psoBlit.Get());
         list->SetGraphicsRootDescriptorTable(1, SrvGpu(t.srv));
+        list->SetGraphicsRootDescriptorTable(2, SrvGpu(0));
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
         list->IASetVertexBuffers(0, 1, &vbv);
         list->DrawInstanced(6, 1, 0, 0);

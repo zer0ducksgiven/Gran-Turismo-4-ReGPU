@@ -82,6 +82,23 @@ inline uint32_t ClutEntries(const GsClut& b, uint64_t tex0, uint32_t out[256])
 
 // False for formats with no decoder (the primitive then draws untextured). With pal, an indexed
 // texture takes its colours from those CLUT buffer entries (ClutEntries) instead of memory at CBP.
+// content hash of the pixels (the renderer keys its textures by it): two 32-bit lanes
+inline void HashTexture(GsTexture& out)
+{
+    const uint32_t tw = out.w, th = out.h;
+    uint32_t h1 = 2166136261u ^ tw, h2 = 0x9E3779B9u ^ th;
+    const uint32_t* px = out.pixels.data();
+    const size_t count = out.pixels.size(); // a power of two, at least 1
+    for (size_t i = 0; i + 1 < count; i += 2)
+    {
+        h1 = (h1 ^ px[i]) * 16777619u;
+        h2 = (h2 + px[i + 1]) * 0x85EBCA6Bu;
+        h2 ^= h2 >> 15;
+    }
+    if (count & 1)
+        h1 = (h1 ^ px[0]) * 16777619u;
+    out.hash = (uint64_t(h1) << 32 | h2) ^ (uint64_t(tw) << 20) ^ th;
+}
 inline bool DecodeTexture(const uint8_t* mem, uint64_t tex0, uint64_t texa, GsTexture& out, const uint32_t* pal = nullptr)
 {
     const uint32_t tbp = uint32_t(tex0 & 0x3FFF), tbw = uint32_t((tex0 >> 14) & 0x3F), psm = uint32_t((tex0 >> 20) & 0x3F);
@@ -201,20 +218,7 @@ inline bool DecodeTexture(const uint8_t* mem, uint64_t tex0, uint64_t texa, GsTe
         default: break;
         }
     }
-    // content hash of the decoded pixels (the renderer keys its textures by it): two 32-bit lanes
-    uint32_t h1 = 2166136261u ^ tw, h2 = 0x9E3779B9u ^ th;
-    const uint32_t* px = out.pixels.data();
-    const size_t count = out.pixels.size(); // a power of two, at least 1
-    for (size_t i = 0; i + 1 < count; i += 2)
-    {
-        h1 = (h1 ^ px[i]) * 16777619u;
-        h2 = (h2 + px[i + 1]) * 0x85EBCA6Bu;
-        h2 ^= h2 >> 15;
-    }
-    if (count & 1)
-        h1 = (h1 ^ px[0]) * 16777619u;
-    const uint64_t hash = (uint64_t(h1) << 32 | h2) ^ (uint64_t(tw) << 20) ^ th;
-    out.hash = hash;
+    HashTexture(out);
     return true;
 }
 }

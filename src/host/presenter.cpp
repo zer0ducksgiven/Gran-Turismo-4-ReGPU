@@ -170,7 +170,8 @@ bool PresenterInit()
 
     RECT r{ 0, 0, LONG(s.width), LONG(s.height) };
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForSystem());
-    g_p.window = CreateWindowExW(0, wc.lpszClassName, L"GT4 PC", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+    // GT4_HIDDEN=1: render and screenshot as usual, but never show the window (scripted runs)
+    g_p.window = CreateWindowExW(0, wc.lpszClassName, L"GT4 PC", WS_OVERLAPPEDWINDOW | (getenv("GT4_HIDDEN") ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
         r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_p.window)
         Fatal("presenter: CreateWindow failed (%lu)", GetLastError());

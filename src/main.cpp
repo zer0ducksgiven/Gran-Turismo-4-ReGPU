@@ -905,7 +905,9 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         const CONTEXT* c = info->ContextRecord;
         const DWORD v = *reinterpret_cast<volatile DWORD*>(uintptr_t(c->Dr0));
         static const bool nanOnly = GetEnvironmentVariableA("GT4_WATCH_NAN", nullptr, 0) != 0;
-        if (g_watchAbs && nanOnly && (v & 0x7F800000) != 0x7F800000)
+        static const long long onlyVal = [] { char b[32]; return GetEnvironmentVariableA("GT4_WATCH_VAL", b, sizeof(b)) ? strtoll(b, nullptr, 16) : -1ll; }();
+        static const double after = [] { char b[32]; return GetEnvironmentVariableA("GT4_WATCH_AFTER", b, sizeof(b)) ? atof(b) : 0.0; }();
+        if (g_watchAbs && ((nanOnly && (v & 0x7F800000) != 0x7F800000) || (after > 0 && hal::GameSeconds() < after) || (onlyVal >= 0 && v != DWORD(onlyVal))))
         {
         }
         else if (g_watchAbs && logged < 60)

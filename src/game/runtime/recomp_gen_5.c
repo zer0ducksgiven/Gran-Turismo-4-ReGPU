@@ -15305,3 +15305,37 @@ L_00453E08:;
     return v0;
     return v0;
 }
+
+/* GT4Model__CarModel__getWheelFileName (0x00454270) */
+int gr_00454270_989(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_GT4Model__CarModel__getWheelFileName");
+int gr_00454270_989(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("GT4Model__CarModel__getWheelFileName");
+    char fr[32] __attribute__((aligned(16)));
+L_00454270:;
+    sp = (int)fr;
+    *(int *)(sp + 0) = s0;
+    s0 = a1;
+    *(int *)(sp + 8) = s1;
+    s1 = a0;
+    *(int *)(sp + 16) = ra;
+    { int c_ = a2 == 0; a0 = s0; if (c_) goto L_004542A0; }
+    v0 = 0x006B0000;
+    { int c_ = 0 == 0; a1 = v0 + -22008; if (c_) goto L_004542A8; }
+L_004542A0:;
+    v0 = 0x006B0000;
+    a1 = v0 + -21992;
+L_004542A8:;
+    v0 = cf_005A609C(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = s1;
+    v0 = cf_005A5DC8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = s0;
+    s1 = *(int *)(sp + 8);
+    s0 = *(int *)(sp + 0);
+    ra = *(int *)(sp + 16);
+    return v0;
+    return v0;
+}

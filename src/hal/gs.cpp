@@ -91,6 +91,10 @@ uint64_t PageHash(uint64_t h, const uint8_t* page)
 // there after that, with no upload in between, reads what was drawn (the renderer's target), not
 // local memory, which drawing does not fill
 uint64_t g_fbDrawn[512];
+// The frame buffer draw that last wrote each page (stamped as g_fbDrawn, so an upload into the
+// page since makes local memory current again): its FBP in blocks and FBW
+struct PageDraw { uint64_t stamp; uint32_t fbp, fbw; };
+PageDraw g_pageDrawn[512];
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
 uint64_t g_buildSerial = 0; // identifies the frame being built
 uint64_t g_clutVersion = 0, g_fbDrawnVersion = 0; // bumped on every CLUT load / g_fbDrawn change (Kick's memo)
@@ -128,6 +132,108 @@ int PrimVertices(int type)
     case 1: case 2: case 6: return 2;
     default: return 3;
     }
+}
+
+// A page a frame buffer draw wrote with no upload into it since: local memory does not hold
+// what is there (the renderer's target does)
+bool GpuPage(uint32_t page, uint32_t& fbp, uint32_t& fbw)
+{
+    const PageDraw& d = g_pageDrawn[page & 511];
+    if (!d.stamp || d.stamp <= g_pageTouched[page & 511])
+        return false;
+    fbp = d.fbp, fbw = d.fbw;
+    return true;
+}
+
+// The pages a drawing primitive covers (its box within the scissor), for GpuPage. 32/24-bit frame
+// buffers only.
+void MarkDrawnPages(const hal::GsPrim& p)
+{
+    const uint32_t fpsm = uint32_t((p.frame >> 24) & 0x3F);
+    if (uint32_t(p.frame >> 32) == 0xFFFFFFFFu || (fpsm != 0 && fpsm != 1) || p.count < 1)
+        return;
+    float x0 = p.v[0].x, x1 = x0, y0 = p.v[0].y, y1 = y0;
+    for (int i = 1; i < p.count; i++)
+        x0 = std::min(x0, p.v[i].x), x1 = std::max(x1, p.v[i].x), y0 = std::min(y0, p.v[i].y), y1 = std::max(y1, p.v[i].y);
+    // the right and bottom edges are not drawn (pixel centres): a sprite to x 64 ends in page 0
+    if (x1 > x0)
+        x1 = std::ceil(x1) - 1.0f;
+    if (y1 > y0)
+        y1 = std::ceil(y1) - 1.0f;
+    const uint64_t sc = p.scissor;
+    const float sx0 = float(sc & 0x7FF), sx1 = float((sc >> 16) & 0x7FF), sy0 = float((sc >> 32) & 0x7FF), sy1 = float((sc >> 48) & 0x7FF);
+    x0 = std::max(x0, sx0), x1 = std::min(x1, sx1), y0 = std::max(y0, sy0), y1 = std::min(y1, sy1);
+    if (x0 > x1 || y0 > y1)
+        return;
+    const uint32_t fbp = uint32_t(p.frame & 0x1FF) * 32, fbw = uint32_t((p.frame >> 16) & 0x3F), pw = fbw ? fbw : 1;
+    const uint64_t stamp = g_uploadCount + 1;
+    for (uint32_t py = uint32_t(y0) / 32; py <= uint32_t(y1) / 32; py++)
+        for (uint32_t px = uint32_t(x0) / 64; px <= uint32_t(x1) / 64 && px < pw; px++)
+        {
+            PageDraw& d = g_pageDrawn[(fbp / 32 + py * pw + px) & 511];
+            if (d.stamp != stamp || d.fbp != fbp || d.fbw != fbw)
+                d = { stamp, fbp, fbw }, g_fbDrawnVersion++;
+        }
+}
+
+// An 8-bit indexed texture (PSMT8, CPSM 32-bit) whose indices or CLUT lie in pages a draw wrote:
+// the renderer reads those from the target by GS addressing (GT4 runs its race picture through
+// such a pass: pages of the frame buffer read as 8-bit, CLUTs made of what was drawn). The parts
+// still in local memory go along as textures: the raw indices, the 256 CLUT colours.
+bool MemTexture(hal::GsPrim& p)
+{
+    const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
+    const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
+    static const bool off = getenv("GT4_NO_MEMTEX") != nullptr; // GT4_NO_MEMTEX=1: not this path (to compare)
+    if (off || psm != 0x13 || cpsm != 0)
+        return false;
+    const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
+    const uint32_t self = uint32_t(p.frame & 0x1FF) * 32;
+    uint32_t ifbp = 0, ifbw = 0, cfbp = 0, cfbw = 0;
+    bool idxGpu = false, clutGpu = false;
+    for (uint32_t pg = PageOf(psm, tbp, tbw, 0, 0); !idxGpu && pg <= PageOf(psm, tbp, tbw, tw - 1, th - 1); pg++)
+        idxGpu = GpuPage(pg, ifbp, ifbw);
+    if (idxGpu) // the first page decides; then every block the texture reads must be in that target
+        for (uint32_t y = 0; idxGpu && y < th; y += 16)
+            for (uint32_t x = 0; idxGpu && x < tw; x += 16)
+            {
+                uint32_t f, w;
+                idxGpu = GpuPage(PageOf(psm, tbp, tbw, x, y), f, w) && f == ifbp;
+            }
+    for (uint32_t pg = cbp / 32; !clutGpu && pg <= (cbp + 3) / 32; pg++)
+        clutGpu = GpuPage(pg, cfbp, cfbw);
+    if ((!idxGpu && !clutGpu) || (idxGpu && (ifbp == self || tbp < ifbp)) || (clutGpu && (cfbp == self || cbp < cfbp)))
+        return false;
+    p.memIdxFbp = idxGpu ? int(ifbp) : -1, p.memIdxFbw = ifbw;
+    p.memClutFbp = clutGpu ? int(cfbp) : -1, p.memClutFbw = cfbw;
+    if (!idxGpu)
+    {
+        auto t = std::make_shared<hal::GsTexture>();
+        t->w = tw, t->h = th;
+        t->pixels.resize(size_t(tw) * th);
+        for (uint32_t y = 0; y < th; y++)
+            for (uint32_t x = 0; x < tw; x++)
+                t->pixels[size_t(y) * tw + x] = g_mem[hal::gsmem::Addr8(tbp, tbw, x, y)] | 0xFF000000u;
+        hal::HashTexture(*t);
+        p.memIdx = int(g_building.textures.size());
+        g_building.textures.push_back(std::move(t));
+    }
+    if (!clutGpu)
+    {
+        uint32_t pal[256];
+        hal::ClutEntries(g_clut, p.tex0, pal);
+        const bool tcc = (p.tex0 >> 34) & 1;
+        auto t = std::make_shared<hal::GsTexture>();
+        t->w = 256, t->h = 1;
+        t->pixels.resize(256);
+        for (uint32_t i = 0; i < 256; i++)
+            t->pixels[i] = (pal[i] & 0xFFFFFF) | ((tcc ? std::min(255u, (pal[i] >> 24) * 2) : 255u) << 24);
+        hal::HashTexture(*t);
+        p.memPal = int(g_building.textures.size());
+        g_building.textures.push_back(std::move(t));
+    }
+    p.tex = -1, p.fbTex = -1;
+    return true;
 }
 
 void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
@@ -194,13 +300,16 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
     // the last primitive (TEX0, TEXA, TME, FRAME, uploads, the CLUT, frame buffer draws, the
     // frame being built), its result is the same, so it is reused instead of hashed again.
-    struct TexMemo { uint64_t tex0, texa, frame, uploads, clut, fbDrawn, serial; uint32_t tme; int tex, fbTex; bool ok; };
+    struct TexMemo { uint64_t tex0, texa, frame, uploads, clut, fbDrawn, serial; uint32_t tme; int tex, fbTex, memIdxFbp, memClutFbp; uint32_t memIdxFbw, memClutFbw; int memIdx, memPal; bool ok; };
     static TexMemo memo{};
     const uint32_t tme = (p.prim >> 4) & 1;
     const bool hit = memo.ok && memo.tex0 == p.tex0 && memo.texa == p.texa && memo.frame == p.frame && memo.tme == tme && memo.uploads == g_uploadCount &&
         memo.clut == g_clutVersion && memo.fbDrawn == g_fbDrawnVersion && memo.serial == g_buildSerial;
     if (hit)
-        p.tex = memo.tex, p.fbTex = memo.fbTex;
+        p.tex = memo.tex, p.fbTex = memo.fbTex, p.memIdxFbp = memo.memIdxFbp, p.memClutFbp = memo.memClutFbp, p.memIdxFbw = memo.memIdxFbw,
+        p.memClutFbw = memo.memClutFbw, p.memIdx = memo.memIdx, p.memPal = memo.memPal;
+    else if (tme && MemTexture(p))
+        ;
     else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5] && texBp != uint32_t(p.frame & 0x1FF) * 32)
         p.fbTex = int(texBp);
     else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
@@ -274,9 +383,14 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
         }
         p.tex = e.index;
     }
-    memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex, true };
+    memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
+             p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu && g_fbDrawn[p.frame & 0x1FF] != g_uploadCount + 1)
         g_fbDrawn[p.frame & 0x1FF] = g_uploadCount + 1, g_fbDrawnVersion++;
+    if (p.Mem())
+    {
+    }
+    MarkDrawnPages(p);
     g_building.prims.push_back(p);
     g_primCount++;
     if (type == 0 || type == 1 || type == 3 || type == 6)

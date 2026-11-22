@@ -43,6 +43,14 @@ struct GsPrim
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
     int tex = -1;      // GsFrame::textures index: the texture as local memory held it at this draw
     int fbTex = -1;    // or: the texture is a frame buffer drawn earlier, this FBP in blocks (feedback)
+    // or: an 8-bit indexed texture whose indices or CLUT are in pages a frame buffer draw wrote
+    // (local memory does not have them): the renderer reads those bytes from the target by GS
+    // addressing. memIdxFbp/memClutFbp: the target (FBP in blocks) or -1 for local memory, then
+    // memIdx/memPal: GsFrame::textures with the raw indices (in red) / the 256 CLUT colours.
+    int memIdxFbp = -1, memClutFbp = -1;
+    uint32_t memIdxFbw = 0, memClutFbw = 0;
+    int memIdx = -1, memPal = -1;
+    bool Mem() const { return memIdxFbp >= 0 || memClutFbp >= 0; }
 };
 struct GsFrame
 {
