@@ -514,7 +514,6 @@ float cff_00415A68() __asm__("_func_00415A68");
 float cff_00416EB0() __asm__("_func_00416EB0");
 float cff_0041B9D8() __asm__("_func_0041B9D8");
 float cff_00420F00() __asm__("_func_00420F00");
-float cff_00421BF8() __asm__("_func_00421BF8");
 float cff_00429740() __asm__("_func_00429740");
 float cff_0043DDB0() __asm__("_func_0043DDB0");
 float cff_0044DC30() __asm__("_func_0044DC30");
@@ -2108,7 +2107,6 @@ int cf_00420510() __asm__("_func_00420510");
 int cf_00420AA8() __asm__("_func_00420AA8");
 int cf_00420F00() __asm__("_func_00420F00");
 int cf_00420FC8() __asm__("_func_00420FC8");
-int cf_00421BF8() __asm__("_func_00421BF8");
 int cf_00421C58() __asm__("_func_00421C58");
 int cf_00421D30() __asm__("_func_00421D30");
 int cf_00421D50() __asm__("_func_00421D50");
@@ -3550,6 +3548,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x001C3110u, "iiiiff" },
     { 0x001C5E88u, "iiiiiff" },
     { 0x001C60D8u, "iiiiiifff" },
+    { 0x001C7358u, "iiiiiff" },
     { 0x001D4CA8u, "iiiiif" },
     { 0x001D4D10u, "iiiiiff" },
     { 0x001D4E60u, "iiiiiff" },
@@ -3694,6 +3693,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003390B8u, "iif" },
     { 0x00339C08u, "iiif" },
     { 0x00339F38u, "iiiiif" },
+    { 0x00339FE0u, "iiif" },
     { 0x0033A018u, "iiiiiif" },
     { 0x0033AEA0u, "iiif" },
     { 0x0033B2A8u, "iif" },
@@ -3830,6 +3830,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00364CE0u, "fiif" },
     { 0x00365560u, "iiiiif" },
     { 0x00365790u, "fiiif" },
+    { 0x00366300u, "fif" },
     { 0x00366B28u, "iiiiff" },
     { 0x00366BC8u, "iiiifff" },
     { 0x00367DD0u, "ff" },
@@ -3869,6 +3870,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0036F7C0u, "iiffff" },
     { 0x0036F7D8u, "fif" },
     { 0x0036F880u, "fif" },
+    { 0x0036F948u, "iiffff" },
     { 0x0036F968u, "iif" },
     { 0x0036F970u, "iif" },
     { 0x0036F978u, "iif" },
@@ -4056,6 +4058,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00394D80u, "iif" },
     { 0x003958D8u, "iiiifff" },
     { 0x00395A38u, "iiiiiffff" },
+    { 0x00396078u, "iiiiif" },
     { 0x00396098u, "iiiifif" },
     { 0x00396AD0u, "iif" },
     { 0x00396B80u, "iiiiff" },
@@ -4122,6 +4125,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003A8668u, "iif" },
     { 0x003A9418u, "iif" },
     { 0x003A9438u, "iiif" },
+    { 0x003A9458u, "iiff" },
     { 0x003A94A0u, "iif" },
     { 0x003A94A8u, "iif" },
     { 0x003A95B0u, "iif" },
@@ -4211,6 +4215,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003C1998u, "iffff" },
     { 0x003C20C8u, "iiiiffifi" },
     { 0x003C2780u, "iifi" },
+    { 0x003C66F0u, "iiiffff" },
     { 0x003C6860u, "iiffff" },
     { 0x003C6FC0u, "iiiiiifi" },
     { 0x003C7108u, "iiff" },
@@ -4277,6 +4282,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003DE1A0u, "iiif" },
     { 0x003DE268u, "iiiiifff" },
     { 0x003E02C8u, "iif" },
+    { 0x003E0490u, "iif" },
     { 0x003E1A80u, "iif" },
     { 0x003E2058u, "iif" },
     { 0x003E24F0u, "iifff" },
@@ -4340,6 +4346,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x004007C8u, "ffff" },
     { 0x00400E00u, "iiif" },
     { 0x00400E40u, "iif" },
+    { 0x00400F70u, "fif" },
     { 0x00400FA0u, "ff" },
     { 0x00401008u, "ff" },
     { 0x00402178u, "fif" },
@@ -4463,6 +4470,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00421B48u, "iiif" },
     { 0x00421BB8u, "iiif" },
     { 0x00421BF8u, "fif" },
+    { 0x00421CA0u, "iiifff" },
     { 0x00421D30u, "iiifff" },
     { 0x00421DF8u, "iiifff" },
     { 0x00422240u, "iiiff" },
@@ -4793,6 +4801,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00474E08u, "iiiif" },
     { 0x00475488u, "iif" },
     { 0x004758B8u, "iffffff" },
+    { 0x004765B0u, "iiff" },
     { 0x00476B78u, "iif" },
     { 0x00478AF0u, "iiiif" },
     { 0x00478DC8u, "iiiif" },
@@ -4844,17 +4853,29 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00487B60u, "iif" },
     { 0x00487BB0u, "iif" },
     { 0x00487C68u, "iiff" },
+    { 0x00487CF0u, "iiff" },
     { 0x00487D28u, "iiff" },
+    { 0x00487DB0u, "iiff" },
     { 0x00487DE8u, "iiff" },
+    { 0x00487E70u, "iiff" },
     { 0x00487EA8u, "iiff" },
+    { 0x00487F30u, "iiff" },
     { 0x00487F68u, "iiff" },
+    { 0x00487FF0u, "iiff" },
     { 0x00488028u, "iiff" },
+    { 0x004880B0u, "iiff" },
     { 0x004880E8u, "iifff" },
+    { 0x004881C0u, "iifff" },
     { 0x004881F8u, "iifff" },
+    { 0x004882D0u, "iifff" },
     { 0x00488308u, "iifff" },
+    { 0x004883E0u, "iifff" },
     { 0x00488418u, "iifff" },
+    { 0x004884F0u, "iifff" },
     { 0x00488528u, "iifff" },
+    { 0x00488600u, "iifff" },
     { 0x00488638u, "iifff" },
+    { 0x00488710u, "iifff" },
     { 0x0048A630u, "iiif" },
     { 0x0048A6F0u, "iiif" },
     { 0x0048A7B0u, "iiif" },
@@ -19292,29 +19313,6 @@ L_00274CF8:;
     s0 = *(int *)(sp + 0);
     s1 = *(int *)(sp + 8);
     ra = *(int *)(sp + 16);
-    return v0;
-    return v0;
-}
-
-/* mNetConfPS2__virtual_98 (0x00275A38) */
-int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mNetConfPS2__virtual_98");
-int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("mNetConfPS2__virtual_98");
-    char fr[16] __attribute__((aligned(16)));
-L_00275A38:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    *(int *)(sp + 8) = ra;
-    a0 = *(int *)(s0 + 616);
-    v0 = cf_004ED3A8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    v0 = cf_00275830(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
     return v0;
     return v0;
 }

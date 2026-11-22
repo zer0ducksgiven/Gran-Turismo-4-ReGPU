@@ -514,7 +514,6 @@ float cff_00415A68() __asm__("_func_00415A68");
 float cff_00416EB0() __asm__("_func_00416EB0");
 float cff_0041B9D8() __asm__("_func_0041B9D8");
 float cff_00420F00() __asm__("_func_00420F00");
-float cff_00421BF8() __asm__("_func_00421BF8");
 float cff_00429740() __asm__("_func_00429740");
 float cff_0043DDB0() __asm__("_func_0043DDB0");
 float cff_0044DC30() __asm__("_func_0044DC30");
@@ -2108,7 +2107,6 @@ int cf_00420510() __asm__("_func_00420510");
 int cf_00420AA8() __asm__("_func_00420AA8");
 int cf_00420F00() __asm__("_func_00420F00");
 int cf_00420FC8() __asm__("_func_00420FC8");
-int cf_00421BF8() __asm__("_func_00421BF8");
 int cf_00421C58() __asm__("_func_00421C58");
 int cf_00421D30() __asm__("_func_00421D30");
 int cf_00421D50() __asm__("_func_00421D50");
@@ -3481,6 +3479,29 @@ int cf_0060DC18() __asm__("_func_0060DC18");
 int cf_0060DD00() __asm__("_func_0060DD00");
 int cf_0060E250() __asm__("_func_0060E250");
 int cf_006112C0() __asm__("_func_006112C0");
+
+/* mNetConfPS2__virtual_98 (0x00275A38) */
+int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mNetConfPS2__virtual_98");
+int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("mNetConfPS2__virtual_98");
+    char fr[16] __attribute__((aligned(16)));
+L_00275A38:;
+    sp = (int)fr;
+    *(int *)(sp + 0) = s0;
+    s0 = a0;
+    *(int *)(sp + 8) = ra;
+    a0 = *(int *)(s0 + 616);
+    v0 = cf_004ED3A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    v0 = cf_00275830(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = *(int *)(sp + 0);
+    ra = *(int *)(sp + 8);
+    return v0;
+    return v0;
+}
 
 /* mStorageMC__virtual_03 (0x00276660) */
 int gr_00276660_258(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mStorageMC__virtual_03");
