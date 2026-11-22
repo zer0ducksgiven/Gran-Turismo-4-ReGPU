@@ -48,7 +48,7 @@ uint32_t g_stamp = 0;
 // centred. Only while one of this process's windows has focus.
 // GT4_INPUT=time:button,...: presses each button for a quarter second at that many seconds after
 // the pad starts, inside the process (a test aid; buttons: select l3 r3 start up right down left
-// l2 r2 l1 r1 triangle circle cross square)
+// l2 r2 l1 r1 triangle circle cross square). time:button*secs holds it that long instead.
 double ScriptNow()
 {
     return hal::GameSeconds(); // game time (vsyncs), hal/kernel.h
@@ -56,7 +56,7 @@ double ScriptNow()
 
 uint16_t Scripted()
 {
-    struct Press { double at; int bit; };
+    struct Press { double at; int bit; double len; };
     static const std::vector<Press> presses = [] {
         static const char* const names[16] = { "select", "l3", "r3", "start", "up", "right", "down", "left",
                                                "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square" };
@@ -69,10 +69,16 @@ uint16_t Scripted()
             if (!colon)
                 break;
             const char* end = strchr(colon, ',');
-            const std::string name(colon + 1, end ? end : colon + strlen(colon));
+            std::string name(colon + 1, end ? end : colon + strlen(colon));
+            double len = 0.25;
+            if (const size_t star = name.find('*'); star != std::string::npos)
+            {
+                len = atof(name.c_str() + star + 1);
+                name.resize(star);
+            }
             for (int b = 0; b < 16; b++)
                 if (name == names[b])
-                    v.push_back({ at, b });
+                    v.push_back({ at, b, len });
             c = end ? end + 1 : "";
         }
         return v;
@@ -80,7 +86,7 @@ uint16_t Scripted()
     const double now = ScriptNow();
     uint16_t bits = 0;
     for (const Press& p : presses)
-        if (now >= p.at && now < p.at + 0.25)
+        if (now >= p.at && now < p.at + p.len)
         {
             bits |= uint16_t(1u << p.bit);
             static double logged = -1;

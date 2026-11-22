@@ -55,6 +55,7 @@ struct TexEntry
     uint64_t checked = 0;                // g_uploadCount + 1 when its pages were last found unchanged
 };
 std::unordered_map<uint64_t, TexEntry> g_texCache;
+hal::GsClut g_clut; // the CLUT buffer
 uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
 // decoded textures by a hash of TEX0, TEXA and the bytes of every page they were read from
 std::unordered_map<uint64_t, std::pair<std::shared_ptr<hal::GsTexture>, bool>> g_texByContent;
@@ -179,7 +180,18 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
         p.fbTex = int(texBp);
     else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
     {
-        const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull);
+        // an indexed texture's colours are the CLUT buffer's entries now: part of the key
+        uint32_t pal[256];
+        uint32_t npal = 0;
+        uint64_t palHash = 0;
+        if (hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)))
+        {
+            npal = hal::ClutEntries(g_clut, p.tex0, pal);
+            palHash = 0xCBF29CE484222325ull;
+            for (uint32_t k = 0; k < npal; k++)
+                palHash = (palHash ^ pal[k]) * 0x100000001B3ull;
+        }
+        const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull) ^ (palHash * 0xC2B2AE3D27D4EB4Full);
         TexEntry& e = g_texCache[key];
         bool valid = e.stamp != 0;
         // no upload since the last check: still valid (most primitives in a row share a texture)
@@ -212,11 +224,16 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
                 for (int b = 0; b < 64; b++)
                     if ((e.pages[w] >> b) & 1)
                         h = PageHash(h ^ uint64_t(w * 64 + b), g_mem + size_t(w * 64 + b) * 8192);
-            auto& known = g_texByContent[h];
+            // GT4_NO_TEXCONTENT: decode every time (to rule the content cache out)
+            static const bool noContent = getenv("GT4_NO_TEXCONTENT") != nullptr;
+            static std::pair<std::shared_ptr<hal::GsTexture>, bool> fresh;
+            if (noContent)
+                fresh = {};
+            auto& known = noContent ? fresh : g_texByContent[h];
             if (!known.second)
             {
                 auto t = std::make_shared<hal::GsTexture>();
-                known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t) ? std::move(t) : nullptr;
+                known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t, npal ? pal : nullptr) ? std::move(t) : nullptr;
                 known.second = true;
                 if (known.first)
                     g_texByContentBytes += known.first->pixels.size() * 4;
@@ -361,6 +378,15 @@ void GsWrite(int address, uint64_t value)
     case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, true); break;
     case 0x0C: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), false); break;
     case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, false); break;
+    case 0x06: case 0x07: hal::ClutLoad(g_mem, value, g_clut); break; // TEX0: CLUT load by CLD
+    case 0x16: case 0x17: // TEX2: TEX0's PSM and CLUT fields, then the load
+    {
+        const uint64_t m = (0x3Full << 20) | (0x7FFFFFFull << 37);
+        uint64_t& t0 = g_regs[address - 0x10];
+        t0 = (t0 & ~m) | (value & m);
+        hal::ClutLoad(g_mem, t0, g_clut);
+        break;
+    }
     case 0x1A: case 0x1B: break; // PRMODECONT, PRMODE: primitive attributes come from PRIM
     case 0x60: // SIGNAL: CSR.SIGNAL and its interrupt unless IMR.SIGMSK
     case 0x61: // FINISH: drawing is synchronous here, so it is done now: CSR.FINISH, the interrupt unless IMR.FINISHMSK

@@ -649,6 +649,15 @@ void GsRendererFrame()
                     unsigned(p0.frame >> 32), unsigned(p0.zbuf & 0x1FF) * 32, int(textured), unsigned(p0.tex0 & 0x3FFF), unsigned((p0.tex0 >> 14) & 0x3F),
                     unsigned((p0.tex0 >> 20) & 0x3F), 1u << ((p0.tex0 >> 26) & 0xF), 1u << ((p0.tex0 >> 30) & 0xF), p0.tex, p0.fbTex, int((p0.tex0 >> 34) & 1), int(tfx), p0.v[0].rgba, int(blend),
                     (unsigned long long)p0.alpha, (unsigned long long)p0.test, x0, y0, x1, y1);
+                if (textured && p0.tex >= 0 && f.textures[p0.tex]) // its texture as primtex_<frame>_<tex>.png
+                {
+                    const hal::GsTexture& tx = *f.textures[p0.tex];
+                    char nm[64];
+                    snprintf(nm, sizeof nm, "primtex_%u_%d.png", unsigned(g_r.number), p0.tex);
+                    std::vector<uint8_t> px(tx.pixels.size() * 4);
+                    memcpy(px.data(), tx.pixels.data(), px.size());
+                    WritePng(nm, tx.w, tx.h, px);
+                }
                 Log("primlog:      tex0 cbp %X cpsm %X csm %d csa %d cld %d | tex1 %llX | clamp %llX | texa %llX | colclamp %d pabe %d fba %d dthe %d fogcol %06X",
                     unsigned((p0.tex0 >> 37) & 0x3FFF), unsigned((p0.tex0 >> 51) & 0xF), int((p0.tex0 >> 55) & 1), int((p0.tex0 >> 56) & 0x1F), int((p0.tex0 >> 61) & 7),
                     (unsigned long long)p0.tex1, (unsigned long long)p0.clamp, (unsigned long long)p0.texa, int(p0.colclamp & 1), int(p0.pabe & 1), int(p0.fba & 1), int(p0.dthe & 1),

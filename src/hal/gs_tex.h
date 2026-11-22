@@ -17,8 +17,72 @@ struct GsTexture
     std::vector<uint32_t> pixels; // RGBA8, alpha already scaled (GS 0x80 = 255)
 };
 
-// False for formats with no decoder (the primitive then draws untextured).
-inline bool DecodeTexture(const uint8_t* mem, uint64_t tex0, uint64_t texa, GsTexture& out)
+// The GS's CLUT buffer: palettes are loaded into it when TEX0/TEX2 is written (CLD), a 4-bit
+// texture uses the 16 entries at CSA * 16, an 8-bit one all 256. 32-bit and 16-bit entries are
+// kept apart (a game mixing the two in one buffer would need the real halves layout).
+struct GsClut
+{
+    uint32_t c32[256] = {};
+    uint32_t c16[512] = {};
+    uint32_t cbp0 = ~0u, cbp1 = ~0u;
+};
+inline bool PsmIndexed(uint32_t psm) { return psm == 0x13 || psm == 0x14 || psm == 0x1B || psm == 0x24 || psm == 0x2C; }
+// A TEX0 write (or TEX0 as TEX2 left it): load the CLUT as CLD says
+inline void ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b)
+{
+    const uint32_t psm = uint32_t((tex0 >> 20) & 0x3F), cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
+    const uint32_t csa = uint32_t((tex0 >> 56) & 0x1F), cld = uint32_t((tex0 >> 61) & 7);
+    if (!PsmIndexed(psm))
+        return;
+    bool load = false;
+    switch (cld)
+    {
+    case 1: load = true; break;
+    case 2: load = true; b.cbp0 = cbp; break;
+    case 3: load = true; b.cbp1 = cbp; break;
+    case 4: load = cbp != b.cbp0; b.cbp0 = cbp; break;
+    case 5: load = cbp != b.cbp1; b.cbp1 = cbp; break;
+    default: break;
+    }
+    if (!load)
+        return;
+    const bool c16 = cpsm != 0;
+    const uint32_t n = (psm == 0x13 || psm == 0x1B) ? 256 : 16;
+    const uint32_t off = n == 16 ? csa * 16 : 0;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        uint32_t x, y;
+        if (n == 256)
+        {
+            const uint32_t j = (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1); // CSM1 swaps bits 3 and 4
+            x = j & 15;
+            y = j >> 4;
+        }
+        else
+        {
+            x = i & 7;
+            y = i >> 3;
+        }
+        const uint32_t raw = gsmem::ReadPixel(mem, c16 ? (cpsm == 0xA ? 0x0A : 0x02) : 0x00, cbp, 1, x, y);
+        if (c16)
+            b.c16[(off + i) & 511] = raw & 0xFFFF;
+        else
+            b.c32[(off + i) & 255] = raw;
+    }
+}
+// the entries a texture with this TEX0 reads from the buffer (raw: 16-bit ones in the low half)
+inline uint32_t ClutEntries(const GsClut& b, uint64_t tex0, uint32_t out[256])
+{
+    const uint32_t psm = uint32_t((tex0 >> 20) & 0x3F), cpsm = uint32_t((tex0 >> 51) & 0xF), csa = uint32_t((tex0 >> 56) & 0x1F);
+    const uint32_t n = (psm == 0x13 || psm == 0x1B) ? 256 : 16, off = n == 16 ? csa * 16 : 0;
+    for (uint32_t i = 0; i < n; i++)
+        out[i] = cpsm != 0 ? b.c16[(off + i) & 511] : b.c32[(off + i) & 255];
+    return n;
+}
+
+// False for formats with no decoder (the primitive then draws untextured). With pal, an indexed
+// texture takes its colours from those CLUT buffer entries (ClutEntries) instead of memory at CBP.
+inline bool DecodeTexture(const uint8_t* mem, uint64_t tex0, uint64_t texa, GsTexture& out, const uint32_t* pal = nullptr)
 {
     const uint32_t tbp = uint32_t(tex0 & 0x3FFF), tbw = uint32_t((tex0 >> 14) & 0x3F), psm = uint32_t((tex0 >> 20) & 0x3F);
     const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((tex0 >> 30) & 0xF));
@@ -34,12 +98,18 @@ inline bool DecodeTexture(const uint8_t* mem, uint64_t tex0, uint64_t texa, GsTe
         const uint32_t a = (h & 0x8000) ? ta1 : (aem && !(h & 0x7FFF) ? 0 : ta0);
         return r | g << 8 | b << 16 | a << 24;
     };
-    // palettized formats: CLUT at CBP in CPSM (32 or 16-bit), CSM1 layout. A 4-bit CLUT is the
-    // 8x2 block at CBP; CSA only places it in the GS's CLUT buffer (TODO: model that buffer for
-    // CLD=0 reuse of an older load)
+    // palettized formats: from the CLUT buffer (pal), else the CLUT at CBP in CPSM (32 or
+    // 16-bit), CSM1 layout; a 4-bit CLUT is then the 8x2 block at CBP
     const bool indexed = bits <= 8 && psm != 0x01;
     uint32_t clut[256] = {};
-    if (indexed)
+    if (indexed && pal)
+    {
+        const bool c16 = ((tex0 >> 51) & 0xF) != 0;
+        const uint32_t n = bits == 8 ? 256 : 16;
+        for (uint32_t i = 0; i < n; i++)
+            clut[i] = c16 ? expand16(pal[i]) : pal[i];
+    }
+    else if (indexed)
     {
         const uint32_t cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
         const bool c16 = cpsm != 0;
