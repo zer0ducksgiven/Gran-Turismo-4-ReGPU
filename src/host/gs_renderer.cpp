@@ -39,7 +39,7 @@ constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
 constexpr UINT kSrvs = 4096; // shader-visible descriptors: targets and cached textures
-constexpr UINT kConsts = 28; // the shader's cbuffer C, in 32-bit values
+constexpr UINT kConsts = 32; // the shader's cbuffer C, in 32-bit values
 
 struct Vertex
 {
@@ -50,7 +50,7 @@ struct Vertex
 };
 
 const char* kShader = R"(
-cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; };
+cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; };
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 SamplerState samp : register(s0);
@@ -73,13 +73,10 @@ uint GsWrap(int t, uint size, uint mode, uint a, uint b) {
     if (mode == 2) return uint(clamp(t, int(a), int(b)));
     return (uint(t) & a) | b;
 }
-// m0: on, indices from the target (t0) else raw indices (t0), CLUT from the target (t1) else colours (t1)
+// m0: on, indices from the target (t0) else raw indices (t0), CLUT from the target (t1) else colours (t1), TEX1.L
 // m1: TW, TH, TBW, the index target's FBW; m2: TBP and CBP as words into their targets, the CLUT target's FBW
 // m3: target samples per GS pixel (x, y), CLAMP.WMS | WMT << 2, the field's line offset (dy); m4: CLAMP MINU, MAXU, MINV, MAXV
-float4 MemTexel(float2 uv) {
-    uint tw = uint(m1.x), th = uint(m1.y);
-    int2 tc = int2(floor(uv * float2(tw, th) + 1.0 / 64.0)); // GS UVs are exact fixed point: a texel edge must not round down
-    uint x = GsWrap(tc.x, tw, uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, th, uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
+float4 MemTexel(uint x, uint y) {
     uint idx;
     if (m0.y > 0.5) {
         uint tbw = uint(m1.z), ppr = tbw >= 2 ? tbw / 2 : 1;
@@ -97,6 +94,29 @@ float4 MemTexel(float2 uv) {
         return pal.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0));
     }
     return pal.Load(int3(idx, 0, 0));
+}
+// One texel of the texture at integer texel coordinates, CLAMP (m3.z, m4) applied
+float4 Texel(int2 tc) {
+    uint tw = uint(m1.x), th = uint(m1.y);
+    uint x = GsWrap(tc.x, tw, uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, th, uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
+    return m0.x > 0.5 ? MemTexel(x, y) : tex.Load(int3(x, y, 0));
+}
+// The GS's texture filter (TEX1, m5: MMAG linear, MMIN linear, LCM, K; m0.w: L): LOD from Q
+// (LCM 0) or K alone (LCM 1); LOD <= 0 magnifies (MMAG), else minifies (MMIN). Bilinear takes
+// the four texels around uv - half a texel, weighted in the 1/16ths UVs carry.
+float4 Sampled(float2 uv, float q) {
+    if (m5.x < -0.5)
+        return tex.Sample(samp, uv);
+    float2 size = m1.xy;
+    float lod = m5.z > 0.5 ? m5.w : log2(1.0 / max(abs(q), 1e-30)) * exp2(m0.w) + m5.w;
+    bool bilinear = lod <= 0.0 ? m5.x > 0.5 : m5.y > 0.5;
+    if (!bilinear)
+        return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
+    float2 f = uv * size - 0.5;
+    float2 i0 = floor(f + 1.0 / 64.0);
+    float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
+    int2 a = int2(i0);
+    return lerp(lerp(Texel(a), Texel(a + int2(1, 0)), w.x), lerp(Texel(a + int2(0, 1)), Texel(a + int2(1, 1)), w.x), w.y);
 }
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
 struct P { float4 p : SV_Position; float4 c : COLOR; float4 t : TEXCOORD; };
@@ -119,7 +139,7 @@ float4 ps(P i) : SV_Target {
             if (m3.x > 1.5) uv += duvx * dh.x;
             uv += duvy * dh.y;
         }
-        float4 t = m0.x > 0.5 ? MemTexel(uv) : tex.Sample(samp, uv);
+        float4 t = Sampled(uv, i.t.z);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
         // GS texture functions (TEX0.TFX), alpha from the texture only with TEX0.TCC (mode.y)
         float3 rgb; float a;
@@ -766,7 +786,7 @@ void GsRendererFrame()
             {
                 const hal::GsPrim& p = f.prims[j];
                 if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
-                                  p.memClutFbp != p0.memClutFbp || (p0.Mem() && p.clamp != p0.clamp) || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
+                                  p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
                     p.test != p0.test || p.zbuf != p0.zbuf)
                     break;
                 const bool fst = (p.prim >> 8) & 1;
@@ -908,12 +928,16 @@ void GsRendererFrame()
                                               float(tfx), float((p0.tex0 >> 34) & 1), float(failing),
                                               fb && ((p0.tex0 >> 20) & 0x3F) == 1 ? 1.0f + float(p0.texa & 0xFF) / 128.0f : 0.0f, // PSMCT24: alpha is TEXA.TA0
                                               // m0..m3: MemTexel
-                                              mem ? 1.0f : 0.0f, mi ? 1.0f : 0.0f, mc ? 1.0f : 0.0f, 0.0f,
+                                              mem ? 1.0f : 0.0f, mi ? 1.0f : 0.0f, mc ? 1.0f : 0.0f, float((p0.tex1 >> 19) & 3), // TEX1.L
                                               float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 30) & 0xF))),
                                               float((p0.tex0 >> 14) & 0x3F), float(p0.memIdxFbw),
                                               mi ? float((tbp - uint32_t(p0.memIdxFbp)) * 64) : 0.0f, mc ? float((cbp - uint32_t(p0.memClutFbp)) * 64) : 0.0f, float(p0.memClutFbw), 0.0f,
                                               float(s), float(sy), float(p0.clamp & 15), (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f,
-                                              float((p0.clamp >> 4) & 0x3FF), float((p0.clamp >> 14) & 0x3FF), float((p0.clamp >> 24) & 0x3FF), float((p0.clamp >> 34) & 0x3FF) };
+                                              float((p0.clamp >> 4) & 0x3FF), float((p0.clamp >> 14) & 0x3FF), float((p0.clamp >> 24) & 0x3FF), float((p0.clamp >> 34) & 0x3FF),
+                                              // m5: TEX1 MMAG linear, MMIN linear (LINEAR, LINEAR_MIPMAP_*: the base level filtered), LCM, K (signed 7.4)
+                                              // (-1: a render target bound whole at its own scale, sampled by normalised UVs)
+                                              fb ? -1.0f : float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
+                                              float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
