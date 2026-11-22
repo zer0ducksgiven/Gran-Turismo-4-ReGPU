@@ -1,4 +1,5 @@
 #include "types.h"
+/* GT4 port: the EE code returns the callee's float in f0 untouched; the decomp declared s32 and converted it */
 void *memcpy(void *, const void *, unsigned int);
 
 float func_0048EB70(f32, f32, f32, f32, f32, f32, f32, f32, f32); /* extern */
@@ -15,6 +16,6 @@ struct func_00489AF8_arg0 {
     f32 unk20;
 };
 
-s32 func_00489AF8(struct func_00489AF8_arg0 *arg0) {
+f32 func_00489AF8(struct func_00489AF8_arg0 *arg0) {
     return func_0048EB70(arg0->unk0, arg0->unk4, arg0->unk8, arg0->unkC, arg0->unk10, arg0->unk14, arg0->unk18, arg0->unk1C, arg0->unk20);
 }
