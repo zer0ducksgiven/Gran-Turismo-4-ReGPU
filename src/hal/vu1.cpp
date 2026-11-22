@@ -33,8 +33,16 @@ hal::Vu1 g_vu;
 uint32_t g_endPc = 0; // where the last program stopped (MSCNT continues there)
 std::set<uint32_t> g_missing;
 
+// GT4_VU1_STATS
+double g_statsAt = getenv("GT4_VU1_STATS") ? atof(getenv("GT4_VU1_STATS")) : -1;
+std::map<uint32_t, std::pair<unsigned, unsigned>> g_statsHist; // program: runs, XGKICKs
+ULONGLONG g_statsFrom = 0;
+
 void MsCal(uint32_t entry)
 {
+    double& at = g_statsAt;
+    auto& hist = g_statsHist;
+    ULONGLONG& from = g_statsFrom;
     // double buffering: the program sees TOP = TOPS, then the buffers swap
     g_r.top = g_r.tops;
     g_r.itop = g_r.itops;
@@ -50,10 +58,7 @@ void MsCal(uint32_t entry)
     const uint32_t pc = entry == 0xFFFFFFFFu ? g_endPc : entry * 8;
     {
         // GT4_VU1_STATS=t: the programs started during 70 ms, t seconds in, go to the log
-        static double at = getenv("GT4_VU1_STATS") ? atof(getenv("GT4_VU1_STATS")) : -1;
         static const ULONGLONG start = GetTickCount64();
-        static std::map<uint32_t, unsigned> hist;
-        static ULONGLONG from = 0;
         if (at >= 0)
         {
             const ULONGLONG now = GetTickCount64();
@@ -61,11 +66,11 @@ void MsCal(uint32_t entry)
             {
                 if (!from)
                     from = now;
-                hist[pc]++;
+                hist[pc].first++;
                 if (now - from > 70)
                 {
                     for (const auto& [p, n] : hist)
-                        Log("vu1stats: program %04X x%u", p, n);
+                        Log("vu1stats: program %04X x%u, %u kicks", p, n.first, n.second);
                     at = -1;
                 }
             }
@@ -77,7 +82,10 @@ void MsCal(uint32_t entry)
     const uint64_t c0 = g_vu.cyc;
     if (rate)
         QueryPerformanceCounter(&t0);
+    const uint32_t k0 = hal::g_path1Kicks;
     const uint32_t end = hal::Vu1Exec(g_vu, pc);
+    if (at >= 0 && from)
+        hist[pc].second += hal::g_path1Kicks - k0;
     if (rate)
     {
         static uint64_t calls = 0, cycles = 0, ticks = 0;
@@ -220,8 +228,23 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     case 0x4A:
     {
         const uint32_t num = code >> 16 & 0xFF ? code >> 16 & 0xFF : 256;
+        // the translated code is the boot image's (vu1_gen.cpp): an upload that changes it is logged
+        static std::set<uint64_t> told;
+        bool changed = false;
         for (uint32_t k = 0; k < num; k++)
-            memcpy(g_micro + ((imm + k) & 0x7FF) * 8, p + k * 2, 8);
+        {
+            uint8_t* d = g_micro + ((imm + k) & 0x7FF) * 8;
+            changed |= memcmp(d, p + k * 2, 8) != 0;
+            memcpy(d, p + k * 2, 8);
+        }
+        if (changed)
+        {
+            uint64_t h = 0xCBF29CE484222325ull;
+            for (uint32_t k = 0; k < num * 2; k++)
+                h = (h ^ p[k]) * 0x100000001B3ull;
+            if (told.insert(h ^ imm).second)
+                Log("vu1: MPG at %04X, %u instructions, changes micro memory (hash %016llX)", imm * 8, num, (unsigned long long)h);
+        }
         return true;
     }
     default:

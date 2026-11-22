@@ -320,8 +320,10 @@ void VifWords(const uint32_t* w, uint32_t count)
 namespace hal
 {
 // XGKICK: GIF packets from VU1 data memory starting at quadword `qaddr`, through the one with EOP
+uint32_t g_path1Kicks = 0;
 void GifPath1(const uint8_t* mem, uint32_t qaddr)
 {
+    g_path1Kicks++;
     // the packets' extent from their tags, copied out of the (wrapping) data memory
     uint8_t copy[0x400 * 16];
     uint32_t n = 0;

@@ -259,11 +259,8 @@ float cff_002B8590() __asm__("_func_002B8590");
 float cff_002B85A0() __asm__("_func_002B85A0");
 float cff_002D4980() __asm__("_func_002D4980");
 float cff_0033D928() __asm__("_func_0033D928");
-float cff_00344680() __asm__("_func_00344680");
-float cff_00344698() __asm__("_func_00344698");
 float cff_003446A0() __asm__("_func_003446A0");
 float cff_003446A8() __asm__("_func_003446A8");
-float cff_003446B0() __asm__("_func_003446B0");
 float cff_00344720() __asm__("_func_00344720");
 float cff_00344748() __asm__("_func_00344748");
 float cff_00344770() __asm__("_func_00344770");
@@ -282,7 +279,6 @@ float cff_00345138() __asm__("_func_00345138");
 float cff_00345168() __asm__("_func_00345168");
 float cff_00345198() __asm__("_func_00345198");
 float cff_003451A8() __asm__("_func_003451A8");
-float cff_003451B0() __asm__("_func_003451B0");
 float cff_00348800() __asm__("_func_00348800");
 float cff_0034A760() __asm__("_func_0034A760");
 float cff_0034EC30() __asm__("_func_0034EC30");
@@ -293,8 +289,6 @@ float cff_0034FED0() __asm__("_func_0034FED0");
 float cff_00351358() __asm__("_func_00351358");
 float cff_00354E58() __asm__("_func_00354E58");
 float cff_00354E60() __asm__("_func_00354E60");
-float cff_00354E98() __asm__("_func_00354E98");
-float cff_00354EA8() __asm__("_func_00354EA8");
 float cff_00354EB0() __asm__("_func_00354EB0");
 float cff_00355410() __asm__("_func_00355410");
 float cff_003554A0() __asm__("_func_003554A0");
@@ -320,7 +314,6 @@ float cff_003680C0() __asm__("_func_003680C0");
 float cff_003680F8() __asm__("_func_003680F8");
 float cff_00368128() __asm__("_func_00368128");
 float cff_003681E0() __asm__("_func_003681E0");
-float cff_00368518() __asm__("_func_00368518");
 float cff_003685A0() __asm__("_func_003685A0");
 float cff_00368628() __asm__("_func_00368628");
 float cff_0036A048() __asm__("_func_0036A048");
@@ -433,7 +426,6 @@ float cff_00395228() __asm__("_func_00395228");
 float cff_00395400() __asm__("_func_00395400");
 float cff_003955E8() __asm__("_func_003955E8");
 float cff_003A4338() __asm__("_func_003A4338");
-float cff_003A9780() __asm__("_func_003A9780");
 float cff_003AFD18() __asm__("_func_003AFD18");
 float cff_003B8460() __asm__("_func_003B8460");
 float cff_003C9050() __asm__("_func_003C9050");
@@ -538,7 +530,6 @@ float cff_00468458() __asm__("_func_00468458");
 float cff_00468BC8() __asm__("_func_00468BC8");
 float cff_00469490() __asm__("_func_00469490");
 float cff_0046A0B0() __asm__("_func_0046A0B0");
-float cff_00472940() __asm__("_func_00472940");
 float cff_00475DA8() __asm__("_func_00475DA8");
 float cff_00477460() __asm__("_func_00477460");
 float cff_004860E8() __asm__("_func_004860E8");
@@ -999,22 +990,11 @@ int cf_003407D8() __asm__("_func_003407D8");
 int cf_00342EE0() __asm__("_func_00342EE0");
 int cf_00343420() __asm__("_func_00343420");
 int cf_00343490() __asm__("_func_00343490");
-int cf_003434C8() __asm__("_func_003434C8");
-int cf_00343B50() __asm__("_func_00343B50");
-int cf_00343BE0() __asm__("_func_00343BE0");
 int cf_00343BF0() __asm__("_func_00343BF0");
 int cf_00343CF8() __asm__("_func_00343CF8");
 int cf_003445F0() __asm__("_func_003445F0");
-int cf_00344630() __asm__("_func_00344630");
-int cf_00344638() __asm__("_func_00344638");
-int cf_00344640() __asm__("_func_00344640");
-int cf_00344658() __asm__("_func_00344658");
-int cf_00344680() __asm__("_func_00344680");
-int cf_00344698() __asm__("_func_00344698");
 int cf_003446A0() __asm__("_func_003446A0");
 int cf_003446A8() __asm__("_func_003446A8");
-int cf_003446B0() __asm__("_func_003446B0");
-int cf_003446D8() __asm__("_func_003446D8");
 int cf_00344720() __asm__("_func_00344720");
 int cf_00344748() __asm__("_func_00344748");
 int cf_00344770() __asm__("_func_00344770");
@@ -1034,8 +1014,6 @@ int cf_00345138() __asm__("_func_00345138");
 int cf_00345168() __asm__("_func_00345168");
 int cf_00345198() __asm__("_func_00345198");
 int cf_003451A8() __asm__("_func_003451A8");
-int cf_003451B0() __asm__("_func_003451B0");
-int cf_003451D8() __asm__("_func_003451D8");
 int cf_00346498() __asm__("_func_00346498");
 int cf_00346510() __asm__("_func_00346510");
 int cf_003484D0() __asm__("_func_003484D0");
@@ -1067,7 +1045,6 @@ int cf_00350500() __asm__("_func_00350500");
 int cf_00350530() __asm__("_func_00350530");
 int cf_00350C20() __asm__("_func_00350C20");
 int cf_00350CE8() __asm__("_func_00350CE8");
-int cf_00350F30() __asm__("_func_00350F30");
 int cf_00350FB8() __asm__("_func_00350FB8");
 int cf_00351178() __asm__("_func_00351178");
 int cf_00351358() __asm__("_func_00351358");
@@ -1076,9 +1053,6 @@ int cf_00354CE8() __asm__("_func_00354CE8");
 int cf_00354E38() __asm__("_func_00354E38");
 int cf_00354E58() __asm__("_func_00354E58");
 int cf_00354E60() __asm__("_func_00354E60");
-int cf_00354E68() __asm__("_func_00354E68");
-int cf_00354E98() __asm__("_func_00354E98");
-int cf_00354EA8() __asm__("_func_00354EA8");
 int cf_00354EB0() __asm__("_func_00354EB0");
 int cf_00355410() __asm__("_func_00355410");
 int cf_003554A0() __asm__("_func_003554A0");
@@ -1169,11 +1143,6 @@ int cf_003680F8() __asm__("_func_003680F8");
 int cf_00368128() __asm__("_func_00368128");
 int cf_003681E0() __asm__("_func_003681E0");
 int cf_00368398() __asm__("_func_00368398");
-int cf_003683A8() __asm__("_func_003683A8");
-int cf_00368420() __asm__("_func_00368420");
-int cf_00368498() __asm__("_func_00368498");
-int cf_003684E8() __asm__("_func_003684E8");
-int cf_00368518() __asm__("_func_00368518");
 int cf_003685A0() __asm__("_func_003685A0");
 int cf_00368628() __asm__("_func_00368628");
 int cf_00369DE8() __asm__("_func_00369DE8");
@@ -1570,31 +1539,13 @@ int cf_0039B2B8() __asm__("_func_0039B2B8");
 int cf_0039B3A0() __asm__("_func_0039B3A0");
 int cf_0039BB38() __asm__("_func_0039BB38");
 int cf_0039BBE0() __asm__("_func_0039BBE0");
-int cf_0039BCA8() __asm__("_func_0039BCA8");
-int cf_0039BD50() __asm__("_func_0039BD50");
 int cf_0039C318() __asm__("_func_0039C318");
-int cf_0039CDA8() __asm__("_func_0039CDA8");
 int cf_0039D7C8() __asm__("_func_0039D7C8");
-int cf_0039E9B0() __asm__("_func_0039E9B0");
-int cf_0039EC40() __asm__("_func_0039EC40");
-int cf_0039ECD0() __asm__("_func_0039ECD0");
-int cf_0039EE78() __asm__("_func_0039EE78");
-int cf_0039F0C0() __asm__("_func_0039F0C0");
-int cf_0039F200() __asm__("_func_0039F200");
-int cf_0039F368() __asm__("_func_0039F368");
-int cf_003A0308() __asm__("_func_003A0308");
-int cf_003A04B0() __asm__("_func_003A04B0");
-int cf_003A0600() __asm__("_func_003A0600");
-int cf_003A06B0() __asm__("_func_003A06B0");
-int cf_003A0900() __asm__("_func_003A0900");
 int cf_003A09E8() __asm__("_func_003A09E8");
-int cf_003A1330() __asm__("_func_003A1330");
-int cf_003A1628() __asm__("_func_003A1628");
 int cf_003A1E10() __asm__("_func_003A1E10");
 int cf_003A2130() __asm__("_func_003A2130");
 int cf_003A3900() __asm__("_func_003A3900");
 int cf_003A3930() __asm__("_func_003A3930");
-int cf_003A39B0() __asm__("_func_003A39B0");
 int cf_003A3AE0() __asm__("_func_003A3AE0");
 int cf_003A3F10() __asm__("_func_003A3F10");
 int cf_003A4280() __asm__("_func_003A4280");
@@ -1604,15 +1555,12 @@ int cf_003A4360() __asm__("_func_003A4360");
 int cf_003A4600() __asm__("_func_003A4600");
 int cf_003A4650() __asm__("_func_003A4650");
 int cf_003A49A0() __asm__("_func_003A49A0");
-int cf_003A4AA8() __asm__("_func_003A4AA8");
 int cf_003A4CF0() __asm__("_func_003A4CF0");
 int cf_003A4D80() __asm__("_func_003A4D80");
 int cf_003A4DA0() __asm__("_func_003A4DA0");
-int cf_003A4E00() __asm__("_func_003A4E00");
 int cf_003A4E48() __asm__("_func_003A4E48");
 int cf_003A4E68() __asm__("_func_003A4E68");
 int cf_003A4F00() __asm__("_func_003A4F00");
-int cf_003A4FC8() __asm__("_func_003A4FC8");
 int cf_003A5288() __asm__("_func_003A5288");
 int cf_003A53F0() __asm__("_func_003A53F0");
 int cf_003A5760() __asm__("_func_003A5760");
@@ -1623,7 +1571,6 @@ int cf_003A5F70() __asm__("_func_003A5F70");
 int cf_003A5FD8() __asm__("_func_003A5FD8");
 int cf_003A6368() __asm__("_func_003A6368");
 int cf_003A65C0() __asm__("_func_003A65C0");
-int cf_003A6638() __asm__("_func_003A6638");
 int cf_003A68C8() __asm__("_func_003A68C8");
 int cf_003A6B70() __asm__("_func_003A6B70");
 int cf_003A6CE0() __asm__("_func_003A6CE0");
@@ -1636,17 +1583,11 @@ int cf_003A9608() __asm__("_func_003A9608");
 int cf_003A9640() __asm__("_func_003A9640");
 int cf_003A9738() __asm__("_func_003A9738");
 int cf_003A9758() __asm__("_func_003A9758");
-int cf_003A9780() __asm__("_func_003A9780");
 int cf_003A9850() __asm__("_func_003A9850");
 int cf_003A98A0() __asm__("_func_003A98A0");
 int cf_003A98E8() __asm__("_func_003A98E8");
 int cf_003A99A8() __asm__("_func_003A99A8");
 int cf_003A9D80() __asm__("_func_003A9D80");
-int cf_003AA850() __asm__("_func_003AA850");
-int cf_003AA8D0() __asm__("_func_003AA8D0");
-int cf_003AA9B8() __asm__("_func_003AA9B8");
-int cf_003AAA38() __asm__("_func_003AAA38");
-int cf_003AAF40() __asm__("_func_003AAF40");
 int cf_003AAF70() __asm__("_func_003AAF70");
 int cf_003AB198() __asm__("_func_003AB198");
 int cf_003AB1F0() __asm__("_func_003AB1F0");
@@ -1657,10 +1598,8 @@ int cf_003ACE18() __asm__("_func_003ACE18");
 int cf_003AD4D8() __asm__("_func_003AD4D8");
 int cf_003ADDA8() __asm__("_func_003ADDA8");
 int cf_003ADF00() __asm__("_func_003ADF00");
-int cf_003ADFD8() __asm__("_func_003ADFD8");
 int cf_003AE2B8() __asm__("_func_003AE2B8");
 int cf_003AE2D8() __asm__("_func_003AE2D8");
-int cf_003AE330() __asm__("_func_003AE330");
 int cf_003AE5A8() __asm__("_func_003AE5A8");
 int cf_003AE850() __asm__("_func_003AE850");
 int cf_003AEAE8() __asm__("_func_003AEAE8");
@@ -1674,7 +1613,6 @@ int cf_003AFAE0() __asm__("_func_003AFAE0");
 int cf_003AFD18() __asm__("_func_003AFD18");
 int cf_003AFD78() __asm__("_func_003AFD78");
 int cf_003AFEC8() __asm__("_func_003AFEC8");
-int cf_003B0428() __asm__("_func_003B0428");
 int cf_003B05A8() __asm__("_func_003B05A8");
 int cf_003B1DB0() __asm__("_func_003B1DB0");
 int cf_003B1FA8() __asm__("_func_003B1FA8");
@@ -1697,8 +1635,6 @@ int cf_003B6B78() __asm__("_func_003B6B78");
 int cf_003B6FD0() __asm__("_func_003B6FD0");
 int cf_003B7238() __asm__("_func_003B7238");
 int cf_003B73D0() __asm__("_func_003B73D0");
-int cf_003B7668() __asm__("_func_003B7668");
-int cf_003B77E0() __asm__("_func_003B77E0");
 int cf_003B7850() __asm__("_func_003B7850");
 int cf_003B7C98() __asm__("_func_003B7C98");
 int cf_003B7EE8() __asm__("_func_003B7EE8");
@@ -1720,7 +1656,6 @@ int cf_003BEB58() __asm__("_func_003BEB58");
 int cf_003BEBA0() __asm__("_func_003BEBA0");
 int cf_003BEC40() __asm__("_func_003BEC40");
 int cf_003BECB0() __asm__("_func_003BECB0");
-int cf_003BEE58() __asm__("_func_003BEE58");
 int cf_003BF268() __asm__("_func_003BF268");
 int cf_003BFB10() __asm__("_func_003BFB10");
 int cf_003C0190() __asm__("_func_003C0190");
@@ -1812,10 +1747,8 @@ int cf_003D5F88() __asm__("_func_003D5F88");
 int cf_003D6D18() __asm__("_func_003D6D18");
 int cf_003D80A8() __asm__("_func_003D80A8");
 int cf_003D8AB0() __asm__("_func_003D8AB0");
-int cf_003D8B48() __asm__("_func_003D8B48");
 int cf_003DA0C0() __asm__("_func_003DA0C0");
 int cf_003DD7C8() __asm__("_func_003DD7C8");
-int cf_003DD7D8() __asm__("_func_003DD7D8");
 int cf_003DDBC8() __asm__("_func_003DDBC8");
 int cf_003DDD70() __asm__("_func_003DDD70");
 int cf_003DEC40() __asm__("_func_003DEC40");
@@ -1893,7 +1826,6 @@ int cf_003F3708() __asm__("_func_003F3708");
 int cf_003F3720() __asm__("_func_003F3720");
 int cf_003F3738() __asm__("_func_003F3738");
 int cf_003F3748() __asm__("_func_003F3748");
-int cf_003F3758() __asm__("_func_003F3758");
 int cf_003F3A68() __asm__("_func_003F3A68");
 int cf_003F4EA0() __asm__("_func_003F4EA0");
 int cf_003F7158() __asm__("_func_003F7158");
@@ -2325,7 +2257,6 @@ int cf_0046F6F8() __asm__("_func_0046F6F8");
 int cf_0046FA10() __asm__("_func_0046FA10");
 int cf_0046FFE8() __asm__("_func_0046FFE8");
 int cf_00470068() __asm__("_func_00470068");
-int cf_00472940() __asm__("_func_00472940");
 int cf_00475488() __asm__("_func_00475488");
 int cf_00475D98() __asm__("_func_00475D98");
 int cf_00475DA8() __asm__("_func_00475DA8");
@@ -3678,7 +3609,9 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0033EAB8u, "iiiiifi" },
     { 0x0033FD88u, "iiiif" },
     { 0x00340470u, "fif" },
+    { 0x00340550u, "iif" },
     { 0x003405E8u, "iif" },
+    { 0x00340950u, "iiiiiif" },
     { 0x00341068u, "iiiif" },
     { 0x003411D0u, "iiiiif" },
     { 0x00341710u, "iiif" },
@@ -4107,7 +4040,6 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003AD628u, "iif" },
     { 0x003ADCE8u, "iiif" },
     { 0x003ADFD8u, "iif" },
-    { 0x003AE330u, "iiiiiiiiif" },
     { 0x003AE538u, "iiff" },
     { 0x003AED70u, "iifff" },
     { 0x003AEF18u, "iiffii" },
@@ -18926,58 +18858,6 @@ int gr_0026AD68_238(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
 L_0026AD68:;
     v0 = 0x006A0000;
     v0 = v0 + -24032;
-    return v0;
-    return v0;
-}
-
-/* mWindowEvent__rc_class (0x0026B930) */
-int gr_0026B930_239(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mWindowEvent__rc_class");
-int gr_0026B930_239(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("mWindowEvent__rc_class");
-L_0026B930:;
-    v0 = 0x006A0000;
-    v0 = v0 + -23808;
-    return v0;
-    return v0;
-}
-
-/* mXml__rc_class (0x0026C588) */
-int gr_0026C588_240(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mXml__rc_class");
-int gr_0026C588_240(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("mXml__rc_class");
-L_0026C588:;
-    v0 = 0x006A0000;
-    v0 = v0 + -23744;
-    return v0;
-    return v0;
-}
-
-/* func_0026DC30__LoadKanjiFont (0x0026DC20) */
-int gr_0026DC20_241(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0026DC30__LoadKanjiFont");
-int gr_0026DC20_241(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0026DC30__LoadKanjiFont");
-L_0026DC20:;
-    return v0;
-    return v0;
-}
-
-/* func_0026DC30__UnloadKanjiFont (0x0026DC28) */
-int gr_0026DC28_242(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0026DC30__UnloadKanjiFont");
-int gr_0026DC28_242(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0026DC30__UnloadKanjiFont");
-L_0026DC28:;
     return v0;
     return v0;
 }

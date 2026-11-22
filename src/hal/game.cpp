@@ -16,6 +16,8 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <atomic>
 #include <cstring>
 #include <map>
@@ -48,6 +50,17 @@ std::atomic<unsigned> g_stubCalls{ 0 };
 
 // Called by every generated stub (a PS2 function with no native source yet).
 static std::map<uint32_t, uint64_t> g_stubCounts;
+// printf-style log line from game code (a debugging aid for overrides)
+extern "C" void gt4_dbg(const char* fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    Log("dbg: %s", buf);
+}
+
 extern "C" void gt4_unimplemented(unsigned address, const char* name)
 {
     g_stubCalls++;

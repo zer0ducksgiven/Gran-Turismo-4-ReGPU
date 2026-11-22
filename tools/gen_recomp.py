@@ -263,6 +263,9 @@ SIG_EXTRA = {
     0x003CFA98: ("i", "iiif"),
     0x003934A0: ("i", "iiiff"),     # RaceSoundPlay(SePlayer&, SystemSoundEffect, int, float, float) (GT HD)      # Pitmen::update(int, DynamicsConductor*, float) (GT HD)
     0x003D6D30: ("i", "if"),        # data-only (a vtable slot): RaceCarModel::virtual_02 calls it fn(this, dt)
+    # RacePS2Base::render_cars(buf, aux, view, car, t): reads t0 (only cars with that index, -1 all)
+    # and f12 (the frame time); func_0033EAB8 calls it through the vtable in this order
+    0x00340950: ("i", "iiiiif"),
 }
 # Signatures this generator worked out itself (tools/recomp_synth_sigs.json, rewritten by each
 # run): a function whose code reads f12.. while no declaration gives it float parameters (the
@@ -1533,6 +1536,13 @@ def candidates():
             for cname, label in re.findall(r'\b(\w+)\s*\([^;{)]*\)\s*__asm__\("_(\w+)"\)\s*;', text):
                 if re.search(r'\b' + cname + r'\s*\([^;{)]*\)\s*\{', text):
                     native.add(label)
+    # an override (src/game/override) is a deliberate native: it replaces the recompiled copy a
+    # stale candidate would keep (func_00340550 needs its float time, which its recompiled
+    # pointer call drops)
+    for f in (ROOT / "src" / "game" / "override").rglob("*.c*"):
+        for name in re.findall(r'^\s*extern\s+"C"\s+[\w\s\*]+?\b(func_[0-9A-F]{8}|\w+__\w+)\s*\([^;{]*\)\s*(?:throw\(\))?\s*\{',
+                               f.read_text(errors="replace"), re.M):
+            native.add(name)
     # the PS2 newlib's fwrite/fclose/close/... must not take over the host C runtime's names
     crt = set((ROOT / "tools" / "crt_names.txt").read_text().split())
     return [(a, n) for n, a in sorted(seen.items(), key=lambda x: x[1]) if n not in native and "_" + n not in crt]

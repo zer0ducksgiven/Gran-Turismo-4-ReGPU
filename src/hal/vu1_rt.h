@@ -284,6 +284,7 @@ VU_INLINE int32_t VuFtoi(float x, float scale)
 }
 
 void GifPath1(const uint8_t* mem, uint32_t qaddr);
+extern uint32_t g_path1Kicks; // XGKICKs so far (GT4_VU1_STATS)
 
 // the translated programs: run from `pc` (byte address) to the end (E bit); returns the address
 // after the end, or 0xFFFFFFFF if `pc` isn't a translated entry
