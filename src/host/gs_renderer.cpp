@@ -39,7 +39,7 @@ constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
 constexpr UINT kSrvs = 4096; // shader-visible descriptors: targets and cached textures
-constexpr UINT kConsts = 32; // the shader's cbuffer C, in 32-bit values
+constexpr UINT kConsts = 36; // the shader's cbuffer C, in 32-bit values
 
 struct Vertex
 {
@@ -50,7 +50,7 @@ struct Vertex
 };
 
 const char* kShader = R"(
-cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; };
+cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; };
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 SamplerState samp : register(s0);
@@ -101,15 +101,28 @@ float4 Texel(int2 tc) {
     uint x = GsWrap(tc.x, tw, uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, th, uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
     return m0.x > 0.5 ? MemTexel(x, y) : tex.Load(int3(x, y, 0));
 }
+// One GS texel of a render target bound whole: CLAMP within TW x TH, read at the GS pixel's first
+// target sample (m3.xy target samples per GS pixel)
+float4 FbTexel(int2 tc) {
+    uint x = GsWrap(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
+    return tex.Load(int3(x * uint(m3.x), y * uint(m3.y), 0));
+}
 // The GS's texture filter (TEX1, m5: MMAG linear, MMIN linear, LCM, K; m0.w: L): LOD from Q
 // (LCM 0) or K alone (LCM 1); LOD <= 0 magnifies (MMAG), else minifies (MMIN). Bilinear takes
 // the four texels around uv - half a texel, weighted in the 1/16ths UVs carry.
 float4 Sampled(float2 uv, float q) {
-    if (m5.x < -0.5)
-        return tex.Sample(samp, uv);
-    float2 size = m1.xy;
     float lod = m5.z > 0.5 ? m5.w : log2(1.0 / max(abs(q), 1e-30)) * exp2(m0.w) + m5.w;
     bool bilinear = lod <= 0.0 ? m5.x > 0.5 : m5.y > 0.5;
+    if (m6.z > 0.5) { // a render target bound whole (m6.xy: its GS size, the UVs' unit)
+        if (!bilinear)
+            return tex.Sample(samp, uv); // at the target's own scale: an upscaled copy keeps its detail
+        float2 f = uv * m6.xy - 0.5;
+        float2 i0 = floor(f + 1.0 / 64.0);
+        float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
+        int2 a = int2(i0);
+        return lerp(lerp(FbTexel(a), FbTexel(a + int2(1, 0)), w.x), lerp(FbTexel(a + int2(0, 1)), FbTexel(a + int2(1, 1)), w.x), w.y);
+    }
+    float2 size = m1.xy;
     if (!bilinear)
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
     float2 f = uv * size - 0.5;
@@ -935,9 +948,10 @@ void GsRendererFrame()
                                               float(s), float(sy), float(p0.clamp & 15), (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f,
                                               float((p0.clamp >> 4) & 0x3FF), float((p0.clamp >> 14) & 0x3FF), float((p0.clamp >> 24) & 0x3FF), float((p0.clamp >> 34) & 0x3FF),
                                               // m5: TEX1 MMAG linear, MMIN linear (LINEAR, LINEAR_MIPMAP_*: the base level filtered), LCM, K (signed 7.4)
-                                              // (-1: a render target bound whole at its own scale, sampled by normalised UVs)
-                                              fb ? -1.0f : float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
-                                              float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f };
+                                              float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
+                                              float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
+                                              // m6: a render target bound whole: its GS size (the UVs' unit), on
+                                              float(kTargetW), float(kTargetH), fb ? 1.0f : 0.0f, 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
