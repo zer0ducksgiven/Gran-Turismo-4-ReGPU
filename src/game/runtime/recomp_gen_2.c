@@ -4066,7 +4066,7 @@ L_00351550:;
     { int c_ = 0 == 0; *(char *)(s0 + 69) = v0; if (c_) goto L_003516A0; }
 L_003515A0:;
     a0 = 0;
-    f0 = FI(cff_00351358(a0, a1, a2, a3, t0, t1, t2, t3));
+    f0 = FI(cff_00351358(a0, f12, a1, a2, a3, t0, t1, t2));
     f1 = f0;
     at = 0x3C8E0000;
     at = at | 14563;
@@ -4103,7 +4103,7 @@ L_00351600:;
     { int c_ = 0 == 0; *(char *)(s0 + 68) = v1; if (c_) goto L_003516A0; }
 L_00351640:;
     a0 = 0;
-    f0 = FI(cff_00351358(a0, a1, a2, a3, t0, t1, t2, t3));
+    f0 = FI(cff_00351358(a0, f12, a1, a2, a3, t0, t1, t2));
     f1 = f0;
     at = 0x3C8E0000;
     at = at | 14563;
@@ -7658,8 +7658,8 @@ L_00368574:;
 }
 
 /* func_00368628 (0x00368628) */
-int gr_00368628_575(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00368628");
-int gr_00368628_575(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+float gr_00368628_575(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00368628");
+float gr_00368628_575(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8545,8 +8545,8 @@ L_0036946C:;
     f22 = *(int *)(sp + 128);
     f21 = *(int *)(sp + 120);
     f20 = *(int *)(sp + 112);
-    return v0;
-    return v0;
+    return FL(f0);
+    return FL(f0);
 }
 
 /* func_0036A758 (0x0036A758) */
@@ -10113,7 +10113,7 @@ L_0036DA3C:;
     { int c_ = 0 == 0; f21 = FI(FL(f21) + FL(f0)); if (c_) goto L_0036DA74; }
 L_0036DA68:;
     a0 = s5;
-    f0 = FI(cff_003554A0(a0, a1, a2, a3, t0, t1, t2, t3));
+    f0 = FI(cff_003554A0(a0, f12, a1, a2, a3, t0, t1, t2));
     f21 = f0;
 L_0036DA74:;
     v1 = *(unsigned char *)(s1 + 1314);
@@ -13239,7 +13239,7 @@ L_0037DA18:;
     { int c_ = 0 == 0;  if (c_) goto L_0037DA8C; }
 L_0037DA58:;
     s0 = s4 + 420;
-    v0 = cf_004A79D8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004A79D8(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
     f12 = *(int *)(s4 + 424);
     v0 = cf_004A7988(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
     f12 = *(int *)(s0 + 0);

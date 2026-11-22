@@ -207,9 +207,27 @@ DWORD WINAPI ExecWatchThread(LPVOID)
 {
     std::set<DWORD> armed, dataArmed;
     DWORD dataAddr = 0;
+    // GT4_WATCH_VPTR=<vptr>:<delta>:<offset> (hex): once an object whose vtable pointer is <vptr>
+    // turns up in RAM at p (0x01000000-0x02000000), write-watch p - delta + offset in every thread
+    // (objects whose address differs from run to run: the race conductor is 679CE8:10140:...)
+    char vw[64];
+    DWORD vptr = 0, vdelta = 0, voff = 0;
+    if (GetEnvironmentVariableA("GT4_WATCH_VPTR", vw, sizeof(vw)))
+        sscanf(vw, "%lx:%lx:%lx", &vptr, &vdelta, &voff);
     for (;;)
     {
         Sleep(200);
+        if (vptr && !g_execDataAddr)
+            for (DWORD p = 0x01000000 + vdelta; p < 0x02000000; p += 4)
+                if (*reinterpret_cast<const volatile DWORD*>(uintptr_t(p)) == vptr)
+                {
+                    g_watchAbs = p - vdelta + voff;
+                    g_watchOffset = 1;
+                    g_execDataOwner = 0;
+                    g_execDataAddr = g_watchAbs;
+                    Log("watch: object with vptr %08lX at %08lX: watching %08lX, holds %08lX", vptr, p - vdelta, g_watchAbs, RamWord(g_watchAbs));
+                    break;
+                }
         if (g_execDataAddr != dataAddr)
             dataArmed.clear(), dataAddr = g_execDataAddr;
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -264,7 +282,11 @@ void ExecWatchStart()
 {
     char buf[96];
     if (!GetEnvironmentVariableA("GT4_WATCH_EXEC", buf, sizeof(buf)))
+    {
+        if (GetEnvironmentVariableA("GT4_WATCH_VPTR", buf, sizeof(buf)))
+            CreateThread(nullptr, 0, ExecWatchThread, nullptr, 0, nullptr);
         return;
+    }
     char* save = nullptr;
     for (char* t = strtok_s(buf, ",", &save); t && g_execCount < 3; t = strtok_s(nullptr, ",", &save))
     {

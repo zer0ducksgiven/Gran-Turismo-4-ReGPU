@@ -1148,6 +1148,15 @@ def translate(start):
                 if certain and need and set(need) <= PTHRU and list(need) == list(range(12, 12 + len(need))):
                     WANT[int(target_expr[3:], 16)] = need
                     raise Skip("float pass-through to a callee declared without floats")
+        if not fa and target_expr[:3] == "cf_":
+            # none loaded since the last call in listing order, but the callee is declared with
+            # floats: they were loaded on another path, in a branch delay slot (func_0036D818
+            # sets f12 in the slot of the branch to 0x36DA68 and calls func_003554A0(car, x))
+            sig = fsig(target_expr)
+            if sig is not None and "f" in sig:
+                full = list(range(12, 12 + sig.count("f")))
+                if all(f in fw for f in full):
+                    fa = full
         if fa:
             sig = fsig(target_expr)
             if sig is not None and target_expr[:3] == "cf_" and int(target_expr[3:], 16) in SIG_EXTRA:
@@ -1234,7 +1243,7 @@ def translate(start):
                     + (" h_v0 = (int)(r_ >> 32);" if 2 in S64 else "") + " }")
         expr = call(f"cf_{tgt:08X}", kind)
         k = sig(tgt)
-        if (k and k[0] == "f") or (not k and f0_read_after(a)):
+        if (k and k[0] == "f") or (not k and (tgt in FRET_T or f0_read_after(a))):
             fret.add(tgt)
             used_f.add(0)
             fw.add(0)
@@ -1463,6 +1472,10 @@ def translate(start):
         if 0 not in fw:
             raise Skip("float result unset")
         ret = "f"
+    elif not own and start in FRET_T and 0 in fw:
+        # no declaration, but its callers read f0 after the call (func_00463EA8's 1.0f scale):
+        # it returns a float, as cff_ (st0) expects
+        ret = "f"
     elif 0 in fw and 0 not in fr_ and not fret:
         raise Skip("float result")
     elif wown and wown[0] == "w":
@@ -1672,8 +1685,9 @@ def main():
                 if not (k and "f" in k[1]):
                     WANT[a] = need
         stubs = candidates()
+        nfret = len(FRET_T)
         out, skipped, decls, okay = one_pass(stubs, want, quiet=True)
-        changed = False
+        changed = len(FRET_T) != nfret
         for a, v in list(SYNTH.items()):  # one that did not translate after all: forget it
             if v[2] not in okay:
                 del SYNTH[a]
@@ -1707,6 +1721,7 @@ def main():
 
 NOSYNTH = set()
 FEEDBACK = set()
+FRET_T = set()  # targets some caller treats as float-returning (calls through cff_)
 
 
 def one_pass(stubs, want, quiet):
@@ -1736,6 +1751,7 @@ def one_pass(stubs, want, quiet):
         for c in calls:
             # unprototyped: a signature with floats can run past eight arguments
             decls.add(f'int cf_{c:08X}() __asm__("_func_{c:08X}");')
+        FRET_T.update(fret)
         for c in fret:
             # unprototyped: a signature with floats can run past eight arguments
             decls.add(f'float cff_{c:08X}() __asm__("_func_{c:08X}");')

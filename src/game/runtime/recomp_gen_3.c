@@ -17590,7 +17590,7 @@ L_003CCCE0:;
     { int c_ = 0 == 0; s0 = s0 + 1; if (c_) goto L_003CCDBC; }
 L_003CCDB0:;
     a0 = s1;
-    v0 = cf_003D4A88(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_003D4A88(a0, a1, f12, f13, a2, a3, t0, t1);
     s0 = s0 + 1;
 L_003CCDBC:;
     v0 = s0 < 2;
