@@ -554,6 +554,8 @@ float cff_004860E8() __asm__("_func_004860E8");
 float cff_004A5ED8() __asm__("_func_004A5ED8");
 float cff_004A5F00() __asm__("_func_004A5F00");
 float cff_004A5F48() __asm__("_func_004A5F48");
+float cff_004A8AD0() __asm__("_func_004A8AD0");
+float cff_004A8BB0() __asm__("_func_004A8BB0");
 float cff_004AC400() __asm__("_func_004AC400");
 float cff_00578598() __asm__("_func_00578598");
 float cff_00579548() __asm__("_func_00579548");
@@ -9299,8 +9301,8 @@ L_00472740:;
 }
 
 /* func_004729D0 (0x004729D0) */
-int gr_004729D0_1045(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in) __asm__("_func_004729D0");
-int gr_004729D0_1045(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in)
+float gr_004729D0_1045(int f12_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_004729D0");
+float gr_004729D0_1045(int f12_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9312,13 +9314,13 @@ L_004729D0:;
     at = at | 30450;
     f0 = at;
     f0 = FI(FL(f12) * FL(f0));
-    return v0;
-    return v0;
+    return FL(f0);
+    return FL(f0);
 }
 
 /* func_004729E8 (0x004729E8) */
-int gr_004729E8_1046(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in) __asm__("_func_004729E8");
-int gr_004729E8_1046(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in)
+float gr_004729E8_1046(int f12_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_004729E8");
+float gr_004729E8_1046(int f12_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9330,8 +9332,8 @@ L_004729E8:;
     at = at | 18874;
     f0 = at;
     f0 = FI(FL(f12) * FL(f0));
-    return v0;
-    return v0;
+    return FL(f0);
+    return FL(f0);
 }
 
 /* func_00478A80 (0x00478A80) */

@@ -276,6 +276,13 @@ SIG_EXTRA = {
     0x00121DD0: ("i", "iiiiff"),    # func_001226C8: (obj, i, callback, entry, f12, f13)
     0x0038E7F8: ("i", "iiif"),      # RacePS2Base::render_reflection_cars: (ctx, env, tex, f12)
     0x0049F658: ("i", "fff"),       # func_0049F7A0: (x, y, z)
+    # Leaf float(float) functions whose result is f0: worked out from the code alone they returned
+    # v0 (an int), and their callers lost the result. 4A8AD0 / 4A8BB0 are a fast log / exp: the
+    # race's colour LUT (a gamma 0.82 curve) came out as an identity and the race drew too dark
+    0x004A8AD0: ("f", "f"),         # ln(x)
+    0x004A8BB0: ("f", "f"),         # exp(x)
+    0x004729D0: ("f", "f"),         # x * 0.98618
+    0x004729E8: ("f", "f"),         # x * 0.73550
 }
 # Signatures this generator worked out itself (tools/recomp_synth_sigs.json, rewritten by each
 # run): a function whose code reads f12.. while no declaration gives it float parameters (the

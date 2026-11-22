@@ -554,6 +554,8 @@ float cff_004860E8() __asm__("_func_004860E8");
 float cff_004A5ED8() __asm__("_func_004A5ED8");
 float cff_004A5F00() __asm__("_func_004A5F00");
 float cff_004A5F48() __asm__("_func_004A5F48");
+float cff_004A8AD0() __asm__("_func_004A8AD0");
+float cff_004A8BB0() __asm__("_func_004A8BB0");
 float cff_004AC400() __asm__("_func_004AC400");
 float cff_00578598() __asm__("_func_00578598");
 float cff_00579548() __asm__("_func_00579548");
