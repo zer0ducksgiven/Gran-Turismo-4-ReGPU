@@ -29,6 +29,11 @@ extern unsigned gt4_vu0_r; /* VU0 R (vrinit / vrnext), defined in the first chun
 extern unsigned gt4_vu0_clip; /* VU0 clip flag (vi18), defined in the first chunk */
 #define VR gt4_vu0_r
 static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }
+/* VU vmax / vmini order the bit patterns as sign-magnitude numbers (no NaN on the VU: 0x7FFFFFFF, the
+   games' 'largest float', is a NaN to x86 and would win or lose every compare) */
+static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }
+static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
+static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
 extern char cp_00166666[] __asm__("_func_00166666");
 extern char cp_001742F0[] __asm__("_func_001742F0");
 extern char cp_001C2000[] __asm__("_func_001C2000");
@@ -4567,7 +4572,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x004331F8u, "iif" },
     { 0x00433348u, "iiiif" },
     { 0x0044DBC0u, "iiff" },
-    { 0x0044DC10u, "iff" },
+    { 0x0044DC10u, "iiff" },
     { 0x0044DC90u, "iiff" },
     { 0x0044DDF8u, "iifff" },
     { 0x0044DF20u, "iffff" },

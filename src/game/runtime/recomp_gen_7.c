@@ -29,6 +29,11 @@ extern unsigned gt4_vu0_r; /* VU0 R (vrinit / vrnext), defined in the first chun
 extern unsigned gt4_vu0_clip; /* VU0 clip flag (vi18), defined in the first chunk */
 #define VR gt4_vu0_r
 static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }
+/* VU vmax / vmini order the bit patterns as sign-magnitude numbers (no NaN on the VU: 0x7FFFFFFF, the
+   games' 'largest float', is a NaN to x86 and would win or lose every compare) */
+static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }
+static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
+static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
 extern char cp_00166666[] __asm__("_func_00166666");
 extern char cp_001742F0[] __asm__("_func_001742F0");
 extern char cp_001C2000[] __asm__("_func_001C2000");
@@ -3477,50 +3482,6 @@ int cf_0060DD00() __asm__("_func_0060DD00");
 int cf_0060E250() __asm__("_func_0060E250");
 int cf_006112C0() __asm__("_func_006112C0");
 
-/* func_004A2750 (0x004A2750) */
-int gr_004A2750_1118(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_004A2750");
-int gr_004A2750_1118(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_004A2750");
-    int f0 = 0, f1 = 0, f12 = 0;
-    f12 = f12_in;
-    int h_v0 = 0, h_v1 = 0, h_a0 = a0 >> 31, h_a1 = a1 >> 31, h_a2 = a2 >> 31, h_a3 = a3 >> 31;
-L_004A2750:;
-    at = 0x43000000;
-    f0 = at;
-    t0 = 0x70000000;
-    t0 = t0 | 8192;
-    f1 = 0;
-    a0 = a0 & 7; h_a0 = a0 >> 31;
-    f12 = FI(FL(f12) * FL(f0));
-    f12 = FI(FL(f12) > FL(f1) ? FL(f12) : FL(f1));
-    at = 0x437F0000;
-    f0 = at;
-    f12 = FI(FL(f12) < FL(f0) ? FL(f12) : FL(f0));
-    f0 = CVTW(FL(f12));
-    a2 = f0; h_a2 = a2 >> 31;
-    v0 = -15; h_v0 = v0 >> 31;
-    h_a1 = *(int *)(t0 + 420); a1 = *(int *)(t0 + 416);
-    { unsigned long long q_ = ((unsigned long long)(unsigned)h_a0 << 32 | (unsigned)a0) << 1; a0 = (int)q_; h_a0 = (int)(q_ >> 32); }
-    h_a3 = *(int *)(t0 + 476); a3 = *(int *)(t0 + 472);
-    v1 = -4081; h_v1 = v1 >> 31;
-    a1 = a1 & v0; h_a1 = h_a1 & h_v0;
-    v0 = 0x00400000; h_v0 = v0 >> 31;
-    v0 = v0 | 64; h_v0 = h_v0;
-    a1 = a1 | a0; h_a1 = h_a1 | h_a0;
-    a2 = a2 & 255; h_a2 = a2 >> 31;
-    v1 = a1 & v1; h_v1 = h_a1 & h_v1;
-    { unsigned long long q_ = ((unsigned long long)(unsigned)h_a2 << 32 | (unsigned)a2) << 4; a2 = (int)q_; h_a2 = (int)(q_ >> 32); }
-    a3 = a3 | v0; h_a3 = h_a3 | h_v0;
-    v1 = v1 | a2; h_v1 = h_v1 | h_a2;
-    *(int *)(t0 + 472) = a3; *(int *)(t0 + 476) = h_a3;
-    *(int *)(t0 + 416) = v1; *(int *)(t0 + 420) = h_v1;
-    return v0;
-    return v0;
-}
-
 /* func_004A3308 (0x004A3308) */
 int gr_004A3308_1119(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_004A3308");
 int gr_004A3308_1119(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
@@ -5419,7 +5380,7 @@ L_004A6D70:;
     { float t[4]; t[0] = vacc[0] + vf[25][0] * vf[1][1]; t[1] = vacc[1] + vf[25][1] * vf[1][1]; t[2] = vacc[2] + vf[25][2] * vf[1][1]; t[3] = vacc[3] + vf[25][3] * vf[1][1]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[27][0] * vf[0][3]; t[1] = vacc[1] + vf[27][1] * vf[0][3]; t[2] = vacc[2] + vf[27][2] * vf[0][3]; t[3] = vacc[3] + vf[27][3] * vf[0][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     VQSET(FDIV(vf[0][3], vf[1][3]));
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
     { float w_ = __builtin_fabsf(vf[1][3]); unsigned c_ = (vf[1][0] > w_) | (vf[1][0] < -w_) << 1 | (vf[1][1] > w_) << 2 | (vf[1][1] < -w_) << 3 | (vf[1][2] > w_) << 4 | (vf[1][2] < -w_) << 5; gt4_vu0_clip = ((gt4_vu0_clip << 6) | c_) & 0xFFFFFF; }
     __builtin_memcpy(((char *)(sp + 0)), vf[1], 16);
     a0 = *(int *)(sp + 12); h_a0 = a0 >> 31;
@@ -5493,10 +5454,10 @@ L_004A6E60:;
     __builtin_memcpy(vf[22], ((char *)((a0 + 4032) & ~15)), 16);
     __builtin_memcpy(vf[23], ((char *)((a0 + 4048) & ~15)), 16);
     VQSET(FDIV(vf[0][3], vf[1][3]));
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     { float t[4]; t[0] = vf[1][0] * vq; t[1] = vf[1][1] * vq; t[2] = vf[1][2] * vq; t[3] = vf[1][3] * vq; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
-    { float t[4]; t[2] = (vf[1][2] < vf[0][3] ? vf[1][2] : vf[0][3]); vf[1][2] = t[2]; }
-    { float t[4]; t[2] = (vf[1][2] > vf[3][0] ? vf[1][2] : vf[3][0]); vf[1][2] = t[2]; }
+    { float t[4]; t[2] = VMINF(vf[1][2], vf[0][3]); vf[1][2] = t[2]; }
+    { float t[4]; t[2] = VMAXF(vf[1][2], vf[3][0]); vf[1][2] = t[2]; }
     { float t[4]; t[0] = vf[21][0] * vf[0][3]; t[1] = vf[21][1] * vf[0][3]; t[2] = vf[21][2] * vf[0][3]; t[3] = vf[21][3] * vf[0][3]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[1][0] * vf[20][0]; t[1] = vacc[1] + vf[1][1] * vf[20][1]; t[2] = vacc[2] + vf[1][2] * vf[20][2]; t[3] = vacc[3] + vf[1][3] * vf[20][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     { float t[4]; t[0] = FL(CVTW(vf[1][0] * 1.0f)); t[1] = FL(CVTW(vf[1][1] * 1.0f)); t[2] = FL(CVTW(vf[1][2] * 1.0f)); t[3] = FL(CVTW(vf[1][3] * 1.0f)); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
@@ -5569,10 +5530,10 @@ L_004A7120:;
     __builtin_memcpy(vf[1], ((char *)(sp + 0)), 16);
     __builtin_memcpy(vf[2], ((char *)(sp + 16)), 16);
     VQSET(FDIV(vf[0][3], vf[1][3]));
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     { float t[4]; t[0] = vf[1][0] * vq; t[1] = vf[1][1] * vq; t[2] = vf[1][2] * vq; t[3] = vf[1][3] * vq; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     VQSET(FDIV(vf[0][3], vf[2][3]));
-    { float t[4]; t[0] = (vf[2][0] < vf[22][0] ? vf[2][0] : vf[22][0]); t[1] = (vf[2][1] < vf[22][1] ? vf[2][1] : vf[22][1]); t[2] = (vf[2][2] < vf[22][2] ? vf[2][2] : vf[22][2]); t[3] = (vf[2][3] < vf[22][3] ? vf[2][3] : vf[22][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[2][0], vf[22][0]); t[1] = VMINF(vf[2][1], vf[22][1]); t[2] = VMINF(vf[2][2], vf[22][2]); t[3] = VMINF(vf[2][3], vf[22][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
     { float t[4]; t[0] = vf[2][0] * vq; t[1] = vf[2][1] * vq; t[2] = vf[2][2] * vq; t[3] = vf[2][3] * vq; vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
     { float t[4]; t[0] = vf[21][0] * vf[0][3]; t[1] = vf[21][1] * vf[0][3]; t[2] = vf[21][2] * vf[0][3]; t[3] = vf[21][3] * vf[0][3]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[1][0] * vf[20][0]; t[1] = vacc[1] + vf[1][1] * vf[20][1]; t[2] = vacc[2] + vf[1][2] * vf[20][2]; t[3] = vacc[3] + vf[1][3] * vf[20][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }

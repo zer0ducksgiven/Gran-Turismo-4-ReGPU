@@ -758,17 +758,17 @@ def translate(start):
             if grp <= 6:  # add sub madd msub max mini mul, broadcast
                 o = [lambda k: f"{S(k)} + {TB(k)}", lambda k: f"{S(k)} - {TB(k)}",
                      lambda k: f"{ACC(k)} + {S(k)} * {TB(k)}", lambda k: f"{ACC(k)} - {S(k)} * {TB(k)}",
-                     lambda k: f"({S(k)} > {TB(k)} ? {S(k)} : {TB(k)})",
-                     lambda k: f"({S(k)} < {TB(k)} ? {S(k)} : {TB(k)})",
+                     lambda k: f"VMAXF({S(k)}, {TB(k)})",
+                     lambda k: f"VMINF({S(k)}, {TB(k)})",
                      lambda k: f"{S(k)} * {TB(k)}"][grp]
                 return put(D, [o(k) for k in range(4)])
             full = {0x1C: lambda k: f"{S(k)} * vq", 0x20: lambda k: f"{S(k)} + vq",
                     0x21: lambda k: f"{ACC(k)} + {S(k)} * vq", 0x24: lambda k: f"{S(k)} - vq",
                     0x25: lambda k: f"{ACC(k)} - {S(k)} * vq",
                     0x28: lambda k: f"{S(k)} + {T(k)}", 0x29: lambda k: f"{ACC(k)} + {S(k)} * {T(k)}",
-                    0x2A: lambda k: f"{S(k)} * {T(k)}", 0x2B: lambda k: f"({S(k)} > {T(k)} ? {S(k)} : {T(k)})",
+                    0x2A: lambda k: f"{S(k)} * {T(k)}", 0x2B: lambda k: f"VMAXF({S(k)}, {T(k)})",
                     0x2C: lambda k: f"{S(k)} - {T(k)}", 0x2D: lambda k: f"{ACC(k)} - {S(k)} * {T(k)}",
-                    0x2F: lambda k: f"({S(k)} < {T(k)} ? {S(k)} : {T(k)})"}
+                    0x2F: lambda k: f"VMINF({S(k)}, {T(k)})"}
             if fn in full:
                 return put(D, [full[fn](k) for k in range(4)])
             if fn == 0x38:  # vcallms imm15: run the VU0 micro program at imm * 8
@@ -1818,7 +1818,12 @@ def write_out(out, skipped, decls, stubs, want):
            "extern unsigned gt4_vu0_r; /* VU0 R (vrinit / vrnext), defined in the first chunk */\n"
            "extern unsigned gt4_vu0_clip; /* VU0 clip flag (vi18), defined in the first chunk */\n"
            "#define VR gt4_vu0_r\n"
-           "static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }\n")
+           "static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }\n"
+           "/* VU vmax / vmini order the bit patterns as sign-magnitude numbers (no NaN on the VU: 0x7FFFFFFF, the\n"
+           "   games' 'largest float', is a NaN to x86 and would win or lose every compare) */\n"
+           "static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }\n"
+           "static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }\n"
+           "static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }\n")
     if not want:
         head = hdr + "\n".join(sorted(decls)) + "\n\n"
         # contiguous runs of about equal size: a function stays in the same chunk from run to run

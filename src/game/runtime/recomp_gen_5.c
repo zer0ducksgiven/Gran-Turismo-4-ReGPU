@@ -29,6 +29,11 @@ extern unsigned gt4_vu0_r; /* VU0 R (vrinit / vrnext), defined in the first chun
 extern unsigned gt4_vu0_clip; /* VU0 clip flag (vi18), defined in the first chunk */
 #define VR gt4_vu0_r
 static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }
+/* VU vmax / vmini order the bit patterns as sign-magnitude numbers (no NaN on the VU: 0x7FFFFFFF, the
+   games' 'largest float', is a NaN to x86 and would win or lose every compare) */
+static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }
+static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
+static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
 extern char cp_00166666[] __asm__("_func_00166666");
 extern char cp_001742F0[] __asm__("_func_001742F0");
 extern char cp_001C2000[] __asm__("_func_001C2000");
@@ -14524,7 +14529,7 @@ L_0044DCC0:;
     { float t[4]; t[0] = vacc[0] + vf[26][0] * vf[1][2]; t[1] = vacc[1] + vf[26][1] * vf[1][2]; t[2] = vacc[2] + vf[26][2] * vf[1][2]; t[3] = vacc[3] + vf[26][3] * vf[1][2]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[27][0] * vf[0][3]; t[1] = vacc[1] + vf[27][1] * vf[0][3]; t[2] = vacc[2] + vf[27][2] * vf[0][3]; t[3] = vacc[3] + vf[27][3] * vf[0][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     VQSET(FDIV(vf[0][3], vf[1][3]));
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     { float t[4]; t[0] = vf[1][0] * vq; t[1] = vf[1][1] * vq; t[2] = vf[1][2] * vq; t[3] = vf[1][3] * vq; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     __builtin_memcpy(&v0, &vf[1][0], 4); __builtin_memcpy(&h_v0, &vf[1][1], 4); __builtin_memcpy(q_v0, &vf[1][2], 8);
     { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
@@ -14950,8 +14955,8 @@ L_004512E8:;
     { float t[4]; t[0] = vacc[0] + vf[29][0] * vf[1][1]; t[1] = vacc[1] + vf[29][1] * vf[1][1]; t[2] = vacc[2] + vf[29][2] * vf[1][1]; t[3] = vacc[3] + vf[29][3] * vf[1][1]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[30][0] * vf[1][2]; t[1] = vacc[1] + vf[30][1] * vf[1][2]; t[2] = vacc[2] + vf[30][2] * vf[1][2]; t[3] = vacc[3] + vf[30][3] * vf[1][2]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[31][0] * vf[0][3]; t[1] = vacc[1] + vf[31][1] * vf[0][3]; t[2] = vacc[2] + vf[31][2] * vf[0][3]; t[3] = vacc[3] + vf[31][3] * vf[0][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
-    { float t[4]; t[0] = (vf[2][0] < vf[1][0] ? vf[2][0] : vf[1][0]); t[1] = (vf[2][1] < vf[1][1] ? vf[2][1] : vf[1][1]); t[2] = (vf[2][2] < vf[1][2] ? vf[2][2] : vf[1][2]); t[3] = (vf[2][3] < vf[1][3] ? vf[2][3] : vf[1][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
-    { float t[4]; t[0] = (vf[3][0] > vf[1][0] ? vf[3][0] : vf[1][0]); t[1] = (vf[3][1] > vf[1][1] ? vf[3][1] : vf[1][1]); t[2] = (vf[3][2] > vf[1][2] ? vf[3][2] : vf[1][2]); t[3] = (vf[3][3] > vf[1][3] ? vf[3][3] : vf[1][3]); vf[3][0] = t[0]; vf[3][1] = t[1]; vf[3][2] = t[2]; vf[3][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[2][0], vf[1][0]); t[1] = VMINF(vf[2][1], vf[1][1]); t[2] = VMINF(vf[2][2], vf[1][2]); t[3] = VMINF(vf[2][3], vf[1][3]); vf[2][0] = t[0]; vf[2][1] = t[1]; vf[2][2] = t[2]; vf[2][3] = t[3]; }
+    { float t[4]; t[0] = VMAXF(vf[3][0], vf[1][0]); t[1] = VMAXF(vf[3][1], vf[1][1]); t[2] = VMAXF(vf[3][2], vf[1][2]); t[3] = VMAXF(vf[3][3], vf[1][3]); vf[3][0] = t[0]; vf[3][1] = t[1]; vf[3][2] = t[2]; vf[3][3] = t[3]; }
     a1 = a1 + -1;
     { int c_ = a1 != 0;  if (c_) goto L_004512E8; }
 L_00451328:;
@@ -15003,7 +15008,7 @@ L_004522D8:;
     { float t[4]; t[0] = vacc[0] + vf[26][0] * vf[1][2]; t[1] = vacc[1] + vf[26][1] * vf[1][2]; t[2] = vacc[2] + vf[26][2] * vf[1][2]; t[3] = vacc[3] + vf[26][3] * vf[1][2]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
     { float t[4]; t[0] = vacc[0] + vf[27][0] * vf[0][3]; t[1] = vacc[1] + vf[27][1] * vf[0][3]; t[2] = vacc[2] + vf[27][2] * vf[0][3]; t[3] = vacc[3] + vf[27][3] * vf[0][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     VQSET(FDIV(vf[0][3], vf[1][3]));
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     { float t[4]; t[0] = vf[1][0] * vq; t[1] = vf[1][1] * vq; t[2] = vf[1][2] * vq; t[3] = vf[1][3] * vq; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     __builtin_memcpy(&v0, &vf[1][0], 4); __builtin_memcpy(&h_v0, &vf[1][1], 4); __builtin_memcpy(q_v0, &vf[1][2], 8);
     { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }

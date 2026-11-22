@@ -29,6 +29,11 @@ extern unsigned gt4_vu0_r; /* VU0 R (vrinit / vrnext), defined in the first chun
 extern unsigned gt4_vu0_clip; /* VU0 clip flag (vi18), defined in the first chunk */
 #define VR gt4_vu0_r
 static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= -2147483648.0f ? (int)0x80000000 : (int)a; }
+/* VU vmax / vmini order the bit patterns as sign-magnitude numbers (no NaN on the VU: 0x7FFFFFFF, the
+   games' 'largest float', is a NaN to x86 and would win or lose every compare) */
+static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }
+static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
+static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
 extern char cp_00166666[] __asm__("_func_00166666");
 extern char cp_001742F0[] __asm__("_func_001742F0");
 extern char cp_001C2000[] __asm__("_func_001C2000");
@@ -9104,7 +9109,7 @@ L_003E8500:;
     v0 = v0 + 8; h_v0 = v0 >> 31;
     *(int *)(sp + 0) = v0;
 L_003E8550:;
-    { float t[4]; t[0] = (vf[1][0] < vf[22][0] ? vf[1][0] : vf[22][0]); t[1] = (vf[1][1] < vf[22][1] ? vf[1][1] : vf[22][1]); t[2] = (vf[1][2] < vf[22][2] ? vf[1][2] : vf[22][2]); t[3] = (vf[1][3] < vf[22][3] ? vf[1][3] : vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    { float t[4]; t[0] = VMINF(vf[1][0], vf[22][0]); t[1] = VMINF(vf[1][1], vf[22][1]); t[2] = VMINF(vf[1][2], vf[22][2]); t[3] = VMINF(vf[1][3], vf[22][3]); vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
     v1 = *(int *)(sp + 0); h_v1 = v1 >> 31;
     v0 = *(int *)(s2 + 0); h_v0 = v0 >> 31;
     *(int *)(v1 + 0) = v0;
