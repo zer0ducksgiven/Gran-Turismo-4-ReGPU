@@ -362,7 +362,7 @@ def function_starts():
     except Exception:
         pass
     # functions only ever reached by a tail `j` are in neither: the decomp's own files name them
-    for p in (ROOT / "build" / "game" / "src").rglob("func_????????.cpp"):
+    for p in (ROOT / "build" / "game" / "src").rglob("func_????????.c*"):  # .c and .cpp alike
         try:
             starts.add(int(p.stem[5:], 16))
         except ValueError:
