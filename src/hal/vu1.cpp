@@ -92,7 +92,7 @@ void MsCal(uint32_t entry)
         static uint64_t calls = 0, cycles = 0, ticks = 0;
         static ULONGLONG next = GetTickCount64() + 5000;
         QueryPerformanceCounter(&t1);
-        calls++, cycles += g_vu.cyc - c0, ticks += uint64_t(t1.QuadPart - t0.QuadPart);
+        calls++, cycles += uint32_t(g_vu.cyc - c0), ticks += uint64_t(t1.QuadPart - t0.QuadPart);
         if (GetTickCount64() >= next)
         {
             LARGE_INTEGER f;
@@ -123,6 +123,37 @@ uint32_t Field(const uint8_t* src, uint32_t vl, uint32_t idx, bool usn)
     }
 }
 
+// Unpack without mask, offset/difference mode or filling writes (nearly every UNPACK GT4 sends):
+// the generic loop's mask-0 mode-0 stores, with the element format fixed at compile time
+template <uint32_t VN, uint32_t VL, bool USN>
+void UnpackPlain(const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl)
+{
+    constexpr uint32_t bytesPer = (4u >> VL) * (VN + 1);
+    uint32_t cycle = 0;
+    for (uint32_t n = 0; n < num; n++, src += bytesPer)
+    {
+        uint32_t v[4];
+        for (uint32_t j = 0; j <= VN; j++)
+            v[j] = Field(src, VL, j, USN);
+        if (VN == 0) v[1] = v[2] = v[3] = v[0];
+        else if (VN == 1) { v[2] = v[0]; v[3] = v[1]; }
+        else if (VN == 2) v[3] = 0;
+        memcpy(g_data + (addr & 0x3FF) * 16, v, 16);
+        addr++;
+        if (++cycle == wl)
+        {
+            if (cl > wl)
+                addr += cl - wl;
+            cycle = 0;
+        }
+    }
+}
+template <uint32_t VN, uint32_t VL>
+void UnpackPlainU(bool usn, const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl)
+{
+    usn ? UnpackPlain<VN, VL, true>(src, addr, num, cl, wl) : UnpackPlain<VN, VL, false>(src, addr, num, cl, wl);
+}
+
 void Unpack(uint32_t code, const uint32_t* payload)
 {
     const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
@@ -132,6 +163,25 @@ void Unpack(uint32_t code, const uint32_t* payload)
     const uint8_t* src = reinterpret_cast<const uint8_t*>(payload);
     const uint32_t bytesPer = vn == 3 && vl == 3 ? 2 : (4u >> vl) * (vn + 1);
     const uint32_t cl = g_r.cl, wl = g_r.wl ? g_r.wl : 1;
+    if (!masked && g_r.mode == 0 && wl <= cl && !(vn == 3 && vl == 3))
+    {
+        switch (vn * 4 + vl)
+        {
+        case 0: return UnpackPlainU<0, 0>(usn, src, addr, num, cl, wl);
+        case 1: return UnpackPlainU<0, 1>(usn, src, addr, num, cl, wl);
+        case 2: return UnpackPlainU<0, 2>(usn, src, addr, num, cl, wl);
+        case 4: return UnpackPlainU<1, 0>(usn, src, addr, num, cl, wl);
+        case 5: return UnpackPlainU<1, 1>(usn, src, addr, num, cl, wl);
+        case 6: return UnpackPlainU<1, 2>(usn, src, addr, num, cl, wl);
+        case 8: return UnpackPlainU<2, 0>(usn, src, addr, num, cl, wl);
+        case 9: return UnpackPlainU<2, 1>(usn, src, addr, num, cl, wl);
+        case 10: return UnpackPlainU<2, 2>(usn, src, addr, num, cl, wl);
+        case 12: return UnpackPlainU<3, 0>(usn, src, addr, num, cl, wl);
+        case 13: return UnpackPlainU<3, 1>(usn, src, addr, num, cl, wl);
+        case 14: return UnpackPlainU<3, 2>(usn, src, addr, num, cl, wl);
+        default: break; // vl 3 (only V4-5 exists): the generic loop
+        }
+    }
     uint32_t cycle = 0, consumed = 0;
     for (uint32_t n = 0; n < num; n++)
     {
