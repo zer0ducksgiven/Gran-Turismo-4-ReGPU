@@ -15,7 +15,7 @@ float func_0042D430(void*,float);
 float func_0042A4A8(void*,float);
 int func_0042A828(Context*,unsigned short);
 int func_0042C300(Elem*,int,float,Context*);
-void func_0042C348(Elem*,int,float,float,Context*);
+void func_0042C348(Elem*,int,Context*,float,float); /* GT4 port: recompiled, so its arguments are a0 a1 a2 then f12 f13; in EE order the floats came first and the context arrived as a float */
 void ModelSet2__begin(Model*,void*);
 void ModelSet2__end(Model*);
 Entry *ModelSet2__searchModelName(Model*,const char*,int*);
@@ -48,7 +48,7 @@ void func_00428828(Self *self,int index,int a,int b,void *buffer,void *render,fl
   if(out) *out=time;
   ModelSet2__begin(self->model,0);
   if(mode) func_0042C300(elem,b,time,&ctx);
-  else func_0042C348(elem,b,time,blend,&ctx);
+  else func_0042C348(elem,b,&ctx,time,blend);
   if(work) {
    Entry *entries=ModelSet2__searchModelName(self->model,D_006A4BA8,&count);
    if(entries) {

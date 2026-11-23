@@ -212,6 +212,9 @@ def sig(addr):
 # float signatures (return kind, parameter kinds in declaration order) that no declaration gives
 # correctly, read off the MIPS: which of a0.. / f12.. the function reads, and its C callers' order
 SIG_EXTRA = {
+    # vertex-stream unpackers func_0049DA60 (game_native.c) tail-calls with a scale read from the
+    # stream header in f12: (target, data, count, count2, scale)
+    0x0049DCB0: ("i", "iiiif"), 0x0049DB08: ("i", "iiiif"),
     # the VU0 sin/cos family (asm): the angle in f12 goes down to func_004A7350, the results come back in vf1
     0x004A7350: ("i", "f"), 0x004A7438: ("i", "f"), 0x004A5ED8: ("f", "f"),
     # CarGeometry's getters forward to the NormalCarGeometry virtual with f12 untouched: it is

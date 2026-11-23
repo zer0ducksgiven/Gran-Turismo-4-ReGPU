@@ -2456,6 +2456,7 @@ int cf_0049CC48() __asm__("_func_0049CC48");
 int cf_0049CE40() __asm__("_func_0049CE40");
 int cf_0049CE68() __asm__("_func_0049CE68");
 int cf_0049CE88() __asm__("_func_0049CE88");
+int cf_0049D970() __asm__("_func_0049D970");
 int cf_0049E3E0() __asm__("_func_0049E3E0");
 int cf_0049E430() __asm__("_func_0049E430");
 int cf_0049E480() __asm__("_func_0049E480");

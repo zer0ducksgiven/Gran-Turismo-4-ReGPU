@@ -616,3 +616,101 @@ long long game_57F360(float f)
         v = -1, neg = 1;
     return (a >> 31) ? neg : v;
 }
+
+/* 0x00579E00: decrypts [src, src + size) into dst (in place for replays) with a float keystream
+ * seeded from key, then returns whether the checksum (func_00572C90) matches the key; the caller
+ * (func_0044D278 for the license tests' demo inputs) ignores the answer. The stream needs the EE
+ * FPU's arithmetic: mul.s rounds toward zero, div.s to nearest, and there is no infinity, so an
+ * exponent of 255 is an ordinary number and overflow saturates to 0x7FFFFFFF. The state grows
+ * every byte (scale 1..2 over a divisor 0.5..1), reaches that ceiling within 256 bytes and then
+ * cycles; with host floats (infinity, or PCSX2's 0x7F7FFFFF clamp) the rest of the stream is
+ * wrong, a demo's record count came out as garbage and loading it wrote past the end of RAM.
+ * Here the record count decrypts to 0 and the data after the first 0x100 bytes is the plain
+ * replay; the checksum still disagrees, so the first bytes are not yet bit-exact to the console.
+ * Tables: 0x00655C90 (bytes), 0x00655888 (256 floats, all in [1, 2)). */
+int func_00572C90(void *p, int size);
+/* An EE single as an exact value: m * 2^(e - 150), m 24 bits (0 for zero/denormal). */
+static unsigned ee_mant(unsigned f) { return (f & 0x7F800000) ? (f & 0x7FFFFF) | 0x800000 : 0; }
+/* Packs m * 2^(e - 150) (m nonzero, any width up to 63 bits) with sticky bits `rest`, rounding
+   to 24 bits toward zero or to nearest even, saturating and flushing like the EE FPU. */
+static unsigned ee_pack(unsigned long long m, int e, int rest, int nearest)
+{
+    int guard = 0;
+    while (m >= (1ull << 24))
+    {
+        rest |= guard;
+        guard = (int)(m & 1);
+        m >>= 1, e++;
+    }
+    while (m < (1ull << 23)) m <<= 1, e--; /* only for exact values (no rest) */
+    if (nearest && guard && (rest || (m & 1)) && ++m == (1ull << 24))
+        m >>= 1, e++;
+    if (e > 255) return 0x7FFFFFFF;
+    if (e <= 0) return 0;
+    return ((unsigned)e << 23) | ((unsigned)m & 0x7FFFFF);
+}
+static unsigned ee_mul_chop(unsigned x, unsigned y)
+{
+    const unsigned long long mx = ee_mant(x), my = ee_mant(y);
+    if (!mx || !my) return 0;
+    /* (mx * 2^(ex-150)) * (my * 2^(ey-150)) = mx*my * 2^(ex+ey-300) = (mx*my) * 2^((ex+ey-150) - 150) */
+    return ee_pack(mx * my, (int)((x >> 23) & 0xFF) + (int)((y >> 23) & 0xFF) - 150, 0, 0);
+}
+static unsigned ee_div_nearest(unsigned x, unsigned y)
+{
+    const unsigned long long mx = ee_mant(x), my = ee_mant(y);
+    if (!mx) return 0;
+    if (!my) return 0x7FFFFFFF;
+    /* mx/my in [0.5, 2): scale by 2^26 for 26-27 quotient bits, rest is the sticky bit */
+    const unsigned long long num = mx << 26;
+    const unsigned long long q = num / my;
+    const int rest = (num % my) != 0;
+    /* (mx/my) * 2^(ex-ey) = q * 2^-26 * 2^(ex-ey) = q * 2^((ex-ey+124) - 150) */
+    return ee_pack(q, (int)((x >> 23) & 0xFF) - (int)((y >> 23) & 0xFF) + 124, rest, 1);
+}
+int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key) __asm__("_func_00579E00");
+int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key)
+{
+    const unsigned char *bytes = (const unsigned char *)0x00655C90;
+    const unsigned *scale = (const unsigned *)0x00655888;
+    unsigned a = (key & 0xFFFFFF) | 0x3F000000;
+    for (int i = 0; i < size; i++)
+    {
+        const unsigned c = src[i];
+        const unsigned b = a >> 8, h = a >> 16;
+        dst[i] = (unsigned char)(c ^ b ^ a ^ h);
+        const unsigned dv = ((unsigned)bytes[a & 0xFF] << 16) | ((unsigned)bytes[b & 0xFF] << 8) | bytes[h & 0xFF] | 0x3F000000;
+        a = ee_div_nearest(ee_mul_chop(scale[c], a), dv);
+    }
+    unsigned r = (unsigned)func_00572C90(dst, size);
+    if (size)
+        r = (r & 0xFFFFFF) | ((unsigned)dst[0] << 24);
+    return r == key;
+}
+
+/* 0x0049DA60: picks the unpacker for one item of a model's vertex stream (func_0049D328, when
+ * the command's bit 0x80 is set). The item header sits at list[0] + list[4].u16 * 16: with bit
+ * 0x20 of flags a float scale, two byte counts and the data at +6 go to func_0049DCB0 (second
+ * count nonzero) or func_0049DB08, scale in f12; otherwise two u16 counts and the data at +4 go
+ * to func_0049D728 or func_0049D580. Two tail-call epilogues kept the recompiler off it (a
+ * stub returning 0, thousands of calls a frame from the license tests' driver models). */
+int func_0049DCB0(int, int, int, int, float);
+int func_0049DB08(int, int, int, int, float);
+int func_0049D728(int, int, int, int);
+int func_0049D580(int, int, int, int);
+int game_49DA60(int target, const unsigned *list, int flags) __asm__("_func_0049DA60");
+int game_49DA60(int target, const unsigned *list, int flags)
+{
+    const unsigned char *p = (const unsigned char *)(list[0] + ((const unsigned short *)list)[2] * 16u);
+    if (flags & 0x20)
+    {
+        float scale;
+        __builtin_memcpy(&scale, p, 4);
+        const int n0 = p[4], n1 = p[5];
+        const int data = (int)(p + 6);
+        return n1 ? func_0049DCB0(target, data, n0, n1, scale) : func_0049DB08(target, data, n0, 0, scale);
+    }
+    const int n0 = ((const unsigned short *)p)[0], n1 = ((const unsigned short *)p)[1];
+    const int data = (int)(p + 4);
+    return n1 ? func_0049D728(target, data, n0, n1) : func_0049D580(target, data, n0, 0);
+}

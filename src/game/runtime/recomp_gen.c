@@ -2456,6 +2456,7 @@ int cf_0049CC48() __asm__("_func_0049CC48");
 int cf_0049CE40() __asm__("_func_0049CE40");
 int cf_0049CE68() __asm__("_func_0049CE68");
 int cf_0049CE88() __asm__("_func_0049CE88");
+int cf_0049D970() __asm__("_func_0049D970");
 int cf_0049E3E0() __asm__("_func_0049E3E0");
 int cf_0049E430() __asm__("_func_0049E430");
 int cf_0049E480() __asm__("_func_0049E480");
@@ -4995,6 +4996,8 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0049B4C0u, "iiffff" },
     { 0x0049B510u, "iiiiiiiiiffff" },
     { 0x0049B528u, "iiiiiiiiiffff" },
+    { 0x0049DB08u, "iiiiif" },
+    { 0x0049DCB0u, "iiiiif" },
     { 0x0049E548u, "iiif" },
     { 0x0049EA80u, "iif" },
     { 0x0049EB90u, "iif" },
@@ -19342,6 +19345,79 @@ L_00274CF8:;
     s0 = *(int *)(sp + 0);
     s1 = *(int *)(sp + 8);
     ra = *(int *)(sp + 16);
+    return v0;
+    return v0;
+}
+
+/* mNetConfPS2__virtual_98 (0x00275A38) */
+int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mNetConfPS2__virtual_98");
+int gr_00275A38_257(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("mNetConfPS2__virtual_98");
+    char fr[16] __attribute__((aligned(16)));
+L_00275A38:;
+    sp = (int)fr;
+    *(int *)(sp + 0) = s0;
+    s0 = a0;
+    *(int *)(sp + 8) = ra;
+    a0 = *(int *)(s0 + 616);
+    v0 = cf_004ED3A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    v0 = cf_00275830(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = *(int *)(sp + 0);
+    ra = *(int *)(sp + 8);
+    return v0;
+    return v0;
+}
+
+/* mStorageMC__virtual_03 (0x00276660) */
+int gr_00276660_258(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mStorageMC__virtual_03");
+int gr_00276660_258(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("mStorageMC__virtual_03");
+L_00276660:;
+    v0 = 0x006A0000;
+    v0 = v0 + -23144;
+    return v0;
+    return v0;
+}
+
+/* mStorageMC__structor_0 (0x00276810) */
+int gr_00276810_259(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mStorageMC__structor_0");
+int gr_00276810_259(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("mStorageMC__structor_0");
+    char fr[48] __attribute__((aligned(16)));
+L_00276810:;
+    sp = (int)fr;
+    a2 = 0x006A0000;
+    *(int *)(sp + 24) = s1;
+    s1 = a0;
+    a2 = a2 + -23112;
+    a1 = 4;
+    *(int *)(sp + 16) = s0;
+    *(int *)(sp + 32) = ra;
+    a0 = 20;
+    v0 = cf_00326750(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = v0;
+    a0 = s0;
+    v0 = cf_00241C90(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = 0x00670000;
+    v1 = v1 + -31992;
+    a0 = s1;
+    *(int *)(s0 + 4) = v1;
+    a1 = sp;
+    *(int *)(sp + 0) = s0;
+    v0 = cf_00240398(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = *(int *)(sp + 16);
+    s1 = *(int *)(sp + 24);
+    ra = *(int *)(sp + 32);
     return v0;
     return v0;
 }
