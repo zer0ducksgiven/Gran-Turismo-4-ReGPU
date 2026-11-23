@@ -252,6 +252,9 @@ int game_252A50(char *self, int idx, void *win, void *target)
         const int plain = pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease;
         if (held && !now && plain)
             gt4_pad_tap_cross();
+        else if (held && !now && !pw && !*(void **)((char *)win + 0x84))
+            gt4_pad_tap_cross(); /* nothing under the pointer and nothing focused (func_0022F2A0): the
+                                  * page reads the pad itself, as the dealer's colour chips do */
         gt4_mouse_native_click(pw && !plain);
         held = now;
     }
