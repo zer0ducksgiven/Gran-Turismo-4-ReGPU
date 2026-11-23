@@ -340,9 +340,31 @@ bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 2
 
 // The left button for the UI's own mouse events while it shows its pointer (the right and middle
 // buttons stay pad buttons, hal/iop_pad.cpp)
+std::atomic<bool> g_nativeClick{};
+
+extern "C" int gt4_mouse_left_held()
+{
+    return int(g_mouseButtons & 1);
+}
+
+// Whether the widget under the pointer takes the left button as the UI's mouse button
+// (src/game/runtime/input_natives.c); otherwise a click is a Cross tap.
+extern "C" void gt4_mouse_native_click(int native)
+{
+    g_nativeClick = native != 0;
+}
+
 extern "C" int gt4_mouse_ui_buttons()
 {
-    return PresenterGamePointerShown() ? int(g_mouseButtons & 1) : -1;
+    if (!PresenterGamePointerShown())
+        return -1;
+    static bool native = false; // decided when the button goes down, kept while held (drags)
+    const bool held = g_mouseButtons & 1;
+    static bool wasHeld = false;
+    if (held && !wasHeld)
+        native = g_nativeClick;
+    wasHeld = held;
+    return held && native ? 1 : 0;
 }
 
 namespace

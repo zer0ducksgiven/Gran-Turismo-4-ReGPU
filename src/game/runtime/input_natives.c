@@ -131,7 +131,68 @@ const float *func_002314A8(void *win);   /* the cursor's bounds {x, y, w, h} */
 int gt4_mouse_moved(float *u, float *v); /* host: the Windows mouse moved; u, v 0..1 across the picture */
 void gt4_mouse_pointer_shown(void);      /* host: hide the Windows cursor while the game draws its arrow */
 void gt4_pad_tap_cross(void);            /* host: press Cross on the pad for a few frames */
+void gt4_mouse_native_click(int native); /* host: whether the left button goes to the UI as a mouse button */
+int gt4_mouse_left_held(void);           /* host: the left button is down over the window */
 extern char base_onButtonRelease[] __asm__("_mWidget__onButtonRelease");
+extern char selectBox_onKeyPress[] __asm__("_mSelectBox__onKeyPress");
+extern char optionMenu_onKeyPress[] __asm__("_mOptionMenu__virtual_71");
+int func_00265D98(void *w);              /* hidden */
+int func_002661C8(void *w);              /* insensitive */
+void func_0057CE40(void *index, int v);  /* store an index */
+void *mWidget__getRootWindow(void *w);
+void func_00235C80(void *window, void *widget); /* focus widget in its window */
+void *func_00206868(void *w);            /* first child */
+void *func_0025C300(void *w);            /* next sibling */
+void func_002DB080(void *box, void *win, int index); /* mSelectBox moveIndex: highlight + focus row */
+
+/* Port: the PC mouse's hover moves the highlight, as the keys do: a row of a select box (a dropdown's
+ * popup, menus) becomes the box's current row; any other widget takes the focus of its window, as a
+ * mouse press gives it (mWidget__onButtonPress). A click then confirms what the hover chose. */
+static void *KeyHandler(char *w)
+{
+    return *(void **)(*(char **)(w + 4) + 0x240 + 4);
+}
+
+static void HoverFocus(void *win, char *w)
+{
+    char *parent = *(char **)(w + 0x54);
+    char *a;
+    /* a row of an open dropdown (mOptionMenu, popup open at +0xFC, rows under +0xC4): its index
+     * (+0xD8) counts the shown rows before it, as func_002C8100; Enter commits the index */
+    for (a = parent; a; a = *(char **)(a + 0x54))
+        if (KeyHandler(a) == (void *)optionMenu_onKeyPress)
+        {
+            char *rows = *(char **)(a + 0xC4), *row = w, *c;
+            int index = 0;
+            if (!*(int *)(a + 0xFC) || !rows)
+                break;
+            while (row && *(char **)(row + 0x54) != rows)
+                row = *(char **)(row + 0x54);
+            if (!row || func_00265D98(row) || func_002661C8(row))
+                break;
+            for (c = (char *)func_00206868(rows); c && c != row; c = (char *)func_0025C300(c))
+                if (!func_00265D98(c))
+                    index++;
+            if (c)
+                func_0057CE40(a + 0xD8, index);
+            break;
+        }
+    if (parent && KeyHandler(parent) == (void *)selectBox_onKeyPress)
+    {
+        int index = 0;
+        char *c;
+        for (c = (char *)func_00206868(parent); c && c != w; c = (char *)func_0025C300(c))
+            index++;
+        if (c && *(int *)(parent + 0xBC) != index)
+            func_002DB080(parent, win, index);
+        return;
+    }
+    {
+        void *root = mWidget__getRootWindow(w);
+        if (root)
+            func_00235C80(root, w);
+    }
+}
 
 static void *VCall(char *o, int slot, int arg)
 {
@@ -171,15 +232,23 @@ int game_252A50(char *self, int idx, void *win, void *target)
 
     if (info[0] != 0)
         func_00231020(win, (float)info[2], (float)info[3]);
-    /* Port: a widget that does nothing on a mouse click of its own (its button release is mWidget's,
-     * e.g. the Home icons, which open on Cross) gets a Cross tap when the left button comes up over
-     * it, after the press has focused it: a PC click. Buttons and scroll arrows act on the release. */
+    /* Port: a widget that does nothing on a mouse click of its own (its button release is mWidget's:
+     * the Home icons, list and dropdown rows, which act on Cross) gets a Cross tap when the left
+     * button comes up over it instead of the UI's mouse press (which focuses it, already done by the
+     * hover, and closes a dropdown's popup on its own current row). Widgets with their own release
+     * handler (buttons, scroll arrows) get the UI's mouse press and release. */
     {
         static int held;
-        const int now = info[0] != 0 && (*(unsigned short *)((char *)info + 4) & 1);
+        const int now = gt4_mouse_left_held();
         char *pw = *(char **)((char *)win + 0x88); /* under the pointer (func_0022F350) */
-        if (held && !now && pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease)
+        static char *hovered;
+        if (pw && pw != hovered && *(int *)((char *)win + 0x1D48))
+            HoverFocus(win, pw);
+        hovered = pw;
+        const int plain = pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease;
+        if (held && !now && plain)
             gt4_pad_tap_cross();
+        gt4_mouse_native_click(pw && !plain);
         held = now;
     }
     /* Port: the PC mouse points the cursor directly (the PS2 one only moves by the USB mouse's or the
