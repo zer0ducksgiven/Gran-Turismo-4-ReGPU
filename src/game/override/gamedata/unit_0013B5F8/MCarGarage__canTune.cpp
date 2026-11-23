@@ -20,7 +20,7 @@ void func_003285F8(void *);
 int func_00441248(int);
 long long func_004454C0(int);
 int func_004478F8(long long, int *, int);
-int func_00448788(int,int *,int *);
+int func_00448788(long long,int *,int *); /* the 64-bit spec row id */
 int func_00448DC8(const char *);
 Name *func_005C11A8(...);
 }
