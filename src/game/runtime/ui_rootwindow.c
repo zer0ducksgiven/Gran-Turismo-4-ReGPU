@@ -170,13 +170,15 @@ void game_22FFD0(char *self)
     }
 
     /* Port: while the PC mouse is in use the cursor shows on every screen with a cursor model, also
-     * where the game keeps it hidden (+0x1D48), and turns to the angle the focus gives it (+0x1D34),
-     * which the game only eases to at the end of the glide that mouse mode skips. */
+     * where the game keeps it hidden (+0x1D48), and keeps the arrow's resting tilt, which the game
+     * only eases to at the end of the glide that mouse mode skips. */
     if (I32(self, 0x1D08) != 0 && (I32(self, 0x1D48) != 0 || gt4_mouse_pointer_wanted()))
     {
         if (gt4_mouse_mode() && I32(self, 0x1D40) == 0)
         {
-            const float tz = F32(self, 0x1D34);
+            /* the PC mouse: the arrow keeps the tilt it rests at on the PS2 (-22.5 degrees, as the
+             * focus glide leaves it on the menus); some pages aim the glide at 0, upright */
+            const float tz = -22.5f;
             float dz = tz - F32(sz, 8);
             if (!(0.0f <= dz)) dz = -dz;
             if (dz < 1.0f) F32(sz, 8) = tz;

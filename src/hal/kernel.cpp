@@ -548,6 +548,7 @@ int Dispatch(int n, int a0, int a1, int a2, int a3)
         return 0;
     case 0x04: // Exit
         Log("kernel: Exit(%d)", a0);
+        LogFlush();
         ExitProcess(a0);
     case 0x10: return AddHandler(g_intc, a0, uint32_t(a1), a2, uint32_t(a3)); // AddIntcHandler
     case 0x11: return RemoveHandler(g_intc, a1);                              // RemoveIntcHandler(cause, id)

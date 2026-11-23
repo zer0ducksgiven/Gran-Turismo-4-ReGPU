@@ -146,9 +146,28 @@ void game_231508(char *self, void *w)
     e[13] = p[13] * func_00267DB0(w); /* +0x34 alpha */
     if (func_00265D98(w))
         func_002665A0(w, func_00266590(func_0025C2A0(w)));
-    if ((*(int *)(self + 0x1D48) || gt4_mouse_pointer_wanted()) && !*(int *)(self + 0x1D40)) /* port: also the PC mouse's pointer */
-        func_002311D0(self, w);
-    MouseSelectRow(self, w, depth, e, (*(int *)(self + 0x1D48) || gt4_mouse_pointer_wanted()) && !*(int *)(self + 0x1D40));
+    {
+        /* Port: the rect is the widget's unscaled one, which the pointer's hit test then misses on a
+         * scaled widget: the mouse's zoomed-out GT Mode map (func_002D3610). For the test only, a
+         * scaled, unrotated widget's rect comes from the matrix it draws with. */
+        const int pointer = (*(int *)(self + 0x1D48) || gt4_mouse_pointer_wanted()) && !*(int *)(self + 0x1D40);
+        float keep[4];
+        const int scaled = pointer && (m[0] != 1.0f || m[4] != 1.0f) && m[1] == 0.0f && m[3] == 0.0f;
+        for (i = 0; i < 4; i++)
+            keep[i] = e[i];
+        if (scaled)
+        {
+            e[0] = m[6];
+            e[1] = m[7];
+            e[2] *= m[0];
+            e[3] *= m[4];
+        }
+        if (pointer) /* port: also the PC mouse's pointer */
+            func_002311D0(self, w);
+        MouseSelectRow(self, w, depth, e, pointer);
+        for (i = 0; i < 4; i++)
+            e[i] = keep[i];
+    }
     func_002318C0(self, w);
 }
 

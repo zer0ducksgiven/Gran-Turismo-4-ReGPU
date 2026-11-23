@@ -18,12 +18,24 @@ struct func_002D3610_arg0 {
     s32 unkC0;
 };
 
+/* The content's scale (mWidget__setScale: +0x6C, flag 0x200000 at +0x94). */
+static void SetContentScale(s32 content, f32 k) {
+    f32 v[2];
+    if (*(f32 *)(content + 0x6C) == k && *(f32 *)(content + 0x70) == k)
+        return;
+    v[0] = k;
+    v[1] = k;
+    mWidget__setScale((struct mWidget *)content, v);
+}
+
 /* Port: with the PC mouse, hovering focuses the widget under the pointer, and following that focus
  * would scroll the content (the GT Mode map) out from under it. In mouse mode the content scrolls
- * only while the pointer is near the scroll area's edges instead, like a PC map. */
+ * only while the pointer is near the scroll area's edges instead, like a PC map. Content larger
+ * than the view both ways (the map) is also zoomed out to just cover the view: the game never clears
+ * behind it, so it must still cover all of it. The scale pivots on the content's centre. */
 static s32 MouseEdgeScroll(struct func_002D3610_arg0 *arg0, s32 root, f32 *outX, f32 *outY) {
     f32 px, py, rx, ry, rw, rh, cx, cy, cw, ch, curX, curY;
-    f32 edgeX, edgeY, dx = 0.0f, dy = 0.0f, tx, ty;
+    f32 edgeX, edgeY, dx = 0.0f, dy = 0.0f, tx, ty, k = 1.0f, offX, offY;
 
     if (arg0->unkC0 == 0)
         return 0;
@@ -31,30 +43,39 @@ static s32 MouseEdgeScroll(struct func_002D3610_arg0 *arg0, s32 root, f32 *outX,
     func_0025BAA0(arg0->unkBC, &rx, &ry, &rw, &rh);
     func_0025B500(arg0->unkC0, &cx, &cy, &cw, &ch);
     func_0025B430(arg0->unkC0, &curX, &curY);
-    if (px < rx || py < ry || px > rx + rw || py > ry + rh)
-        return 0;
-    edgeX = rw * 0.12f;
-    edgeY = rh * 0.12f;
-    if (px < rx + edgeX)
-        dx = px - (rx + edgeX);
-    else if (px > rx + rw - edgeX)
-        dx = px - (rx + rw - edgeX);
-    if (py < ry + edgeY)
-        dy = py - (ry + edgeY);
-    else if (py > ry + rh - edgeY)
-        dy = py - (ry + rh - edgeY);
-    tx = curX - dx * 2.0f;
-    ty = curY - dy * 2.0f;
-    if (tx < rw - cw)
-        tx = rw - cw;
+    if (cw > rw && ch > rh) {
+        k = rw / cw;
+        if (rh / ch > k)
+            k = rh / ch;
+    }
+    SetContentScale(arg0->unkC0, k);
+    /* the scaled content's top-left is its position plus this */
+    offX = cw * 0.5f * (1.0f - k);
+    offY = ch * 0.5f * (1.0f - k);
+    if (px >= rx && py >= ry && px <= rx + rw && py <= ry + rh) {
+        edgeX = rw * 0.12f;
+        edgeY = rh * 0.12f;
+        if (px < rx + edgeX)
+            dx = px - (rx + edgeX);
+        else if (px > rx + rw - edgeX)
+            dx = px - (rx + rw - edgeX);
+        if (py < ry + edgeY)
+            dy = py - (ry + edgeY);
+        else if (py > ry + rh - edgeY)
+            dy = py - (ry + rh - edgeY);
+    }
+    tx = curX + offX - dx * 2.0f;
+    ty = curY + offY - dy * 2.0f;
+    if (tx < rw - cw * k)
+        tx = rw - cw * k;
     if (tx > 0.0f)
         tx = 0.0f;
-    if (ty < rh - ch)
-        ty = rh - ch;
+    if (ty < rh - ch * k)
+        ty = rh - ch * k;
     if (ty > 0.0f)
         ty = 0.0f;
-    *outX = tx;
-    *outY = ty;
+    *outX = tx - offX;
+    *outY = ty - offY;
     return 1;
 }
 
@@ -67,6 +88,8 @@ s32 func_002D3610(struct func_002D3610_arg0 *arg0, s32 arg1, s32 arg2) {
         if (temp_v0 != 0) {
             if (gt4_mouse_mode())
                 return MouseEdgeScroll(arg0, temp_v0, (f32 *)arg1, (f32 *)arg2);
+            if (arg0->unkC0 != 0)
+                SetContentScale(arg0->unkC0, 1.0f); /* keys again: the map back at its size */
             temp_v0_2 = func_00235C00(temp_v0);
             if (temp_v0_2 != 0) {
                 func_002D3430(arg0, temp_v0_2, arg1, arg2);
