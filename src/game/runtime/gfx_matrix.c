@@ -227,3 +227,35 @@ void game_4A79B0p(float deg) __asm__("__Z13func_004A79B0f");
 void game_4A79B0p(float deg) { Rotate(2, 0, deg); }
 void game_4A79D8p(float deg) __asm__("__Z13func_004A79D8f");
 void game_4A79D8p(float deg) { Rotate(0, 1, deg); }
+
+/* 0x004AC034: copy 64 bytes (a matrix) from src to dst (lq/sq, or ldl/ldr + sdl/sdr when either side
+ * is not 16-byte aligned); v0 = dst & 0xF from the delay slot. func_004A7B18 loads a matrix into
+ * scratchpad +0x2B60 with it. The unaligned-dst path stores the third doubleword's high part with
+ * `sdl $t1, 0xA7($a0)` where 0x17 was meant; kept, as the game does it. */
+static void Sdr(u8 *a, unsigned long long r) /* low bytes of r up to a's doubleword end */
+{
+    unsigned k = (unsigned)a & 7, i;
+    for (i = 0; i <= 7 - k; i++)
+        a[i] = (u8)(r >> (8 * i));
+}
+static void Sdl(u8 *b, unsigned long long r) /* high bytes of r from b's doubleword start up to b */
+{
+    unsigned k = (unsigned)b & 7, i;
+    for (i = 0; i <= k; i++)
+        (b - k)[i] = (u8)(r >> (8 * (7 - k + i)));
+}
+int game_4AC034(u8 *dst, const u8 *src) __asm__("_func_004AC034");
+int game_4AC034(u8 *dst, const u8 *src)
+{
+    unsigned long long d[8];
+    unsigned i;
+    __builtin_memcpy(d, src, 64);
+    if (((unsigned)dst & 0xF) == 0)
+        __builtin_memcpy(dst, d, 64);
+    else
+        for (i = 0; i < 8; i++) {
+            Sdr(dst + 8 * i, d[i]);
+            Sdl(dst + 8 * i + (i == 2 ? 0x97 : 7), d[i]);
+        }
+    return (int)((unsigned)dst & 0xF);
+}
