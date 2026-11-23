@@ -10,6 +10,8 @@ void func_00230EC0(s32, f32 *, f32 *);
 void func_0025B430(s32, f32 *, f32 *);
 void func_0025B500(s32, f32 *, f32 *, f32 *, f32 *);
 void func_0025BAA0(s32, f32 *, f32 *, f32 *, f32 *);
+const f32 *func_002314A8(void *); /* the root window's rect */
+extern void *gt4_ui_pointer_window; /* runtime/input_natives.c: the window the PC mouse points on */
 extern int gt4_mouse_mode(void); /* host: the mouse moved since the last key or pad button */
 
 struct func_002D3610_arg0 {
@@ -30,52 +32,57 @@ static void SetContentScale(s32 content, f32 k) {
 
 /* Port: with the PC mouse, hovering focuses the widget under the pointer, and following that focus
  * would scroll the content (the GT Mode map) out from under it. In mouse mode the content scrolls
- * only while the pointer is near the scroll area's edges instead, like a PC map. Content larger
- * than the view both ways (the map) is also zoomed out to just cover the view: the game never clears
- * behind it, so it must still cover all of it. The scale pivots on the content's centre. */
+ * only while the pointer is near the screen's edges instead, like a PC map. The map sits in a nested
+ * root window whose own pointer never moves, so the pointer comes from the mouse's window. */
 static s32 MouseEdgeScroll(struct func_002D3610_arg0 *arg0, s32 root, f32 *outX, f32 *outY) {
     f32 px, py, rx, ry, rw, rh, cx, cy, cw, ch, curX, curY;
-    f32 edgeX, edgeY, dx = 0.0f, dy = 0.0f, tx, ty, k = 1.0f, offX, offY;
+    f32 edgeX, edgeY, dx = 0.0f, dy = 0.0f, tx, ty;
+    s32 win;
 
     if (arg0->unkC0 == 0)
         return 0;
-    func_00230EC0(root, &px, &py);
+    win = gt4_ui_pointer_window ? (s32)gt4_ui_pointer_window : root;
+    func_00230EC0(win, &px, &py);
+    if (win != root) {
+        const f32 *b = func_002314A8((void *)root); /* the nested root's rect, in the pointer's window */
+        px -= b[0];
+        py -= b[1];
+    }
     func_0025BAA0(arg0->unkBC, &rx, &ry, &rw, &rh);
     func_0025B500(arg0->unkC0, &cx, &cy, &cw, &ch);
     func_0025B430(arg0->unkC0, &curX, &curY);
-    if (cw > rw && ch > rh) {
-        k = rw / cw;
-        if (rh / ch > k)
-            k = rh / ch;
-    }
-    SetContentScale(arg0->unkC0, k);
-    /* the scaled content's top-left is its position plus this */
-    offX = cw * 0.5f * (1.0f - k);
-    offY = ch * 0.5f * (1.0f - k);
-    if (px >= rx && py >= ry && px <= rx + rw && py <= ry + rh) {
-        edgeX = rw * 0.12f;
-        edgeY = rh * 0.12f;
-        if (px < rx + edgeX)
-            dx = px - (rx + edgeX);
-        else if (px > rx + rw - edgeX)
-            dx = px - (rx + rw - edgeX);
-        if (py < ry + edgeY)
-            dy = py - (ry + edgeY);
-        else if (py > ry + rh - edgeY)
-            dy = py - (ry + rh - edgeY);
-    }
-    tx = curX + offX - dx * 2.0f;
-    ty = curY + offY - dy * 2.0f;
-    if (tx < rw - cw * k)
-        tx = rw - cw * k;
+    SetContentScale(arg0->unkC0, 1.0f);
+    /* the screen's edges count too: the help bar below the map is outside its view */
+    if (px < rx)
+        px = rx;
+    if (px > rx + rw)
+        px = rx + rw;
+    if (py < ry)
+        py = ry;
+    if (py > ry + rh)
+        py = ry + rh;
+    edgeX = rw * 0.12f;
+    edgeY = rh * 0.12f;
+    if (px < rx + edgeX)
+        dx = px - (rx + edgeX);
+    else if (px > rx + rw - edgeX)
+        dx = px - (rx + rw - edgeX);
+    if (py < ry + edgeY)
+        dy = py - (ry + edgeY);
+    else if (py > ry + rh - edgeY)
+        dy = py - (ry + rh - edgeY);
+    tx = curX - dx * 2.0f;
+    ty = curY - dy * 2.0f;
+    if (tx < rw - cw)
+        tx = rw - cw;
     if (tx > 0.0f)
         tx = 0.0f;
-    if (ty < rh - ch * k)
-        ty = rh - ch * k;
+    if (ty < rh - ch)
+        ty = rh - ch;
     if (ty > 0.0f)
         ty = 0.0f;
-    *outX = tx - offX;
-    *outY = ty - offY;
+    *outX = tx;
+    *outY = ty;
     return 1;
 }
 

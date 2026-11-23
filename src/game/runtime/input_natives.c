@@ -114,6 +114,9 @@ struct PacketBuffer game_5666E0(char *self)
 struct VEntry { short delta, index; void *fn; }; /* gcc 2.96 vtable entry */
 
 void func_00231020(void *win, float dx, float dy);
+/* Port: the window the PC mouse's pointer lives on. A nested root window (the GT Mode map's) keeps a
+ * pointer of its own that never moves; src/game/override/ui/mScrollWindow/func_002D3610.c reads this. */
+void *gt4_ui_pointer_window;
 void func_00230EC0(void *win, float *x, float *y);
 void *func_00326750(int size, int align, const char *name);
 void func_0026BB40(void *ev, void *win, void *target); /* event base ctor */
@@ -265,6 +268,7 @@ int game_252A50(char *self, int idx, void *win, void *target)
         }
     }
     func_00230EC0(win, &x, &y);
+    gt4_ui_pointer_window = win;
     list = (int *)VCall(self, 0x1F0, idx); /* a1 is junk on the PS2 here */
     stamp = (u32)list[0x88 / 4];
 
