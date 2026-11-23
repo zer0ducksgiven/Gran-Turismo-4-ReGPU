@@ -68,6 +68,46 @@ int CallRpc(uint32_t client, uint32_t fno, uint32_t mode, void* send, uint32_t s
 }
 }
 
+namespace
+{
+// The IOP's module loader (loadfile, server 0x80000006). Modules are never loaded here (the EE's
+// load calls are native no-ops, src/game/runtime/game_native.c), so stopping and unloading one
+// succeed at once. The EE library first asks for the server's version (function 0xFF) and retries
+// every call forever unless it is "3000" (or "...."): leaving a GT Mode country page stops its
+// media module this way, and answering zeros hung the game there.
+int LoadFile(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+{
+    uint32_t out[2] = {0, 0};
+    const uint32_t id = send && ssize >= 4 ? *static_cast<const uint32_t*>(send) : 0;
+    switch (fno)
+    {
+    case 0xFF: // version
+        memcpy(out, "3000", 4);
+        break;
+    case 7: // stop module {id, arg length, ...} -> {id, the module's stop result}
+        out[0] = id;
+        out[1] = 1; // NO_RESIDENT_END
+        break;
+    case 8: // unload module {id} -> {id}
+        out[0] = id;
+        break;
+    default:
+        Log("iop: loadfile function %u (send %u, recv %u) answered with zeros", fno, ssize, rsize);
+        break;
+    }
+    if (recv && rsize)
+    {
+        memset(recv, 0, rsize);
+        memcpy(recv, out, rsize < sizeof out ? rsize : sizeof out);
+    }
+    return 0;
+}
+struct LoadFileRegistration
+{
+    LoadFileRegistration() { hal::RegisterRpcServer(0x80000006, LoadFile); }
+} g_loadFileRegistration;
+}
+
 extern "C" int gt4_sif_bind(uint32_t client, uint32_t sid) { return hal::BindRpc(client, sid) ? 0 : -1; }
 extern "C" int gt4_sif_call(uint32_t client, uint32_t fno, uint32_t mode, void* send, uint32_t ssize, void* recv, uint32_t rsize)
 {
