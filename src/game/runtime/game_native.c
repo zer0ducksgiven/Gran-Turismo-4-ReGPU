@@ -562,3 +562,13 @@ void game_49FFA0(unsigned char *c)
     *(int *)(c + 0x2D8) = 0;
     *(int *)0x00628DC0 = 0x00628DC8;
 }
+
+/* 0x004AC260 / 0x004AC334: the fast VU0 sine and cosine (a quadrant reduction by 2/pi, then a
+ * polynomial on VU0; asm-only in the decomp). mColorFace draws its filled circles with them
+ * (func_00285690), which collapsed to a point while they were link stubs returning 0. */
+float sinf(float);
+float cosf(float);
+float game_4AC260(float a) __asm__("_func_004AC260");
+float game_4AC260(float a) { return sinf(a); }
+float game_4AC334(float a) __asm__("_func_004AC334");
+float game_4AC334(float a) { return cosf(a); }

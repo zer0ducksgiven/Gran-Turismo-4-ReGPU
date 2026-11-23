@@ -434,7 +434,9 @@ void Upload(const uint8_t* data, uint32_t qwc)
     // The pages this chunk writes are stamped only if it changes what they hold: the game sends
     // the same textures again every frame, and those need no new decode.
     const uint32_t firstRow = dsay + g_trxY;
-    const uint32_t rows = uint32_t((g_trxX + std::min<uint64_t>(total / bits, g_trxLeft) + rrw - 1) / rrw);
+    // GS coordinates are 11 bits: a corrupt transfer (garbage VIF data) can claim billions of rows,
+    // which hung the GS thread here marking pages
+    const uint32_t rows = uint32_t(std::min<uint64_t>(2048, (g_trxX + std::min<uint64_t>(total / bits, g_trxLeft) + rrw - 1) / rrw));
     auto stamp = [&] {
         for (uint32_t y = firstRow & ~7u; y < firstRow + rows; y += 8)
             for (uint32_t x = dsax & ~7u; x < dsax + rrw; x += 8)
