@@ -438,7 +438,6 @@ float cff_0038E468() __asm__("_func_0038E468");
 float cff_00391AF0() __asm__("_func_00391AF0");
 float cff_00391CD8() __asm__("_func_00391CD8");
 float cff_00393CF0() __asm__("_func_00393CF0");
-float cff_00395228() __asm__("_func_00395228");
 float cff_00395400() __asm__("_func_00395400");
 float cff_003955E8() __asm__("_func_003955E8");
 float cff_003A4338() __asm__("_func_003A4338");
@@ -1557,8 +1556,6 @@ int cf_00394D48() __asm__("_func_00394D48");
 int cf_00394E70() __asm__("_func_00394E70");
 int cf_00394ED8() __asm__("_func_00394ED8");
 int cf_00395078() __asm__("_func_00395078");
-int cf_00395228() __asm__("_func_00395228");
-int cf_003952C0() __asm__("_func_003952C0");
 int cf_00395380() __asm__("_func_00395380");
 int cf_00395400() __asm__("_func_00395400");
 int cf_003955E8() __asm__("_func_003955E8");
@@ -14643,13 +14640,13 @@ L_003BA000:;
 }
 
 /* RaceInformation__setCourseCode (0x003BB4E8) */
-int gr_003BB4E8_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__setCourseCode");
-int gr_003BB4E8_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BB4E8_702(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__setCourseCode");
+int gr_003BB4E8_702(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
     if (gt4_recomp_tracing) gt4_recomp_enter("RaceInformation__setCourseCode");
-    int h_a1 = a1 >> 31;
+    int h_a1 = h_a1_in;
     char fr[16] __attribute__((aligned(16)));
 L_003BB4E8:;
     sp = (int)fr;

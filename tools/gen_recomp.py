@@ -338,6 +338,10 @@ WANT = {}  # address -> float registers it needs, noted where a translation gave
 # functions nothing declares whose 64-bit parameters the code shows (return kind, parameters)
 WSIG_EXTRA = {
     0x00395078: "iiw",  # (course, course code): RaceBase__initialize passes ld 0x78, handed on to setCourse
+    # (info, course code) tail-called on to RaceSpec::setCourse: as int the code lost its table word
+    # (0x22), IsExistID refused it and the race kept the default course (Swiss Alps raced Tsukuba)
+    0x003BB4E8: "iiw",  # RaceInformation::setCourseCode
+    0x003D5B88: "iiw",  # RaceNetRallyBattleInformation virtual 03 (the same forwarder, ICF-named)
 }
 
 

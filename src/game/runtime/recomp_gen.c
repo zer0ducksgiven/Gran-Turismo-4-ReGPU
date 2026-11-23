@@ -438,7 +438,6 @@ float cff_0038E468() __asm__("_func_0038E468");
 float cff_00391AF0() __asm__("_func_00391AF0");
 float cff_00391CD8() __asm__("_func_00391CD8");
 float cff_00393CF0() __asm__("_func_00393CF0");
-float cff_00395228() __asm__("_func_00395228");
 float cff_00395400() __asm__("_func_00395400");
 float cff_003955E8() __asm__("_func_003955E8");
 float cff_003A4338() __asm__("_func_003A4338");
@@ -1557,8 +1556,6 @@ int cf_00394D48() __asm__("_func_00394D48");
 int cf_00394E70() __asm__("_func_00394E70");
 int cf_00394ED8() __asm__("_func_00394ED8");
 int cf_00395078() __asm__("_func_00395078");
-int cf_00395228() __asm__("_func_00395228");
-int cf_003952C0() __asm__("_func_003952C0");
 int cf_00395380() __asm__("_func_00395380");
 int cf_00395400() __asm__("_func_00395400");
 int cf_003955E8() __asm__("_func_003955E8");
@@ -5055,6 +5052,8 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x004AB2E8u, "ifff" },
     { 0x004ABE10u, "iiiif" },
     { 0x004AC118u, "fff" },
+    { 0x004AC260u, "ff" },
+    { 0x004AC334u, "ff" },
     { 0x004AC41Cu, "if" },
     { 0x00547A20u, "if" },
     { 0x00547A88u, "if" },

@@ -572,3 +572,29 @@ float game_4AC260(float a) __asm__("_func_004AC260");
 float game_4AC260(float a) { return sinf(a); }
 float game_4AC334(float a) __asm__("_func_004AC334");
 float game_4AC334(float a) { return cosf(a); }
+
+/* 0x00498E48: blends two colour tables into an item's output by the weight t at +0x18
+ * (A*t + B*(1-t) per byte, 12-bit fixed point as pmulth/pmaddh do it), then clears the dirty
+ * byte at +0x1F. Tables are 8-byte entries {?, u32 *colours}; +0x10/+0x12 pick A and B,
+ * +0x4 is the colour count, +0x8 the output. Called per item by func_00498F18. */
+void game_498E48(char *it) __asm__("_func_00498E48");
+void game_498E48(char *it)
+{
+    if (*(unsigned char *)(it + 0x1F) == 0) return;
+    char *tables = *(char **)(it + 0xC);
+    const unsigned int *a = *(unsigned int **)(tables + *(unsigned short *)(it + 0x10) * 8 + 4);
+    const unsigned int *b = *(unsigned int **)(tables + *(unsigned short *)(it + 0x12) * 8 + 4);
+    unsigned int *out = *(unsigned int **)(it + 0x8);
+    int w = (int)(*(float *)(it + 0x18) * 4096.0f);
+    short wa = (short)w, wb = (short)(0x1000 - w);
+    unsigned short n = *(unsigned short *)(it + 0x4);
+    for (int i = 0; i < n; i++) {
+        unsigned int r = 0;
+        for (int k = 0; k < 32; k += 8) {
+            int sum = (int)((a[i] >> k) & 0xFF) * wa + (int)((b[i] >> k) & 0xFF) * wb;
+            r |= ((((unsigned int)sum) >> 12) & 0xFF) << k;
+        }
+        out[i] = r;
+    }
+    *(unsigned char *)(it + 0x1F) = 0;
+}
