@@ -24,8 +24,8 @@ extern "C" void * func_0015F3E0(void *, void *);
 extern "C" void func_0015F388(void *, s32);
 extern "C" f32 __floatdisf(s64);
 extern "C" f32 func_00472C28(void *, f32);
-extern "C" s32 func_0057F360(f32);
-extern "C" void func_0042E7E8(s32, void *, s32);
+extern "C" long long func_0057F360(f32); /* __fixsfdi */
+extern "C" void func_0042E7E8(long long, void *, s32);
 extern "C" void * func_005A5DC8(void *, s32);
 extern "C" char * func_005C2560(Rep *);
 extern "C" s32 func_0057F260(void *);

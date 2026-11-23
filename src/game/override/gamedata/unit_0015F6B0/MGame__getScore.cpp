@@ -18,7 +18,7 @@ struct S00659988 {
 
 extern Rep D_00659FA8;
 extern "C" void func_0015F3E0(void *, int);
-extern "C" void func_0042E7E8(int, void *, s32);
+extern "C" void func_0042E7E8(long long, void *, s32);
 extern "C" void func_0015F388(void *, s32);
 extern "C" char * func_005C2560(Rep *);
 extern "C" s32 func_0057F260(void *);

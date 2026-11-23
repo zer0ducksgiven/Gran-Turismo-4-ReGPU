@@ -934,6 +934,10 @@ static void X87SyscallProbe(int number)
     }
 }
 
+// COP0 Status as game code reads it (mfc0, src/game/include/gt4port_prelude.h): IE and EIE on in a
+// thread, off while interrupt handlers run
+extern "C" unsigned gt4_cop0_status() { return g_inHandler ? 0 : 0x10001; }
+
 extern "C" int gt4_syscall(int number, int a0, int a1, int a2, int a3)
 {
     X87SyscallProbe(number);

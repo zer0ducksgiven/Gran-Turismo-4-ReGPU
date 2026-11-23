@@ -598,3 +598,21 @@ void game_498E48(char *it)
     }
     *(unsigned char *)(it + 0x1F) = 0;
 }
+
+/* 0x0057F360: libgcc's __fixsfdi (float -> 64-bit integer), from the disassembly: truncates
+ * toward zero, |x| < 1 gives 0, and |x| >= 2^64 gives -1 (positive) or 1 (negative). A link
+ * stub returned eax only, so GT Mode's status page printed mileage with a garbage high word. */
+long long game_57F360(float f) __asm__("_func_0057F360");
+long long game_57F360(float f)
+{
+    unsigned a;
+    __builtin_memcpy(&a, &f, 4);
+    const int e = (a >> 23) & 0xFF;
+    const unsigned long long m = e < 0x7F ? 0 : (unsigned long long)((a & 0x7FFFFF) | 0x800000);
+    const int s = e - 150;
+    long long v = s >= 0 ? (long long)(m << (s & 63)) : (long long)(m >> ((-s) & 63));
+    long long neg = -v;
+    if (e >= 0xBF)
+        v = -1, neg = 1;
+    return (a >> 31) ? neg : v;
+}

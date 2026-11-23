@@ -142,8 +142,8 @@ NO_OPS = re.compile(r"^(sync(\.[lp])?|ei|di|vnop|nop|sync\.[lp]; ?ei)$")
 def mips_replacement(tmpl, outs, ins):
     if NO_OPS.match(tmpl):
         return "((void)0)"
-    if tmpl == "mfc0 %0, $12" and outs:
-        return f"({outs[0]}) = 0"  # COP0 Status: interrupts are host-side
+    if re.sub(r",\s*", ", ", tmpl) == "mfc0 %0, $12" and outs:
+        return f"({outs[0]}) = gt4_cop0_status()"  # COP0 Status: IE | EIE in a thread, 0 in a handler
     m = re.match(r"^([a-z0-9.]+)\s+(.*)$", tmpl)
     if not m or m.group(1) not in MIPS_RULES:
         return None

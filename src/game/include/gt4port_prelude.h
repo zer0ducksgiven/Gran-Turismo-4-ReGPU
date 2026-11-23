@@ -9,6 +9,14 @@
  * target's is 4, so the importer rewrites `long` to `long long` (tools/port_import.py). */
 _Static_assert(sizeof(void *) == 4, "game code is built for a 32-bit target");
 
+/* mfc0 Status: game threads run with interrupts on (IE | EIE); inside an interrupt handler chain
+ * they are off. libstream picks its i-syscalls and its 2 ms back-off sleep by bit 0, and a
+ * constant 0 made its polling threads spin without sleeping (src/hal/kernel.cpp). */
+#ifdef __cplusplus
+extern "C"
+#endif
+unsigned gt4_cop0_status(void);
+
 /* plzcw: leading sign bits of a 32-bit word, minus one (0..31). */
 static inline unsigned __gt4_plzcw(unsigned x)
 {
