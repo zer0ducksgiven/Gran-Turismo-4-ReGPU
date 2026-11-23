@@ -340,6 +340,8 @@ extern "C" void gt4_mouse_pointer_shown()
 
 void PresenterKeyInput() { g_mouseMode = false; }
 extern "C" int gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
+// The pointer shows on every screen while the mouse is in use (from a move until a key is pressed).
+extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 
 bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250; }
 

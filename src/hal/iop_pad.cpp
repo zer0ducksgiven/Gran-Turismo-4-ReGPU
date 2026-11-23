@@ -138,6 +138,14 @@ extern "C" int gt4_scripted_char()
 
 // The mouse wheel as d-pad taps: each notch presses Up/Down (Left/Right for a horizontal wheel or
 // Shift+wheel) for 3 frames and releases it for 3, so the game's menus see one step per notch.
+// The menu shows a horizontal list with the focus (src/game/runtime/ui_natives.c reports it every
+// frame it draws one): the wheel then steps it left/right. Lapses when no such list is drawn.
+std::atomic<double> g_wheelHorizontalAt{ -1.0 };
+extern "C" void gt4_mouse_wheel_horizontal(int on)
+{
+    g_wheelHorizontalAt = on ? ScriptNow() : -1.0;
+}
+
 uint16_t WheelButtons()
 {
     static int pending[2] = {};   // [0] vertical (+ up), [1] horizontal (+ right)
@@ -160,7 +168,11 @@ uint16_t WheelButtons()
             {
                 const bool positive = pending[axis] > 0;
                 pending[axis] += positive ? -1 : 1;
-                tapBit = axis == 0 ? (positive ? 4 : 6) : (positive ? 5 : 7); // up/down, right/left
+                const double at = g_wheelHorizontalAt;
+                if (axis == 0 && at >= 0 && now < at + 0.25)
+                    tapBit = positive ? 7 : 5; // a horizontal list: wheel up = left, down = right
+                else
+                    tapBit = axis == 0 ? (positive ? 4 : 6) : (positive ? 5 : 7); // up/down, right/left
                 pressing = true, phaseEnd = now + 3 / 59.94;
                 break;
             }

@@ -44,6 +44,7 @@ extern void func_00267930(void *, void *);
 extern void func_0025BA68(void *, float, float);
 extern void func_0024B248(void *, int);
 extern int gt4_mouse_mode(void); /* host: the mouse moved since the last key or pad button */
+extern int gt4_mouse_pointer_wanted(void); /* host: mouse mode, and the mouse moved in the last seconds */
 
 #define I32(p, o) (*(int *)((char *)(p) + (o)))
 #define F32(p, o) (*(float *)((char *)(p) + (o)))
@@ -168,8 +169,19 @@ void game_22FFD0(char *self)
         }
     }
 
-    if (I32(self, 0x1D08) != 0 && I32(self, 0x1D48) != 0)
+    /* Port: while the PC mouse is in use the cursor shows on every screen with a cursor model, also
+     * where the game keeps it hidden (+0x1D48), and turns to the angle the focus gives it (+0x1D34),
+     * which the game only eases to at the end of the glide that mouse mode skips. */
+    if (I32(self, 0x1D08) != 0 && (I32(self, 0x1D48) != 0 || gt4_mouse_pointer_wanted()))
     {
+        if (gt4_mouse_mode() && I32(self, 0x1D40) == 0)
+        {
+            const float tz = F32(self, 0x1D34);
+            float dz = tz - F32(sz, 8);
+            if (!(0.0f <= dz)) dz = -dz;
+            if (dz < 1.0f) F32(sz, 8) = tz;
+            else func_0057B0F8(sz, tz, F32(PTR(self, 0x10), 0xA0) * k15.f);
+        }
         if (I32(self, 0x6E0) == 0 && I32(self, 0x1D50) != 0)
         {
             if (I32(self, 0x1D40) != 0)  /* easing scroll toward targets 0x1D2C/30/34 */

@@ -133,6 +133,7 @@ void gt4_mouse_pointer_shown(void);      /* host: hide the Windows cursor while 
 void gt4_pad_tap_cross(void);            /* host: press Cross on the pad for a few frames */
 void gt4_mouse_native_click(int native); /* host: whether the left button goes to the UI as a mouse button */
 int gt4_mouse_left_held(void);           /* host: the left button is down over the window */
+int gt4_mouse_pointer_wanted(void);      /* host: show the pointer for the PC mouse on any screen */
 extern char base_onButtonRelease[] __asm__("_mWidget__onButtonRelease");
 extern char selectBox_onKeyPress[] __asm__("_mSelectBox__onKeyPress");
 extern char optionMenu_onKeyPress[] __asm__("_mOptionMenu__virtual_71");
@@ -242,7 +243,7 @@ int game_252A50(char *self, int idx, void *win, void *target)
         const int now = gt4_mouse_left_held();
         char *pw = *(char **)((char *)win + 0x88); /* under the pointer (func_0022F350) */
         static char *hovered;
-        if (pw && pw != hovered && *(int *)((char *)win + 0x1D48))
+        if (pw && pw != hovered && (*(int *)((char *)win + 0x1D48) || gt4_mouse_pointer_wanted()))
             HoverFocus(win, pw);
         hovered = pw;
         const int plain = pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease;
@@ -253,7 +254,7 @@ int game_252A50(char *self, int idx, void *win, void *target)
     }
     /* Port: the PC mouse points the cursor directly (the PS2 one only moves by the USB mouse's or the
      * stick's deltas). The window's own hit test (func_002311D0) then marks the widget under it. */
-    if (*(int *)((char *)win + 0x1D48)) /* the cursor is shown (func_002306D0) */
+    if (*(int *)((char *)win + 0x1D48) || gt4_mouse_pointer_wanted()) /* shown (func_002306D0), or the PC mouse's */
     {
         float u, v;
         gt4_mouse_pointer_shown();

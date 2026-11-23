@@ -56,6 +56,52 @@ int func_00266590(int v);
 void func_002665A0(void *w, int v);
 void func_002311D0(char *self, void *w);
 void func_002318C0(char *self, void *w);
+int gt4_mouse_pointer_wanted(void);
+int func_00265EA8(void *w);                     /* takes part in the pointer's hit test */
+int func_002661C8(void *w);                     /* insensitive (greyed out) */
+int func_00235C00(void *window);               /* the focused widget of a window */
+void *mWidget__getRootWindow(void *w);
+void func_0022F3A8(char *self, void *w);       /* the widget under the pointer (prelight) */
+void func_00230EC0(void *win, float *x, float *y);
+void gt4_mouse_wheel_horizontal(int on);       /* host: the wheel steps left/right */
+extern char selectBox_onKeyPress[] __asm__("_mSelectBox__onKeyPress");
+
+/* Port, for the PC mouse: a select box (the dealers' car strip, lists) only lets its current row
+ * into the pointer's hit test (func_00265EA8), as its keys move the row. Its other rows count too,
+ * where the pointer is inside them and every window around them, so hovering picks them (the hover
+ * moves the box's row, src/game/runtime/input_natives.c). A horizontal box holding the focus makes
+ * the wheel step it with left/right. */
+static void *KeyHandler(char *w)
+{
+    return *(void **)(*(char **)(w + 4) + 0x240 + 4); /* onKeyPress, vtable entry {delta, index, fn} */
+}
+
+static void MouseSelectRow(char *self, void *w, int depth, const float *e, int pointer)
+{
+    char *parent = *(char **)((char *)w + 0x54);
+    float px, py;
+    int d;
+    if (KeyHandler((char *)w) == (void *)selectBox_onKeyPress)
+    {
+        void *root = mWidget__getRootWindow(w);
+        char *f = root ? (char *)func_00235C00(root) : 0;
+        if (f && *(char **)(f + 0x54) == (char *)w)
+            gt4_mouse_wheel_horizontal(*(int *)((char *)w + 0xB0) == 0);
+        return;
+    }
+    if (!pointer || !parent || KeyHandler(parent) != (void *)selectBox_onKeyPress || func_00265EA8(w) || func_00265D98(w) || func_002661C8(w))
+        return; /* also not a hidden or greyed-out row */
+    func_00230EC0(self, &px, &py);
+    if (!(e[0] <= px && px < e[0] + e[2] && e[1] <= py && py < e[1] + e[3]))
+        return;
+    for (d = 1; d < depth; d++)
+    {
+        const float *a = (const float *)(self + d * 0x38 + 0x720);
+        if (!(a[0] <= px && px < a[0] + a[2] && a[1] <= py && py < a[1] + a[3]))
+            return;
+    }
+    func_0022F3A8(self, w);
+}
 
 void game_231508(char *self, void *w) __asm__("_func_00231508");
 void game_231508(char *self, void *w)
@@ -100,8 +146,9 @@ void game_231508(char *self, void *w)
     e[13] = p[13] * func_00267DB0(w); /* +0x34 alpha */
     if (func_00265D98(w))
         func_002665A0(w, func_00266590(func_0025C2A0(w)));
-    if (*(int *)(self + 0x1D48) && !*(int *)(self + 0x1D40))
+    if ((*(int *)(self + 0x1D48) || gt4_mouse_pointer_wanted()) && !*(int *)(self + 0x1D40)) /* port: also the PC mouse's pointer */
         func_002311D0(self, w);
+    MouseSelectRow(self, w, depth, e, (*(int *)(self + 0x1D48) || gt4_mouse_pointer_wanted()) && !*(int *)(self + 0x1D40));
     func_002318C0(self, w);
 }
 
