@@ -56,6 +56,7 @@ std::atomic<unsigned> g_mouseButtons{};
 // and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
 std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
 std::atomic<uint64_t> g_gamePointerAt{};
+std::atomic<bool> g_mouseMode{}; // the mouse moved since the last key or pad button
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
 
 void AddWheel(int axis, int delta)
@@ -166,6 +167,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEMOVE:
         g_mouseXY = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
         g_mouseMoves++;
+        g_mouseMode = true;
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT && GetTickCount64() - g_gamePointerAt < 250)
@@ -335,6 +337,9 @@ extern "C" void gt4_mouse_pointer_shown()
 {
     g_gamePointerAt = GetTickCount64();
 }
+
+void PresenterKeyInput() { g_mouseMode = false; }
+extern "C" int gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
 
 bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250; }
 

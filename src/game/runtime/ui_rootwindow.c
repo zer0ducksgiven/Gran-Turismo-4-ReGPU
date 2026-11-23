@@ -43,6 +43,7 @@ extern void func_0024BEB0(void *, float, float);
 extern void func_00267930(void *, void *);
 extern void func_0025BA68(void *, float, float);
 extern void func_0024B248(void *, int);
+extern int gt4_mouse_mode(void); /* host: the mouse moved since the last key or pad button */
 
 #define I32(p, o) (*(int *)((char *)(p) + (o)))
 #define F32(p, o) (*(float *)((char *)(p) + (o)))
@@ -158,7 +159,13 @@ void game_22FFD0(char *self)
     {
         func_00230B68(self, func_0022F0F8(self));
         if (I32(self, 0x1D50) != 0)
+        {
             func_00230CF8(self);
+            /* Port: with the PC mouse in use the cursor stays where the mouse put it instead of
+             * gliding onto the newly focused widget (the glide locks it, +0x1D40). */
+            if (gt4_mouse_mode())
+                I32(self, 0x1D40) = 0;
+        }
     }
 
     if (I32(self, 0x1D08) != 0 && I32(self, 0x1D48) != 0)

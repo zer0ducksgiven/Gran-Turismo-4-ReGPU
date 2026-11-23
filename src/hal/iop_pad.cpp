@@ -187,10 +187,16 @@ uint16_t KeyboardButtons()
         { 'X', 13 },
         { 'Z', 14 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'A', 15 },
     };
+    uint16_t keys = 0;
     if (pid == GetCurrentProcessId())
         for (const auto& m : map)
             if (GetAsyncKeyState(m.vk) & 0x8000)
-                pressed |= uint16_t(1u << m.bit);
+                keys |= uint16_t(1u << m.bit);
+    static uint16_t lastKeys = 0;
+    if (keys & ~lastKeys)
+        PresenterKeyInput(); // keyboard navigation: the menu pointer follows the focus again
+    lastKeys = keys;
+    pressed |= keys;
     if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
         pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();

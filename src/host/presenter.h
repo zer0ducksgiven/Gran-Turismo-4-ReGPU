@@ -36,6 +36,8 @@ int PresenterTakeWheel(bool horizontal);
 unsigned PresenterMouseButtons();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
+// A key or pad button was pressed: the menu pointer follows the focus again (mouse mode ends).
+void PresenterKeyInput();
 
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();
