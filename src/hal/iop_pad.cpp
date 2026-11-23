@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -50,18 +51,20 @@ uint32_t g_stamp = 0;
 // centred. Only while one of this process's windows has focus.
 // GT4_INPUT=time:button,...: presses each button for a quarter second at that many seconds after
 // the pad starts, inside the process (a test aid; buttons: select l3 r3 start up right down left
-// l2 r2 l1 r1 triangle circle cross square). time:button*secs holds it that long instead.
+// l2 r2 l1 r1 triangle circle cross square; rx- rx+ ry- ry+ lx- lx+ ly- ly+ push a stick fully that
+// way). time:button*secs holds it that long instead.
 double ScriptNow()
 {
     return hal::GameSeconds(); // game time (vsyncs), hal/kernel.h
 }
 
-uint16_t Scripted()
+uint32_t Scripted() // bits 0-15 buttons, 16-23 stick pushes
 {
     struct Press { double at; int bit; double len; };
     static const std::vector<Press> presses = [] {
-        static const char* const names[16] = { "select", "l3", "r3", "start", "up", "right", "down", "left",
-                                               "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square" };
+        static const char* const names[24] = { "select", "l3", "r3", "start", "up", "right", "down", "left",
+                                               "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square",
+                                               "rx-", "rx+", "ry-", "ry+", "lx-", "lx+", "ly-", "ly+" };
         std::vector<Press> v;
         const char* e = getenv("GT4_INPUT");
         for (const char* c = e ? e : ""; *c;)
@@ -78,7 +81,7 @@ uint16_t Scripted()
                 len = atof(name.c_str() + star + 1);
                 name.resize(star);
             }
-            for (int b = 0; b < 16; b++)
+            for (int b = 0; b < 24; b++)
                 if (name == names[b])
                     v.push_back({ at, b, len });
             c = end ? end + 1 : "";
@@ -86,11 +89,11 @@ uint16_t Scripted()
         return v;
     }();
     const double now = ScriptNow();
-    uint16_t bits = 0;
+    uint32_t bits = 0;
     for (const Press& p : presses)
         if (now >= p.at && now < p.at + p.len)
         {
-            bits |= uint16_t(1u << p.bit);
+            bits |= 1u << p.bit;
             static double logged = -1;
             if (logged != p.at)
             {
@@ -164,7 +167,11 @@ uint16_t WheelButtons()
     return tapBit >= 0 && pressing ? uint16_t(1u << tapBit) : 0;
 }
 
-// PC controls: arrows move, Enter/Space/Z/left click confirm (Cross), Esc/Backspace/S/right click go
+// A Cross tap from the menu pointer's click (src/game/runtime/input_natives.c), held 3 frames.
+std::atomic<double> g_crossTapFrom{ -1.0 };
+
+// PC controls: arrows move, Enter/Space/Z/left click confirm (Cross; where GT4 shows its menu pointer the
+// mouse moves it and left click is its own click), Esc/Backspace/S/right click go
 // back (Triangle: GT4's menus take Circle as a second confirm), X Circle, A Square, Q/W L1/R1, 1/2 L2/R2,
 // P/Pause/middle click Start, Tab Select; the wheel steps through lists. The mouse comes from the
 // window's own messages (Windows scrolls the window under the cursor even when it is not focused);
@@ -184,9 +191,11 @@ uint16_t KeyboardButtons()
         for (const auto& m : map)
             if (GetAsyncKeyState(m.vk) & 0x8000)
                 pressed |= uint16_t(1u << m.bit);
+    if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
+        pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();
-    if (mouse & 1)
-        pressed |= 1u << 14; // left: Cross
+    if ((mouse & 1) && !PresenterGamePointerShown())
+        pressed |= 1u << 14; // left: Cross (with the menu pointer shown it clicks what is under it)
     if (mouse & 2)
         pressed |= 1u << 12; // right: Triangle (back)
     if (mouse & 4)
@@ -202,7 +211,14 @@ void WriteReport(uint32_t socket)
         return;
     uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0);
     const uint16_t buttons = KeyboardButtons();
-    const uint8_t payload[6] = { uint8_t(buttons), uint8_t(buttons >> 8), 0x80, 0x80, 0x80, 0x80 };
+    uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
+    const uint32_t pushes = Scripted() >> 16;
+    for (int axis = 0; axis < 4; axis++)
+        if (pushes & (1u << (axis * 2)))
+            sticks[axis] = 0x00;
+        else if (pushes & (2u << (axis * 2)))
+            sticks[axis] = 0xFF;
+    const uint8_t payload[6] = { uint8_t(buttons), uint8_t(buttons >> 8), sticks[0], sticks[1], sticks[2], sticks[3] };
     // fields 0-15 buttons, 16-19 the analog sticks: mask 0xFFFFF, which the game's input bridge
     // (0x551ED0) identifies as a DualShock
     const uint8_t fields[5] = { 0xFF, 0xFF, 0x0F, 0x00, 0x00 };
@@ -286,3 +302,7 @@ void PadInit()
 }
 }
 
+extern "C" void gt4_pad_tap_cross()
+{
+    g_crossTapFrom = ScriptNow();
+}

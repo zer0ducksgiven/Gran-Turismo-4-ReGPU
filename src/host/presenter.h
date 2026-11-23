@@ -34,6 +34,8 @@ ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 // held over the window (bit 0 left, bit 1 right, bit 2 middle).
 int PresenterTakeWheel(bool horizontal);
 unsigned PresenterMouseButtons();
+// Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
+bool PresenterGamePointerShown();
 
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();

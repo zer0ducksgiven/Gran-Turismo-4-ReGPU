@@ -126,6 +126,12 @@ void func_00280630(void *h, int);
 void func_002811A0(void *h, int);
 void *func_0022F1F0(void *win);          /* grabbing widget */
 void *func_0022F350(void *win);          /* focused widget */
+void func_00230ED8(void *win, float x, float y); /* place the cursor (clamped; not while it is locked) */
+const float *func_002314A8(void *win);   /* the cursor's bounds {x, y, w, h} */
+int gt4_mouse_moved(float *u, float *v); /* host: the Windows mouse moved; u, v 0..1 across the picture */
+void gt4_mouse_pointer_shown(void);      /* host: hide the Windows cursor while the game draws its arrow */
+void gt4_pad_tap_cross(void);            /* host: press Cross on the pad for a few frames */
+extern char base_onButtonRelease[] __asm__("_mWidget__onButtonRelease");
 
 static void *VCall(char *o, int slot, int arg)
 {
@@ -165,6 +171,29 @@ int game_252A50(char *self, int idx, void *win, void *target)
 
     if (info[0] != 0)
         func_00231020(win, (float)info[2], (float)info[3]);
+    /* Port: a widget that does nothing on a mouse click of its own (its button release is mWidget's,
+     * e.g. the Home icons, which open on Cross) gets a Cross tap when the left button comes up over
+     * it, after the press has focused it: a PC click. Buttons and scroll arrows act on the release. */
+    {
+        static int held;
+        const int now = info[0] != 0 && (*(unsigned short *)((char *)info + 4) & 1);
+        char *pw = *(char **)((char *)win + 0x88); /* under the pointer (func_0022F350) */
+        if (held && !now && pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease)
+            gt4_pad_tap_cross();
+        held = now;
+    }
+    /* Port: the PC mouse points the cursor directly (the PS2 one only moves by the USB mouse's or the
+     * stick's deltas). The window's own hit test (func_002311D0) then marks the widget under it. */
+    if (*(int *)((char *)win + 0x1D48)) /* the cursor is shown (func_002306D0) */
+    {
+        float u, v;
+        gt4_mouse_pointer_shown();
+        if (gt4_mouse_moved(&u, &v))
+        {
+            const float *b = func_002314A8(win);
+            func_00230ED8(win, b[0] + u * b[2], b[1] + v * b[3]);
+        }
+    }
     func_00230EC0(win, &x, &y);
     list = (int *)VCall(self, 0x1F0, idx); /* a1 is junk on the PS2 here */
     stamp = (u32)list[0x88 / 4];

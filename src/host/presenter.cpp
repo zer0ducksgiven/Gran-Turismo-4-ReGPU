@@ -8,6 +8,7 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <windows.h>
+#include <windowsx.h>
 #include <wrl/client.h>
 
 #include "log.h"
@@ -51,6 +52,10 @@ Presenter g_p;
 // Mouse state for the pad, written by the window thread and read by the IOP pad service.
 std::atomic<int> g_wheel[2]{};       // [0] vertical, [1] horizontal, in notches
 std::atomic<unsigned> g_mouseButtons{};
+// The cursor over the client area (physical pixels), bumped on every move, for the game's own pointer;
+// and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
+std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
+std::atomic<uint64_t> g_gamePointerAt{};
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
 
 void AddWheel(int axis, int delta)
@@ -157,6 +162,17 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSCHAR:
         if (wp == VK_RETURN)
             return 0; // no beep on Alt+Enter
+        break;
+    case WM_MOUSEMOVE:
+        g_mouseXY = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
+        g_mouseMoves++;
+        return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && GetTickCount64() - g_gamePointerAt < 250)
+        {
+            SetCursor(nullptr); // the game draws its own arrow
+            return TRUE;
+        }
         break;
     case WM_MOUSEACTIVATE:
         return MA_ACTIVATEANDEAT; // the click that focuses the window is not a button press
@@ -297,6 +313,37 @@ bool PresenterPump()
 void PresenterOutputSize(uint32_t& width, uint32_t& height) { width = g_p.width, height = g_p.height; }
 int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exchange(0); }
 unsigned PresenterMouseButtons() { return g_mouseButtons; }
+
+extern "C" int gt4_mouse_moved(float* u, float* v)
+{
+    static uint32_t seen = 0;
+    const uint32_t moves = g_mouseMoves;
+    if (moves == seen || !g_p.width || !g_p.height)
+        return 0;
+    seen = moves;
+    const uint32_t xy = g_mouseXY;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    if (!pw || !ph)
+        return 0;
+    *u = std::clamp((float(int16_t(xy & 0xFFFF)) - float(px) + 0.5f) / float(pw), 0.0f, 1.0f);
+    *v = std::clamp((float(int16_t(xy >> 16)) - float(py) + 0.5f) / float(ph), 0.0f, 1.0f);
+    return 1;
+}
+
+extern "C" void gt4_mouse_pointer_shown()
+{
+    g_gamePointerAt = GetTickCount64();
+}
+
+bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250; }
+
+// The left button for the UI's own mouse events while it shows its pointer (the right and middle
+// buttons stay pad buttons, hal/iop_pad.cpp)
+extern "C" int gt4_mouse_ui_buttons()
+{
+    return PresenterGamePointerShown() ? int(g_mouseButtons & 1) : -1;
+}
 
 namespace
 {
