@@ -4,6 +4,7 @@
 // once. A controller in port 0 is fed from the keyboard (KeyboardButtons has the key map).
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -15,6 +16,7 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "host/log.h"
+#include "host/presenter.h"
 
 namespace
 {
@@ -131,20 +133,64 @@ extern "C" int gt4_scripted_char()
     return typed[next++].ch;
 }
 
+// The mouse wheel as d-pad taps: each notch presses Up/Down (Left/Right for a horizontal wheel or
+// Shift+wheel) for 3 frames and releases it for 3, so the game's menus see one step per notch.
+uint16_t WheelButtons()
+{
+    static int pending[2] = {};   // [0] vertical (+ up), [1] horizontal (+ right)
+    static int tapBit = -1;
+    static double phaseEnd = 0;   // the press, then the release, end here
+    static bool pressing = false;
+    for (int axis = 0; axis < 2; axis++)
+        pending[axis] = std::clamp(pending[axis] + PresenterTakeWheel(axis == 1), -8, 8); // a fast spin is not a long scroll
+    const double now = ScriptNow();
+    if (tapBit >= 0 && now >= phaseEnd)
+    {
+        if (pressing)
+            pressing = false, phaseEnd = now + 3 / 59.94;
+        else
+            tapBit = -1;
+    }
+    if (tapBit < 0)
+        for (int axis = 0; axis < 2; axis++)
+            if (pending[axis])
+            {
+                const bool positive = pending[axis] > 0;
+                pending[axis] += positive ? -1 : 1;
+                tapBit = axis == 0 ? (positive ? 4 : 6) : (positive ? 5 : 7); // up/down, right/left
+                pressing = true, phaseEnd = now + 3 / 59.94;
+                break;
+            }
+    return tapBit >= 0 && pressing ? uint16_t(1u << tapBit) : 0;
+}
+
+// PC controls: arrows move, Enter/Space/Z/left click confirm (Cross), Esc/Backspace/S/right click go
+// back (Triangle: GT4's menus take Circle as a second confirm), X Circle, A Square, Q/W L1/R1, 1/2 L2/R2,
+// P/Pause/middle click Start, Tab Select; the wheel steps through lists. The mouse comes from the
+// window's own messages (Windows scrolls the window under the cursor even when it is not focused);
+// the keyboard counts only while this process's window has focus.
 uint16_t KeyboardButtons()
 {
+    uint16_t pressed = uint16_t(Scripted() | WheelButtons());
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    if (pid != GetCurrentProcessId())
-        return uint16_t(~Scripted());
     struct { int vk; int bit; } const map[] = {
-        { VK_BACK, 0 }, { VK_RETURN, 3 }, { VK_UP, 4 }, { VK_RIGHT, 5 }, { VK_DOWN, 6 }, { VK_LEFT, 7 },
-        { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'W', 11 }, { 'S', 12 }, { 'X', 13 }, { 'Z', 14 }, { VK_SPACE, 14 }, { 'A', 15 },
+        { VK_TAB, 0 }, { 'P', 3 }, { VK_PAUSE, 3 }, { VK_UP, 4 }, { VK_RIGHT, 5 }, { VK_DOWN, 6 }, { VK_LEFT, 7 },
+        { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'W', 11 }, { 'S', 12 }, { VK_ESCAPE, 12 }, { VK_BACK, 12 },
+        { 'X', 13 },
+        { 'Z', 14 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'A', 15 },
     };
-    uint16_t pressed = Scripted();
-    for (const auto& m : map)
-        if (GetAsyncKeyState(m.vk) & 0x8000)
-            pressed |= uint16_t(1u << m.bit);
+    if (pid == GetCurrentProcessId())
+        for (const auto& m : map)
+            if (GetAsyncKeyState(m.vk) & 0x8000)
+                pressed |= uint16_t(1u << m.bit);
+    const unsigned mouse = PresenterMouseButtons();
+    if (mouse & 1)
+        pressed |= 1u << 14; // left: Cross
+    if (mouse & 2)
+        pressed |= 1u << 12; // right: Triangle (back)
+    if (mouse & 4)
+        pressed |= 1u << 3;  // middle: Start
     return uint16_t(~pressed);
 }
 

@@ -1,6 +1,7 @@
 #include "presenter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cwchar>
 
@@ -46,6 +47,20 @@ struct Presenter
 };
 
 Presenter g_p;
+
+// Mouse state for the pad, written by the window thread and read by the IOP pad service.
+std::atomic<int> g_wheel[2]{};       // [0] vertical, [1] horizontal, in notches
+std::atomic<unsigned> g_mouseButtons{};
+int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
+
+void AddWheel(int axis, int delta)
+{
+    g_wheelRest[axis] += delta;
+    const int notches = g_wheelRest[axis] / WHEEL_DELTA;
+    g_wheelRest[axis] -= notches * WHEEL_DELTA;
+    if (notches)
+        g_wheel[axis] += notches;
+}
 
 void Check(HRESULT hr, const char* what)
 {
@@ -142,6 +157,34 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSCHAR:
         if (wp == VK_RETURN)
             return 0; // no beep on Alt+Enter
+        break;
+    case WM_MOUSEACTIVATE:
+        return MA_ACTIVATEANDEAT; // the click that focuses the window is not a button press
+    case WM_MOUSEWHEEL:
+        AddWheel((GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) ? 1 : 0, (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp));
+        return 0;
+    case WM_MOUSEHWHEEL:
+        AddWheel(1, GET_WHEEL_DELTA_WPARAM(wp));
+        return 0;
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+        SetCapture(hwnd);
+        [[fallthrough]];
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONUP:
+    {
+        const unsigned held = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+        g_mouseButtons = held;
+        if (!held)
+            ReleaseCapture();
+        return 0;
+    }
+    case WM_KILLFOCUS:
+    case WM_CAPTURECHANGED:
+        if (msg == WM_KILLFOCUS || HWND(lp) != hwnd)
+            g_mouseButtons = 0;
         break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -252,6 +295,8 @@ bool PresenterPump()
 }
 
 void PresenterOutputSize(uint32_t& width, uint32_t& height) { width = g_p.width, height = g_p.height; }
+int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exchange(0); }
+unsigned PresenterMouseButtons() { return g_mouseButtons; }
 
 namespace
 {

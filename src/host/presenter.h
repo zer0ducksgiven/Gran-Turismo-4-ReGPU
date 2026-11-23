@@ -29,5 +29,11 @@ void PresenterEndFrame();
 void PresenterWaitIdle();
 ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 
+// Mouse input for the pad (hal/iop_pad.cpp), from the game window's messages: wheel notches since the
+// last call (vertical: + up; horizontal: + right, Shift+wheel counts as horizontal), and the buttons
+// held over the window (bit 0 left, bit 1 right, bit 2 middle).
+int PresenterTakeWheel(bool horizontal);
+unsigned PresenterMouseButtons();
+
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();
