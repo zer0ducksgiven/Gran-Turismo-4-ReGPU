@@ -25,7 +25,7 @@ texts = {rel: f.read_text(errors="replace") for rel, f in files.items()}
 
 FL = re.compile(r"^\s*(?:const\s+)?(?:f32|float)\b[^*\[]*$")
 WIDE = re.compile(r"^\s*(?:const\s+)?(?:s64|u64|long\s+long|unsigned\s+long\s+long|double|f64)\b[^*\[]*$")
-RET = r"(?:extern\s+\"C\"\s+)?(?:static\s+)?(?:inline\s+)?(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:struct\s+)?\w+\s*\**\s*"
+RET = r"(?:extern\s+\"C\"\s+)?(?:static\s+)?(?:inline\s+)?(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:struct\s+)?(?!(?:else|return|do|case|goto|sizeof)\b)\w+\s*\**\s*"  # a type, not `else f(...);`
 PARAMS = r"\(((?:[^;{}()]|\([^()]*\))*)\)"
 
 

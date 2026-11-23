@@ -5,8 +5,9 @@ struct Obj {
     u32 unk4;
 };
 
-extern "C" float NormalCarGeometry__getSeatX(Obj *arg0, s32 arg1);
+extern "C" float NormalCarGeometry__getSeatX(Obj *arg0, s32 arg1, float fparg0);
 
-extern "C" float NormalCarGeometry__GetOppositeSeatPosition_X(Obj *arg0) {
-    return NormalCarGeometry__getSeatX(arg0, arg0->unk4 != 0);
+/* MIPS: f12 (the virtual's float argument) is passed through untouched to getSeatX */
+extern "C" float NormalCarGeometry__GetOppositeSeatPosition_X(Obj *arg0, float fparg0) {
+    return NormalCarGeometry__getSeatX(arg0, arg0->unk4 != 0, fparg0);
 }

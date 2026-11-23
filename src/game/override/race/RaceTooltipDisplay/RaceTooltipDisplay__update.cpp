@@ -12,7 +12,7 @@ struct Self {
     char pad20[0x18C - 0x20];
 };
 
-extern "C" float AutomaticFader__update(void *) throw();
+extern "C" float AutomaticFader__update(void *, f32) throw();
 extern "C" void RaceMessageDisplay__update(void *, f32) throw();
 extern "C" void RaceEventDisplay__update(void *, f32) throw();
 extern "C" void AutomaticFader__fadein(void *, f32) throw();
@@ -35,7 +35,7 @@ extern "C" void RaceTooltipDisplay__update(char *self, f32 dt) {
         }
         s->f1C = cur + step;
     }
-    AutomaticFader__update((self + 0x20));
+    AutomaticFader__update((self + 0x20), dt); /* MIPS: f12 still holds dt at the jal */
     RaceMessageDisplay__update(self + 0x3C, dt);
     RaceEventDisplay__update(fx, dt);
     if (fx->f28 == 0.0f) {
