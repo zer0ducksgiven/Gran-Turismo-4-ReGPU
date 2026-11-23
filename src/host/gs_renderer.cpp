@@ -795,7 +795,9 @@ void GsRendererFrame()
             const float zmax = zpsm == 0 ? 4294967296.0f : zpsm == 1 ? 16777216.0f : 65536.0f;
             const UINT first = used;
             size_t j = i;
-            for (; j < f.prims.size() && used + 6 <= kMaxVertices; j++)
+            // the last 6 vertices are the present quad's (a merged frame filled the buffer to the end and
+            // the quad was written past it)
+            for (; j < f.prims.size() && used + 12 <= kMaxVertices; j++)
             {
                 const hal::GsPrim& p = f.prims[j];
                 if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
