@@ -4,7 +4,13 @@
 # Usage: bash tools/rebuild.sh [--recomp] [--full]   (--recomp: re-run tools/gen_recomp.py, after changes
 # to it or to stubs; otherwise the existing src/game/runtime/recomp_gen.c is kept)
 cd "$(dirname "$0")/.."
-taskkill //F //IM gt4pc.exe >/dev/null 2>&1
+# A running game keeps its exe locked against the link. Rather than killing every gt4pc on the machine
+# (the user's open game, other test runs), move a running exe aside: Windows lets a running exe be
+# renamed, and it keeps running from the new name. Copies left by earlier builds go once they exit.
+for f in build/Release/gt4pc_running_*.exe; do [ -f "$f" ] && rm -f "$f" 2>/dev/null; done
+if [ -f build/Release/gt4pc.exe ] && ! ( : >> build/Release/gt4pc.exe ) 2>/dev/null; then
+  mv build/Release/gt4pc.exe "build/Release/gt4pc_running_$(date +%H%M%S).exe" && echo "  gt4pc.exe in use: moved aside, left running" >&2
+fi
 t() { local s=$(date +%s); "$@"; echo "  [$(( $(date +%s) - s )) s] $*" >&2; }
 # import + compile only when their inputs changed since the last time they ran clean: the
 # overrides, the port's headers, the import/build tools (the decomp checkout is pinned by
