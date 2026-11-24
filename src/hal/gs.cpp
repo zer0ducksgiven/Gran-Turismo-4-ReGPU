@@ -153,6 +153,37 @@ bool GpuPage(uint32_t page, uint32_t& fbp, uint32_t& fbw)
     return true;
 }
 
+// The frame and Z buffers drawn at each start page, by their FBW (0: none), for PageIntoBuffer
+uint8_t g_baseFbw[512];
+
+// A draw into a single page by that page's own FRAME with FBW 0 inside a wider buffer (the nearest
+// frame or Z buffer starting at or below the page): drawn into that buffer's target at the page's
+// place. GT4's camera-cut snapshot writes the old picture's R, G and B into the alpha bytes of its
+// two frame buffers and its Z buffer this way, one 64x32 page at a time (210 pages); as targets of
+// their own they were never read back and each cost a full-size render target (the driver ran out).
+void PageIntoBuffer(hal::GsPrim& p)
+{
+    const uint32_t fbw = uint32_t((p.frame >> 16) & 0x3F), fpsm = uint32_t((p.frame >> 24) & 0x3F), page = uint32_t(p.frame & 0x1FF);
+    if (fbw != 0 || (fpsm != 0 && fpsm != 1)) // (FBW 1 is GT4's 64-wide scratch buffers' own)
+        return;
+    uint32_t base = page;
+    while (base > 0 && !g_baseFbw[base])
+        base--;
+    const uint32_t bw = g_baseFbw[base];
+    if (bw < 2 || page - base >= bw * 8)
+        return;
+    const uint64_t sc = p.scissor;
+    const uint32_t sx0 = uint32_t(sc & 0x7FF), sx1 = std::min<uint32_t>(63, uint32_t((sc >> 16) & 0x7FF));
+    const uint32_t sy0 = uint32_t((sc >> 32) & 0x7FF), sy1 = std::min<uint32_t>(31, uint32_t((sc >> 48) & 0x7FF));
+    if (sx0 > sx1 || sy0 > sy1)
+        return;
+    const uint32_t ox = (page - base) % bw * 64, oy = (page - base) / bw * 32;
+    for (int i = 0; i < p.count; i++)
+        p.v[i].x += float(ox), p.v[i].y += float(oy);
+    p.scissor = uint64_t(sx0 + ox) | uint64_t(sx1 + ox) << 16 | uint64_t(sy0 + oy) << 32 | uint64_t(sy1 + oy) << 48;
+    p.frame = (p.frame & ~0x3F01FFull) | base | uint64_t(bw) << 16;
+}
+
 // The pages a drawing primitive covers (its box within the scissor), for GpuPage. 32/24-bit frame
 // buffers only.
 void MarkDrawnPages(const hal::GsPrim& p)
@@ -175,6 +206,12 @@ void MarkDrawnPages(const hal::GsPrim& p)
         return;
     const uint32_t fbp = uint32_t(p.frame & 0x1FF) * 32, fbw = uint32_t((p.frame >> 16) & 0x3F), pw = fbw ? fbw : 1;
     const uint64_t stamp = g_uploadCount + 1;
+    if (fbw >= 2)
+    {
+        g_baseFbw[(fbp / 32) & 511] = uint8_t(fbw);
+        if (!((p.zbuf >> 32) & 1)) // a Z buffer written: as wide as the frame
+            g_baseFbw[p.zbuf & 0x1FF] = uint8_t(fbw);
+    }
     for (uint32_t py = uint32_t(y0) / 32; py <= uint32_t(y1) / 32; py++)
         for (uint32_t px = uint32_t(x0) / 64; px <= uint32_t(x1) / 64 && px < pw; px++)
         {
@@ -184,33 +221,49 @@ void MarkDrawnPages(const hal::GsPrim& p)
         }
 }
 
-// An 8-bit indexed texture (PSMT8, CPSM 32-bit) whose indices or CLUT lie in pages a draw wrote:
-// the renderer reads those from the target by GS addressing (GT4 runs its race picture through
-// such a pass: pages of the frame buffer read as 8-bit, CLUTs made of what was drawn). The parts
-// still in local memory go along as textures: the raw indices, the 256 CLUT colours.
+// An 8-bit indexed texture (PSMT8 or PSMT8H, CPSM 32-bit) whose indices or CLUT lie in pages a draw
+// wrote: the renderer reads those from the target by GS addressing (GT4 runs its race picture
+// through such a pass: pages of the frame buffer read as 8-bit, CLUTs made of what was drawn; its
+// camera-cut crossfade reads the old picture back out of its buffers' alpha bytes as PSMT8H). The
+// parts still in local memory go along as textures: the raw indices, the 256 CLUT colours.
 bool MemTexture(hal::GsPrim& p)
 {
     const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
     const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
     static const bool off = getenv("GT4_NO_MEMTEX") != nullptr; // GT4_NO_MEMTEX=1: not this path (to compare)
-    if (off || psm != 0x13 || cpsm != 0)
+    if (off || (psm != 0x13 && psm != 0x1B) || cpsm != 0)
         return false;
     const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
     const uint32_t self = uint32_t(p.frame & 0x1FF) * 32;
     uint32_t ifbp = 0, ifbw = 0, cfbp = 0, cfbw = 0;
     bool idxGpu = false, clutGpu = false;
-    for (uint32_t pg = PageOf(psm, tbp, tbw, 0, 0); !idxGpu && pg <= PageOf(psm, tbp, tbw, tw - 1, th - 1); pg++)
+    // the texels the primitive reads (GT4's crossfade binds 1024x256 over a 640x224 buffer, the
+    // rest of which is the next buffer's)
+    float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+    const bool fst = (p.prim >> 8) & 1;
+    for (int i = 0; i < p.count; i++)
+    {
+        const float q = fst || p.v[i].q == 0.0f ? 1.0f : p.v[i].q;
+        const float u = fst ? p.v[i].s : p.v[i].s / q * float(tw), v = fst ? p.v[i].t : p.v[i].t / q * float(th);
+        u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, v), v1 = std::max(v1, v);
+    }
+    // (the far edge is not drawn: a sprite to V 224 reads rows 0..223)
+    const uint32_t x0 = u0 > 0.0f ? std::min(tw - 1, uint32_t(u0)) : 0, x1 = u1 > 1.0f ? std::min(tw - 1, uint32_t(std::ceil(u1)) - 1) : tw - 1;
+    const uint32_t y0 = v0 > 0.0f ? std::min(th - 1, uint32_t(v0)) : 0, y1 = v1 > 1.0f ? std::min(th - 1, uint32_t(std::ceil(v1)) - 1) : th - 1;
+    for (uint32_t pg = PageOf(psm, tbp, tbw, x0, y0); !idxGpu && pg <= PageOf(psm, tbp, tbw, x1, y1); pg++)
         idxGpu = GpuPage(pg, ifbp, ifbw);
     if (idxGpu) // the first page decides; then every block the texture reads must be in that target
-        for (uint32_t y = 0; idxGpu && y < th; y += 16)
-            for (uint32_t x = 0; idxGpu && x < tw; x += 16)
+        for (uint32_t y = y0 & ~15u; idxGpu && y <= y1; y += 16)
+            for (uint32_t x = x0 & ~15u; idxGpu && x <= x1; x += 16)
             {
                 uint32_t f, w;
                 idxGpu = GpuPage(PageOf(psm, tbp, tbw, x, y), f, w) && f == ifbp;
             }
     for (uint32_t pg = cbp / 32; !clutGpu && pg <= (cbp + 3) / 32; pg++)
         clutGpu = GpuPage(pg, cfbp, cfbw);
-    if ((!idxGpu && !clutGpu) || (idxGpu && (ifbp == self || tbp < ifbp)) || (clutGpu && (cfbp == self || cbp < cfbp)))
+    // (PSMT8H indices from the target drawn into: only its alpha bytes are read, so not when it writes them)
+    const bool writesAlpha = (p.frame >> 56) != 0xFF && ((p.frame >> 24) & 0xF) != 1;
+    if ((!idxGpu && !clutGpu) || (idxGpu && ((ifbp == self && (psm != 0x1B || writesAlpha)) || tbp < ifbp)) || (clutGpu && (cfbp == self || cbp < cfbp)))
         return false;
     p.memIdxFbp = idxGpu ? int(ifbp) : -1, p.memIdxFbw = ifbw;
     p.memClutFbp = clutGpu ? int(cfbp) : -1, p.memClutFbw = cfbw;
@@ -221,7 +274,7 @@ bool MemTexture(hal::GsPrim& p)
         t->pixels.resize(size_t(tw) * th);
         for (uint32_t y = 0; y < th; y++)
             for (uint32_t x = 0; x < tw; x++)
-                t->pixels[size_t(y) * tw + x] = g_mem[hal::gsmem::Addr8(tbp, tbw, x, y)] | 0xFF000000u;
+                t->pixels[size_t(y) * tw + x] = g_mem[psm == 0x1B ? hal::gsmem::Addr32(tbp, tbw, x, y) + 3 : hal::gsmem::Addr8(tbp, tbw, x, y)] | 0xFF000000u;
         hal::HashTexture(*t);
         p.memIdx = int(g_building.textures.size());
         g_building.textures.push_back(std::move(t));
@@ -235,7 +288,7 @@ bool MemTexture(hal::GsPrim& p)
         t->w = 256, t->h = 1;
         t->pixels.resize(256);
         for (uint32_t i = 0; i < 256; i++)
-            t->pixels[i] = (pal[i] & 0xFFFFFF) | ((tcc ? std::min(255u, (pal[i] >> 24) * 2) : 255u) << 24);
+            t->pixels[i] = (pal[i] & 0xFFFFFF) | ((tcc ? pal[i] >> 24 : 0x80u) << 24); // as it is: the shader takes 0x80 as 1.0
         hal::HashTexture(*t);
         p.memPal = int(g_building.textures.size());
         g_building.textures.push_back(std::move(t));
@@ -304,6 +357,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.count = need;
     for (int i = 0; i < need; i++)
         p.v[i] = g_queue[i];
+    PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
     // the last primitive (TEX0, TEXA, TME, FRAME, uploads, the CLUT, frame buffer draws, the
