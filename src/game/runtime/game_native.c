@@ -620,53 +620,94 @@ long long game_57F360(float f)
 /* 0x00579E00: decrypts [src, src + size) into dst (in place for replays) with a float keystream
  * seeded from key, then returns whether the checksum (func_00572C90) matches the key; the caller
  * (func_0044D278 for the license tests' demo inputs) ignores the answer. The stream needs the EE
- * FPU's arithmetic: mul.s rounds toward zero, div.s to nearest, and there is no infinity, so an
- * exponent of 255 is an ordinary number and overflow saturates to 0x7FFFFFFF. The state grows
- * every byte (scale 1..2 over a divisor 0.5..1), reaches that ceiling within 256 bytes and then
- * cycles; with host floats (infinity, or PCSX2's 0x7F7FFFFF clamp) the rest of the stream is
- * wrong, a demo's record count came out as garbage and loading it wrote past the end of RAM.
- * Here the record count decrypts to 0 and the data after the first 0x100 bytes is the plain
- * replay; the checksum still disagrees, so the first bytes are not yet bit-exact to the console.
+ * FPU's own arithmetic bit for bit: there is no infinity (exponent 255 is an ordinary number,
+ * overflow saturates to 0x7FFFFFFF), mul.s is the exact product less a Booth-tree correction,
+ * truncated, and div.s is 25 digits of SRT with no remainder fix, so it can land one ulp above
+ * the truncated quotient. Models of both below follow the hardware description in PCSX2's
+ * soft-float work (PR 12001); they are written fresh here. The state saturates within 256 bytes
+ * and then alternates between two values, so an early one-ulp miss flips the phase for the
+ * whole rest of the record: B-3 and B-5's demo record counts came out as 0x7F7F7F7F and loading
+ * them wrote past the end of RAM.
  * Tables: 0x00655C90 (bytes), 0x00655888 (256 floats, all in [1, 2)). */
 int func_00572C90(void *p, int size);
-/* An EE single as an exact value: m * 2^(e - 150), m 24 bits (0 for zero/denormal). */
-static unsigned ee_mant(unsigned f) { return (f & 0x7F800000) ? (f & 0x7FFFFF) | 0x800000 : 0; }
-/* Packs m * 2^(e - 150) (m nonzero, any width up to 63 bits) with sticky bits `rest`, rounding
-   to 24 bits toward zero or to nearest even, saturating and flushing like the EE FPU. */
-static unsigned ee_pack(unsigned long long m, int e, int rest, int nearest)
+/* one radix-4 Booth partial product (digit k of b) of a, 32 bits wide, and its negate bit */
+static unsigned ee_booth(unsigned a, unsigned b, int k, unsigned *neg)
 {
-    int guard = 0;
-    while (m >= (1ull << 24))
+    const unsigned t = (k == 0 ? b << 1 : b >> (2 * k - 1)) & 7;
+    unsigned p = a << (2 * k);
+    *neg = 0;
+    if (t == 3 || t == 4) p += p;
+    if (t >= 4 && t <= 6) { p ^= 0xFFFFFFFFu << (2 * k); *neg = 1u << (2 * k); }
+    return (t == 0 || t == 7) ? 0 : p;
+}
+/* carry-save add: *lo the sum bits, *hi the carries shifted into place */
+static void ee_add3(unsigned x, unsigned y, unsigned z, unsigned *lo, unsigned *hi)
+{
+    const unsigned u = x ^ y;
+    *lo = u ^ z;
+    *hi = ((u & z) | (x & y)) << 1;
+}
+/* 24 x 24 mantissa product as the EE multiplier forms it: exact, except that bit 15 comes from a
+   partial Booth tree and a mismatch there takes 2^15 off (which can borrow into the kept bits) */
+static unsigned long long ee_mul_mant(unsigned a, unsigned b)
+{
+    unsigned d[8], n[8], l0, h0, l1, h1, l2, h2, l3, h3, l4, h4, l5, h5;
+    for (int k = 0; k < 8; k++) d[k] = ee_booth(a, b, k, &n[k]);
+    ee_add3(d[1], d[2], d[3], &l0, &h0);
+    ee_add3(d[4] & ~0x7FFu, d[5] & ~0xFFFu, d[6], &l1, &h1);
+    h1 |= n[6] | (d[5] & 0x800);
+    d[7] |= (d[5] & 0x400) + n[5];
+    ee_add3(d[0], l0, h0, &l2, &h2);
+    ee_add3(d[7], l1, h1, &l3, &h3);
+    ee_add3(h2, l3, h3, &l4, &h4);
+    ee_add3(l2, l4, h4, &l5, &h5);
+    h5 += n[7];
+    const unsigned sum = (l5 & 0xFFFF8000u) + (h5 & 0xFFFF8000u);
+    const unsigned long long full = (unsigned long long)a * b;
+    return full - ((sum ^ full) & 0x8000);
+}
+static unsigned ee_mul(unsigned x, unsigned y)
+{
+    const int ex = (x >> 23) & 0xFF, ey = (y >> 23) & 0xFF;
+    const unsigned sign = (x ^ y) & 0x80000000u;
+    if (!ex || !ey) return sign;
+    int e = ex + ey - 127;
+    unsigned m = (unsigned)(ee_mul_mant((x & 0x7FFFFF) | 0x800000, (y & 0x7FFFFF) | 0x800000) >> 23);
+    if (m > 0xFFFFFF) m >>= 1, e++;
+    if (e > 255) return sign | 0x7FFFFFFF;
+    if (e < 1) return sign;
+    return sign | ((unsigned)e << 23) | (m & 0x7FFFFF);
+}
+/* SRT quotient digit from the carry-save remainder: +1 at >= 1/4, -1 below -1/2, else 0 */
+static int ee_div_sel(unsigned sum, unsigned carry)
+{
+    const int t = (int)(((sum & ~0xFFFFFFu) + carry) | (sum & 0xFFFFFFu));
+    return t >= (1 << 23) ? 1 : t < -(1 << 24) ? -1 : 0;
+}
+static unsigned ee_div(unsigned x, unsigned y)
+{
+    const int ea = (x >> 23) & 0xFF, eb = (y >> 23) & 0xFF;
+    const unsigned sign = (x ^ y) & 0x80000000u;
+    if (!ea) return eb ? sign : sign | 0x7FFFFFFF;
+    if (!eb) return sign | 0x7FFFFFFF;
+    const unsigned bm = ((y & 0x7FFFFF) | 0x800000) << 2;
+    unsigned cs = ((x & 0x7FFFFF) | 0x800000) << 2, cc = 0, q = 0;
+    int qb = 1;
+    for (int i = 0; i < 25; i++)
     {
-        rest |= guard;
-        guard = (int)(m & 1);
-        m >>= 1, e++;
+        q = (q << 1) + (unsigned)qb;
+        const unsigned add = qb > 0 ? ~bm : qb < 0 ? bm : 0;
+        if (qb > 0) cc++;
+        const unsigned u = cs ^ cc, lo = u ^ add, hi = ((cs & cc) | (u & add)) << 1;
+        qb = qb ? ee_div_sel(lo, hi) : ee_div_sel(cs, cc);
+        cs = lo << 1;
+        cc = hi << 1;
     }
-    while (m < (1ull << 23)) m <<= 1, e--; /* only for exact values (no rest) */
-    if (nearest && guard && (rest || (m & 1)) && ++m == (1ull << 24))
-        m >>= 1, e++;
-    if (e > 255) return 0x7FFFFFFF;
-    if (e <= 0) return 0;
-    return ((unsigned)e << 23) | ((unsigned)m & 0x7FFFFF);
-}
-static unsigned ee_mul_chop(unsigned x, unsigned y)
-{
-    const unsigned long long mx = ee_mant(x), my = ee_mant(y);
-    if (!mx || !my) return 0;
-    /* (mx * 2^(ex-150)) * (my * 2^(ey-150)) = mx*my * 2^(ex+ey-300) = (mx*my) * 2^((ex+ey-150) - 150) */
-    return ee_pack(mx * my, (int)((x >> 23) & 0xFF) + (int)((y >> 23) & 0xFF) - 150, 0, 0);
-}
-static unsigned ee_div_nearest(unsigned x, unsigned y)
-{
-    const unsigned long long mx = ee_mant(x), my = ee_mant(y);
-    if (!mx) return 0;
-    if (!my) return 0x7FFFFFFF;
-    /* mx/my in [0.5, 2): scale by 2^26 for 26-27 quotient bits, rest is the sticky bit */
-    const unsigned long long num = mx << 26;
-    const unsigned long long q = num / my;
-    const int rest = (num % my) != 0;
-    /* (mx/my) * 2^(ex-ey) = q * 2^-26 * 2^(ex-ey) = q * 2^((ex-ey+124) - 150) */
-    return ee_pack(q, (int)((x >> 23) & 0xFF) - (int)((y >> 23) & 0xFF) + 124, rest, 1);
+    int e = ea - eb + 126;
+    if (q >= (1u << 24)) e++, q >>= 1;
+    if (e > 255) return sign | 0x7FFFFFFF;
+    if (e < 1) return sign;
+    return sign | ((unsigned)e << 23) | (q & 0x7FFFFF);
 }
 int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key) __asm__("_func_00579E00");
 int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key)
@@ -680,7 +721,7 @@ int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned
         const unsigned b = a >> 8, h = a >> 16;
         dst[i] = (unsigned char)(c ^ b ^ a ^ h);
         const unsigned dv = ((unsigned)bytes[a & 0xFF] << 16) | ((unsigned)bytes[b & 0xFF] << 8) | bytes[h & 0xFF] | 0x3F000000;
-        a = ee_div_nearest(ee_mul_chop(scale[c], a), dv);
+        a = ee_div(ee_mul(scale[c], a), dv);
     }
     unsigned r = (unsigned)func_00572C90(dst, size);
     if (size)
