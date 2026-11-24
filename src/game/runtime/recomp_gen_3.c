@@ -2071,6 +2071,8 @@ int cf_00415828() __asm__("_func_00415828");
 int cf_00415978() __asm__("_func_00415978");
 int cf_00415A68() __asm__("_func_00415A68");
 int cf_00415CD8() __asm__("_func_00415CD8");
+int cf_00416298() __asm__("_func_00416298");
+int cf_00416390() __asm__("_func_00416390");
 int cf_00416B58() __asm__("_func_00416B58");
 int cf_00416EB0() __asm__("_func_00416EB0");
 int cf_00416F88() __asm__("_func_00416F88");
@@ -8187,12 +8189,14 @@ L_003A5FA8:;
 }
 
 /* RaceShiftTimingLampDisplay__virtual_10 (0x003A72F0) */
-int gr_003A72F0_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__virtual_10");
-int gr_003A72F0_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A72F0_668(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__virtual_10");
+int gr_003A72F0_668(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
     if (gt4_recomp_tracing) gt4_recomp_enter("RaceShiftTimingLampDisplay__virtual_10");
+    int f12 = 0;
+    f12 = f12_in;
     char fr[32] __attribute__((aligned(16)));
 L_003A72F0:;
     sp = (int)fr;
@@ -8202,7 +8206,7 @@ L_003A72F0:;
     s1 = s0 + 28;
     *(int *)(sp + 16) = ra;
     a0 = s1;
-    v0 = cf_003A9640(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_003A9640(a0, f12, a1, a2, a3, t0, t1, t2);
     v0 = *(unsigned char *)(s0 + 24);
     a1 = -1;
     a0 = s1;

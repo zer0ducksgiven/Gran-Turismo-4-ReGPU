@@ -879,7 +879,11 @@ def translate(start):
                     f"gt4_vu0_clip = ((gt4_vu0_clip << 6) | c_) & 0xFFFFFF; }}")
         raise Skip(f"vu0 op2 {o2:#x}")
     # float parameters a table entry (SIG_EXTRA) gives this function: f12.. on entry
-    PTHRU = set(range(12, 12 + SIG_EXTRA[start][1].count("f"))) if start in SIG_EXTRA else set()
+    # (or its declaration gives: find_segment_const_2 (0x42A560, a declared (list, time)) hands its
+    # untouched f12 to the binary search 0x42A510; without it the search compared against a3 and
+    # every motion stayed in its first segment, the licence staff falling over after 13.5 s)
+    _own = SIG_EXTRA[start] if start in SIG_EXTRA else sig(start)
+    PTHRU = set(range(12, 12 + _own[1].count("f"))) if _own else set()
     fearly = set()  # float argument registers read before anything here wrote them: parameters
 
     class Reads(set):
