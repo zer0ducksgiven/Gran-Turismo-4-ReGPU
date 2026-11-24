@@ -166,11 +166,13 @@ void PageIntoBuffer(hal::GsPrim& p)
     const uint32_t fbw = uint32_t((p.frame >> 16) & 0x3F), fpsm = uint32_t((p.frame >> 24) & 0x3F), page = uint32_t(p.frame & 0x1FF);
     if (fbw != 0 || (fpsm != 0 && fpsm != 1)) // (FBW 1 is GT4's 64-wide scratch buffers' own)
         return;
-    uint32_t base = page;
-    while (base > 0 && !g_baseFbw[base])
-        base--;
-    const uint32_t bw = g_baseFbw[base];
-    if (bw < 2 || page - base >= bw * 8)
+    // the widest buffer (then the nearest) whose 8 rows of pages hold this one: a small buffer
+    // drawn earlier inside a frame buffer (the race's 128-wide ones) must not hide it
+    uint32_t base = 0, bw = 0;
+    for (uint32_t b = page + 1; b-- > 0;)
+        if (g_baseFbw[b] > bw && page - b < g_baseFbw[b] * 8u)
+            base = b, bw = g_baseFbw[b];
+    if (bw < 2)
         return;
     const uint64_t sc = p.scissor;
     const uint32_t sx0 = uint32_t(sc & 0x7FF), sx1 = std::min<uint32_t>(63, uint32_t((sc >> 16) & 0x7FF));
