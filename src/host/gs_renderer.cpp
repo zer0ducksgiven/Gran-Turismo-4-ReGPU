@@ -252,6 +252,7 @@ struct Renderer
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> abSink; // RT1 of draws that write no alpha (their target's alpha bytes may be read)
     UINT abSinkRtv = 0;
+    Target selfCopy; // a target as it was before a draw that reads it (SelfCopy)
     ComPtr<ID3D12Resource> vb[kFrames];
     Vertex* vbMapped[kFrames] = {};
     std::vector<ComPtr<ID3D12Resource>> uploads[kFrames]; // texture upload buffers kept until the frame retires
@@ -624,6 +625,31 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     t.abState = to;
 }
 
+// A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
+// onto itself half a texel over, filtered, and alpha passes reading their own alpha) reads a copy
+// made just before it; a resource cannot be read and written by one draw. Its ab plane is not
+// copied: what reads alpha bytes as data reads them from the target itself.
+Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
+{
+    Target& c = g_r.selfCopy;
+    const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
+    if (!c.tex || c.tex->GetDesc().Width != want.Width || c.tex->GetDesc().Height != want.Height)
+    {
+        if (c.tex)
+            g_r.uploads[g_r.frame].push_back(c.tex); // kept until the frames in flight are done with it
+        c.tex = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
+        c.state = D3D12_RESOURCE_STATE_COPY_DEST;
+        if (!c.srv)
+            c.srv = AllocSrv();
+        MakeSrv(c.tex.Get(), c.srv);
+    }
+    Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyResource(c.tex.Get(), t.tex.Get());
+    Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    return c;
+}
+
 // A texture for TEX0, decoded from local memory: 32/24/16-bit colour, and 8/4-bit indices through the CLUT.
 UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
 {
@@ -778,6 +804,17 @@ void FinishReadbacks()
     }
 }
 
+// A frame the GS back end closed early for a readback of what it drew (hal::GsFrame::sync): its
+// readbacks are handed over now, not kFrames frames later
+void SyncReadbacksDone(const hal::GsFrame& f)
+{
+    if (!f.sync)
+        return;
+    PresenterWaitIdle();
+    FinishReadbacks();
+    hal::GsSyncDone(f.sync);
+}
+
 
 void GsRendererFrame()
 {
@@ -795,7 +832,11 @@ void GsRendererFrame()
     D3D12_CPU_DESCRIPTOR_HANDLE back;
     ID3D12GraphicsCommandList* list = PresenterBeginFrame(back);
     if (!list)
+    {
+        if (have && f.sync)
+            hal::GsSyncDone(f.sync); // nothing drawn (minimised): the readback goes on without it
         return;
+    }
     g_r.frame = (g_r.frame + 1) % kFrames;
     g_r.uploads[g_r.frame].clear();
     g_r.number++;
@@ -837,9 +878,9 @@ void GsRendererFrame()
                 g_r.drawn.push_back(fbp);
             const bool textured = (p0.prim >> 4) & 1;
             const bool blend = (p0.prim >> 6) & 1;
-            // frame buffer feedback: the texture is a target drawn earlier (a target spans
+            // frame buffer feedback: the texture is a target drawn earlier, or a copy of this one (a target spans
             // kTargetW x kTargetH GS pixels, not TW x TH, so the coordinates are rescaled)
-            Target* fb = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) != fbp ? &TargetFor(uint32_t(p0.fbTex), list) : nullptr;
+            Target* fb = textured && p0.fbTex >= 0 ? (uint32_t(p0.fbTex) == fbp ? &SelfCopy(t, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             if (fb)
                 Transition(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             // an 8-bit texture read through GS addressing (hal::GsPrim::Mem): t0 the indices (a target, or
@@ -1159,6 +1200,7 @@ void GsRendererFrame()
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
                 PresenterWaitIdle();
+                SyncReadbacksDone(f);
                 std::vector<uint8_t> rgba(size_t(w) * h * 4);
                 void* m = nullptr;
                 const D3D12_RANGE range{ 0, SIZE_T(rd.Width) };
@@ -1190,5 +1232,6 @@ void GsRendererFrame()
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     PresenterEndFrame();
+    SyncReadbacksDone(f);
 }
 

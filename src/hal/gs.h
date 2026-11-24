@@ -24,6 +24,7 @@ struct GsReadbackRect
 };
 std::vector<GsReadbackRect> GsReadbackRects();                      // the rectangles read back (PSMCT32/24/16), GT4's capture ones first
 void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px); // w*h pixels in GS PSMCT32 form
+void GsSyncDone(uint64_t sync); // the renderer drew GsFrame::sync's frame and handed its readbacks over
 
 struct GsVertex
 {
@@ -62,6 +63,7 @@ struct GsFrame
     uint64_t pmode = 0;
     uint64_t smode2 = 0;     // SMODE2: INT (bit 0), FFMD (bit 1)
     uint64_t number = 0;
+    uint64_t sync = 0;       // not 0: closed early for a readback of what it drew (GsSyncDone once copied out)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).

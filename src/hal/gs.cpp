@@ -374,7 +374,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
         p.memClutFbw = memo.memClutFbw, p.memIdx = memo.memIdx, p.memPal = memo.memPal;
     else if (tme && MemTexture(p))
         ;
-    else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5] && texBp != uint32_t(p.frame & 0x1FF) * 32)
+    else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5]) // (its own frame buffer too: SelfCopy)
         p.fbTex = int(texBp);
     else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
     {
@@ -660,26 +660,35 @@ void GsPacked(int reg, uint64_t lo, uint64_t hi)
 // in its pixel format. Frame buffers are drawn by the renderer, not into this memory: for a
 // rectangle the renderer has drawn, what it drew there last (a few frames late) is read instead
 // of the bytes last uploaded (the sun's visibility test in a race, read back every frame).
+bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp);
 void GsReadback(uint8_t* dst, uint32_t qwc)
 {
-    std::lock_guard lock(g_mutex);
+    std::unique_lock lock(g_mutex);
     const uint64_t bb = g_regs[0x50], pos = g_regs[0x51], reg = g_regs[0x52];
     const uint32_t sbp = uint32_t(bb & 0x3FFF), sbw = uint32_t((bb >> 16) & 0x3F), spsm = uint32_t((bb >> 24) & 0x3F);
     const uint32_t sx = uint32_t(pos & 0x7FF), sy = uint32_t((pos >> 16) & 0x7FF);
     const uint32_t w = uint32_t(reg & 0xFFF), h = uint32_t((reg >> 32) & 0xFFF);
     const GsReadbackRect rect{ sbp, sbw, spsm, sx, sy, w, h };
+    const uint32_t bytes = spsm == 0 ? 4 : spsm == 1 ? 3 : (spsm == 2 || spsm == 0x0A) ? 2 : 1;
     // the seeded ones and the latest 8 more (frame buffer formats only: PSMCT32, PSMCT24, PSMCT16, PSMCT16S)
-    if ((spsm == 0 || spsm == 1 || spsm == 2 || spsm == 0x0A) && std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end())
+    const bool fresh = std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end();
+    if ((spsm == 0 || spsm == 1 || spsm == 2 || spsm == 0x0A) && fresh)
     {
         if (g_rbRects.size() == 12)
             g_rbRects.erase(g_rbRects.begin() + 4); // the seeded four stay
         g_rbRects.push_back(rect);
     }
+    // A first readback of a rectangle drawn into since the renderer last took a frame (GT4's car
+    // thumbnails at a race's load: drawn, read back at once, shown later in the split-time popups):
+    // the frame so far goes to the renderer now, and this waits for what it drew there. Rectangles
+    // read again (the sun's test, every frame) keep the copy from a few frames back: waiting for
+    // the renderer every frame halved the race's frame rate.
+    if (fresh && bytes != 1 && SyncReadback(lock, sbp))
+        Log("gs readback: drawn this frame, waited for the renderer");
     const RbDrawn* drawn = nullptr;
     for (const RbDrawn& d : g_rbDrawn)
         if (d.r.bp == sbp && d.r.bw == sbw && d.r.psm == spsm)
             drawn = &d;
-    const uint32_t bytes = spsm == 0 ? 4 : spsm == 1 ? 3 : (spsm == 2 || spsm == 0x0A) ? 2 : 1;
     Log("gs readback: sbp %X sbw %u spsm %X pos %u,%u size %ux%u qwc %u to %p", sbp, sbw, spsm, sx, sy, w, h, qwc, (void*)dst);
     uint8_t* end = dst + size_t(qwc) * 16;
     memset(dst, 0, size_t(qwc) * 16);
@@ -720,6 +729,44 @@ void GsImage(const uint8_t* data, uint32_t qwc)
 }
 
 static std::atomic<uint64_t> g_frameTicks{ 0 };
+uint64_t g_lastPriv[4];
+uint64_t g_syncWant = 0, g_syncGot = 0;
+std::condition_variable g_syncCv;
+std::chrono::steady_clock::time_point g_lastTake{}; // when the renderer last took a frame (none running: nothing to wait for)
+void FinishBuilding();
+
+// A readback of a frame buffer the frame being built draws into: that frame goes to the renderer
+// early (shown with the last VBLANK's display registers) and this waits until it has been drawn
+// and its readbacks handed over (GsSyncDone). false: nothing drawn there, or no renderer running.
+bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp)
+{
+    if (std::chrono::steady_clock::now() - g_lastTake > std::chrono::seconds(1))
+        return false;
+    bool drawn = false;
+    for (const hal::GsPrim& q : g_building.prims)
+        if (uint32_t(q.frame & 0x1FF) * 32 == sbp)
+        {
+            drawn = true;
+            break;
+        }
+    if (!drawn)
+        return false;
+    g_building.pmode = g_lastPriv[0];
+    g_building.smode2 = g_lastPriv[1];
+    g_building.displayFb = g_lastPriv[2];
+    g_building.display = g_lastPriv[3];
+    g_building.number = g_frameNumber++;
+    const uint64_t want = g_building.sync = ++g_syncWant;
+    FinishBuilding();
+    return g_syncCv.wait_for(lock, std::chrono::milliseconds(1000), [want] { return g_syncGot >= want; });
+}
+
+void GsSyncDone(uint64_t sync)
+{
+    std::lock_guard lock(g_mutex);
+    g_syncGot = std::max(g_syncGot, sync);
+    g_syncCv.notify_all();
+}
 // game time counted in the game's own frames (60 per second when it keeps up), for test scripts
 // that must line up with gameplay however fast the host runs it (GT4_INPUT_CLOCK=frames)
 double FrameSeconds() { return double(g_frameTicks) / 59.94; }
@@ -734,6 +781,7 @@ void GsCloseFrame(const uint64_t priv[4])
     g_building.displayFb = priv[2];
     g_building.display = priv[3];
     g_building.number = g_frameNumber++;
+    memcpy(g_lastPriv, priv, sizeof g_lastPriv);
     // the game-frame clock (FrameSeconds): one tick per DISPFB2 flip, or per vblank on a screen
     // that has not flipped for 8 vblanks (a static one)
     {
@@ -760,10 +808,17 @@ void GsCloseFrame(const uint64_t priv[4])
             }
         }
     }
+    FinishBuilding();
+}
+
+// The frame being built goes to the renderer (g_mutex held)
+void FinishBuilding()
+{
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
     if (g_haveDone && !g_done.prims.empty())
     {
+        g_building.sync = std::max(g_building.sync, g_done.sync);
         const int base = int(g_done.textures.size());
         // every GsFrame::textures index moves, the GS-addressed reads' raw indices and CLUT too
         // (missing those painted the colour-LUT tile pass from another frame's textures: black)
@@ -810,6 +865,7 @@ bool GsTakeFrame(GsFrame& out)
         return false;
     out = std::move(g_done);
     g_haveDone = false;
+    g_lastTake = std::chrono::steady_clock::now();
     return true;
 }
 
