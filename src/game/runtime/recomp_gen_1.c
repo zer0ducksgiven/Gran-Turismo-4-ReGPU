@@ -336,7 +336,6 @@ float cff_00368628() __asm__("_func_00368628");
 float cff_0036A048() __asm__("_func_0036A048");
 float cff_0036A578() __asm__("_func_0036A578");
 float cff_0036A690() __asm__("_func_0036A690");
-float cff_0036CB90() __asm__("_func_0036CB90");
 float cff_0036CC40() __asm__("_func_0036CC40");
 float cff_0036CCD8() __asm__("_func_0036CCD8");
 float cff_0036D548() __asm__("_func_0036D548");
@@ -502,7 +501,6 @@ float cff_0040CEA0() __asm__("_func_0040CEA0");
 float cff_0040CEB0() __asm__("_func_0040CEB0");
 float cff_0040D068() __asm__("_func_0040D068");
 float cff_0040F5C0() __asm__("_func_0040F5C0");
-float cff_0040F670() __asm__("_func_0040F670");
 float cff_0040F718() __asm__("_func_0040F718");
 float cff_0040F7C8() __asm__("_func_0040F7C8");
 float cff_00412BF0() __asm__("_func_00412BF0");
@@ -542,7 +540,6 @@ float cff_00464868() __asm__("_func_00464868");
 float cff_004649F0() __asm__("_func_004649F0");
 float cff_00464E88() __asm__("_func_00464E88");
 float cff_00467470() __asm__("_func_00467470");
-float cff_004683B8() __asm__("_func_004683B8");
 float cff_00468458() __asm__("_func_00468458");
 float cff_00468BC8() __asm__("_func_00468BC8");
 float cff_00469490() __asm__("_func_00469490");
@@ -1198,7 +1195,6 @@ int cf_0036A690() __asm__("_func_0036A690");
 int cf_0036AE20() __asm__("_func_0036AE20");
 int cf_0036AF30() __asm__("_func_0036AF30");
 int cf_0036C9F8() __asm__("_func_0036C9F8");
-int cf_0036CB90() __asm__("_func_0036CB90");
 int cf_0036CC40() __asm__("_func_0036CC40");
 int cf_0036CCD8() __asm__("_func_0036CCD8");
 int cf_0036CD98() __asm__("_func_0036CD98");
@@ -1649,7 +1645,6 @@ int cf_003A9738() __asm__("_func_003A9738");
 int cf_003A9758() __asm__("_func_003A9758");
 int cf_003A9780() __asm__("_func_003A9780");
 int cf_003A9850() __asm__("_func_003A9850");
-int cf_003A98A0() __asm__("_func_003A98A0");
 int cf_003A98E8() __asm__("_func_003A98E8");
 int cf_003A99A8() __asm__("_func_003A99A8");
 int cf_003A9D80() __asm__("_func_003A9D80");
@@ -2044,7 +2039,6 @@ int cf_0040DC08() __asm__("_func_0040DC08");
 int cf_0040DD38() __asm__("_func_0040DD38");
 int cf_0040DDC0() __asm__("_func_0040DDC0");
 int cf_0040F5C0() __asm__("_func_0040F5C0");
-int cf_0040F670() __asm__("_func_0040F670");
 int cf_0040F718() __asm__("_func_0040F718");
 int cf_0040F7C8() __asm__("_func_0040F7C8");
 int cf_00410630() __asm__("_func_00410630");
@@ -2141,7 +2135,6 @@ int cf_00429E10() __asm__("_func_00429E10");
 int cf_00429F98() __asm__("_func_00429F98");
 int cf_0042A3D8() __asm__("_func_0042A3D8");
 int cf_0042A510() __asm__("_func_0042A510");
-int cf_0042A560() __asm__("_func_0042A560");
 int cf_0042A5B8() __asm__("_func_0042A5B8");
 int cf_0042B440() __asm__("_func_0042B440");
 int cf_0042DC90() __asm__("_func_0042DC90");
@@ -2298,7 +2291,6 @@ int cf_00467470() __asm__("_func_00467470");
 int cf_004679C0() __asm__("_func_004679C0");
 int cf_00467BE8() __asm__("_func_00467BE8");
 int cf_004682D0() __asm__("_func_004682D0");
-int cf_004683B8() __asm__("_func_004683B8");
 int cf_00468458() __asm__("_func_00468458");
 int cf_00468478() __asm__("_func_00468478");
 int cf_004684A8() __asm__("_func_004684A8");
@@ -17931,39 +17923,6 @@ int gr_0034AC80_547(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
 L_0034AC80:;
     v0 = 1;
     *(int *)(a1 + 0) = v0;
-    return v0;
-    return v0;
-}
-
-/* func_0034AC90 (0x0034AC90) */
-int gr_0034AC90_548(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0034AC90");
-int gr_0034AC90_548(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0034AC90");
-L_0034AC90:;
-    v0 = 1;
-    *(int *)(a1 + 4) = v0;
-    *(int *)(a1 + 0) = v0;
-    return v0;
-    return v0;
-}
-
-/* DynamicsConductor__processCollision (0x0034DB10) */
-int gr_0034DB10_549(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_DynamicsConductor__processCollision");
-int gr_0034DB10_549(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("DynamicsConductor__processCollision");
-    char fr[16] __attribute__((aligned(16)));
-L_0034DB10:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = ra;
-    a1 = 0;
-    v0 = cf_0034DAA8(a0, a1, a2, a3, t0, t1, t2, t3);
-    ra = *(int *)(sp + 0);
     return v0;
     return v0;
 }

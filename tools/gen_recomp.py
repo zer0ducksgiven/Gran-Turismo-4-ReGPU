@@ -217,6 +217,13 @@ SIG_EXTRA = {
     0x0049DCB0: ("i", "iiiif"), 0x0049DB08: ("i", "iiiif"),
     # the VU0 sin/cos family (asm): the angle in f12 goes down to func_004A7350, the results come back in vf1
     0x004A7350: ("i", "f"), 0x004A7438: ("i", "f"), 0x004A5ED8: ("f", "f"),
+    # GT4_Motion__PlayList__getElement (a .c override by that name, which sig() cannot see): the time
+    # in f12 goes straight on to find_segment_const_2; func_0042C348 must pass it or every motion
+    # past its first segment (the licence-result camera after 5 s) is evaluated off its curves' ends
+    0x0042A3D8: ("i", "if"),
+    # func_0042C348 (motion evaluation by time t and frame position p): its C callers pass
+    # (motion, index, target, t, p); t in f12 goes on to getElement untouched
+    0x0042C348: ("i", "iiiff"),
     # CarGeometry's getters forward to the NormalCarGeometry virtual with f12 untouched: it is
     # an angle argument where that implementation (or what it calls first) reads f12
     0x0038DCD8: ("i", "i"),  # CarGeometry__GetNumCrew
@@ -1196,7 +1203,9 @@ def translate(start):
             sig = fsig(target_expr)
             if sig is not None and "f" in sig:
                 full = list(range(12, 12 + sig.count("f")))
-                if all(f in fw for f in full):
+                # or this function's own float parameters, untouched (func_0042C348 hands its time
+                # in f12 on to getElement)
+                if all(f in fw or f in PTHRU for f in full):
                     fa = full
         if fa:
             sig = fsig(target_expr)
@@ -1579,6 +1588,12 @@ def candidates():
     # pointer call drops)
     for f in (ROOT / "src" / "game" / "override").rglob("*.c*"):
         for name in re.findall(r'^\s*extern\s+"C"\s+[\w\s\*]+?\b(func_[0-9A-F]{8}|\w+__\w+)\s*\([^;{]*\)\s*(?:throw\(\))?\s*\{',
+                               f.read_text(errors="replace"), re.M):
+            native.add(name)
+    # a .c override defines its C name without extern "C" (GT4_Motion__PlayList__getElement, whose
+    # recompiled copy kept winning the link and dropped the float time its callers pass through)
+    for f in (ROOT / "src" / "game" / "override").rglob("*.c"):
+        for name in re.findall(r'^[A-Za-z_][\w\s\*]*?\b(func_[0-9A-F]{8}|\w+__\w+)\s*\([^;{]*\)\s*\{',
                                f.read_text(errors="replace"), re.M):
             native.add(name)
     # the PS2 newlib's fwrite/fclose/close/... must not take over the host C runtime's names
