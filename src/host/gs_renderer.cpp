@@ -642,7 +642,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list)
     const UINT s = Scale(), sy = ScaleY();
     for (const hal::GsReadbackRect& r : hal::GsReadbackRects())
     {
-        if ((r.psm != 0 && r.psm != 1) || r.w == 0 || r.h == 0 || r.x + r.w > kTargetW || r.y + r.h > kTargetH ||
+        if ((r.psm != 0 && r.psm != 1 && r.psm != 2 && r.psm != 0x0A) || r.w == 0 || r.h == 0 || r.x + r.w > kTargetW || r.y + r.h > kTargetH ||
             std::find(g_r.drawn.begin(), g_r.drawn.end(), r.bp) == g_r.drawn.end())
             continue;
         auto it = g_r.targets.find(r.bp);
@@ -703,7 +703,9 @@ void FinishReadbacks()
             {
                 const uint8_t* c = static_cast<const uint8_t*>(m) + size_t(y * rb.sy) * rb.pitch + size_t(x * rb.s) * 4;
                 const uint32_t a = (uint32_t(c[3]) * 128 + 127) / 255;
-                px[size_t(y) * rb.r.w + x] = uint32_t(c[0]) | uint32_t(c[1]) << 8 | uint32_t(c[2]) << 16 | a << 24;
+                px[size_t(y) * rb.r.w + x] = (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1
+                    ? uint32_t(c[0] >> 3) | uint32_t(c[1] >> 3) << 5 | uint32_t(c[2] >> 3) << 10 | uint32_t(a >= 0x80) << 15
+                    : uint32_t(c[0]) | uint32_t(c[1]) << 8 | uint32_t(c[2]) << 16 | a << 24;
             }
         const D3D12_RANGE none{ 0, 0 };
         rb.buf->Unmap(0, &none);

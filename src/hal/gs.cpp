@@ -31,7 +31,14 @@ namespace
 std::mutex g_mutex;
 std::condition_variable g_frameReady;
 // local -> host readbacks: the rectangles read back so far, and what the renderer drew in them
-std::vector<hal::GsReadbackRect> g_rbRects;
+// Rectangles read back once per screen change are mirrored from the start: a one-off read before the
+// renderer has copied one out got the bytes last uploaded there instead. GT4 captures both display
+// fields (PSMCT24 640x224 at 0 and 0x1180) and two 64x64 PSMCT16 buffers as a license test starts,
+// then fades the capture out; stale bytes made that fade red, pink or blue (gt4.log "gs readback").
+std::vector<hal::GsReadbackRect> g_rbRects = {
+    { 0x0000, 10, 1, 0, 0, 640, 224 }, { 0x1180, 10, 1, 0, 0, 640, 224 },
+    { 0x3C80, 1, 2, 0, 0, 64, 64 }, { 0x3CE0, 1, 2, 0, 0, 64, 64 },
+};
 struct RbDrawn
 {
     hal::GsReadbackRect r;
@@ -605,11 +612,11 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
     const uint32_t sx = uint32_t(pos & 0x7FF), sy = uint32_t((pos >> 16) & 0x7FF);
     const uint32_t w = uint32_t(reg & 0xFFF), h = uint32_t((reg >> 32) & 0xFFF);
     const GsReadbackRect rect{ sbp, sbw, spsm, sx, sy, w, h };
-    // the latest 8 (frame buffer formats only: PSMCT32, PSMCT24)
-    if ((spsm == 0 || spsm == 1) && std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end())
+    // the seeded ones and the latest 8 more (frame buffer formats only: PSMCT32, PSMCT24, PSMCT16, PSMCT16S)
+    if ((spsm == 0 || spsm == 1 || spsm == 2 || spsm == 0x0A) && std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end())
     {
-        if (g_rbRects.size() == 8)
-            g_rbRects.erase(g_rbRects.begin());
+        if (g_rbRects.size() == 12)
+            g_rbRects.erase(g_rbRects.begin() + 4); // the seeded four stay
         g_rbRects.push_back(rect);
     }
     const RbDrawn* drawn = nullptr;

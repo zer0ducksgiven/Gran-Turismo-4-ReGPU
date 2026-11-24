@@ -22,7 +22,7 @@ struct GsReadbackRect
     uint32_t bp, bw, psm, x, y, w, h;
     bool operator==(const GsReadbackRect& o) const { return bp == o.bp && bw == o.bw && psm == o.psm && x == o.x && y == o.y && w == o.w && h == o.h; }
 };
-std::vector<GsReadbackRect> GsReadbackRects();                      // the latest 8 PSMCT32/24 rectangles read back
+std::vector<GsReadbackRect> GsReadbackRects();                      // the rectangles read back (PSMCT32/24/16), GT4's capture ones first
 void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px); // w*h pixels in GS PSMCT32 form
 
 struct GsVertex
