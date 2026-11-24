@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <emmintrin.h>
+#include <smmintrin.h>
 
 // MSVC stops inlining inside the huge translated Vu1Exec: force the per-op helpers in
 #ifdef _MSC_VER
@@ -72,9 +73,16 @@ struct Vu1
     uint8_t* mem = nullptr; // 16 KB data memory
 };
 
+// VU_DAZ (src/hal/vu1_gen.cpp): the VU1 thread runs the translated code with MXCSR DAZ and FTZ set
+// (src/hal/vu1.cpp), and its copies of the helpers below live in their own namespace, apart from
+// VU0's (the EE thread, normal MXCSR).
+#ifdef VU_DAZ
+inline namespace daz
+{
+#endif
 // the VU has no infinities or NaNs: results saturate at +-max; denormals flush to zero.
 // Branch-free in an SSE register (the per-operand clamp is the translated code's hottest path).
-VU_INLINE float VuF(float x)
+VU_INLINE float VuFExact(float x)
 {
     const __m128i em = _mm_set1_epi32(0x7F800000), sm = _mm_set1_epi32(int(0x80000000u));
     __m128i u = _mm_castps_si128(_mm_set_ss(x));
@@ -87,7 +95,7 @@ VU_INLINE float VuF(float x)
     return _mm_cvtss_f32(_mm_castsi128_ps(u));
 }
 // VuF on four lanes at once (the translated FMAC ops work on whole registers)
-VU_INLINE __m128 VuF4(__m128 x)
+VU_INLINE __m128 VuF4Exact(__m128 x)
 {
     const __m128i em = _mm_set1_epi32(0x7F800000), sm = _mm_set1_epi32(int(0x80000000u));
     __m128i u = _mm_castps_si128(x);
@@ -99,6 +107,23 @@ VU_INLINE __m128 VuF4(__m128 x)
     u = _mm_andnot_si128(_mm_andnot_si128(sm, isZero), u);
     return _mm_castsi128_ps(u);
 }
+#ifdef VU_DAZ
+// Under DAZ a denormal operand reads as zero (its sign kept) and under FTZ no result is denormal,
+// as VuFExact would make them: only exponent 255 is left, saturated by an unsigned min on |x|.
+VU_INLINE __m128 VuF4(__m128 x)
+{
+    const __m128i sm = _mm_set1_epi32(int(0x80000000u));
+    const __m128i u = _mm_castps_si128(x);
+    const __m128i mag = _mm_min_epu32(_mm_andnot_si128(sm, u), _mm_set1_epi32(0x7F7FFFFF));
+    return _mm_castsi128_ps(_mm_or_si128(mag, _mm_and_si128(u, sm)));
+}
+VU_INLINE float VuF(float x) { return _mm_cvtss_f32(VuF4(_mm_set_ss(x))); }
+#else
+VU_INLINE __m128 VuF4(__m128 x) { return VuF4Exact(x); }
+VU_INLINE float VuF(float x) { return VuFExact(x); }
+#endif
+// a value used other than in arithmetic (ABS): flushed by hand
+VU_INLINE float VuInExact(float x) { return VuFExact(x); }
 VU_INLINE float VuBits(uint32_t u)
 {
     float f;
@@ -386,6 +411,10 @@ VU_INLINE int32_t VuFtoi(float x, float scale)
     if (d <= -2147483648.0) return int32_t(0x80000000);
     return int32_t(d);
 }
+
+#ifdef VU_DAZ
+}
+#endif
 
 void GifPath1(const uint8_t* mem, uint32_t qaddr);
 extern uint32_t g_path1Kicks; // XGKICKs so far (GT4_VU1_STATS)

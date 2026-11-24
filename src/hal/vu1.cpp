@@ -84,7 +84,12 @@ void MsCal(uint32_t entry)
     if (rate)
         QueryPerformanceCounter(&t0);
     const uint32_t k0 = hal::g_path1Kicks;
+    // the translated code leaves denormal operands and results to the SSE unit (DAZ, FTZ: the VU
+    // has none; src/hal/vu1_rt.h VU_DAZ), for this thread only and only while it runs
+    const unsigned csr = _mm_getcsr();
+    _mm_setcsr(csr | 0x8040u);
     const uint32_t end = hal::Vu1Exec(g_vu, pc);
+    _mm_setcsr(csr);
     if (at >= 0 && from)
         hist[pc].second += hal::g_path1Kicks - k0;
     if (rate)
