@@ -231,7 +231,7 @@ def main():
             for t in shots:
                 if t not in done and now >= t:
                     done.add(t)
-                    path = os.path.join(a.out, f"pcsx2_{int(t):02d}.png")
+                    path = os.path.join(a.out, f"pcsx2_{int(t):02d}.png" if t == int(t) else f"pcsx2_{t:05.2f}.png")  # fractional shots keep their own file
                     if shot(p, path, path[:-4] + ".ram" if a.ram else None, a.state):
                         print(f"shot {path} at {time.time() - start:.1f} s", flush=True)
             time.sleep(0.001 if held else 0.01)

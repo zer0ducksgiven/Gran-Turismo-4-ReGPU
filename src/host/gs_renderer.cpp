@@ -748,16 +748,19 @@ void GsRendererFrame()
     {
         // runs of primitives with the same target, texture and blend become one draw
         size_t i = 0;
-        // GT4_PRIMLOG=t: the draw runs of the first frame t seconds in go to the log
+        // GT4_PRIMLOG=t: the draw runs of the first frames t seconds in go to the log (GT4_PRIMLOG_FRAMES
+        // of them, 4 by default); seconds of the frame clock under GT4_INPUT_CLOCK=frames, as the pad script
         static double dumpAt = getenv("GT4_PRIMLOG") ? atof(getenv("GT4_PRIMLOG")) : -1;
         static const ULONGLONG dumpStart = GetTickCount64();
-        const bool dumpRuns = dumpAt >= 0 && (GetTickCount64() - dumpStart) / 1000.0 >= dumpAt && !f.prims.empty();
+        static const bool frameClock = getenv("GT4_INPUT_CLOCK") && !strcmp(getenv("GT4_INPUT_CLOCK"), "frames");
+        const double nowSec = frameClock ? hal::FrameSeconds() : (GetTickCount64() - dumpStart) / 1000.0;
+        const bool dumpRuns = dumpAt >= 0 && nowSec >= dumpAt && !f.prims.empty();
         if (dumpRuns)
         {
-            static int frames = 4;
+            static int frames = getenv("GT4_PRIMLOG_FRAMES") ? atoi(getenv("GT4_PRIMLOG_FRAMES")) : 4;
             if (--frames == 0)
                 dumpAt = -1;
-            Log("primlog: frame %u, %u prims, dispfb %llX", unsigned(g_r.number), unsigned(f.prims.size()), (unsigned long long)f.displayFb);
+            Log("primlog: frame %u (%.2f s), %u prims, dispfb %llX", unsigned(g_r.number), nowSec, unsigned(f.prims.size()), (unsigned long long)f.displayFb);
         }
         while (i < f.prims.size())
         {
@@ -871,11 +874,15 @@ void GsRendererFrame()
                         const hal::GsVertex& v = f.prims[k].v[n];
                         x0 = std::min(x0, v.x), y0 = std::min(y0, v.y), x1 = std::max(x1, v.x), y1 = std::max(y1, v.y);
                     }
+                // GT4_PRIMLOG_MINAREA=n: only runs whose box covers n GS pixels or more (full-screen passes)
+                static const float minArea = getenv("GT4_PRIMLOG_MINAREA") ? float(atof(getenv("GT4_PRIMLOG_MINAREA"))) : 0.0f;
+                if ((x1 - x0) * (y1 - y0) >= minArea) {
                 Log("primlog: %4u prims type %d fbp %u fbw %u fpsm %X mask %08X zbp %u | tme %d tbp %u tbw %u psm %X tw %u th %u tex %d fb %d tcc %d tfx %d rgba %08X | abe %d alpha %llX test %llX | box %.0f,%.0f-%.0f,%.0f",
                     unsigned(j - i), p0.type, unsigned(p0.frame & 0x1FF) * 32, unsigned((p0.frame >> 16) & 0x3F), unsigned((p0.frame >> 24) & 0x3F),
                     unsigned(p0.frame >> 32), unsigned(p0.zbuf & 0x1FF) * 32, int(textured), unsigned(p0.tex0 & 0x3FFF), unsigned((p0.tex0 >> 14) & 0x3F),
                     unsigned((p0.tex0 >> 20) & 0x3F), 1u << ((p0.tex0 >> 26) & 0xF), 1u << ((p0.tex0 >> 30) & 0xF), p0.tex, p0.fbTex, int((p0.tex0 >> 34) & 1), int(tfx), p0.v[0].rgba, int(blend),
                     (unsigned long long)p0.alpha, (unsigned long long)p0.test, x0, y0, x1, y1);
+                }
                 static const bool texPng = getenv("GT4_PRIMLOG_TEX") != nullptr; // GT4_PRIMLOG_TEX=1: also its texture as primtex_<frame>_<tex>.png
                 if (texPng && textured && p0.tex >= 0 && f.textures[p0.tex])
                 {
