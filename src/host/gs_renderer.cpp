@@ -55,6 +55,7 @@ Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target and the CLUT target
 Texture2D abc : register(t3);
+Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the draw (its alpha bit 7)
 SamplerState samp : register(s0);
 // GS local memory addressing (src/hal/gs_mem.h): 32-bit blocks and columns, 8-bit columns
 static const uint kB32[32] = { 0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31 };
@@ -147,6 +148,9 @@ P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.
 struct PO { float4 c : SV_Target0; float a : SV_Target1; };
 // SV_Target1: the alpha byte as the GS writes it (Target::ab), beside the target's own alpha (0x80 = 1.0 at most)
 PO ps(P i) {
+    // TEST.DATE (m6.w: 1 + DATM): only pixels whose alpha bit 7 is DATM are drawn. The target holds
+    // alpha 0x80 as 1.0 and nothing above it, so bit 7 is set exactly where it is 1.0.
+    if (m6.w > 0.5 && (dstc.Load(int3(i.p.xy, 0)).a > 254.5 / 255.0) != (m6.w > 1.5)) discard;
     float4 c = i.c;
     float ga = c.a * 128.0; // alpha in GS units (0x80 = 1.0), for the alpha test
     float af = c.a;
@@ -363,8 +367,9 @@ bool Init()
     if (!g_r.device)
         return false;
     D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0 }, range1{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0, 0 },
-                           range2{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 0, 0 }, range3{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 0, 0 };
-    D3D12_ROOT_PARAMETER params[5]{};
+                           range2{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2, 0, 0 }, range3{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3, 0, 0 },
+                           range4{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 4, 0, 0 };
+    D3D12_ROOT_PARAMETER params[6]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     params[0].Constants.Num32BitValues = kConsts;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -378,12 +383,14 @@ bool Init()
     params[3].DescriptorTable.pDescriptorRanges = &range2;
     params[4] = params[1];
     params[4].DescriptorTable.pDescriptorRanges = &range3;
+    params[5] = params[1]; // t4: TEST.DATE's copy of the target
+    params[5].DescriptorTable.pDescriptorRanges = &range4;
     D3D12_STATIC_SAMPLER_DESC samp{};
     samp.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp.AddressU = samp.AddressV = samp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     samp.MaxLOD = D3D12_FLOAT32_MAX;
-    D3D12_ROOT_SIGNATURE_DESC rs{ 5, params, 1, &samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    D3D12_ROOT_SIGNATURE_DESC rs{ 6, params, 1, &samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -880,7 +887,13 @@ void GsRendererFrame()
             const bool blend = (p0.prim >> 6) & 1;
             // frame buffer feedback: the texture is a target drawn earlier, or a copy of this one (a target spans
             // kTargetW x kTargetH GS pixels, not TW x TH, so the coordinates are rescaled)
-            Target* fb = textured && p0.fbTex >= 0 ? (uint32_t(p0.fbTex) == fbp ? &SelfCopy(t, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
+            // TEST.DATE reads the target's alpha bit 7 from a copy too (GT4's car thumbnails: the
+            // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
+            const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
+            Target* dc = date || selfTex ? &SelfCopy(t, list) : nullptr;
+            Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
+            if (dc)
+                Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             if (fb)
                 Transition(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             // an 8-bit texture read through GS addressing (hal::GsPrim::Mem): t0 the indices (a target, or
@@ -1006,7 +1019,8 @@ void GsRendererFrame()
                 if (mem)
                     Log("primlog:      mem: indices %s %d (fbw %u), clut %s %d (fbw %u)", mi ? "target" : "local", mi ? p0.memIdxFbp : p0.memIdx, p0.memIdxFbw,
                         mc ? "target" : "local", mc ? p0.memClutFbp : p0.memPal, p0.memClutFbw);
-                Log("primlog:      xyoff %llX v0 %.3f,%.3f st %.5f,%.5f,%.3f v1 %.3f,%.3f st %.5f,%.5f", (unsigned long long)p0.xyoffset, p0.v[0].x, p0.v[0].y, p0.v[0].s, p0.v[0].t, p0.v[0].q, p0.v[1].x, p0.v[1].y, p0.v[1].s, p0.v[1].t);
+                Log("primlog:      xyoff %llX v0 %.3f,%.3f z %X st %.5f,%.5f,%.3f v1 %.3f,%.3f z %X st %.5f,%.5f", (unsigned long long)p0.xyoffset, p0.v[0].x, p0.v[0].y, p0.v[0].z, p0.v[0].s, p0.v[0].t, p0.v[0].q,
+                    p0.v[1].x, p0.v[1].y, p0.v[1].z, p0.v[1].s, p0.v[1].t);
                 Log("primlog:      tex0 cbp %X cpsm %X csm %d csa %d cld %d | tex1 %llX | clamp %llX | texa %llX | colclamp %d pabe %d fba %d dthe %d fogcol %06X",
                     unsigned((p0.tex0 >> 37) & 0x3FFF), unsigned((p0.tex0 >> 51) & 0xF), int((p0.tex0 >> 55) & 1), int((p0.tex0 >> 56) & 0x1F), int((p0.tex0 >> 61) & 7),
                     (unsigned long long)p0.tex1, (unsigned long long)p0.clamp, (unsigned long long)p0.texa, int(p0.colclamp & 1), int(p0.pabe & 1), int(p0.fba & 1), int(p0.dthe & 1),
@@ -1034,6 +1048,7 @@ void GsRendererFrame()
                 list->SetGraphicsRootDescriptorTable(2, SrvGpu(srv1));
                 list->SetGraphicsRootDescriptorTable(3, SrvGpu(mi ? mi->abSrv : 0));
                 list->SetGraphicsRootDescriptorTable(4, SrvGpu(mc ? mc->abSrv : 0));
+                list->SetGraphicsRootDescriptorTable(5, SrvGpu(date ? dc->srv : 0));
                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
                                               sizeof(Vertex) };
                 list->IASetVertexBuffers(0, 1, &vbv);
@@ -1080,8 +1095,8 @@ void GsRendererFrame()
                                               // m5: TEX1 MMAG linear, MMIN linear (LINEAR, LINEAR_MIPMAP_*: the base level filtered), LCM, K (signed 7.4)
                                               float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
                                               float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
-                                              // m6: a render target bound whole: its GS size (the UVs' unit), on
-                                              float(kTargetW), float(kTargetH), fb ? 1.0f : 0.0f, 0.0f };
+                                              // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
+                                              float(kTargetW), float(kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
@@ -1133,6 +1148,7 @@ void GsRendererFrame()
         list->SetGraphicsRootDescriptorTable(2, SrvGpu(0));
         list->SetGraphicsRootDescriptorTable(3, SrvGpu(0));
         list->SetGraphicsRootDescriptorTable(4, SrvGpu(0));
+        list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
         list->IASetVertexBuffers(0, 1, &vbv);
         list->DrawInstanced(6, 1, 0, 0);
@@ -1209,8 +1225,14 @@ void GsRendererFrame()
                     for (UINT y = 0; y < h; y++)
                         memcpy(&rgba[size_t(y) * w * 4], static_cast<uint8_t*>(m) + size_t(y) * pitch, size_t(w) * 4);
                     rb->Unmap(0, nullptr);
+                    // GT4_SHOT_ALPHA=1: the alpha channel as grey (white: GS alpha 0x80) instead of the colours
+                    static const bool shotAlpha = getenv("GT4_SHOT_ALPHA") != nullptr;
                     for (size_t i = 3; i < rgba.size(); i += 4)
+                    {
+                        if (shotAlpha)
+                            rgba[i - 3] = rgba[i - 2] = rgba[i - 1] = rgba[i];
                         rgba[i] = 255;
+                    }
                     char name[64];
                     snprintf(name, sizeof name, "frame_%g.png", when);
                     Log("gs renderer: wrote %s (%ux%u)%s frame %u dispfb %llX prims %u, frame clock %.2f s", name, w, h, WritePng(name, w, h, rgba) ? "" : " FAILED", unsigned(g_r.number), (unsigned long long)dispfb, unsigned(f.prims.size()), hal::FrameSeconds());
