@@ -352,6 +352,9 @@ WSIG_EXTRA = {
     # (0x22), IsExistID refused it and the race kept the default course (Swiss Alps raced Tsukuba)
     0x003BB4E8: "iiw",  # RaceInformation::setCourseCode
     0x003D5B88: "iiw",  # RaceNetRallyBattleInformation virtual 03 (the same forwarder, ICF-named)
+    # the camera-cut snapshot (old frame's RGB into the buffers' alpha): t3 is the SCISSOR_2 value;
+    # cut to 32 bits its SCY1 was 0, one row of pages got copied and the crossfade showed garbage
+    0x004A9470: "iiiiiiiiw",
 }
 
 
@@ -658,15 +661,17 @@ def discover(start):
 
 STK64_LIST = []
 # Only func_4A81A8 (the tile-pass header builder: its sd/ld of the packed scissor at sp+0x50 lost
-# the row count) for now: enabled for every function, the race hangs at ~50 s; bisect pending.
-STK64_LO, STK64_HI = [int(x, 16) for x in os.environ.get("GT4GEN_STK64", "4A81A8,4A81A8").split(",")]
+# the row count) and func_4A9470 (the camera-cut snapshot: the same scissor at sp+0x38) for now:
+# enabled for every function, the race hangs at ~50 s; bisect pending.
+STK64_ON = {0x4A81A8, 0x4A9470}
+STK64_LO, STK64_HI = [int(x, 16) for x in os.environ["GT4GEN_STK64"].split(",")] if "GT4GEN_STK64" in os.environ else (1, 0)
 
 
 def stk64(start):
     """64-bit stack spills (sd/ld of a tracked register at sp): GT4GEN_STK64=lo,hi bisects by function."""
     if start not in STK64_LIST:
         STK64_LIST.append(start)
-    return STK64_LO <= start <= STK64_HI
+    return STK64_LO <= start <= STK64_HI or ("GT4GEN_STK64" not in os.environ and start in STK64_ON)
 
 
 def translate(start):
@@ -906,7 +911,7 @@ def translate(start):
         return R[r]
 
     def store_val(r, consts):
-        if r in consts and CODE_LO <= consts[r] < CODE_HI:
+        if r in consts and CODE_LO <= consts[r] < CODE_HI and not consts[r] & 3:  # code is word-aligned; 0x0053D3F7 is GIF register data, not code
             codeptrs.add(consts[r])
             return f"(int)cp_{consts[r]:08X}"
         return rv(r)

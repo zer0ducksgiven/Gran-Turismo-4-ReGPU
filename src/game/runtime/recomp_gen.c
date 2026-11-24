@@ -34,7 +34,6 @@ static inline int CVTW(float a) { return a >= 2147483648.0f ? 0x7FFFFFFF : a <= 
 static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >= 0 ? i : -(i & 0x7FFFFFFF); }
 static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
 static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
-extern char cp_00166666[] __asm__("_func_00166666");
 extern char cp_001742F0[] __asm__("_func_001742F0");
 extern char cp_001C2000[] __asm__("_func_001C2000");
 extern char cp_003C9F18[] __asm__("_func_003C9F18");
@@ -208,7 +207,6 @@ extern char cp_00536A78[] __asm__("_func_00536A78");
 extern char cp_00536C40[] __asm__("_func_00536C40");
 extern char cp_00536CA0[] __asm__("_func_00536CA0");
 extern char cp_00537280[] __asm__("_func_00537280");
-extern char cp_0053D3F7[] __asm__("_func_0053D3F7");
 extern char cp_00549D98[] __asm__("_func_00549D98");
 extern char cp_0054A230[] __asm__("_func_0054A230");
 extern char cp_00558578[] __asm__("_func_00558578");
@@ -10324,7 +10322,7 @@ L_001C9468:;
     a0 = 256;
     a1 = 0x00160000;
     a1 = a1 | 26214;
-    v0 = cf_00575E60(a0, (int)cp_00166666, a2, a3, t0, t1, t2, t3);
+    v0 = cf_00575E60(a0, a1, a2, a3, t0, t1, t2, t3);
     a0 = 1;
     *(int *)(s1 + 100) = v0;
     a1 = -1;
@@ -10334,7 +10332,7 @@ L_001C9468:;
     a0 = v0;
     a3 = 32;
     a2 = a2 | 26214;
-    v0 = cf_00101C50(a0, a1, (int)cp_00166666, a3, t0, t1, t2, t3);
+    v0 = cf_00101C50(a0, a1, a2, a3, t0, t1, t2, t3);
     a1 = 0x00690000;
     a0 = s0;
     a2 = 4;
