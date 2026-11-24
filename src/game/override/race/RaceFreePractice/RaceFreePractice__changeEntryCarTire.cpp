@@ -25,7 +25,7 @@ struct Race {
     struct Ctx *ctx;
 };
 
-extern "C" s32 func_004454C0(void *arg0);
+extern "C" long long func_004454C0(void *arg0); /* GT4 port: 64-bit car code */
 extern "C" s32 func_004462E0(void *arg0);
 extern "C" s32 func_00446320(void *arg0);
 extern "C" void func_004468F8(void *arg0, long long arg1);

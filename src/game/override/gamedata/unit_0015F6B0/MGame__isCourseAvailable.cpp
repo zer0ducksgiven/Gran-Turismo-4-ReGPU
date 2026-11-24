@@ -47,7 +47,7 @@ extern "C" void func_002FE278(void *arg0, void *arg1) throw();
 extern "C" void func_00326798(void *p, s32 size, s32 align, const char *name) throw();
 extern "C" void func_003285A8(void *p) throw();
 extern "C" void func_003285F8(void *p) throw();
-extern "C" int func_0042EAE8(void *arg0, void *arg1) throw();
+extern "C" int func_0042EAE8(void *arg0, long long key) throw(); /* GT4 port: the 64-bit course id goes through whole */
 extern "C" long long func_00447C78(s32 arg0) throw();
 extern "C" struct S00659988 *func_005C11A8(void) throw();
 
@@ -84,7 +84,7 @@ extern "C" void MGame__isCourseAvailable(void **out, void *object, s32 argCount,
             gameHandle = &h;
             func_0015F3E0(gameHandle, object);
             Obj *gameData = *(Obj **)((char *)gameHandle->p + 0x10);
-            int answer = func_0042EAE8((char *)gameData + 0x36550, (void *)courseIndex);
+            int answer = func_0042EAE8((char *)gameData + 0x36550, courseIndex);
             func_002FE278(&scratch.res, (void *)answer);
             if ((void *)out != (void *)&scratch.res) {
                 void *p = scratch.res.p;

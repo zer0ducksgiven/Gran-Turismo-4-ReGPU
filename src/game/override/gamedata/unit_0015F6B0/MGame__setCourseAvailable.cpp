@@ -37,7 +37,7 @@ extern char D_006901F0[];
 extern "C" void func_0015F388(void *arg0, int arg1);
 extern "C" void func_0015F3E0(void *arg0, void *arg1);
 extern "C" void func_00326798(void *p, s32 size, s32 align, const char *name);
-extern "C" void func_0042EA38(void *arg0, void *arg1);
+extern "C" void func_0042EA38(void *arg0, long long key); /* GT4 port: the 64-bit course id goes through whole */
 extern "C" long long func_00447C78(s32 arg0);
 extern "C" struct S00659988 *func_005C11A8(...);
 
@@ -71,7 +71,7 @@ extern "C" void MGame__setCourseAvailable(void *arg0, void *arg1, s32 arg2, Obj 
         if (r != -1) {
             func_0015F3E0(&u, arg1);
             s32 h = u.buf[0];
-            func_0042EA38(((Hnd *)h)->p10 + 0x36550, (void *)r);
+            func_0042EA38(((Hnd *)h)->p10 + 0x36550, r);
             func_0015F388(&u, 2);
         }
     }

@@ -8,7 +8,7 @@ struct Obj { int pad; char *vtbl; };
 extern char D_00693BE8[];
 extern "C" Info *func_005C11A8(...);
 extern "C" void func_00326798(void *, int, int, const char *);
-extern "C" int func_00447BB8(const char *);
+extern "C" long long func_00447BB8(const char *); /* GT4 port: the car id is 64 bits, table in the high word */
 extern "C" long long func_00447C78(const char *);
 extern "C" void func_001BFEA8(void *, void *) throw();
 extern "C" void func_001BFE50(void *, int) throw();
@@ -35,7 +35,7 @@ extern "C" void MFavorite__remove(void *unused, void *arg1, int n, Obj **args) {
   e->fn(&s, (char *)o + e->delta);
   const char *name = c_str(&s);
   release(&s);
-  int r = func_00447BB8(name);
+  long long r = func_00447BB8(name);
   if (r == -1) r = func_00447C78(name);
   func_001BFEA8(&s, arg1);
   func_00430460(*(int *)(s.p + 0x10), r);

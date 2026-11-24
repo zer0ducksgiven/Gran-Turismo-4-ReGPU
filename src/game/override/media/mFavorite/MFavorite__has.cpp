@@ -20,7 +20,7 @@ extern "C" void func_00326798(void *, s32, s32, const char *);
 extern "C" void func_003285A8(void *);
 extern "C" void func_003285F8(void *);
 extern "C" s32 func_004303B0(s32, s64);
-extern "C" s32 func_00447BB8(const char *);
+extern "C" long long func_00447BB8(const char *); /* GT4 port: the car id is 64 bits, table in the high word */
 extern "C" long long func_00447C78(const char *);
 extern "C" S00659988 *func_005C11A8(...);
 
@@ -48,7 +48,7 @@ extern "C" void MFavorite__has(void **arg0, void *arg1, s32 n, Obj **arg3) {
                 ve->fn(&s, (char *)o + ve->d);
         const char *cs = c_str(&s);
         release(&s);
-        s32 id = func_00447BB8(cs);
+        s64 id = func_00447BB8(cs);
         if (id == -1)
             id = func_00447C78(cs);
         H *ph = &h;
