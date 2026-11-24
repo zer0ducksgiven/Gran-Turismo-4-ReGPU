@@ -59,6 +59,49 @@ const uint8_t* DataSource(uint32_t address, bool spr)
     return zeros;
 }
 
+// The REF'd blocks of the VIF1 chain in flight, in walk order, and how many the walker has passed.
+// The hardware consumes a chain within a few milliseconds; the walker here runs the VU1 programs
+// as it goes and can lag tens of milliseconds behind the kick. On the way from the GT Mode map to
+// Home or GT Auto the game inflates the next screen's data over model packets the last chain still
+// REFs (fine on the console, where that chain is long done), and VIF1 decoded the new bytes as
+// VIFcodes: garbage draws, then a 20-second stall on interrupts nobody acknowledged. Loads that
+// would overwrite a block the walker has yet to reach wait for it (gt4_dmac_wait_refs).
+struct RefRange { uint32_t lo, hi; };
+constexpr int kMaxRefs = 16384;
+RefRange g_refs[kMaxRefs];
+std::atomic<int> g_refCount{ 0 }, g_refDone{ 0 };
+
+// The REF / REFS / REFE blocks of the chain at tadr, in the order RunChannelLocked walks them.
+void CollectRefs(uint32_t tadr, int sp, bool tie)
+{
+    uint32_t stack[2];
+    int n = 0;
+    for (int guard = 0; guard < 1 << 20 && n < kMaxRefs; guard++)
+    {
+        const uint8_t* tagp = Source(tadr, false);
+        if (!tagp)
+            break;
+        uint64_t tag;
+        memcpy(&tag, tagp, 8);
+        const uint32_t qwc = uint32_t(tag & 0xFFFF), addr = uint32_t((tag >> 32) & 0x7FFFFFF0);
+        bool end = false;
+        switch (int((tag >> 28) & 7))
+        {
+        case 0: g_refs[n++] = { addr, addr + qwc * 16 }; end = true; break;
+        case 1: tadr += 16 + qwc * 16; break;
+        case 2: tadr = addr; break;
+        case 3: case 4: g_refs[n++] = { addr, addr + qwc * 16 }; tadr += 16; break;
+        case 5: if (sp < 2) stack[sp++] = tadr + 16 + qwc * 16; tadr = addr; break;
+        case 6: if (sp > 0) tadr = stack[--sp]; else end = true; break;
+        case 7: end = true; break;
+        }
+        if (end || (((tag >> 31) & 1) && tie))
+            break;
+    }
+    g_refDone.store(0, std::memory_order_relaxed);
+    g_refCount.store(n, std::memory_order_release);
+}
+
 std::atomic<bool> g_run{ true };
 std::atomic<uint64_t> g_transfers{ 0 };
 
@@ -132,6 +175,8 @@ void RunChannelLocked(int ch)
             Deliver(ch, Source(Reg(base + MADR), false), Reg(base + QWC) & 0xFFFF);
             Reg(base + QWC) = 0;
         }
+        if (ch == 1)
+            CollectRefs(tadr, sp, (chcr >> 7) & 1);
         for (int guard = 0; guard < 1 << 20; guard++)
         {
             const uint8_t* tagp = Source(tadr, false);
@@ -151,6 +196,7 @@ void RunChannelLocked(int ch)
             if (tte && ch == 1)
                 hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
             bool end = false;
+            const bool isRef = id == 0 || id == 3 || id == 4;
             switch (id)
             {
             case 0: Deliver(ch, DataSource(addr, spr), qwc); end = true; break;                  // refe
@@ -172,9 +218,13 @@ void RunChannelLocked(int ch)
                 break;
             case 7: Deliver(ch, tagp + 16, qwc); end = true; break;                          // end
             }
+            if (ch == 1 && isRef)
+                g_refDone.fetch_add(1, std::memory_order_release);
             if (end || (irq && ((chcr >> 7) & 1)))
                 break;
         }
+        if (ch == 1)
+            g_refCount.store(0, std::memory_order_release);
         Reg(base + TADR) = tadr;
         Reg(base + QWC) = 0;
     }
@@ -264,4 +314,31 @@ void DmacComplete(int ch)
     g_transfers++;
     RaiseDmac(ch);
 }
+}
+
+// Waits (at most a second) while the VIF1 chain in flight still has to read a block in [lo, hi).
+extern "C" void gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
+{
+    const ULONGLONG start = GetTickCount64();
+    for (unsigned spins = 0;; spins++)
+    {
+        const int n = g_refCount.load(std::memory_order_acquire);
+        bool pending = false;
+        for (int k = g_refDone.load(std::memory_order_acquire); k < n && !pending; k++)
+            pending = g_refs[k].lo < hi && g_refs[k].hi > lo;
+        if (!pending)
+            return;
+        if (GetTickCount64() - start > 1000)
+        {
+            static bool logged = false;
+            if (!logged)
+                Log("dmac: a load into %08X-%08X waited a second for the VIF1 chain to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
+            logged = true;
+            return;
+        }
+        if (spins > 2000)
+            Sleep(0);
+        else
+            YieldProcessor();
+    }
 }
