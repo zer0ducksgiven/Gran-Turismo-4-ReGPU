@@ -317,11 +317,14 @@ void DmacComplete(int ch)
 }
 
 // Waits (at most a second) while the VIF1 chain in flight still has to read a block in [lo, hi).
+// The walker may be stalled on a VIF1 interrupt whose handler only runs at this game thread's next
+// kernel call, so the wait takes pending interrupts as it goes.
 extern "C" void gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
 {
     const ULONGLONG start = GetTickCount64();
     for (unsigned spins = 0;; spins++)
     {
+        hal::KernelPoll();
         const int n = g_refCount.load(std::memory_order_acquire);
         bool pending = false;
         for (int k = g_refDone.load(std::memory_order_acquire); k < n && !pending; k++)

@@ -16,6 +16,7 @@ int func_005B72A8(void); /* DI, returns whether interrupts were on */
 int func_005B72F8(void); /* EI */
 int func_005ADBA0(int tid, void *status); /* ReferThreadStatus */
 int func_005ADAC0(int tid, int arg);      /* StartThread */
+void gt4_dmac_wait_refs(unsigned lo, unsigned hi); /* src/hal/dmac.cpp */
 int func_005B1028(int a0);
 int func_005B0BB0(int cmd, int handler, int data);
 int func_005B17D0(int client, int rpcno, int mode);
@@ -53,6 +54,12 @@ int boot_5AEDE0(int tid, int arg)
     int st[16];
     if (func_005AE770() != 0)
         return -1;
+    /* The stack may be memory the VIF1 chain in flight still REFs (GT Auto's loader thread got a
+       stack where the map's model packets were): the console's DMA is long done by now, the walker
+       here may not be (src/hal/dmac.cpp). Wait before clearing it, and before DI, so the VIF1
+       interrupt the walker may be stalled on can still be served. */
+    if (func_005ADBA0(tid, st) >= 0 && st[0] == 0x10)
+        gt4_dmac_wait_refs((unsigned)st[2], (unsigned)(st[2] + st[3]));
     if (func_005B72A8() == 0)
         return -1;
     int r = func_005ADBA0(tid, st);
