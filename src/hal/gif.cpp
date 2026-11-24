@@ -366,7 +366,65 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
     }
     Queue(kRecPath1, copy, n);
 }
-void GifPath3(const uint8_t* data, uint32_t qwc) { Queue(kRecPath3, data, qwc); }
+// The DMA side's own walk of PATH3's GIFtags, the way GifData steps through them: whether a
+// transfer carries IMAGE data (a local-memory upload) is known here at once, where counting the
+// GS thread's uploads meant waiting for it to catch up (src/hal/dmac.cpp, a stalled VIF1).
+GifState g_path3Scan;
+uint64_t g_path3Images = 0;
+void ScanPath3(GifState& s, const uint8_t* q, uint32_t qwc)
+{
+    const uint8_t* end = q + size_t(qwc) * 16;
+    while (q < end)
+    {
+        if (!s.inPacket)
+        {
+            uint64_t tag;
+            memcpy(&tag, q, 8);
+            q += 16;
+            s.nloop = uint32_t(tag & 0x7FFF);
+            s.flg = uint32_t((tag >> 58) & 3);
+            s.nreg = uint32_t((tag >> 60) & 0xF);
+            if (s.nreg == 0)
+                s.nreg = 16;
+            s.loop = 0;
+            s.reg = 0;
+            s.inPacket = s.nloop != 0;
+            if (s.flg == 2 || s.flg == 3)
+                s.nreg = 1;
+            continue;
+        }
+        switch (s.flg)
+        {
+        case 0:
+            q += 16;
+            if (++s.reg == s.nreg)
+                s.reg = 0, s.loop++;
+            break;
+        case 1:
+            for (int half = 0; half < 2 && s.loop < s.nloop; half++)
+                if (++s.reg == s.nreg)
+                    s.reg = 0, s.loop++;
+            q += 16;
+            break;
+        default:
+        {
+            const uint32_t n = std::min<uint32_t>(s.nloop - s.loop, uint32_t((end - q) / 16));
+            g_path3Images++;
+            q += size_t(n) * 16;
+            s.loop += n;
+            break;
+        }
+        }
+        if (s.loop >= s.nloop)
+            s.inPacket = false;
+    }
+}
+void GifPath3(const uint8_t* data, uint32_t qwc)
+{
+    ScanPath3(g_path3Scan, data, qwc);
+    Queue(kRecPath3, data, qwc);
+}
+uint64_t GifPath3Images() { return g_path3Images; }
 void GsEndFrame()
 {
     const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
@@ -376,8 +434,28 @@ void GsEndFrame()
 }
 void GsDrain()
 {
+    // GT4_PROF: how often the DMA side waits for the GS thread to catch up, and for how long
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    LARGE_INTEGER a = {}, b, f;
+    if (prof)
+        QueryPerformanceCounter(&a);
     std::unique_lock lock(g_gsq.m);
     g_gsq.idle.wait(lock, [] { return g_gsq.buf.empty() && !g_gsq.busy; });
+    if (prof)
+    {
+        static LONGLONG waited = 0;
+        static unsigned calls = 0;
+        static ULONGLONG next = GetTickCount64() + 5000;
+        QueryPerformanceCounter(&b);
+        waited += b.QuadPart - a.QuadPart, calls++;
+        if (GetTickCount64() >= next)
+        {
+            QueryPerformanceFrequency(&f);
+            Log("gsdrain: %u drains, %.0f ms waiting on the GS thread over 5 s", calls, waited * 1000.0 / f.QuadPart);
+            waited = 0, calls = 0;
+            next += 5000;
+        }
+    }
 }
 void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<const uint32_t*>(data), qwc * 4); }
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }

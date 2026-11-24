@@ -24,7 +24,6 @@
 
 namespace
 {
-uint64_t GsUploadsNow() { uint64_t prims = 0, uploads = 0; hal::GsStats(&prims, &uploads); return uploads; }
 constexpr uint32_t kChannelBase[10] = { 0x10008000, 0x10009000, 0x1000A000, 0x1000B000, 0x1000B400,
                                         0x1000C000, 0x1000C400, 0x1000C800, 0x1000D000, 0x1000D400 };
 constexpr uint32_t CHCR = 0x00, MADR = 0x10, QWC = 0x20, TADR = 0x30;
@@ -145,11 +144,9 @@ void RunChannelLocked(int ch)
     const uint32_t chcr = Reg(base + CHCR);
     const int mode = (chcr >> 2) & 3;
     const bool tte = (chcr >> 6) & 1;
-    // the GS thread counts uploads as it gets to them: up to date only once it has caught up
+    // whether this PATH3 transfer uploads a texture: GifPath3 counts its IMAGE data as it queues it
     const bool watchUploads = ch == 2 && g_vifStalled;
-    if (watchUploads)
-        hal::GsDrain();
-    const uint64_t uploadsBefore = watchUploads ? GsUploadsNow() : 0;
+    const uint64_t uploadsBefore = watchUploads ? hal::GifPath3Images() : 0;
     if (ch == 1 && (Reg(0x10003C00) & 0x800000)) // VIF1 STAT.FDR: the GS's local -> host data comes back to memory
     {
         const uint32_t qwc = Reg(base + QWC) & 0xFFFF;
@@ -232,7 +229,7 @@ void RunChannelLocked(int ch)
     {
         Log("dmac: channel %d interleave mode not supported, completing", ch);
     }
-    if (watchUploads && (hal::GsDrain(), GsUploadsNow()) != uploadsBefore)
+    if (watchUploads && hal::GifPath3Images() != uploadsBefore)
         g_path3Held = true; // a texture landed: the stalled draws come first
     if (ch == 1)
         g_path3Held = false;
