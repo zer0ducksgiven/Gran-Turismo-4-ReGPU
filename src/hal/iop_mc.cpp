@@ -266,10 +266,16 @@ int32_t GetDir(const PathCall& c)
         if (Match(pat.c_str(), name.c_str()))
             found.push_back({ name, e.path() });
     }
-    const int32_t n = std::min<int32_t>(int32_t(found.size()), std::max(c.a3, 0));
+    // a nonzero continue flag carries on from where the last listing stopped, and gives 0
+    // once it is done; the Replay Theater pages through with max 16 until then
+    static int32_t next = 0;
+    const int32_t first = c.a2 ? std::min<int32_t>(next, int32_t(found.size())) : 0;
+    const int32_t n = std::min<int32_t>(int32_t(found.size()) - first, std::max(c.a3, 0));
     uint8_t* table = c.ptr ? hal::Ptr(c.ptr) : nullptr;
     for (int32_t i = 0; table && i < n; i++)
-        PutEntry(table + i * 64, found[i].first, found[i].second, fs::is_directory(found[i].second, ec));
+        PutEntry(table + i * 64, found[first + i].first, found[first + i].second,
+            fs::is_directory(found[first + i].second, ec));
+    next = first + n;
     return n;
 }
 
