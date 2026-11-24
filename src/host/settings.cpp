@@ -91,6 +91,6 @@ void LoadSettings(const std::filesystem::path& ini)
     }
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
-    Log("settings: %ux%u%s, aspect %s, vsync %d, scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
-        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.renderScale);
+    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
+        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.renderScale);
 }

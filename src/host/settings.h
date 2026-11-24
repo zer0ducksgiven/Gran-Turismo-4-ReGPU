@@ -18,7 +18,10 @@ struct Settings
     uint32_t height = 1080;
     bool fullscreen = false; // borderless window over the current monitor
     bool vsync = true;
-    uint32_t maxFps = 60;    // GT4 simulates at 60 Hz; higher rates need interpolation (docs/ROADMAP.md)
+    // 0: no cap. The window shows each game frame as it is finished: GT4 simulates one step per
+    // frame at the PS2's 59.94 Hz (the VBLANK clock, src/hal/kernel.cpp), so the game's speed does
+    // not depend on this. A cap below 60 drops game frames from the display.
+    uint32_t maxFps = 0;
     AspectMode aspect = AspectMode::Native;
     float renderScale = 1.0f; // internal resolution relative to the output (GS targets scale with it)
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)

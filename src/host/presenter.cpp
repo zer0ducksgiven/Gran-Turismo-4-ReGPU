@@ -445,7 +445,7 @@ void PresenterEndFrame()
         }
     }
 
-    // Frame cap (the game's 60 Hz tick until frame interpolation exists).
+    // Optional frame cap (max_fps in gt4.ini; off by default).
     if (s.maxFps)
     {
         g_p.nextFrame += std::chrono::nanoseconds(1'000'000'000LL / s.maxFps);
