@@ -39,6 +39,9 @@ SSTATES = os.path.join(ROOT, "build", "pcsx2_ref", "sstates")
 NAMES = ["select", "l3", "r3", "start", "up", "right", "down", "left",
          "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"]
 PAD_BUF = 0x0086F980  # socket 0's two DMA slots
+# pressure bytes after the buttons and sticks (+0x22): right left up down triangle circle cross square l1 r1 l2 r2;
+# GT4 reads cross/square pressure as throttle/brake, so a held button needs full pressure too
+PRESSURE = ["right", "left", "up", "down", "triangle", "circle", "cross", "square", "l1", "r1", "l2", "r2"]
 STATE_SLOT = 9
 
 
@@ -222,6 +225,9 @@ def main():
                 v = (~held) & 0xFFFF
                 for slot in (0, 0x80):
                     p.write16(PAD_BUF + slot + 0x1C, v)
+                    for i, name in enumerate(PRESSURE):
+                        if held >> NAMES.index(name) & 1:
+                            p.write8(PAD_BUF + slot + 0x22 + i, 0xFF)
             for t in shots:
                 if t not in done and now >= t:
                     done.add(t)

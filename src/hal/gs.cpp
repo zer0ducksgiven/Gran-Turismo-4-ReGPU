@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <algorithm>
 #include <condition_variable>
@@ -655,6 +656,11 @@ void GsImage(const uint8_t* data, uint32_t qwc)
     Upload(data, qwc);
 }
 
+static std::atomic<uint64_t> g_frameTicks{ 0 };
+// game time counted in the game's own frames (60 per second when it keeps up), for test scripts
+// that must line up with gameplay however fast the host runs it (GT4_INPUT_CLOCK=frames)
+double FrameSeconds() { return double(g_frameTicks) / 59.94; }
+
 // VBLANK, on the GS thread in order with the GIF data: PMODE, SMODE2, DISPFB2, DISPLAY2 as they
 // were at the VBLANK
 void GsCloseFrame(const uint64_t priv[4])
@@ -665,6 +671,16 @@ void GsCloseFrame(const uint64_t priv[4])
     g_building.displayFb = priv[2];
     g_building.display = priv[3];
     g_building.number = g_frameNumber++;
+    // the game-frame clock (FrameSeconds): one tick per DISPFB2 flip, or per vblank on a screen
+    // that has not flipped for 8 vblanks (a static one)
+    {
+        static uint64_t lastFb = 0;
+        static unsigned still = 0;
+        if (priv[2] != lastFb)
+            lastFb = priv[2], still = 0, g_frameTicks++;
+        else if (++still > 8)
+            g_frameTicks++;
+    }
     // GT4_PROF: game frames (DISPFB2 flips) per 5 s of vblanks
     {
         static const bool prof = getenv("GT4_PROF") != nullptr;

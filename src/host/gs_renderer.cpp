@@ -1083,7 +1083,7 @@ void GsRendererFrame()
                         rgba[i] = 255;
                     char name[64];
                     snprintf(name, sizeof name, "frame_%g.png", when);
-                    Log("gs renderer: wrote %s (%ux%u)%s frame %u dispfb %llX prims %u", name, w, h, WritePng(name, w, h, rgba) ? "" : " FAILED", unsigned(g_r.number), (unsigned long long)dispfb, unsigned(f.prims.size()));
+                    Log("gs renderer: wrote %s (%ux%u)%s frame %u dispfb %llX prims %u, frame clock %.2f s", name, w, h, WritePng(name, w, h, rgba) ? "" : " FAILED", unsigned(g_r.number), (unsigned long long)dispfb, unsigned(f.prims.size()), hal::FrameSeconds());
                     // GT4_SHOT_RAM=1: also write EE RAM from 0x600000 (the first mapped byte) to ram_<t>.bin, to set
                     // beside a PCSX2 state's eeMemory.bin (tools/pcsx2_drive.py --ram)
                     if (getenv("GT4_SHOT_RAM"))

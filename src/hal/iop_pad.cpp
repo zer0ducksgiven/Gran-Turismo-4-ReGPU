@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "hal/iop.h"
+#include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "host/log.h"
@@ -52,10 +53,13 @@ uint32_t g_stamp = 0;
 // GT4_INPUT=time:button,...: presses each button for a quarter second at that many seconds after
 // the pad starts, inside the process (a test aid; buttons: select l3 r3 start up right down left
 // l2 r2 l1 r1 triangle circle cross square; rx- rx+ ry- ry+ lx- lx+ ly- ly+ push a stick fully that
-// way). time:button*secs holds it that long instead.
+// way). time:button*secs holds it that long instead. GT4_INPUT_CLOCK=frames counts the times in the
+// game's own frames instead of vsyncs, so a host that runs the game below 60 fps (or stalls for a
+// screenshot) still lands each press at the same point of play.
 double ScriptNow()
 {
-    return hal::GameSeconds(); // game time (vsyncs), hal/kernel.h
+    static const bool frames = [] { const char* c = getenv("GT4_INPUT_CLOCK"); return c && !strcmp(c, "frames"); }();
+    return frames ? hal::FrameSeconds() : hal::GameSeconds(); // game frames (hal/gs.h) or vsyncs (hal/kernel.h)
 }
 
 uint32_t Scripted() // bits 0-15 buttons, 16-23 stick pushes

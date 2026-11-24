@@ -11,7 +11,8 @@ namespace hal
 void GsPacked(int reg, uint64_t lo, uint64_t hi); // a PACKED-mode GIF quadword
 void GsWrite(int address, uint64_t value);        // an A+D register write (or REGLIST)
 inline void GsRegisterList(int reg, uint64_t value) { GsWrite(reg, value); }
-void GsReadback(uint8_t* dst, uint32_t qwc);        // local -> host transfer data (VIF1, FDR)
+void GsReadback(uint8_t* dst, uint32_t qwc);        // local -> host
+double FrameSeconds();                              // game frames shown / 59.94 (see gs.cpp) transfer data (VIF1, FDR)
 void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
 
 // Local -> host readbacks of rectangles the renderer draws: the renderer copies what it drew in
