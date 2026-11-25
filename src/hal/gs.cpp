@@ -1142,7 +1142,9 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
     g_building.displayFb = priv[2];
     g_building.display = priv[3];
     g_building.number = g_frameNumber++;
-    g_building.presentAt = presentAt;
+    g_building.presentAt = why == GsClose::Vblank ? 0 : presentAt;
+    g_building.vblankAt = why == GsClose::Vblank ? presentAt : 0;
+    g_building.why = uint8_t(why);
     memcpy(g_lastPriv, priv, sizeof g_lastPriv);
     FinishBuilding(lock);
 }
@@ -1189,6 +1191,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     }
     g_done = std::move(g_building);
     g_doneFrames = frames;
+    g_done.merged = uint8_t(std::min(frames, 255u));
     g_haveDone = true;
     g_frameReady.notify_one();
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size();

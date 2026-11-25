@@ -659,9 +659,12 @@ void GsEndFrame(GsClose why, int64_t afterVblankNs)
     // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
     const uint64_t regs[4] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8] };
     // a Mid picture is shown afterVblankNs past the VBLANK it follows (the presenter waits)
+    // (a VBLANK's own close carries when the VBLANK was due instead: GsFrame::vblankAt)
     int64_t presentAt = 0;
     if (why == GsClose::Mid)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>((LastVblankTime() + std::chrono::nanoseconds(afterVblankNs)).time_since_epoch()).count();
+    else if (why == GsClose::Vblank)
+        presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>(LastVblankTime().time_since_epoch()).count();
     Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), 2, false, uint64_t(presentAt));
 }
 void GsDrain()

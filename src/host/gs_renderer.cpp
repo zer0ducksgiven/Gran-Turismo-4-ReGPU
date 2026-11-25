@@ -18,6 +18,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -279,6 +281,22 @@ struct Renderer
     };
     std::vector<Readback> readbacks[kFrames];
     std::vector<uint32_t> drawn; // the FBPs drawn this frame
+    // An in-between picture (InBetween) draws into copies of the targets and Z buffers it uses,
+    // each made from the real one when the picture first uses it: the real ones stay as the game's
+    // frames left them (a target the next frame reads or draws only part of).
+    bool shadow = false;    // the picture being drawn is an in-between one
+    uint64_t shadowGen = 0; // its number: a copy made for an earlier one is stale
+    struct ShadowTarget { Target t; uint64_t gen = 0; };
+    struct ShadowDepth { Depth d; uint64_t gen = 0; };
+    std::map<uint32_t, ShadowTarget> shadowTargets; // by FBP
+    std::map<uint32_t, ShadowDepth> shadowDepths;   // by ZBP
+    // In-between pictures drawn after a frame (InBetween, a double-buffered screen): that frame
+    // keeps each target and Z buffer as it was before the frame first drew into it, and the
+    // pictures' copies are made from those
+    bool snapshot = false;  // the frame being drawn keeps them
+    uint64_t snapGen = 0;   // that frame's number: a snapshot made for an earlier one is stale
+    std::map<uint32_t, ShadowTarget> snapTargets;
+    std::map<uint32_t, ShadowDepth> snapDepths;
 } g_r;
 
 bool Check(HRESULT hr, const char* what)
@@ -525,11 +543,74 @@ UINT AllocSrv()
     return srv;
 }
 
-Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
+void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
+void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
+Target MakeTarget(ID3D12GraphicsCommandList* list);
+
+Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
 {
     auto it = g_r.targets.find(fbp);
     if (it != g_r.targets.end())
         return it->second;
+    Log("gs renderer: new frame buffer target for FBP %u", fbp);
+    return g_r.targets.emplace(fbp, MakeTarget(list)).first->second;
+}
+
+// a target's colours and alpha bytes into another of its size
+void CopyTarget(ID3D12GraphicsCommandList* list, Target& from, Target& to)
+{
+    Transition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Transition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyResource(to.tex.Get(), from.tex.Get());
+    AbTransition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    AbTransition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyResource(to.ab.Get(), from.ab.Get());
+    Transition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    AbTransition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    Transition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    AbTransition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+}
+
+// The target at FBP: in an in-between picture its copy, made at first use from the real one (or
+// from its snapshot: Renderer::snapshot); a frame that keeps snapshots takes one at first use
+Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
+{
+    Target& real = RealTargetFor(fbp, list);
+    if (g_r.snapshot)
+    {
+        Renderer::ShadowTarget& p = g_r.snapTargets[fbp];
+        if (!p.t.tex)
+            p.t = MakeTarget(list);
+        if (p.gen != g_r.snapGen)
+            p.gen = g_r.snapGen, CopyTarget(list, real, p.t);
+    }
+    if (!g_r.shadow)
+        return real;
+    Renderer::ShadowTarget& s = g_r.shadowTargets[fbp];
+    if (!s.t.tex)
+        s.t = MakeTarget(list);
+    if (s.gen != g_r.shadowGen)
+    {
+        s.gen = g_r.shadowGen;
+        auto p = g_r.snapTargets.find(fbp);
+        CopyTarget(list, p != g_r.snapTargets.end() && p->second.gen == g_r.snapGen ? p->second.t : real, s.t);
+    }
+    return s.t;
+}
+
+// The target the display shows: in an in-between picture its copy when the picture drew it
+Target* ShownTarget(uint32_t fbp)
+{
+    if (g_r.shadow)
+        if (auto s = g_r.shadowTargets.find(fbp); s != g_r.shadowTargets.end() && s->second.gen == g_r.shadowGen)
+            return &s->second.t;
+    auto it = g_r.targets.find(fbp);
+    return it != g_r.targets.end() ? &it->second : nullptr;
+}
+
+// A frame buffer target, cleared (black, alpha bytes 0)
+Target MakeTarget(ID3D12GraphicsCommandList* list)
+{
     Target t;
     const float black[4] = { 0, 0, 0, 1 };
     D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
@@ -547,8 +628,7 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     g_r.device->CreateRenderTargetView(t.ab.Get(), nullptr, Rtv(t.abRtv));
     MakeSrv(t.ab.Get(), t.abSrv, DXGI_FORMAT_R8_UNORM);
     list->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
-    Log("gs renderer: new frame buffer target for FBP %u", fbp);
-    return g_r.targets.emplace(fbp, std::move(t)).first->second;
+    return t;
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
@@ -560,11 +640,65 @@ D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
 
 // The Z buffer at ZBUF.ZBP, the size of a frame buffer target. GS depth grows towards the viewer
 // (tests are GEQUAL / GREATER), so it starts at 0.
-Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
+Depth MakeDepth(ID3D12GraphicsCommandList* list);
+Depth& RealDepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
 {
     auto it = g_r.depths.find(zbp);
     if (it != g_r.depths.end())
         return it->second;
+    Log("gs renderer: new Z buffer for ZBP %u", zbp);
+    return g_r.depths.emplace(zbp, MakeDepth(list)).first->second;
+}
+
+void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
+{
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = r;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = from;
+    b.Transition.StateAfter = to;
+    list->ResourceBarrier(1, &b);
+}
+
+// a Z buffer into another (Z buffers stay in DEPTH_WRITE between uses)
+void CopyDepth(ID3D12GraphicsCommandList* list, Depth& from, Depth& to)
+{
+    DepthBarrier(list, from.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    DepthBarrier(list, to.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyResource(to.tex.Get(), from.tex.Get());
+    DepthBarrier(list, from.tex.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    DepthBarrier(list, to.tex.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+}
+
+// The Z buffer at ZBP, as TargetFor
+Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
+{
+    Depth& real = RealDepthFor(zbp, list);
+    if (g_r.snapshot)
+    {
+        Renderer::ShadowDepth& p = g_r.snapDepths[zbp];
+        if (!p.d.tex)
+            p.d = MakeDepth(list);
+        if (p.gen != g_r.snapGen)
+            p.gen = g_r.snapGen, CopyDepth(list, real, p.d);
+    }
+    if (!g_r.shadow)
+        return real;
+    Renderer::ShadowDepth& s = g_r.shadowDepths[zbp];
+    if (!s.d.tex)
+        s.d = MakeDepth(list);
+    if (s.gen != g_r.shadowGen)
+    {
+        s.gen = g_r.shadowGen;
+        auto p = g_r.snapDepths.find(zbp);
+        CopyDepth(list, p != g_r.snapDepths.end() && p->second.gen == g_r.snapGen ? p->second.d : real, s.d);
+    }
+    return s.d;
+}
+
+Depth MakeDepth(ID3D12GraphicsCommandList* list)
+{
     Depth d;
     D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
     D3D12_RESOURCE_DESC rd{};
@@ -581,8 +715,7 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
     d.dsv = g_r.nextDsv++;
     g_r.device->CreateDepthStencilView(d.tex.Get(), nullptr, Dsv(d.dsv));
     list->ClearDepthStencilView(Dsv(d.dsv), D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
-    Log("gs renderer: new Z buffer for ZBP %u", zbp);
-    return g_r.depths.emplace(zbp, std::move(d)).first->second;
+    return d;
 }
 
 // The pipeline for a blend equation / depth test / write combination.
@@ -863,6 +996,7 @@ struct SeqShot
     int index;
     double when;
     unsigned frame;
+    bool between; // an in-between picture
 };
 struct
 {
@@ -916,7 +1050,7 @@ void SeqCollect()
                         char name[64];
                         snprintf(name, sizeof name, "seq_%03d.png", job.first.index);
                         const bool ok = WritePng(name, job.first.w, job.first.h, job.second);
-                        Log("gs renderer: wrote %s%s, frame %u at %.4f s", name, ok ? "" : " FAILED", job.first.frame, job.first.when);
+                        Log("gs renderer: wrote %s%s, frame %u at %.4f s%s", name, ok ? "" : " FAILED", job.first.frame, job.first.when, job.first.between ? " (in between)" : "");
                     }
                 }).detach();
             }
@@ -936,6 +1070,12 @@ void SyncReadbacksDone(const hal::GsFrame& f)
 }
 
 
+void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t displayFb);
+void NoteCost(std::chrono::steady_clock::duration d);
+int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
+void InBetweenPictures(hal::GsFrame& f, bool after);
+void KeepFrame(hal::GsFrame& f);
+
 void GsRendererFrame()
 {
     if (!g_r.ready && !Init())
@@ -943,6 +1083,7 @@ void GsRendererFrame()
     hal::GsFrame f;
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
+    const auto takenAt = std::chrono::steady_clock::now();
     // the high frame rate loop's half-frame picture comes in early: it is shown at its time
     if (have && f.presentAt)
     {
@@ -958,14 +1099,38 @@ void GsRendererFrame()
         lastPmode = f.pmode, lastSmode2 = f.smode2, lastDispFb = f.displayFb, lastDisplay = f.display;
     if (!have)
         f.pmode = lastPmode, f.smode2 = lastSmode2, f.displayFb = lastDispFb, f.display = lastDisplay;
+    // the pictures between the last frame and this one: before it, or after it on a
+    // double-buffered screen (InBetweenPlan)
+    const int plan = have ? InBetweenPlan(f, takenAt) : 0;
+    if (plan == 1)
+        InBetweenPictures(f, false);
+    const auto t0 = std::chrono::steady_clock::now();
+    g_r.snapshot = plan == 2;
+    g_r.snapGen++;
+    DrawPicture(f, have, false, f.displayFb);
+    g_r.snapshot = false;
+    if (have)
+        NoteCost(std::chrono::steady_clock::now() - t0);
+    if (plan == 2)
+        InBetweenPictures(f, true);
+    if (have)
+        KeepFrame(f); // for the next frame's in-between pictures
+}
+
+// A frame's picture: its primitives drawn into the targets (an in-between picture's into their
+// copies: shadow), the shown buffer into the window, presented
+void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t displayFb)
+{
     D3D12_CPU_DESCRIPTOR_HANDLE back;
     ID3D12GraphicsCommandList* list = PresenterBeginFrame(back);
     if (!list)
     {
-        if (have && f.sync)
+        if (have && f.sync && !shadow)
             hal::GsSyncDone(f.sync); // nothing drawn (minimised): the readback goes on without it
         return;
     }
+    g_r.shadow = shadow;
+    struct ShadowOff { ~ShadowOff() { g_r.shadow = false; } } shadowOff;
     g_r.frame = (g_r.frame + 1) % kFrames;
     g_r.uploads[g_r.frame].clear();
     g_r.number++;
@@ -982,7 +1147,7 @@ void GsRendererFrame()
     // GT4_INTERP_STATS=1: how many primitives have a partner in the previous frame by VU1 batch
     // identity (GsPrim::batch, vtx), and how far they moved (frame interpolation study)
     static const bool interpStats = getenv("GT4_INTERP_STATS") != nullptr;
-    if (have && interpStats)
+    if (have && interpStats && !shadow)
     {
         // fixed tables in the image, cleared by generation: a heap churn of maps per frame ran the
         // 32-bit address space out of big blocks at the car thumbnails (bad_alloc elsewhere)
@@ -1063,7 +1228,7 @@ void GsRendererFrame()
         static const ULONGLONG dumpStart = GetTickCount64();
         static const bool frameClock = getenv("GT4_INPUT_CLOCK") && !strcmp(getenv("GT4_INPUT_CLOCK"), "frames");
         const double nowSec = frameClock ? hal::FrameSeconds() : (GetTickCount64() - dumpStart) / 1000.0;
-        const bool dumpRuns = dumpAt >= 0 && nowSec >= dumpAt && !f.prims.empty();
+        const bool dumpRuns = !shadow && dumpAt >= 0 && nowSec >= dumpAt && !f.prims.empty();
         if (dumpRuns)
         {
             static int frames = getenv("GT4_PRIMLOG_FRAMES") ? atoi(getenv("GT4_PRIMLOG_FRAMES")) : 4;
@@ -1301,16 +1466,16 @@ void GsRendererFrame()
         }
     }
 
-    if (have)
+    if (have && !shadow)
         StartReadbacks(list);
 
     // the displayed buffer into the window's picture rectangle
-    const uint64_t dispfb = f.displayFb, display = f.display;
+    const uint64_t dispfb = displayFb, display = f.display;
     const uint32_t fbp = uint32_t(dispfb & 0x1FF) * 32;
-    auto it = g_r.targets.find(fbp);
-    if (it != g_r.targets.end() && display != 0) // DISPLAY not set: nothing is shown (black)
+    Target* shown = ShownTarget(fbp);
+    if (shown && display != 0) // DISPLAY not set: nothing is shown (black)
     {
-        Target& t = it->second;
+        Target& t = *shown;
         Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         uint32_t ow, oh, px, py, pw, ph;
         PresenterOutputSize(ow, oh);
@@ -1363,7 +1528,7 @@ void GsRendererFrame()
             return v;
         }();
         const double now = hal::GameSeconds(); // game time, as GT4_INPUT
-        if (!shots.empty() && now >= shots.front())
+        if (!shadow && !shots.empty() && now >= shots.front())
         {
             const double when = shots.front();
             shots.erase(shots.begin());
@@ -1480,7 +1645,7 @@ void GsRendererFrame()
                 const D3D12_BOX box{ UINT(x0) * sc, UINT(y0) * sy, 0, UINT(x0) * sc + w, UINT(y0) * sy + h, 1 };
                 list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 static int seqIndex = 0;
-                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number) });
+                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow });
                 seqLeft--;
             }
         }
@@ -1488,6 +1653,431 @@ void GsRendererFrame()
     }
     PresenterEndFrame();
     SeqCollect();
-    SyncReadbacksDone(f);
+    if (!shadow)
+        SyncReadbacksDone(f);
 }
+
+// ---- In-between pictures outside the race (menus, car previews, movies' surroundings) ----
+// The race draws its own pictures between two simulation steps (the high frame rate loop,
+// func_001016E8); everywhere else the game draws once a VBLANK. There the renderer draws the
+// pictures in between itself, from the last frame and this one: each primitive of this frame that
+// was drawn in the last one too (the same VU1 batch and vertex, or the same place in the order of
+// the primitives of its kind and texture coordinates) is drawn where it was a part of the way back
+// (positions, depth, colours and fog blended), the others as this frame has them. Picture k of n
+// shows the frame (n-k)/n of a frame back, k/n of a frame after the frame's VBLANK; this frame
+// comes last, (n-1)/n of a frame late. The pictures draw into copies of the targets (shadow).
+extern "C" int gt4_hfr_on(void);
+extern "C" int gt4_hfr_fixed(void);
+
+namespace
+{
+constexpr int kInMax = 16;
+const double kFrameNs = 1e9 / 59.94;
+
+// keys to indices, cleared by generation (fixed tables: no allocations a frame)
+struct FlatMap
+{
+    static constexpr uint32_t kSize = 1u << 18;
+    struct E { uint64_t key; uint32_t value, gen; };
+    std::vector<E> e = std::vector<E>(kSize);
+    uint32_t gen = 1;
+    void Clear() { gen++; }
+    static uint32_t Slot(uint64_t k) { return uint32_t((k * 0x9E3779B97F4A7C15ull) >> 40) & (kSize - 1); }
+    uint32_t* Find(uint64_t k, bool add)
+    {
+        for (uint32_t i = Slot(k), n = 0; n < 256; i = (i + 1) & (kSize - 1), n++)
+        {
+            if (e[i].gen != gen)
+            {
+                if (!add)
+                    return nullptr;
+                e[i] = { k, 0, gen };
+                return &e[i].value;
+            }
+            if (e[i].key == k)
+                return &e[i].value;
+        }
+        return nullptr;
+    }
+};
+
+struct InState
+{
+    hal::GsFrame prev;          // the frame before
+    FlatMap byKey, count;       // the frame before's primitives by key; occurrences of a kind
+    struct Pair { uint32_t i; hal::GsVertex from[3], to[3]; };
+    std::vector<Pair> pairs;    // this frame's primitives that were drawn before
+    std::vector<uint8_t> paired; // by this frame's primitive: paired by its key
+    FlatMap moves, movesXY;     // a 3D vertex of this frame (VertexKey, PlaceKey) to where it was: from, to
+    std::vector<hal::GsVertex> from, to;
+    double costNs = 0;          // a picture's cost (drawing and presenting), smoothed
+    double lagNs = 0;           // a frame's arrival after its VBLANK, smoothed
+    int n = 1;                  // this frame's pictures (its own included)
+    uint64_t shownFb = 0;       // DISPFB the in-between pictures show
+    uint64_t prevShownBefore = 0; // DISPFB of the frame before the frame before
+    double base = 0;            // steady_clock ns: the frame's VBLANK and the usual lag
+} g_in;
+
+uint64_t Mix(uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001B3ull + (h >> 29); }
+
+// FRAME and ZBUF without the buffer's address: a double-buffered screen draws its frames into
+// two buffers by turns
+uint64_t FrameState(uint64_t frame) { return frame & ~uint64_t(0x1FF); }
+uint64_t ZbufState(uint64_t zbuf) { return zbuf & ~uint64_t(0x1FF); }
+
+// The kind of a primitive that is not from a VU1 batch: its state (the texture as TEX0 selects
+// it, not the per-frame texture index; what it reads from frame buffers is left out, as their
+// buffers too go by turns)
+bool Textured(const hal::GsPrim& p) { return (p.prim >> 4) & 1; }
+// TEX0 without the texture's address when the texture is a frame buffer (double-buffered too)
+uint64_t TexState(const hal::GsPrim& p) { return p.fbTex >= 0 ? p.tex0 & ~uint64_t(0x3FFF) : p.tex0; }
+uint64_t Kind(const hal::GsPrim& p)
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    h = Mix(h, uint64_t(p.type) | uint64_t(p.count) << 8 | uint64_t(p.prim) << 16);
+    if (Textured(p)) // (an untextured one's TEX0 is whatever was left there)
+        h = Mix(h, TexState(p)), h = Mix(h, p.tex1), h = Mix(h, p.clamp);
+    h = Mix(h, p.alpha), h = Mix(h, p.test);
+    return Mix(Mix(h, FrameState(p.frame)), ZbufState(p.zbuf));
+}
+
+// Each primitive's key in its frame: its VU1 batch and texture coordinates (a batch's vertex
+// numbers shift as its culling drops other triangles: a model turning), or batch and vertex when
+// untextured; else its kind. Then how many with that came before it.
+uint64_t KeyOf(const hal::GsPrim& p, FlatMap& count)
+{
+    uint64_t k;
+    if (p.batch && !Textured(p))
+        return p.batch ^ (uint64_t(p.vtx) * 0xC2B2AE3D27D4EB4Full);
+    if (p.batch)
+    {
+        k = Mix(p.batch, uint64_t(p.type) | uint64_t(p.count) << 8);
+        const bool fst = (p.prim >> 8) & 1;
+        for (int i = 0; i < p.count; i++)
+        {
+            const hal::GsVertex& v = p.v[i];
+            const float q = fst || v.q == 0.0f ? 1.0f : v.q;
+            k = Mix(k, uint64_t(uint32_t(int32_t(std::lround(v.s / q * 4096.0f)))) | uint64_t(uint32_t(int32_t(std::lround(v.t / q * 4096.0f)))) << 32);
+        }
+    }
+    else
+        k = Kind(p);
+    uint32_t* n = count.Find(k, true);
+    const uint32_t occ = n ? (*n)++ : 0xFFFFFFFFu;
+    return Mix(k, 0x5bd1e995ull + occ) | 1ull << 63; // (batch keys are odd in bit 0; this sets the top bit)
+}
+
+// a vertex by its place (x, y, z exactly: the passes of a model and its neighbouring triangles
+// share them), or by x and y alone (a pass drawn a little nearer or further)
+uint64_t PlaceKey(const hal::GsVertex& v)
+{
+    uint32_t x, y;
+    memcpy(&x, &v.x, 4), memcpy(&y, &v.y, 4);
+    return Mix(uint64_t(x) | uint64_t(y) << 32, 0x165667B19E3779F9ull);
+}
+uint64_t VertexKey(const hal::GsVertex& v) { return Mix(Mix(PlaceKey(v), v.z), 0x27D4EB2Full); }
+
+// the interlaced field's offset the picture takes out of a primitive again (DrawPicture's dy): the
+// game moves XYOFFSET a quarter line on alternate fields, so a still primitive's vertices go half a
+// line up and down by turns, and it is shown where y + this is
+float FieldDy(const hal::GsFrame& f, const hal::GsPrim& p)
+{
+    return (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
+}
+
+bool Near(float a, float b) { return std::fabs(a - b) <= 1e-3f * std::max(1.0f, std::fabs(b)); }
+
+// whether a primitive covers any pixels and, blended by its alpha, leaves any mark
+bool Shows(const hal::GsPrim& p)
+{
+    const hal::GsVertex *v = p.v;
+    if (p.type < 3)
+        return true; // (points and lines are not drawn)
+    if (p.type == 6 ? std::fabs(v[1].x - v[0].x) < 0.5f || std::fabs(v[1].y - v[0].y) < 0.5f
+                    : std::fabs((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y)) < 0.5f)
+        return false;
+    // ALPHA (A - B) * C + D with A Cs, B Cd, C As, D Cd: the usual blend, nothing at As 0
+    if (((p.prim >> 6) & 1) && (p.alpha & 0xFF) == 0x44)
+    {
+        bool any = false;
+        for (int k = 0; k < p.count; k++)
+            any |= (p.v[k].rgba >> 24) != 0;
+        return any;
+    }
+    return true;
+}
+
+// whether a and b (a the frame before's) are one primitive that moved; how far it went
+bool SamePrim(const hal::GsPrim& a, const hal::GsPrim& b, float& moved)
+{
+    if (a.type != b.type || a.count != b.count || a.prim != b.prim || (Textured(b) && TexState(a) != TexState(b)) || FrameState(a.frame) != FrameState(b.frame) || a.alpha != b.alpha ||
+        a.test != b.test || ZbufState(a.zbuf) != ZbufState(b.zbuf))
+        return false;
+    const bool fst = (b.prim >> 8) & 1;
+    moved = 0.0f;
+    for (int k = 0; k < b.count; k++)
+    {
+        const hal::GsVertex &u = a.v[k], &v = b.v[k];
+        // a pair is one primitive only where it shows the same texels
+        // (STQ: S/Q and T/Q; Q itself goes with the depth of a quad drawn in perspective)
+        if (Textured(b))
+        {
+            if (fst ? !Near(u.s, v.s) || !Near(u.t, v.t)
+                    : u.q == 0.0f || v.q == 0.0f || !Near(u.s / u.q, v.s / v.q) || !Near(u.t / u.q, v.t / v.q))
+                return false;
+        }
+        if (!std::isfinite(u.x) || !std::isfinite(u.y))
+            return false;
+        moved = std::max(moved, std::max(std::fabs(u.x - v.x), std::fabs(u.y - v.y)));
+    }
+    // one that shows nothing at either end (no area, or blended in wholly transparent) is not
+    // blended: halfway it would show (a bar shrunk to nothing as it fades in)
+    return moved <= 128.0f && Shows(a) && Shows(b); // GS pixels: further is another thing, or a cut
+}
+
+hal::GsVertex Blend(const hal::GsVertex& from, const hal::GsVertex& to, float a, bool stq)
+{
+    hal::GsVertex v = to; // texture coordinates as this frame has them; in perspective, Q blended
+    if (stq && to.q != 0.0f && std::isfinite(from.q))
+    {
+        v.q = from.q + (to.q - from.q) * a;
+        v.s = to.s / to.q * v.q, v.t = to.t / to.q * v.q;
+    }
+    v.x = from.x + (to.x - from.x) * a;
+    v.y = from.y + (to.y - from.y) * a;
+    v.z = uint32_t(double(from.z) + (double(to.z) - double(from.z)) * double(a) + 0.5);
+    uint32_t c = 0;
+    for (int s = 0; s < 32; s += 8)
+    {
+        const float x = float((from.rgba >> s) & 0xFF), y = float((to.rgba >> s) & 0xFF);
+        c |= uint32_t(x + (y - x) * a + 0.5f) << s;
+    }
+    v.rgba = c;
+    v.fog = uint8_t(float(from.fog) + (float(to.fog) - float(from.fog)) * a + 0.5f);
+    return v;
+}
+
+// GT4_MENU_HFR=0 turns the renderer's in-between pictures off (frame_interpolation does both)
+bool InBetweenOn()
+{
+    static const bool on = !(getenv("GT4_MENU_HFR") && atoi(getenv("GT4_MENU_HFR")) == 0);
+    return on && gt4_hfr_on();
+}
+}
+
+// this frame becomes the frame before (the one before that goes back: GsRecycle)
+void KeepFrame(hal::GsFrame& f)
+{
+    g_in.prevShownBefore = g_in.prev.displayFb;
+    std::swap(g_in.prev, f);
+}
+// a picture's cost: every frame's own picture and each in-between one (drawing and presenting;
+// the wait for a free frame slot included)
+void NoteCost(std::chrono::steady_clock::duration d)
+{
+    const double ns = double(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count());
+    g_in.costNs = g_in.costNs > 0 ? g_in.costNs + (ns - g_in.costNs) * 0.1 : ns;
+}
+
+// What this frame's in-between pictures are: 0 none, 1 drawn before it (the screen shows what
+// the frame drew), 2 after it (a double-buffered screen: the frame drew into the buffer shown at
+// the next VBLANK, while the one it shows was drawn by the frame before). Pairs the primitives.
+int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
+{
+    const hal::GsFrame& p = g_in.prev;
+    // VBLANK frames one VBLANK apart, whole (no readback cut, none merged), both drawn
+    if (!InBetweenOn() || f.why != uint8_t(hal::GsClose::Vblank) || p.why != uint8_t(hal::GsClose::Vblank) || f.sync || p.sync || f.merged != 1 || p.merged != 1 ||
+        !f.vblankAt || !p.vblankAt || f.prims.empty() || p.prims.empty())
+        return 0;
+    const double gap = double(f.vblankAt - p.vblankAt);
+    if (gap < 0.5 * kFrameNs || gap > 1.5 * kFrameNs)
+        return 0;
+    const auto vblank = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(f.vblankAt));
+    const double lag = double(std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt - vblank).count());
+    g_in.lagNs = g_in.lagNs > 0 ? g_in.lagNs + (lag - g_in.lagNs) * 0.1 : lag;
+    if (lag > 0.6 * kFrameNs) // late: no room for pictures
+        return 0;
+    // pictures: GT4_HFR_PICTURES, else as many as 13 ms of the frame hold; a vsynced screen's refresh bounds them
+    const int fixed = gt4_hfr_fixed();
+    int n = fixed > 0 ? fixed : g_in.costNs > 0 ? int(13.0e6 / g_in.costNs) : 2;
+    if (const unsigned cap = PresenterPicturesPerFrame(); cap && n > int(cap))
+        n = int(cap);
+    n = std::clamp(n, 1, kInMax);
+    if (n < 2)
+        return 0;
+    g_in.n = n;
+
+    // pair this frame's primitives with the frame before's
+    g_in.byKey.Clear(), g_in.count.Clear();
+    for (uint32_t i = 0; i < p.prims.size(); i++)
+        if (uint32_t* v = g_in.byKey.Find(KeyOf(p.prims[i], g_in.count), true))
+            *v = i;
+    g_in.count.Clear(), g_in.moves.Clear(), g_in.movesXY.Clear();
+    g_in.pairs.clear(), g_in.from.clear(), g_in.to.clear();
+    g_in.paired.assign(f.prims.size(), 0);
+    size_t batchPairs = 0, batchFar = 0;
+    const uint32_t shownFbp = uint32_t(f.displayFb & 0x1FF), lastShownFbp = uint32_t(p.displayFb & 0x1FF);
+    uint32_t drawsShown = 0, drawsLastShown = 0, lastDrewShown = 0;
+    for (const hal::GsPrim& a : p.prims)
+        lastDrewShown += uint32_t(a.frame & 0x1FF) == shownFbp;
+    for (uint32_t i = 0; i < f.prims.size(); i++)
+    {
+        const hal::GsPrim& b = f.prims[i];
+        drawsShown += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShown += uint32_t(b.frame & 0x1FF) == lastShownFbp;
+        const uint32_t* j = g_in.byKey.Find(KeyOf(b, g_in.count), false);
+        float moved;
+        if (!j || !SamePrim(p.prims[*j], b, moved))
+            continue;
+        g_in.paired[i] = 1;
+        const hal::GsPrim& a = p.prims[*j];
+        // where it was shown, in this frame's field (its own field's offset is taken out with this one's)
+        hal::GsVertex was[3];
+        const float field = FieldDy(p, a) - FieldDy(f, b);
+        for (int k = 0; k < b.count; k++)
+            was[k] = a.v[k], was[k].y += field;
+        if (b.batch)
+        {
+            batchPairs++, batchFar += moved > 48.0f;
+            for (int k = 0; k < b.count; k++) // where each of its vertices was
+            {
+                const uint32_t at = uint32_t(g_in.from.size());
+                g_in.from.push_back(was[k]), g_in.to.push_back(b.v[k]);
+                if (uint32_t* m = g_in.moves.Find(VertexKey(b.v[k]), true))
+                    *m = at;
+                if (uint32_t* m = g_in.movesXY.Find(PlaceKey(b.v[k]), true))
+                    *m = at;
+            }
+        }
+        bool same = true;
+        for (int k = 0; k < b.count; k++)
+        {
+            const hal::GsVertex &u = was[k], &v = b.v[k];
+            same = same && u.x == v.x && u.y == v.y && u.z == v.z && u.rgba == v.rgba && u.fog == v.fog;
+        }
+        if (same)
+            continue; // (unchanged: as it is)
+        InState::Pair& q = g_in.pairs.emplace_back();
+        q.i = i;
+        for (int k = 0; k < b.count; k++)
+            q.from[k] = was[k], q.to[k] = b.v[k];
+    }
+    // the rest of the 3D primitives go with the vertices they share with paired ones (their other
+    // passes, whose texture coordinates follow the view; a neighbour whose vertex number shifted):
+    // each part of a model moves one way, without cracks between parts
+    for (uint32_t i = 0; i < f.prims.size(); i++)
+    {
+        const hal::GsPrim& b = f.prims[i];
+        if (g_in.paired[i] || !b.batch || b.type < 3)
+            continue;
+        uint32_t at[3];
+        int k = 0;
+        for (; k < b.count; k++)
+        {
+            const uint32_t* m = g_in.moves.Find(VertexKey(b.v[k]), false);
+            if (!m && !(m = g_in.movesXY.Find(PlaceKey(b.v[k]), false)))
+                break;
+            at[k] = *m;
+        }
+        if (k < b.count)
+            continue;
+        bool same = true;
+        InState::Pair q;
+        q.i = i;
+        for (k = 0; k < b.count; k++)
+        {
+            q.to[k] = q.from[k] = b.v[k]; // (its own colours)
+            // where the vertex it shares was; its own depth as far from that (a pass's offset)
+            const hal::GsVertex &w = g_in.from[at[k]], &t = g_in.to[at[k]];
+            const double z = double(b.v[k].z) + double(w.z) - double(t.z);
+            q.from[k].x = w.x, q.from[k].y = w.y, q.from[k].z = uint32_t(std::clamp(z, 0.0, 4294967295.0));
+            if (t.q != 0.0f)
+                q.from[k].q = b.v[k].q * (w.q / t.q);
+            same = same && w.x == b.v[k].x && w.y == b.v[k].y && w.z == t.z;
+        }
+        if (!same)
+            g_in.pairs.push_back(q);
+    }
+    // a camera cut in a 3D scene: most of its batches jumped (each within the limit or not)
+    if (batchPairs && batchFar * 2 > batchPairs)
+        g_in.pairs.erase(std::remove_if(g_in.pairs.begin(), g_in.pairs.end(), [&](const InState::Pair& q) { return f.prims[q.i].batch != 0; }), g_in.pairs.end());
+    if (g_in.pairs.empty())
+        return 0; // nothing moves: the frame as it is
+    // Double-buffered: the shown buffer changed, and this frame drew into the one shown before (to
+    // be shown next) rather than the one it shows. Only a whole frame: a game frame longer than a
+    // VBLANK is cut in two by it (car select), and a half has far fewer primitives in that buffer
+    // than the frame before drew into its own; the other half and its flip come with the next.
+    // And only where the frame before flipped too: a game slower than the VBLANK (30 frames a
+    // second) flips every other one, its frames cut in two.
+    const bool flips = shownFbp != lastShownFbp && drawsLastShown && !drawsShown;
+    if (flips && (drawsLastShown * 10 < lastDrewShown * 9 || uint32_t(g_in.prevShownBefore & 0x1FF) == lastShownFbp))
+        return 0;
+    // nor a frame with less of its 2D than the frame before had (the pointer, a button: its other
+    // half), each in the buffer it drew for showing
+    {
+        const uint32_t into = flips ? lastShownFbp : shownFbp, lastInto = flips ? shownFbp : lastShownFbp;
+        uint32_t flat = 0, lastFlat = 0;
+        for (const hal::GsPrim& b : f.prims)
+            flat += !b.batch && uint32_t(b.frame & 0x1FF) == into;
+        for (const hal::GsPrim& a : p.prims)
+            lastFlat += !a.batch && uint32_t(a.frame & 0x1FF) == lastInto;
+        if (flat < lastFlat)
+            return 0;
+    }
+    // else pictures before the frame only where it draws into the buffer it shows
+    if (!flips && !drawsShown)
+        return 0;
+    g_in.shownFb = flips ? p.displayFb : f.displayFb;
+    g_in.base = double(f.vblankAt) + std::min(g_in.lagNs, 0.5 * kFrameNs);
+    return flips ? 2 : 1;
+}
+
+// The in-between pictures (InBetweenPlan's): picture k of n shows this frame's primitives that
+// were drawn before too k/n of the way from where they were; before this frame, picture k goes up
+// (k-1)/n of a frame after its VBLANK and the frame itself (n-1)/n; after it, picture k goes up k/n.
+void InBetweenPictures(hal::GsFrame& f, bool after)
+{
+    const int n = g_in.n;
+    for (int k = 1; k < n; k++)
+    {
+        const float a = float(k) / float(n);
+        for (const InState::Pair& q : g_in.pairs)
+        {
+            hal::GsPrim& b = f.prims[q.i];
+            const bool stq = Textured(b) && !((b.prim >> 8) & 1);
+            for (int v = 0; v < b.count; v++)
+                b.v[v] = Blend(q.from[v], q.to[v], a, stq);
+        }
+        const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(int64_t(g_in.base + (after ? k : k - 1) * kFrameNs / n)));
+        if (at > std::chrono::steady_clock::now())
+            PreciseSleepUntil(at, 300);
+        const auto t0 = std::chrono::steady_clock::now();
+        g_r.shadowGen++;
+        DrawPicture(f, true, true, g_in.shownFb);
+        NoteCost(std::chrono::steady_clock::now() - t0);
+    }
+    for (const InState::Pair& q : g_in.pairs)
+        for (int v = 0; v < f.prims[q.i].count; v++)
+            f.prims[q.i].v[v] = q.to[v];
+    if (!after)
+    {
+        // this frame, at its time
+        const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(int64_t(g_in.base + (n - 1) * kFrameNs / n)));
+        if (at > std::chrono::steady_clock::now())
+            PreciseSleepUntil(at, 300);
+    }
+    // GT4_PROF: pictures a frame, every 300 frames
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    static unsigned frames = 0, pictures = 0, paired = 0, afters = 0;
+    if (prof)
+    {
+        frames++, pictures += unsigned(n), paired += unsigned(g_in.pairs.size()), afters += after;
+        if (frames == 300)
+        {
+            Log("inbetween: %.2f pictures a frame (%u of 300 frames after it), a picture %.2f ms, %.0f primitives blended a frame, arrival %.2f ms after the VBLANK",
+                pictures / 300.0, afters, g_in.costNs / 1e6, paired / 300.0, g_in.lagNs / 1e6);
+            frames = pictures = paired = afters = 0;
+        }
+    }
+}
+
 

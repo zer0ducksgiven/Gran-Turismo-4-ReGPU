@@ -73,6 +73,9 @@ struct GsFrame
     uint64_t number = 0;
     uint64_t sync = 0;       // not 0: closed early for a readback of what it drew (GsSyncDone once copied out)
     int64_t presentAt = 0;   // not 0: show it no earlier than this (steady_clock ns; the high frame rate loop's half-frame picture)
+    int64_t vblankAt = 0;    // closed by a VBLANK: when that VBLANK was due (steady_clock ns)
+    uint8_t why = 0;         // what closed it (GsClose)
+    uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
