@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -108,6 +109,57 @@ uint32_t Scripted() // bits 0-15 buttons, 16-23 stick pushes
     return bits;
 }
 
+// GT4_INPUT also takes time:#KEY (a PC key through the key maps below, held like a button): a
+// letter or digit, or SPACE ENTER ESC BACK TAB SHIFT CTRL UP DOWN LEFT RIGHT. True if it is held now.
+bool ScriptedKey(int vk)
+{
+    struct Press { double at; int vk; double len; };
+    static const std::vector<Press> presses = [] {
+        static const struct { const char* name; int vk; } names[] = {
+            { "SPACE", VK_SPACE }, { "ENTER", VK_RETURN }, { "ESC", VK_ESCAPE }, { "BACK", VK_BACK }, { "TAB", VK_TAB },
+            { "SHIFT", VK_SHIFT }, { "CTRL", VK_CONTROL }, { "UP", VK_UP }, { "DOWN", VK_DOWN }, { "LEFT", VK_LEFT },
+            { "RIGHT", VK_RIGHT },
+        };
+        std::vector<Press> v;
+        const char* e = getenv("GT4_INPUT");
+        for (const char* c = e ? e : ""; *c;)
+        {
+            const double at = atof(c);
+            const char* colon = strchr(c, ':');
+            if (!colon)
+                break;
+            const char* end = strchr(colon, ',');
+            std::string name(colon + 1, end ? end : colon + strlen(colon));
+            c = end ? end + 1 : "";
+            if (name.empty() || name[0] != '#')
+                continue;
+            double len = 0.25;
+            if (const size_t star = name.find('*'); star != std::string::npos)
+            {
+                len = atof(name.c_str() + star + 1);
+                name.resize(star);
+            }
+            name.erase(0, 1);
+            int vk = 0;
+            if (name.size() == 1 && ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= '0' && name[0] <= '9')))
+                vk = name[0];
+            for (const auto& n : names)
+                if (name == n.name)
+                    vk = n.vk;
+            if (vk)
+                v.push_back({ at, vk, len });
+        }
+        return v;
+    }();
+    if (presses.empty())
+        return false;
+    const double now = ScriptNow();
+    for (const Press& p : presses)
+        if (p.vk == vk && now >= p.at && now < p.at + p.len)
+            return true;
+    return false;
+}
+
 // GT4_INPUT also takes time:text=CHARS: types the characters one per 0.15 s from that time, as
 // key events with the character as the key id (as a USB keyboard's would be)
 extern "C" int gt4_scripted_char()
@@ -186,33 +238,77 @@ uint16_t WheelButtons()
 // A Cross tap from the menu pointer's click (src/game/runtime/input_natives.c), held 3 frames.
 std::atomic<double> g_crossTapFrom{ -1.0 };
 
-// PC controls: arrows move, Enter/Space/Z/left click confirm (Cross; where GT4 shows its menu pointer the
-// mouse moves it and left click is its own click), Esc/Backspace/S/right click go
-// back (Triangle: GT4's menus take Circle as a second confirm), X Circle, A Square, Q/W L1/R1, 1/2 L2/R2,
-// P/Pause/middle click Start, Tab Select; the wheel steps through lists. The mouse comes from the
-// window's own messages (Windows scrolls the window under the cursor even when it is not focused);
-// the keyboard counts only while this process's window has focus.
-uint16_t KeyboardButtons()
+// The race tells each simulation step (RaceBase__updateRace): its mode (0x0CC8: below 2 a race
+// being driven, 2-3 a replay), or -1 while it stands still. The driving keys apply while steps of
+// a driven race keep coming; its pause menu and everything else get the menu keys.
+std::atomic<double> g_drivenAt{ -1.0 };
+extern "C" void gt4_pad_race_step(int mode)
+{
+    static int last = -2;
+    if (mode != last)
+    {
+        Log("pad: race step mode %d (%s keys)", mode, mode >= 0 && mode < 2 ? "driving" : "menu");
+        last = mode;
+    }
+    if (mode >= 0 && mode < 2)
+        g_drivenAt = ScriptNow();
+}
+bool Driving()
+{
+    const double at = g_drivenAt;
+    const bool driving = at >= 0 && ScriptNow() < at + 0.25;
+    static bool was = false;
+    if (driving != was)
+        Log("pad: %s keys at %.2f s", driving ? "driving" : "menu", ScriptNow()), was = driving;
+    return driving;
+}
+
+// PC controls, WASD the way PC driving games have it (the keyboard counts only while this
+// process's window has focus):
+// - Menus: WASD/arrows move, Enter/Space/left click confirm (Cross; where GT4 shows its menu
+//   pointer the mouse moves it and left click is its own click), Esc/Backspace/right click go back
+//   (Triangle: GT4's menus take Circle as a second confirm), X Circle, F Square, Q/E L1/R1, 1/2
+//   L2/R2, P/Pause/middle click Start, Tab Select; the wheel steps through lists.
+// - Driving (a race running, not paused): W/Up accelerate (Cross), S/Down brake (Square), A/D and
+//   Left/Right steer (the left stick, full lock), Space handbrake (Circle), E/Shift shift up (R2),
+//   Q/Ctrl shift down (L2), R reverse (Triangle), C look back (L1), V/Tab change view (Select),
+//   Esc/P/Pause pause (Start).
+// The mouse comes from the window's own messages (Windows scrolls the window under the cursor even
+// when it is not focused).
+struct Key { int vk; int bit; }; // bit 16: steer left, 17: steer right
+const Key kMenuKeys[] = {
+    { VK_TAB, 0 }, { 'P', 3 }, { VK_PAUSE, 3 },
+    { VK_UP, 4 }, { 'W', 4 }, { VK_RIGHT, 5 }, { 'D', 5 }, { VK_DOWN, 6 }, { 'S', 6 }, { VK_LEFT, 7 }, { 'A', 7 },
+    { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'E', 11 }, { VK_ESCAPE, 12 }, { VK_BACK, 12 },
+    { 'X', 13 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'F', 15 },
+};
+const Key kDrivingKeys[] = {
+    { 'V', 0 }, { VK_TAB, 0 }, { VK_ESCAPE, 3 }, { 'P', 3 }, { VK_PAUSE, 3 },
+    { 'Q', 8 }, { VK_CONTROL, 8 }, { 'E', 9 }, { VK_SHIFT, 9 }, { 'C', 10 }, { 'R', 12 },
+    { VK_SPACE, 13 }, { 'W', 14 }, { VK_UP, 14 }, { 'S', 15 }, { VK_DOWN, 15 },
+    { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
+};
+
+// The buttons pressed (bits as the report's, set = pressed) and the keyboard's steering (-1, 0, 1).
+uint16_t KeyboardButtons(int& steer)
 {
     uint16_t pressed = uint16_t(Scripted() | WheelButtons());
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    struct { int vk; int bit; } const map[] = {
-        { VK_TAB, 0 }, { 'P', 3 }, { VK_PAUSE, 3 }, { VK_UP, 4 }, { VK_RIGHT, 5 }, { VK_DOWN, 6 }, { VK_LEFT, 7 },
-        { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'W', 11 }, { 'S', 12 }, { VK_ESCAPE, 12 }, { VK_BACK, 12 },
-        { 'X', 13 },
-        { 'Z', 14 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'A', 15 },
-    };
-    uint16_t keys = 0;
-    if (pid == GetCurrentProcessId())
-        for (const auto& m : map)
-            if (GetAsyncKeyState(m.vk) & 0x8000)
-                keys |= uint16_t(1u << m.bit);
-    static uint16_t lastKeys = 0;
+    const bool driving = Driving();
+    const Key* map = driving ? kDrivingKeys : kMenuKeys;
+    const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
+    uint32_t keys = 0;
+    const bool focused = pid == GetCurrentProcessId();
+    for (size_t k = 0; k < count; k++)
+        if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
+            keys |= 1u << map[k].bit;
+    static uint32_t lastKeys = 0;
     if (keys & ~lastKeys)
         PresenterKeyInput(); // keyboard navigation: the menu pointer follows the focus again
     lastKeys = keys;
-    pressed |= keys;
+    steer = ((keys >> 17) & 1) - ((keys >> 16) & 1);
+    pressed |= uint16_t(keys);
     if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
         pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();
@@ -222,7 +318,7 @@ uint16_t KeyboardButtons()
         pressed |= 1u << 12; // right: Triangle (back)
     if (mouse & 4)
         pressed |= 1u << 3;  // middle: Start
-    return uint16_t(~pressed);
+    return pressed;
 }
 
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
@@ -232,8 +328,11 @@ void WriteReport(uint32_t socket)
     if (socket >= 16 || !g_socketBuf[socket])
         return;
     uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0);
-    const uint16_t buttons = KeyboardButtons();
+    int steer = 0;
+    const uint16_t buttons = uint16_t(~KeyboardButtons(steer)); // (the report's bits are set when released)
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
+    if (steer)
+        sticks[2] = steer < 0 ? 0x00 : 0xFF;
     const uint32_t pushes = Scripted() >> 16;
     for (int axis = 0; axis < 4; axis++)
         if (pushes & (1u << (axis * 2)))

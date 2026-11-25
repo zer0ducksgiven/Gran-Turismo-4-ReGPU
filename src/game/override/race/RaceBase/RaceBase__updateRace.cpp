@@ -16,11 +16,13 @@ extern "C" void func_003C0F40(void *,float,float);
 extern "C" int RaceBase__updateReplayEndingFrames(void *);
 extern "C" int gt4port_hfr_steps; /* startup func_001016E8 */
 extern "C" unsigned gt4port_hfr_serial;
+extern "C" void gt4_pad_race_step(int mode); /* port: hal/iop_pad.cpp (the PC driving keys) */
 static inline char *get(char *s,int off,int a) { R *e=(R *)(F(s,char *,0x64)+off); return e->fn(s+e->delta,a); }
 static inline bool exceeds(int n,int limit) { return n>limit; }
 extern "C" void RaceBase__updateRace(char *s) {
  char *race=F(s,char *,0x6c);
  char *input=get(s,0xd0,0);
+ gt4_pad_race_step(F(s,int,0xd48)==0 ? F(s,int,0xcc8) : -1); /* port: the race runs (its mode), or -1 */
  if((unsigned)F(s,int,0xcc8)>=2) RaceCarSound__setDive(func_00373DA0(input,0));
  if(F(s,int,0xd48)==0) {
   char *p=F(s,char *,0x74);
