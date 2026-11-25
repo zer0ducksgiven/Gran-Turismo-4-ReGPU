@@ -1273,7 +1273,7 @@ extern "C" unsigned gt4_hfr_now_us(void)
     return unsigned(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 // GT4_PROF: the loop's share of steps drawn twice and its VBLANK wait, every 300 steps
-extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned cost, int steps)
+extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
     static const bool prof = getenv("GT4_PROF") != nullptr;
     static unsigned n = 0, n2 = 0, misses = 0, low = 0, stepped = 0;
@@ -1282,10 +1282,10 @@ extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned 
         return;
     if (n == 0)
         fromVs = hal::VsyncCount() - 1;
-    n++, n2 += twice != 0, slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += cost, stepped += unsigned(steps);
+    n++, n2 += twice != 0, slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
     if (n == 300)
     {
-        Log("hfr: %u of 300 steps drawn twice, %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), a doubled step predicted at %.2f ms",
+        Log("hfr: %u of 300 steps drawn twice, %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step",
             n2, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0);
         n = n2 = misses = low = stepped = 0, slack = costs = 0;
     }

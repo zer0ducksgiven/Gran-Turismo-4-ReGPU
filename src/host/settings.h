@@ -22,9 +22,8 @@ struct Settings
     // frame at the PS2's 59.94 Hz (the VBLANK clock, src/hal/kernel.cpp), so the game's speed does
     // not depend on this. A cap below 60 drops game frames from the display.
     uint32_t maxFps = 0;
-    // Races at up to twice the game's rate: on steps the render threads have time for, the world is
-    // drawn twice, half a step back (the game's own render time parameter, as GT3 Revisited does)
-    // and at the step, half a frame apart. The simulation still steps 60 times a second; a missed
+    // Races at twice the game's rate: each step the world is drawn twice, half a step back (the
+    // game's own render time parameter, as GT3 Revisited does) and at the step, half a frame apart. The simulation still steps 60 times a second; a missed
     // VBLANK gets a catch-up step, so race time keeps to real time.
     bool frameInterpolation = true;
     AspectMode aspect = AspectMode::Native;

@@ -90,49 +90,24 @@ s32 gt4port_hfr_race = 0;    /* the race world was drawn (func_0033EAB8) */
 int gt4port_hfr_steps = 0;   /* simulation steps (RaceBase__updateRace) */
 }
 
-/* The extra pass costs a whole render (VU1, GIF, GS) and must never make a step miss its VBLANK:
-   the race steps 1/60 s a frame, so a miss costs a catch-up step and a visible hitch. The render work
-   runs behind the EE on the host's VU1 and GS threads; the busiest one's busy time (waits left
-   out: gt4_hfr_load_us) over a step is that step's load. Loads of steps after a single pass and
-   after a double are tracked apart (the extra pass adds less than a whole step's load: some of it
-   is the step's own), with their ratio; the next step is drawn twice while the load that predicts
-   for a double (the doubles' own once a few have run in a row) stays under 13 ms of the 16.7.
-   A missed VBLANK stops the extra pass for 120 steps anyway (twice that if it happens again
-   within 600 steps, up to 1920). GT4_HFR_RATE (test runs) draws a fixed share twice. */
+/* Every race step is drawn twice. The race steps 1/60 s a frame; a VBLANK the extra pass makes
+   it miss costs a visible hitch but no game time (the loop's catch-up step). Only a machine whose
+   render threads can't keep up drops the extra pass: 3 misses within 120 steps stop it for 600
+   steps. GT4_HFR_RATE (test runs) draws a fixed share twice instead. */
 static float g_acc = 0.0f;
-static int g_prevTwice = 0, g_hold = 0, g_backoff = 120, g_clean = 0;
+static int g_hold = 0, g_step = 0, g_missAt[3] = { -1000, -1000, -1000 }, g_missIx = 0;
 static unsigned g_lastVs = 0;
-static float g_single = 0.0f, g_double = 0.0f, g_ratio = 1.85f; /* us */
-static int g_singles = 0, g_doubleRun = 0;
-static unsigned g_cost = 0; /* the predicted load of a doubled step (us), for the stats */
 static int hfr_learn(unsigned vs) {
     const int missed = g_lastVs != 0 && vs - g_lastVs > 1 ? (int)(vs - g_lastVs - 1) : 0;
     g_lastVs = vs;
-    /* this step's window: the last step's extra pass (drawn after its VBLANK) and its own */
-    const float load = (float)gt4_hfr_load_us();
-    if (!g_prevTwice) {
-        g_single = g_singles ? g_single + (load - g_single) * 0.15f : load;
-        g_singles++;
-        g_doubleRun = 0;
-    } else {
-        g_double = g_doubleRun ? g_double + (load - g_double) * 0.25f : load;
-        g_doubleRun++;
-        if (g_single > 1000.0f) {
-            g_ratio += (load / g_single - g_ratio) * 0.1f;
-            if (g_ratio < 1.2f) g_ratio = 1.2f;
-            if (g_ratio > 2.5f) g_ratio = 2.5f;
-        }
-    }
-    const float predicted = g_doubleRun >= 4 ? g_double : g_single * g_ratio;
-    g_cost = g_singles >= 8 ? (unsigned)predicted : 16683u;
+    g_step++;
     if (missed) {
-        g_hold = g_backoff;
-        if (g_clean < 600 && g_backoff < 1920) g_backoff *= 2;
-        g_clean = 0;
-        return 1;
+        const int oldest = g_missAt[g_missIx];
+        g_missAt[g_missIx] = g_step;
+        g_missIx = (g_missIx + 1) % 3;
+        if (g_step - oldest <= 120) g_hold = 600;
     }
-    if (++g_clean >= 600) g_backoff = 120;
-    return 0;
+    return missed;
 }
 static int hfr_decide(void) {
     const float fixed = gt4_hfr_fixed();
@@ -146,7 +121,7 @@ static int hfr_decide(void) {
         g_hold--;
         return 0;
     }
-    return g_cost < 13000u;
+    return 1;
 }
 
 extern "C" void func_001016E8(void) {
@@ -201,7 +176,7 @@ extern "C" void func_001016E8(void) {
                     for (int k = 0; k < missed && k < 2; k++)
                         func_00100E40((s32)D_00617CB8);
                 }
-                gt4_hfr_stats(twice, slack, missed, g_cost, gt4port_hfr_steps);
+                gt4_hfr_stats(twice, slack, missed, gt4_hfr_load_us(), gt4port_hfr_steps);
                 if (twice && !missed && D_00617D84 == 0) {
                     /* the current step: the render list alone, shown half a frame on */
                     func_004A0690();
@@ -214,8 +189,7 @@ extern "C" void func_001016E8(void) {
                     gt4_hfr_shown(0); /* the presenter shows it half a frame after the VBLANK */
                 }
             }
-            g_prevTwice = hfr && twice;
-            if (!hfr) g_lastVs = 0, g_singles = 0, g_doubleRun = 0; /* a gap outside the race world is no miss */
+            if (!hfr) g_lastVs = 0; /* a gap outside the race world is no miss */
         } while (D_00617D84 == 0);
     }
     func_00107768();

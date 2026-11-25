@@ -176,7 +176,7 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
 }
 
 // The render threads' busy time (QPC ticks, waits left out), for the high frame rate loop's
-// choice of when a second pass fits (gt4_hfr_load_us)
+// GT4_PROF line (gt4_hfr_load_us)
 struct BusyClock
 {
     std::atomic<int64_t> total{ 0 };
@@ -712,8 +712,8 @@ void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<con
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }
 }
 
-// the busier of the VU1 and GS threads' busy time since the last call, in microseconds (the high
-// frame rate loop, once a step: func_001016E8 override)
+// the busiest render thread's (VU1, GS, GS back) busy time since the last call, in microseconds (the
+// high frame rate loop's GT4_PROF stats, once a step: func_001016E8 override)
 extern "C" unsigned gt4_hfr_load_us(void)
 {
     static int64_t lastGs = 0, lastVu = 0;
