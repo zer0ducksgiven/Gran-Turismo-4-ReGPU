@@ -249,6 +249,18 @@ bool PresenterInit()
     }
     Check(CreateDXGIFactory2(0, IID_PPV_ARGS(&g_p.factory)), "CreateDXGIFactory2");
     Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
+    if (getenv("GT4_D3D12_DEBUG")) // the debug layer's messages into the log (they go to a debugger otherwise)
+    {
+        ComPtr<ID3D12InfoQueue1> q;
+        DWORD cookie = 0;
+        if (SUCCEEDED(g_p.device.As(&q)))
+            q->RegisterMessageCallback([](D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY sev, D3D12_MESSAGE_ID id, LPCSTR text, void*) {
+                static int n = 0;
+                if (sev <= D3D12_MESSAGE_SEVERITY_WARNING && n++ < 200)
+                    Log("d3d12 %s %d: %s", sev <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", int(id), text);
+            }, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie);
+        Log("presenter: debug messages to the log %s", cookie ? "on" : "unavailable");
+    }
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     Check(g_p.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g_p.queue)), "CreateCommandQueue");

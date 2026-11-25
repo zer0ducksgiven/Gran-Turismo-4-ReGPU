@@ -1,6 +1,7 @@
 // GT4 PC: entry point.
 //   gt4pc                     window + calibration frame (until the GS back end draws the game)
 //   gt4pc --check-disc <iso>  verifies the disc image and unpacks CORE.GT4
+#include <algorithm>
 #include <set>
 #include <xmmintrin.h>
 #include <float.h>
@@ -1125,6 +1126,12 @@ int wmain(int argc, wchar_t** argv)
     Log("memory: EE RAM at 0x%08X (mirrors at 0x%08X, 0x%08X), scratchpad at 0x%08X", hal::kRamFirst, hal::kUncachedMirror + hal::kRamFirst,
         hal::kUncachedAccelMirror + hal::kRamFirst, hal::kScratchpad);
     LoadSettings(ExeDir() / "gt4.ini");
+    if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini
+        GetSettings().renderScale = std::clamp(float(atof(e)), 0.25f, 8.0f), Log("settings: render scale %.2f (GT4_RENDER_SCALE)", GetSettings().renderScale);
+    if (const char* e = getenv("GT4_CLARITY")) // test runs: clarity and deflicker on or off (1/0)
+        GetSettings().clarity = atoi(e) != 0, Log("settings: clarity %d (GT4_CLARITY)", int(GetSettings().clarity));
+    if (const char* e = getenv("GT4_DEFLICKER"))
+        GetSettings().deflicker = atoi(e) != 0, Log("settings: deflicker %d (GT4_DEFLICKER)", int(GetSettings().deflicker));
     for (int i = 1; i < argc; i++)
     {
         if (wcscmp(argv[i], L"--boot") == 0)

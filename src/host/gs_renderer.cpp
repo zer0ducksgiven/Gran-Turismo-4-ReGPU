@@ -45,7 +45,7 @@ constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
 constexpr UINT kSrvs = 4096; // shader-visible descriptors: targets and cached textures
-constexpr UINT kConsts = 36; // the shader's cbuffer C, in 32-bit values
+constexpr UINT kConsts = 40; // the shader's cbuffer C, in 32-bit values
 
 struct Vertex
 {
@@ -56,13 +56,18 @@ struct Vertex
 };
 
 const char* kShader = R"(
-cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; };
+cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; float4 m7; };
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target and the CLUT target
 Texture2D abc : register(t3);
 Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the draw (its alpha bit 7)
 SamplerState samp : register(s0);
+SamplerState sampL : register(s1); // linear, clamped: targets read at their own resolution, the picture to the window
+// m7: x clarity (settings.h: target reads keep every sample, not one per GS pixel), y the run's sprites cover
+// whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes)
+static int2 g_sub;      // this sample's place inside its GS pixel (clarity: read the same place of a target)
+static float2 g_dx, g_dy; // the UVs' derivatives (clarity: a target read's footprint)
 // GS local memory addressing (src/hal/gs_mem.h): 32-bit blocks and columns, 8-bit columns
 static const uint kB32[32] = { 0, 1, 4, 5, 16, 17, 20, 21, 2, 3, 6, 7, 18, 19, 22, 23, 8, 9, 12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31 };
 static const uint kInvB32[32] = { 0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31 };
@@ -86,27 +91,29 @@ uint GsWrap(int t, uint size, uint mode, uint a, uint b) {
 // m1: TW, TH, TBW, the index target's FBW; m2: TBP and CBP as words into their targets, the CLUT target's FBW,
 // PSMT8H (the indices are the alpha bytes of 32-bit words, t2)
 // m3: target samples per GS pixel (x, y), CLAMP.WMS | WMT << 2, the field's line offset (dy); m4: CLAMP MINU, MAXU, MINV, MAXV
+// a GS pixel of a target: its first sample, or with clarity the sample at this one's own place in it
+int3 SubLoad(uint2 p) { return int3(int2(p * uint2(m3.xy)) + (m7.x > 0.5 ? g_sub : int2(0, 0)), 0); }
 float4 MemTexel(uint x, uint y) {
     uint idx;
     if (m0.y > 0.5 && m2.w > 0.5) {
         uint tbw = max(uint(m1.z), 1u);
         uint w = uint(m2.x) + ((y >> 5) * tbw + (x >> 6)) * 2048 + kB32[((y >> 3) & 3) * 8 + ((x >> 3) & 7)] * 64 + kC32[(y & 7) * 8 + (x & 7)];
         uint2 p = WordPixel(w, uint(m1.w));
-        idx = min(uint(abi.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0)).r * 255.0 + 0.5), 255u);
+        idx = min(uint(abi.Load(SubLoad(p)).r * 255.0 + 0.5), 255u);
     } else if (m0.y > 0.5) {
         uint tbw = uint(m1.z), ppr = tbw >= 2 ? tbw / 2 : 1;
         uint a = uint(m2.x) * 4 + (((y >> 6) * ppr + (x >> 7)) * 2048 + kB32[((y >> 4) & 3) * 8 + ((x >> 4) & 7)] * 64) * 4 + kC8[(y & 15) * 16 + (x & 15)];
         uint2 p = WordPixel(a >> 2, uint(m1.w));
-        float4 c = tex.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0));
+        float4 c = tex.Load(SubLoad(p));
         uint lane = a & 3;
-        float v = lane == 0 ? c.r * 255.0 : lane == 1 ? c.g * 255.0 : lane == 2 ? c.b * 255.0 : abi.Load(int3(p.x * uint(m3.x), p.y * uint(m3.y), 0)).r * 255.0;
+        float v = lane == 0 ? c.r * 255.0 : lane == 1 ? c.g * 255.0 : lane == 2 ? c.b * 255.0 : abi.Load(SubLoad(p)).r * 255.0;
         idx = min(uint(v + 0.5), 255u);
     } else
         idx = min(uint(tex.Load(int3(x, y, 0)).r * 255.0 + 0.5), 255u);
     if (m0.z > 0.5) { // CSM1: entry i at (j & 15, j >> 4) of a 16x16 32-bit block group, bits 3 and 4 of i swapped
         uint j = (idx & 0xE7) | ((idx & 8) << 1) | ((idx & 16) >> 1), cx = j & 15, cy = j >> 4;
         uint2 p = WordPixel(uint(m2.y) + kB32[((cy >> 3) & 3) * 8 + ((cx >> 3) & 7)] * 64 + kC32[(cy & 7) * 8 + (cx & 7)], uint(m2.z));
-        int3 l = int3(p.x * uint(m3.x), p.y * uint(m3.y), 0);
+        int3 l = SubLoad(p);
         return float4(pal.Load(l).rgb, abc.Load(l).r * (255.0 / 128.0)); // alpha 0x80 = 1.0, up to 0xFF
     }
     float4 e = pal.Load(int3(idx, 0, 0)); // the colours as they are (hal::MemTexture): alpha 0x80 = 1.0 here
@@ -133,6 +140,16 @@ float4 Sampled(float2 uv, float q) {
     if (m6.z > 0.5) { // a render target bound whole (m6.xy: its GS size, the UVs' unit)
         if (!bilinear)
             return tex.Sample(samp, uv); // at the target's own scale: an upscaled copy keeps its detail
+        if (m7.x > 0.5) { // clarity: filtered at the target's own resolution, over the sample's footprint
+            float2 dim = m6.xy * m3.xy;
+            float2 d = clamp(float2(abs(g_dx.x) + abs(g_dy.x), abs(g_dx.y) + abs(g_dy.y)) * dim, 1.0, 4.0);
+            int2 n = int2(ceil(d - 0.01));
+            float4 acc = 0;
+            for (int ty = 0; ty < n.y; ty++)
+                for (int tx = 0; tx < n.x; tx++)
+                    acc += tex.SampleLevel(sampL, uv + ((float2(tx, ty) + 0.5) / float2(n) - 0.5) * d / dim, 0);
+            return acc / float(n.x * n.y);
+        }
         float2 f = uv * m6.xy - 0.5;
         float2 i0 = floor(f + 1.0 / 64.0);
         float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
@@ -166,13 +183,15 @@ PO ps(P i) {
         // GS line, a target row's centre is a fraction of a line off it, which a minifying
         // sprite (the colour-LUT tiles read every 4th row) turns into the wrong texel
         float2 duvx = ddx(uv), duvy = ddy(uv);
+        g_dx = duvx, g_dy = duvy;
         if (m0.x > 0.5) {
             // both target rows of a GS line take the line's own sample point: its centre, where the
             // geometry (moved by the field offset m3.w) puts it
             float2 p0 = floor(i.p.xy / m3.xy) * m3.xy + 0.5; // the GS line's first target row
-            float2 g = float2(p0.x / m3.x - 0.5, p0.y / m3.y - 0.5 - m3.w);
+            g_sub = int2(i.p.xy - p0);
+            float2 g = m7.y > 0.5 ? p0 / m3.xy : float2(p0.x / m3.x - 0.5, p0.y / m3.y - 0.5 - m3.w);
             float2 dh = (floor(g + 0.5 - 1.0 / 64.0) - g) * m3.xy + (p0 - i.p.xy);
-            if (m3.x > 1.5) uv += duvx * dh.x;
+            if (m3.x > 1.5 || m7.y > 0.5) uv += duvx * dh.x;
             uv += duvy * dh.y;
         }
         float4 t = Sampled(uv, i.t.z);
@@ -211,8 +230,33 @@ PO ps(P i) {
     return o;
 }
 struct BV { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
+// A grown Z buffer: the old one's depths (t0), pixel for pixel, by a triangle over the viewport
+float4 depthvs(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }
+float depthps(float4 p : SV_Position) : SV_Depth { return tex.Load(int3(p.xy, 0)).r; }
 P blitvs(BV i) { P o; o.p = i.p; o.c = i.c; o.t = i.t; return o; }
-float4 blitps(P i) : SV_Target { return float4(tex.Sample(samp, i.t.xy).rgb, 1.0); }
+// The shown rectangle (c: u0, v0, u1, v1) into the window. Point sampling at an uneven ratio drops
+// or doubles rows; this blends only across texel edges (sharp bilinear) when it magnifies, and
+// averages the samples under each window pixel when it minifies.
+float4 blitps(P i) : SV_Target {
+    if (i.t.w < 0.5)
+        return float4(tex.Sample(samp, i.t.xy).rgb, 1.0);
+    float w, h;
+    tex.GetDimensions(w, h);
+    float2 dim = float2(w, h), p = i.t.xy * dim;
+    float2 per = float2(abs(ddx(p.x)), abs(ddy(p.y))); // texels per window pixel
+    float2 lo = i.c.xy * dim + 0.5, hi = i.c.zw * dim - 0.5;
+    if (per.x <= 1.0 && per.y <= 1.0) {
+        float2 k = 1.0 / max(per, 1e-4), c = frac(p) - 0.5, r = 0.5 - 0.5 / k;
+        float2 q = floor(p) + (c - clamp(c, -r, r)) * k + 0.5;
+        return float4(tex.SampleLevel(sampL, clamp(q, lo, hi) / dim, 0).rgb, 1.0);
+    }
+    int2 n = int2(clamp(ceil(per - 0.01), 1.0, 4.0));
+    float3 acc = 0;
+    for (int y = 0; y < n.y; y++)
+        for (int x = 0; x < n.x; x++)
+            acc += tex.SampleLevel(sampL, clamp(p + ((float2(x, y) + 0.5) / float2(n) - 0.5) * per, lo, hi) / dim, 0).rgb;
+    return float4(acc / float(n.x * n.y), 1.0);
+}
 )";
 
 struct Target
@@ -228,12 +272,17 @@ struct Target
     ComPtr<ID3D12Resource> ab;
     D3D12_RESOURCE_STATES abState = D3D12_RESOURCE_STATE_RENDER_TARGET;
     UINT abRtv = 0, abSrv = 0;
+    // The GS pixels held, from 0,0 (up to kTargetW x kTargetH): a target is as large as what is
+    // drawn into it (GrowTarget), the rest of its kTargetW x kTargetH reads as black. At full size
+    // a race's 129 targets took 12 GB at render scale 3.
+    UINT w = 0, h = 0;
 };
 
 struct Depth
 {
     ComPtr<ID3D12Resource> tex;
     UINT dsv = 0;
+    UINT w = 0, h = 0; // GS pixels held, as Target
 };
 
 struct Texture
@@ -250,6 +299,7 @@ struct Renderer
     ID3D12Device* device = nullptr;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> psoBlit;
+    ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
     std::map<uint32_t, ComPtr<ID3D12PipelineState>> pso; // by blend equation, ZTST, Z write, channel mask: made when first used
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     ComPtr<ID3DBlob> vsCode, psCode;
@@ -259,6 +309,7 @@ struct Renderer
     UINT rtvStride = 0, srvStride = 0;
     UINT nextRtv = 0, nextSrv = 1; // srv 0: a 1x1 white texture
     std::vector<UINT> freeSrv;     // slots of retired textures (AllocSrv)
+    std::vector<UINT> deadSrv[kFrames]; // slots of grown targets' old views, free once the frame retires
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> abSink; // RT1 of draws that write no alpha (their target's alpha bytes may be read)
     UINT abSinkRtv = 0;
@@ -281,6 +332,7 @@ struct Renderer
     };
     std::vector<Readback> readbacks[kFrames];
     std::vector<uint32_t> drawn; // the FBPs drawn this frame
+    struct FlickerCopy { int32_t from = -1, to = -1; uint64_t number = 0; float s = 0, t = 0; } flickerCopy; // the last unblended target copy (deflicker)
     // An in-between picture (InBetween) draws into copies of the targets and Z buffers it uses,
     // each made from the real one when the picture first uses it: the real ones stay as the game's
     // frames left them (a target the next frame reads or draws only part of).
@@ -355,7 +407,9 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
     rd.SampleDesc.Count = 1;
     rd.Flags = flags;
     ComPtr<ID3D12Resource> r;
-    g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, clear, IID_PPV_ARGS(&r));
+    const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, clear, IID_PPV_ARGS(&r));
+    if (FAILED(hr))
+        Fatal("gs renderer: no video memory for a %ux%u texture (%08X); a lower render_scale in gt4.ini may fit", w, h, unsigned(hr));
     return r;
 }
 
@@ -407,12 +461,16 @@ bool Init()
     params[4].DescriptorTable.pDescriptorRanges = &range3;
     params[5] = params[1]; // t4: TEST.DATE's copy of the target
     params[5].DescriptorTable.pDescriptorRanges = &range4;
-    D3D12_STATIC_SAMPLER_DESC samp{};
-    samp.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
-    samp.AddressU = samp.AddressV = samp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-    samp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    samp.MaxLOD = D3D12_FLOAT32_MAX;
-    D3D12_ROOT_SIGNATURE_DESC rs{ 6, params, 1, &samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    D3D12_STATIC_SAMPLER_DESC samp[2]{};
+    samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    samp[0].MaxLOD = D3D12_FLOAT32_MAX;
+    samp[1] = samp[0]; // s1: linear, clamped
+    samp[1].ShaderRegister = 1;
+    samp[1].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    samp[1].AddressU = samp[1].AddressV = samp[1].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    D3D12_ROOT_SIGNATURE_DESC rs{ 6, params, 2, samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -451,6 +509,24 @@ bool Init()
     pd.PS = { bps->GetBufferPointer(), bps->GetBufferSize() };
     if (!Check(g_r.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&g_r.psoBlit)), "blit PSO"))
         return false;
+    {
+        auto dvs = Compile("depthvs", "vs_5_0"), dps = Compile("depthps", "ps_5_0");
+        if (!dvs || !dps)
+            return false;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC dd = pd;
+        dd.InputLayout = {};
+        dd.VS = { dvs->GetBufferPointer(), dvs->GetBufferSize() };
+        dd.PS = { dps->GetBufferPointer(), dps->GetBufferSize() };
+        dd.NumRenderTargets = 0;
+        dd.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+        dd.BlendState.RenderTarget[0].RenderTargetWriteMask = 0;
+        dd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+        dd.DepthStencilState.DepthEnable = TRUE;
+        dd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        dd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        if (!Check(g_r.device->CreateGraphicsPipelineState(&dd, IID_PPV_ARGS(&g_r.psoDepthCopy)), "depth copy PSO"))
+            return false;
+    }
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1024 }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
@@ -545,7 +621,25 @@ UINT AllocSrv()
 
 void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
 void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
-Target MakeTarget(ID3D12GraphicsCommandList* list);
+Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h);
+void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bool keep);
+
+// A target's extent for a need of n GS pixels: whole 64 x 32 pages with one to spare (a bilinear
+// read at the edge of what is drawn sees black past it, as at full size), at most the full target
+UINT ExtentW(UINT n) { return std::min(kTargetW, std::max(64u, (n + 64) & ~63u)); }
+UINT ExtentH(UINT n) { return std::min(kTargetH, std::max(32u, (n + 32) & ~31u)); }
+
+// t holds at least w x h GS pixels (what it held is kept)
+void GrowTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h)
+{
+    if (t.w >= std::min(w, kTargetW) && t.h >= std::min(h, kTargetH))
+        return;
+    static int told = 0;
+    const UINT nw = std::max(t.w, ExtentW(w)), nh = std::max(t.h, ExtentH(h));
+    if (told < 40)
+        told++, Log("gs renderer: target grows %ux%u -> %ux%u GS pixels", t.w, t.h, nw, nh);
+    ResizeTarget(list, t, nw, nh, true);
+}
 
 Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
 {
@@ -553,12 +647,14 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     if (it != g_r.targets.end())
         return it->second;
     Log("gs renderer: new frame buffer target for FBP %u", fbp);
-    return g_r.targets.emplace(fbp, MakeTarget(list)).first->second;
+    return g_r.targets.emplace(fbp, MakeTarget(list, 64, 32)).first->second;
 }
 
-// a target's colours and alpha bytes into another of its size
+// a target's colours and alpha bytes into another (made its size)
 void CopyTarget(ID3D12GraphicsCommandList* list, Target& from, Target& to)
 {
+    if (to.w != from.w || to.h != from.h)
+        ResizeTarget(list, to, from.w, from.h, false);
     Transition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(to.tex.Get(), from.tex.Get());
@@ -580,7 +676,7 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     {
         Renderer::ShadowTarget& p = g_r.snapTargets[fbp];
         if (!p.t.tex)
-            p.t = MakeTarget(list);
+            p.t = MakeTarget(list, real.w, real.h);
         if (p.gen != g_r.snapGen)
             p.gen = g_r.snapGen, CopyTarget(list, real, p.t);
     }
@@ -588,7 +684,7 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
         return real;
     Renderer::ShadowTarget& s = g_r.shadowTargets[fbp];
     if (!s.t.tex)
-        s.t = MakeTarget(list);
+        s.t = MakeTarget(list, real.w, real.h);
     if (s.gen != g_r.shadowGen)
     {
         s.gen = g_r.shadowGen;
@@ -608,27 +704,57 @@ Target* ShownTarget(uint32_t fbp)
     return it != g_r.targets.end() ? &it->second : nullptr;
 }
 
-// A frame buffer target, cleared (black, alpha bytes 0)
-Target MakeTarget(ID3D12GraphicsCommandList* list)
+// A frame buffer target of w x h GS pixels, cleared (black, alpha bytes 0)
+Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
     Target t;
-    const float black[4] = { 0, 0, 0, 1 };
-    D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
-    t.tex = Texture2D(kTargetW * Scale(), kTargetH * ScaleY(), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
     t.rtv = g_r.nextRtv++;
-    t.srv = AllocSrv();
-    g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, Rtv(t.rtv));
-    MakeSrv(t.tex.Get(), t.srv);
-    list->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr);
-    const D3D12_CLEAR_VALUE zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
-    const float none[4] = { 0, 0, 0, 0 };
-    t.ab = Texture2D(kTargetW * Scale(), kTargetH * ScaleY(), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
     t.abRtv = g_r.nextRtv++;
-    t.abSrv = AllocSrv();
-    g_r.device->CreateRenderTargetView(t.ab.Get(), nullptr, Rtv(t.abRtv));
-    MakeSrv(t.ab.Get(), t.abSrv, DXGI_FORMAT_R8_UNORM);
-    list->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
+    ResizeTarget(list, t, ExtentW(w ? w - 1 : 0), ExtentH(h ? h - 1 : 0), false);
     return t;
+}
+
+// t's resources remade at w x h GS pixels (its descriptor slots kept for the RTVs, new ones for
+// the views shaders read: draws already recorded read the old ones), cleared, and with keep what
+// it held copied over. The old resources and views are let go once the frame retires.
+void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bool keep)
+{
+    const UINT s = Scale(), sy = ScaleY();
+    Target old = t;
+    const float black[4] = { 0, 0, 0, 1 }, none[4] = { 0, 0, 0, 0 };
+    const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } }, zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
+    t.tex = Texture2D(w * s, h * sy, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
+    t.ab = Texture2D(w * s, h * sy, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
+    t.state = t.abState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    t.w = w, t.h = h;
+    t.srv = AllocSrv();
+    t.abSrv = AllocSrv();
+    g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, Rtv(t.rtv));
+    g_r.device->CreateRenderTargetView(t.ab.Get(), nullptr, Rtv(t.abRtv));
+    MakeSrv(t.tex.Get(), t.srv);
+    MakeSrv(t.ab.Get(), t.abSrv, DXGI_FORMAT_R8_UNORM);
+    list->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr);
+    list->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
+    if (!old.tex)
+        return;
+    if (keep)
+    {
+        const D3D12_BOX box{ 0, 0, 0, std::min(old.w, w) * s, std::min(old.h, h) * sy, 1 };
+        Transition(list, old, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AbTransition(list, old, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        Transition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
+        AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
+        D3D12_TEXTURE_COPY_LOCATION dst{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ old.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        dst.pResource = t.ab.Get(), src.pResource = old.ab.Get();
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    }
+    g_r.uploads[g_r.frame].push_back(std::move(old.tex));
+    g_r.uploads[g_r.frame].push_back(std::move(old.ab));
+    g_r.deadSrv[g_r.frame].push_back(old.srv);
+    g_r.deadSrv[g_r.frame].push_back(old.abSrv);
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
@@ -640,14 +766,48 @@ D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
 
 // The Z buffer at ZBUF.ZBP, the size of a frame buffer target. GS depth grows towards the viewer
 // (tests are GEQUAL / GREATER), so it starts at 0.
-Depth MakeDepth(ID3D12GraphicsCommandList* list);
-Depth& RealDepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
+Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv = ~0u);
+Depth& RealDepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
     auto it = g_r.depths.find(zbp);
     if (it != g_r.depths.end())
         return it->second;
     Log("gs renderer: new Z buffer for ZBP %u", zbp);
-    return g_r.depths.emplace(zbp, MakeDepth(list)).first->second;
+    return g_r.depths.emplace(zbp, MakeDepth(list, ExtentW(w), ExtentH(h))).first->second;
+}
+
+void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to);
+// d holds at least w x h GS pixels. A depth buffer cannot be copied in part, so the old depths are
+// drawn into the new one. The caller sets its own pipeline, targets, viewport and tables after.
+void GrowDepth(ID3D12GraphicsCommandList* list, Depth& d, UINT w, UINT h)
+{
+    if (d.w >= std::min(w, kTargetW) && d.h >= std::min(h, kTargetH))
+        return;
+    static int told = 0;
+    const Depth old = d;
+    d = MakeDepth(list, std::max(d.w, ExtentW(w)), std::max(d.h, ExtentH(h)), d.dsv); // the slot passes on (descriptors already recorded were read)
+    if (told < 40)
+        told++, Log("gs renderer: Z buffer grows %ux%u -> %ux%u GS pixels", old.w, old.h, d.w, d.h);
+    const UINT srv = AllocSrv();
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = DXGI_FORMAT_R32_FLOAT;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.Texture2D.MipLevels = 1;
+    g_r.device->CreateShaderResourceView(old.tex.Get(), &sd, SrvCpu(srv));
+    DepthBarrier(list, old.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    const UINT s = Scale(), sy = ScaleY();
+    const D3D12_CPU_DESCRIPTOR_HANDLE dsv = Dsv(d.dsv);
+    list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+    const D3D12_VIEWPORT vp{ 0, 0, float(d.w * s), float(d.h * sy), 0, 1 };
+    const D3D12_RECT rect{ 0, 0, LONG(old.w * s), LONG(old.h * sy) };
+    list->RSSetViewports(1, &vp);
+    list->RSSetScissorRects(1, &rect);
+    list->SetPipelineState(g_r.psoDepthCopy.Get());
+    list->SetGraphicsRootDescriptorTable(1, SrvGpu(srv));
+    list->DrawInstanced(3, 1, 0, 0);
+    g_r.uploads[g_r.frame].push_back(old.tex);
+    g_r.deadSrv[g_r.frame].push_back(srv);
 }
 
 void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
@@ -664,6 +824,8 @@ void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESO
 // a Z buffer into another (Z buffers stay in DEPTH_WRITE between uses)
 void CopyDepth(ID3D12GraphicsCommandList* list, Depth& from, Depth& to)
 {
+    if (to.w != from.w || to.h != from.h)
+        g_r.uploads[g_r.frame].push_back(to.tex), to = MakeDepth(list, from.w, from.h, to.dsv);
     DepthBarrier(list, from.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
     DepthBarrier(list, to.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(to.tex.Get(), from.tex.Get());
@@ -672,14 +834,14 @@ void CopyDepth(ID3D12GraphicsCommandList* list, Depth& from, Depth& to)
 }
 
 // The Z buffer at ZBP, as TargetFor
-Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
+Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
-    Depth& real = RealDepthFor(zbp, list);
+    Depth& real = RealDepthFor(zbp, list, w, h);
     if (g_r.snapshot)
     {
         Renderer::ShadowDepth& p = g_r.snapDepths[zbp];
         if (!p.d.tex)
-            p.d = MakeDepth(list);
+            p.d = MakeDepth(list, real.w, real.h);
         if (p.gen != g_r.snapGen)
             p.gen = g_r.snapGen, CopyDepth(list, real, p.d);
     }
@@ -687,7 +849,7 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
         return real;
     Renderer::ShadowDepth& s = g_r.shadowDepths[zbp];
     if (!s.d.tex)
-        s.d = MakeDepth(list);
+        s.d = MakeDepth(list, real.w, real.h);
     if (s.gen != g_r.shadowGen)
     {
         s.gen = g_r.shadowGen;
@@ -697,23 +859,30 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list)
     return s.d;
 }
 
-Depth MakeDepth(ID3D12GraphicsCommandList* list)
+// a Z buffer of w x h GS pixels (rounded up as a target's), in descriptor slot dsv (~0u: a new one)
+Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv)
 {
     Depth d;
+    d.w = ExtentW(w ? w - 1 : 0), d.h = ExtentH(h ? h - 1 : 0);
     D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    rd.Width = kTargetW * Scale();
-    rd.Height = kTargetH * ScaleY();
+    rd.Width = d.w * Scale();
+    rd.Height = d.h * ScaleY();
     rd.DepthOrArraySize = rd.MipLevels = 1;
-    rd.Format = DXGI_FORMAT_D32_FLOAT;
+    rd.Format = DXGI_FORMAT_R32_TYPELESS; // D32 to draw, R32 to read (GrowDepth)
     rd.SampleDesc.Count = 1;
     rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
     D3D12_CLEAR_VALUE cv{};
     cv.Format = DXGI_FORMAT_D32_FLOAT;
-    g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, IID_PPV_ARGS(&d.tex));
-    d.dsv = g_r.nextDsv++;
-    g_r.device->CreateDepthStencilView(d.tex.Get(), nullptr, Dsv(d.dsv));
+    const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, IID_PPV_ARGS(&d.tex));
+    if (FAILED(hr))
+        Fatal("gs renderer: no video memory for a %llux%u Z buffer (%08X); a lower render_scale in gt4.ini may fit", (unsigned long long)rd.Width, rd.Height, unsigned(hr));
+    d.dsv = dsv != ~0u ? dsv : g_r.nextDsv++;
+    D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
+    dv.Format = DXGI_FORMAT_D32_FLOAT;
+    dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    g_r.device->CreateDepthStencilView(d.tex.Get(), &dv, Dsv(d.dsv));
     list->ClearDepthStencilView(Dsv(d.dsv), D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
     return d;
 }
@@ -828,6 +997,7 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
     Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    c.w = t.w, c.h = t.h;
     return c;
 }
 
@@ -945,6 +1115,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list)
         if (!rb->buf)
             continue;
         Target& t = it->second;
+        GrowTarget(list, t, r.x + r.w, r.y + r.h);
         Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
         D3D12_TEXTURE_COPY_LOCATION dst{ rb->buf.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
         dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
@@ -1141,6 +1312,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     struct ShadowOff { ~ShadowOff() { g_r.shadow = false; } } shadowOff;
     g_r.frame = (g_r.frame + 1) % kFrames;
     g_r.uploads[g_r.frame].clear();
+    g_r.freeSrv.insert(g_r.freeSrv.end(), g_r.deadSrv[g_r.frame].begin(), g_r.deadSrv[g_r.frame].end());
+    g_r.deadSrv[g_r.frame].clear();
     g_r.number++;
     FinishReadbacks();
     g_r.drawn.clear();
@@ -1249,6 +1422,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const hal::GsPrim& p0 = f.prims[i];
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
             Target& t = TargetFor(fbp, list);
+            // what this run can draw: up to the scissor's far corner
+            const UINT needW = UINT((p0.scissor >> 16) & 0x7FF) + 1, needH = UINT((p0.scissor >> 48) & 0x7FF) + 1;
+            GrowTarget(list, t, needW, needH);
             Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
                 g_r.drawn.push_back(fbp);
@@ -1293,6 +1469,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const float zmax = zpsm == 0 ? 4294967296.0f : zpsm == 1 ? 16777216.0f : 65536.0f;
             const UINT first = used;
             size_t j = i;
+            // The 8-bit index passes (GT4's colour curves: a target read as indices, written back
+            // through a CLUT drawn into another, in 8x16 and 8x32 sprites): GS pixel i covers target
+            // pixels [i, i+1) * scale, not from the middle of i, or above scale 1 each sprite would
+            // leave a column and row to its neighbour and read the wrong texel there.
+            const bool memAligned = mem && p0.type == 6 && (f.smode2 & 3) == 3 && ((p0.xyoffset >> 32) & 0xF) == 0;
             // the last 6 vertices are the present quad's (a merged frame filled the buffer to the end and
             // the quad was written past it)
             for (; j < f.prims.size() && used + 12 <= kMaxVertices; j++)
@@ -1306,7 +1487,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const bool gouraud = (p.prim >> 3) & 1;
                 const uint32_t tw = 1u << ((p.tex0 >> 26) & 0xF), th = 1u << ((p.tex0 >> 30) & 0xF);
                 const hal::GsVertex& last = p.v[p.count - 1];
-                const float su = fb ? float(tw) / float(kTargetW) : 1.0f, sv = fb ? float(th) / float(kTargetH) : 1.0f;
+                const float su = fb ? float(tw) / float(fb->w) : 1.0f, sv = fb ? float(th) / float(fb->h) : 1.0f;
                 // Interlaced field mode: the game moves XYOFFSET.OFY a quarter line up or down on
                 // alternate fields, so that the two fields sample the scene half a frame line
                 // apart. Every field is shown full height here, where that offset would make the
@@ -1342,6 +1523,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     {
                         // vb is write-combined upload memory: build the vertex here, store it once
                         Vertex o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
+                        if (memAligned)
+                            o.x = std::ceil(v.x) * float(s), o.y = std::ceil(v.y) * float(sy);
                         o.u *= su, o.v *= sv;
                         o.z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
                         vb[used++] = o;
@@ -1398,19 +1581,39 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             if (ztst == 0) // depth test NEVER: nothing is drawn
                 used = first;
+            // GT4's flicker filter: the scene copied into the field buffer (a 2:1 vertical sprite
+            // copy of a target), then copied again one source line lower, blended half and half
+            // ((Cs - Cd) * FIX + Cd, FIX 0x40). On a progressive screen that only blurs: with
+            // deflicker off the second copy is left out.
+            if (fb && !selfTex && blend && p0.type == 6 && !GetSettings().deflicker && used > first)
+            {
+                if (p0.alpha == 0x4000000064ull && g_r.flickerCopy.from == p0.fbTex && g_r.flickerCopy.to == int32_t(fbp) && g_r.flickerCopy.number == g_r.number &&
+                    p0.v[0].s == g_r.flickerCopy.s && p0.v[0].t == g_r.flickerCopy.t + 1.0f)
+                {
+                    used = first;
+                    static bool told = false;
+                    if (!told)
+                        told = true, Log("gs renderer: flicker filter pass left out (deflicker off), FBP %u from %d", fbp, p0.fbTex);
+                }
+            }
+            if (fb && !selfTex && !blend && p0.type == 6)
+                g_r.flickerCopy = { p0.fbTex, int32_t(fbp), g_r.number, p0.v[0].s, p0.v[0].t };
             if (used > first)
             {
                 // RT1: the target's alpha bytes when the draw writes alpha, else a sink
                 const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
                 if (writesAlpha)
                     AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) },
-                                                  dsv = Dsv(DepthFor(uint32_t(p0.zbuf & 0x1FF), list).dsv);
+                Depth& zb = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
+                GrowDepth(list, zb, needW, needH);
+                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) }, dsv = Dsv(zb.dsv);
                 list->OMSetRenderTargets(2, rtvs, FALSE, &dsv);
                 const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
                 const uint64_t sc = p0.scissor;
-                const D3D12_RECT rect{ LONG((sc & 0x7FF) * s), LONG(((sc >> 32) & 0x7FF) * sy), LONG((((sc >> 16) & 0x7FF) + 1) * s),
-                                       LONG((((sc >> 48) & 0x7FF) + 1) * sy) };
+                // inside the target and Z buffer as allocated (the scissor's far corner can be past 1024)
+                const UINT xe = std::min(UINT((sc >> 16) & 0x7FF) + 1, std::min(t.w, zb.w)), ye = std::min(UINT((sc >> 48) & 0x7FF) + 1, std::min(t.h, zb.h));
+                const UINT xs = UINT(sc & 0x7FF), ys = UINT((sc >> 32) & 0x7FF);
+                const D3D12_RECT rect{ LONG(xs * s), LONG(ys * sy), LONG(std::max(xe, xs) * s), LONG(std::max(ye, ys) * sy) };
                 list->RSSetViewports(1, &vp);
                 list->RSSetScissorRects(1, &rect);
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(srv));
@@ -1465,7 +1668,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
                                               float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
                                               // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
-                                              float(kTargetW), float(kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f };
+                                              float(fb ? fb->w : kTargetW), float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
+                                              // m7: clarity, the sprites cover whole target pixels (memAligned)
+                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, 0.0f, 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
@@ -1501,11 +1706,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         if (srcH < 64 || srcH > 1024)
             srcH = 448;
         const float x0 = float((dispfb >> 32) & 0x7FF), y0 = float((dispfb >> 43) & 0x7FF);
-        const float u0 = x0 / kTargetW, v0 = y0 / kTargetH, u1 = (x0 + srcW) / kTargetW, v1 = (y0 + srcH) / kTargetH;
+        GrowTarget(list, t, UINT(x0 + srcW), UINT(y0 + srcH));
+        Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float u0 = x0 / t.w, v0 = y0 / t.h, u1 = (x0 + srcW) / t.w, v1 = (y0 + srcH) / t.h;
         Vertex* q = vb + used;
         const float L = 2.0f * px / ow - 1, R = 2.0f * (px + pw) / ow - 1, T = 1 - 2.0f * py / oh, B = 1 - 2.0f * (py + ph) / oh;
-        const Vertex corners[6] = { { L, T, 0, 1, 1, 1, 1, 1, u0, v0, 1, 1 }, { R, T, 0, 1, 1, 1, 1, 1, u1, v0, 1, 1 }, { R, B, 0, 1, 1, 1, 1, 1, u1, v1, 1, 1 },
-                                    { L, T, 0, 1, 1, 1, 1, 1, u0, v0, 1, 1 }, { R, B, 0, 1, 1, 1, 1, 1, u1, v1, 1, 1 }, { L, B, 0, 1, 1, 1, 1, 1, u0, v1, 1, 1 } };
+        // colour: the shown rectangle (the filter stays inside it); w: filtered (clarity) or point
+        const float fw = GetSettings().clarity ? 1.0f : 0.0f;
+        const Vertex corners[6] = { { L, T, 0, 1, u0, v0, u1, v1, u0, v0, 1, fw }, { R, T, 0, 1, u0, v0, u1, v1, u1, v0, 1, fw }, { R, B, 0, 1, u0, v0, u1, v1, u1, v1, 1, fw },
+                                    { L, T, 0, 1, u0, v0, u1, v1, u0, v0, 1, fw }, { R, B, 0, 1, u0, v0, u1, v1, u1, v1, 1, fw }, { L, B, 0, 1, u0, v0, u1, v1, u0, v1, 1, fw } };
         memcpy(q, corners, sizeof(corners));
         list->OMSetRenderTargets(1, &back, FALSE, nullptr);
         const D3D12_VIEWPORT vp{ 0, 0, float(ow), float(oh), 0, 1 };
@@ -1561,6 +1770,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const char* e = getenv("GT4_SHOT_FBP"))
                     if (auto f2 = g_r.targets.find(uint32_t(atoi(e))); f2 != g_r.targets.end())
                         tt = &f2->second, Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                if (!win)
+                    GrowTarget(list, *tt, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;

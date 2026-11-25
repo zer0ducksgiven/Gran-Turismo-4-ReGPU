@@ -84,6 +84,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "render_scale") s.renderScale = std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
+        else if (key == "clarity") s.clarity = ParseBool(value);
+        else if (key == "deflicker") s.deflicker = ParseBool(value);
         else if (key == "disc") s.disc = value;
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;

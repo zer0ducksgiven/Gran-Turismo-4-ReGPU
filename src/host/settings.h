@@ -28,6 +28,13 @@ struct Settings
     bool frameInterpolation = true;
     AspectMode aspect = AspectMode::Native;
     float renderScale = 1.0f; // internal resolution relative to the output (GS targets scale with it)
+    // Clarity: GT4's full-screen passes (the field copy, the colour curves) read every sample of the
+    // upscaled targets instead of one per GS pixel, and the picture reaches the window filtered
+    // (sharp bilinear up, averaged down) instead of point sampled. Off: the PS2's own result.
+    bool clarity = true;
+    // GT4's flicker filter (the field buffer blended with itself a line lower): softens the picture
+    // for an interlaced TV; off on a progressive screen.
+    bool deflicker = false;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
