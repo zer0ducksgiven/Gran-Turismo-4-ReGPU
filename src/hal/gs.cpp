@@ -29,6 +29,7 @@
 #include "hal/bytes.h"
 #include "hal/kernel.h"
 #include "host/log.h"
+#include "host/presenter.h"
 #include "host/settings.h"
 #include <chrono>
 
@@ -1128,7 +1129,7 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
                 flips++, profFb = priv[2];
             if (profVblanks == 300)
             {
-                Log("gameframes: %llu flips in 300 vblanks, %llu half-frame pictures", flips, mids);
+                Log("gameframes: %llu flips in 300 vblanks, %llu in-between pictures", flips, mids);
                 profVblanks = flips = mids = 0;
             }
         }
@@ -1256,41 +1257,50 @@ extern "C" int gt4_trace_race(void)
 }
 // The high frame rate loop (src/game/override/startup/unit_00101400/func_001016E8.cpp):
 // whether it is on (frame_interpolation in gt4.ini; GT4_HFR=0/1 for test runs), the VBLANK
-// count, a picture shown (tick: the VBLANK flip, else the half-frame one), the wait for the half.
+// count, a picture shown, the screen's limit, the clock and the GT4_PROF stats.
 extern "C" int gt4_hfr_on(void)
 {
     static const int on = getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : GetSettings().frameInterpolation;
     return on;
 }
-extern "C" float gt4_hfr_fixed(void) // GT4_HFR_RATE (test runs): a fixed share of steps drawn twice
+extern "C" int gt4_hfr_fixed(void) // GT4_HFR_PICTURES (test runs): that many pictures every step
 {
-    static const float r = getenv("GT4_HFR_RATE") ? float(atof(getenv("GT4_HFR_RATE"))) : -1.0f;
-    return r;
+    static const int n = getenv("GT4_HFR_PICTURES") ? atoi(getenv("GT4_HFR_PICTURES")) : 0;
+    return n;
 }
 extern "C" unsigned gt4_hfr_vsyncs(void) { return unsigned(hal::VsyncCount()); }
 extern "C" unsigned gt4_hfr_now_us(void)
 {
     return unsigned(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
-// GT4_PROF: the loop's share of steps drawn twice and its VBLANK wait, every 300 steps
-extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned loadUs, int steps)
+// GT4_PROF: the loop's pictures a step and its VBLANK wait, every 300 steps
+extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
     static const bool prof = getenv("GT4_PROF") != nullptr;
-    static unsigned n = 0, n2 = 0, misses = 0, low = 0, stepped = 0;
+    static unsigned n = 0, n2 = 0, nMax = 0, misses = 0, low = 0, stepped = 0;
     static uint64_t slack = 0, costs = 0, fromVs = 0;
     if (!prof)
         return;
     if (n == 0)
         fromVs = hal::VsyncCount() - 1;
-    n++, n2 += twice != 0, slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
+    n++, n2 += unsigned(pictures), nMax = std::max(nMax, unsigned(pictures)), slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
     if (n == 300)
     {
-        Log("hfr: %u of 300 steps drawn twice, %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step",
-            n2, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0);
-        n = n2 = misses = low = stepped = 0, slack = costs = 0;
+        Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step",
+            n2 / 300.0, n2 / 300.0 * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0);
+        n = n2 = nMax = misses = low = stepped = 0, slack = costs = 0;
     }
 }
-extern "C" void gt4_hfr_shown(int tick) { hal::GsEndFrame(tick ? hal::GsClose::Tick : hal::GsClose::Mid); }
+// picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
+extern "C" void gt4_hfr_shown(int k, int n)
+{
+    if (k == 0)
+        hal::GsEndFrame(hal::GsClose::Tick);
+    else
+        hal::GsEndFrame(hal::GsClose::Mid, int64_t(16683350) * k / n);
+}
+// how many pictures a step the screen can show (0: no limit, vsync off)
+extern "C" unsigned gt4_hfr_display_cap(void) { return PresenterPicturesPerFrame(); }
 extern "C" unsigned gt4_trace_frame(void)
 {
     return unsigned(*reinterpret_cast<volatile uint64_t*>(&g_frameNumber));

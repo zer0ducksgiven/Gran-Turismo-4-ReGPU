@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cwchar>
 
 #include <d3d12.h>
@@ -415,6 +416,39 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 
 ID3D12Resource* PresenterBackBuffer() { return g_p.backBuffers[g_frameIndex].Get(); }
 
+static unsigned SimRefresh()
+{
+    static const unsigned hz = getenv("GT4_SIM_REFRESH") ? unsigned(atoi(getenv("GT4_SIM_REFRESH"))) : 0;
+    return hz;
+}
+
+unsigned PresenterPicturesPerFrame()
+{
+    unsigned hz = SimRefresh();
+    if (!hz)
+    {
+        if (!g_p.window || !GetSettings().vsync || !IsWindowVisible(g_p.window) || IsIconic(g_p.window))
+            return 0;
+        // the window's screen's refresh, looked up again every 2 s (the window may move)
+        static unsigned cached = 60;
+        static ULONGLONG at = 0;
+        const ULONGLONG now = GetTickCount64();
+        if (!at || now - at > 2000)
+        {
+            at = now;
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof mi;
+            DEVMODEW dm{};
+            dm.dmSize = sizeof dm;
+            if (GetMonitorInfoW(MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST), &mi) &&
+                EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+                cached = dm.dmDisplayFrequency;
+        }
+        hz = cached;
+    }
+    return std::max(1u, unsigned(hz / 59.94 + 0.05));
+}
+
 void PresenterEndFrame()
 {
     D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
@@ -429,6 +463,15 @@ void PresenterEndFrame()
     // presents back to a few a second, and the renderer waiting there held up the GS and the game
     const bool vsync = s.vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window);
     g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    if (!vsync && SimRefresh())
+    {
+        // GT4_SIM_REFRESH (hidden test runs): a present waits for the next refresh of a vsynced
+        // screen of that rate, as Present(1) would
+        static const auto epoch = std::chrono::steady_clock::now();
+        const auto period = std::chrono::nanoseconds(1'000'000'000LL / SimRefresh());
+        const auto now = std::chrono::steady_clock::now();
+        PreciseSleepUntil(epoch + ((now - epoch) / period + 1) * period, 500);
+    }
     g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
     g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
 

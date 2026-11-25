@@ -80,10 +80,11 @@ bool GsTakeFrame(GsFrame& out);
 void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
-// picture (func_001016E8 override): Tick right after the VBLANK flip, Mid half a frame later.
+// picture (func_001016E8 override): Tick right after the VBLANK flip, Mid ones later in the frame
+// (at afterVblankNs past the VBLANK: the presenter waits for it).
 // While those come, the VBLANK closes no frame: the game says when each picture is shown.
 enum class GsClose { Vblank, Tick, Mid };
-void GsEndFrame(GsClose why = GsClose::Vblank); // queued to the GS thread (src/hal/gif.cpp)
+void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0); // queued to the GS thread (src/hal/gif.cpp)
 void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0); // the GS thread's end of frame
 void GsDrain(); // waits until the GS thread has processed everything queued
 void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)

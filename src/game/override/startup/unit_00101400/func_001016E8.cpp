@@ -1,11 +1,12 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 /* port: the game's frame loop, with a high frame rate mode for races (gt4.ini frame_interpolation).
    The simulation steps once a frame at 60 Hz as before (the update list); the race world is drawn
-   twice a step. First with the render list as usual but half a step back (t = 0.5: the game's own
-   render time parameter, see race func_0033EAB8), shown at the VBLANK; then the render list alone
-   at the current step (t = 0), shown half a frame later (the presenter times it, GsEndFrame's
-   presentAt). Each picture is handed to the display as it is shown (gt4_hfr_shown).
-   The extra pass runs only when the last frame drew the race world and the update stepped the
+   n times a step (hfr_pictures). First with the render list as usual, (n-1)/n of a step back (t:
+   the game's own render time parameter, see race func_0033EAB8), shown at the VBLANK; then the
+   render list alone for each later picture k, (n-1-k)/n back, shown k/n of a frame on (the
+   presenter times it, GsEndFrame's presentAt). Each picture is handed to the display as it is
+   shown (gt4_hfr_shown).
+   Later pictures are drawn only when the last frame drew the race world and the update stepped the
    simulation (a paused race has nothing between two steps); outside races the loop is the PS2's.
    A missed VBLANK in a race gets a catch-up step (the update list alone), as fixed-step loops do. */
 typedef int s32;
@@ -79,10 +80,11 @@ static void hfr_flip(s32 arg0) {
 
 extern "C" int gt4_hfr_on(void);
 extern "C" unsigned gt4_hfr_vsyncs(void);
-extern "C" float gt4_hfr_fixed(void);
-extern "C" void gt4_hfr_shown(int tick);
+extern "C" int gt4_hfr_fixed(void);
+extern "C" unsigned gt4_hfr_display_cap(void);
+extern "C" void gt4_hfr_shown(int k, int n);
 extern "C" unsigned gt4_hfr_now_us(void);
-extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned cost, int steps);
+extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps);
 extern "C" unsigned gt4_hfr_load_us(void);
 extern "C" {
 float gt4port_hfr_t = 0.0f;  /* added to the race render's t (func_0033EAB8) */
@@ -90,38 +92,51 @@ s32 gt4port_hfr_race = 0;    /* the race world was drawn (func_0033EAB8) */
 int gt4port_hfr_steps = 0;   /* simulation steps (RaceBase__updateRace) */
 }
 
-/* Every race step is drawn twice. The race steps 1/60 s a frame; a VBLANK the extra pass makes
-   it miss costs a visible hitch but no game time (the loop's catch-up step). Only a machine whose
-   render threads can't keep up drops the extra pass: 3 misses within 120 steps stop it for 600
-   steps. GT4_HFR_RATE (test runs) draws a fixed share twice instead. */
-static float g_acc = 0.0f;
-static int g_hold = 0, g_step = 0, g_missAt[3] = { -1000, -1000, -1000 }, g_missIx = 0;
-static unsigned g_lastVs = 0;
-static int hfr_learn(unsigned vs) {
+/* Pictures a step. A race step is drawn n times, as GT3 Revisited draws between its fixed steps:
+   picture k shows the world (n-1-k)/n of a step back and goes up k/n of a frame after the VBLANK.
+   n is as many as the frame has room for. Each step's load is the busiest render thread's (VU1,
+   GS, GS back) busy time and the EE's (the frame less its VBLANK wait), smoothed per n; what one
+   more picture adds is the step from n-1 to n (or the per-picture share before that is known).
+   One more is tried after 60 steps it is predicted to fit under 13 ms of the 16.7; one fewer as
+   soon as a load passes 14.5 ms or a VBLANK is missed (a miss costs a hitch, no game time: the
+   loop's catch-up step), and then no more for 300 steps. With vsync on the screen bounds n (its
+   refresh over 59.94: one picture on a 60 Hz screen); with vsync off only the load does, up to
+   HFR_MAX. GT4_HFR_PICTURES (test runs) fixes n. */
+#define HFR_MAX 16
+static int g_n = 1, g_fit = 0, g_shown = 1;
+static unsigned g_lastVs = 0, g_load = 0;
+static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
+static void hfr_smooth(float *v, float x) { *v = *v > 0.0f ? *v + (x - *v) * 0.1f : x; }
+static float hfr_next(const float *v, int n) { /* the load predicted for n + 1 pictures */
+    const float more = n > 1 && v[n - 1] > 0.0f && v[n] > v[n - 1] ? v[n] - v[n - 1] : v[n] / n;
+    return v[n] + more;
+}
+static int hfr_learn(unsigned vs, unsigned slackUs) {
     const int missed = g_lastVs != 0 && vs - g_lastVs > 1 ? (int)(vs - g_lastVs - 1) : 0;
     g_lastVs = vs;
-    g_step++;
-    if (missed) {
-        const int oldest = g_missAt[g_missIx];
-        g_missAt[g_missIx] = g_step;
-        g_missIx = (g_missIx + 1) % 3;
-        if (g_step - oldest <= 120) g_hold = 600;
+    g_load = gt4_hfr_load_us();
+    /* this window: the last step's later pictures (drawn after its VBLANK) and this one's first */
+    const int n = g_shown;
+    hfr_smooth(&g_render[n], (float)g_load);
+    hfr_smooth(&g_ee[n], (float)(slackUs < 16683u ? 16683u - slackUs : 0u));
+    if (missed || (g_n > 1 && (g_render[g_n] > 14500.0f || g_ee[g_n] > 14500.0f))) {
+        if (g_n > 1) g_n--;
+        g_fit = -300;
+    } else if (g_n < HFR_MAX && n == g_n && hfr_next(g_render, g_n) < 13000.0f && hfr_next(g_ee, g_n) < 13000.0f) {
+        if (++g_fit >= 60) g_n++, g_fit = 0;
+    } else if (g_fit > 0) {
+        g_fit = 0;
+    } else if (g_fit < 0) {
+        g_fit++;
     }
     return missed;
 }
-static int hfr_decide(void) {
-    const float fixed = gt4_hfr_fixed();
-    if (fixed >= 0.0f) {
-        g_acc += fixed;
-        if (g_acc < 1.0f) return 0;
-        g_acc -= 1.0f;
-        return 1;
-    }
-    if (g_hold > 0) {
-        g_hold--;
-        return 0;
-    }
-    return 1;
+static int hfr_pictures(void) {
+    const int fixed = gt4_hfr_fixed();
+    int n = fixed > 0 ? fixed : g_n;
+    const unsigned cap = gt4_hfr_display_cap();
+    if (cap && n > (int)cap) n = (int)cap;
+    return n < 1 ? 1 : n > HFR_MAX ? HFR_MAX : n;
 }
 
 extern "C" void func_001016E8(void) {
@@ -137,8 +152,8 @@ extern "C" void func_001016E8(void) {
             gt4port_hfr_race = 0;
             gt4port_hfr_steps = 0;
             func_00100E40((s32)D_00617CB8); /* func_00101400: the update list, */
-            const int twice = hfr && gt4port_hfr_steps != 0 && hfr_decide();
-            gt4port_hfr_t = twice ? 0.5f : 0.0f;
+            const int n = hfr && gt4port_hfr_steps != 0 ? hfr_pictures() : 1;
+            gt4port_hfr_t = (float)(n - 1) / (float)n;
             func_00100EA0(D_00617CF8);      /* then the render list */
             gt4port_hfr_t = 0.0f;
             func_00107840();
@@ -166,30 +181,37 @@ extern "C" void func_001016E8(void) {
             v = func_00107878(D_00617D84);
             if (hfr) {
                 const unsigned slack = gt4_hfr_now_us() - waitFrom;
-                const int missed = hfr_learn(gt4_hfr_vsyncs());
+                const unsigned vs = gt4_hfr_vsyncs();
+                const int missed = hfr_learn(vs, slack);
                 const int stepped = gt4port_hfr_steps;
-                gt4_hfr_shown(1);
+                gt4_hfr_shown(0, n);
                 if (missed && stepped && D_00617D84 == 0) {
                     /* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step
                        of its own (the update list again, nothing drawn; at most two) and race time
-                       keeps to real time; the extra pass is left out to win the time back */
+                       keeps to real time; the later pictures are left out to win the time back */
                     for (int k = 0; k < missed && k < 2; k++)
                         func_00100E40((s32)D_00617CB8);
                 }
-                gt4_hfr_stats(twice, slack, missed, gt4_hfr_load_us(), gt4port_hfr_steps);
-                if (twice && !missed && D_00617D84 == 0) {
-                    /* the current step: the render list alone, shown half a frame on */
+                /* the later pictures of the step, each shown k/n of a frame on; none once the
+                   next VBLANK has come (they would be late) */
+                int shown = 1;
+                for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs; k++) {
+                    gt4port_hfr_t = (float)(n - 1 - k) / (float)n;
                     func_004A0690();
                     func_001077F8();
                     func_00100EA0(D_00617CF8);
+                    gt4port_hfr_t = 0.0f;
                     func_00107840();
                     func_004A06F0();
                     func_00101430();
                     hfr_flip(D_00617D84);
-                    gt4_hfr_shown(0); /* the presenter shows it half a frame after the VBLANK */
+                    gt4_hfr_shown(k, n);
+                    shown++;
                 }
+                g_shown = shown;
+                gt4_hfr_stats(shown, slack, missed, g_load, gt4port_hfr_steps);
             }
-            if (!hfr) g_lastVs = 0; /* a gap outside the race world is no miss */
+            if (!hfr) g_lastVs = 0, g_shown = 1; /* a gap outside the race world is no miss */
         } while (D_00617D84 == 0);
     }
     func_00107768();
