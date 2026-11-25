@@ -1953,7 +1953,8 @@ struct FlatMap
 struct InState
 {
     hal::GsFrame prev;          // the frame before
-    FlatMap byKey, count;       // the frame before's primitives by key; occurrences of a kind
+    FlatMap byKey, count, total; // the frame before's primitives by key; occurrences of a kind; the frame before's
+    std::vector<uint8_t> used;  // by the frame before's primitive: paired already
     struct Pair { uint32_t i; hal::GsVertex from[3], to[3]; };
     std::vector<Pair> pairs;    // this frame's primitives that were drawn before
     std::vector<uint8_t> paired; // by this frame's primitive: paired by its key
@@ -1992,8 +1993,8 @@ uint64_t Kind(const hal::GsPrim& p)
 
 // Each primitive's key in its frame: its VU1 batch and texture coordinates (a batch's vertex
 // numbers shift as its culling drops other triangles: a model turning), or batch and vertex when
-// untextured; else its kind. Then how many with that came before it.
-uint64_t KeyOf(const hal::GsPrim& p, FlatMap& count)
+// untextured; else its kind (BaseKey). Then how many with that came before it (WithOcc).
+uint64_t BaseKey(const hal::GsPrim& p)
 {
     uint64_t k;
     if (p.batch && !Textured(p))
@@ -2011,9 +2012,13 @@ uint64_t KeyOf(const hal::GsPrim& p, FlatMap& count)
     }
     else
         k = Kind(p);
+    return k;
+}
+uint64_t WithOcc(uint64_t k, uint32_t occ) { return Mix(k, 0x5bd1e995ull + occ) | 1ull << 63; }
+uint32_t Occurrence(uint64_t k, FlatMap& count)
+{
     uint32_t* n = count.Find(k, true);
-    const uint32_t occ = n ? (*n)++ : 0xFFFFFFFFu;
-    return Mix(k, 0x5bd1e995ull + occ) | 1ull << 63; // (batch keys are odd in bit 0; this sets the top bit)
+    return n ? (*n)++ : 0xFFFFFFFFu;
 }
 
 // a vertex by its place (x, y, z exactly: the passes of a model and its neighbouring triangles
@@ -2161,10 +2166,14 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     g_in.n = n;
 
     // pair this frame's primitives with the frame before's
-    g_in.byKey.Clear(), g_in.count.Clear();
+    g_in.byKey.Clear(), g_in.total.Clear();
     for (uint32_t i = 0; i < p.prims.size(); i++)
-        if (uint32_t* v = g_in.byKey.Find(KeyOf(p.prims[i], g_in.count), true))
+    {
+        const uint64_t k = BaseKey(p.prims[i]);
+        if (uint32_t* v = g_in.byKey.Find(WithOcc(k, Occurrence(k, g_in.total)), true))
             *v = i;
+    }
+    g_in.used.assign(p.prims.size(), 0);
     g_in.count.Clear(), g_in.moves.Clear(), g_in.movesXY.Clear();
     g_in.pairs.clear(), g_in.from.clear(), g_in.to.clear();
     g_in.paired.assign(f.prims.size(), 0);
@@ -2177,12 +2186,33 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     {
         const hal::GsPrim& b = f.prims[i];
         drawsShown += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShown += uint32_t(b.frame & 0x1FF) == lastShownFbp;
-        const uint32_t* j = g_in.byKey.Find(KeyOf(b, g_in.count), false);
-        float moved;
-        if (!j || !SamePrim(p.prims[*j], b, moved))
+        const uint64_t k = BaseKey(b);
+        const uint32_t occ = Occurrence(k, g_in.count);
+        int64_t j = -1;
+        float moved = 0.0f;
+        // a thing drawn more than once (the car thumbnails at car select, their boxes) may draw its
+        // copies in another order: then each goes with the nearest copy not taken, not the one
+        // drawn as many times before (another car: the in-between pictures swing it over). The one
+        // drawn as many times before stays unless the other is much nearer (a list scrolling).
+        if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, occ), false); v && !g_in.used[*v] && SamePrim(p.prims[*v], b, moved))
+            j = *v;
+        if (occ != 0xFFFFFFFFu && (j < 0 || moved > 0.0f))
+        {
+            const uint32_t* t = g_in.total.Find(k, false);
+            const uint32_t all = t ? *t : 0, lo = occ > 8 ? occ - 8 : 0, hi = std::min(all, occ + 9);
+            for (uint32_t o = lo; o < hi; o++)
+            {
+                const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false);
+                float m;
+                if (o != occ && v && !g_in.used[*v] && SamePrim(p.prims[*v], b, m) && (j < 0 || m * 2.0f < moved))
+                    j = *v, moved = m;
+            }
+        }
+        if (j < 0)
             continue;
+        g_in.used[size_t(j)] = 1;
         g_in.paired[i] = 1;
-        const hal::GsPrim& a = p.prims[*j];
+        const hal::GsPrim& a = p.prims[size_t(j)];
         // where it was shown, in this frame's field (its own field's offset is taken out with this one's)
         hal::GsVertex was[3];
         const float field = FieldDy(p, a) - FieldDy(f, b);
