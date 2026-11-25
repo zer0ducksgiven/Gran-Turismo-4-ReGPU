@@ -27,6 +27,9 @@ struct D3D12_CPU_DESCRIPTOR_HANDLE;
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv);
 void PresenterEndFrame();
 void PresenterWaitIdle();
+// the fence value the last PresenterEndFrame signalled, and whether the GPU has passed a value
+uint64_t PresenterLastFence();
+bool PresenterFenceDone(uint64_t value);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();

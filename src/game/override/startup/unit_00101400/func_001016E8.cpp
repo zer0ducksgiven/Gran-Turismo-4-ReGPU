@@ -86,10 +86,12 @@ extern "C" void gt4_hfr_shown(int k, int n);
 extern "C" unsigned gt4_hfr_now_us(void);
 extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps);
 extern "C" unsigned gt4_hfr_load_us(void);
+extern "C" void gt4_hfr_note(int from, int to, int missed, unsigned load, float render, float ee);
 extern "C" {
 float gt4port_hfr_t = 0.0f;  /* added to the race render's t (func_0033EAB8) */
 s32 gt4port_hfr_race = 0;    /* the race world was drawn (func_0033EAB8) */
 int gt4port_hfr_steps = 0;   /* simulation steps (RaceBase__updateRace) */
+unsigned gt4port_hfr_serial = 0; /* every simulation step's number (the same) */
 }
 
 /* Pictures a step. A race step is drawn n times, as GT3 Revisited draws between its fixed steps:
@@ -99,7 +101,9 @@ int gt4port_hfr_steps = 0;   /* simulation steps (RaceBase__updateRace) */
    more picture adds is the step from n-1 to n (or the per-picture share before that is known).
    One more is tried after 60 steps it is predicted to fit under 13 ms of the 16.7; one fewer as
    soon as a load passes 14.5 ms or a VBLANK is missed (a miss costs a hitch, no game time: the
-   loop's catch-up step), and then no more for 300 steps. With vsync on the screen bounds n (its
+   loop's catch-up step), and then no more for 300 steps. The count taken up starts from its
+   prediction (one more) or its share of the load (one fewer), not what it learnt before. With
+   vsync on the screen bounds n (its
    refresh over 59.94: one picture on a 60 Hz screen); with vsync off only the load does, up to
    HFR_MAX. GT4_HFR_PICTURES (test runs) fixes n. */
 #define HFR_MAX 16
@@ -107,6 +111,9 @@ static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
 static void hfr_smooth(float *v, float x) { *v = *v > 0.0f ? *v + (x - *v) * 0.1f : x; }
+/* a count's smoothed load as it is taken up again: what was learnt there may be stale (a scene
+   change's spike, a lighter scene) */
+static void hfr_seed(float *v, int n, float guess) { if (v[n] <= 0.0f || v[n] > guess) v[n] = guess; }
 static float hfr_next(const float *v, int n) { /* the load predicted for n + 1 pictures */
     const float more = n > 1 && v[n - 1] > 0.0f && v[n] > v[n - 1] ? v[n] - v[n - 1] : v[n] / n;
     return v[n] + more;
@@ -117,13 +124,23 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
     g_load = gt4_hfr_load_us();
     /* this window: the last step's later pictures (drawn after its VBLANK) and this one's first */
     const int n = g_shown;
-    hfr_smooth(&g_render[n], (float)g_load);
+    hfr_smooth(&g_render[n], (float)(g_load < 25000u ? g_load : 25000u)); /* (a loading hitch: not all the pictures') */
     hfr_smooth(&g_ee[n], (float)(slackUs < 16683u ? 16683u - slackUs : 0u));
     if (missed || (g_n > 1 && (g_render[g_n] > 14500.0f || g_ee[g_n] > 14500.0f))) {
-        if (g_n > 1) g_n--;
+        if (g_n > 1) {
+            gt4_hfr_note(g_n, g_n - 1, missed, g_load, g_render[g_n], g_ee[g_n]);
+            hfr_seed(g_render, g_n - 1, g_render[g_n] * (float)(g_n - 1) / (float)g_n);
+            hfr_seed(g_ee, g_n - 1, g_ee[g_n] * (float)(g_n - 1) / (float)g_n);
+            g_n--;
+        }
         g_fit = -300;
     } else if (g_n < HFR_MAX && n == g_n && hfr_next(g_render, g_n) < 13000.0f && hfr_next(g_ee, g_n) < 13000.0f) {
-        if (++g_fit >= 60) g_n++, g_fit = 0;
+        if (++g_fit >= 60) {
+            gt4_hfr_note(g_n, g_n + 1, 0, g_load, g_render[g_n], g_ee[g_n]);
+            g_render[g_n + 1] = hfr_next(g_render, g_n);
+            g_ee[g_n + 1] = hfr_next(g_ee, g_n);
+            g_n++, g_fit = 0;
+        }
     } else if (g_fit > 0) {
         g_fit = 0;
     } else if (g_fit < 0) {

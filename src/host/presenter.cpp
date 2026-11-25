@@ -502,6 +502,8 @@ void PresenterEndFrame()
 }
 
 void PresenterWaitIdle() { WaitIdle(); }
+uint64_t PresenterLastFence() { return g_p.nextFence - 1; }
+bool PresenterFenceDone(uint64_t value) { return g_p.fence && g_p.fence->GetCompletedValue() >= value; }
 
 void PresenterDrawTestFrame(uint64_t frame)
 {

@@ -854,6 +854,78 @@ void FinishReadbacks()
 
 // A frame the GS back end closed early for a readback of what it drew (hal::GsFrame::sync): its
 // readbacks are handed over now, not kFrames frames later
+// GT4_SHOT_SEQ's copies: each mapped once the GPU is past its frame, then written on a thread
+struct SeqShot
+{
+    ComPtr<ID3D12Resource> rb;
+    uint64_t fence;
+    UINT w, h, pitch;
+    int index;
+    double when;
+    unsigned frame;
+};
+struct
+{
+    std::vector<SeqShot> pending;
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<std::pair<SeqShot, std::vector<uint8_t>>> ready;
+    bool started = false;
+} g_seq;
+void SeqCollect()
+{
+    if (g_seq.pending.empty())
+        return;
+    for (SeqShot& s : g_seq.pending)
+        if (!s.fence)
+            s.fence = PresenterLastFence();
+    for (size_t k = 0; k < g_seq.pending.size();)
+    {
+        SeqShot& s = g_seq.pending[k];
+        if (!PresenterFenceDone(s.fence))
+        {
+            k++;
+            continue;
+        }
+        std::vector<uint8_t> rgba(size_t(s.w) * s.h * 4);
+        void* m = nullptr;
+        const D3D12_RANGE range{ 0, SIZE_T(s.pitch) * s.h };
+        if (SUCCEEDED(s.rb->Map(0, &range, &m)))
+        {
+            for (UINT y = 0; y < s.h; y++)
+                memcpy(&rgba[size_t(y) * s.w * 4], static_cast<uint8_t*>(m) + size_t(y) * s.pitch, size_t(s.w) * 4);
+            s.rb->Unmap(0, nullptr);
+            for (size_t i = 3; i < rgba.size(); i += 4)
+                rgba[i] = 255;
+        }
+        s.rb.Reset();
+        {
+            std::lock_guard lock(g_seq.m);
+            g_seq.ready.emplace_back(std::move(s), std::move(rgba));
+            if (!g_seq.started)
+            {
+                g_seq.started = true;
+                std::thread([] {
+                    for (;;)
+                    {
+                        std::unique_lock lock(g_seq.m);
+                        g_seq.cv.wait(lock, [] { return !g_seq.ready.empty(); });
+                        auto job = std::move(g_seq.ready.front());
+                        g_seq.ready.erase(g_seq.ready.begin());
+                        lock.unlock();
+                        char name[64];
+                        snprintf(name, sizeof name, "seq_%03d.png", job.first.index);
+                        const bool ok = WritePng(name, job.first.w, job.first.h, job.second);
+                        Log("gs renderer: wrote %s%s, frame %u at %.4f s", name, ok ? "" : " FAILED", job.first.frame, job.first.when);
+                    }
+                }).detach();
+            }
+        }
+        g_seq.cv.notify_one();
+        g_seq.pending.erase(g_seq.pending.begin() + k);
+    }
+}
+
 void SyncReadbacksDone(const hal::GsFrame& f)
 {
     if (!f.sync)
@@ -1375,9 +1447,47 @@ void GsRendererFrame()
                 return;
             }
         }
+        // GT4_SHOT_SEQ=t,n: from t seconds on, each of the next n shown pictures to seq_<k>.png,
+        // copied out and written while the game runs on (a test aid for the pictures between two
+        // VBLANKs, which GT4_SHOT's wait would make it miss)
+        static double seqFrom = 0;
+        static int seqLeft = [] {
+            const char* e = getenv("GT4_SHOT_SEQ");
+            if (!e)
+                return 0;
+            seqFrom = atof(e);
+            const char* c = strchr(e, ',');
+            return c ? std::min(atoi(c + 1), 400) : 120;
+        }();
+        if (seqLeft > 0 && now >= seqFrom)
+        {
+            const UINT sc = Scale(), w = UINT(srcW) * sc, h = UINT(srcH) * sy;
+            const UINT pitch = (w * 4 + 255) & ~255u;
+            D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+            D3D12_RESOURCE_DESC rd{};
+            rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            rd.Width = UINT64(pitch) * h;
+            rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+            rd.SampleDesc.Count = 1;
+            rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            ComPtr<ID3D12Resource> rb;
+            if (SUCCEEDED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))))
+            {
+                Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                D3D12_TEXTURE_COPY_LOCATION dst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+                dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+                src.SubresourceIndex = 0;
+                const D3D12_BOX box{ UINT(x0) * sc, UINT(y0) * sy, 0, UINT(x0) * sc + w, UINT(y0) * sy + h, 1 };
+                list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                static int seqIndex = 0;
+                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number) });
+                seqLeft--;
+            }
+        }
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     PresenterEndFrame();
+    SeqCollect();
     SyncReadbacksDone(f);
 }
 

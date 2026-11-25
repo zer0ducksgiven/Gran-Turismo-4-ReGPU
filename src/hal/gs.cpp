@@ -1291,6 +1291,13 @@ extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsign
         n = n2 = nMax = misses = low = stepped = 0, slack = costs = 0;
     }
 }
+// GT4_PROF: each change of the high frame rate loop's pictures a step, with the loads it went by
+extern "C" void gt4_hfr_note(int from, int to, int missed, unsigned load, float render, float ee)
+{
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    if (prof)
+        Log("hfr: %d -> %d pictures a step (%d missed, load %u us, smoothed render %.0f us, EE %.0f us)", from, to, missed, load, render, ee);
+}
 // picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
 extern "C" void gt4_hfr_shown(int k, int n)
 {

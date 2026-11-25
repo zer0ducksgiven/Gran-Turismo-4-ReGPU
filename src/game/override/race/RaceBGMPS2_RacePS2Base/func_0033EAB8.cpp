@@ -60,15 +60,130 @@ void func_004A7698(char *);
 }
 extern "C" f32 gt4port_hfr_t;  /* startup func_001016E8 */
 extern "C" s32 gt4port_hfr_race;
+extern "C" unsigned gt4port_hfr_serial;
+extern "C" void func_004A74B4(const void *); /* the matrix stack's top: load */
+extern "C" void func_004A7550(void *);       /* and store */
 static inline bool hasFlag(char *obj, s32 mask) { return (I(obj, 0x10) & mask) != 0; }
 static inline void setFlare(s32 on) { D_00621D24 = on; }
 static inline V *entry(char *p, int off) { return (V *)(P(p, 0) + off); }
 static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off); }
 
+/* port: the camera for the high frame rate loop's pictures between two steps. The camera manager
+   (DevelopCamera func_00373490 / func_00373548) hands t to the active camera: at 0 it takes the
+   camera's matrix as its update left it, otherwise it rebuilds the view from the camera's rig
+   (three angle and position pairs, old and new: func_00379818). The game itself draws only at
+   t = 0, and some cameras (the rolling start's) leave the rig alone and set the matrix some other
+   way: their rig view is stale (a fixed point, in the barrier), and the chase camera's rig field
+   of view is not the one it draws with. So the view at t is the camera's
+   own only when its rig at t ~ 0 gives the matrix t = 0 does; otherwise the views t = 0 gives at
+   this step and the step before are blended, old * t + new * (1 - t) as the game's getters do,
+   unless the camera cut or turned sharply between them (then the current view). */
+struct HfrCam {
+    char *peer;          /* the camera the manager had active */
+    unsigned serial;     /* the simulation step `now` belongs to */
+    s32 havePrev, rigBad;
+    f32 now[16], prev[16];
+};
+static HfrCam g_hfrCam;
+static inline f32 hfr_abs(f32 x) { return x < 0.0f ? -x : x; }
+static s32 hfr_same_view(const f32 *a, const f32 *b) {
+    f32 s = 1.0f;
+    for (int i = 12; i < 15; i++) if (hfr_abs(b[i]) > s) s = hfr_abs(b[i]);
+    for (int i = 0; i < 16; i++)
+        if (hfr_abs(a[i] - b[i]) > (i >= 12 ? 1e-3f * s : 1e-3f)) return 0;
+    return 1;
+}
+static s32 hfr_cut(const f32 *a, const f32 *b) {
+    for (int r = 0; r < 3; r++) { /* a row turned more than ~20 degrees */
+        f32 d = 0.0f, la = 0.0f, lb = 0.0f;
+        for (int k = 0; k < 3; k++) d += a[r * 4 + k] * b[r * 4 + k], la += a[r * 4 + k] * a[r * 4 + k], lb += b[r * 4 + k] * b[r * 4 + k];
+        if (d < 0.0f || d * d < 0.88f * la * lb) return 1;
+    }
+    /* or the camera moved more than 10 m (600 m/s): its position p from p.x r0 + p.y r1 + p.z r2
+       + r3 = 0, rows orthogonal */
+    f32 d = 0.0f;
+    for (int r = 0; r < 3; r++) {
+        f32 pa = 0.0f, pb = 0.0f, la = 0.0f, lb = 0.0f;
+        for (int k = 0; k < 3; k++) {
+            pa -= a[12 + k] * a[r * 4 + k], la += a[r * 4 + k] * a[r * 4 + k];
+            pb -= b[12 + k] * b[r * 4 + k], lb += b[r * 4 + k] * b[r * 4 + k];
+        }
+        if (la <= 0.0f || lb <= 0.0f) return 1;
+        d += (pa / la - pb / lb) * (pa / la - pb / lb);
+    }
+    return d > 100.0f;
+}
+/* the projection likewise: the camera's t = 0 one (its update's) unless its field of view at
+   t ~ 0 makes the same (the last call is the one kept: it also sets the GS's LOD from it) */
+static void hfr_projection(char *cam, f32 t, f32 own) {
+    V *e = entry(cam, 0x10);
+    if (own != 0.0f || t == 0.0f) {
+        ((FnF)e->fn)(cam + e->d, t);
+        return;
+    }
+    f32 top[16], now[16], rig[16];
+    func_004A7550(top);
+    ((FnF)e->fn)(cam + e->d, 0.0f);
+    func_004A7550(now);
+    func_004A74B4(top);
+    ((FnF)e->fn)(cam + e->d, 1.0f / 65536.0f);
+    func_004A7550(rig);
+    s32 same = 1;
+    for (int i = 0; i < 16; i++) {
+        f32 m = hfr_abs(now[i]);
+        if (hfr_abs(rig[i] - now[i]) > 1e-3f * (m > 1.0f ? m : 1.0f)) same = 0;
+    }
+    func_004A74B4(top);
+    ((FnF)e->fn)(cam + e->d, same ? t : 0.0f);
+}
+static char *hfr_peer(char *cam) {
+    V *g = (V *)(P(cam, 0) + 27 * 8);
+    return ((char *(*)(char *, int))g->fn)(cam + g->d, I(cam, 0x9BC));
+}
+static void hfr_view(char *cam, f32 t, f32 own) {
+    V *e = entry(cam, 0x18);
+    f32 top[16], now[16];
+    func_004A7550(top);
+    ((FnF)e->fn)(cam + e->d, own);
+    if (own != 0.0f) { /* the game's own t: its own way */
+        if (t != own) { func_004A74B4(top); ((FnF)e->fn)(cam + e->d, t); }
+        return;
+    }
+    func_004A7550(now);
+    HfrCam &h = g_hfrCam;
+    char *peer = hfr_peer(cam);
+    if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.serial = gt4port_hfr_serial - 1u, h.rigBad = 0;
+    if (h.serial != gt4port_hfr_serial) {
+        h.havePrev = h.serial + 1u == gt4port_hfr_serial;
+        for (int i = 0; i < 16; i++) h.prev[i] = h.now[i];
+        h.serial = gt4port_hfr_serial;
+    }
+    for (int i = 0; i < 16; i++) h.now[i] = now[i];
+    if (t == 0.0f) return;
+    f32 rig[16];
+    func_004A74B4(top);
+    ((FnF)e->fn)(cam + e->d, 1.0f / 65536.0f);
+    func_004A7550(rig);
+    h.rigBad = !hfr_same_view(rig, now);
+    func_004A74B4(top);
+    if (!h.rigBad) {
+        ((FnF)e->fn)(cam + e->d, t);
+        return;
+    }
+    if (!h.havePrev || hfr_cut(h.prev, now)) {
+        func_004A74B4(now);
+        return;
+    }
+    f32 m[16];
+    for (int i = 0; i < 16; i++) m[i] = h.prev[i] * t + now[i] * (1.0f - t);
+    func_004A74B4(m);
+}
+
 extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t, s32 car) {
-    /* port: the high frame rate loop (startup func_001016E8) draws the world twice a step: once
-       half a step back. t is the game's own: 0 the current step, 1 the one before (the car and
-       camera state getters blend old * t + new * (1 - t)). */
+    /* port: the high frame rate loop (startup func_001016E8) draws the world n times a step, k/n of
+       a step back. t is the game's own: 0 the current step, 1 the one before (the car and camera
+       state getters blend old * t + new * (1 - t)); the camera's goes by hfr_view and
+       hfr_projection. */
     gt4port_hfr_race = 1;
     t += gt4port_hfr_t;
     f32 one = 1.0f;
@@ -86,12 +201,12 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     RaceEntryCar__update(1);
     func_004A7454(self, buf, cur, aux);
     F(cam, 0xA08) = F(scene, 0x20);
-    { V *e = entry(cam, 0x10); ((FnF)e->fn)(cam + e->d, t); }
+    hfr_projection(cam, t, t - gt4port_hfr_t);
     func_004A7698(self + 0xE36C);
     func_00456918(one);
     RaceEntryCar__update(0);
     func_004A7454(self, buf, cur, aux);
-    { V *e = entry(cam, 0x18); ((FnF)e->fn)(cam + e->d, t); }
+    hfr_view(cam, t, t - gt4port_hfr_t);
     func_00397CE0(scene);
     if (I(self, 0xE340)) {
         func_00396B80(course, P(course, 0x54), -1, one, 1000.0f);
