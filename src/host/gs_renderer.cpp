@@ -1168,6 +1168,7 @@ struct SeqShot
     double when;
     unsigned frame;
     bool between; // an in-between picture
+    unsigned fbp, why, merged; // DISPFB's FBP (and DBY << 16), the frame's close (hal::GsClose), frames merged into it
 };
 struct
 {
@@ -1229,7 +1230,8 @@ void SeqCollect()
                         catch (...) // (out of memory: say so and go on)
                         {
                         }
-                        Log("gs renderer: wrote %s%s, frame %u at %.4f s%s", name, ok ? "" : " FAILED", job.first.frame, job.first.when, job.first.between ? " (in between)" : "");
+                        Log("gs renderer: wrote %s%s, frame %u at %.4f s%s, fbp %X close %u merged %u", name, ok ? "" : " FAILED", job.first.frame, job.first.when, job.first.between ? " (in between)" : "",
+                            job.first.fbp, job.first.why, job.first.merged);
                     }
                 }).detach();
             }
@@ -1894,7 +1896,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_BOX box{ UINT(x0) * sc, UINT(y0) * sy, 0, UINT(x0) * sc + w, UINT(y0) * sy + h, 1 };
                 list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 static int seqIndex = 0;
-                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow });
+                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) });
                 seqLeft--;
             }
         }
