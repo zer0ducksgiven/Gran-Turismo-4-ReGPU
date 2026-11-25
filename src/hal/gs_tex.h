@@ -25,15 +25,21 @@ struct GsClut
     uint32_t c32[256] = {};
     uint32_t c16[512] = {};
     uint32_t cbp0 = ~0u, cbp1 = ~0u;
+    // ClutLoad's memo: what last filled each 16-entry part of a buffer (c32: 16 parts, c16: 32),
+    // and a whole 256-entry load (the last element)
+    struct Fill { uint64_t key = ~0ull, pages = 0; };
+    Fill fill32[17], fill16[33];
 };
 inline bool PsmIndexed(uint32_t psm) { return psm == 0x13 || psm == 0x14 || psm == 0x1B || psm == 0x24 || psm == 0x2C; }
-// A TEX0 write (or TEX0 as TEX2 left it): load the CLUT as CLD says
-inline void ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b)
+// A TEX0 write (or TEX0 as TEX2 left it): load the CLUT as CLD says. true: an entry changed.
+// pagesVersion: what the source pages hold (any change to them changes it): when the entries this
+// load writes were last filled by a load of the same entries from the same bytes, nothing changes.
+inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, uint64_t pagesVersion)
 {
     const uint32_t psm = uint32_t((tex0 >> 20) & 0x3F), cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
     const uint32_t csa = uint32_t((tex0 >> 56) & 0x1F), cld = uint32_t((tex0 >> 61) & 7);
     if (!PsmIndexed(psm))
-        return;
+        return false;
     bool load = false;
     switch (cld)
     {
@@ -45,10 +51,24 @@ inline void ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b)
     default: break;
     }
     if (!load)
-        return;
+        return false;
     const bool c16 = cpsm != 0;
     const uint32_t n = (psm == 0x13 || psm == 0x1B) ? 256 : 16;
     const uint32_t off = n == 16 ? csa * 16 : 0;
+    {
+        const uint64_t key = tex0 & ((0x3Full << 20) | (0x3FFFull << 37) | (0xFull << 51) | (0x1Full << 56));
+        GsClut::Fill* const f = c16 ? b.fill16 : b.fill32;
+        const uint32_t parts = c16 ? 32 : 16, part = n == 256 ? parts : (off / 16) & (parts - 1);
+        if (f[part].key == key && f[part].pages == pagesVersion)
+            return false;
+        f[part] = { key, pagesVersion };
+        if (n == 256) // entries 0-255: the first 16 parts
+            for (uint32_t k = 0; k < 16; k++)
+                f[k] = {};
+        else
+            f[parts] = {};
+    }
+    uint32_t diff = 0;
     for (uint32_t i = 0; i < n; i++)
     {
         uint32_t x, y;
@@ -63,12 +83,22 @@ inline void ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b)
             x = i & 7;
             y = i >> 3;
         }
-        const uint32_t raw = gsmem::ReadPixel(mem, c16 ? (cpsm == 0xA ? 0x0A : 0x02) : 0x00, cbp, 1, x, y);
         if (c16)
-            b.c16[(off + i) & 511] = raw & 0xFFFF;
+        {
+            const uint32_t raw = gsmem::Load16(mem, gsmem::Addr16(cbp, 1, x, y, cpsm == 0xA));
+            uint32_t& e = b.c16[(off + i) & 511];
+            diff |= e ^ raw;
+            e = raw;
+        }
         else
-            b.c32[(off + i) & 255] = raw;
+        {
+            const uint32_t raw = gsmem::Load32(mem, gsmem::Addr32(cbp, 1, x, y));
+            uint32_t& e = b.c32[(off + i) & 255];
+            diff |= e ^ raw;
+            e = raw;
+        }
     }
+    return diff != 0;
 }
 // the entries a texture with this TEX0 reads from the buffer (raw: 16-bit ones in the low half)
 inline uint32_t ClutEntries(const GsClut& b, uint64_t tex0, uint32_t out[256])

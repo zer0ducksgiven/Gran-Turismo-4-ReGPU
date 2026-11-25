@@ -9,14 +9,18 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <new>
 #include <mutex>
 #include <utility>
 #include <vector>
 
+#include "hal/bytes.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -120,15 +124,16 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
 // The GS thread. The GIF paths and VBLANK queue their data here, copied, in order; one thread
 // feeds it to the GS back end (src/hal/gs.cpp), which then has a single owner. The DMA thread
 // goes on with VIF1/VU1 meanwhile (the GS used to be half its time).
-enum : uint32_t { kRecPath1, kRecPath2, kRecPath3, kRecEndFrame };
+enum : uint32_t { kRecPath1, kRecPath2, kRecPath3, kRecEndFrame, kRecPresentTick, kRecPresentMid };
+using hal::Bytes;
 struct GsQueue
 {
     std::mutex m;
     std::condition_variable work, space, idle;
-    std::vector<uint8_t> buf;
+    Bytes buf;
     bool busy = false, started = false;
 } g_gsq;
-constexpr size_t kQueueLimit = 16u << 20;
+constexpr size_t kQueueLimit = 48u << 20; // the GS thread takes it all at once: room for a picture or two of bursts (16 MB held the VIF1 thread back a tenth of its time in the high frame rate loop)
 
 void RunRecords(const uint8_t* p, const uint8_t* end)
 {
@@ -139,14 +144,19 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
         memcpy(&qwc, p + 4, 4);
         const uint8_t* data = p + 16;
         p = data + size_t(qwc) * 16;
-        if (kind == kRecEndFrame)
+        if (kind == kRecEndFrame || kind == kRecPresentTick || kind == kRecPresentMid)
         {
             uint64_t priv[4];
             memcpy(priv, data, sizeof priv);
-            hal::GsCloseFrame(priv);
+            int64_t presentAt;
+            memcpy(&presentAt, data - 8, 8); // the record's tag (GsEndFrame)
+            hal::GsCloseFrame(priv, kind == kRecEndFrame ? hal::GsClose::Vblank : kind == kRecPresentTick ? hal::GsClose::Tick : hal::GsClose::Mid, presentAt);
         }
         else if (kind == kRecPath1)
         {
+            uint64_t tag;
+            memcpy(&tag, data - 8, 8); // the record header's second half (Queue)
+            hal::GsBatch(tag);
             // XGKICK: through the packet with EOP (the copy holds exactly that)
             GifState& s = g_path[0];
             s.inPacket = false;
@@ -158,14 +168,43 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
             }
         }
         else
+        {
+            hal::GsBatch(0);
             GifData(g_path[kind], data, qwc);
+        }
     }
 }
+
+// The render threads' busy time (QPC ticks, waits left out), for the high frame rate loop's
+// choice of when a second pass fits (gt4_hfr_load_us)
+struct BusyClock
+{
+    std::atomic<int64_t> total{ 0 };
+    int64_t from = 0;
+    void Start()
+    {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        from = t.QuadPart;
+    }
+    void Stop()
+    {
+        if (!from)
+            return;
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        total.fetch_add(t.QuadPart - from, std::memory_order_relaxed);
+        from = 0;
+    }
+} g_busyGs, g_busyVu, g_busyBack;
+thread_local BusyClock* t_busy = nullptr;
+thread_local bool t_vuThread = false; // the VU1 thread (GT4_MTVU)
 
 DWORD WINAPI GsThread(void*)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    std::vector<uint8_t> local;
+    t_busy = &g_busyGs;
+    Bytes local;
     for (;;)
     {
         {
@@ -173,20 +212,68 @@ DWORD WINAPI GsThread(void*)
             g_gsq.busy = false;
             if (g_gsq.buf.empty())
                 g_gsq.idle.notify_all();
+            g_busyGs.Stop();
             g_gsq.work.wait(lock, [] { return !g_gsq.buf.empty(); });
+            g_busyGs.Start();
             local.clear();
             std::swap(local, g_gsq.buf);
             g_gsq.busy = true;
             g_gsq.space.notify_all();
         }
         RunRecords(local.data(), local.data() + local.size());
+        hal::GsFlushFront();
     }
 }
 
 // a record: kind and size in a quadword, then the data; `wait` false never blocks (VBLANK, which
 // holds the kernel lock the GS thread may need for an interrupt)
-void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true)
+// The VU1 thread's records gather here and go to the GS queue a batch at a time (FlushStage):
+// one lock and wake-up per XGKICK was a twentieth of its time
+Bytes g_vuStage;
+constexpr size_t kStage = 256u << 10;
+void FlushStage()
 {
+    if (g_vuStage.empty())
+        return;
+    std::unique_lock lock(g_gsq.m);
+    if (!g_gsq.started)
+    {
+        g_gsq.started = true;
+        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+    }
+    if (g_gsq.buf.size() >= kQueueLimit)
+    {
+        if (t_busy)
+            t_busy->Stop();
+        g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+        if (t_busy)
+            t_busy->Start();
+    }
+    if (g_gsq.buf.empty())
+        std::swap(g_gsq.buf, g_vuStage);
+    else
+        g_gsq.buf.insert(g_gsq.buf.end(), g_vuStage.begin(), g_vuStage.end());
+    g_vuStage.clear();
+    g_gsq.work.notify_one();
+}
+
+// `fill` writes the record's qwc quadwords in place
+template <class F>
+void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
+{
+    if (t_vuThread)
+    {
+        const size_t at = g_vuStage.size();
+        g_vuStage.resize(at + 16 + size_t(qwc) * 16);
+        uint8_t* r = g_vuStage.data() + at;
+        memcpy(r, &kind, 4);
+        memcpy(r + 4, &qwc, 4);
+        memcpy(r + 8, &tag, 8);
+        fill(r + 16);
+        if (g_vuStage.size() >= kStage)
+            FlushStage();
+        return;
+    }
     std::unique_lock lock(g_gsq.m);
     if (!g_gsq.started)
     {
@@ -214,7 +301,12 @@ void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true)
                 next += 5000;
             }
         }
-        g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+        if (g_gsq.buf.size() >= kQueueLimit && t_busy)
+        {
+            t_busy->Stop();
+            g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+            t_busy->Start();
+        }
     }
     const size_t at = g_gsq.buf.size();
     g_gsq.buf.resize(at + 16 + size_t(qwc) * 16);
@@ -222,8 +314,116 @@ void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true)
     memset(r, 0, 16);
     memcpy(r, &kind, 4);
     memcpy(r + 4, &qwc, 4);
-    memcpy(r + 16, data, size_t(qwc) * 16);
+    memcpy(r + 8, &tag, 8);
+    fill(r + 16);
     g_gsq.work.notify_one();
+}
+void QueueGs(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait, uint64_t tag)
+{
+    QueueGsWith(kind, qwc, wait, tag, [&](uint8_t* d) { memcpy(d, data, size_t(qwc) * 16); });
+}
+
+// The VU1 thread (GT4_MTVU, on unless 0), as PCSX2's MTVU: VIF1's VU1 commands (UNPACK, MSCAL,
+// MPG, the register setters) and everything bound for the GS queue go to it in order, copied, and
+// it runs them there, so VU1 programs overlap the DMA side's chain walking and its waits on VIF1
+// interrupts. The order the GS sees is the DMA side's, as before; only the VIF1 parse (which needs
+// STCYCL for the payload sizes, src/hal/vu1.cpp) and the interrupts stay on the DMA side.
+enum : uint32_t { kVuCommand, kVuGs, kVuRef };
+struct VuRing
+{
+    std::mutex m;
+    std::condition_variable work, space, idle;
+    Bytes buf;
+    bool busy = false, started = false, waiting = false;
+} g_vr;
+constexpr size_t kRingLimit = 16u << 20;
+const bool g_mtvu = !getenv("GT4_MTVU") || atoi(getenv("GT4_MTVU")) != 0;
+
+DWORD WINAPI VuThread(void*);
+
+// a record: type, two values and the payload size in bytes, a tag, then the payload (to 16 bytes)
+void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* data, uint32_t bytes, bool wait)
+{
+    std::unique_lock lock(g_vr.m);
+    if (!g_vr.started)
+    {
+        g_vr.started = true;
+        CloseHandle(CreateThread(nullptr, 0, VuThread, nullptr, 0, nullptr));
+    }
+    if (wait)
+        g_vr.space.wait(lock, [] { return g_vr.buf.size() < kRingLimit; });
+    const size_t at = g_vr.buf.size();
+    g_vr.buf.resize(at + 32 + ((size_t(bytes) + 15) & ~size_t(15)));
+    uint8_t* r = g_vr.buf.data() + at;
+    const uint32_t head[4] = { type, a, b, bytes };
+    memcpy(r, head, 16);
+    memcpy(r + 16, &tag, 8);
+    memset(r + 24, 0, 8);
+    if (bytes)
+        memcpy(r + 32, data, bytes);
+    if (g_vr.waiting)
+        g_vr.work.notify_one();
+}
+
+DWORD WINAPI VuThread(void*)
+{
+    t_vuThread = true;
+    t_busy = &g_busyVu;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    Bytes local;
+    for (;;)
+    {
+        {
+            std::unique_lock lock(g_vr.m);
+            g_vr.busy = false;
+            if (g_vr.buf.empty())
+                g_vr.idle.notify_all();
+            g_vr.waiting = true;
+            g_busyVu.Stop();
+            g_vr.work.wait(lock, [] { return !g_vr.buf.empty(); });
+            g_busyVu.Start();
+            g_vr.waiting = false;
+            local.clear();
+            std::swap(local, g_vr.buf);
+            g_vr.busy = true;
+            g_vr.space.notify_all();
+        }
+        const uint8_t* p = local.data();
+        const uint8_t* end = p + local.size();
+        struct Flush { ~Flush() { FlushStage(); } } flush; // (before it waits for more)
+        while (p < end)
+        {
+            uint32_t head[4];
+            uint64_t tag;
+            memcpy(head, p, 16);
+            memcpy(&tag, p + 16, 8);
+            const uint8_t* data = p + 32;
+            p = data + ((size_t(head[3]) + 15) & ~size_t(15));
+            if (head[0] == kVuCommand)
+                hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
+            else if (head[0] == kVuGs)
+                QueueGs(head[1], data, head[2], true, tag);
+            else
+                hal::Vif1RefSourceNow(head[1], head[2]);
+        }
+    }
+}
+
+// everything bound for the GS goes through the VU1 thread when there is one (it keeps the order)
+void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true, uint64_t tag = 0)
+{
+    if (g_mtvu && !t_vuThread)
+        RingPush(kVuGs, kind, qwc, tag, data, qwc * 16, wait);
+    else
+        QueueGs(kind, data, qwc, wait, tag);
+}
+
+void Vu1Issue(uint32_t code, const uint32_t* p, uint32_t words)
+{
+    if (g_mtvu)
+        RingPush(kVuCommand, code, words, 0, p, words * 4, true);
+    else
+        hal::Vu1Command(code, p, words);
 }
 
 // VIF1
@@ -298,7 +498,7 @@ void VifWords(const uint32_t* w, uint32_t count)
             g_vif1.skipWords -= n;
             i += n;
             if (!g_vif1.skipWords)
-                hal::Vu1Command(g_vif1.vuCode, g_vif1.vuData.data(), uint32_t(g_vif1.vuData.size()));
+                Vu1Issue(g_vif1.vuCode, g_vif1.vuData.data(), uint32_t(g_vif1.vuData.size()));
             continue;
         }
         const uint32_t code = w[i++];
@@ -326,7 +526,10 @@ void VifWords(const uint32_t* w, uint32_t count)
             if (g_vif1.mscalSeen[imm]++ == 0 && getenv("GT4_TRACE_RACE"))
                 Log("trace: vif1 cmd %02X imm %04X first seen (vu1 pc %04X)", unsigned(cmd), unsigned(imm), unsigned(imm) * 8);
         }
-        if (!hal::Vu1Command(code, nullptr, 0) && cmd != 0x00 && cmd != 0x06 && cmd != 0x07 && (cmd < 0x10 || cmd > 0x13) && !g_vifLogged)
+        const bool known = hal::Vu1Handles(code);
+        if (known)
+            Vu1Issue(code, nullptr, 0);
+        if (!known && cmd != 0x00 && cmd != 0x06 && cmd != 0x07 && (cmd < 0x10 || cmd > 0x13) && !g_vifLogged)
         {
             g_vifLogged = true;
             Log("vif1: unknown VIFcode %08X", code);
@@ -342,11 +545,21 @@ namespace hal
 {
 // XGKICK: GIF packets from VU1 data memory starting at quadword `qaddr`, through the one with EOP
 uint32_t g_path1Kicks = 0;
+uint32_t g_refAddr = 0, g_refQwc = 0, g_batchEntry = 0, g_batchRef = 0, g_batchRefQwc = 0, g_kickOrd = 0;
+void Vif1RefSourceNow(uint32_t addr, uint32_t qwc) { g_refAddr = addr, g_refQwc = qwc; }
+void Vif1RefSource(uint32_t addr, uint32_t qwc)
+{
+    if (g_mtvu)
+        RingPush(kVuRef, addr, qwc, 0, nullptr, 0, true);
+    else
+        Vif1RefSourceNow(addr, qwc);
+}
+void Vif1BatchStart(uint32_t entry) { g_batchEntry = entry, g_batchRef = g_refAddr, g_batchRefQwc = g_refQwc, g_kickOrd = 0; }
 void GifPath1(const uint8_t* mem, uint32_t qaddr)
 {
     g_path1Kicks++;
-    // the packets' extent from their tags, copied out of the (wrapping) data memory
-    uint8_t copy[0x400 * 16];
+    // the packets' extent from their tags, then copied out of the (wrapping) data memory straight
+    // into the GS queue
     uint32_t n = 0;
     while (n < 0x400)
     {
@@ -359,12 +572,27 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
             nreg = 16;
         const uint32_t body = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) / 2 : nloop;
         const bool eop = (tag >> 15) & 1;
-        for (uint32_t k = 0; k <= body && n < 0x400; k++, n++)
-            memcpy(copy + size_t(n) * 16, mem + ((qaddr + n) & 0x3FF) * 16, 16);
+        n = std::min<uint32_t>(n + body + 1, 0x400);
         if (eop)
             break;
     }
-    Queue(kRecPath1, copy, n);
+    uint64_t key = 0x9E3779B97F4A7C15ull;
+    for (const uint64_t x : { uint64_t(g_batchEntry), uint64_t(g_batchRef), uint64_t(g_batchRefQwc), uint64_t(g_kickOrd++) })
+        key = (key ^ x) * 0xFF51AFD7ED558CCDull, key ^= key >> 29;
+    const uint32_t q0 = qaddr & 0x3FF, first = std::min<uint32_t>(n, 0x400 - q0);
+    auto fill = [&](uint8_t* d) {
+        memcpy(d, mem + size_t(q0) * 16, size_t(first) * 16);
+        memcpy(d + size_t(first) * 16, mem, size_t(n - first) * 16);
+    };
+    if (g_mtvu && !t_vuThread)
+    {
+        // (not the VU1 thread: through it, in order)
+        uint8_t copy[0x400 * 16];
+        fill(copy);
+        Queue(kRecPath1, copy, n, true, key | 1);
+    }
+    else
+        QueueGsWith(kRecPath1, n, true, key | 1, fill); // never 0 (0: not a VU1 batch)
 }
 // The DMA side's own walk of PATH3's GIFtags, the way GifData steps through them: whether a
 // transfer carries IMAGE data (a local-memory upload) is known here at once, where counting the
@@ -425,12 +653,16 @@ void GifPath3(const uint8_t* data, uint32_t qwc)
     Queue(kRecPath3, data, qwc);
 }
 uint64_t GifPath3Images() { return g_path3Images; }
-void GsEndFrame()
+void GsEndFrame(GsClose why)
 {
     const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
     // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
     const uint64_t regs[4] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8] };
-    Queue(kRecEndFrame, reinterpret_cast<const uint8_t*>(regs), 2, false);
+    // the half-frame picture is shown half a frame after the VBLANK it follows (the presenter waits)
+    int64_t presentAt = 0;
+    if (why == GsClose::Mid)
+        presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>((LastVblankTime() + std::chrono::nanoseconds(8341675)).time_since_epoch()).count();
+    Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), 2, false, uint64_t(presentAt));
 }
 void GsDrain()
 {
@@ -439,8 +671,16 @@ void GsDrain()
     LARGE_INTEGER a = {}, b, f;
     if (prof)
         QueryPerformanceCounter(&a);
-    std::unique_lock lock(g_gsq.m);
-    g_gsq.idle.wait(lock, [] { return g_gsq.buf.empty() && !g_gsq.busy; });
+    if (g_mtvu)
+    {
+        std::unique_lock vl(g_vr.m);
+        g_vr.idle.wait(vl, [] { return g_vr.buf.empty() && !g_vr.busy; });
+    }
+    {
+        std::unique_lock lock(g_gsq.m);
+        g_gsq.idle.wait(lock, [] { return g_gsq.buf.empty() && !g_gsq.busy; });
+    }
+    GsBackDrain();
     if (prof)
     {
         static LONGLONG waited = 0;
@@ -457,6 +697,33 @@ void GsDrain()
         }
     }
 }
+void GsBusyThread(int which) { t_busy = which == 2 ? &g_busyBack : which == 1 ? &g_busyVu : &g_busyGs; }
+void GsBusyPause()
+{
+    if (t_busy)
+        t_busy->Stop();
+}
+void GsBusyResume()
+{
+    if (t_busy)
+        t_busy->Start();
+}
 void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<const uint32_t*>(data), qwc * 4); }
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }
+}
+
+// the busier of the VU1 and GS threads' busy time since the last call, in microseconds (the high
+// frame rate loop, once a step: func_001016E8 override)
+extern "C" unsigned gt4_hfr_load_us(void)
+{
+    static int64_t lastGs = 0, lastVu = 0;
+    static LARGE_INTEGER f{};
+    if (!f.QuadPart)
+        QueryPerformanceFrequency(&f);
+    static int64_t lastBack = 0;
+    const int64_t gs = g_busyGs.total.load(std::memory_order_relaxed), vu = g_busyVu.total.load(std::memory_order_relaxed);
+    const int64_t back = g_busyBack.total.load(std::memory_order_relaxed);
+    const int64_t d = std::max(std::max(gs - lastGs, vu - lastVu), back - lastBack);
+    lastGs = gs, lastVu = vu, lastBack = back;
+    return unsigned(d * 1000000 / f.QuadPart);
 }

@@ -425,7 +425,9 @@ void PresenterEndFrame()
     g_p.queue->ExecuteCommandLists(1, lists);
 
     const Settings& s = GetSettings();
-    const bool vsync = s.vsync;
+    // vsync only while the window shows: the system holds a hidden or minimized window's
+    // presents back to a few a second, and the renderer waiting there held up the GS and the game
+    const bool vsync = s.vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window);
     g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
     g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);

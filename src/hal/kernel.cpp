@@ -139,6 +139,8 @@ std::vector<std::pair<uint32_t, uint32_t>> g_sifDone;
 uint32_t g_vsyncFlag = 0, g_vsyncCsr = 0;
 std::atomic<uint64_t> g_hsync{ 0 };
 std::atomic<uint64_t> g_vsyncs{ 0 };
+uint64_t g_vblankHsync = 0; // g_hsync at the last VBLANK (g_k)
+std::chrono::steady_clock::time_point g_vblankAt{}; // and when it was due (g_k)
 HANDLE g_idleEvent = nullptr; // the CPU went idle or an interrupt is pending
 
 template <class T>
@@ -343,6 +345,10 @@ DWORD WINAPI TimerThread(void*)
         {
             lastV = v;
             g_vsyncs++;
+            // when this VBLANK was due (the clock's own time, not this thread's wake-up)
+            g_vblankAt = std::chrono::steady_clock::now() -
+                         std::chrono::nanoseconds(int64_t((secs - double(v) / 59.94) / speed * 1e9));
+            g_vblankHsync = uint64_t(double(v) * (15734.26 / 59.94));
             // GS CSR: VSINT, and FIELD (the game's VBLANK handler reads it to pick the field to draw)
             {
                 volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000));
@@ -464,6 +470,7 @@ void Wake(Thread& t)
         MakeReady(t);
     g_needResched = true;
 }
+
 
 int SignalSemaK(int id)
 {
@@ -1027,13 +1034,29 @@ void RaiseIntc(int cause)
 {
     KLock lock;
     g_pendingIntc |= 1u << cause;
-    if (g_current == 0)
-        SetEvent(g_idleEvent); // idle CPU: let the timer thread run the handler now
+    if (g_current != 0)
+        return;
+    // idle CPU: the raising thread runs the handlers as the timer thread would (VIF1's come some
+    // 80 times a picture, its DMA waiting on each: a wake-up of the timer thread for every one
+    // was a tenth of the VIF1 thread's time); others go to the timer thread
+    if (cause == kIntcVif1 && !g_inHandler)
+    {
+        RunHandlers(std::exchange(g_pendingIntc, 0));
+        if (g_current == 0 && PickReady())
+            Reschedule(0);
+        return;
+    }
+    SetEvent(g_idleEvent); // let the timer thread run the handler now
 }
 
 VideoMode GetVideoMode() { return g_video; }
 void SetVideoMode(int interlace, int mode, int field) { g_video = { interlace, mode, field }; }
 uint64_t VsyncCount() { return g_vsyncs; }
+std::chrono::steady_clock::time_point LastVblankTime()
+{
+    KLock lock;
+    return g_vblankAt;
+}
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
 
 void KernelInit()

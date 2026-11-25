@@ -152,28 +152,41 @@ VU_INLINE void VuRebase(Vu1& v)
     v.cyc -= b;
 }
 
-VU_INLINE void VuStall(Vu1& v, int r)
+// The cycle count the timing helpers below read and move: v.cyc, or (VU_LOCAL_CYC: the translated
+// VU1 code) the running program's local copy, passed by reference into the inlined helpers. In
+// v.cyc every instruction's count went through memory, a store to load chain the length of a
+// program, as the compiler cannot tell the register writes from it.
+#ifdef VU_LOCAL_CYC
+#define VU_CP , uint32_t& cyc
+#define VU_CA , cyc
+#define VU_CYC cyc
+#else
+#define VU_CP
+#define VU_CA
+#define VU_CYC v.cyc
+#endif
+VU_INLINE void VuStall(Vu1& v VU_CP, int r)
 {
-    if (r && v.vfReady[r] > v.cyc)
-        v.cyc = v.vfReady[r];
+    if (r && v.vfReady[r] > VU_CYC)
+        VU_CYC = v.vfReady[r];
 }
-VU_INLINE float VuQ(Vu1& v)
+VU_INLINE float VuQ(Vu1& v VU_CP)
 {
-    if (v.cyc >= v.qReady)
+    if (VU_CYC >= v.qReady)
         v.q = v.qNew;
     return v.q;
 }
-VU_INLINE void VuWaitQ(Vu1& v)
+VU_INLINE void VuWaitQ(Vu1& v VU_CP)
 {
-    if (v.cyc < v.qReady)
-        v.cyc = v.qReady;
+    if (VU_CYC < v.qReady)
+        VU_CYC = v.qReady;
     v.q = v.qNew;
 }
-VU_INLINE void VuDiv(Vu1& v, float r, int lat)
+VU_INLINE void VuDiv(Vu1& v VU_CP, float r, int lat)
 {
-    VuWaitQ(v);
+    VuWaitQ(v VU_CA);
     v.qNew = VuF(r);
-    v.qReady = v.cyc + lat;
+    v.qReady = VU_CYC + lat;
 }
 
 VU_INLINE uint32_t VuU(float x) { return uint32_t(_mm_cvtsi128_si32(_mm_castps_si128(_mm_set_ss(x)))); }
@@ -190,20 +203,20 @@ VU_INLINE uint32_t VuFpMin(uint32_t a, uint32_t b)
 }
 
 // write lanes `dest` of `t` (raw bits) to a register with no MAC/status update (MAX/MINI)
-VU_INLINE void VuWriteRaw(Vu1& v, Vf* d, int reg, int dest, const uint32_t* t)
+VU_INLINE void VuWriteRaw(Vu1& v VU_CP, Vf* d, int reg, int dest, const uint32_t* t)
 {
     if (reg == 0)
         return;
     for (int j = 0; j < 4; j++)
         if (dest & (8 >> j))
             d->u[j] = t[j];
-    v.vfReady[reg] = v.cyc + 4;
+    v.vfReady[reg] = VU_CYC + 4;
 }
 
 // write lanes `dest` (x=8,y=4,z=2,w=1) of `t` to a register, with MAC/status flags; M/S false
 // (tools/vu1_translate.py: nothing can read that flag's result) skips that flag's update
 template <bool M, bool S>
-VU_INLINE void VuWriteT(Vu1& v, Vf* d, int reg, int dest, const float* t)
+VU_INLINE void VuWriteT(Vu1& v VU_CP, Vf* d, int reg, int dest, const float* t)
 {
     uint32_t mac = 0;
     for (int j = 0; j < 4; j++)
@@ -224,18 +237,18 @@ VU_INLINE void VuWriteT(Vu1& v, Vf* d, int reg, int dest, const float* t)
         const uint32_t old = v.stat.Latest();
         uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
         st |= (old & 0xFC0) | (st << 6);
-        v.stat.Push(v.cyc + 4, st);
+        v.stat.Push(VU_CYC + 4, st);
     }
     if (M)
-        v.mac.Push(v.cyc + 4, mac);
+        v.mac.Push(VU_CYC + 4, mac);
     if (reg > 0)
-        v.vfReady[reg] = v.cyc + 4;
+        v.vfReady[reg] = VU_CYC + 4;
 }
-VU_INLINE void VuWrite(Vu1& v, Vf* d, int reg, int dest, const float* t) { VuWriteT<true, true>(v, d, reg, dest, t); }
+VU_INLINE void VuWrite(Vu1& v VU_CP, Vf* d, int reg, int dest, const float* t) { VuWriteT<true, true>(v VU_CA, d, reg, dest, t); }
 
 // VuWriteT with the lane mask a constant, each lane written out (the translated code's form)
 template <bool M, bool S, int D>
-VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, const float* t)
+VU_INLINE void VuWriteD(Vu1& v VU_CP, Vf* d, int reg, const float* t)
 {
     uint32_t mac = 0;
     float x0 = 0, x1 = 0, x2 = 0, x3 = 0;
@@ -262,17 +275,17 @@ VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, const float* t)
         const uint32_t old = v.stat.Latest();
         uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
         st |= (old & 0xFC0) | (st << 6);
-        v.stat.Push(v.cyc + 4, st);
+        v.stat.Push(VU_CYC + 4, st);
     }
     if (M)
-        v.mac.Push(v.cyc + 4, mac);
+        v.mac.Push(VU_CYC + 4, mac);
     if (reg > 0)
-        v.vfReady[reg] = v.cyc + 4;
+        v.vfReady[reg] = VU_CYC + 4;
 }
 
 // VuWriteD on a whole register's result: the same clamp and MAC bits, four lanes at a time
 template <bool M, bool S, int D>
-VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, __m128 t)
+VU_INLINE void VuWriteD(Vu1& v VU_CP, Vf* d, int reg, __m128 t)
 {
     // movemask puts lane j in bit j; the VU's lane masks put x (lane 0) in bit 3
     static constexpr uint8_t rev[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
@@ -299,17 +312,17 @@ VU_INLINE void VuWriteD(Vu1& v, Vf* d, int reg, __m128 t)
         const uint32_t old = v.stat.Latest();
         uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
         st |= (old & 0xFC0) | (st << 6);
-        v.stat.Push(v.cyc + 4, st);
+        v.stat.Push(VU_CYC + 4, st);
     }
     if (M)
-        v.mac.Push(v.cyc + 4, mac);
+        v.mac.Push(VU_CYC + 4, mac);
     if (reg > 0)
-        v.vfReady[reg] = v.cyc + 4;
+        v.vfReady[reg] = VU_CYC + 4;
 }
 
 // OPMULA/OPMSUB: xyz lanes only, dest field ignored; MAC w bits keep their old value (VUops.cpp:841-870)
 template <bool M, bool S>
-VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, const float* t)
+VU_INLINE void VuWriteOpmT(Vu1& v VU_CP, Vf* d, int reg, const float* t)
 {
     uint32_t mac = (M || S) ? v.mac.Latest() & 0x11u : 0;
     for (int j = 0; j < 3; j++)
@@ -328,16 +341,16 @@ VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, const float* t)
         const uint32_t old = v.stat.Latest();
         uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
         st |= (old & 0xFC0) | (st << 6);
-        v.stat.Push(v.cyc + 4, st);
+        v.stat.Push(VU_CYC + 4, st);
     }
     if (M)
-        v.mac.Push(v.cyc + 4, mac);
+        v.mac.Push(VU_CYC + 4, mac);
     if (reg > 0)
-        v.vfReady[reg] = v.cyc + 4;
+        v.vfReady[reg] = VU_CYC + 4;
 }
 // VuWriteOpmT on a whole register's result (lane w is ignored)
 template <bool M, bool S>
-VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, __m128 t)
+VU_INLINE void VuWriteOpmT(Vu1& v VU_CP, Vf* d, int reg, __m128 t)
 {
     static constexpr uint8_t rev[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
     const __m128 x = VuF4(t);
@@ -356,12 +369,12 @@ VU_INLINE void VuWriteOpmT(Vu1& v, Vf* d, int reg, __m128 t)
         const uint32_t old = v.stat.Latest();
         uint32_t st = (mac & 0xF ? 1u : 0u) | (mac & 0xF0 ? 2u : 0u);
         st |= (old & 0xFC0) | (st << 6);
-        v.stat.Push(v.cyc + 4, st);
+        v.stat.Push(VU_CYC + 4, st);
     }
     if (M)
-        v.mac.Push(v.cyc + 4, mac);
+        v.mac.Push(VU_CYC + 4, mac);
     if (reg > 0)
-        v.vfReady[reg] = v.cyc + 4;
+        v.vfReady[reg] = VU_CYC + 4;
 }
 // OPMULA/OPMSUB's products: fs.yzx * ft.zxy
 VU_INLINE __m128 VuOpm(const Vf& s, const Vf& t)
@@ -369,10 +382,10 @@ VU_INLINE __m128 VuOpm(const Vf& s, const Vf& t)
     const __m128 a = VuIn4(s), b = VuIn4(t);
     return _mm_mul_ps(_mm_shuffle_ps(a, a, _MM_SHUFFLE(3, 0, 2, 1)), _mm_shuffle_ps(b, b, _MM_SHUFFLE(3, 1, 0, 2)));
 }
-VU_INLINE void VuWriteOpm(Vu1& v, Vf* d, int reg, const float* t) { VuWriteOpmT<true, true>(v, d, reg, t); }
+VU_INLINE void VuWriteOpm(Vu1& v VU_CP, Vf* d, int reg, const float* t) { VuWriteOpmT<true, true>(v VU_CA, d, reg, t); }
 
 // CLIP: sign-magnitude integer compare, denormal |w| becomes 0x007FFFFF (VUops.cpp:908-925)
-VU_INLINE void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
+VU_INLINE void VuClip(Vu1& v VU_CP, const Vf& s, uint32_t wbits)
 {
     const int32_t w = (wbits & 0x7F800000u) ? int32_t(wbits & 0x7FFFFFFFu) : 0x007FFFFF;
     uint32_t c = 0;
@@ -381,7 +394,7 @@ VU_INLINE void VuClip(Vu1& v, const Vf& s, uint32_t wbits)
         if (int32_t(s.u[j]) > w) c |= 1u << (j * 2);
         if (int32_t(s.u[j] ^ 0x80000000u) > w) c |= 2u << (j * 2);
     }
-    v.clip.Push(v.cyc + 4, ((v.clip.Latest() << 6) | c) & 0xFFFFFF);
+    v.clip.Push(VU_CYC + 4, ((v.clip.Latest() << 6) | c) & 0xFFFFFF);
 }
 
 VU_INLINE void VuSetVi(Vu1& v, int r, uint32_t x)

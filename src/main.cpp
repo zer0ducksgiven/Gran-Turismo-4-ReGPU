@@ -5,6 +5,7 @@
 #include <xmmintrin.h>
 #include <float.h>
 #include <cstdlib>
+#include <csignal>
 #include <windows.h>
 #include <tlhelp32.h>
 #include <atomic>
@@ -1083,9 +1084,24 @@ std::filesystem::path ExeDir()
 }
 }
 
+// abort() (std::terminate, a failed check in the C++ library) ends in a fast fail that no
+// exception handler sees: SIGABRT comes first, so the return addresses go to the log from here
+void AbortHandler(int)
+{
+    void* frames[48];
+    const USHORT n = RtlCaptureStackBackTrace(0, 48, frames, nullptr);
+    char line[48 * 10 + 64];
+    int len = snprintf(line, sizeof line, "crash: abort() from thread %lu:", GetCurrentThreadId());
+    for (USHORT k = 0; k < n && len < int(sizeof line) - 10; k++)
+        len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(frames[k])));
+    Log("%s", line);
+    LogFlush();
+}
+
 extern "C" int gt4_vuf_selftest();
 int wmain(int argc, wchar_t** argv)
 {
+    signal(SIGABRT, AbortHandler);
     // The game's threads, the device threads and the renderer hand work to one another many times a
     // frame; on a busy machine each hand-over would wait behind other programs for a time slice (the
     // intro movie drops to two thirds speed with the processors loaded). Run ahead of normal work.

@@ -1,5 +1,6 @@
 // The EE kernel, natively (src/hal/kernel.cpp).
 #pragma once
+#include <chrono>
 #include <cstdint>
 
 namespace hal
@@ -21,6 +22,7 @@ void SetVideoMode(int interlace, int mode, int field);
 void KernelInit();      // before the game's start-up sequence, on the thread that runs it
 void KernelDescribe();  // log the threads (watchdog)
 uint64_t VsyncCount();
+std::chrono::steady_clock::time_point LastVblankTime(); // when the last VBLANK was due
 // Game time in seconds: vsyncs / 59.94. The test aids (GT4_INPUT, GT4_SHOT, GT4_RUN_SECONDS)
 // run on it, so a scripted route lands on the same frames whatever the speed or host load.
 double GameSeconds();

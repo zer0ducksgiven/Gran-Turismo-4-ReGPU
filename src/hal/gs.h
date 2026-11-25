@@ -43,6 +43,10 @@ struct GsPrim
     uint64_t xyoffset; // XYOFFSET of the drawing context (the vertices already have it removed)
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
+    // the VU1 batch that drew it (hal::GsBatch, 0: not VU1: PATH2/3) and the index of its completing
+    // vertex within the batch: the same object's primitive in the next frame has the same pair
+    uint64_t batch = 0;
+    uint32_t vtx = 0;
     int tex = -1;      // GsFrame::textures index: the texture as local memory held it at this draw
     int fbTex = -1;    // or: the texture is a frame buffer drawn earlier, this FBP in blocks (feedback)
     // or: an 8-bit indexed texture whose indices or CLUT are in pages a frame buffer draw wrote
@@ -53,6 +57,10 @@ struct GsPrim
     uint32_t memIdxFbw = 0, memClutFbw = 0;
     int memIdx = -1, memPal = -1;
     bool Mem() const { return memIdxFbp >= 0 || memClutFbp >= 0; }
+    // Kick sets every field: Fill skips the zeroing value-initialisation does first
+    struct Fill {};
+    GsPrim() = default;
+    explicit GsPrim(Fill) {}
 };
 struct GsFrame
 {
@@ -64,14 +72,26 @@ struct GsFrame
     uint64_t smode2 = 0;     // SMODE2: INT (bit 0), FFMD (bit 1)
     uint64_t number = 0;
     uint64_t sync = 0;       // not 0: closed early for a readback of what it drew (GsSyncDone once copied out)
+    int64_t presentAt = 0;   // not 0: show it no earlier than this (steady_clock ns; the high frame rate loop's half-frame picture)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
 bool GsTakeFrame(GsFrame& out);
+void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
-void GsEndFrame(); // VBLANK (src/hal/kernel.cpp): queued to the GS thread (src/hal/gif.cpp)
-void GsCloseFrame(const uint64_t priv[4]); // the GS thread's end of frame
+// Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
+// picture (func_001016E8 override): Tick right after the VBLANK flip, Mid half a frame later.
+// While those come, the VBLANK closes no frame: the game says when each picture is shown.
+enum class GsClose { Vblank, Tick, Mid };
+void GsEndFrame(GsClose why = GsClose::Vblank); // queued to the GS thread (src/hal/gif.cpp)
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0); // the GS thread's end of frame
 void GsDrain(); // waits until the GS thread has processed everything queued
+void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)
+void GsBusyResume();
+void GsBusyThread(int which); // the calling thread's busy clock: 2 the GS back thread
+void GsFlushFront(); // the GS thread's records so far go to the back thread (src/hal/gs.cpp)
+void GsBackDrain();  // waits until the back thread has processed everything flushed
+void GsBatch(uint64_t key); // GS thread: the packets that follow come from this VU1 batch (0: none)
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
 }

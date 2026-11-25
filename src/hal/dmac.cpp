@@ -194,6 +194,8 @@ void RunChannelLocked(int ch)
                 hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
             bool end = false;
             const bool isRef = id == 0 || id == 3 || id == 4;
+            if (ch == 1 && isRef)
+                hal::Vif1RefSource(addr, qwc); // a model's data: the identity of the VU1 batches it feeds
             switch (id)
             {
             case 0: Deliver(ch, DataSource(addr, spr), qwc); end = true; break;                  // refe

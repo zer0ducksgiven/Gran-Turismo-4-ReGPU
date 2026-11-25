@@ -10,6 +10,7 @@
 #include "hal/gs_mem.h"
 
 #include <intrin.h>
+#include <smmintrin.h>
 
 #include <cmath>
 #include <cstdarg>
@@ -20,16 +21,22 @@
 #include <mutex>
 #include <algorithm>
 #include <condition_variable>
+#include <deque>
 #include <unordered_map>
 
+#include <windows.h>
+
+#include "hal/bytes.h"
 #include "hal/kernel.h"
 #include "host/log.h"
+#include "host/settings.h"
 #include <chrono>
 
 namespace
 {
 std::mutex g_mutex;
 std::condition_variable g_frameReady;
+std::condition_variable g_frameTaken; // the renderer took the finished frame (FinishBuilding's back-pressure)
 // local -> host readbacks: the rectangles read back so far, and what the renderer drew in them
 // Rectangles read back once per screen change are mirrored from the start: a one-off read before the
 // renderer has copied one out got the bytes last uploaded there instead. GT4 captures both display
@@ -63,6 +70,7 @@ hal::GsVertex g_queue[3];
 int g_queued = 0;
 hal::GsFrame g_building, g_done;
 bool g_haveDone = false;
+unsigned g_doneFrames = 0; // frames g_done holds: more than one when the renderer fell behind
 uint64_t g_frameNumber = 0;
 uint64_t g_primCount = 0, g_uploadCount = 0;
 // Decoded textures kept across uploads and frames. An entry stays valid until an upload touches
@@ -82,18 +90,38 @@ uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
 // decoded textures by a hash of TEX0, TEXA and the bytes of every page they were read from
 std::unordered_map<uint64_t, std::pair<std::shared_ptr<hal::GsTexture>, bool>> g_texByContent;
 size_t g_texByContentBytes = 0; // their pixels (a 32-bit process: kept under 96 MB)
+// 16 lanes of 32-bit multiply-xorshift over the 8 KB page, folded to 64 bits: 64-bit multiplies
+// are library calls in a 32-bit build, and this ran on every texture whose pages were rewritten
 uint64_t PageHash(uint64_t h, const uint8_t* page)
 {
-    uint64_t a = h, b = h ^ 0xC2B2AE3D27D4EB4Full;
-    const uint64_t* q = reinterpret_cast<const uint64_t*>(page);
-    for (int i = 0; i < 1024; i += 2)
+    const __m128i seed = _mm_set_epi32(int(uint32_t(h >> 32) ^ 0x27D4EB4Fu), int(uint32_t(h) ^ 0x165667B1u), int(uint32_t(h >> 32) ^ 0x9E3779B1u), int(uint32_t(h)));
+    __m128i a = seed, b = _mm_xor_si128(seed, _mm_set1_epi32(int(0x85EBCA77u))), c = _mm_xor_si128(seed, _mm_set1_epi32(int(0xC2B2AE3Du))),
+            d = _mm_xor_si128(seed, _mm_set1_epi32(int(0x61C88647u)));
+    const __m128i p1 = _mm_set1_epi32(int(0x9E3779B1u)), p2 = _mm_set1_epi32(int(0x85EBCA77u));
+    const __m128i* q = reinterpret_cast<const __m128i*>(page);
+    for (int i = 0; i < 512; i += 4)
     {
-        a = (a ^ q[i]) * 0x9E3779B97F4A7C15ull;
-        b = (b ^ q[i + 1]) * 0xC2B2AE3D27D4EB4Full;
-        a ^= a >> 29;
-        b ^= b >> 31;
+        a = _mm_mullo_epi32(_mm_xor_si128(a, _mm_loadu_si128(q + i)), p1);
+        b = _mm_mullo_epi32(_mm_xor_si128(b, _mm_loadu_si128(q + i + 1)), p2);
+        c = _mm_mullo_epi32(_mm_xor_si128(c, _mm_loadu_si128(q + i + 2)), p1);
+        d = _mm_mullo_epi32(_mm_xor_si128(d, _mm_loadu_si128(q + i + 3)), p2);
+        a = _mm_xor_si128(a, _mm_srli_epi32(a, 15));
+        b = _mm_xor_si128(b, _mm_srli_epi32(b, 13));
+        c = _mm_xor_si128(c, _mm_srli_epi32(c, 16));
+        d = _mm_xor_si128(d, _mm_srli_epi32(d, 14));
     }
-    return a ^ (b * 0x165667B19E3779F9ull);
+    alignas(16) uint32_t lanes[16];
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes), a);
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 4), b);
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 8), c);
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 12), d);
+    uint64_t x = h ^ 0xCBF29CE484222325ull;
+    for (int k = 0; k < 16; k += 2)
+    {
+        x = (x ^ (uint64_t(lanes[k + 1]) << 32 | lanes[k])) * 0x9E3779B97F4A7C15ull;
+        x ^= x >> 29;
+    }
+    return x;
 }
 // g_uploadCount + 1 at the last draw into the frame buffer that starts at each page: a texture read
 // there after that, with no upload in between, reads what was drawn (the renderer's target), not
@@ -103,6 +131,7 @@ uint64_t g_fbDrawn[512];
 // page since makes local memory current again): its FBP in blocks and FBW
 struct PageDraw { uint64_t stamp; uint32_t fbp, fbw; };
 PageDraw g_pageDrawn[512];
+uint32_t g_pageDraws[512]; // draws into each page (ClutLoad's memo: a CLUT made of what was drawn)
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
 uint64_t g_buildSerial = 0; // identifies the frame being built
 uint64_t g_clutVersion = 0, g_fbDrawnVersion = 0; // bumped on every CLUT load / g_fbDrawn change (Kick's memo)
@@ -124,6 +153,18 @@ uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
 
 // image transfer state
 uint32_t g_trxX = 0, g_trxY = 0, g_trxLeft = 0;
+// what the CLUT that TEX0 names was read from: its first and last entries' pages, as their changing
+// uploads and every draw into them leave them (ClutLoad skips a load of the same entries from the same bytes)
+uint64_t ClutPagesVersion(uint64_t tex0)
+{
+    const uint32_t cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
+    const uint32_t fmt = cpsm == 0 ? 0 : cpsm == 0xA ? 0x0A : 0x02;
+    const uint32_t a = PageOf(fmt, cbp, 1, 0, 0) & 511, b = PageOf(fmt, cbp, 1, 15, 15) & 511;
+    uint64_t v = g_pageStamp[a] * 0x9E3779B1u ^ g_pageDraws[a] ^ uint64_t(a) << 48;
+    if (b != a)
+        v = (v ^ g_pageStamp[b] * 0x85EBCA77u ^ uint64_t(g_pageDraws[b]) << 20 ^ uint64_t(b) << 56) + 1;
+    return v;
+}
 
 float AsFloat(uint32_t v)
 {
@@ -218,6 +259,7 @@ void MarkDrawnPages(const hal::GsPrim& p)
         for (uint32_t px = uint32_t(x0) / 64; px <= uint32_t(x1) / 64 && px < pw; px++)
         {
             PageDraw& d = g_pageDrawn[(fbp / 32 + py * pw + px) & 511];
+            g_pageDraws[(fbp / 32 + py * pw + px) & 511]++;
             if (d.stamp != stamp || d.fbp != fbp || d.fbw != fbw)
                 d = { stamp, fbp, fbw }, g_fbDrawnVersion++;
         }
@@ -299,8 +341,47 @@ bool MemTexture(hal::GsPrim& p)
     return true;
 }
 
+// The GS work runs on two threads. The front (the GS thread, src/hal/gif.cpp) takes the GIF data:
+// register writes, the vertex queue, primitives as they complete with the register state they
+// carry. The back thread takes what reads or writes local memory and the frame being built, in the
+// front's order: each primitive's texture (the lookups, decodes and page bookkeeping), CLUT loads,
+// uploads, and the frames' close. They go over as records in chunks (GsFlushFront).
+enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose };
+struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
+struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad; };
+struct BackQueue
+{
+    std::mutex m;
+    std::condition_variable work, space, idle;
+    std::deque<hal::Bytes> chunks;
+    std::vector<hal::Bytes> spare;
+    size_t bytes = 0;
+    bool busy = false, started = false;
+} g_bq;
+constexpr size_t kChunk = 512u << 10, kBackLimit = 32u << 20;
+hal::Bytes g_out; // the front's chunk being filled
+// a record of `bytes` payload (8-byte aligned), valid until the next one
+uint8_t* OutRecord(uint32_t type, uint32_t bytes)
+{
+    if (g_out.size() >= kChunk)
+        hal::GsFlushFront();
+    if (g_out.capacity() < kChunk)
+        g_out.reserve(kChunk + kChunk / 2);
+    const size_t at = g_out.size();
+    g_out.resize(at + 8 + ((size_t(bytes) + 7) & ~size_t(7)));
+    uint8_t* r = g_out.data() + at;
+    memcpy(r, &type, 4);
+    memcpy(r + 4, &bytes, 4);
+    return r + 8;
+}
+
+uint64_t g_batch = 0;     // GsBatch: the key, made unique within the frame by its occurrence
+uint32_t g_batchVtx = 0;  // vertices kicked in this batch so far (drawing or not: ADC culls keep the count)
+std::unordered_map<uint64_t, uint32_t> g_batchSeen; // keys seen this frame, how often
+
 void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
 {
+    g_batchVtx++;
     const int ctx = (Attr() >> 9) & 1; // CTXT
     const uint64_t xyoffset = g_regs[0x18 + ctx];
     hal::GsVertex v;
@@ -338,7 +419,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     }
     if (!drawing || g_queued < need)
         return;
-    hal::GsPrim p{};
+    hal::GsPrim& p = *::new (OutRecord(kBkPrim, sizeof(hal::GsPrim))) hal::GsPrim(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
     p.type = type;
     p.prim = uint32_t(Attr());
     p.tex0 = g_regs[0x06 + ctx];
@@ -357,8 +438,20 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.pabe = g_regs[0x49];
     p.fba = g_regs[0x4A + ctx];
     p.count = need;
+    p.batch = g_batch;
+    p.vtx = g_batchVtx;
     for (int i = 0; i < need; i++)
         p.v[i] = g_queue[i];
+    if (type == 0 || type == 1 || type == 3 || type == 6)
+        g_queued = 0; // lists start over
+}
+
+// The back thread's part of a drawing kick: the primitive into the frame being built, its texture
+// as local memory holds it now, the pages it draws into
+void BackPrim(const hal::GsPrim& src)
+{
+    hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
+    memcpy(static_cast<void*>(&p), &src, sizeof p);
     PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
@@ -379,15 +472,23 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     else if ((p.prim >> 4) & 1) // TME: decode now, from local memory as this draw sees it
     {
         // an indexed texture's colours are the CLUT buffer's entries now: part of the key
-        uint32_t pal[256];
-        uint32_t npal = 0;
-        uint64_t palHash = 0;
-        if (hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)))
+        // (the hash once per CLUT version and palette fields: 64-bit multiplies are library calls here)
+        static uint32_t pal[256];
+        static uint32_t npal = 0;
+        static uint64_t palHash = 0, palVersion = ~0ull, palFields = ~0ull;
+        const uint64_t fields = hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)) ? (p.tex0 & ((0x3Full << 20) | (0xFull << 51) | (0x1Full << 56))) | 1 : 0;
+        if (fields != palFields || (fields && palVersion != g_clutVersion))
         {
-            npal = hal::ClutEntries(g_clut, p.tex0, pal);
-            palHash = 0xCBF29CE484222325ull;
-            for (uint32_t k = 0; k < npal; k++)
-                palHash = (palHash ^ pal[k]) * 0x100000001B3ull;
+            palFields = fields, palVersion = g_clutVersion;
+            npal = 0, palHash = 0;
+            if (fields)
+            {
+                npal = hal::ClutEntries(g_clut, p.tex0, pal);
+                uint32_t h1 = 0x811C9DC5u, h2 = 0x050C5D1Fu;
+                for (uint32_t k = 0; k < npal; k++)
+                    h1 = (h1 ^ pal[k]) * 0x01000193u, h2 = (h2 ^ pal[k]) * 0x2127599Bu, h2 ^= h2 >> 15;
+                palHash = (uint64_t(h2) << 32 | h1) ^ 0xCBF29CE484222325ull;
+            }
         }
         const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull) ^ (palHash * 0xC2B2AE3D27D4EB4Full);
         TexEntry& e = g_texCache[key];
@@ -455,10 +556,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     {
     }
     MarkDrawnPages(p);
-    g_building.prims.push_back(p);
     g_primCount++;
-    if (type == 0 || type == 1 || type == 3 || type == 6)
-        g_queued = 0; // lists start over
 }
 
 // PSMCT32 local memory addressing (GS manual: page 64x32 pixels, blocks of 8x8 in a fixed order,
@@ -478,9 +576,8 @@ uint32_t Address32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
     return ((bp * 64 + page * 2048 + block * 64 + word) * 4) & ((4u << 20) - 1);
 }
 
-void Upload(const uint8_t* data, uint32_t qwc)
+void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg)
 {
-    const uint64_t bitbltbuf = g_regs[0x50], trxreg = g_regs[0x52], trxpos = g_regs[0x51];
     const uint32_t dbp = uint32_t((bitbltbuf >> 32) & 0x3FFF);
     const uint32_t dbw = uint32_t((bitbltbuf >> 48) & 0x3F);
     const uint32_t dpsm = uint32_t((bitbltbuf >> 56) & 0x3F);
@@ -523,14 +620,100 @@ void Upload(const uint8_t* data, uint32_t qwc)
             const uint8_t* blk = hal::gsmem::kBlock32[(y / 8) & 3];
             const uint8_t* col = hal::gsmem::kColumn32[y & 7];
             uint32_t x = dsax + g_trxX;
+            // a block row's 8 pixels are 4 pairs of words 16 bytes apart (columns 0,1 4,5 8,9 12,13
+            // on from the row's first): whole block rows at once
+            __m128i diff8 = _mm_setzero_si128();
             for (uint32_t i = 0; i < run; i++, x++, data += 4)
             {
+                while ((x & 7) == 0 && run - i >= 8)
+                {
+                    uint8_t* d = g_mem + (((rowBase + (x / 64) * 2048 + blk[(x / 8) & 7] * 64 + col[0]) * 4) & hal::gsmem::kMemMask);
+                    const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data));
+                    const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + 16));
+                    const __m128i o0 = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(d)), _mm_loadl_epi64(reinterpret_cast<const __m128i*>(d + 16)));
+                    const __m128i o1 = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(d + 32)), _mm_loadl_epi64(reinterpret_cast<const __m128i*>(d + 48)));
+                    diff8 = _mm_or_si128(diff8, _mm_or_si128(_mm_xor_si128(s0, o0), _mm_xor_si128(s1, o1)));
+                    _mm_storel_epi64(reinterpret_cast<__m128i*>(d), s0);
+                    _mm_storel_epi64(reinterpret_cast<__m128i*>(d + 16), _mm_srli_si128(s0, 8));
+                    _mm_storel_epi64(reinterpret_cast<__m128i*>(d + 32), s1);
+                    _mm_storel_epi64(reinterpret_cast<__m128i*>(d + 48), _mm_srli_si128(s1, 8));
+                    i += 8, x += 8, data += 32;
+                }
+                if (i == run)
+                    break;
                 uint8_t* d = g_mem + (((rowBase + (x / 64) * 2048 + blk[(x / 8) & 7] * 64 + col[x & 7]) * 4) & hal::gsmem::kMemMask);
                 uint32_t nv, ov;
                 memcpy(&nv, data, 4);
                 memcpy(&ov, d, 4);
                 changed |= nv ^ ov;
                 memcpy(d, &nv, 4);
+            }
+            changed |= uint32_t(_mm_movemask_epi8(_mm_cmpeq_epi8(diff8, _mm_setzero_si128())) != 0xFFFF);
+            n -= run;
+            if ((g_trxX += run) == rrw)
+            {
+                g_trxX = 0;
+                g_trxY++;
+            }
+        }
+        if (changed)
+            stamp();
+        return;
+    }
+    // 16, 8 and 4-bit textures (most of the game's): the address once per pixel, the row's tables once
+    // per row, as the 32-bit path (each pixel went through ReadPixel and WritePixel, both addressing)
+    if (dpsm == 0x02 || dpsm == 0x0A || dpsm == 0x13 || dpsm == 0x14)
+    {
+        using namespace hal::gsmem;
+        uint32_t n = uint32_t(std::min<uint64_t>(total / bits, g_trxLeft));
+        g_trxLeft -= n;
+        uint32_t i = 0; // pixels of this chunk done
+        while (n)
+        {
+            const uint32_t y = dsay + g_trxY, run = std::min(n, rrw - g_trxX);
+            uint32_t x = dsax + g_trxX;
+            if (dpsm == 0x13)
+            {
+                const uint32_t rowBase = dbp * 64 + (y / 64) * (dbw >= 2 ? dbw / 2 : 1) * 2048;
+                const uint8_t* blk = kBlock32[(y / 16) & 3];
+                const uint8_t* col = kColumn8[y & 15];
+                for (uint32_t k = 0; k < run; k++, x++, i++)
+                {
+                    uint8_t& d = g_mem[((rowBase + (x / 128) * 2048 + blk[(x / 16) & 7] * 64) * 4 + col[x & 15]) & kMemMask];
+                    changed |= uint32_t(d ^ data[i]);
+                    d = data[i];
+                }
+            }
+            else if (dpsm == 0x14)
+            {
+                const uint32_t rowBase = dbp * 64 + (y / 128) * (dbw >= 2 ? dbw / 2 : 1) * 2048;
+                const uint8_t* blk = kBlock16[(y / 16) & 7];
+                const uint8_t* col = kColumn4[y & 7];
+                const uint32_t half = (y & 8) ? 256 : 0;
+                for (uint32_t k = 0; k < run; k++, x++, i++)
+                {
+                    const uint32_t nib = (((rowBase + (x / 128) * 2048 + blk[(x / 32) & 3] * 64) * 8 + col[x & 31] + half) & (kMemMask * 2 + 1));
+                    const uint32_t v = (data[i >> 1] >> ((i & 1) * 4)) & 0xF;
+                    uint8_t& b = g_mem[nib >> 1];
+                    const uint32_t sh = (nib & 1) * 4;
+                    changed |= ((b >> sh) & 0xF) ^ v;
+                    b = uint8_t((b & ~(0xF << sh)) | (v << sh));
+                }
+            }
+            else
+            {
+                const uint32_t rowBase = dbp * 64 + (y / 64) * (dbw ? dbw : 1) * 2048;
+                const uint8_t* blk = dpsm == 0x0A ? kBlock16S[(y / 8) & 7] : kBlock16[(y / 8) & 7];
+                const uint8_t* col = kColumn16[y & 7];
+                for (uint32_t k = 0; k < run; k++, x++, i++)
+                {
+                    uint8_t* d = g_mem + (((rowBase + (x / 64) * 2048 + blk[(x / 16) & 3] * 64) * 4 + col[x & 15] * 2) & kMemMask);
+                    uint16_t nv, ov;
+                    memcpy(&nv, data + size_t(i) * 2, 2);
+                    memcpy(&ov, d, 2);
+                    changed |= uint32_t(nv ^ ov);
+                    memcpy(d, &nv, 2);
+                }
             }
             n -= run;
             if ((g_trxX += run) == rrw)
@@ -584,14 +767,13 @@ void GsWrite(int address, uint64_t value)
     case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, true); break;
     case 0x0C: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), false); break;
     case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, false); break;
-    case 0x06: case 0x07: hal::ClutLoad(g_mem, value, g_clut), g_clutVersion++; break; // TEX0: CLUT load by CLD
+    case 0x06: case 0x07: memcpy(OutRecord(kBkClut, 8), &value, 8); break; // TEX0: CLUT load by CLD (the back thread's)
     case 0x16: case 0x17: // TEX2: TEX0's PSM and CLUT fields, then the load
     {
         const uint64_t m = (0x3Full << 20) | (0x7FFFFFFull << 37);
         uint64_t& t0 = g_regs[address - 0x10];
         t0 = (t0 & ~m) | (value & m);
-        hal::ClutLoad(g_mem, t0, g_clut);
-        g_clutVersion++;
+        memcpy(OutRecord(kBkClut, 8), &t0, 8);
         break;
     }
     case 0x1A: case 0x1B: break; // PRMODECONT, PRMODE: primitive attributes come from PRIM
@@ -606,13 +788,9 @@ void GsWrite(int address, uint64_t value)
             raise = true;
         break;
     }
-    case 0x53: // TRXDIR: start of a transfer
-    {
-        const uint64_t trxreg = g_regs[0x52];
-        g_trxX = g_trxY = 0;
-        g_trxLeft = uint32_t(trxreg & 0xFFF) * uint32_t((trxreg >> 32) & 0xFFF);
+    case 0x53: // TRXDIR: start of a transfer (the back thread's)
+        memcpy(OutRecord(kBkTrx, 8), &g_regs[0x52], 8);
         break;
-    }
     default: break;
     }
     if (raise)
@@ -725,7 +903,10 @@ void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px)
 
 void GsImage(const uint8_t* data, uint32_t qwc)
 {
-    Upload(data, qwc);
+    const ImageRec h{ g_regs[0x50], g_regs[0x51], g_regs[0x52], qwc, 0 };
+    uint8_t* r = OutRecord(kBkImage, uint32_t(sizeof h + size_t(qwc) * 16));
+    memcpy(r, &h, sizeof h);
+    memcpy(r + sizeof h, data, size_t(qwc) * 16);
 }
 
 static std::atomic<uint64_t> g_frameTicks{ 0 };
@@ -733,7 +914,10 @@ uint64_t g_lastPriv[4];
 uint64_t g_syncWant = 0, g_syncGot = 0;
 std::condition_variable g_syncCv;
 std::chrono::steady_clock::time_point g_lastTake{}; // when the renderer last took a frame (none running: nothing to wait for)
-void FinishBuilding();
+void FinishBuilding(std::unique_lock<std::mutex>& lock);
+// The primitive arrays are some 12 MB a frame: allocated anew, each frame's first touch of every
+// page faulted (a fresh zero page from the system), on the GS thread. They go round instead.
+std::vector<std::vector<hal::GsPrim>> g_primPool;
 
 // A readback of a frame buffer the frame being built draws into: that frame goes to the renderer
 // early (shown with the last VBLANK's display registers) and this waits until it has been drawn
@@ -757,8 +941,11 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp)
     g_building.display = g_lastPriv[3];
     g_building.number = g_frameNumber++;
     const uint64_t want = g_building.sync = ++g_syncWant;
-    FinishBuilding();
-    return g_syncCv.wait_for(lock, std::chrono::milliseconds(1000), [want] { return g_syncGot >= want; });
+    FinishBuilding(lock);
+    GsBusyPause();
+    const bool got = g_syncCv.wait_for(lock, std::chrono::milliseconds(1000), [want] { return g_syncGot >= want; });
+    GsBusyResume();
+    return got;
 }
 
 void GsSyncDone(uint64_t sync)
@@ -773,50 +960,211 @@ double FrameSeconds() { return double(g_frameTicks) / 59.94; }
 
 // VBLANK, on the GS thread in order with the GIF data: PMODE, SMODE2, DISPFB2, DISPLAY2 as they
 // were at the VBLANK
-void GsCloseFrame(const uint64_t priv[4])
+void GsBatch(uint64_t key)
 {
-    std::lock_guard lock(g_mutex);
+    g_batchVtx = 0;
+    if (!key)
+    {
+        g_batch = 0;
+        return;
+    }
+    const uint32_t n = g_batchSeen[key]++;
+    g_batch = n ? (key ^ (uint64_t(n) * 0x9E3779B97F4A7C15ull)) | 1 : key;
+}
+
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt);
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt)
+{
+    g_batchSeen.clear();
+    CloseRec c{};
+    memcpy(c.priv, priv, sizeof c.priv);
+    c.presentAt = presentAt;
+    c.why = uint32_t(why);
+    memcpy(OutRecord(kBkClose, sizeof c), &c, sizeof c);
+    GsFlushFront();
+}
+
+void RunBack(const uint8_t* p, const uint8_t* end)
+{
+    while (p < end)
+    {
+        uint32_t type, bytes;
+        memcpy(&type, p, 4);
+        memcpy(&bytes, p + 4, 4);
+        const uint8_t* d = p + 8;
+        p = d + ((size_t(bytes) + 7) & ~size_t(7));
+        switch (type)
+        {
+        case kBkPrim: BackPrim(*reinterpret_cast<const GsPrim*>(d)); break;
+        case kBkClut:
+        {
+            uint64_t t0;
+            memcpy(&t0, d, 8);
+            g_clutVersion += hal::ClutLoad(g_mem, t0, g_clut, ClutPagesVersion(t0)); // (a version only when it changed)
+            break;
+        }
+        case kBkTrx:
+        {
+            uint64_t trxreg;
+            memcpy(&trxreg, d, 8);
+            g_trxX = g_trxY = 0;
+            g_trxLeft = uint32_t(trxreg & 0xFFF) * uint32_t((trxreg >> 32) & 0xFFF);
+            break;
+        }
+        case kBkImage:
+        {
+            ImageRec h;
+            memcpy(&h, d, sizeof h);
+            Upload(d + sizeof h, h.qwc, h.bitbltbuf, h.trxpos, h.trxreg);
+            break;
+        }
+        default:
+        {
+            CloseRec c;
+            memcpy(&c, d, sizeof c);
+            BackClose(c.priv, GsClose(c.why), c.presentAt);
+            break;
+        }
+        }
+    }
+}
+
+DWORD WINAPI GsBackThread(void*)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    GsBusyThread(2);
+    Bytes chunk;
+    for (;;)
+    {
+        {
+            std::unique_lock lock(g_bq.m);
+            if (chunk.capacity())
+            {
+                chunk.clear();
+                if (g_bq.spare.size() < 64) // enough to go round a full queue: fresh ones fault their pages in
+                    g_bq.spare.push_back(std::move(chunk));
+                chunk = Bytes();
+            }
+            g_bq.busy = false;
+            if (g_bq.chunks.empty())
+                g_bq.idle.notify_all();
+            GsBusyPause();
+            g_bq.work.wait(lock, [] { return !g_bq.chunks.empty(); });
+            GsBusyResume();
+            chunk = std::move(g_bq.chunks.front());
+            g_bq.chunks.pop_front();
+            g_bq.bytes -= chunk.size();
+            g_bq.busy = true;
+            g_bq.space.notify_all();
+        }
+        RunBack(chunk.data(), chunk.data() + chunk.size());
+    }
+}
+
+void GsFlushFront()
+{
+    if (g_out.empty())
+        return;
+    std::unique_lock lock(g_bq.m);
+    if (!g_bq.started)
+    {
+        g_bq.started = true;
+        CloseHandle(CreateThread(nullptr, 0, GsBackThread, nullptr, 0, nullptr));
+    }
+    if (g_bq.bytes >= kBackLimit)
+    {
+        GsBusyPause();
+        g_bq.space.wait(lock, [] { return g_bq.bytes < kBackLimit; });
+        GsBusyResume();
+    }
+    g_bq.bytes += g_out.size();
+    g_bq.chunks.push_back(std::move(g_out));
+    g_out = Bytes();
+    if (!g_bq.spare.empty())
+    {
+        g_out = std::move(g_bq.spare.back());
+        g_bq.spare.pop_back();
+    }
+    g_bq.work.notify_one();
+}
+
+void GsBackDrain()
+{
+    std::unique_lock lock(g_bq.m);
+    g_bq.idle.wait(lock, [] { return g_bq.chunks.empty() && !g_bq.busy; });
+}
+
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
+{
+    std::unique_lock lock(g_mutex);
+    // the high frame rate loop's pictures (GsClose::Tick/Mid): while they come (within 2 VBLANKs)
+    // each is a frame of its own and the VBLANK closes none; one game frame per VBLANK with a Tick
+    static uint64_t vblanks = 0, lastMark = ~0ull, ticksSinceVblank = 0, mids = 0;
+    if (why != GsClose::Vblank)
+    {
+        lastMark = vblanks;
+        ticksSinceVblank += why == GsClose::Tick;
+        mids += why == GsClose::Mid;
+    }
+    const bool marked = lastMark != ~0ull && vblanks - lastMark <= 2;
+    if (why == GsClose::Vblank)
+    {
+        vblanks++;
+        // the game-frame clock (FrameSeconds): one tick per DISPFB2 flip, or per vblank on a screen
+        // that has not flipped for 8 vblanks (a static one)
+        static uint64_t lastFb = 0;
+        static unsigned still = 0;
+        if (marked ? ticksSinceVblank != 0 : priv[2] != lastFb)
+            lastFb = priv[2], still = 0, g_frameTicks++;
+        else if (++still > 8)
+            g_frameTicks++;
+        // GT4_PROF: game frames (DISPFB2 flips, or Tick pictures) per 5 s of vblanks
+        static const bool prof = getenv("GT4_PROF") != nullptr;
+        static uint64_t profFb = 0, profVblanks = 0, flips = 0;
+        if (prof)
+        {
+            profVblanks++;
+            if (marked ? ticksSinceVblank != 0 : priv[2] != profFb)
+                flips++, profFb = priv[2];
+            if (profVblanks == 300)
+            {
+                Log("gameframes: %llu flips in 300 vblanks, %llu half-frame pictures", flips, mids);
+                profVblanks = flips = mids = 0;
+            }
+        }
+        ticksSinceVblank = 0;
+        if (marked)
+            return;
+    }
     g_building.pmode = priv[0];
     g_building.smode2 = priv[1];
     g_building.displayFb = priv[2];
     g_building.display = priv[3];
     g_building.number = g_frameNumber++;
+    g_building.presentAt = presentAt;
     memcpy(g_lastPriv, priv, sizeof g_lastPriv);
-    // the game-frame clock (FrameSeconds): one tick per DISPFB2 flip, or per vblank on a screen
-    // that has not flipped for 8 vblanks (a static one)
-    {
-        static uint64_t lastFb = 0;
-        static unsigned still = 0;
-        if (priv[2] != lastFb)
-            lastFb = priv[2], still = 0, g_frameTicks++;
-        else if (++still > 8)
-            g_frameTicks++;
-    }
-    // GT4_PROF: game frames (DISPFB2 flips) per 5 s of vblanks
-    {
-        static const bool prof = getenv("GT4_PROF") != nullptr;
-        static uint64_t lastFb = 0, vblanks = 0, flips = 0;
-        if (prof)
-        {
-            vblanks++;
-            if (priv[2] != lastFb)
-                flips++, lastFb = priv[2];
-            if (vblanks == 300)
-            {
-                Log("gameframes: %llu flips in 300 vblanks", flips);
-                vblanks = flips = 0;
-            }
-        }
-    }
-    FinishBuilding();
+    FinishBuilding(lock);
 }
 
 // The frame being built goes to the renderer (g_mutex held)
-void FinishBuilding()
+void FinishBuilding(std::unique_lock<std::mutex>& lock)
 {
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
-    if (g_haveDone && !g_done.prims.empty())
+    // Four frames at most: a renderer slower than the game (a loaded machine, ~2.6M primitives a
+    // second at car select) drew ever bigger merged frames ever more slowly, until a merge of
+    // millions of primitives ran out of memory. Past that the GS waits, as a busy GS stalls the PS2.
+    // (The high frame rate loop's two pictures a step to a 60 Hz display with vsync merge in pairs:
+    // a limit of two held the GS back about every other picture, and with it the game.)
+    if (g_haveDone && g_doneFrames >= 4 && std::chrono::steady_clock::now() - g_lastTake < std::chrono::seconds(1))
+    {
+        GsBusyPause();
+        g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone; });
+        GsBusyResume();
+    }
+    const bool merge = g_haveDone && !g_done.prims.empty();
+    const unsigned frames = merge ? g_doneFrames + 1 : 1;
+    if (merge)
     {
         g_building.sync = std::max(g_building.sync, g_done.sync);
         const int base = int(g_done.textures.size());
@@ -839,10 +1187,16 @@ void FinishBuilding()
         g_building.prims = std::move(g_done.prims);
     }
     g_done = std::move(g_building);
+    g_doneFrames = frames;
     g_haveDone = true;
     g_frameReady.notify_one();
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size();
     g_building = {};
+    if (!g_primPool.empty())
+    {
+        g_building.prims = std::move(g_primPool.back());
+        g_primPool.pop_back();
+    }
     g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
     g_building.textures.reserve(textures + textures / 4);
     g_buildSerial++;
@@ -858,6 +1212,16 @@ bool GsWaitFrame(unsigned ms)
     return g_frameReady.wait_for(lock, std::chrono::milliseconds(ms), [] { return g_haveDone; });
 }
 
+void GsRecycle(GsFrame& done)
+{
+    if (done.prims.capacity() == 0)
+        return;
+    done.prims.clear();
+    std::lock_guard lock(g_mutex);
+    if (g_primPool.size() < 3)
+        g_primPool.push_back(std::move(done.prims));
+}
+
 bool GsTakeFrame(GsFrame& out)
 {
     std::lock_guard lock(g_mutex);
@@ -866,6 +1230,7 @@ bool GsTakeFrame(GsFrame& out)
     out = std::move(g_done);
     g_haveDone = false;
     g_lastTake = std::chrono::steady_clock::now();
+    g_frameTaken.notify_all();
     return true;
 }
 
@@ -889,6 +1254,43 @@ extern "C" int gt4_trace_race(void)
     static const int on = getenv("GT4_TRACE_RACE") != nullptr;
     return on;
 }
+// The high frame rate loop (src/game/override/startup/unit_00101400/func_001016E8.cpp):
+// whether it is on (frame_interpolation in gt4.ini; GT4_HFR=0/1 for test runs), the VBLANK
+// count, a picture shown (tick: the VBLANK flip, else the half-frame one), the wait for the half.
+extern "C" int gt4_hfr_on(void)
+{
+    static const int on = getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : GetSettings().frameInterpolation;
+    return on;
+}
+extern "C" float gt4_hfr_fixed(void) // GT4_HFR_RATE (test runs): a fixed share of steps drawn twice
+{
+    static const float r = getenv("GT4_HFR_RATE") ? float(atof(getenv("GT4_HFR_RATE"))) : -1.0f;
+    return r;
+}
+extern "C" unsigned gt4_hfr_vsyncs(void) { return unsigned(hal::VsyncCount()); }
+extern "C" unsigned gt4_hfr_now_us(void)
+{
+    return unsigned(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+// GT4_PROF: the loop's share of steps drawn twice and its VBLANK wait, every 300 steps
+extern "C" void gt4_hfr_stats(int twice, unsigned slackUs, int missed, unsigned cost, int steps)
+{
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    static unsigned n = 0, n2 = 0, misses = 0, low = 0, stepped = 0;
+    static uint64_t slack = 0, costs = 0, fromVs = 0;
+    if (!prof)
+        return;
+    if (n == 0)
+        fromVs = hal::VsyncCount() - 1;
+    n++, n2 += twice != 0, slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += cost, stepped += unsigned(steps);
+    if (n == 300)
+    {
+        Log("hfr: %u of 300 steps drawn twice, %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), a doubled step predicted at %.2f ms",
+            n2, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0);
+        n = n2 = misses = low = stepped = 0, slack = costs = 0;
+    }
+}
+extern "C" void gt4_hfr_shown(int tick) { hal::GsEndFrame(tick ? hal::GsClose::Tick : hal::GsClose::Mid); }
 extern "C" unsigned gt4_trace_frame(void)
 {
     return unsigned(*reinterpret_cast<volatile uint64_t*>(&g_frameNumber));

@@ -14,6 +14,7 @@ extern "C" void RaceOrganization__racePreUpdate(void *);
 extern "C" void RaceDisplayLapDiffEvent__structor_2(void *);
 extern "C" void func_003C0F40(void *,float,float);
 extern "C" int RaceBase__updateReplayEndingFrames(void *);
+extern "C" int gt4port_hfr_steps; /* startup func_001016E8 */
 static inline char *get(char *s,int off,int a) { R *e=(R *)(F(s,char *,0x64)+off); return e->fn(s+e->delta,a); }
 static inline bool exceeds(int n,int limit) { return n>limit; }
 extern "C" void RaceBase__updateRace(char *s) {
@@ -26,6 +27,7 @@ extern "C" void RaceBase__updateRace(char *s) {
   V *e=(V *)(F(p,char *,4)+0x10); e->fn(p+e->delta);
   if(F(s,int,0xcd0)==0) RaceCourse__update((unsigned)F(s,int,0xcc8)>=2);
   float dt=0x1.11111p-6f;
+  gt4port_hfr_steps++; /* port: a simulation step this frame (the high frame rate loop interpolates only then) */
   func_00394D80(F(F(s,char *,0x6c),void *,0x80),dt);
   char *a=F(F(F(s,char *,0x6c),char *,0x80),char *,4);
   DynamicsConductor__Update(F(a,void *,0x80),a);

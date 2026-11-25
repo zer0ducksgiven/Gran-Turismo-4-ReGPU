@@ -58,12 +58,19 @@ void func_004A5400(...);
 void func_004A7454(...);
 void func_004A7698(char *);
 }
+extern "C" f32 gt4port_hfr_t;  /* startup func_001016E8 */
+extern "C" s32 gt4port_hfr_race;
 static inline bool hasFlag(char *obj, s32 mask) { return (I(obj, 0x10) & mask) != 0; }
 static inline void setFlare(s32 on) { D_00621D24 = on; }
 static inline V *entry(char *p, int off) { return (V *)(P(p, 0) + off); }
 static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off); }
 
 extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t, s32 car) {
+    /* port: the high frame rate loop (startup func_001016E8) draws the world twice a step: once
+       half a step back. t is the game's own: 0 the current step, 1 the one before (the car and
+       camera state getters blend old * t + new * (1 - t)). */
+    gt4port_hfr_race = 1;
+    t += gt4port_hfr_t;
     f32 one = 1.0f;
     char *course = P(P(P(self, 0x6C), 0x80), 4);
     char *scene = P(course, 0x80);

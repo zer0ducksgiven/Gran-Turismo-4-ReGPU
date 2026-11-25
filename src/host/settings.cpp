@@ -82,6 +82,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "fullscreen") s.fullscreen = ParseBool(value);
         else if (key == "vsync") s.vsync = ParseBool(value);
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
+        else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "render_scale") s.renderScale = std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
         else if (key == "disc") s.disc = value;
         else if (key == "aspect")
@@ -91,6 +92,6 @@ void LoadSettings(const std::filesystem::path& ini)
     }
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
-    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
-        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.renderScale);
+    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
+        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.renderScale);
 }

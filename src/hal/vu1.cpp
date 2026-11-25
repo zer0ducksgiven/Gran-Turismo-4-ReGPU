@@ -11,6 +11,9 @@
 #include <map>
 #include <set>
 
+#include <smmintrin.h>
+
+#include "hal/gif.h"
 #include "hal/vu1_rt.h"
 #include "host/log.h"
 
@@ -128,6 +131,34 @@ uint32_t Field(const uint8_t* src, uint32_t vl, uint32_t idx, bool usn)
     }
 }
 
+// one element of an UNPACK as the four words it writes (no mask, normal mode), in an SSE register:
+// V1 repeats x, V2 is xyxy, V3 leaves w zero (as Field's loop did)
+template <uint32_t VN, uint32_t VL, bool USN>
+__m128i UnpackElement(const uint8_t* src)
+{
+    constexpr uint32_t bytes = (4u >> VL) * (VN + 1);
+    __m128i x;
+    if constexpr (bytes == 16)
+        x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src));
+    else
+    {
+        alignas(16) uint8_t b[16] = {};
+        memcpy(b, src, bytes);
+        x = _mm_load_si128(reinterpret_cast<const __m128i*>(b));
+    }
+    if constexpr (VL == 1)
+        x = USN ? _mm_cvtepu16_epi32(x) : _mm_cvtepi16_epi32(x);
+    else if constexpr (VL == 2)
+        x = USN ? _mm_cvtepu8_epi32(x) : _mm_cvtepi8_epi32(x);
+    if constexpr (VN == 0)
+        x = _mm_shuffle_epi32(x, _MM_SHUFFLE(0, 0, 0, 0));
+    else if constexpr (VN == 1)
+        x = _mm_shuffle_epi32(x, _MM_SHUFFLE(1, 0, 1, 0));
+    else if constexpr (VN == 2)
+        x = _mm_insert_epi32(x, 0, 3);
+    return x;
+}
+
 // Unpack without mask, offset/difference mode or filling writes (nearly every UNPACK GT4 sends):
 // the generic loop's mask-0 mode-0 stores, with the element format fixed at compile time
 template <uint32_t VN, uint32_t VL, bool USN>
@@ -137,13 +168,7 @@ void UnpackPlain(const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, u
     uint32_t cycle = 0;
     for (uint32_t n = 0; n < num; n++, src += bytesPer)
     {
-        uint32_t v[4];
-        for (uint32_t j = 0; j <= VN; j++)
-            v[j] = Field(src, VL, j, USN);
-        if (VN == 0) v[1] = v[2] = v[3] = v[0];
-        else if (VN == 1) { v[2] = v[0]; v[3] = v[1]; }
-        else if (VN == 2) v[3] = 0;
-        memcpy(g_data + (addr & 0x3FF) * 16, v, 16);
+        _mm_store_si128(reinterpret_cast<__m128i*>(g_data + (addr & 0x3FF) * 16), UnpackElement<VN, VL, USN>(src));
         addr++;
         if (++cycle == wl)
         {
@@ -153,6 +178,7 @@ void UnpackPlain(const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, u
         }
     }
 }
+
 template <uint32_t VN, uint32_t VL>
 void UnpackPlainU(bool usn, const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl)
 {
@@ -249,21 +275,30 @@ namespace hal
 uint8_t* Vu1Data() { return g_data; }
 uint8_t* Vu1Micro() { return g_micro; }
 
+uint32_t g_parseCl = 1, g_parseWl = 1; // STCYCL as the VIF1 parse has seen it (the VU1 thread may lag)
 uint32_t Vu1PayloadWords(uint32_t code)
 {
     const uint32_t cmd = code >> 24 & 0x7F, num = code >> 16 & 0xFF;
+    if (cmd == 0x01)
+        g_parseCl = code & 0xFF, g_parseWl = code >> 8 & 0xFF;
     if (cmd == 0x20) return 1;
     if (cmd == 0x30 || cmd == 0x31) return 4;
     if (cmd == 0x4A) return (num ? num : 256) * 2;
     if (cmd >= 0x60)
     {
         const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3, n = num ? num : 256;
-        const uint32_t cl = g_r.cl, wl = g_r.wl ? g_r.wl : 1;
+        const uint32_t cl = g_parseCl, wl = g_parseWl ? g_parseWl : 1;
         const uint32_t data = wl <= cl ? n : (n / wl) * cl + (n % wl < cl ? n % wl : cl);
         const uint32_t bits = vn == 3 && vl == 3 ? 16 : (32u >> vl) * (vn + 1);
         return (data * bits + 31) / 32;
     }
     return 0;
+}
+
+bool Vu1Handles(uint32_t code)
+{
+    const uint32_t cmd = code >> 24 & 0x7F;
+    return (cmd >= 0x01 && cmd <= 0x05) || cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x20 || cmd == 0x30 || cmd == 0x31 || cmd == 0x4A || cmd >= 0x60;
 }
 
 bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
@@ -276,7 +311,7 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     case 0x03: g_r.base = imm & 0x3FF; return true;
     case 0x04: g_r.itops = imm & 0x3FF; return true;
     case 0x05: g_r.mode = imm & 3; return true;
-    case 0x14: case 0x15: MsCal(imm); return true;
+    case 0x14: case 0x15: hal::Vif1BatchStart(imm); MsCal(imm); return true;
     case 0x17: MsCal(0xFFFFFFFF); return true; // MSCNT: continue where the last program stopped
     case 0x20: g_r.mask = p[0]; return true;
     case 0x30: memcpy(g_r.row, p, 16); return true;

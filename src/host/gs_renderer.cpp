@@ -18,9 +18,12 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +31,7 @@
 #include "hal/gs_mem.h"
 #include "log.h"
 #include "png.h"
+#include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
 
@@ -461,6 +465,37 @@ UINT Scale() { return std::max(1u, UINT(GetSettings().renderScale + 0.5f)); }
 // progressive frames, so nothing has to be woven from alternate fields.
 UINT ScaleY() { return Scale() * 2; }
 
+// Retired textures' resources are released on a thread of their own: thousands of them at once
+// took the renderer ~450 ms, which held the game past its VBLANKs.
+void ReleaseLater(std::vector<ComPtr<ID3D12Resource>>&& dead)
+{
+    static std::mutex m;
+    static std::condition_variable cv;
+    static std::vector<ComPtr<ID3D12Resource>> pile;
+    static const bool started = [] {
+        std::thread([] {
+            for (;;)
+            {
+                std::vector<ComPtr<ID3D12Resource>> mine;
+                {
+                    std::unique_lock lock(m);
+                    cv.wait(lock, [] { return !pile.empty(); });
+                    mine.swap(pile);
+                }
+                mine.clear();
+            }
+        }).detach();
+        return true;
+    }();
+    (void)started;
+    {
+        std::lock_guard lock(m);
+        for (auto& r : dead)
+            pile.push_back(std::move(r));
+    }
+    cv.notify_one();
+}
+
 // A descriptor slot. When the heap is full, textures no frame in flight can still read are
 // retired (their slots were handed out again by a plain wrap before, which overwrote live
 // textures' and targets' views: a long-cached CLUT then read some other texture).
@@ -470,11 +505,17 @@ UINT AllocSrv()
         return g_r.nextSrv++;
     if (g_r.freeSrv.empty())
     {
+        std::vector<ComPtr<ID3D12Resource>> dead;
         for (auto it = g_r.textures.begin(); it != g_r.textures.end();)
             if (it->second.lastUse + kFrames < g_r.number)
-                g_r.freeSrv.push_back(it->second.srv), it = g_r.textures.erase(it);
+            {
+                g_r.freeSrv.push_back(it->second.srv);
+                dead.push_back(std::move(it->second.tex));
+                it = g_r.textures.erase(it);
+            }
             else
                 ++it;
+        ReleaseLater(std::move(dead));
         Log("gs renderer: descriptor heap full, %zu textures retired, %zu kept", g_r.freeSrv.size(), g_r.textures.size());
         if (g_r.freeSrv.empty())
             Fatal("gs renderer: out of texture descriptors (%zu textures in use)", g_r.textures.size());
@@ -828,7 +869,16 @@ void GsRendererFrame()
     if (!g_r.ready && !Init())
         return;
     hal::GsFrame f;
+    struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
+    // the high frame rate loop's half-frame picture comes in early: it is shown at its time
+    if (have && f.presentAt)
+    {
+        const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(f.presentAt));
+        const auto now = std::chrono::steady_clock::now();
+        if (at > now && at - now < std::chrono::milliseconds(20))
+            PreciseSleepUntil(at, 300);
+    }
     // The window is presented at the monitor's rate, the game finishes frames at the PS2's: with
     // no new frame, the picture shown last stays up.
     static uint64_t lastPmode, lastSmode2, lastDispFb, lastDisplay;
@@ -857,6 +907,80 @@ void GsRendererFrame()
     Vertex* vb = g_r.vbMapped[g_r.frame];
     UINT used = 0;
     const UINT s = Scale(), sy = ScaleY();
+    // GT4_INTERP_STATS=1: how many primitives have a partner in the previous frame by VU1 batch
+    // identity (GsPrim::batch, vtx), and how far they moved (frame interpolation study)
+    static const bool interpStats = getenv("GT4_INTERP_STATS") != nullptr;
+    if (have && interpStats)
+    {
+        // fixed tables in the image, cleared by generation: a heap churn of maps per frame ran the
+        // 32-bit address space out of big blocks at the car thumbnails (bad_alloc elsewhere)
+        struct Pos { uint64_t key; float x, y; uint32_t gen; uint32_t pad; };
+        struct Bat { uint64_t key; uint32_t vtx; uint32_t gen; };
+        constexpr uint32_t kPos = 1u << 19, kBat = 1u << 16;
+        static Pos pos[2][kPos];
+        static Bat bat[2][kBat];
+        static uint32_t gen = 0; // tables[gen & 1] are the current frame, stamped gen + 1
+        static float moves[100000];
+        static uint32_t nMoves = 0;
+        static uint64_t tot = 0, vu1 = 0, paired = 0, frames = 0, batchKnown = 0, batchKnownSame = 0;
+        Pos* cp = pos[gen & 1]; Pos* pp = pos[(gen + 1) & 1];
+        Bat* cb = bat[gen & 1]; Bat* pb = bat[(gen + 1) & 1];
+        const uint32_t cg = gen + 1, pg = gen; // pg 0 never matches: the tables start at gen 0
+        const auto slot = [](uint64_t k, uint32_t mask) { return uint32_t((k * 0x9E3779B97F4A7C15ull) >> 40) & mask; };
+        const auto batFind = [&](Bat* t, uint32_t g, uint64_t k, bool add) -> Bat* {
+            for (uint32_t i = slot(k, kBat - 1), n = 0; n < kBat; i = (i + 1) & (kBat - 1), n++)
+            {
+                if (t[i].gen != g) { if (!add) return nullptr; t[i] = { k, 0, g }; return &t[i]; }
+                if (t[i].key == k) return &t[i];
+            }
+            return nullptr;
+        };
+        const auto posFind = [&](Pos* t, uint32_t g, uint64_t k, bool add) -> Pos* {
+            for (uint32_t i = slot(k, kPos - 1), n = 0; n < 64; i = (i + 1) & (kPos - 1), n++)
+            {
+                if (t[i].gen != g) { if (!add) return nullptr; t[i] = { k, 0, 0, g, 0 }; return &t[i]; }
+                if (t[i].key == k) return &t[i];
+            }
+            return nullptr;
+        };
+        for (const hal::GsPrim& p : f.prims)
+            if (p.batch)
+                if (Bat* b = batFind(cb, cg, p.batch, true))
+                    b->vtx = std::max(b->vtx, p.vtx);
+        for (const hal::GsPrim& p : f.prims)
+        {
+            tot++;
+            if (!p.batch)
+                continue;
+            vu1++;
+            const uint64_t k = p.batch ^ (uint64_t(p.vtx) * 0xC2B2AE3D27D4EB4Full);
+            const hal::GsVertex& v = p.v[p.count - 1];
+            if (Pos* c = posFind(cp, cg, k, true))
+                c->x = v.x, c->y = v.y;
+            if (const Pos* o = pg ? posFind(pp, pg, k, false) : nullptr)
+            {
+                paired++;
+                if (const float d = std::hypot(v.x - o->x, v.y - o->y); std::isfinite(d) && nMoves < 100000)
+                    moves[nMoves++] = d;
+            }
+            else if (const Bat* b = pg ? batFind(pb, pg, p.batch, false) : nullptr)
+            {
+                const Bat* c = batFind(cb, cg, p.batch, false);
+                batchKnown++, batchKnownSame += c && b->vtx == c->vtx;
+            }
+        }
+        gen++;
+        if (++frames == 300)
+        {
+            std::sort(moves, moves + nMoves);
+            const auto q = [&](double fr) { return nMoves ? moves[size_t(fr * (nMoves - 1))] : 0.0f; };
+            Log("interpstats: %llu prims/frame, %.1f%% from VU1 batches, %.1f%% of those paired; unpaired in a known batch %.1f%% (same vertex total %.1f%%); moved px median %.1f p90 %.1f p99 %.1f",
+                (unsigned long long)(tot / frames), 100.0 * vu1 / tot, vu1 ? 100.0 * paired / vu1 : 0.0, vu1 ? 100.0 * batchKnown / vu1 : 0.0,
+                vu1 ? 100.0 * batchKnownSame / vu1 : 0.0, q(0.5), q(0.9), q(0.99));
+            tot = vu1 = paired = frames = batchKnown = batchKnownSame = 0;
+            nMoves = 0;
+        }
+    }
     if (have)
     {
         // runs of primitives with the same target, texture and blend become one draw
