@@ -1302,8 +1302,11 @@ extern "C" void gt4_hfr_note(int from, int to, int missed, unsigned load, float 
         Log("hfr: %d -> %d pictures a step (%d missed, load %u us, smoothed render %.0f us, EE %.0f us)", from, to, missed, load, render, ee);
 }
 // picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
+static std::atomic<int64_t> g_hfrRaceAt{ 0 };
+int64_t hal::HfrRaceAt() { return g_hfrRaceAt.load(std::memory_order_relaxed); }
 extern "C" void gt4_hfr_shown(int k, int n)
 {
+    g_hfrRaceAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
     if (k == 0)
         hal::GsEndFrame(hal::GsClose::Tick);
     else

@@ -979,7 +979,10 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         if (void* native = hal::NativeFunction(m->Eip))
         {
             if (seen.insert(m->Eip).second)
+            {
                 Log("game: PS2 code pointer 0x%08lX called from %08lX, running its native function", m->Eip, ret);
+                hal::NoteCodePointer(uint32_t(m->Eip));
+            }
             m->Eip = DWORD(uintptr_t(native));
             return EXCEPTION_CONTINUE_EXECUTION;
         }

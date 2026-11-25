@@ -26,5 +26,9 @@ std::chrono::steady_clock::time_point LastVblankTime(); // when the last VBLANK 
 // Game time in seconds: vsyncs / 59.94. The test aids (GT4_INPUT, GT4_SHOT, GT4_RUN_SECONDS)
 // run on it, so a scripted route lands on the same frames whatever the speed or host load.
 double GameSeconds();
+// GT4_SPEED_PC=<hex PS2 address> (test runs): the first native call through that code pointer
+// marks the game time and ends GT4_SPEED there; MarkSeconds is that time, or -1 before it
+void NoteCodePointer(uint32_t pc);
+double MarkSeconds();
 uint32_t ThreadFuncOfHost(unsigned long tid); // the entry of the game thread a host thread runs (0: none)
 }

@@ -328,15 +328,23 @@ DWORD WINAPI TimerThread(void*)
     uint64_t lastV = 0;
     timeBeginPeriod(1);
     // GT4_SPEED=N: the PS2 clock runs N times real time (scripted test runs; the game waits on
-    // vsyncs, so menus, movies and loads go N times faster while the host keeps up)
+    // vsyncs, so menus, movies and loads go N times faster while the host keeps up), until
+    // GT4_SPEED_UNTIL=t game seconds (VBLANKs) if set, real time from there
     const char* sp = getenv("GT4_SPEED");
-    const double speed = sp && atof(sp) > 0 ? atof(sp) : 1.0;
+    double speed = sp && atof(sp) > 0 ? atof(sp) : 1.0;
+    const char* su = getenv("GT4_SPEED_UNTIL");
+    const double until = su && atof(su) > 0 ? atof(su) : 1e300;
+    double before = 0.0; // PS2 seconds up to start (at the old speed)
     for (;;)
     {
         // wake for the next hsync batch, or at once when an interrupt is raised while the CPU idles
         WaitForSingleObject(g_idleEvent, 1);
         QueryPerformanceCounter(&now);
-        const double secs = speed * double(now.QuadPart - start.QuadPart) / double(freq.QuadPart);
+        double secs = before + speed * double(now.QuadPart - start.QuadPart) / double(freq.QuadPart);
+        // (by the VBLANKs given, game time: the clock runs ahead of them when the host falls behind;
+        // the clock itself goes on from where it is, never back: alarms wait on its hsyncs)
+        if (speed != 1.0 && (double(g_vsyncs) / 59.94 >= until || hal::MarkSeconds() >= 0.0))
+            before = secs, start = now, speed = 1.0;
         g_hsync = uint64_t(secs * 15734.26);
         const uint64_t v = uint64_t(secs * 59.94);
         KLock lock;
@@ -1058,6 +1066,15 @@ std::chrono::steady_clock::time_point LastVblankTime()
     return g_vblankAt;
 }
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
+
+static std::atomic<double> g_mark{ -1.0 };
+void NoteCodePointer(uint32_t pc)
+{
+    static const uint32_t at = getenv("GT4_SPEED_PC") ? uint32_t(strtoul(getenv("GT4_SPEED_PC"), nullptr, 16)) : 0;
+    if (at && pc == at && g_mark.load() < 0.0)
+        g_mark = GameSeconds();
+}
+double MarkSeconds() { return g_mark.load(); }
 
 void KernelInit()
 {

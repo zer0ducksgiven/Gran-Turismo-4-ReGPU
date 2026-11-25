@@ -1039,6 +1039,7 @@ void SeqCollect()
             if (!g_seq.started)
             {
                 g_seq.started = true;
+                for (int w = 0; w < 4; w++) // (PNG writing is slower than the pictures come)
                 std::thread([] {
                     for (;;)
                     {
@@ -1049,7 +1050,14 @@ void SeqCollect()
                         lock.unlock();
                         char name[64];
                         snprintf(name, sizeof name, "seq_%03d.png", job.first.index);
-                        const bool ok = WritePng(name, job.first.w, job.first.h, job.second);
+                        bool ok = false;
+                        try
+                        {
+                            ok = WritePng(name, job.first.w, job.first.h, job.second);
+                        }
+                        catch (...) // (out of memory: say so and go on)
+                        {
+                        }
                         Log("gs renderer: wrote %s%s, frame %u at %.4f s%s", name, ok ? "" : " FAILED", job.first.frame, job.first.when, job.first.between ? " (in between)" : "");
                     }
                 }).detach();
@@ -1612,19 +1620,49 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 return;
             }
         }
-        // GT4_SHOT_SEQ=t,n: from t seconds on, each of the next n shown pictures to seq_<k>.png,
-        // copied out and written while the game runs on (a test aid for the pictures between two
-        // VBLANKs, which GT4_SHOT's wait would make it miss)
+        // GT4_SHOT_SEQ=t,n[,t,n...]: from t seconds on, each of the next n shown pictures to
+        // seq_<k>.png, copied out and written while the game runs on (a test aid for the pictures
+        // between two VBLANKs, which GT4_SHOT's wait would make it miss); more pairs, later runs;
+        // a time +t is t seconds after hal::MarkSeconds (GT4_SPEED_PC)
         static double seqFrom = 0;
+        static std::vector<std::pair<double, int>> seqNext; // (a time +t: -1 - t)
         static int seqLeft = [] {
             const char* e = getenv("GT4_SHOT_SEQ");
             if (!e)
                 return 0;
-            seqFrom = atof(e);
-            const char* c = strchr(e, ',');
-            return c ? std::min(atoi(c + 1), 400) : 120;
+            for (const char* c = e; *c;)
+            {
+                const double t = *c == '+' ? -1.0 - atof(c + 1) : atof(c);
+                c = strchr(c, ',');
+                const int n = c ? std::min(atoi(c + 1), 1500) : 120;
+                seqNext.emplace_back(t, n);
+                if (c)
+                    c = strchr(c + 1, ',');
+                if (!c)
+                    break;
+                c++;
+            }
+            return 0;
         }();
+        if (seqLeft <= 0 && !seqNext.empty() && (seqNext.front().first >= 0.0 || hal::MarkSeconds() >= 0.0))
+        {
+            const double t = seqNext.front().first;
+            seqFrom = t >= 0.0 ? t : hal::MarkSeconds() - 1.0 - t, seqLeft = seqNext.front().second;
+            seqNext.erase(seqNext.begin());
+        }
+        size_t seqQueued = 0; // waiting to be written: past 150 (1.1 MB each), skip rather than run out of memory
         if (seqLeft > 0 && now >= seqFrom)
+        {
+            std::lock_guard lock(g_seq.m);
+            seqQueued = g_seq.ready.size() + g_seq.pending.size();
+        }
+        if (seqLeft > 0 && now >= seqFrom && seqQueued > 150)
+        {
+            static bool told = false;
+            if (!told)
+                told = true, Log("gs renderer: GT4_SHOT_SEQ skips pictures, %zu waiting to be written", seqQueued);
+        }
+        else if (seqLeft > 0 && now >= seqFrom)
         {
             const UINT sc = Scale(), w = UINT(srcW) * sc, h = UINT(srcH) * sy;
             const UINT pitch = (w * 4 + 255) & ~255u;
@@ -1891,6 +1929,10 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         return 0;
     const double gap = double(f.vblankAt - p.vblankAt);
     if (gap < 0.5 * kFrameNs || gap > 1.5 * kFrameNs)
+        return 0;
+    // not in the race, whose loop draws its own pictures: a step that missed its VBLANK has none
+    // after its first, so its frames close at VBLANKs too
+    if (const int64_t race = hal::HfrRaceAt(); race && f.vblankAt - race < int64_t(250e6))
         return 0;
     const auto vblank = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(f.vblankAt));
     const double lag = double(std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt - vblank).count());
