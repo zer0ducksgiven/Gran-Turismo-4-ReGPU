@@ -240,7 +240,8 @@ std::atomic<double> g_crossTapFrom{ -1.0 };
 
 // The race tells each simulation step (RaceBase__updateRace): its mode (0x0CC8: below 2 a race
 // being driven, 2-3 a replay), or -1 while it stands still. The driving keys apply while steps of
-// a driven race keep coming; its pause menu and everything else get the menu keys.
+// a driven race keep coming (one within the last 8 game frames); its pause menu and everything
+// else get the menu keys.
 std::atomic<double> g_drivenAt{ -1.0 };
 extern "C" void gt4_pad_race_step(int mode)
 {
@@ -251,12 +252,13 @@ extern "C" void gt4_pad_race_step(int mode)
         last = mode;
     }
     if (mode >= 0 && mode < 2)
-        g_drivenAt = ScriptNow();
+        g_drivenAt = hal::FrameSeconds();
 }
 bool Driving()
 {
+    // by game frames, not VBLANKs: a slow frame (a high render scale) is no gap in the race
     const double at = g_drivenAt;
-    const bool driving = at >= 0 && ScriptNow() < at + 0.25;
+    const bool driving = at >= 0 && hal::FrameSeconds() < at + 8 / 59.94;
     static bool was = false;
     if (driving != was)
         Log("pad: %s keys at %.2f s", driving ? "driving" : "menu", ScriptNow()), was = driving;
