@@ -224,13 +224,16 @@ bool PresenterInit()
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const Settings& s = GetSettings();
 
-    WNDCLASSW wc{};
+    WNDCLASSEXW wc{ sizeof wc };
     wc.lpfnWndProc = WindowProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"gt4port";
     wc.hbrBackground = HBRUSH(GetStockObject(BLACK_BRUSH));
-    RegisterClassW(&wc);
+    // GT4's save icon (assets/gt4.ico, resource 1 in src/gt4pc.rc.in), at the title bar's and the taskbar's sizes
+    wc.hIcon = HICON(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+    wc.hIconSm = HICON(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+    RegisterClassExW(&wc);
 
     RECT r{ 0, 0, LONG(s.width), LONG(s.height) };
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForSystem());

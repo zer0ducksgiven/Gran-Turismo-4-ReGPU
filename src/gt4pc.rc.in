@@ -3,6 +3,10 @@
 // raise the version there for each release.
 #include <winver.h>
 
+// GT4's memory card save icon (assets/gt4.ico, made by tools/ps2icon_render.py and tools/makeico.py), as the
+// launcher's: Explorer shows the first icon, and the game window loads it as resource 1 (src/host/presenter.cpp).
+1 ICON "@CMAKE_SOURCE_DIR@/assets/gt4.ico"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION     @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
  PRODUCTVERSION  @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
