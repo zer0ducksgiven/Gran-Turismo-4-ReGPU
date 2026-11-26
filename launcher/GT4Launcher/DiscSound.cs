@@ -19,7 +19,7 @@ namespace GT4Launcher;
 ///   /sound/gt4sys.ins (the game loads them in that order, func_00463000).
 /// - /sound/gt4sys.ins: "INST", 0x500 byte header ("SShd"), then SPU ADPCM. Sound n's track is at 0x122 +
 ///   u16[0x124 + 2n]'s second u16; its first event is a0 (key on) with the note. Note 0x20 + k's sample is
-///   record k at 0x3AE (16 bytes a record): centre note at +8, sample offset / 8 at +12.
+///   record k at 0x3AE (16 bytes a record): sample offset / 8 at +12. Pitch and level: see Synth.
 /// </summary>
 public static class DiscSound
 {
@@ -168,7 +168,7 @@ public static class DiscSound
         }
     }
 
-    // ---- the sound: gt4se.inf's name to gt4sys.ins's sample, decoded to a WAV at the note's pitch
+    // ---- the sound: gt4se.inf's name to gt4sys.ins's sample, decoded to a WAV at the game's pitch and level
 
     static byte[] Synth(byte[] inf, byte[] ins, string name)
     {
@@ -189,11 +189,14 @@ public static class DiscSound
         if (ins[track] != 0xA0) throw new InvalidDataException("The sound's track doesn't start with a note.");
         int note = ins[track + 1], k = note - 0x20;
         if (k < 0 || records + 16 * k + 14 > body) throw new InvalidDataException("The sound's note has no sample.");
-        int centre = ins[records + 16 * k + 8];
         int sample = body + BitConverter.ToUInt16(ins, records + 16 * k + 12) * 8;
         var pcm = DecodeAdpcm(ins, sample);
-        int rate = (int)Math.Round(48000 * Math.Pow(2, (note - centre) / 12.0)); // the SPU: 48 kHz at the centre note
-        return Wav(pcm, rate);
+        // Pitch and level as the game plays it in the menus (gt4pc's GT4_SPU_LOG, voices on this sample at
+        // 0x1E0000 + 0x7900): SPU pitch 0x0DA0 (48 kHz x 0x0DA0 / 0x1000) and voice volume 0x130F, about 30% of
+        // full scale. The record's centre note alone gives a pitch 1.8 semitones too high: SDDRV adds its own.
+        const int pitch = 0x0DA0, volume = 0x130F;
+        for (int i = 0; i < pcm.Length; i++) pcm[i] = (short)(pcm[i] * volume * 2 / 0x8000);
+        return Wav(pcm, 48000 * pitch / 0x1000);
     }
 
     static readonly int[,] Filter = { { 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 } };
