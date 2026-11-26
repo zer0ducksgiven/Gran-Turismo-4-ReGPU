@@ -1445,10 +1445,10 @@ bool SeqBusy()
     return g_seq.left > 0 || !g_seq.pending.empty() || !g_seq.ready.empty();
 }
 // GT4_REPLAY=1: every shown picture also goes small (kReplayW x kReplayH) into a ring of the last
-// kReplaySlots on the GPU, and F9 writes those out (seq_<k>.png, oldest first): the second or two
+// kReplaySlots on the GPU, and F9 writes those out (seq_<k>.png, oldest first): the seconds
 // before the key, caught without the readbacks a capture makes, which change the pictures' timing
 // (a flash seen on the user's PC never showed in a capture)
-constexpr UINT kReplayW = 320, kReplayH = 180, kReplayCols = 32, kReplaySlots = 1280;
+constexpr UINT kReplayW = 256, kReplayH = 144, kReplayCols = 64, kReplaySlots = 4096;
 struct ReplayMeta { double when; unsigned frame; bool between; unsigned fbp, why, merged; };
 struct
 {
