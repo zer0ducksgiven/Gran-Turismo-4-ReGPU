@@ -436,10 +436,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.xyoffset = g_regs[0x18 + ctx];
     p.texa = g_regs[0x3B];
     p.fogcol = g_regs[0x3D];
-    p.colclamp = g_regs[0x46];
-    p.dthe = g_regs[0x45];
-    p.pabe = g_regs[0x49];
-    p.fba = g_regs[0x4A + ctx];
+    p.regBits = uint32_t(g_regs[0x46] & 1) | uint32_t(g_regs[0x49] & 1) << 1 | uint32_t(g_regs[0x4A + ctx] & 1) << 2 | uint32_t(g_regs[0x45] & 1) << 3;
     p.count = need;
     p.batch = g_batch;
     p.vtx = g_batchVtx;

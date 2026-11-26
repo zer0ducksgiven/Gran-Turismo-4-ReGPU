@@ -227,11 +227,14 @@ void Reschedule(int self)
             return;
         // wait to be chosen
         const int depth = t_depth;
-        if (getenv("GT4_SCHED_LOG")) Log("sched: thread %d waits (current %d, depth %d)", self, g_current, depth);
+        // (read once: the CRT's getenv takes a lock and scans the environment, and this runs at
+        // every thread switch: 30% of the game thread in a race)
+        static const bool schedLog = getenv("GT4_SCHED_LOG") != nullptr;
+        if (schedLog) Log("sched: thread %d waits (current %d, depth %d)", self, g_current, depth);
         UnlockAll(depth);
         WaitForSingleObject(me->event, INFINITE);
         RelockAll(depth);
-        if (getenv("GT4_SCHED_LOG")) Log("sched: thread %d woke (current %d)", self, g_current);
+        if (schedLog) Log("sched: thread %d woke (current %d)", self, g_current);
         if (g_current == self && g_threads[self].status == kRun)
             return;
     }

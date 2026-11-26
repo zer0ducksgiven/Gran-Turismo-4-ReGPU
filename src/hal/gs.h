@@ -39,10 +39,13 @@ struct GsPrim
     int type;          // PRIM.PRIM: 0 point, 1 line, 2 strip line, 3 triangle, 4 strip, 5 fan, 6 sprite
     uint32_t prim;     // the full PRIM register
     uint64_t tex0, tex1, clamp, alpha, test, frame, zbuf, scissor, texa;
-    uint64_t fogcol, colclamp, dthe, pabe, fba; // GS regs 0x3D, 0x46, 0x45, 0x49, 0x4A+ctx (ps2sdk gs_gp.h), for GT4_PRIMLOG
+    uint64_t fogcol;   // GS reg 0x3D
     uint64_t xyoffset; // XYOFFSET of the drawing context (the vertices already have it removed)
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
+    // for GT4_PRIMLOG, bit 0 of each: COLCLAMP (0x46) in bit 0, PABE (0x49) bit 1, FBA (0x4A+ctx) bit 2,
+    // DTHE (0x45) bit 3 (whole registers made every primitive 32 bytes bigger, and it is copied twice)
+    uint32_t regBits = 0;
     // the VU1 batch that drew it (hal::GsBatch, 0: not VU1: PATH2/3) and the index of its completing
     // vertex within the batch: the same object's primitive in the next frame has the same pair
     uint64_t batch = 0;
