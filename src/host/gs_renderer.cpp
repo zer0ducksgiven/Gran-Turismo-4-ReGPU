@@ -348,7 +348,10 @@ struct Renderer
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> abSink; // RT1 of draws that write no alpha (their target's alpha bytes may be read)
     UINT abSinkRtv = 0;
-    Target selfCopy; // a target as it was before a draw that reads it (SelfCopy)
+    // targets as they were before a draw that reads them (SelfCopy), one per size: a draw's view is
+    // read when the GPU runs it, so a copy's view must not be pointed elsewhere later in the frame
+    struct SelfCopyTex { Target t; uint64_t lastUse = 0; };
+    std::map<uint64_t, SelfCopyTex> selfCopies; // by width << 32 | height
     ComPtr<ID3D12Resource> vb[kFrames];
     Vertex* vbMapped[kFrames] = {};
     std::vector<ComPtr<ID3D12Resource>> uploads[kFrames]; // texture upload buffers kept until the frame retires
@@ -1031,18 +1034,27 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 // copied: what reads alpha bytes as data reads them from the target itself.
 Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
 {
-    Target& c = g_r.selfCopy;
     const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
-    if (!c.tex || c.tex->GetDesc().Width != want.Width || c.tex->GetDesc().Height != want.Height)
+    Renderer::SelfCopyTex& sc = g_r.selfCopies[uint64_t(want.Width) << 32 | want.Height];
+    Target& c = sc.t;
+    if (!c.tex)
     {
-        if (c.tex)
-            g_r.uploads[g_r.frame].push_back(c.tex); // kept until the frames in flight are done with it
         c.tex = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
         c.state = D3D12_RESOURCE_STATE_COPY_DEST;
-        if (!c.srv)
-            c.srv = AllocSrv();
+        c.srv = AllocSrv();
         MakeSrv(c.tex.Get(), c.srv);
+        // sizes of grown targets nothing copies any more go once the frames in flight are done with them
+        for (auto it = g_r.selfCopies.begin(); it != g_r.selfCopies.end();)
+            if (&it->second != &sc && g_r.number - it->second.lastUse > 600)
+            {
+                g_r.uploads[g_r.frame].push_back(it->second.t.tex);
+                g_r.deadSrv[g_r.frame].push_back(it->second.t.srv);
+                it = g_r.selfCopies.erase(it);
+            }
+            else
+                ++it;
     }
+    sc.lastUse = g_r.number;
     Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(c.tex.Get(), t.tex.Get());
