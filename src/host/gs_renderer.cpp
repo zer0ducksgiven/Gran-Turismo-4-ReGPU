@@ -1356,6 +1356,8 @@ void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
 void InBetweenPictures(hal::GsFrame& f, bool after);
 void KeepFrame(hal::GsFrame& f);
+double InCostNs();
+double InLagNs();
 
 void GsRendererFrame()
 {
@@ -1364,6 +1366,9 @@ void GsRendererFrame()
     hal::GsFrame f;
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
+    static int64_t lastDone = 0; // (steady_clock ns: the renderer free again after its last frame)
+    const bool wasIdle = have && f.vblankAt && int64_t(f.vblankAt) >= lastDone;
+    struct Done { ~Done() { lastDone = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); } } done;
     const auto takenAt = std::chrono::steady_clock::now();
     // the high frame rate loop's half-frame picture comes in early: it is shown at its time
     if (have && f.presentAt)
@@ -1392,8 +1397,36 @@ void GsRendererFrame()
     g_r.snapshot = false;
     if (have)
         NoteCost(std::chrono::steady_clock::now() - t0);
+    static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
+    if (timing && have && f.vblankAt)
+    {
+        const double vb = double(f.vblankAt);
+        const auto ns = [](std::chrono::steady_clock::time_point t) { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count()); };
+        Log("inbtime: frame %u own: taken %.2f drawn %.2f..%.2f ms after its VBLANK, merged %u, plan %d, idle %d", unsigned(g_r.number), (ns(takenAt) - vb) / 1e6, (ns(t0) - vb) / 1e6,
+            (ns(std::chrono::steady_clock::now()) - vb) / 1e6, unsigned(f.merged), plan, int(wasIdle));
+    }
     if (plan == 2)
         InBetweenPictures(f, true);
+    // GT4_PROF: frames taken outside the race, the game frames merged into them (the renderer
+    // fell behind: those were never shown), and how many had in-between pictures
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    if (prof && have && f.why == uint8_t(hal::GsClose::Vblank))
+    {
+        static unsigned taken = 0, lost = 0, planned = 0;
+        static double lagSum = 0, idleLagSum = 0;
+        static unsigned idle = 0;
+        taken++, lost += f.merged > 1 ? f.merged - 1 : 0, planned += plan != 0;
+        const double lag = double(std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt.time_since_epoch()).count()) - double(f.vblankAt);
+        lagSum += lag;
+        if (wasIdle)
+            idle++, idleLagSum += lag; // (the renderer was waiting for it: its own latency)
+        if (taken == 300)
+        {
+            Log("menuframes: 300 taken, %u game frames merged away, %u with in-between pictures, a picture %.2f ms, arrival %.2f ms (%u waited for: %.2f ms)", lost, planned, InCostNs() / 1e6,
+                lagSum / 300e6, idle, idle ? idleLagSum / idle / 1e6 : 0.0);
+            taken = lost = planned = idle = 0, lagSum = idleLagSum = 0;
+        }
+    }
     if (have)
         KeepFrame(f); // for the next frame's in-between pictures
 }
@@ -2035,18 +2068,29 @@ namespace
 constexpr int kInMax = 16;
 const double kFrameNs = 1e9 / 59.94;
 
-// keys to indices, cleared by generation (fixed tables: no allocations a frame)
+// keys to indices, cleared by generation (tables that only grow: no allocations a frame). Clear
+// sizes the table in use to the entries to come: a frame's tables are random reads, and tables
+// bigger than they need (4 MB each) missed the caches on every one (the showroom: 12 ms a frame)
 struct FlatMap
 {
-    static constexpr uint32_t kSize = 1u << 18;
     struct E { uint64_t key; uint32_t value, gen; };
-    std::vector<E> e = std::vector<E>(kSize);
-    uint32_t gen = 1;
-    void Clear() { gen++; }
-    static uint32_t Slot(uint64_t k) { return uint32_t((k * 0x9E3779B97F4A7C15ull) >> 40) & (kSize - 1); }
+    std::vector<E> e;
+    uint32_t mask = 0, gen = 1;
+    void Clear(size_t entries)
+    {
+        size_t n = 1024;
+        while (n < entries * 2 && n < (size_t(1) << 22))
+            n <<= 1;
+        if (n > e.size())
+            e.assign(n, E{ 0, 0, 0 });
+        mask = uint32_t(n - 1), gen++;
+    }
+    uint32_t Slot(uint64_t k) const { return uint32_t((k * 0x9E3779B97F4A7C15ull) >> 40) & mask; }
     uint32_t* Find(uint64_t k, bool add)
     {
-        for (uint32_t i = Slot(k), n = 0; n < 256; i = (i + 1) & (kSize - 1), n++)
+        if (e.empty())
+            return nullptr;
+        for (uint32_t i = Slot(k), n = 0; n < 256; i = (i + 1) & mask, n++)
         {
             if (e[i].gen != gen)
             {
@@ -2073,8 +2117,13 @@ struct InState
     std::vector<int32_t> partner; // by this frame's primitive: the frame before's it goes with, or -1
     FlatMap moves, movesXY;     // a 3D vertex of this frame (VertexKey, PlaceKey) to where it was: from, to
     std::vector<hal::GsVertex> from, to;
-    double costNs = 0;          // a picture's cost (drawing and presenting), smoothed
+    std::vector<uint64_t> keys, nextKeys; // BaseKey of the frame before's primitives (if keysOk), of this frame's
+    bool keysOk = false, nextKeysOk = false;
+    double costNs = 0;         // a picture's cost (drawing and presenting), smoothed
     double lagNs = 0;           // a frame's arrival after its VBLANK, smoothed
+    double planNsPerPrim = 0;   // InBetweenPlan's pairing, a primitive (this frame's and the one before's), smoothed
+    size_t planPrims = 0;       // the primitives it was last timed with
+    bool on = true;             // in-between pictures (adaptive: InBetweenPlan)
     int n = 1;                  // this frame's pictures (its own included)
     uint64_t shownFb = 0;       // DISPFB the in-between pictures show
     uint64_t prevShownBefore = 0; // DISPFB of the frame before the frame before
@@ -2188,6 +2237,7 @@ bool Shows(const hal::GsPrim& p)
 // (b): the game streams different images through one place in local memory (the event list's
 // banners take turns in a few), so the same TEX0 is not the same picture. Textures are shared by
 // content (gs.cpp), and else compared over the texels b reads.
+uint64_t g_texelBytes = 0, g_texelCalls = 0, g_searchSteps = 0, g_searches = 0; // (GT4_INB_TIMING)
 bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame& fb, const hal::GsPrim& b)
 {
     if (!Textured(b) || a.Mem() || b.Mem() || a.fbTex >= 0 || b.fbTex >= 0)
@@ -2214,6 +2264,7 @@ bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame
         return false;
     const uint32_t x0 = uint32_t(std::clamp(std::floor(u0), 0.0f, float(tb->w - 1))), x1 = uint32_t(std::clamp(std::ceil(u1), 0.0f, float(tb->w - 1)));
     const uint32_t y0 = uint32_t(std::clamp(std::floor(v0), 0.0f, float(tb->h - 1))), y1 = uint32_t(std::clamp(std::ceil(v1), 0.0f, float(tb->h - 1)));
+    g_texelCalls++, g_texelBytes += uint64_t(y1 - y0 + 1) * (x1 - x0 + 1) * 4;
     for (uint32_t y = y0; y <= y1; y++)
         if (memcmp(&ta->pixels[size_t(y) * ta->w + x0], &tb->pixels[size_t(y) * tb->w + x0], size_t(x1 - x0 + 1) * 4) != 0)
             return false;
@@ -2299,7 +2350,11 @@ void KeepFrame(hal::GsFrame& f)
 {
     g_in.prevShownBefore = g_in.prev.displayFb;
     std::swap(g_in.prev, f);
+    std::swap(g_in.keys, g_in.nextKeys); // (the keys InBetweenPlan worked out for it, if it did)
+    g_in.keysOk = g_in.nextKeysOk && g_in.keys.size() == g_in.prev.prims.size(), g_in.nextKeysOk = false;
 }
+double InCostNs() { return g_in.costNs; }
+double InLagNs() { return g_in.lagNs; }
 // a picture's cost: every frame's own picture and each in-between one (drawing and presenting;
 // the wait for a free frame slot included)
 void NoteCost(std::chrono::steady_clock::duration d)
@@ -2489,9 +2544,27 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     g_in.lagNs = g_in.lagNs > 0 ? g_in.lagNs + (lag - g_in.lagNs) * 0.1 : lag;
     if (lag > 0.6 * kFrameNs) // late: no room for pictures
         return 0;
-    // pictures: GT4_HFR_PICTURES, else as many as 13 ms of the frame hold; a vsynced screen's refresh bounds them
+    // pictures: GT4_HFR_PICTURES, else as many as 14 ms of the frame hold after the pairing below
+    // (its cost a primitive, smoothed: the showroom's car is 20,000 of them); a vsynced screen's
+    // refresh bounds them. Once off, they come back only with room to spare: a scene that
+    // just fits went on and off frame by frame, and the pictures that did not fit pushed the next
+    // frames late (merged: never shown), choppier than no in-between pictures at all.
     const int fixed = gt4_hfr_fixed();
-    int n = fixed > 0 ? fixed : g_in.costNs > 0 ? int(13.0e6 / g_in.costNs) : 2;
+    // (the pairing is only timed when it runs: off, a lighter scene (a fifth fewer primitives) is
+    // timed afresh rather than kept off by the last one's cost; not a heavier one: the showroom
+    // goes between 20,000 and 38,000 and each fresh timing that does not fit costs a late frame)
+    const size_t prims = f.prims.size() + p.prims.size();
+    if (!g_in.on && prims * 5 < g_in.planPrims * 4)
+        g_in.planNsPerPrim = 0;
+    const double planNs = g_in.planNsPerPrim * double(prims);
+    const double room = g_in.costNs > 0 ? (0.85 * kFrameNs - planNs) / g_in.costNs : 2.0;
+    if (fixed <= 0)
+    {
+        g_in.on = g_in.on ? room >= 2.0 : room >= 2.3;
+        if (!g_in.on)
+            return 0;
+    }
+    int n = fixed > 0 ? fixed : int(room);
     if (const unsigned cap = PresenterPicturesPerFrame(); cap && n > int(cap))
         n = int(cap);
     n = std::clamp(n, 1, kInMax);
@@ -2500,15 +2573,31 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     g_in.n = n;
 
     // pair this frame's primitives with the frame before's
-    g_in.byKey.Clear(), g_in.total.Clear();
+    const auto planT0 = std::chrono::steady_clock::now();
+    struct PlanCost
+    {
+        std::chrono::steady_clock::time_point t0;
+        size_t prims;
+        std::chrono::steady_clock::duration aside{}; // (GT4_INB_TIMING's logging: not the pairing's)
+        ~PlanCost()
+        {
+            const double ns = double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0 - aside).count()) / double(std::max<size_t>(prims, 1));
+            g_in.planNsPerPrim = g_in.planNsPerPrim > 0 ? g_in.planNsPerPrim + (ns - g_in.planNsPerPrim) * 0.1 : ns;
+            g_in.planPrims = prims;
+        }
+    } planCost{ planT0, prims };
+    g_texelBytes = 0, g_texelCalls = 0, g_searchSteps = 0, g_searches = 0;
+    g_in.byKey.Clear(p.prims.size()), g_in.total.Clear(p.prims.size());
     for (uint32_t i = 0; i < p.prims.size(); i++)
     {
-        const uint64_t k = BaseKey(p.prims[i]);
+        const uint64_t k = g_in.keysOk ? g_in.keys[i] : BaseKey(p.prims[i]); // (worked out last frame)
         if (uint32_t* v = g_in.byKey.Find(WithOcc(k, Occurrence(k, g_in.total)), true))
             *v = i;
     }
+    const auto planTk = std::chrono::steady_clock::now();
+    g_in.nextKeys.resize(f.prims.size());
     g_in.used.assign(p.prims.size(), 0);
-    g_in.count.Clear(), g_in.moves.Clear(), g_in.movesXY.Clear();
+    g_in.count.Clear(f.prims.size());
     g_in.pairs.clear(), g_in.from.clear(), g_in.to.clear();
     g_in.paired.assign(f.prims.size(), 0);
     g_in.partner.assign(f.prims.size(), -1);
@@ -2522,6 +2611,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         const hal::GsPrim& b = f.prims[i];
         drawsShown += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShown += uint32_t(b.frame & 0x1FF) == lastShownFbp;
         const uint64_t k = BaseKey(b);
+        g_in.nextKeys[i] = k;
         const uint32_t occ = Occurrence(k, g_in.count);
         int64_t j = -1, pick = -1;
         float moved = 0.0f, pickAt = 0.0f;
@@ -2548,6 +2638,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             const uint32_t lo = occ > span ? occ - span : 0, hi = std::min(all, occ + span + 1);
             int64_t same = -1, nearest = -1;
             float sameAt = 0.0f, nearestAt = INFINITY;
+            g_searchSteps += hi > lo ? hi - lo : 0, g_searches++;
             for (uint32_t o = lo; o < hi; o++)
                 if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && SameTexels(p, p.prims[*v], f, b))
                 {
@@ -2590,15 +2681,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         if (b.batch)
         {
             batchPairs++, batchFar += moved > 48.0f;
-            for (int k = 0; k < b.count; k++) // where each of its vertices was
-            {
-                const uint32_t at = uint32_t(g_in.from.size());
+            for (int k = 0; k < b.count; k++) // where each of its vertices was (looked up by place below)
                 g_in.from.push_back(was[k]), g_in.to.push_back(b.v[k]);
-                if (uint32_t* m = g_in.moves.Find(VertexKey(b.v[k]), true))
-                    *m = at;
-                if (uint32_t* m = g_in.movesXY.Find(PlaceKey(b.v[k]), true))
-                    *m = at;
-            }
         }
         bool same = true;
         for (int k = 0; k < b.count; k++)
@@ -2613,11 +2697,41 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         for (int k = 0; k < b.count; k++)
             q.from[k] = was[k], q.to[k] = b.v[k];
     }
+    g_in.nextKeysOk = true;
+    const auto planT1 = std::chrono::steady_clock::now();
     AgreeRuns(p, f);
+    const auto planT2 = std::chrono::steady_clock::now();
+    static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
+    if (timing)
+    {
+        const auto logT0 = std::chrono::steady_clock::now();
+        struct Aside { PlanCost& c; std::chrono::steady_clock::time_point t; ~Aside() { c.aside += std::chrono::steady_clock::now() - t; } } aside{ planCost, logT0 };
+        const auto ms = [](auto d) { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count()) / 1e6; };
+        size_t batch = 0;
+        for (const hal::GsPrim& b : f.prims)
+            batch += b.batch != 0;
+        Log("inbtime: plan %zu prims (%zu batch), before %zu: pairing %.2f ms, lines %.2f ms; texel compares %llu, %.1f MB; %llu searches, %llu steps; keys %.2f ms", f.prims.size(), batch, p.prims.size(), ms(planT1 - planT0),
+            ms(planT2 - planT1), (unsigned long long)g_texelCalls, double(g_texelBytes) / 1e6, (unsigned long long)g_searches, (unsigned long long)g_searchSteps, ms(planTk - planT0));
+    }
     // the rest of the 3D primitives go with the vertices they share with paired ones (their other
     // passes, whose texture coordinates follow the view; a neighbour whose vertex number shifted):
-    // each part of a model moves one way, without cracks between parts
-    for (uint32_t i = 0; i < f.prims.size(); i++)
+    // each part of a model moves one way, without cracks between parts. (The paired vertices by
+    // place only when some are left: most frames have none.)
+    bool rest = false;
+    for (uint32_t i = 0; i < f.prims.size() && !rest; i++)
+        rest = !g_in.paired[i] && f.prims[i].batch && f.prims[i].type >= 3;
+    if (rest)
+    {
+        g_in.moves.Clear(g_in.to.size()), g_in.movesXY.Clear(g_in.to.size());
+        for (uint32_t at = 0; at < g_in.to.size(); at++)
+        {
+            if (uint32_t* m = g_in.moves.Find(VertexKey(g_in.to[at]), true))
+                *m = at;
+            if (uint32_t* m = g_in.movesXY.Find(PlaceKey(g_in.to[at]), true))
+                *m = at;
+        }
+    }
+    for (uint32_t i = 0; i < f.prims.size() && rest; i++)
     {
         const hal::GsPrim& b = f.prims[i];
         if (g_in.paired[i] || !b.batch || b.type < 3)
@@ -2707,6 +2821,15 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
         g_r.shadowGen++;
         DrawPicture(f, true, true, g_in.shownFb);
         NoteCost(std::chrono::steady_clock::now() - t0);
+        // GT4_INB_TIMING=1: each in-between picture's start (ms after the VBLANK) and cost
+        static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
+        if (timing)
+        {
+            const double vb = double(f.vblankAt);
+            const double s = double(std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count());
+            const double e = double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            Log("inbtime: frame %u picture %d of %d: due %.2f started %.2f ms cost %.2f ms", unsigned(g_r.number), k, n, (double(at.time_since_epoch().count()) - vb) / 1e6, (s - vb) / 1e6, (e - s) / 1e6);
+        }
     }
     for (const InState::Pair& q : g_in.pairs)
         for (int v = 0; v < f.prims[q.i].count; v++)

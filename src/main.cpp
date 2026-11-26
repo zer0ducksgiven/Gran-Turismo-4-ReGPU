@@ -1233,6 +1233,10 @@ int wmain(int argc, wchar_t** argv)
             AudioStop();
             Log("boot: game thread ended, %u stub calls", hal::StubCalls());
             LogFlush();
+            // not a return: the game's threads (EE, VU1, GS) are still running, and the static
+            // destructors a return runs pulled tables out from under them (closing the window
+            // crashed in GsCloseFrame's g_batchSeen)
+            TerminateProcess(GetCurrentProcess(), 0);
             return 0;
 #else
             Log("this build has no game code (run tools/port_link.py, then rebuild)");
