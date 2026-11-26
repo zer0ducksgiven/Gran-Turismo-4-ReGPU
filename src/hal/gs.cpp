@@ -6,6 +6,7 @@
 // TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
 // layout, from which the renderer decodes textures.
 #include <iterator>
+#include <bit>
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
 
@@ -496,16 +497,18 @@ void BackPrim(const hal::GsPrim& src)
         TexEntry& e = g_texCache[key];
         bool valid = e.stamp != 0;
         // no upload since the last check: still valid (most primitives in a row share a texture)
-        for (int w = 0; valid && e.checked != g_uploadCount + 1 && w < 8; w++)
-            for (int b = 0; b < 64 && e.pages[w] >> b; b++)
-                if (((e.pages[w] >> b) & 1) && g_pageStamp[w * 64 + b] >= e.stamp) { valid = false; break; }
+        // (its pages a 32-bit half at a time: 64-bit shifts by a variable are library calls here)
+        for (uint32_t w = 0; valid && e.checked != g_uploadCount + 1 && w < 16; w++)
+            for (uint32_t m = w & 1 ? uint32_t(e.pages[w >> 1] >> 32) : uint32_t(e.pages[w >> 1]); m; m &= m - 1)
+                if (g_pageStamp[w * 32 + uint32_t(std::countr_zero(m))] >= e.stamp) { valid = false; break; }
         e.checked = g_uploadCount + 1;
         if (!valid)
         {
             e.stamp = g_uploadCount + 1; // a later upload into one of its pages stamps that page >= this
             e.frame = ~0ull;
             memset(e.pages, 0, sizeof e.pages);
-            auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= 1ull << (pg & 63); };
+            // (64-bit shifts by a variable are library calls in a 32-bit build: the halves apart)
+            auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= (pg & 32) ? uint64_t(1u << (pg & 31)) << 32 : uint64_t(1u << (pg & 31)); };
             const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
             const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
             for (uint32_t y = 0; y < th; y += 8)
@@ -520,11 +523,15 @@ void BackPrim(const hal::GsPrim& src)
             }
             // The game streams textures through the same pages several times a frame: one decoded
             // before from the same bytes (pages read, TEX0, TEXA) is reused, not decoded again.
+            // (the marked pages in ascending order, found a 32-bit half at a time: testing all 512
+            // bits with 64-bit shifts was most of this in races)
             uint64_t h = key * 0x9E3779B97F4A7C15ull;
-            for (int w = 0; w < 8; w++)
-                for (int b = 0; b < 64; b++)
-                    if ((e.pages[w] >> b) & 1)
-                        h = PageHash(h ^ uint64_t(w * 64 + b), g_mem + size_t(w * 64 + b) * 8192);
+            for (uint32_t w = 0; w < 16; w++)
+                for (uint32_t m = w & 1 ? uint32_t(e.pages[w >> 1] >> 32) : uint32_t(e.pages[w >> 1]); m; m &= m - 1)
+                {
+                    const uint32_t pg = w * 32 + uint32_t(std::countr_zero(m));
+                    h = PageHash(h ^ uint64_t(pg), g_mem + size_t(pg) * 8192);
+                }
             // GT4_NO_TEXCONTENT: decode every time (to rule the content cache out)
             static const bool noContent = getenv("GT4_NO_TEXCONTENT") != nullptr;
             static std::pair<std::shared_ptr<hal::GsTexture>, bool> fresh;
@@ -1284,10 +1291,11 @@ extern "C" unsigned gt4_hfr_now_us(void)
 {
     return unsigned(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
-// GT4_PROF: the loop's pictures a step and its VBLANK wait, every 300 steps
+// GT4_PROF (or GT4_HFR_STATS alone, without the sampler's load): the loop's pictures a step and its
+// VBLANK wait, every 300 steps
 extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
-    static const bool prof = getenv("GT4_PROF") != nullptr;
+    static const bool prof = getenv("GT4_PROF") != nullptr || getenv("GT4_HFR_STATS") != nullptr;
     static unsigned n = 0, n2 = 0, nMax = 0, misses = 0, low = 0, stepped = 0;
     static uint64_t slack = 0, costs = 0, fromVs = 0;
     if (!prof)
