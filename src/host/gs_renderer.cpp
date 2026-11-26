@@ -1435,7 +1435,15 @@ struct
     std::condition_variable cv;
     std::vector<std::pair<SeqShot, std::vector<uint8_t>>> ready;
     bool started = false;
+    int left = 0; // pictures still to copy (DrawPicture's count, for SeqBusy)
 } g_seq;
+// a capture running, or its pictures still being written: the pictures' costs are not their own
+// then (a readback each, the PNG writer's CPU), so the in-between controller keeps the last
+bool SeqBusy()
+{
+    std::lock_guard lock(g_seq.m);
+    return g_seq.left > 0 || !g_seq.pending.empty() || !g_seq.ready.empty();
+}
 void SeqCollect()
 {
     if (g_seq.pending.empty())
@@ -2117,6 +2125,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             return 0;
         }();
+        // F9: the next 150 pictures likewise (as many as wait to be written before any are skipped)
+        if (!shadow && PresenterTakeCapture() && seqLeft <= 0)
+        {
+            seqFrom = now, seqLeft = 150;
+            Log("gs renderer: F9 capture: the next 150 pictures to seq_<k>.png");
+        }
         if (seqLeft <= 0 && !seqNext.empty() && (seqNext.front().first >= 0.0 || hal::MarkSeconds() >= 0.0))
         {
             const double t = seqNext.front().first;
@@ -2158,6 +2172,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 static int seqIndex = 0;
                 g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) });
                 seqLeft--;
+                g_seq.left = seqLeft;
             }
         }
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -2647,6 +2662,8 @@ double InLagNs() { return g_in.lagNs; }
 // the wait for a free frame slot included)
 void NoteCost(std::chrono::steady_clock::duration d)
 {
+    if (SeqBusy())
+        return;
     const double ns = double(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count());
     g_in.costNs = g_in.costNs > 0 ? g_in.costNs + (ns - g_in.costNs) * 0.1 : ns;
 }
@@ -2691,53 +2708,97 @@ void AddPair(const hal::GsFrame& p, const hal::GsPrim& a, const hal::GsFrame& f,
 // The glyphs of a line of text move as one. Each glyph is paired with the nearest copy of itself,
 // and a list that re-bases as it scrolls (the event list: its rows shift one down while the
 // scroll moves on) leaves the nearest copy of a word's letters in another row, another word: the
-// in-between pictures tore "4WD Challenge" apart. A line (the 2D primitives drawn one after
-// another with one texture, left to right along one row) takes the move most of its glyphs make,
-// each glyph the copy of itself that move puts it on; a line that cannot all go that way is not
-// blended (it jumps, as the game's frames do).
+// in-between pictures tore "4WD Challenge" apart. A line (2D primitives of one look, side by side
+// along one row, in whatever order they are drawn: a word's letters and their shadows take turns)
+// takes the move most of its glyphs make, each glyph the copy of itself that move puts it on. On
+// a line moving sideways, the glyphs with no such copy at the end it comes from go that way too,
+// from where the move puts them before: L's Home slides
+// its menu in from the screen's edge, letters appear at the edge as it comes, and drawn where they
+// end up in every in-between picture they jumbled the words ("Stfaus"). A line with no clear move
+// is not blended (it jumps, as the game's frames do).
 void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
 {
     const size_t n = f.prims.size();
     std::vector<uint8_t> changed(n, 0);
     bool any = false;
-    std::vector<float> dx, dy;
-    for (size_t s = 0; s < n;)
+    // the candidates, by look and then left edge
+    struct Cand { uint64_t tex, tex1, alpha, frame; uint32_t shape, i; float x0, y0, x1, y1; };
+    std::vector<Cand> cand;
+    for (uint32_t i = 0; i < n; i++)
     {
-        const hal::GsPrim& h = f.prims[s];
+        const hal::GsPrim& h = f.prims[i];
         if (h.batch || !Textured(h) || h.type < 3)
-        {
-            s++;
             continue;
+        Cand& c = cand.emplace_back();
+        c.tex = TexState(h), c.tex1 = h.tex1, c.alpha = h.alpha, c.frame = h.frame, c.shape = uint32_t(h.type) | uint32_t(h.count) << 8, c.i = i;
+        Box(h, c.x0, c.y0, c.x1, c.y1);
+    }
+    if (cand.size() < 3)
+        return;
+    const auto sameLook = [](const Cand& a, const Cand& b) { return a.tex == b.tex && a.tex1 == b.tex1 && a.alpha == b.alpha && a.frame == b.frame && a.shape == b.shape; };
+    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) {
+        if (a.tex != b.tex) return a.tex < b.tex;
+        if (a.tex1 != b.tex1) return a.tex1 < b.tex1;
+        if (a.alpha != b.alpha) return a.alpha < b.alpha;
+        if (a.frame != b.frame) return a.frame < b.frame;
+        if (a.shape != b.shape) return a.shape < b.shape;
+        return a.x0 < b.x0 || (a.x0 == b.x0 && a.i < b.i);
+    });
+    // lines: boxes overlapping by half a glyph's height along a row, at most two glyph heights apart
+    std::vector<uint32_t> up(cand.size());
+    for (uint32_t u = 0; u < up.size(); u++)
+        up[u] = u;
+    const auto root = [&](uint32_t u) {
+        while (up[u] != u)
+            up[u] = up[up[u]], u = up[u];
+        return u;
+    };
+    for (size_t u = 0; u < cand.size(); u++)
+    {
+        const Cand& a = cand[u];
+        const float ah = std::max(1.0f, a.y1 - a.y0);
+        for (size_t v = u + 1, looked = 0; v < cand.size() && looked < 256 && sameLook(a, cand[v]) && cand[v].x0 <= a.x1 + 2.0f * ah; v++, looked++)
+        {
+            const Cand& b = cand[v];
+            const float gh = std::max(1.0f, std::min(ah, b.y1 - b.y0));
+            if (std::min(a.y1, b.y1) - std::max(a.y0, b.y0) >= 0.5f * gh && b.x0 - a.x1 <= 2.0f * gh)
+                up[root(uint32_t(v))] = root(uint32_t(u));
         }
+    }
+    std::vector<uint32_t> order(cand.size());
+    for (uint32_t u = 0; u < order.size(); u++)
+        order[u] = u;
+    std::vector<uint32_t> line(cand.size());
+    for (uint32_t u = 0; u < line.size(); u++)
+        line[u] = root(u);
+    std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return line[a] < line[b]; });
+    struct Slide { uint32_t i; float dx, dy; };
+    std::vector<Slide> slides;
+    std::vector<uint32_t> slid;
+    std::vector<uint32_t> idx;
+    std::vector<float> dx, dy;
+    for (size_t s = 0; s < order.size();)
+    {
         size_t e = s + 1;
-        float px0, py0, px1, py1;
-        Box(h, px0, py0, px1, py1);
-        for (; e < n && e - s < 512; e++)
-        {
-            const hal::GsPrim& c = f.prims[e];
-            if (c.batch || !Textured(c) || c.type != h.type || c.count != h.count || TexState(c) != TexState(h) || c.tex1 != h.tex1 || c.alpha != h.alpha || c.frame != h.frame)
-                break;
-            float cx0, cy0, cx1, cy1;
-            Box(c, cx0, cy0, cx1, cy1);
-            const float gh = std::max(1.0f, std::min(py1 - py0, cy1 - cy0));
-            if (!(std::min(py1, cy1) - std::max(py0, cy0) >= 0.5f * gh) || !(cx0 >= px0 - 1.0f) || !(cx0 - px1 <= 2.0f * gh))
-                break;
-            px0 = cx0, py0 = cy0, px1 = cx1, py1 = cy1;
-        }
+        while (e < order.size() && line[order[e]] == line[order[s]])
+            e++;
         const size_t run = e - s;
+        idx.clear();
+        for (size_t k = s; k < e; k++)
+            idx.push_back(cand[order[k]].i);
+        s = e;
         if (run < 3)
-        {
-            s = e;
             continue;
-        }
         // each paired glyph's move (its first vertex); the move most make
         dx.assign(run, NAN), dy.assign(run, NAN);
-        for (size_t i = s; i < e; i++)
-            if (const int32_t j = g_in.partner[i]; j >= 0)
+        size_t pairedCount = 0;
+        for (size_t r = 0; r < run; r++)
+            if (const int32_t j = g_in.partner[idx[r]]; j >= 0)
             {
                 hal::GsVertex was[3];
-                Was(p, p.prims[size_t(j)], f, f.prims[i], was);
-                dx[i - s] = f.prims[i].v[0].x - was[0].x, dy[i - s] = f.prims[i].v[0].y - was[0].y;
+                Was(p, p.prims[size_t(j)], f, f.prims[idx[r]], was);
+                dx[r] = f.prims[idx[r]].v[0].x - was[0].x, dy[r] = f.prims[idx[r]].v[0].y - was[0].y;
+                pairedCount++;
             }
         size_t best = run, votes = 0;
         for (size_t a = 0; a < run; a++)
@@ -2751,22 +2812,26 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
                 best = a, votes = c;
         }
         if (votes == run)
-        {
-            s = e;
             continue; // (all one way)
-        }
         const float mx = best < run ? dx[best] : 0.0f, my = best < run ? dy[best] : 0.0f;
-        // the others: the copy of themselves that move puts them on, else none
+        const bool moving = std::fabs(mx) > 1.5f || std::fabs(my) > 1.5f;
+        // a clear move: at least two glyphs, and most of those paired
+        const bool clear = best < run && votes >= 2 && votes * 2 > pairedCount;
+        const bool sideways = moving && std::fabs(mx) > 2.0f * std::fabs(my);
+        slid.clear();
+        // the others: the copy of themselves that move puts them on, else (moving) slid that way
         size_t follow = 0;
-        for (size_t i = s; i < e; i++)
+        for (size_t r = 0; r < run; r++)
         {
-            const size_t r = i - s;
+            const uint32_t i = idx[r];
             if (!std::isnan(dx[r]) && std::fabs(dx[r] - mx) <= 1.5f && std::fabs(dy[r] - my) <= 1.5f)
             {
                 follow++;
                 continue;
             }
             const hal::GsPrim& b = f.prims[i];
+            if (g_in.partner[i] < 0 && !moving)
+                continue; // (new, on a line that stays: drawn where it is)
             if (g_in.partner[i] >= 0)
                 g_in.used[size_t(g_in.partner[i])] = 0;
             g_in.partner[i] = -1, g_in.paired[i] = 0, changed[i] = 1, any = true;
@@ -2796,16 +2861,46 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
                     break;
                 }
             }
+            if (g_in.partner[i] < 0 && sideways && clear)
+                slid.push_back(i);
+        }
+        // the glyphs to slide: only at the end the line comes from (letters the screen's edge hid
+        // before), all of them; a row that a list re-bases gets other words, which jump
+        if (!slid.empty())
+        {
+            float lo = INFINITY, hi = -INFINITY;
+            for (size_t r = 0; r < run; r++)
+                if (g_in.partner[idx[r]] >= 0)
+                {
+                    float x0, y0, x1, y1;
+                    Box(f.prims[idx[r]], x0, y0, x1, y1);
+                    lo = std::min(lo, x0), hi = std::max(hi, x1);
+                }
+            bool atEnd = lo <= hi;
+            for (const uint32_t i : slid)
+            {
+                float x0, y0, x1, y1;
+                Box(f.prims[i], x0, y0, x1, y1);
+                atEnd = atEnd && (mx < 0.0f ? x0 >= hi - 0.5f * (x1 - x0) : x1 <= lo + 0.5f * (x1 - x0));
+            }
+            if (atEnd)
+                for (const uint32_t i : slid)
+                    slides.push_back({ i, mx, my }), follow++;
         }
         // a line moving that cannot all go one way: none of it is blended
-        if (follow < run && (std::fabs(mx) > 1.5f || std::fabs(my) > 1.5f))
-            for (size_t i = s; i < e; i++)
+        if (follow < run && moving)
+            for (size_t r = 0; r < run; r++)
+            {
+                const uint32_t i = idx[r];
                 if (g_in.partner[i] >= 0)
                 {
                     g_in.used[size_t(g_in.partner[i])] = 0;
                     g_in.partner[i] = -1, g_in.paired[i] = 0, changed[i] = 1, any = true;
                 }
-        s = e;
+                for (Slide& w : slides)
+                    if (w.i == i)
+                        w.i = UINT32_MAX;
+            }
     }
     if (!any)
         return;
@@ -2826,6 +2921,17 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
         q.i = i;
         for (int k = 0; k < b.count; k++)
             q.from[k] = was[k], q.to[k] = b.v[k];
+    }
+    // the glyphs that came with their line's move (from where it puts them before)
+    for (const Slide& w : slides)
+    {
+        if (w.i == UINT32_MAX)
+            continue;
+        const hal::GsPrim& b = f.prims[w.i];
+        InState::Pair& q = g_in.pairs.emplace_back();
+        q.i = w.i;
+        for (int k = 0; k < b.count; k++)
+            q.to[k] = q.from[k] = b.v[k], q.from[k].x -= w.dx, q.from[k].y -= w.dy;
     }
 }
 }
@@ -2903,6 +3009,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         double Ns() const { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0 - aside).count()); }
         ~PlanCost()
         {
+            if (SeqBusy())
+                return; // (a capture's PNG writer shares the CPU)
             const double ns = Ns() / double(std::max<size_t>(prims, 1));
             g_in.planNsPerPrim = g_in.planNsPerPrim > 0 && !fresh ? g_in.planNsPerPrim + (ns - g_in.planNsPerPrim) * 0.1 : ns;
         }

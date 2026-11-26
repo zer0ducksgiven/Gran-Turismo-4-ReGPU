@@ -37,6 +37,8 @@ unsigned PresenterPicturesPerFrame();
 // all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
 // paced by their due times, not by how long the screen held the last one back)
 int64_t PresenterPacedNs();
+// F9 pressed since the last call (the renderer's picture capture: GT4_SHOT_SEQ's, on demand)
+bool PresenterTakeCapture();
 ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 
 // Mouse input for the pad (hal/iop_pad.cpp), from the game window's messages: wheel notches since the

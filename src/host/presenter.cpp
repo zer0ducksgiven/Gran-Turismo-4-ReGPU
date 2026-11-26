@@ -139,6 +139,8 @@ void SetFullscreen(bool on)
     }
 }
 
+static std::atomic<unsigned> g_captures{ 0 }; // F9 presses (PresenterTakeCapture)
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg)
@@ -166,6 +168,13 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSCHAR:
         if (wp == VK_RETURN)
             return 0; // no beep on Alt+Enter
+        break;
+    case WM_KEYDOWN:
+        if (wp == VK_F9 && !(lp & (1 << 30))) // (not a repeat)
+        {
+            g_captures++;
+            return 0;
+        }
         break;
     case WM_MOUSEMOVE:
         g_mouseXY = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
@@ -332,6 +341,7 @@ bool PresenterPump()
 
 void PresenterOutputSize(uint32_t& width, uint32_t& height) { width = g_p.width, height = g_p.height; }
 int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exchange(0); }
+bool PresenterTakeCapture() { return g_captures.exchange(0) != 0; }
 unsigned PresenterMouseButtons() { return g_mouseButtons; }
 
 extern "C" int gt4_mouse_moved(float* u, float* v)
