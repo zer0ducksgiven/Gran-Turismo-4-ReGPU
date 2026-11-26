@@ -485,14 +485,15 @@ int Strp(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     return 0;
 }
 
-// pdispu2.irx (server 0x046D046D), the SPU2 sound driver. Placeholder until native sound: it
-// answers the version query (function 0xC: word 1 = 0x010B2400, which the EE side checks) and
-// zeros everything else.
-int Spu2(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
+// lgdev.irx (server 0x046D046D, 0x046D = Logitech's USB vendor id), the steering wheel / force
+// feedback driver (not sound: that is pdispu2's 'SPUP', src/hal/iop_sound.cpp). It answers the
+// version query (function 0xC: word 1 = 0x010B2400, lgdev 1.11 build 36, which the EE side checks)
+// and zeros everything else.
+int LgDev(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
 {
     static uint32_t seen[64];
     if (fno < 64 && !seen[fno]++)
-        Log("pdispu2: function %u (send %u, recv %u)", fno, ssize, rsize);
+        Log("lgdev: function %u (send %u, recv %u)", fno, ssize, rsize);
     if (recv && rsize)
         memset(recv, 0, rsize);
     if (fno == 0xC && recv && rsize >= 8)
@@ -659,7 +660,7 @@ namespace hal
 void PdiInit()
 {
     RegisterRpcServer(0x4D504731, Mpg1);
-    RegisterRpcServer(0x046D046D, Spu2);
+    RegisterRpcServer(0x046D046D, LgDev);
     RegisterRpcServer(0x50434456, Pdi);
     RegisterRpcServer(0x50636476, PdiEvents);
     RegisterRpcServer(0x53545250, Strp);

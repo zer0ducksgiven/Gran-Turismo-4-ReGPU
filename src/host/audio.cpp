@@ -1,7 +1,7 @@
 // Sound output: a thread pulls the SPU2 mix (src/hal/spu2.h) at 48 kHz into the default WASAPI
-// device. GT4_AUDIO=0 turns it off; hidden runs (GT4_HIDDEN) never open the device.
-// GT4_AUDIO_WAV=file.wav writes the mix to a WAV file as well (paced by the clock when there is no
-// device), for checking the sound in scripted runs.
+// device. GT4_AUDIO=0 mutes it; hidden runs (GT4_HIDDEN) never open the device (the mix then runs
+// on the clock, unheard). GT4_AUDIO_WAV=file.wav writes the mix to a WAV file as well, for checking
+// the sound in scripted runs.
 #include "host/audio.h"
 
 #include <windows.h>
@@ -133,8 +133,8 @@ void AudioStart()
     const char* off = getenv("GT4_AUDIO");
     const char* wavPath = getenv("GT4_AUDIO_WAV");
     const bool device = !(off && off[0] == '0') && !getenv("GT4_HIDDEN");
-    if (!device && !wavPath)
-        return;
+    // Without a device the mix still runs on the clock: the game reads the voices' envelopes back
+    // (SDDRV frees a voice when its ENVX falls to 0), so silent runs must play the same way.
     g_thread = std::thread([device, wavPath] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -142,8 +142,7 @@ void AudioStart()
         if (wavPath)
             wav.Open(wavPath);
         if (!device || !RunDevice(wav))
-            if (wavPath)
-                RunClocked(wav);
+            RunClocked(wav);
         wav.Close();
         CoUninitialize();
     });
@@ -154,4 +153,14 @@ void AudioStop()
     g_stop = true;
     if (g_thread.joinable())
         g_thread.join();
+    // GT4_SPU_DUMP=file: sound RAM at exit (checking what the banks put there)
+    if (const char* dump = getenv("GT4_SPU_DUMP"))
+    {
+        std::vector<uint8_t> ram(2u << 20);
+        hal::spu2::ReadRam(0, ram.data(), uint32_t(ram.size()));
+        HANDLE h = CreateFileA(dump, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        DWORD w = 0;
+        if (h != INVALID_HANDLE_VALUE)
+            WriteFile(h, ram.data(), DWORD(ram.size()), &w, nullptr), CloseHandle(h);
+    }
 }
