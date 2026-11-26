@@ -1,0 +1,31 @@
+// gt4pc.exe's version resource, filled in by CMake from project(gt4pc VERSION ...) in CMakeLists.txt.
+// The launcher reads ProductVersion to know the installed version (launcher/GT4Launcher/Updater.cs):
+// raise the version there for each release.
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION  @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+ FILEFLAGS       0
+ FILEOS          VOS_NT_WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Gran Turismo 4 ReGPU"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "gt4pc"
+            VALUE "OriginalFilename", "gt4pc.exe"
+            VALUE "ProductName", "Gran Turismo 4 ReGPU"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
-project(gt4pc C CXX)
+# The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
+project(gt4pc VERSION 0.1.0 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -32,9 +33,10 @@ set(GT4_GAME_LIB "${CMAKE_SOURCE_DIR}/build/game/gt4game.lib")
 if(NOT EXISTS "${GT4_GAME_LIB}")
     list(FILTER GT4_SOURCES EXCLUDE REGEX "src/hal/game\\.cpp$")
 endif()
-add_executable(gt4pc ${GT4_SOURCES})
+configure_file(src/gt4pc.rc.in "${CMAKE_BINARY_DIR}/gt4pc.rc" @ONLY)
+add_executable(gt4pc ${GT4_SOURCES} "${CMAKE_BINARY_DIR}/gt4pc.rc")
 target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
-target_compile_definitions(gt4pc PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_definitions(gt4pc PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE GT4PC_VERSION="${PROJECT_VERSION}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(gt4pc PRIVATE -msse4.1 -fno-strict-aliasing)
 else()

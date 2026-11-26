@@ -1171,6 +1171,9 @@ int wmain(int argc, wchar_t** argv)
         return 3;
     WatchStart();
     ExecWatchStart();
+#ifdef GT4PC_VERSION
+    Log("gt4pc %s", GT4PC_VERSION);
+#endif
     Log("memory: EE RAM at 0x%08X (mirrors at 0x%08X, 0x%08X), scratchpad at 0x%08X", hal::kRamFirst, hal::kUncachedMirror + hal::kRamFirst,
         hal::kUncachedAccelMirror + hal::kRamFirst, hal::kScratchpad);
     LoadSettings(ExeDir() / "gt4.ini");
