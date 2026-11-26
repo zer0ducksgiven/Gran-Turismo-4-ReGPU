@@ -133,6 +133,13 @@ float4 FbTexel(int2 tc) {
     uint x = GsWrap(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
     return tex.Load(int3(x * uint(m3.x), y * uint(m3.y), 0));
 }
+)"
+R"(// One step of the GS's bilinear filter, on bytes: a + ((b - a) * w >> 4), w in 1/16ths (colours;
+// alpha, kept in its own scale, mixes as before)
+float4 Lerp16(float4 a, float4 b, float w) {
+    const float3 A = floor(a.rgb * 255.0 + 0.5), B = floor(b.rgb * 255.0 + 0.5);
+    return float4((A + floor((B - A) * w)) / 255.0, lerp(a.a, b.a, w));
+}
 // The GS's texture filter (TEX1, m5: MMAG linear, MMIN linear, LCM, K; m0.w: L): LOD from Q
 // (LCM 0) or K alone (LCM 1); LOD <= 0 magnifies (MMAG), else minifies (MMIN). Bilinear takes
 // the four texels around uv - half a texel, weighted in the 1/16ths UVs carry.
@@ -156,7 +163,7 @@ float4 Sampled(float2 uv, float q) {
         float2 i0 = floor(f + 1.0 / 64.0);
         float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
         int2 a = int2(i0);
-        return lerp(lerp(FbTexel(a), FbTexel(a + int2(1, 0)), w.x), lerp(FbTexel(a + int2(0, 1)), FbTexel(a + int2(1, 1)), w.x), w.y);
+        return Lerp16(Lerp16(FbTexel(a), FbTexel(a + int2(1, 0)), w.x), Lerp16(FbTexel(a + int2(0, 1)), FbTexel(a + int2(1, 1)), w.x), w.y);
     }
     float2 size = m1.xy;
     if (!bilinear)
@@ -165,7 +172,7 @@ float4 Sampled(float2 uv, float q) {
     float2 i0 = floor(f + 1.0 / 64.0);
     float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
     int2 a = int2(i0);
-    return lerp(lerp(Texel(a), Texel(a + int2(1, 0)), w.x), lerp(Texel(a + int2(0, 1)), Texel(a + int2(1, 1)), w.x), w.y);
+    return Lerp16(Lerp16(Texel(a), Texel(a + int2(1, 0)), w.x), Lerp16(Texel(a + int2(0, 1)), Texel(a + int2(1, 1)), w.x), w.y);
 }
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; float f : FOG; };
 struct P { float4 p : SV_Position; float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG; };
