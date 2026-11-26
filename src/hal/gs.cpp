@@ -1159,10 +1159,15 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // millions of primitives ran out of memory. Past that the GS waits, as a busy GS stalls the PS2.
     // (The high frame rate loop's two pictures a step to a 60 Hz display with vsync merge in pairs:
     // a limit of two held the GS back about every other picture, and with it the game.)
-    if (g_haveDone && g_doneFrames >= 4 && std::chrono::steady_clock::now() - g_lastTake < std::chrono::seconds(1))
+    // It waits for as long as the renderer is drawing (it took a frame in the last 10 s; none
+    // running: nothing to wait for). One wait of half a second let a renderer slower than that
+    // (three instances on one GPU as a race starts) fall behind for good, each merged frame
+    // bigger and slower to draw, until a merge of millions of primitives ran out of memory.
+    if (g_haveDone && g_doneFrames >= 4)
     {
         GsBusyPause();
-        g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone; });
+        while (g_haveDone && std::chrono::steady_clock::now() - g_lastTake < std::chrono::seconds(10))
+            g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone; });
         GsBusyResume();
     }
     const bool merge = g_haveDone && !g_done.prims.empty();

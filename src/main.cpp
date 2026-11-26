@@ -876,11 +876,51 @@ extern "C" void gt4_fpe_thread_init()
     _control87(0, _EM_INVALID | _EM_ZERODIVIDE);
 
 }
+// The last C++ throw on each thread, for the abort report: an exception nothing catches reaches
+// abort() from the unhandled-exception filter, whose stack no longer shows where it was thrown.
+thread_local void* t_throwFrames[24];
+thread_local uint16_t t_throwCount = 0;
+thread_local char t_throwWhat[160];
 namespace
 {
+void NoteThrow(const EXCEPTION_RECORD* r, const CONTEXT* c)
+{
+    // return addresses into the executable on the stack (frame-pointer walks stop in the CRT)
+    t_throwCount = 0;
+    const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c->Esp));
+    const DWORD top = reinterpret_cast<const DWORD*>(NtCurrentTeb())[1];
+    for (int i = 0; t_throwCount < 24 && i < 4096 && uintptr_t(sp + i) < top; i++)
+        if (sp[i] >= 0x60001000 && sp[i] < 0x64000000)
+            t_throwFrames[t_throwCount++] = reinterpret_cast<void*>(uintptr_t(sp[i]));
+    t_throwWhat[0] = 0;
+    if (r->NumberParameters < 3 || !r->ExceptionInformation[2])
+        return;
+    // x86 ThrowInfo: +0x0C the CatchableTypeArray (count, then CatchableType*), each with its
+    // TypeDescriptor at +4, whose decorated name starts at +8
+    const uint32_t* ti = reinterpret_cast<const uint32_t*>(r->ExceptionInformation[2]);
+    const uint32_t* cta = reinterpret_cast<const uint32_t*>(uintptr_t(ti[3]));
+    const char* first = nullptr;
+    bool stdException = false;
+    for (uint32_t k = 0; k < cta[0] && k < 16; k++)
+    {
+        const uint32_t* ct = reinterpret_cast<const uint32_t*>(uintptr_t(cta[1 + k]));
+        const char* name = reinterpret_cast<const char*>(uintptr_t(ct[1]) + 8);
+        if (!first)
+            first = name;
+        stdException |= strcmp(name, ".?AVexception@std@@") == 0;
+    }
+    const char* what = stdException ? reinterpret_cast<const std::exception*>(r->ExceptionInformation[1])->what() : "";
+    snprintf(t_throwWhat, sizeof t_throwWhat, "%s %s", first ? first : "?", what);
+}
+
 LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
 {
     const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (code == 0xE06D7363) // a C++ throw (first chance: it may yet be caught)
+    {
+        NoteThrow(info->ExceptionRecord, info->ContextRecord);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if (g_fpeOn && FpeHandle(info))
         return EXCEPTION_CONTINUE_EXECUTION;
     if (code == kWatchArm)
@@ -1099,6 +1139,13 @@ void AbortHandler(int)
     for (USHORT k = 0; k < n && len < int(sizeof line) - 10; k++)
         len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(frames[k])));
     Log("%s", line);
+    if (t_throwCount)
+    {
+        len = snprintf(line, sizeof line, "crash: last C++ throw on this thread (%s):", t_throwWhat);
+        for (USHORT k = 0; k < t_throwCount && len < int(sizeof line) - 10; k++)
+            len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(t_throwFrames[k])));
+        Log("%s", line);
+    }
     LogFlush();
 }
 
