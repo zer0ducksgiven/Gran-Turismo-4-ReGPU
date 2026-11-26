@@ -44,4 +44,7 @@ void Mix(int16_t* out, uint32_t frames);
 // stereo 16-bit frames queued for playback, mixed at the core's AVOL/BVOL.
 void QueueInput(int core, const int16_t* frames, uint32_t count);
 uint32_t InputQueued(int core);
+// A source mixed after the cores at unity gain: the BGM stream server's music (src/hal/iop_bgm.cpp),
+// pulled in n 48 kHz stereo frames on the audio thread.
+void SetMusic(void (*pull)(int16_t* out, uint32_t frames));
 }

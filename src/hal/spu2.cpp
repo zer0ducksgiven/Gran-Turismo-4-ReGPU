@@ -18,6 +18,7 @@ namespace
 {
 constexpr uint32_t kRamBytes = 2u << 20;
 std::mutex g_mutex;
+void (*g_music)(int16_t*, uint32_t);
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -179,7 +180,7 @@ void StepEnvelope(Voice& v)
     }
     case Phase::Decay:
     {
-        EnvStep(v.env, v.envWait, ((v.adsr1 >> 4) & 0xF) << 2, -8, true, true);
+        EnvStep(v.env, v.envWait, (v.adsr1 >> 4) & 0xF, -8, true, true); // rate D << 2: shift D, step -8
         const int32_t sl = int32_t((v.adsr1 & 0xF) + 1) * 0x800;
         if (v.env <= sl)
             v.phase = Phase::Sustain, v.envWait = 0;
@@ -193,7 +194,7 @@ void StepEnvelope(Voice& v)
         break;
     }
     case Phase::Release:
-        EnvStep(v.env, v.envWait, (v.adsr2 & 0x1F) << 2, -8, (v.adsr2 & 0x20) != 0, true);
+        EnvStep(v.env, v.envWait, v.adsr2 & 0x1F, -8, (v.adsr2 & 0x20) != 0, true); // rate R << 2: shift R, step -8
         if (v.env <= 0)
             v.phase = Phase::Off, v.env = 0;
         break;
@@ -563,9 +564,12 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
+    static std::vector<int16_t> music;
+    if (g_music)
+        music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     for (uint32_t f = 0; f < frames; f++)
     {
-        int32_t L = 0, R = 0;
+        int32_t L = g_music ? music[f * 2] : 0, R = g_music ? music[f * 2 + 1] : 0;
         for (uint32_t ci = 0; ci < 2; ci++)
         {
             Core& c = g_cores[ci];
@@ -604,4 +608,9 @@ void Mix(int16_t* out, uint32_t frames)
         out[f * 2 + 1] = int16_t(std::clamp(R, -0x8000, 0x7FFF));
     }
 }
+}
+void hal::spu2::SetMusic(void (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_music = pull;
 }

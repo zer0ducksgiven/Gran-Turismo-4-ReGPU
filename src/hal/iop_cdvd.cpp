@@ -289,6 +289,35 @@ extern "C" int gt4_cd_read_sectors(void* buf, uint32_t lsn, uint32_t bytes)
     return g_open && g_iso.Read(uint64_t(lsn) * 2048, buf, bytes) ? 1 : 0;
 }
 
+// For the BGM stream server (src/hal/iop_bgm.cpp), which reads its own streams off the disc.
+bool hal::DiscLocate(const char* rawPath, uint32_t sector, uint32_t bytes, uint64_t& base, uint64_t& size)
+{
+    const std::string path = DiscPath(rawPath);
+    std::lock_guard lock(g_mutex);
+    if (!g_open)
+        return false;
+    base = 0, size = uint64_t(1) << 40;
+    if (!path.empty())
+    {
+        auto e = g_iso.Find(path);
+        if (!e)
+            return false;
+        base = e->offset, size = e->size;
+    }
+    const uint64_t off = uint64_t(sector) * 2048;
+    if (off >= size)
+        return false;
+    base += off, size -= off;
+    if (bytes != 0 && bytes != 0xFFFFFFFFu)
+        size = std::min<uint64_t>(size, bytes);
+    return true;
+}
+bool hal::DiscRead(uint64_t offset, void* dst, uint32_t bytes)
+{
+    std::lock_guard lock(g_mutex);
+    return g_open && g_iso.Read(offset, dst, bytes);
+}
+
 // ---- the PDI disc stream server (pdicdvd.irx, server 'PCDV' 0x50434456), the game's own
 // reader of GT4.VOL and the ISO 9660 tree (client at 0x0086CB80, tools: build/m2c). Requests
 // are 64 bytes; replies 64 bytes, word 0 = 0 on success.

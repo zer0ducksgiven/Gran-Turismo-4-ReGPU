@@ -31,4 +31,9 @@ void PadInit(); // src/hal/iop_pad.cpp
 void PdiInit(); // src/hal/iop_cdvd.cpp
 void McInit(); // src/hal/iop_mc.cpp
 void SoundInit(); // src/hal/iop_sound.cpp
+void BgmInit(); // src/hal/iop_bgm.cpp
+// Where a stream lives on the disc: a named file (read from `sector` * 2048 into it) or, with an
+// empty path, the raw disc from that sector; `bytes` long. Byte offset and size into the image.
+bool DiscLocate(const char* rawPath, uint32_t sector, uint32_t bytes, uint64_t& base, uint64_t& size);
+bool DiscRead(uint64_t offset, void* dst, uint32_t bytes);
 }

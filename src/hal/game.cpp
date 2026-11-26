@@ -344,6 +344,7 @@ bool LoadGame(const std::filesystem::path& disc)
     PdiInit();
     McInit();
     SoundInit();
+    BgmInit();
     IpuInit();
     return true;
 }
