@@ -216,12 +216,13 @@ PO ps(P i) {
         // (a float T * C * 2 made it 256/255 of itself, rounded to nearest: race pictures were a
         // few levels brighter than PCSX2's once through the colour curve)
         const float3 mod = floor(floor(t.rgb * 255.0 + 0.5) * floor(c.rgb * 255.0 + 0.5) / 128.0) / 255.0;
-        if (mode.x < 0.5)      { rgb = mod;                     a = t.a * c.a; }       // MODULATE
+        const float amod = floor(floor(t.a * 128.0 + 0.5) * floor(c.a * 128.0 + 0.5) / 128.0); // (Ta * Ca) >> 7, GS units
+        if (mode.x < 0.5)      { rgb = mod;                     a = amod / 128.0; }    // MODULATE
         else if (mode.x < 1.5) { rgb = t.rgb;                   a = t.a; }             // DECAL
         else if (mode.x < 2.5) { rgb = mod + c.a * (128.0 / 255.0); a = t.a + c.a; } // HIGHLIGHT
         else                   { rgb = mod + c.a * (128.0 / 255.0); a = t.a; } // HIGHLIGHT2
         if (mode.y > 0.5) {
-            if (mode.x < 0.5)      ga = t.a * 128.0 * c.a;
+            if (mode.x < 0.5)      ga = amod;
             else if (mode.x < 2.5 && mode.x > 1.5) ga = t.a * 128.0 + c.a * 128.0;
             else                   ga = t.a * 128.0;
         }
@@ -1035,6 +1036,21 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
 {
     const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
+    // sizes of grown targets nothing copies any more go once the frames in flight are done with them
+    static uint64_t sweptAt = 0;
+    if (g_r.number - sweptAt > 600)
+    {
+        sweptAt = g_r.number;
+        for (auto it = g_r.selfCopies.begin(); it != g_r.selfCopies.end();)
+            if (g_r.number - it->second.lastUse > 600)
+            {
+                g_r.uploads[g_r.frame].push_back(it->second.t.tex);
+                g_r.deadSrv[g_r.frame].push_back(it->second.t.srv);
+                it = g_r.selfCopies.erase(it);
+            }
+            else
+                ++it;
+    }
     Renderer::SelfCopyTex& sc = g_r.selfCopies[uint64_t(want.Width) << 32 | want.Height];
     Target& c = sc.t;
     if (!c.tex)
@@ -1043,16 +1059,6 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
         c.state = D3D12_RESOURCE_STATE_COPY_DEST;
         c.srv = AllocSrv();
         MakeSrv(c.tex.Get(), c.srv);
-        // sizes of grown targets nothing copies any more go once the frames in flight are done with them
-        for (auto it = g_r.selfCopies.begin(); it != g_r.selfCopies.end();)
-            if (&it->second != &sc && g_r.number - it->second.lastUse > 600)
-            {
-                g_r.uploads[g_r.frame].push_back(it->second.t.tex);
-                g_r.deadSrv[g_r.frame].push_back(it->second.t.srv);
-                it = g_r.selfCopies.erase(it);
-            }
-            else
-                ++it;
     }
     sc.lastUse = g_r.number;
     Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -1547,7 +1553,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
-                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (shaderBlend && p.type != 6))
+                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
                     break;
                 const bool fst = (p.prim >> 8) & 1;
                 const bool gouraud = (p.prim >> 3) & 1;
