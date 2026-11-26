@@ -9,6 +9,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -39,6 +41,25 @@ bool BindRpc(uint32_t client, uint32_t sid)
     const bool known = g_servers.count(sid) != 0;
     Log("iop: bind client %08X to server %08X%s", client, sid, known ? "" : " (no native server yet)");
     return true;
+}
+
+uint8_t* IopRam()
+{
+    static uint8_t* ram = static_cast<uint8_t*>(calloc(kIopRamBytes, 1));
+    return ram;
+}
+
+void SifSetDma(const uint32_t* t, uint32_t n)
+{
+    uint8_t* ram = IopRam();
+    for (uint32_t i = 0; i < n; i++, t += 4)
+    {
+        uint32_t ee = t[0];
+        if (ee >= 0x20000000 && ee < 0x40000000)
+            ee &= 0x1FFFFFFF; // uncached / accelerated mirrors of main RAM
+        const uint32_t iop = t[1] & (kIopRamBytes - 1), size = std::min(t[2], kIopRamBytes - iop);
+        memcpy(ram + iop, reinterpret_cast<const uint8_t*>(uintptr_t(ee)), size); // guest memory is mapped at its own addresses
+    }
 }
 
 int CallRpc(uint32_t client, uint32_t fno, uint32_t mode, void* send, uint32_t ssize, void* recv, uint32_t rsize)

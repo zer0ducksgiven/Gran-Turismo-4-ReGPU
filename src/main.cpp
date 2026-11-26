@@ -28,6 +28,7 @@
 #include "hal/game.h"
 #endif
 #include "host/log.h"
+#include "host/audio.h"
 #include "host/presenter.h"
 #include "host/settings.h"
 
@@ -1190,6 +1191,7 @@ int wmain(int argc, wchar_t** argv)
             const bool headless = getenv("GT4_HEADLESS") != nullptr;
             if (!headless)
                 PresenterInit();
+            AudioStart();
             // GT4_RUN_SECONDS: stop after that long and describe the kernel state (headless runs)
             const char* runFor = getenv("GT4_RUN_SECONDS");
             const double stopAt = runFor ? atof(runFor) : 1e300; // game seconds, as GT4_INPUT
@@ -1209,6 +1211,7 @@ int wmain(int argc, wchar_t** argv)
                 {
                     hal::KernelDescribe();
                     Log("boot: stopping after GT4_RUN_SECONDS");
+                    AudioStop(); // closes GT4_AUDIO_WAV
                     LogFlush();
                     TerminateProcess(GetCurrentProcess(), 0);
                 }
@@ -1224,6 +1227,7 @@ int wmain(int argc, wchar_t** argv)
                     GsRendererFrame();
                 }
             }
+            AudioStop();
             Log("boot: game thread ended, %u stub calls", hal::StubCalls());
             LogFlush();
             return 0;

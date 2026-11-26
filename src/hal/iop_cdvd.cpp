@@ -14,6 +14,7 @@
 
 #include "disc/iso9660.h"
 #include "hal/iop.h"
+#include "hal/spu2.h"
 #include "host/log.h"
 
 namespace
@@ -373,7 +374,8 @@ int PdiEvents(uint32_t, void*, uint32_t, void* recv, uint32_t rsize)
 // 0x0086F800, request { a, b, c, ..., path at +0x14 } in 64 bytes):
 //   3 open { byte offset into path, or the sector for "" (the raw disc), length limit, flags, path } -> handle
 //   6 open by name { 0, -1, flags, path } -> handle;  2 close { handle }
-//   4 read { handle, EE buffer, bytes } into EE memory;  5 seek { handle, offset, whence }
+//   4 read { handle, EE buffer, bytes } into EE memory;  5 { handle, SPU2 RAM address, bytes }: the next bytes
+//   into sound RAM (pdistr calls pdispu2 export 35: the sound banks' ADPCM samples, func_0044D540)
 // Others are logged once and answered 0.
 namespace
 {
@@ -452,9 +454,16 @@ int Strp(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
         if (s[0] < 64 && g_streams[s[0]].used)
         {
             Stream& f = g_streams[s[0]];
-            const int64_t from = s[2] == 0 ? 0 : s[2] == 1 ? int64_t(f.pos) : int64_t(f.size);
-            f.pos = uint64_t(from + int32_t(s[1]));
-            result = int(f.pos);
+            const uint64_t n = std::min<uint64_t>(s[2], f.size - std::min(f.pos, f.size));
+            std::vector<uint8_t> buf(static_cast<size_t>(n), 0);
+            if (n && g_iso.Read(f.base + f.pos, buf.data(), size_t(n)))
+            {
+                hal::spu2::WriteRam(s[1], buf.data(), uint32_t(n));
+                f.pos += n, result = int(n);
+            }
+            static int logged;
+            if (logged++ < 40)
+                Log("strp: %u bytes of stream %u to sound RAM %06X", uint32_t(n), s[0], s[1]);
         }
         break;
     default:

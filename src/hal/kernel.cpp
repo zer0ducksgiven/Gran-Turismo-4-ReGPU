@@ -35,6 +35,7 @@ extern "C" void gt4_fpe_thread_init();
 #include "hal/dmac.h"
 #include "hal/game.h"
 #include "hal/gs.h"
+#include "hal/iop.h"
 #include "host/log.h"
 
 using namespace hal;
@@ -876,7 +877,9 @@ int Dispatch(int n, int a0, int a1, int a2, int a3)
         return 0;
     case 0x74: case 0x75: return 0; // SetSyscall: kernel patches have no meaning here
     case 0x76: return -1; // sceSifDmaStat: every SIF DMA is complete
-    case 0x77: return 1;  // sceSifSetDma: queued (the IOP side is native, src/hal/iop*)
+    case 0x77: // sceSifSetDma(transfers, n): copied into the IOP's RAM at once (the IOP side is native, src/hal/iop*)
+        hal::SifSetDma(Guest<uint32_t>(uint32_t(a0)), uint32_t(a1));
+        return 1;
     case 0x78: return 0;  // sceSifSetDChain
     case 0x79: return 0; // sceSifSetReg
     case 0x7A: // sceSifGetReg: SMFLAG (4) says the IOP has booted and its SIF and command layers are up
