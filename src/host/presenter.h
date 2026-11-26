@@ -42,6 +42,8 @@ int PresenterTakeWheel(bool horizontal);
 unsigned PresenterMouseButtons();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
+// Whether a left click is Cross: always, except in a race menu with the pointer off its buttons.
+bool PresenterRaceMenuClick();
 // A key or pad button was pressed: the menu pointer follows the focus again (mouse mode ends).
 void PresenterKeyInput();
 

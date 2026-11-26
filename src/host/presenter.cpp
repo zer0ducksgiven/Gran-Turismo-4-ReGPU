@@ -57,6 +57,8 @@ std::atomic<unsigned> g_mouseButtons{};
 // and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
 std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
 std::atomic<uint64_t> g_gamePointerAt{};
+std::atomic<uint64_t> g_raceMenuAt{}; // a race menu (pause, results) read the mouse lately
+std::atomic<bool> g_raceMenuOver{};   // ...and the pointer is over one of its buttons
 std::atomic<bool> g_mouseMode{}; // the mouse moved since the last key or pad button
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
 
@@ -171,7 +173,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g_mouseMode = true;
         return 0;
     case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && GetTickCount64() - g_gamePointerAt < 250)
+        if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
         {
             SetCursor(nullptr); // the game draws its own arrow
             return TRUE;
@@ -356,7 +358,30 @@ extern "C" int gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
 // The pointer shows on every screen while the mouse is in use (from a move until a key is pressed).
 extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 
-bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250; }
+// A race menu draws no pointer of its own: the Windows arrow shows there even while the menu UI
+// behind the race (GT Mode) says it draws one.
+static bool RaceMenuActive() { return GetTickCount64() - g_raceMenuAt < 250; }
+bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive(); }
+bool PresenterRaceMenuClick() { return !RaceMenuActive() || !g_mouseMode || g_raceMenuOver; }
+
+// The race menus' navigator (src/game/override/race/unit_003EB740/func_003EBF40.cpp), every step
+// while one is up: the pointer in 640x480 menu space when the mouse is in use (mouse mode), and
+// whether it is over a button (a left click is Cross only then).
+extern "C" int gt4_race_menu_mouse(float* x, float* y)
+{
+    g_raceMenuAt = GetTickCount64();
+    if (!g_mouseMode || !g_p.width || !g_p.height)
+        return 0;
+    const uint32_t xy = g_mouseXY;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    if (!pw || !ph)
+        return 0;
+    *x = (float(int16_t(xy & 0xFFFF)) - float(px) + 0.5f) * 640.0f / float(pw);
+    *y = (float(int16_t(xy >> 16)) - float(py) + 0.5f) * 480.0f / float(ph);
+    return 1;
+}
+extern "C" void gt4_race_menu_over(int over) { g_raceMenuOver = over != 0; }
 
 // The left button for the UI's own mouse events while it shows its pointer (the right and middle
 // buttons stay pad buttons, hal/iop_pad.cpp)

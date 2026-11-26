@@ -349,7 +349,7 @@ uint16_t KeyboardButtons(int& steer)
     if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
         pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();
-    if ((mouse & 1) && !PresenterGamePointerShown())
+    if ((mouse & 1) && !PresenterGamePointerShown() && PresenterRaceMenuClick())
         pressed |= 1u << 14; // left: Cross (with the menu pointer shown it clicks what is under it)
     if (mouse & 2)
         pressed |= 1u << 12; // right: Triangle (back)
