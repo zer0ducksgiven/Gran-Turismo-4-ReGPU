@@ -1444,6 +1444,26 @@ bool SeqBusy()
     std::lock_guard lock(g_seq.m);
     return g_seq.left > 0 || !g_seq.pending.empty() || !g_seq.ready.empty();
 }
+// GT4_REPLAY=1: every shown picture also goes small (kReplayW x kReplayH) into a ring of the last
+// kReplaySlots on the GPU, and F9 writes those out (seq_<k>.png, oldest first): the second or two
+// before the key, caught without the readbacks a capture makes, which change the pictures' timing
+// (a flash seen on the user's PC never showed in a capture)
+constexpr UINT kReplayW = 320, kReplayH = 180, kReplayCols = 32, kReplaySlots = 1280;
+struct ReplayMeta { double when; unsigned frame; bool between; unsigned fbp, why, merged; };
+struct
+{
+    ComPtr<ID3D12Resource> tex; // kReplayCols x (kReplaySlots / kReplayCols) slots
+    UINT rtv = 0;
+    uint64_t count = 0;                 // pictures kept
+    uint64_t drainAt = 0, drainEnd = 0; // F9: the ones still to write (none: drainAt == drainEnd)
+    std::vector<ReplayMeta> meta;
+} g_replay;
+bool ReplayOn()
+{
+    static const bool on = getenv("GT4_REPLAY") != nullptr;
+    return on;
+}
+
 void SeqCollect()
 {
     if (g_seq.pending.empty())
@@ -1569,8 +1589,20 @@ void GsRendererFrame()
     {
         const double vb = double(f.vblankAt);
         const auto ns = [](std::chrono::steady_clock::time_point t) { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count()); };
-        Log("inbtime: frame %u own: taken %.2f drawn %.2f..%.2f ms after its VBLANK, merged %u, plan %d, idle %d", unsigned(g_r.number), (ns(takenAt) - vb) / 1e6, (ns(t0) - vb) / 1e6,
-            (ns(std::chrono::steady_clock::now()) - vb) / 1e6, unsigned(f.merged), plan, int(wasIdle));
+        // the primitives by the buffer they draw into (FBP: count), and the buffer shown
+        uint32_t fbps[6] = {}, counts[6] = {};
+        for (const hal::GsPrim& b : f.prims)
+            for (int k = 0; k < 6; k++)
+                if (counts[k] == 0 || fbps[k] == uint32_t(b.frame & 0x1FF))
+                {
+                    fbps[k] = uint32_t(b.frame & 0x1FF), counts[k]++;
+                    break;
+                }
+        char by[160] = "";
+        for (int k = 0, o = 0; k < 6 && counts[k]; k++)
+            o += snprintf(by + o, sizeof by - size_t(o), " %X:%u", fbps[k], counts[k]);
+        Log("inbtime: frame %u own: taken %.2f drawn %.2f..%.2f ms after its VBLANK, merged %u, plan %d, idle %d, why %u, shows %X, draws%s", unsigned(g_r.number), (ns(takenAt) - vb) / 1e6, (ns(t0) - vb) / 1e6,
+            (ns(std::chrono::steady_clock::now()) - vb) / 1e6, unsigned(f.merged), plan, int(wasIdle), unsigned(f.why), unsigned(f.displayFb & 0x1FF), by);
     }
     if (plan == 2)
         InBetweenPictures(f, true);
@@ -2000,6 +2032,34 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
         list->IASetVertexBuffers(0, 1, &vbv);
         list->DrawInstanced(6, 1, 0, 0);
+        if (ReplayOn() && g_replay.drainAt == g_replay.drainEnd)
+        {
+            if (!g_replay.tex)
+            {
+                const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
+                g_replay.tex = Texture2D(kReplayW * kReplayCols, kReplayH * (kReplaySlots / kReplayCols), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
+                g_replay.rtv = g_r.nextRtv++;
+                g_r.device->CreateRenderTargetView(g_replay.tex.Get(), nullptr, Rtv(g_replay.rtv));
+                g_replay.meta.resize(kReplaySlots);
+                Log("gs renderer: GT4_REPLAY keeps the last %u pictures; F9 writes them", kReplaySlots);
+            }
+            const UINT slot = UINT(g_replay.count % kReplaySlots);
+            const LONG sx = LONG(slot % kReplayCols * kReplayW), sy0 = LONG(slot / kReplayCols * kReplayH);
+            const D3D12_RECT sr{ sx, sy0, sx + LONG(kReplayW), sy0 + LONG(kReplayH) };
+            const float black[4] = { 0, 0, 0, 1 };
+            const D3D12_CPU_DESCRIPTOR_HANDLE rr = Rtv(g_replay.rtv);
+            list->ClearRenderTargetView(rr, black, 1, &sr);
+            list->OMSetRenderTargets(1, &rr, FALSE, nullptr);
+            const D3D12_VIEWPORT svp{ float(sx), float(sy0), float(kReplayW), float(kReplayH), 0, 1 };
+            list->RSSetViewports(1, &svp);
+            list->RSSetScissorRects(1, &sr);
+            list->DrawInstanced(6, 1, 0, 0);
+            list->OMSetRenderTargets(1, &back, FALSE, nullptr);
+            list->RSSetViewports(1, &vp);
+            list->RSSetScissorRects(1, &rect);
+            g_replay.meta[slot] = { hal::GameSeconds(), unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) };
+            g_replay.count++;
+        }
         // GT4_SHOT=t1,t2,...: at those seconds after the first frame, copy the shown picture to a
         // readback buffer and write it to frame_<t>.png in the working directory (a test aid that
         // never touches the desktop)
@@ -2126,7 +2186,55 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return 0;
         }();
         // F9: the next 150 pictures likewise (as many as wait to be written before any are skipped)
-        if (!shadow && PresenterTakeCapture() && seqLeft <= 0)
+        if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && PresenterTakeCapture())
+        {
+            g_replay.drainEnd = g_replay.count, g_replay.drainAt = g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0;
+            D3D12_RESOURCE_BARRIER bb{};
+            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
+            list->ResourceBarrier(1, &bb);
+            Log("gs renderer: F9: writing the last %llu pictures (GT4_REPLAY)", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt));
+        }
+        if (g_replay.drainAt != g_replay.drainEnd)
+        {
+            size_t queued;
+            {
+                std::lock_guard lock(g_seq.m);
+                queued = g_seq.ready.size() + g_seq.pending.size();
+            }
+            const UINT pitch = (kReplayW * 4 + 255) & ~255u;
+            const uint64_t first = g_replay.drainEnd > kReplaySlots ? g_replay.drainEnd - kReplaySlots : 0;
+            for (int k = 0; k < 16 && queued < 96 && g_replay.drainAt != g_replay.drainEnd; k++, queued++)
+            {
+                D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+                D3D12_RESOURCE_DESC rd{};
+                rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                rd.Width = UINT64(pitch) * kReplayH;
+                rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+                rd.SampleDesc.Count = 1;
+                rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                ComPtr<ID3D12Resource> rb;
+                if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))))
+                    break;
+                const UINT slot = UINT(g_replay.drainAt % kReplaySlots);
+                D3D12_TEXTURE_COPY_LOCATION dst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ g_replay.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+                dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, kReplayW, kReplayH, 1, pitch };
+                src.SubresourceIndex = 0;
+                const UINT bx = slot % kReplayCols * kReplayW, by = slot / kReplayCols * kReplayH;
+                const D3D12_BOX box{ bx, by, 0, bx + kReplayW, by + kReplayH, 1 };
+                list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                const ReplayMeta& m = g_replay.meta[slot];
+                g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, int(g_replay.drainAt - first), m.when, m.frame, m.between, m.fbp, m.why, m.merged });
+                g_replay.drainAt++;
+            }
+            if (g_replay.drainAt == g_replay.drainEnd)
+            {
+                D3D12_RESOURCE_BARRIER bb{};
+                bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET };
+                list->ResourceBarrier(1, &bb);
+                Log("gs renderer: F9: the replay pictures are queued; keeping pictures again");
+            }
+        }
+        if (!ReplayOn() && !shadow && PresenterTakeCapture() && seqLeft <= 0)
         {
             seqFrom = now, seqLeft = 150;
             Log("gs renderer: F9 capture: the next 150 pictures to seq_<k>.png");
@@ -3320,8 +3428,13 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
     for (int k = 1; k < n; k++)
     {
         const float a = float(k) / float(n);
-        blendAll(a);
         const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(int64_t(g_in.base + (after ? k : k - 1) * kFrameNs / n)));
+        // behind (the pictures cost more than planned: the GPU's queue full), a picture whose next
+        // is due already is left out. Drawn late, a frame's last pictures ran 10 ms past the next
+        // VBLANK at L's Home and held the next frame back (late: none of its own)
+        if (std::chrono::steady_clock::now() >= at + std::chrono::nanoseconds(int64_t(kFrameNs / n)))
+            continue;
+        blendAll(a);
         if (at > std::chrono::steady_clock::now())
             PreciseSleepUntil(at, 300);
         const auto t0 = std::chrono::steady_clock::now();
