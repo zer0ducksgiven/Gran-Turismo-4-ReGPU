@@ -100,6 +100,12 @@ public sealed class Bridge
                     Platform.OpenUrl(url);
                     return null;
                 }
+            case "sound.ok":
+                {
+                    var disc = GameSettings.Load().Disc;
+                    var wav = await Task.Run(() => DiscSound.Ok(disc));
+                    return "data:audio/wav;base64," + Convert.ToBase64String(wav);
+                }
             case "update.check":
                 _latest = await Updater.LatestAsync();
                 return UpdateInfo();

@@ -315,7 +315,31 @@ async function refresh() {
   await guarded(async () => { state = await call("state"); render(); renderUpdate() })
 }
 
+// ---- the header cube: GT4's menu chime (read from the user's disc, DiscSound.cs), then the About box
+
+let chime = null // { disc, audio }
+async function loadChime() {
+  const disc = state && state.checks.disc ? state.settings.disc : null
+  if (!disc) return null
+  if (!chime || chime.disc !== disc) {
+    try { chime = { disc, audio: new Audio(await call("sound.ok")) } }
+    catch (e) { console.warn("chime:", e.message); chime = { disc, audio: null } }
+  }
+  return chime.audio
+}
+$("mark-btn").addEventListener("click", async () => {
+  $("about-version").textContent = "Version " + (state ? state.version : "-")
+  $("about").hidden = false
+  const audio = await loadChime()
+  if (audio) { audio.currentTime = 0; audio.play().catch(() => {}) }
+})
+$("about").addEventListener("click", (e) => {
+  if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
+  if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
+})
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("about").hidden = true })
+
 const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
 if (startTab) startTab.click()
-refresh().then(() => checkUpdates(true))
-setInterval(() => { if (!document.hidden && $("confirm").hidden && document.activeElement.tagName !== "SELECT") refresh() }, 5000)
+refresh().then(() => { loadChime(); checkUpdates(true) })
+setInterval(() => { if (!document.hidden && $("confirm").hidden && $("about").hidden && document.activeElement.tagName !== "SELECT") refresh() }, 5000)
