@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The GT4 launcher: a Photino window (WebView2) showing wwwroot (the UI), as the FM2 and PGR4 launchers.
+       The page talks to Bridge.cs over the window's message channel (no local server). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GT4Launcher</AssemblyName>
+    <RootNamespace>GT4Launcher</RootNamespace>
+    <Product>Gran Turismo 4 ReGPU</Product>
+    <ApplicationIcon>..\..\assets\gt4.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\icon.png" Link="wwwroot\icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\gt4.ico" Link="gt4.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

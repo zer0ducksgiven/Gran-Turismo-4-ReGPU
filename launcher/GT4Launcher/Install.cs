@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace GT4Launcher;
+
+/// <summary>
+/// Where things are. The install is the folder holding gt4pc.exe (a release: the launcher in a folder beside it or
+/// in the same folder), or in a development tree the folder above build\Release\gt4pc.exe. GT4_LAUNCHER_EXE points at
+/// another gt4pc.exe (test runs against a copy).
+/// </summary>
+public static class Paths
+{
+    public static readonly string Exe = FindExe();
+    /// <summary>The install folder: updates unpack here (their paths are relative to it).</summary>
+    public static readonly string Root = FindRoot();
+    public static string GameDir => Path.GetDirectoryName(Exe)!;
+    /// <summary>gt4.ini, beside gt4pc.exe (src/host/settings.cpp).</summary>
+    public static string SettingsFile => Path.Combine(GameDir, "gt4.ini");
+    /// <summary>The memory card folders (src/hal/iop_mc.cpp: memcard\port0 beside gt4pc.exe).</summary>
+    public static string MemoryCard => Path.Combine(GameDir, "memcard");
+    public static string Log => Path.Combine(GameDir, "gt4.log");
+
+    static string FindExe()
+    {
+        var env = Environment.GetEnvironmentVariable("GT4_LAUNCHER_EXE");
+        if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "gt4pc.exe"))) return Path.Combine(dir.FullName, "gt4pc.exe");
+            var dev = Path.Combine(dir.FullName, "build", "Release", "gt4pc.exe");
+            if (File.Exists(dev)) return dev;
+        }
+        return Path.Combine(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")), "gt4pc.exe");
+    }
+
+    static string FindRoot()
+    {
+        var dir = Path.GetDirectoryName(Exe)!;
+        // build\Release\gt4pc.exe: the tree it was built in
+        var parent = Directory.GetParent(dir);
+        if (parent is not null && string.Equals(Path.GetFileName(dir), "Release", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parent.Name, "build", StringComparison.OrdinalIgnoreCase))
+            return parent.Parent?.FullName ?? dir;
+        return dir;
+    }
+}
+
+/// <summary>
+/// gt4.ini, the file gt4pc.exe reads at start (src/host/settings.cpp: key = value, '#' comments). The launcher
+/// changes only the keys it shows, in place: comments, other keys and the order stay as they are.
+/// </summary>
+public sealed class GameSettings
+{
+    // The game's defaults (src/host/settings.h) when a key isn't in the file.
+    public string Resolution { get; set; } = "1920x1080";
+    public bool Fullscreen { get; set; }
+    public bool Vsync { get; set; } = true;
+    public int MaxFps { get; set; }
+    public bool FrameInterpolation { get; set; } = true;
+    public string Aspect { get; set; } = "native";
+    public double RenderScale { get; set; } = 1;
+    public bool Clarity { get; set; } = true;
+    public bool Deflicker { get; set; }
+    public string Disc { get; set; } = "";
+
+    static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
+
+    public static GameSettings Load()
+    {
+        var s = new GameSettings();
+        string w = "1920", h = "1080";
+        foreach (var (k, v) in Read())
+            switch (k)
+            {
+                case "width": w = v; break;
+                case "height": h = v; break;
+                case "fullscreen": s.Fullscreen = Bool(v); break;
+                case "vsync": s.Vsync = Bool(v); break;
+                case "max_fps": s.MaxFps = int.TryParse(v, out var f) ? Math.Max(0, f) : 0; break;
+                case "frame_interpolation": s.FrameInterpolation = Bool(v); break;
+                case "aspect": s.Aspect = v is "16:9" or "4:3" ? v : "native"; break;
+                case "render_scale":
+                    s.RenderScale = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ? Math.Clamp(r, 0.25, 8) : 1;
+                    break;
+                case "clarity": s.Clarity = Bool(v); break;
+                case "deflicker": s.Deflicker = Bool(v); break;
+                case "disc": s.Disc = v; break;
+            }
+        s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
+        return s;
+    }
+
+    public void Save()
+    {
+        var parts = Resolution.Split('x');
+        int w = parts.Length == 2 && int.TryParse(parts[0], out var pw) ? Math.Clamp(pw, 320, 16384) : 1920;
+        int h = parts.Length == 2 && int.TryParse(parts[1], out var ph) ? Math.Clamp(ph, 240, 16384) : 1080;
+        // The game cuts a line at '#': a disc path with one is passed on the command line only (Game.Launch).
+        var disc = Disc.Contains('#') || Disc.Any(char.IsControl) ? null : Disc.Trim();
+        var values = new List<(string Key, string Value)>
+        {
+            ("width", w.ToString(CultureInfo.InvariantCulture)),
+            ("height", h.ToString(CultureInfo.InvariantCulture)),
+            ("fullscreen", B(Fullscreen)),
+            ("vsync", B(Vsync)),
+            ("max_fps", Math.Clamp(MaxFps, 0, 1000).ToString(CultureInfo.InvariantCulture)),
+            ("frame_interpolation", B(FrameInterpolation)),
+            ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
+            ("render_scale", Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
+            ("clarity", B(Clarity)),
+            ("deflicker", B(Deflicker)),
+        };
+        if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
+
+        var lines = File.Exists(Paths.SettingsFile) ? File.ReadAllLines(Paths.SettingsFile).ToList()
+            : ["# Gran Turismo 4 (gt4pc) settings; the launcher edits this file.", ""];
+        var written = new HashSet<string>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var key = KeyOf(lines[i]);
+            if (key is null) continue;
+            int at = values.FindIndex(v => v.Key == key);
+            if (at < 0) continue;
+            if (!written.Add(key)) { lines.RemoveAt(i--); continue; } // a key twice: the first one stays
+            lines[i] = $"{key} = {values[at].Value}";
+        }
+        foreach (var (k, v) in values)
+            if (!written.Contains(k)) lines.Add($"{k} = {v}");
+        File.WriteAllText(Paths.SettingsFile, string.Join("\n", lines).TrimEnd('\n') + "\n");
+    }
+
+    static string B(bool b) => b ? "true" : "false";
+
+    // A line's key as the game reads it (before '#', before '=', trimmed, lower case), or null.
+    static string? KeyOf(string raw)
+    {
+        var line = raw;
+        int hash = line.IndexOf('#');
+        if (hash >= 0) line = line[..hash];
+        int eq = line.IndexOf('=');
+        return eq <= 0 ? null : line[..eq].Trim().ToLowerInvariant();
+    }
+
+    static List<KeyValuePair<string, string>> Read()
+    {
+        var list = new List<KeyValuePair<string, string>>();
+        if (!File.Exists(Paths.SettingsFile)) return list;
+        foreach (var raw in File.ReadAllLines(Paths.SettingsFile))
+        {
+            var key = KeyOf(raw);
+            if (key is null) continue;
+            var line = raw;
+            int hash = line.IndexOf('#');
+            if (hash >= 0) line = line[..hash];
+            list.Add(new(key, line[(line.IndexOf('=') + 1)..].Trim()));
+        }
+        return list;
+    }
+}
+
+/// <summary>Choices the Graphics page offers.</summary>
+public static class Options
+{
+    public static readonly int[] Fps = [0, 60, 120, 144, 165, 240];
+    public static readonly (string Value, string Name)[] Aspects =
+        [("native", "Fill the screen (widescreen)"), ("16:9", "16:9"), ("4:3", "4:3 (as on the PS2)")];
+    // render_scale: the PS2's 640x448 picture times this, per axis.
+    public static readonly (double Value, string Name)[] RenderScale =
+        [(1, "1x (PS2, 640 × 448)"), (2, "2x (1280 × 896)"), (3, "3x (1920 × 1344)"), (4, "4x (2560 × 1792)"), (5, "5x (3200 × 2240)"), (6, "6x (3840 × 2688)")];
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplaySettingsW(string? device, int mode, ref DEVMODE dm);
+
+    /// <summary>The primary display's modes from 1280x720 up, smallest first (as the PGR4 launcher lists them).</summary>
+    public static List<string> Resolutions()
+    {
+        var set = new HashSet<(int, int)>();
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+        for (int i = 0; EnumDisplaySettingsW(null, i, ref dm); i++)
+            if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720) set.Add((dm.dmPelsWidth, dm.dmPelsHeight));
+        if (set.Count == 0) set.Add((1280, 720));
+        return set.OrderBy(m => (long)m.Item1 * m.Item2).Select(m => $"{m.Item1}x{m.Item2}").ToList();
+    }
+}
+
+/// <summary>Starting the game: gt4pc.exe --boot "disc image", in its own folder (gt4.ini, gt4.log and the memory card
+/// are beside it).</summary>
+public static class Game
+{
+    public static bool Running => Process.GetProcesses().Any(p =>
+    {
+        try
+        {
+            if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
+            return string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), Paths.GameDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return true; } // can't look inside: assume it is ours
+        finally { p.Dispose(); }
+    });
+
+    /// <summary>A PS2 DVD image: an ISO 9660 volume (CD001 at sector 16) of at least 1 GB.</summary>
+    public static bool IsDiscImage(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+            using var f = File.OpenRead(path);
+            if (f.Length < (1L << 30)) return false;
+            var id = new byte[5];
+            f.Position = 16 * 2048 + 1;
+            f.ReadExactly(id);
+            return Encoding.ASCII.GetString(id) == "CD001";
+        }
+        catch { return false; }
+    }
+
+    public static void Launch()
+    {
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}.");
+        if (Running) throw new InvalidOperationException("The game is already running.");
+        var disc = GameSettings.Load().Disc;
+        if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
+        var psi = new ProcessStartInfo(Paths.Exe)
+        {
+            WorkingDirectory = Paths.GameDir,
+            UseShellExecute = false,
+            CreateNoWindow = true, // gt4pc is a console program: its log goes to gt4.log, so no console window
+        };
+        psi.ArgumentList.Add("--boot");
+        psi.ArgumentList.Add(disc);
+        Process.Start(psi)?.Dispose();
+    }
+}

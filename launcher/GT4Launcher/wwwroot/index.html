@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Gran Turismo 4 ReGPU</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.png" alt="" class="mark">
+      <div>
+        <div class="logo">GT4:<span>ReGPU</span></div>
+        <div class="tag" id="version">Native PC port</div>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="play" class="on">Play</button>
+      <button data-tab="graphics">Graphics</button>
+      <button data-tab="settings">Settings</button>
+      <button data-tab="updates">Updates <span class="dot-badge" id="update-badge" hidden></span></button>
+    </nav>
+    <div class="top-right"></div>
+    <div class="chips" id="chips"></div>
+  </header>
+
+  <!-- PLAY -->
+  <main class="page grid2" id="page-play">
+    <section class="panel hero">
+      <div class="panel-head"><h2>Game</h2></div>
+      <div class="hero-art"><img src="icon.png" alt=""></div>
+      <div class="field" data-tip="Your own Gran Turismo 4 disc (NTSC-U, SCUS-97328) as an .iso image. The game reads it while it runs, so keep it where it is.">
+        <span>Disc image</span>
+        <div class="file-row">
+          <div class="file-name" id="disc-name">None picked</div>
+          <button class="ghost small" id="disc-pick">Choose…</button>
+        </div>
+      </div>
+      <div class="hint" id="disc-note"></div>
+    </section>
+
+    <section class="panel launch-panel">
+      <div class="panel-head"><h2>Ready</h2></div>
+      <div class="summary" id="summary"></div>
+      <div class="checklist" id="checklist"></div>
+      <div class="launch-box">
+        <button class="launch" id="launch" data-tip="Saves these settings and starts the game.">Play</button>
+        <div class="status" id="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- GRAPHICS -->
+  <main class="page grid3" id="page-graphics" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Display</h2></div>
+      <label class="field" data-tip="The window's size. Your display's own modes from 1280x720 up. Fullscreen always uses the display's own size.">
+        <span>Resolution</span>
+        <select id="resolution"></select>
+      </label>
+      <div class="field">
+        <span>Display mode</span>
+        <div class="segmented" id="display">
+          <button data-full="0" data-tip="A normal window you can move and resize.">Windowed</button>
+          <button data-full="1" data-tip="A borderless window over the whole display, without changing its mode.">Fullscreen</button>
+        </div>
+      </div>
+      <label class="field" data-tip="The picture's shape. Fill the screen draws edge to edge on any display (16:9, ultrawide); 4:3 is the PS2's own picture, with bars at the sides.">
+        <span>Aspect ratio</span>
+        <select id="aspect"></select>
+      </label>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Image quality</h2></div>
+      <label class="field" data-tip="The resolution the game draws at, as a multiple of the PS2's 640 × 448. 3x suits a 1080p or 1440p display; each step needs much more video memory (4x fits a 12 GB card).">
+        <span>Internal resolution</span>
+        <select id="renderScale"></select>
+      </label>
+      <div class="toggle-row" data-tip="The game's full-screen effects use every pixel of the higher resolution, and the picture is filtered to the window instead of point sampled. Off: the PS2's own result, blockier.">
+        <div><div class="toggle-title">Clarity</div><div class="toggle-sub">Sharper effects and scaling</div></div>
+        <button class="switch" id="clarity" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="GT4's flicker filter for interlaced TVs: blends each line with the one below. Softer; best off on a PC display.">
+        <div><div class="toggle-title">Deflicker</div><div class="toggle-sub">The PS2's TV filter</div></div>
+        <button class="switch" id="deflicker" role="switch"></button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Performance</h2></div>
+      <label class="field" data-tip="A cap on pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks.">
+        <span>Max FPS</span>
+        <select id="maxFps"></select>
+      </label>
+      <div class="toggle-row" data-tip="Waits for the display's refresh: no tearing, slightly more input lag. Off, races draw as many pictures as your PC can.">
+        <div><div class="toggle-title">VSync</div><div class="toggle-sub">Sync frames to the display</div></div>
+        <button class="switch" id="vsync" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="In races, draws the world between the game's 60 steps a second as well, for 120 fps and smoother motion on a high refresh display. Costs GPU time.">
+        <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub">Pictures between the game's steps</div></div>
+        <button class="switch" id="frameInterpolation" role="switch"></button>
+      </div>
+    </section>
+  </main>
+
+  <!-- SETTINGS -->
+  <main class="page grid3 flow" id="page-settings" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Memory card</h2></div>
+      <p class="hint">The game saves to a memory card folder beside gt4pc.exe, as on a PS2 card.</p>
+      <div class="kv" id="memcard"></div>
+      <div class="buttons-col">
+        <button class="ghost" data-open="memcard" data-tip="Your GT4 save (BASCUS-97328GAMEDATA) is in port0. Copy the folder to back it up.">Open memory card folder</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Folders</h2></div>
+      <div class="kv" id="folders"></div>
+      <div class="buttons-col">
+        <button class="ghost" data-open="game" data-tip="gt4pc.exe, gt4.ini and gt4.log.">Open game folder</button>
+        <button class="ghost" data-open="disc" data-tip="Where your disc image is.">Open disc image folder</button>
+        <button class="ghost" id="open-log" data-tip="gt4.log, from the last time the game ran: send it with bug reports.">Open gt4.log</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- UPDATES -->
+  <main class="page grid-updates" id="page-updates" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Version</h2></div>
+      <div class="versions">
+        <div><div class="v-label">Installed</div><div class="v-num" id="v-installed">-</div></div>
+        <div class="arrow">→</div>
+        <div><div class="v-label">Latest</div><div class="v-num" id="v-latest">-</div></div>
+      </div>
+      <div class="update-state" id="update-state"></div>
+      <div class="buttons-col">
+        <button class="primary" id="update-apply" disabled data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
+        <button class="ghost" id="update-check" data-tip="Asks GitHub for the latest release.">Check again</button>
+        <button class="ghost" id="update-page" data-tip="Opens the release page in your browser.">Release page</button>
+      </div>
+      <div class="progress" id="progress"><div class="bar"></div></div>
+      <div class="status" id="update-status"></div>
+    </section>
+    <section class="panel notes-panel">
+      <div class="panel-head"><h2 id="notes-title">Release notes</h2></div>
+      <div class="notes" id="notes"><div class="empty">Checking GitHub…</div></div>
+    </section>
+  </main>
+
+  <div class="modal" id="confirm" hidden>
+    <div class="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="buttons">
+        <button class="ghost" data-choice="no">Cancel</button>
+        <button class="primary" data-choice="yes" id="confirm-yes">OK</button>
+      </div>
+    </div>
+  </div>
+  <div class="tooltip" id="tooltip" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="host.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
