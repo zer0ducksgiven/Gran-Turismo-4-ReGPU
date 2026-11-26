@@ -65,6 +65,7 @@ const bool g_prmodecontReset = (g_regs[0x1A] = 1, true); // PRMODECONT.AC is 1 a
 uint64_t Attr() { return (g_regs[0x1A] & 1) ? g_prim : ((g_prim & 7) | (g_regs[0x1B] & 0x7F8)); }
 uint32_t g_rgbaq = 0xFF808080;
 float g_q = 1.0f;
+uint8_t g_fog = 0; // the vertex F (XYZF2/3, FOG); XYZ2/3 kick with it
 float g_s = 0, g_t = 0;
 uint32_t g_u = 0, g_v = 0;
 hal::GsVertex g_queue[3];
@@ -764,10 +765,12 @@ void GsWrite(int address, uint64_t value)
     case 0x01: g_rgbaq = uint32_t(value); g_q = AsFloat(uint32_t(value >> 32)); break;
     case 0x02: g_s = AsFloat(uint32_t(value)); g_t = AsFloat(uint32_t(value >> 32)); break;
     case 0x03: g_u = uint32_t(value & 0x3FFF); g_v = uint32_t((value >> 16) & 0x3FFF); break;
-    case 0x04: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), true); break;
-    case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, true); break;
-    case 0x0C: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), uint8_t(value >> 56), false); break;
-    case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), 0, false); break;
+    // The vertex's F: XYZF2/3 and FOG set it, XYZ2/3 keep it (one F for the vertex queue, as on the GS)
+    case 0x04: g_fog = uint8_t(value >> 56); Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), g_fog, true); break;
+    case 0x05: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), g_fog, true); break;
+    case 0x0A: g_fog = uint8_t(value >> 56); break;
+    case 0x0C: g_fog = uint8_t(value >> 56); Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), g_fog, false); break;
+    case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), g_fog, false); break;
     case 0x06: case 0x07: memcpy(OutRecord(kBkClut, 8), &value, 8); break; // TEX0: CLUT load by CLD (the back thread's)
     case 0x16: case 0x17: // TEX2: TEX0's PSM and CLUT fields, then the load
     {
