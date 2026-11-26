@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -265,6 +266,40 @@ bool Driving()
     return driving;
 }
 
+// GT4_BOOT_RACE=1 (or --race on the command line): straight into a race for testing. Cross every
+// 3 s from 20 s, the Arcade route of the scripted test runs (title -> Arcade -> World Circuits ->
+// Nurburgring and the first car: driving at 50 s), until the race's first driven step; then hands the
+// pad back untouched. A card saved in GT Mode skips the title, and the same presses end in a GT Mode
+// race instead (port_mc_pc: a City Courses practice at 38 s). tools/race_check.ps1 uses it.
+uint16_t BootRaceButtons()
+{
+    static const bool on = [] {
+        const char* e = getenv("GT4_BOOT_RACE");
+        const bool b = (e && atoi(e) != 0) || wcsstr(GetCommandLineW(), L" --race") != nullptr;
+        if (b)
+            Log("pad: boot into a race (GT4_BOOT_RACE / --race)");
+        return b;
+    }();
+    static bool done = false;
+    if (!on || done)
+        return 0;
+    if (g_drivenAt >= 0)
+    {
+        done = true;
+        Log("pad: boot into a race: driving at %.2f s, the pad is yours", ScriptNow());
+        return 0;
+    }
+    const double now = ScriptNow();
+    if (now < 20.0)
+        return 0;
+    const double phase = std::fmod(now - 20.0, 3.0);
+    if (phase < 0.25)
+        return uint16_t(1u << 14); // Cross
+    // Up taps between the first presses: the title's Arcade Mode, the upper of its two entries (a memory
+    // card can leave it on GT Mode); several, as the title takes input a moment after it shows
+    return now < 30.0 && phase >= 0.6 && std::fmod(phase - 0.6, 0.6) < 0.15 ? uint16_t(1u << 4) : 0;
+}
+
 // PC controls, WASD the way PC driving games have it (the keyboard counts only while this
 // process's window has focus):
 // - Menus: WASD/arrows move, Enter/Space/left click confirm (Cross; where GT4 shows its menu
@@ -294,7 +329,7 @@ const Key kDrivingKeys[] = {
 // The buttons pressed (bits as the report's, set = pressed) and the keyboard's steering (-1, 0, 1).
 uint16_t KeyboardButtons(int& steer)
 {
-    uint16_t pressed = uint16_t(Scripted() | WheelButtons());
+    uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     const bool driving = Driving();
