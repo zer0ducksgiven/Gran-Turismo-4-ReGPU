@@ -15,7 +15,9 @@ struct func_003D6FE0_arg0 {
     f32 unk8;
 };
 
-void *func_003D6FE0(struct func_003D6FE0_arg0 *arg0, struct func_003D6FE0_arg1 *arg1, f32 fparg0) {
+/* port: called through the car state table as (out, this, index, time) like the engine getters
+   (func_0045A9E0); the MIPS leaves a2 alone and reads the time from f12 */
+void *func_003D6FE0(struct func_003D6FE0_arg0 *arg0, struct func_003D6FE0_arg1 *arg1, s32 index, f32 fparg0) {
     f32 temp_f0;
     f32 temp_f20;
     f32 temp_f22;
