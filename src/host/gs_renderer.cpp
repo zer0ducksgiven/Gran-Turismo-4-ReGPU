@@ -593,7 +593,13 @@ bool Init()
     return true;
 }
 
-UINT Scale() { return std::max(1u, UINT(GetSettings().renderScale + 0.5f)); }
+// gt4.ini / GT4_RENDER_SCALE are read once at start, before the renderer: worked out once (a float to
+// integer conversion on every vertex showed in profiles)
+UINT Scale()
+{
+    static const UINT s = std::max(1u, UINT(GetSettings().renderScale + 0.5f));
+    return s;
+}
 // Vertically the targets hold two rows per GS line. GT4 draws 224-line fields (interlaced field
 // mode), each a complete picture of the scene; drawn at twice the line count they are full
 // progressive frames, so nothing has to be woven from alternate fields.
@@ -1115,15 +1121,21 @@ Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, 
     const hal::GsVertex& c = gouraud ? v : flat;
     Vertex o{};
     o.fog = -1.0f; // no fog unless the caller sets it (PRIM.FGE)
-    const float s = float(Scale());
+    static const float s = float(Scale()), sy = float(ScaleY());
+    // the colour bytes as floats: tables of the same divisions
+    static const struct ByteF
+    {
+        float c[256], a[256];
+        ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = std::min(1.0f, float(i) / 128.0f); }
+    } bf;
     // GS pixel centres sit on integer coordinates, D3D's on halves
     o.x = (v.x + 0.5f) * s;
-    o.y = (v.y + 0.5f + dy) * float(ScaleY());
+    o.y = (v.y + 0.5f + dy) * sy;
     o.w = 1;
-    o.r = float(c.rgba & 0xFF) / 255.0f;
-    o.g = float((c.rgba >> 8) & 0xFF) / 255.0f;
-    o.b = float((c.rgba >> 16) & 0xFF) / 255.0f;
-    o.a = std::min(1.0f, float(c.rgba >> 24) / 128.0f);
+    o.r = bf.c[c.rgba & 0xFF];
+    o.g = bf.c[(c.rgba >> 8) & 0xFF];
+    o.b = bf.c[(c.rgba >> 16) & 0xFF];
+    o.a = bf.a[c.rgba >> 24];
     if (textured)
     {
         if (fst) // UV in texels
@@ -1209,16 +1221,32 @@ void FinishReadbacks()
         const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
         if (FAILED(rb.buf->Map(0, &range, &m)))
             continue;
+        // the target's alpha byte (0x80 = 1.0 stored as 255) back to GS units: (A * 128 + 127) / 255
+        static const struct AlphaLut
+        {
+            uint32_t a[256];
+            AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
+        } lut;
         std::vector<uint32_t> px(size_t(rb.r.w) * rb.r.h);
-        for (uint32_t y = 0; y < rb.r.h; y++)
-            for (uint32_t x = 0; x < rb.r.w; x++)
-            {
-                const uint8_t* c = static_cast<const uint8_t*>(m) + size_t(y * rb.sy) * rb.pitch + size_t(x * rb.s) * 4;
-                const uint32_t a = (uint32_t(c[3]) * 128 + 127) / 255;
-                px[size_t(y) * rb.r.w + x] = (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1
-                    ? uint32_t(c[0] >> 3) | uint32_t(c[1] >> 3) << 5 | uint32_t(c[2] >> 3) << 10 | uint32_t(a >= 0x80) << 15
-                    : uint32_t(c[0]) | uint32_t(c[1]) << 8 | uint32_t(c[2]) << 16 | a << 24;
-            }
+        const uint8_t* base = static_cast<const uint8_t*>(m);
+        const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
+        uint32_t* o = px.data();
+        if (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1, the alpha bit set where A is 0x80 (stored 255) or more
+            for (uint32_t y = 0; y < rb.r.h; y++)
+                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
+                {
+                    uint32_t v;
+                    memcpy(&v, c, 4);
+                    *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
+                }
+        else
+            for (uint32_t y = 0; y < rb.r.h; y++)
+                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
+                {
+                    uint32_t v;
+                    memcpy(&v, c, 4);
+                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
+                }
         const D3D12_RANGE none{ 0, 0 };
         rb.buf->Unmap(0, &none);
         hal::GsReadbackDrawn(rb.r, std::move(px));
