@@ -317,21 +317,20 @@ async function refresh() {
 
 // ---- the header cube: GT4's menu chime (read from the user's disc, DiscSound.cs), then the About box
 
-let chime = null // { disc, audio }
-async function loadChime() {
-  const disc = state && state.checks.disc ? state.settings.disc : null
-  if (!disc) return null
-  if (!chime || chime.disc !== disc) {
+let chime = null // { disc, audio }: per picked disc ("" lets the host find one in the install)
+async function loadChime(quiet) {
+  const disc = state ? state.settings.disc || "" : ""
+  if (!chime || chime.disc !== disc || (!chime.audio && !quiet)) {
     try { chime = { disc, audio: new Audio(await call("sound.ok")) } }
-    catch (e) { console.warn("chime:", e.message); chime = { disc, audio: null } }
+    catch (e) { chime = { disc, audio: null }; if (!quiet) toast(e.message) }
   }
   return chime.audio
 }
 $("mark-btn").addEventListener("click", async () => {
   $("about-version").textContent = "Version " + (state ? state.version : "-")
   $("about").hidden = false
-  const audio = await loadChime()
-  if (audio) { audio.currentTime = 0; audio.play().catch(() => {}) }
+  const audio = await loadChime(false)
+  if (audio) { audio.currentTime = 0; audio.play().catch((e) => toast("Couldn't play the chime: " + e.message)) }
 })
 $("about").addEventListener("click", (e) => {
   if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
@@ -341,5 +340,5 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("about")
 
 const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
 if (startTab) startTab.click()
-refresh().then(() => { loadChime(); checkUpdates(true) })
+refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => { if (!document.hidden && $("confirm").hidden && $("about").hidden && document.activeElement.tagName !== "SELECT") refresh() }, 5000)

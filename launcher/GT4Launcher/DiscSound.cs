@@ -30,10 +30,12 @@ public static class DiscSound
     static readonly object Lock = new();
     static (string Key, byte[] Wav)? _cache;
 
-    /// <summary>The "ok" sound as a WAV file; throws with the reason when the disc can't give it. Cached per image.</summary>
-    public static byte[] Ok(string disc)
+    /// <summary>The "ok" sound as a WAV file, from the picked disc image or else a GT4 image found in the install
+    /// (Find); throws with the reason when there is none. Cached per image.</summary>
+    public static byte[] Ok(string picked)
     {
-        if (!File.Exists(disc)) throw new InvalidOperationException("No disc image picked.");
+        var disc = File.Exists(picked) ? picked : Find()
+            ?? throw new InvalidOperationException("Pick your Gran Turismo 4 disc image (Play page) to hear its chime.");
         var key = disc + "|" + File.GetLastWriteTimeUtc(disc).Ticks;
         lock (Lock)
         {
@@ -43,6 +45,26 @@ public static class DiscSound
             _cache = (key, wav);
             return wav;
         }
+    }
+
+    /// <summary>A GT4 disc image (.iso with GT4.VOL) in the install folder or gt4pc.exe's, when none is picked.</summary>
+    static string? Find()
+    {
+        foreach (var dir in new[] { Paths.Root, Paths.GameDir }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!System.IO.Directory.Exists(dir)) continue;
+            foreach (var iso in System.IO.Directory.EnumerateFiles(dir, "*.iso"))
+            {
+                if (!Game.IsDiscImage(iso)) continue;
+                try
+                {
+                    using var f = new FileStream(iso, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    if (FindIsoFile(f, "GT4.VOL") is not null) return iso;
+                }
+                catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            }
+        }
+        return null;
     }
 
     static byte[] Read(Stream iso, string name)
