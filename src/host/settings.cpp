@@ -92,6 +92,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else
             Log("settings: unknown key '%s'", key.c_str());
     }
+    // GT4_RENDER_SCALE=n (test runs): the render scale without touching gt4.ini
+    if (const char* e = std::getenv("GT4_RENDER_SCALE"))
+        s.renderScale = std::clamp(float(std::atof(e)), 0.25f, 8.0f);
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
     Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",

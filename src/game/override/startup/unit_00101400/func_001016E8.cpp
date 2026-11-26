@@ -105,11 +105,19 @@ unsigned gt4port_hfr_serial = 0; /* every simulation step's number (the same) */
    prediction (one more) or its share of the load (one fewer), not what it learnt before. With
    vsync on the screen bounds n (its
    refresh over 59.94: one picture on a 60 Hz screen); with vsync off only the load does, up to
-   HFR_MAX. GT4_HFR_PICTURES (test runs) fixes n. */
+   HFR_MAX. GT4_HFR_PICTURES (test runs) fixes n.
+   The step from n-1 is only a prediction while n-1's load is recent: one learnt in another
+   scene (a menu at one picture before the race) made the race's third picture look 4-5 ms
+   dearer than its 1 ms, and after a scene change's spike took n down it stayed there. With
+   n-1's load older than 600 steps, n + 1 is tried when n's load leaves room (under 11 ms),
+   starting from n's load; a try taken down again within 300 steps doubles the next wait. */
 #define HFR_MAX 16
 static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
+static unsigned g_step = 0, g_at[HFR_MAX + 1]; /* steps learnt, and the step each count was last run at */
+static unsigned g_tryAt = 0, g_tryWait = 300; /* a try's step (0: none), the wait after a failed one */
+static int hfr_stale(int n) { return n > 1 && g_step - g_at[n - 1] > 600u; }
 static void hfr_smooth(float *v, float x) { *v = *v > 0.0f ? *v + (x - *v) * 0.1f : x; }
 /* a count's smoothed load as it is taken up again: what was learnt there may be stale (a scene
    change's spike, a lighter scene) */
@@ -124,6 +132,9 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
     g_load = gt4_hfr_load_us();
     /* this window: the last step's later pictures (drawn after its VBLANK) and this one's first */
     const int n = g_shown;
+    g_step++;
+    if (n == g_n) /* (a window cut short by the VBLANK is not that count's steady load) */
+        g_at[n] = g_step;
     hfr_smooth(&g_render[n], (float)(g_load < 25000u ? g_load : 25000u)); /* (a loading hitch: not all the pictures') */
     hfr_smooth(&g_ee[n], (float)(slackUs < 16683u ? 16683u - slackUs : 0u));
     if (missed || (g_n > 1 && (g_render[g_n] > 14500.0f || g_ee[g_n] > 14500.0f))) {
@@ -133,13 +144,27 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
             hfr_seed(g_ee, g_n - 1, g_ee[g_n] * (float)(g_n - 1) / (float)g_n);
             g_n--;
         }
-        g_fit = -300;
-    } else if (g_n < HFR_MAX && n == g_n && hfr_next(g_render, g_n) < 13000.0f && hfr_next(g_ee, g_n) < 13000.0f) {
+        if (g_tryAt != 0 && g_step - g_tryAt <= 300u) /* a try that did not hold */
+            g_tryWait = g_tryWait < 3600u ? g_tryWait * 2u : 3600u;
+        else if (g_tryAt != 0)
+            g_tryWait = 300u;
+        g_tryAt = 0;
+        g_fit = -(int)(g_tryWait > 300u ? g_tryWait : 300u);
+    } else if (g_n < HFR_MAX && n == g_n && hfr_stale(g_n) && g_render[g_n] < 11000.0f && g_ee[g_n] < 11000.0f) {
+        if (++g_fit >= 60) {
+            gt4_hfr_note(g_n, g_n + 1, 0, g_load, g_render[g_n], g_ee[g_n]);
+            g_render[g_n + 1] = g_render[g_n];
+            g_ee[g_n + 1] = g_ee[g_n];
+            g_at[g_n + 1] = g_step;
+            g_n++, g_fit = 0, g_tryAt = g_step;
+        }
+    } else if (g_n < HFR_MAX && n == g_n && !hfr_stale(g_n) && hfr_next(g_render, g_n) < 13000.0f && hfr_next(g_ee, g_n) < 13000.0f) {
         if (++g_fit >= 60) {
             gt4_hfr_note(g_n, g_n + 1, 0, g_load, g_render[g_n], g_ee[g_n]);
             g_render[g_n + 1] = hfr_next(g_render, g_n);
             g_ee[g_n + 1] = hfr_next(g_ee, g_n);
-            g_n++, g_fit = 0;
+            g_at[g_n + 1] = g_step;
+            g_n++, g_fit = 0, g_tryAt = 0;
         }
     } else if (g_fit > 0) {
         g_fit = 0;
