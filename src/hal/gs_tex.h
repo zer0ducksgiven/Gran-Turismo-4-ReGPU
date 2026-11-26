@@ -68,36 +68,54 @@ inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, uint64_t page
         else
             f[parts] = {};
     }
-    uint32_t diff = 0;
-    for (uint32_t i = 0; i < n; i++)
+    // Entry i's byte address is the CLUT's base (cbp * 256) plus an offset that depends on i alone
+    // (Addr32/Addr16 add bp linearly), wrapped at 4 MB: the offsets are worked out once.
+    struct Offsets
     {
-        uint32_t x, y;
-        if (n == 256)
+        uint32_t t[3][2][256]; // [32-bit, 16-bit, 16-bit S][16 entries, 256 entries]
+        Offsets()
         {
-            const uint32_t j = (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1); // CSM1 swaps bits 3 and 4
-            x = j & 15;
-            y = j >> 4;
+            for (uint32_t k = 0; k < 2; k++)
+                for (uint32_t i = 0; i < (k ? 256u : 16u); i++)
+                {
+                    uint32_t x, y;
+                    if (k)
+                    {
+                        const uint32_t j = (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1); // CSM1 swaps bits 3 and 4
+                        x = j & 15;
+                        y = j >> 4;
+                    }
+                    else
+                    {
+                        x = i & 7;
+                        y = i >> 3;
+                    }
+                    t[0][k][i] = gsmem::Addr32(0, 1, x, y);
+                    t[1][k][i] = gsmem::Addr16(0, 1, x, y, false);
+                    t[2][k][i] = gsmem::Addr16(0, 1, x, y, true);
+                }
         }
-        else
+    };
+    static const Offsets offsets;
+    const uint32_t base = cbp * 256;
+    const uint32_t* const t = offsets.t[c16 ? (cpsm == 0xA ? 2 : 1) : 0][n == 256];
+    uint32_t diff = 0;
+    if (c16)
+        for (uint32_t i = 0; i < n; i++)
         {
-            x = i & 7;
-            y = i >> 3;
-        }
-        if (c16)
-        {
-            const uint32_t raw = gsmem::Load16(mem, gsmem::Addr16(cbp, 1, x, y, cpsm == 0xA));
+            const uint32_t raw = gsmem::Load16(mem, (base + t[i]) & gsmem::kMemMask);
             uint32_t& e = b.c16[(off + i) & 511];
             diff |= e ^ raw;
             e = raw;
         }
-        else
+    else
+        for (uint32_t i = 0; i < n; i++)
         {
-            const uint32_t raw = gsmem::Load32(mem, gsmem::Addr32(cbp, 1, x, y));
+            const uint32_t raw = gsmem::Load32(mem, (base + t[i]) & gsmem::kMemMask);
             uint32_t& e = b.c32[(off + i) & 255];
             diff |= e ^ raw;
             e = raw;
         }
-    }
     return diff != 0;
 }
 // the entries a texture with this TEX0 reads from the buffer (raw: 16-bit ones in the low half)

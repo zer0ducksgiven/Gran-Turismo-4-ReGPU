@@ -165,6 +165,17 @@ template <uint32_t VN, uint32_t VL, bool USN>
 void UnpackPlain(const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl)
 {
     constexpr uint32_t bytesPer = (4u >> VL) * (VN + 1);
+    if constexpr (VN == 3 && VL == 0)
+        if (cl == wl) // V4-32 with no skipping: the quadwords as they are, at consecutive addresses (wrapping at 0x400)
+        {
+            for (uint32_t a = addr & 0x3FF, n = num; n;)
+            {
+                const uint32_t span = n < 0x400 - a ? n : 0x400 - a;
+                memcpy(g_data + size_t(a) * 16, src, size_t(span) * 16);
+                src += size_t(span) * 16, n -= span, a = 0;
+            }
+            return;
+        }
     uint32_t cycle = 0;
     for (uint32_t n = 0; n < num; n++, src += bytesPer)
     {

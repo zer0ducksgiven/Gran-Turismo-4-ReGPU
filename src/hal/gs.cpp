@@ -9,6 +9,7 @@
 #include <bit>
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
+#include "hal/gs_upload.h"
 
 #include <intrin.h>
 #include <smmintrin.h>
@@ -141,18 +142,7 @@ uint64_t g_clutVersion = 0, g_fbDrawnVersion = 0; // bumped on every CLUT load /
 alignas(64) uint8_t g_mem[4u << 20];
 
 // page of local memory holding pixel (x, y) of a buffer in format psm
-uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
-{
-    using namespace hal::gsmem;
-    switch (psm)
-    {
-    case 0x02: return Addr16(bp, bw, x, y) >> 13;
-    case 0x0A: return Addr16(bp, bw, x, y, true) >> 13;
-    case 0x13: return Addr8(bp, bw, x, y) >> 13;
-    case 0x14: return Nib4(bp, bw, x, y) >> 14;
-    default: return Addr32(bp, bw, x, y) >> 13;
-    }
-}
+uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) { return hal::gsmem::PageOf(psm, bp, bw, x, y); }
 
 // image transfer state
 uint32_t g_trxX = 0, g_trxY = 0, g_trxLeft = 0;
@@ -314,31 +304,69 @@ bool MemTexture(hal::GsPrim& p)
         return false;
     p.memIdxFbp = idxGpu ? int(ifbp) : -1, p.memIdxFbw = ifbw;
     p.memClutFbp = clutGpu ? int(cfbp) : -1, p.memClutFbw = cfbw;
+    // The two textures are rebuilt only when what they are made of changed: the index pages (an
+    // upload that changed one stamps it, as for g_texCache) or the CLUT. GT4's post pass reads the
+    // same 1024x256 indices for every one of its primitives, and each draw into a new page missed
+    // BackPrim's memo, so each primitive built and hashed them again.
+    struct Cached { uint64_t key = ~0ull, stamp = 0, checked = 0, frame = ~0ull; uint64_t pages[8] = {}; std::shared_ptr<const hal::GsTexture> t; int index = -1; };
     if (!idxGpu)
     {
-        auto t = std::make_shared<hal::GsTexture>();
-        t->w = tw, t->h = th;
-        t->pixels.resize(size_t(tw) * th);
-        for (uint32_t y = 0; y < th; y++)
-            for (uint32_t x = 0; x < tw; x++)
-                t->pixels[size_t(y) * tw + x] = g_mem[psm == 0x1B ? hal::gsmem::Addr32(tbp, tbw, x, y) + 3 : hal::gsmem::Addr8(tbp, tbw, x, y)] | 0xFF000000u;
-        hal::HashTexture(*t);
-        p.memIdx = int(g_building.textures.size());
-        g_building.textures.push_back(std::move(t));
+        static Cached idx[4];
+        static uint32_t next = 0;
+        const uint64_t key = uint64_t(tbp) | uint64_t(tbw) << 14 | uint64_t(psm) << 20 | uint64_t(tw) << 26 | uint64_t(th) << 40;
+        Cached* e = nullptr;
+        for (Cached& c : idx)
+            if (c.key == key)
+                e = &c;
+        bool valid = e != nullptr;
+        // (its pages a 32-bit half at a time: 64-bit shifts by a variable are library calls here)
+        for (uint32_t w = 0; valid && e->checked != g_uploadCount + 1 && w < 16; w++)
+            for (uint32_t m = w & 1 ? uint32_t(e->pages[w >> 1] >> 32) : uint32_t(e->pages[w >> 1]); m; m &= m - 1)
+                if (g_pageStamp[w * 32 + uint32_t(std::countr_zero(m))] >= e->stamp) { valid = false; break; }
+        if (!valid)
+        {
+            if (!e)
+                e = &idx[next++ & 3];
+            *e = {};
+            e->key = key;
+            e->stamp = g_uploadCount + 1; // a later upload that changes one of its pages stamps it >= this
+            hal::gsmem::ForEachPage(psm, tbp, tbw, 0, 0, tw, th, [&](uint32_t pg) { e->pages[pg >> 6] |= (pg & 32) ? uint64_t(1u << (pg & 31)) << 32 : uint64_t(1u << (pg & 31)); });
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = tw, t->h = th;
+            t->pixels.resize(size_t(tw) * th);
+            for (uint32_t y = 0; y < th; y++)
+                for (uint32_t x = 0; x < tw; x++)
+                    t->pixels[size_t(y) * tw + x] = g_mem[psm == 0x1B ? hal::gsmem::Addr32(tbp, tbw, x, y) + 3 : hal::gsmem::Addr8(tbp, tbw, x, y)] | 0xFF000000u;
+            hal::HashTexture(*t);
+            e->t = std::move(t);
+        }
+        e->checked = g_uploadCount + 1;
+        if (e->frame != g_buildSerial)
+            e->frame = g_buildSerial, e->index = int(g_building.textures.size()), g_building.textures.push_back(e->t);
+        p.memIdx = e->index;
     }
     if (!clutGpu)
     {
-        uint32_t pal[256];
-        hal::ClutEntries(g_clut, p.tex0, pal);
+        static Cached pal;
         const bool tcc = (p.tex0 >> 34) & 1;
-        auto t = std::make_shared<hal::GsTexture>();
-        t->w = 256, t->h = 1;
-        t->pixels.resize(256);
-        for (uint32_t i = 0; i < 256; i++)
-            t->pixels[i] = (pal[i] & 0xFFFFFF) | ((tcc ? pal[i] >> 24 : 0x80u) << 24); // as it is: the shader takes 0x80 as 1.0
-        hal::HashTexture(*t);
-        p.memPal = int(g_building.textures.size());
-        g_building.textures.push_back(std::move(t));
+        // the entries ClutEntries reads (PSM, CPSM, CSA) and TCC, as the CLUT buffer is now
+        const uint64_t key = (p.tex0 & ((0x3Full << 20) | (1ull << 34) | (0xFull << 51) | (0x1Full << 56))) ^ g_clutVersion * 0x9E3779B97F4A7C15ull;
+        if (!pal.t || pal.key != key || pal.stamp != g_clutVersion)
+        {
+            uint32_t entries[256];
+            hal::ClutEntries(g_clut, p.tex0, entries);
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = 256, t->h = 1;
+            t->pixels.resize(256);
+            for (uint32_t i = 0; i < 256; i++)
+                t->pixels[i] = (entries[i] & 0xFFFFFF) | ((tcc ? entries[i] >> 24 : 0x80u) << 24); // as it is: the shader takes 0x80 as 1.0
+            hal::HashTexture(*t);
+            pal = {};
+            pal.key = key, pal.stamp = g_clutVersion, pal.t = std::move(t);
+        }
+        if (pal.frame != g_buildSerial)
+            pal.frame = g_buildSerial, pal.index = int(g_building.textures.size()), g_building.textures.push_back(pal.t);
+        p.memPal = pal.index;
     }
     p.tex = -1, p.fbTex = -1;
     return true;
@@ -508,9 +536,7 @@ void BackPrim(const hal::GsPrim& src)
             auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= (pg & 32) ? uint64_t(1u << (pg & 31)) << 32 : uint64_t(1u << (pg & 31)); };
             const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
             const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
-            for (uint32_t y = 0; y < th; y += 8)
-                for (uint32_t x = 0; x < tw; x += 8)
-                    mark(PageOf(psm, tbp, tbw, x, y));
+            hal::gsmem::ForEachPage(psm, tbp, tbw, 0, 0, tw, th, mark);
             if (hal::gsmem::TransferBits(psm) <= 8 && psm != 0x01)
             {
                 const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
@@ -604,15 +630,9 @@ void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxp
     // GS coordinates are 11 bits: a corrupt transfer (garbage VIF data) can claim billions of rows,
     // which hung the GS thread here marking pages
     const uint32_t rows = uint32_t(std::min<uint64_t>(2048, (g_trxX + std::min<uint64_t>(total / bits, g_trxLeft) + rrw - 1) / rrw));
-    auto stamp = [&] {
-        for (uint32_t y = firstRow & ~7u; y < firstRow + rows; y += 8)
-            for (uint32_t x = dsax & ~7u; x < dsax + rrw; x += 8)
-                g_pageStamp[PageOf(dpsm, dbp, dbw, x, y) & 511] = g_uploadCount;
-    };
+    auto stamp = [&] { hal::gsmem::ForEachPage(dpsm, dbp, dbw, dsax, firstRow, dsax + rrw, firstRow + rows, [](uint32_t pg) { g_pageStamp[pg] = g_uploadCount; }); };
     // any upload, changed or not, makes the pages local-memory textures again (not frame buffer feedback)
-    for (uint32_t y = firstRow & ~7u; y < firstRow + rows; y += 8)
-        for (uint32_t x = dsax & ~7u; x < dsax + rrw; x += 8)
-            g_pageTouched[PageOf(dpsm, dbp, dbw, x, y) & 511] = g_uploadCount;
+    hal::gsmem::ForEachPage(dpsm, dbp, dbw, dsax, firstRow, dsax + rrw, firstRow + rows, [](uint32_t pg) { g_pageTouched[pg] = g_uploadCount; });
     uint32_t changed = 0;
     if (dpsm == 0) // 32-bit: whole words, no per-pixel format switch
     {
@@ -678,49 +698,14 @@ void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxp
         {
             const uint32_t y = dsay + g_trxY, run = std::min(n, rrw - g_trxX);
             uint32_t x = dsax + g_trxX;
+            // (hal/gs_upload.h: a row compared with what is there a column group at a time)
             if (dpsm == 0x13)
-            {
-                const uint32_t rowBase = dbp * 64 + (y / 64) * (dbw >= 2 ? dbw / 2 : 1) * 2048;
-                const uint8_t* blk = kBlock32[(y / 16) & 3];
-                const uint8_t* col = kColumn8[y & 15];
-                for (uint32_t k = 0; k < run; k++, x++, i++)
-                {
-                    uint8_t& d = g_mem[((rowBase + (x / 128) * 2048 + blk[(x / 16) & 7] * 64) * 4 + col[x & 15]) & kMemMask];
-                    changed |= uint32_t(d ^ data[i]);
-                    d = data[i];
-                }
-            }
+                changed |= hal::gsupload::Row8(g_mem, dbp * 64 + (y / 64) * (dbw >= 2 ? dbw / 2 : 1) * 2048, y, x, run, data + i);
             else if (dpsm == 0x14)
-            {
-                const uint32_t rowBase = dbp * 64 + (y / 128) * (dbw >= 2 ? dbw / 2 : 1) * 2048;
-                const uint8_t* blk = kBlock16[(y / 16) & 7];
-                const uint8_t* col = kColumn4[y & 7];
-                const uint32_t half = (y & 8) ? 256 : 0;
-                for (uint32_t k = 0; k < run; k++, x++, i++)
-                {
-                    const uint32_t nib = (((rowBase + (x / 128) * 2048 + blk[(x / 32) & 3] * 64) * 8 + col[x & 31] + half) & (kMemMask * 2 + 1));
-                    const uint32_t v = (data[i >> 1] >> ((i & 1) * 4)) & 0xF;
-                    uint8_t& b = g_mem[nib >> 1];
-                    const uint32_t sh = (nib & 1) * 4;
-                    changed |= ((b >> sh) & 0xF) ^ v;
-                    b = uint8_t((b & ~(0xF << sh)) | (v << sh));
-                }
-            }
+                changed |= hal::gsupload::Row4(g_mem, dbp * 64 + (y / 128) * (dbw >= 2 ? dbw / 2 : 1) * 2048, y, x, run, data, i);
             else
-            {
-                const uint32_t rowBase = dbp * 64 + (y / 64) * (dbw ? dbw : 1) * 2048;
-                const uint8_t* blk = dpsm == 0x0A ? kBlock16S[(y / 8) & 7] : kBlock16[(y / 8) & 7];
-                const uint8_t* col = kColumn16[y & 7];
-                for (uint32_t k = 0; k < run; k++, x++, i++)
-                {
-                    uint8_t* d = g_mem + (((rowBase + (x / 64) * 2048 + blk[(x / 16) & 3] * 64) * 4 + col[x & 15] * 2) & kMemMask);
-                    uint16_t nv, ov;
-                    memcpy(&nv, data + size_t(i) * 2, 2);
-                    memcpy(&ov, d, 2);
-                    changed |= uint32_t(nv ^ ov);
-                    memcpy(d, &nv, 2);
-                }
-            }
+                changed |= hal::gsupload::Row16(g_mem, dbp * 64 + (y / 64) * (dbw ? dbw : 1) * 2048, dpsm == 0x0A, y, x, run, data + size_t(i) * 2);
+            i += run;
             n -= run;
             if ((g_trxX += run) == rrw)
             {
@@ -897,16 +882,17 @@ std::vector<GsReadbackRect> GsReadbackRects()
     return g_rbRects;
 }
 
-void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t> px)
+void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t>& px)
 {
     std::lock_guard lock(g_mutex);
     for (RbDrawn& d : g_rbDrawn)
         if (d.r == r)
         {
-            d.px = std::move(px);
+            d.px.swap(px); // (the old one goes back for the next readback: no allocation, no zeroing)
             return;
         }
     g_rbDrawn.push_back({ r, std::move(px) });
+    px = {};
 }
 
 void GsImage(const uint8_t* data, uint32_t qwc)
@@ -1290,6 +1276,7 @@ extern "C" unsigned gt4_hfr_now_us(void)
 }
 // GT4_PROF (or GT4_HFR_STATS alone, without the sampler's load): the loop's pictures a step and its
 // VBLANK wait, every 300 steps
+extern "C" void gt4_hfr_load_parts(uint64_t us[3]);
 extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
     static const bool prof = getenv("GT4_PROF") != nullptr || getenv("GT4_HFR_STATS") != nullptr;
@@ -1302,8 +1289,13 @@ extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsign
     n++, n2 += unsigned(pictures), nMax = std::max(nMax, unsigned(pictures)), slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
     if (n == 300)
     {
-        Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step",
-            n2 / 300.0, n2 / 300.0 * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0);
+        static uint64_t lastParts[3];
+        uint64_t parts[3];
+        gt4_hfr_load_parts(parts);
+        Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step (VU1 %.2f, GS %.2f, GS back %.2f)",
+            n2 / 300.0, n2 / 300.0 * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0,
+            (parts[0] - lastParts[0]) / 300.0 / 1000.0, (parts[1] - lastParts[1]) / 300.0 / 1000.0, (parts[2] - lastParts[2]) / 300.0 / 1000.0);
+        memcpy(lastParts, parts, sizeof parts);
         n = n2 = nMax = misses = low = stepped = 0, slack = costs = 0;
     }
 }

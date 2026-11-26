@@ -77,6 +77,47 @@ inline uint32_t Nib4(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
     return ((bp * 64 + page * 2048 + kBlock16[(y / 16) & 7][(x / 32) & 3] * 64) * 8 + kColumn4[y & 7][x & 31] + ((y & 8) ? 256 : 0)) & (kMemMask * 2 + 1);
 }
 
+// page of local memory (0-511) holding pixel (x, y) of a buffer in format psm
+inline uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    switch (psm)
+    {
+    case 0x02: return (Addr16(bp, bw, x, y) >> 13) & 511;
+    case 0x0A: return (Addr16(bp, bw, x, y, true) >> 13) & 511;
+    case 0x13: return (Addr8(bp, bw, x, y) >> 13) & 511;
+    case 0x14: return (Nib4(bp, bw, x, y) >> 14) & 511;
+    default: return (Addr32(bp, bw, x, y) >> 13) & 511;
+    }
+}
+// Calls f(page) for the pages of every 8x8 cell of the rectangle [x0, x1) x [y0, y1) (cells from
+// x0 & ~7, y0 & ~7; a page may come more than once). A page-aligned bp puts each page's blocks in
+// that page alone, so the pages are a rectangle of them (page sizes are multiples of 8); otherwise
+// each cell's.
+template <class F>
+inline void ForEachPage(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, F&& f)
+{
+    if (x1 <= (x0 & ~7u) || y1 <= (y0 & ~7u)) // (an empty rectangle starting inside a cell still has that cell)
+        return;
+    if (bp & 31)
+    {
+        for (uint32_t y = y0 & ~7u; y < y1; y += 8)
+            for (uint32_t x = x0 & ~7u; x < x1; x += 8)
+                f(PageOf(psm, bp, bw, x, y));
+        return;
+    }
+    uint32_t pw = 64, ph = 32, ppr = bw ? bw : 1;
+    switch (psm)
+    {
+    case 0x02: case 0x0A: ph = 64; break;
+    case 0x13: pw = 128, ph = 64, ppr = bw >= 2 ? bw / 2 : 1; break;
+    case 0x14: pw = 128, ph = 128, ppr = bw >= 2 ? bw / 2 : 1; break;
+    default: break;
+    }
+    for (uint32_t py = y0 / ph; py <= (y1 - 1) / ph; py++)
+        for (uint32_t px = x0 / pw; px <= (x1 - 1) / pw; px++)
+            f((bp / 32 + py * ppr + px) & 511);
+}
+
 inline uint32_t Load32(const uint8_t* m, uint32_t a) { uint32_t v; memcpy(&v, m + a, 4); return v; }
 inline uint16_t Load16(const uint8_t* m, uint32_t a) { uint16_t v; memcpy(&v, m + a, 2); return v; }
 

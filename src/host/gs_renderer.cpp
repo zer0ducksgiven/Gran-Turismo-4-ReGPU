@@ -368,6 +368,7 @@ struct Renderer
         hal::GsReadbackRect r{};
         UINT pitch = 0, s = 1, sy = 1;
         bool pending = false;
+        std::vector<uint32_t> px; // the GS back end's last buffer for this rectangle, filled again next time
     };
     std::vector<Readback> readbacks[kFrames];
     std::vector<uint32_t> drawn; // the FBPs drawn this frame
@@ -1227,7 +1228,9 @@ void FinishReadbacks()
             uint32_t a[256];
             AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
         } lut;
-        std::vector<uint32_t> px(size_t(rb.r.w) * rb.r.h);
+        std::vector<uint32_t>& px = rb.px; // (every pixel is written below)
+        if (px.size() != size_t(rb.r.w) * rb.r.h)
+            px.resize(size_t(rb.r.w) * rb.r.h);
         const uint8_t* base = static_cast<const uint8_t*>(m);
         const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
         uint32_t* o = px.data();
@@ -1249,7 +1252,7 @@ void FinishReadbacks()
                 }
         const D3D12_RANGE none{ 0, 0 };
         rb.buf->Unmap(0, &none);
-        hal::GsReadbackDrawn(rb.r, std::move(px));
+        hal::GsReadbackDrawn(rb.r, px);
     }
 }
 
@@ -1615,22 +1618,28 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 if (p.type == 6) // sprite: two corners
                 {
-                    hal::GsVertex a = p.v[0], b = p.v[1];
-                    hal::GsVertex c1 = a, c2 = a;
-                    c1.x = b.x; c1.s = b.s;
-                    c2.y = b.y; c2.t = b.t;
-                    const hal::GsVertex quad[6] = { a, c1, b, a, b, c2 };
-                    for (const auto& v : quad)
+                    // corners a and b; the other two are a with b's x and s (c1) or b's y and t (c2),
+                    // so their vertices are a's with those fields from b's
+                    const hal::GsVertex& a = p.v[0];
+                    const hal::GsVertex& b = p.v[1];
+                    Vertex ab[2];
+                    for (int k = 0; k < 2; k++)
                     {
-                        // vb is write-combined upload memory: build the vertex here, store it once
-                        Vertex o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
+                        const hal::GsVertex& v = k ? b : a;
+                        Vertex& o = ab[k];
+                        o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
                         if (memAligned)
                             o.x = std::ceil(v.x) * float(s), o.y = std::ceil(v.y) * float(sy);
                         o.u *= su, o.v *= sv;
                         o.z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
                         o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
-                        vb[used++] = o;
                     }
+                    Vertex c1 = ab[0], c2 = ab[0];
+                    c1.x = ab[1].x, c1.u = ab[1].u;
+                    c2.y = ab[1].y, c2.v = ab[1].v;
+                    // vb is write-combined upload memory: each vertex stored once, whole
+                    vb[used++] = ab[0], vb[used++] = c1, vb[used++] = ab[1];
+                    vb[used++] = ab[0], vb[used++] = ab[1], vb[used++] = c2;
                 }
                 else if (p.type >= 3 && p.type <= 5)
                 {

@@ -110,14 +110,17 @@ unsigned gt4port_hfr_serial = 0; /* every simulation step's number (the same) */
    scene (a menu at one picture before the race) made the race's third picture look 4-5 ms
    dearer than its 1 ms, and after a scene change's spike took n down it stayed there. With
    n-1's load older than 600 steps, n + 1 is tried when n's load leaves room (under 11 ms),
-   starting from n's load; a try taken down again within 300 steps doubles the next wait. */
+   starting from n's load; a try taken down again within 300 steps doubles the next wait. One
+   picture is always tried that way. */
 #define HFR_MAX 16
 static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
 static unsigned g_step = 0, g_at[HFR_MAX + 1]; /* steps learnt, and the step each count was last run at */
 static unsigned g_tryAt = 0, g_tryWait = 300; /* a try's step (0: none), the wait after a failed one */
-static int hfr_stale(int n) { return n > 1 && g_step - g_at[n - 1] > 600u; }
+/* (at one picture there is no step from n-1 at all: the prediction would take the whole load as
+   per-picture, so a race at 8-10 ms never tried a second; it is tried from n's load instead) */
+static int hfr_stale(int n) { return n == 1 || g_step - g_at[n - 1] > 600u; }
 static void hfr_smooth(float *v, float x) { *v = *v > 0.0f ? *v + (x - *v) * 0.1f : x; }
 /* a count's smoothed load as it is taken up again: what was learnt there may be stale (a scene
    change's spike, a lighter scene) */

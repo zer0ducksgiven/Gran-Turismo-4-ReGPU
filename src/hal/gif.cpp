@@ -490,16 +490,14 @@ void Vif1Interrupt(uint32_t code)
     unsigned spins = 0;
     while (!(IoReg(kVif1Fbrst) & 8u))
     {
-        hal::DmacServiceOthers(1);
+        if (hal::DmacServiceOthers(1))
+            spins = 0; // (more may follow at once: spin, not sleep)
         if (GetTickCount64() - start > 3000)
         {
             Log("vif1: interrupt %08X not acknowledged in 3 s, resuming (ch2 chcr %08X tadr %08X, %s)", code, IoReg(0x1000A000), IoReg(0x1000A030), hal::DmacPath3Held() ? "held" : "free");
             break;
         }
-        if (++spins > 2000)
-            Sleep(0);
-        else
-            YieldProcessor();
+        hal::DmacIdle(spins);
     }
     hal::DmacVif1Stall(false);
     IoReg(kVif1Fbrst) = 0;
@@ -748,6 +746,7 @@ void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<con
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }
 }
 
+static uint64_t g_hfrParts[3]; // gt4_hfr_load_parts
 // the busiest render thread's (VU1, GS, GS back) busy time since the last call, in microseconds (the
 // high frame rate loop's GT4_PROF stats, once a step: func_001016E8 override)
 extern "C" unsigned gt4_hfr_load_us(void)
@@ -760,6 +759,10 @@ extern "C" unsigned gt4_hfr_load_us(void)
     const int64_t gs = g_busyGs.total.load(std::memory_order_relaxed), vu = g_busyVu.total.load(std::memory_order_relaxed);
     const int64_t back = g_busyBack.total.load(std::memory_order_relaxed);
     const int64_t d = std::max(std::max(gs - lastGs, vu - lastVu), back - lastBack);
+    g_hfrParts[0] += uint64_t(vu - lastVu) * 1000000 / f.QuadPart, g_hfrParts[1] += uint64_t(gs - lastGs) * 1000000 / f.QuadPart;
+    g_hfrParts[2] += uint64_t(back - lastBack) * 1000000 / f.QuadPart;
     lastGs = gs, lastVu = vu, lastBack = back;
     return unsigned(d * 1000000 / f.QuadPart);
 }
+// each render thread's busy time so far over the steps gt4_hfr_load_us measured (VU1, GS, GS back), in us
+extern "C" void gt4_hfr_load_parts(uint64_t us[3]) { us[0] = g_hfrParts[0], us[1] = g_hfrParts[1], us[2] = g_hfrParts[2]; }

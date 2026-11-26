@@ -263,10 +263,8 @@ DWORD WINAPI DmacThread(void*)
         // spin briefly after activity, then sleep: transfers come in bursts each frame
         if (any)
             idle = 0;
-        else if (++idle > 2000)
-            Sleep(0);
         else
-            YieldProcessor();
+            hal::DmacIdle(idle);
     }
     return 0;
 }
@@ -278,6 +276,21 @@ void DmacStart()
 {
     CloseHandle(CreateThread(nullptr, 0, DmacThread, nullptr, 0, nullptr));
 }
+void DmacIdle(unsigned& spins)
+{
+    if (++spins <= 2000)
+    {
+        YieldProcessor();
+        return;
+    }
+    thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    LARGE_INTEGER due;
+    due.QuadPart = -1000; // 100 us, relative
+    if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0))
+        WaitForSingleObject(timer, INFINITE);
+    else
+        Sleep(0);
+}
 uint64_t DmacTransfers() { return g_transfers; }
 bool DmacPath3Held() { return g_path3Held; }
 void DmacVif1Stall(bool stalled)
@@ -286,8 +299,9 @@ void DmacVif1Stall(bool stalled)
         g_path3Held = false; // VIF1 waits for PATH3 again
     g_vifStalled = stalled;
 }
-void DmacServiceOthers(int stalled)
+bool DmacServiceOthers(int stalled)
 {
+    bool ran = false;
     for (int ch = 0; ch < 10; ch++)
     {
         if (ch == stalled || ch == 3 || ch == 4 || !(Reg(kChannelBase[ch] + CHCR) & 0x100))
@@ -303,7 +317,9 @@ void DmacServiceOthers(int stalled)
             g_path3Held = false;
         }
         RunChannel(ch);
+        ran = true;
     }
+    return ran;
 }
 void DmacComplete(int ch)
 {
@@ -321,7 +337,7 @@ void DmacComplete(int ch)
 extern "C" void gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
 {
     const ULONGLONG start = GetTickCount64();
-    for (unsigned spins = 0;; spins++)
+    for (unsigned spins = 0;;)
     {
         hal::KernelPoll();
         const int n = g_refCount.load(std::memory_order_acquire);
@@ -338,9 +354,6 @@ extern "C" void gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
             logged = true;
             return;
         }
-        if (spins > 2000)
-            Sleep(0);
-        else
-            YieldProcessor();
+        hal::DmacIdle(spins);
     }
 }

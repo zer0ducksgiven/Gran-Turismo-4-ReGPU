@@ -553,7 +553,14 @@ def main(argv):
     L += ['        case %d: r = %s_%d(v, jt); break;' % (c, name, c) for c in range(len(chunks))]
     L += ['        default: break;', '        }', '        if (r == 1)', '            return jt;',
           '        if (r == 2)', '        {', '            v.bad = jt;', '            return 0xFFFFFFFFu;', '        }', '    }', '}', '}', '']
-    open(argv[1], 'w', newline='\n').write('\n'.join(L))
+    # Operands that are always in range need no clamp (VuIn/VuIn4 only change exponent 255): ACC
+    # is only written through VuWrite/VuWriteOpm, which clamp, and vf0 is never written (stores to
+    # register 0 are skipped) beyond MsCal's w = 1.0.
+    text = '\n'.join(L)
+    for a, b in (('VuIn4(v.acc)', '_mm_loadu_ps(v.acc.f)'), ('VuIn(v.acc.f[j])', 'v.acc.f[j]'), ('VuIn4(v.vf[0])', '_mm_loadu_ps(v.vf[0].f)')):
+        text = text.replace(a, b)
+    text = re.sub(r'VuIn\(v\.vf\[0\]\.f\[(\d)\]\)', r'v.vf[0].f[\1]', text)
+    open(argv[1], 'w', newline='\n').write(text)
     print('%d entries, %d instruction pairs in %d chunks -> %s; MAC flags live in %d pairs, status flag %s' % (
         len(seeds), len(labels), len(chunks), argv[1], len(mac_live), 'read' if stat_read else 'never read'))
 

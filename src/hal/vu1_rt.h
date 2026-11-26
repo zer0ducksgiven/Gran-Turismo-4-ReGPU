@@ -109,13 +109,14 @@ VU_INLINE __m128 VuF4Exact(__m128 x)
 }
 #ifdef VU_DAZ
 // Under DAZ a denormal operand reads as zero (its sign kept) and under FTZ no result is denormal,
-// as VuFExact would make them: only exponent 255 is left, saturated by an unsigned min on |x|.
+// as VuFExact would make them: only exponent 255 is left, saturated by a signed min against the
+// largest finite value of the operand's sign (as integers, both signs grow with the magnitude
+// towards their exponent-255 values; the same bits as an unsigned min on |x|, checked over all 2^32)
 VU_INLINE __m128 VuF4(__m128 x)
 {
-    const __m128i sm = _mm_set1_epi32(int(0x80000000u));
     const __m128i u = _mm_castps_si128(x);
-    const __m128i mag = _mm_min_epu32(_mm_andnot_si128(sm, u), _mm_set1_epi32(0x7F7FFFFF));
-    return _mm_castsi128_ps(_mm_or_si128(mag, _mm_and_si128(u, sm)));
+    const __m128i limit = _mm_or_si128(_mm_and_si128(u, _mm_set1_epi32(int(0x80000000u))), _mm_set1_epi32(0x7F7FFFFF));
+    return _mm_castsi128_ps(_mm_min_epi32(u, limit));
 }
 VU_INLINE float VuF(float x) { return _mm_cvtss_f32(VuF4(_mm_set_ss(x))); }
 #else
