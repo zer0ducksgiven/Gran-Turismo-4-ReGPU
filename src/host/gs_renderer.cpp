@@ -2070,6 +2070,7 @@ struct InState
     struct Pair { uint32_t i; hal::GsVertex from[3], to[3]; };
     std::vector<Pair> pairs;    // this frame's primitives that were drawn before
     std::vector<uint8_t> paired; // by this frame's primitive: paired by its key
+    std::vector<int32_t> partner; // by this frame's primitive: the frame before's it goes with, or -1
     FlatMap moves, movesXY;     // a 3D vertex of this frame (VertexKey, PlaceKey) to where it was: from, to
     std::vector<hal::GsVertex> from, to;
     double costNs = 0;          // a picture's cost (drawing and presenting), smoothed
@@ -2091,8 +2092,16 @@ uint64_t ZbufState(uint64_t zbuf) { return zbuf & ~uint64_t(0x1FF); }
 // it, not the per-frame texture index; what it reads from frame buffers is left out, as their
 // buffers too go by turns)
 bool Textured(const hal::GsPrim& p) { return (p.prim >> 4) & 1; }
-// TEX0 without the texture's address when the texture is a frame buffer (double-buffered too)
-uint64_t TexState(const hal::GsPrim& p) { return p.fbTex >= 0 ? p.tex0 & ~uint64_t(0x3FFF) : p.tex0; }
+// TEX0 without the texture's address when the texture is a frame buffer (double-buffered too),
+// and without the texture's and CLUT's addresses when it is read from local memory: the game
+// streams one image through slots that take turns (the event list's labels move from slot to slot
+// as it scrolls); which image it is, SameTexels tells from the decoded pixels
+uint64_t TexState(const hal::GsPrim& p)
+{
+    if (p.Mem())
+        return p.tex0;
+    return p.fbTex >= 0 ? p.tex0 & ~uint64_t(0x3FFF) : p.tex0 & ~(uint64_t(0x3FFF) | uint64_t(0x3FFF) << 37);
+}
 uint64_t Kind(const hal::GsPrim& p)
 {
     uint64_t h = 0xCBF29CE484222325ull;
@@ -2190,6 +2199,8 @@ bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame
         return true;
     if (!ta || !tb || ta->w != tb->w || ta->h != tb->h || ta->w == 0 || ta->h == 0)
         return false;
+    if (ta->hash == tb->hash)
+        return true; // (DecodeTexture's hash of the pixels)
     const bool fst = (b.prim >> 8) & 1;
     float u0 = 1e30f, u1 = -1e30f, v0 = 1e30f, v1 = -1e30f;
     for (int k = 0; k < b.count; k++)
@@ -2207,6 +2218,22 @@ bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame
         if (memcmp(&ta->pixels[size_t(y) * ta->w + x0], &tb->pixels[size_t(y) * tb->w + x0], size_t(x1 - x0 + 1) * 4) != 0)
             return false;
     return true;
+}
+
+// how far apart two primitives of one key are: their vertices' furthest x or y (GS pixels)
+float Apart(const hal::GsPrim& a, const hal::GsPrim& b)
+{
+    if (a.count != b.count)
+        return INFINITY;
+    float d = 0.0f;
+    for (int k = 0; k < b.count; k++)
+    {
+        const float e = std::max(std::fabs(a.v[k].x - b.v[k].x), std::fabs(a.v[k].y - b.v[k].y));
+        if (!std::isfinite(e))
+            return INFINITY;
+        d = std::max(d, e);
+    }
+    return d;
 }
 
 // whether a and b (a the frame before's, fa; b this frame's, fb) are one primitive that moved; how far it went
@@ -2281,6 +2308,165 @@ void NoteCost(std::chrono::steady_clock::duration d)
     g_in.costNs = g_in.costNs > 0 ? g_in.costNs + (ns - g_in.costNs) * 0.1 : ns;
 }
 
+namespace
+{
+void Box(const hal::GsPrim& q, float& x0, float& y0, float& x1, float& y1)
+{
+    x0 = y0 = INFINITY, x1 = y1 = -INFINITY;
+    for (int k = 0; k < q.count; k++)
+        x0 = std::min(x0, q.v[k].x), x1 = std::max(x1, q.v[k].x), y0 = std::min(y0, q.v[k].y), y1 = std::max(y1, q.v[k].y);
+}
+
+// where a primitive of this frame (b) was, as its partner of the frame before (a) has it, in this frame's field
+void Was(const hal::GsFrame& p, const hal::GsPrim& a, const hal::GsFrame& f, const hal::GsPrim& b, hal::GsVertex* was)
+{
+    const float field = FieldDy(p, a) - FieldDy(f, b);
+    for (int k = 0; k < b.count; k++)
+        was[k] = a.v[k], was[k].y += field;
+}
+
+// The glyphs of a line of text move as one. Each glyph is paired with the nearest copy of itself,
+// and a list that re-bases as it scrolls (the event list: its rows shift one down while the
+// scroll moves on) leaves the nearest copy of a word's letters in another row, another word: the
+// in-between pictures tore "4WD Challenge" apart. A line (the 2D primitives drawn one after
+// another with one texture, left to right along one row) takes the move most of its glyphs make,
+// each glyph the copy of itself that move puts it on; a line that cannot all go that way is not
+// blended (it jumps, as the game's frames do).
+void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
+{
+    const size_t n = f.prims.size();
+    std::vector<uint8_t> changed(n, 0);
+    bool any = false;
+    std::vector<float> dx, dy;
+    for (size_t s = 0; s < n;)
+    {
+        const hal::GsPrim& h = f.prims[s];
+        if (h.batch || !Textured(h) || h.type < 3)
+        {
+            s++;
+            continue;
+        }
+        size_t e = s + 1;
+        float px0, py0, px1, py1;
+        Box(h, px0, py0, px1, py1);
+        for (; e < n && e - s < 512; e++)
+        {
+            const hal::GsPrim& c = f.prims[e];
+            if (c.batch || !Textured(c) || c.type != h.type || c.count != h.count || TexState(c) != TexState(h) || c.tex1 != h.tex1 || c.alpha != h.alpha || c.frame != h.frame)
+                break;
+            float cx0, cy0, cx1, cy1;
+            Box(c, cx0, cy0, cx1, cy1);
+            const float gh = std::max(1.0f, std::min(py1 - py0, cy1 - cy0));
+            if (!(std::min(py1, cy1) - std::max(py0, cy0) >= 0.5f * gh) || !(cx0 >= px0 - 1.0f) || !(cx0 - px1 <= 2.0f * gh))
+                break;
+            px0 = cx0, py0 = cy0, px1 = cx1, py1 = cy1;
+        }
+        const size_t run = e - s;
+        if (run < 3)
+        {
+            s = e;
+            continue;
+        }
+        // each paired glyph's move (its first vertex); the move most make
+        dx.assign(run, NAN), dy.assign(run, NAN);
+        for (size_t i = s; i < e; i++)
+            if (const int32_t j = g_in.partner[i]; j >= 0)
+            {
+                hal::GsVertex was[3];
+                Was(p, p.prims[size_t(j)], f, f.prims[i], was);
+                dx[i - s] = f.prims[i].v[0].x - was[0].x, dy[i - s] = f.prims[i].v[0].y - was[0].y;
+            }
+        size_t best = run, votes = 0;
+        for (size_t a = 0; a < run; a++)
+        {
+            if (std::isnan(dx[a]))
+                continue;
+            size_t c = 0;
+            for (size_t b = 0; b < run; b++)
+                c += !std::isnan(dx[b]) && std::fabs(dx[b] - dx[a]) <= 1.5f && std::fabs(dy[b] - dy[a]) <= 1.5f;
+            if (c > votes)
+                best = a, votes = c;
+        }
+        if (votes == run)
+        {
+            s = e;
+            continue; // (all one way)
+        }
+        const float mx = best < run ? dx[best] : 0.0f, my = best < run ? dy[best] : 0.0f;
+        // the others: the copy of themselves that move puts them on, else none
+        size_t follow = 0;
+        for (size_t i = s; i < e; i++)
+        {
+            const size_t r = i - s;
+            if (!std::isnan(dx[r]) && std::fabs(dx[r] - mx) <= 1.5f && std::fabs(dy[r] - my) <= 1.5f)
+            {
+                follow++;
+                continue;
+            }
+            const hal::GsPrim& b = f.prims[i];
+            if (g_in.partner[i] >= 0)
+                g_in.used[size_t(g_in.partner[i])] = 0;
+            g_in.partner[i] = -1, g_in.paired[i] = 0, changed[i] = 1, any = true;
+            if (best == run)
+                continue;
+            const uint64_t k = BaseKey(b);
+            const uint32_t* t = g_in.total.Find(k, false);
+            const uint32_t all = t ? std::min(*t, 512u) : 0;
+            for (uint32_t o = 0; o < all; o++)
+            {
+                const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false);
+                if (!v || g_in.used[*v])
+                    continue;
+                const hal::GsPrim& a = p.prims[*v];
+                if (a.count != b.count)
+                    continue;
+                hal::GsVertex was[3];
+                Was(p, a, f, b, was);
+                bool at = true;
+                for (int q = 0; q < b.count && at; q++)
+                    at = std::fabs(b.v[q].x - was[q].x - mx) <= 1.5f && std::fabs(b.v[q].y - was[q].y - my) <= 1.5f;
+                float m = 0.0f;
+                if (at && SamePrim(p, a, f, b, m))
+                {
+                    g_in.partner[i] = int32_t(*v), g_in.paired[i] = 1, g_in.used[*v] = 1;
+                    follow++;
+                    break;
+                }
+            }
+        }
+        // a line moving that cannot all go one way: none of it is blended
+        if (follow < run && (std::fabs(mx) > 1.5f || std::fabs(my) > 1.5f))
+            for (size_t i = s; i < e; i++)
+                if (g_in.partner[i] >= 0)
+                {
+                    g_in.used[size_t(g_in.partner[i])] = 0;
+                    g_in.partner[i] = -1, g_in.paired[i] = 0, changed[i] = 1, any = true;
+                }
+        s = e;
+    }
+    if (!any)
+        return;
+    g_in.pairs.erase(std::remove_if(g_in.pairs.begin(), g_in.pairs.end(), [&](const InState::Pair& q) { return changed[q.i] != 0; }), g_in.pairs.end());
+    for (uint32_t i = 0; i < n; i++)
+    {
+        if (!changed[i] || g_in.partner[i] < 0)
+            continue;
+        const hal::GsPrim& b = f.prims[i];
+        hal::GsVertex was[3];
+        Was(p, p.prims[size_t(g_in.partner[i])], f, b, was);
+        bool same = true;
+        for (int k = 0; k < b.count; k++)
+            same = same && was[k].x == b.v[k].x && was[k].y == b.v[k].y && was[k].z == b.v[k].z && was[k].rgba == b.v[k].rgba && was[k].fog == b.v[k].fog;
+        if (same)
+            continue;
+        InState::Pair& q = g_in.pairs.emplace_back();
+        q.i = i;
+        for (int k = 0; k < b.count; k++)
+            q.from[k] = was[k], q.to[k] = b.v[k];
+    }
+}
+}
+
 // What this frame's in-between pictures are: 0 none, 1 drawn before it (the screen shows what
 // the frame drew), 2 after it (a double-buffered screen: the frame drew into the buffer shown at
 // the next VBLANK, while the one it shows was drawn by the frame before). Pairs the primitives.
@@ -2325,6 +2511,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     g_in.count.Clear(), g_in.moves.Clear(), g_in.movesXY.Clear();
     g_in.pairs.clear(), g_in.from.clear(), g_in.to.clear();
     g_in.paired.assign(f.prims.size(), 0);
+    g_in.partner.assign(f.prims.size(), -1);
     size_t batchPairs = 0, batchFar = 0;
     const uint32_t shownFbp = uint32_t(f.displayFb & 0x1FF), lastShownFbp = uint32_t(p.displayFb & 0x1FF);
     uint32_t drawsShown = 0, drawsLastShown = 0, lastDrewShown = 0;
@@ -2336,35 +2523,56 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         drawsShown += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShown += uint32_t(b.frame & 0x1FF) == lastShownFbp;
         const uint64_t k = BaseKey(b);
         const uint32_t occ = Occurrence(k, g_in.count);
-        int64_t j = -1;
-        float moved = 0.0f;
+        int64_t j = -1, pick = -1;
+        float moved = 0.0f, pickAt = 0.0f;
         // a thing drawn more than once (the car thumbnails at car select, their boxes) may draw its
-        // copies in another order: then each goes with the nearest copy not taken, not the one
+        // copies in another order: then each goes with the nearest copy, not the one
         // drawn as many times before (another car: the in-between pictures swing it over). The one
         // drawn as many times before stays unless the other is much nearer (a list scrolling).
-        if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, occ), false); v && !g_in.used[*v] && SamePrim(p, p.prims[*v], f, b, moved))
-            j = *v;
-        if (occ != 0xFFFFFFFFu && (j < 0 || moved > 0.0f))
+        // The copy is the nearest showing the same image (the event list's A-spec and B-spec labels
+        // share a key once their slot addresses are left out), then paired only if it is the same
+        // thing: when that copy is taken or shows nothing (L's Home's icon shadows fade in and
+        // out), it stays unpaired rather than going with a copy further off (the in-between
+        // pictures would swing it across to another icon).
+        if (occ == 0xFFFFFFFFu)
+        {
+            if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, occ), false); v && !g_in.used[*v] && SamePrim(p, p.prims[*v], f, b, moved))
+                j = *v;
+        }
+        else
         {
             // (all of a kind's copies when they are few: a glyph's, the rows of a list drawn in
             // another order)
             const uint32_t* t = g_in.total.Find(k, false);
             const uint32_t all = t ? *t : 0, span = all <= 48 ? all : 8;
             const uint32_t lo = occ > span ? occ - span : 0, hi = std::min(all, occ + span + 1);
+            int64_t same = -1, nearest = -1;
+            float sameAt = 0.0f, nearestAt = INFINITY;
             for (uint32_t o = lo; o < hi; o++)
-            {
-                const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false);
-                float m;
-                if (o != occ && v && !g_in.used[*v] && SamePrim(p, p.prims[*v], f, b, m) && (j < 0 || m * 2.0f < moved))
-                    j = *v, moved = m;
-            }
+                if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && SameTexels(p, p.prims[*v], f, b))
+                {
+                    const float d = Apart(p.prims[*v], b);
+                    if (o == occ)
+                        same = *v, sameAt = d;
+                    if (d < nearestAt)
+                        nearest = *v, nearestAt = d;
+                }
+            pick = same >= 0 && sameAt <= 2.0f * nearestAt ? same : nearest;
+            pickAt = pick == same ? sameAt : nearestAt;
+            if (pick >= 0 && !g_in.used[size_t(pick)] && SamePrim(p, p.prims[size_t(pick)], f, b, moved))
+                j = pick;
         }
         // GT4_INB_DEBUG=d: each 2D primitive's pairing, those that moved more than d GS pixels and
         // those left unpaired (a pairing study: "frame" is the picture number before this frame's)
         static const float dbg = getenv("GT4_INB_DEBUG") ? float(atof(getenv("GT4_INB_DEBUG"))) : -1.0f;
         if (dbg >= 0.0f && !b.batch && j < 0)
-            Log("inb: frame %u prim %u occ %u unpaired type %d tex0 %016llX at (%.1f,%.1f) st %.1f,%.1f rgba %08X", unsigned(g_r.number), i, occ, int(b.type), (unsigned long long)b.tex0, b.v[0].x, b.v[0].y,
-                b.v[0].s, b.v[0].t, b.v[0].rgba);
+        {
+            float m = 0.0f;
+            const hal::GsPrim* a = pick >= 0 ? &p.prims[size_t(pick)] : nullptr;
+            Log("inb: frame %u prim %u occ %u unpaired type %d tex0 %016llX at (%.1f,%.1f) st %.1f,%.1f rgba %08X: copy %lld %.1f away%s%s%s%s", unsigned(g_r.number), i, occ, int(b.type),
+                (unsigned long long)b.tex0, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t, b.v[0].rgba, (long long)pick, pickAt, a && g_in.used[size_t(pick)] ? " taken" : "",
+                a && !(Shows(*a) && Shows(b)) ? " not shown" : "", a && !SameTexels(p, *a, f, b) ? " other texels" : "", a && !SamePrim(p, *a, f, b, m) ? " not same" : "");
+        }
         if (j < 0)
             continue;
         if (dbg >= 0.0f && !b.batch && moved > dbg)
@@ -2372,6 +2580,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
                 (unsigned long long)b.tex0, p.prims[size_t(j)].v[0].x, p.prims[size_t(j)].v[0].y, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t);
         g_in.used[size_t(j)] = 1;
         g_in.paired[i] = 1;
+        g_in.partner[i] = int32_t(j);
         const hal::GsPrim& a = p.prims[size_t(j)];
         // where it was shown, in this frame's field (its own field's offset is taken out with this one's)
         hal::GsVertex was[3];
@@ -2404,6 +2613,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         for (int k = 0; k < b.count; k++)
             q.from[k] = was[k], q.to[k] = b.v[k];
     }
+    AgreeRuns(p, f);
     // the rest of the 3D primitives go with the vertices they share with paired ones (their other
     // passes, whose texture coordinates follow the view; a neighbour whose vertex number shifted):
     // each part of a model moves one way, without cracks between parts
