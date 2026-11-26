@@ -18,6 +18,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -1159,6 +1160,163 @@ Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, 
 }
 }
 
+// A few threads for the renderer's passes over a heavy 3D scene (the garage's turning car: 25,000
+// primitives a frame of ~260 bytes each; the showroom's 45,000): InBetweenPlan's pairing, a
+// picture's vertices, the in-between pictures' blending.
+// Run(fn) calls fn(part) for parts 0..kInParts-1 across them and the calling thread, and returns
+// once all are done. (A worker that wakes late finds the parts taken: each part is claimed with
+// its run's number, so it never runs one of a later run's parts with this run's job.)
+constexpr unsigned kInParts = 8;
+class InWorkers
+{
+public:
+    template <class F> void Run(F&& fn)
+    {
+        Start();
+        const auto call = [](void* c, unsigned part) { (*static_cast<std::remove_reference_t<F>*>(c))(part); };
+        uint32_t gen;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            gen = ++gen_;
+            call_ = call, ctx_ = &fn, left_ = kInParts;
+            claim_ = uint64_t(gen) << 32;
+        }
+        go_.notify_all();
+        Work(gen, call, &fn);
+        std::unique_lock<std::mutex> l(m_);
+        done_.wait(l, [&] { return left_.load() == 0; });
+    }
+
+private:
+    void Start()
+    {
+        if (!threads_.empty())
+            return;
+        const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u);
+        for (unsigned k = 0; k < n; k++)
+            threads_.emplace_back([this] { Loop(); }).detach();
+    }
+    void Loop()
+    {
+        uint32_t seen = 0;
+        for (;;)
+        {
+            void (*call)(void*, unsigned);
+            void* ctx;
+            {
+                std::unique_lock<std::mutex> l(m_);
+                go_.wait(l, [&] { return gen_ != seen; });
+                seen = gen_, call = call_, ctx = ctx_;
+            }
+            Work(seen, call, ctx);
+        }
+    }
+    void Work(uint32_t gen, void (*call)(void*, unsigned), void* ctx)
+    {
+        for (;;)
+        {
+            uint64_t c = claim_.load();
+            do
+                if (uint32_t(c >> 32) != gen || uint32_t(c) >= kInParts)
+                    return;
+            while (!claim_.compare_exchange_weak(c, c + 1));
+            call(ctx, uint32_t(c));
+            if (left_.fetch_sub(1) == 1)
+            {
+                std::lock_guard<std::mutex> l(m_);
+                done_.notify_all();
+            }
+        }
+    }
+    std::vector<std::thread> threads_;
+    std::mutex m_;
+    std::condition_variable go_, done_;
+    uint32_t gen_ = 0;
+    void (*call_)(void*, unsigned) = nullptr;
+    void* ctx_ = nullptr;
+    std::atomic<uint64_t> claim_{ 0 };
+    std::atomic<unsigned> left_{ 0 };
+} g_inWorkers;
+
+// a part's share of n things: [lo, hi)
+void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / kInParts, hi = n * (part + 1) / kInParts; }
+
+
+// A primitive's vertices (DrawPicture's): its run's state, then each built where the run's draw
+// reads them, once the runs are all recorded (across the workers)
+struct VertexRun { float fbW, fbH, zmax, s, sy; bool textured, memAligned; };
+struct VertexJob { uint32_t prim, at, run; };
+void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& r, Vertex* vb)
+{
+    const bool textured = r.textured;
+    const bool fst = (p.prim >> 8) & 1;
+    const bool gouraud = (p.prim >> 3) & 1;
+    const bool fge = (p.prim >> 5) & 1;
+    const uint32_t tw = 1u << ((p.tex0 >> 26) & 0xF), th = 1u << ((p.tex0 >> 30) & 0xF);
+    const hal::GsVertex& last = p.v[p.count - 1];
+    const float su = r.fbW > 0 ? float(tw) / r.fbW : 1.0f, sv = r.fbW > 0 ? float(th) / r.fbH : 1.0f;
+    // Interlaced field mode: the game moves XYOFFSET.OFY a quarter line up or down on
+    // alternate fields, so that the two fields sample the scene half a frame line
+    // apart. Every field is shown full height here, where that offset would make the
+    // picture shake, so it is taken out again.
+    const float dy = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
+    // A full-height picture drawn one texel row per field line is itself a field of an
+    // interlaced frame (the movies): its rows belong half a line lower on the lower
+    // field, which a display does by placing the field there. Offsetting the geometry
+    // does not move such rows on the GS, so the cancelled offset is not enough here.
+    float dyp = dy;
+    if (textured && dy != 0.0f && p.count >= 2)
+    {
+        int lo = 0, hi = 0;
+        for (int k = 1; k < int(p.count) && k < 3; k++)
+        {
+            if (p.v[k].y < p.v[lo].y) lo = k;
+            if (p.v[k].y > p.v[hi].y) hi = k;
+        }
+        const float lines = p.v[hi].y - p.v[lo].y;
+        const float q = fst || p.v[hi].q == 0.0f ? 1.0f : p.v[hi].q;
+        const float rows = std::fabs(p.v[hi].t - p.v[lo].t) * (fst ? 1.0f : float(th) / q);
+        if (lines >= 200.0f && std::fabs(rows - lines) < 0.02f * lines)
+            dyp = dy + (dy > 0.0f ? 0.5f : 0.0f);
+    }
+    if (p.type == 6) // sprite: two corners
+    {
+        // corners a and b; the other two are a with b's x and s (c1) or b's y and t (c2),
+        // so their vertices are a's with those fields from b's
+        const hal::GsVertex& a = p.v[0];
+        const hal::GsVertex& b = p.v[1];
+        Vertex ab[2];
+        for (int k = 0; k < 2; k++)
+        {
+            const hal::GsVertex& v = k ? b : a;
+            Vertex& o = ab[k];
+            o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
+            if (r.memAligned)
+                o.x = std::ceil(v.x) * r.s, o.y = std::ceil(v.y) * r.sy;
+            o.u *= su, o.v *= sv;
+            o.z = float(b.z) / r.zmax; // a sprite is flat, at its second corner's depth
+            o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
+        }
+        Vertex c1 = ab[0], c2 = ab[0];
+        c1.x = ab[1].x, c1.u = ab[1].u;
+        c2.y = ab[1].y, c2.v = ab[1].v;
+        // vb is write-combined upload memory: each vertex stored once, whole
+        vb[0] = ab[0], vb[1] = c1, vb[2] = ab[1];
+        vb[3] = ab[0], vb[4] = ab[1], vb[5] = c2;
+    }
+    else
+        for (int k = 0; k < 3; k++)
+        {
+            Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
+            o.u *= su, o.v *= sv;
+            o.z = float(p.v[k].z) / r.zmax;
+            o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
+            vb[k] = o;
+        }
+}
+std::vector<VertexRun> g_vertexRuns;
+std::vector<VertexJob> g_vertexJobs;
+
 // The readback rectangles in targets drawn this frame: copied out of the target (one sample per GS
 // pixel is used later), into a readback buffer of this frame's slot
 void StartReadbacks(ID3D12GraphicsCommandList* list)
@@ -1552,6 +1710,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 dumpAt = -1;
             Log("primlog: frame %u (%.2f s), %u prims, dispfb %llX", unsigned(g_r.number), nowSec, unsigned(f.prims.size()), (unsigned long long)f.displayFb);
         }
+        g_vertexRuns.clear(), g_vertexJobs.clear();
         while (i < f.prims.size())
         {
             const hal::GsPrim& p0 = f.prims[i];
@@ -1604,12 +1763,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const unsigned zpsm = unsigned((p0.zbuf >> 24) & 0xF);
             const float zmax = zpsm == 0 ? 4294967296.0f : zpsm == 1 ? 16777216.0f : 65536.0f;
             const UINT first = used;
+            const size_t firstJob = g_vertexJobs.size();
             size_t j = i;
             // The 8-bit index passes (GT4's colour curves: a target read as indices, written back
             // through a CLUT drawn into another, in 8x16 and 8x32 sprites): GS pixel i covers target
             // pixels [i, i+1) * scale, not from the middle of i, or above scale 1 each sprite would
             // leave a column and row to its neighbour and read the wrong texel there.
             const bool memAligned = mem && p0.type == 6 && (f.smode2 & 3) == 3 && ((p0.xyoffset >> 32) & 0xF) == 0;
+            const uint32_t run = uint32_t(g_vertexRuns.size());
+            g_vertexRuns.push_back({ fb ? float(fb->w) : 0.0f, fb ? float(fb->h) : 0.0f, zmax, float(s), float(sy), textured, memAligned });
             // the last 6 vertices are the present quad's (a merged frame filled the buffer to the end and
             // the quad was written past it)
             for (; j < f.prims.size() && used + 12 <= kMaxVertices; j++)
@@ -1619,72 +1781,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
                     p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
                     break;
-                const bool fst = (p.prim >> 8) & 1;
-                const bool gouraud = (p.prim >> 3) & 1;
-                const bool fge = (p.prim >> 5) & 1;
-                const uint32_t tw = 1u << ((p.tex0 >> 26) & 0xF), th = 1u << ((p.tex0 >> 30) & 0xF);
-                const hal::GsVertex& last = p.v[p.count - 1];
-                const float su = fb ? float(tw) / float(fb->w) : 1.0f, sv = fb ? float(th) / float(fb->h) : 1.0f;
-                // Interlaced field mode: the game moves XYOFFSET.OFY a quarter line up or down on
-                // alternate fields, so that the two fields sample the scene half a frame line
-                // apart. Every field is shown full height here, where that offset would make the
-                // picture shake, so it is taken out again.
-                const float dy = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
-                // A full-height picture drawn one texel row per field line is itself a field of an
-                // interlaced frame (the movies): its rows belong half a line lower on the lower
-                // field, which a display does by placing the field there. Offsetting the geometry
-                // does not move such rows on the GS, so the cancelled offset is not enough here.
-                float dyp = dy;
-                if (textured && dy != 0.0f && p.count >= 2)
-                {
-                    int lo = 0, hi = 0;
-                    for (int k = 1; k < int(p.count) && k < 3; k++)
-                    {
-                        if (p.v[k].y < p.v[lo].y) lo = k;
-                        if (p.v[k].y > p.v[hi].y) hi = k;
-                    }
-                    const float lines = p.v[hi].y - p.v[lo].y;
-                    const float q = fst || p.v[hi].q == 0.0f ? 1.0f : p.v[hi].q;
-                    const float rows = std::fabs(p.v[hi].t - p.v[lo].t) * (fst ? 1.0f : float(th) / q);
-                    if (lines >= 200.0f && std::fabs(rows - lines) < 0.02f * lines)
-                        dyp = dy + (dy > 0.0f ? 0.5f : 0.0f);
-                }
-                if (p.type == 6) // sprite: two corners
-                {
-                    // corners a and b; the other two are a with b's x and s (c1) or b's y and t (c2),
-                    // so their vertices are a's with those fields from b's
-                    const hal::GsVertex& a = p.v[0];
-                    const hal::GsVertex& b = p.v[1];
-                    Vertex ab[2];
-                    for (int k = 0; k < 2; k++)
-                    {
-                        const hal::GsVertex& v = k ? b : a;
-                        Vertex& o = ab[k];
-                        o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
-                        if (memAligned)
-                            o.x = std::ceil(v.x) * float(s), o.y = std::ceil(v.y) * float(sy);
-                        o.u *= su, o.v *= sv;
-                        o.z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
-                        o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
-                    }
-                    Vertex c1 = ab[0], c2 = ab[0];
-                    c1.x = ab[1].x, c1.u = ab[1].u;
-                    c2.y = ab[1].y, c2.v = ab[1].v;
-                    // vb is write-combined upload memory: each vertex stored once, whole
-                    vb[used++] = ab[0], vb[used++] = c1, vb[used++] = ab[1];
-                    vb[used++] = ab[0], vb[used++] = ab[1], vb[used++] = c2;
-                }
-                else if (p.type >= 3 && p.type <= 5)
-                {
-                    for (int k = 0; k < 3; k++)
-                    {
-                        Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
-                        o.u *= su, o.v *= sv;
-                        o.z = float(p.v[k].z) / zmax;
-                        o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
-                        vb[used++] = o;
-                    }
-                }
+                // (its vertices built below, once all runs are recorded)
+                const UINT n = p.type == 6 ? 6 : p.type >= 3 && p.type <= 5 ? 3 : 0;
+                if (n)
+                    g_vertexJobs.push_back({ uint32_t(j), used, run }), used += n;
             }
             if (dumpRuns) // GT4_PRIMLOG
             {
@@ -1725,7 +1825,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
             }
             if (ztst == 0) // depth test NEVER: nothing is drawn
-                used = first;
+                used = first, g_vertexJobs.resize(firstJob);
             // GT4's flicker filter: the scene copied into the field buffer (a 2:1 vertical sprite
             // copy of a target), then copied again one source line lower, blended half and half
             // ((Cs - Cd) * FIX + Cd, FIX 0x40). On a progressive screen that only blurs: with
@@ -1735,7 +1835,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (p0.alpha == 0x4000000064ull && g_r.flickerCopy.from == p0.fbTex && g_r.flickerCopy.to == int32_t(fbp) && g_r.flickerCopy.number == g_r.number &&
                     p0.v[0].s == g_r.flickerCopy.s && p0.v[0].t == g_r.flickerCopy.t + 1.0f)
                 {
-                    used = first;
+                    used = first, g_vertexJobs.resize(firstJob);
                     static bool told = false;
                     if (!told)
                         told = true, Log("gs renderer: flicker filter pass left out (deflicker off), FBP %u from %d", fbp, p0.fbTex);
@@ -1822,6 +1922,22 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             i = std::max(j, i + 1);
         }
+        // the vertices, before the draws run (a few thousand on this thread)
+        const auto build = [&](size_t lo, size_t hi) {
+            for (size_t x = lo; x < hi; x++)
+            {
+                const VertexJob& jb = g_vertexJobs[x];
+                PrimVertices(f, f.prims[jb.prim], g_vertexRuns[jb.run], vb + jb.at);
+            }
+        };
+        if (g_vertexJobs.size() < 4096)
+            build(0, g_vertexJobs.size());
+        else
+            g_inWorkers.Run([&](unsigned part) {
+                size_t lo, hi;
+                PartOf(g_vertexJobs.size(), part, lo, hi);
+                build(lo, hi);
+            });
     }
 
     if (have && !shadow)
@@ -2111,19 +2227,27 @@ struct InState
     hal::GsFrame prev;          // the frame before
     FlatMap byKey, count, total; // the frame before's primitives by key; occurrences of a kind; the frame before's
     std::vector<uint8_t> used;  // by the frame before's primitive: paired already
-    struct Pair { uint32_t i; hal::GsVertex from[3], to[3]; };
+    struct Pair { Pair() {} uint32_t i; hal::GsVertex from[3], to[3]; }; // (left unset: a vector of them grows without clearing)
     std::vector<Pair> pairs;    // this frame's primitives that were drawn before
     std::vector<uint8_t> paired; // by this frame's primitive: paired by its key
     std::vector<int32_t> partner; // by this frame's primitive: the frame before's it goes with, or -1
-    FlatMap moves, movesXY;     // a 3D vertex of this frame (VertexKey, PlaceKey) to where it was: from, to
-    std::vector<hal::GsVertex> from, to;
-    std::vector<uint64_t> keys, nextKeys; // BaseKey of the frame before's primitives (if keysOk), of this frame's
-    bool keysOk = false, nextKeysOk = false;
+    FlatMap moves, movesXY;     // a 3D vertex of this frame (VertexKey, PlaceKey) to a paired one sharing it: 1 + its primitive * 4 + vertex
+    std::vector<uint32_t> batchPaired; // this frame's 3D primitives paired, in drawing order
+    // PairBatchesInPlace: the frame before's batches (VU1 batch -> run index + 1, or ~0 when two
+    // runs share it) and their runs; which of this frame's primitives the key search takes, which of
+    // the frame before's it may pick; how far each one paired in place moved
+    FlatMap batchRun;
+    std::vector<uint32_t> runStart, runLen, orphans; // (orphans: this frame's new batches, start and length)
+    std::vector<uint8_t> runClaimed;
+    std::vector<uint8_t> search, listed;
+    std::vector<float> placeMoved;
+    std::vector<uint32_t> fRuns; // this frame's batch runs with the frame before's of their batch: start, length, run
+    std::vector<uint32_t> left;  // this frame's 3D primitives left unpaired (for the shared vertices)
+    struct Part { std::vector<Pair> pairs; std::vector<uint32_t> batchPaired, left; } parts[kInParts]; // (InWorkers' parts)
     double costNs = 0;         // a picture's cost (drawing and presenting), smoothed
     double lagNs = 0;           // a frame's arrival after its VBLANK, smoothed
     double planNsPerPrim = 0;   // InBetweenPlan's pairing, a primitive (this frame's and the one before's), smoothed
-    size_t planPrims = 0;       // the primitives it was last timed with
-    int lighter = 0;            // frames in a row with a fifth fewer than that, while off
+    int offFor = 0;             // frames in a row off (InBetweenPlan's probe)
     bool on = true;             // in-between pictures (adaptive: InBetweenPlan)
     int n = 1;                  // this frame's pictures (its own included)
     uint64_t shownFb = 0;       // DISPFB the in-between pictures show
@@ -2316,6 +2440,170 @@ bool SamePrim(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame& 
     return moved <= 128.0f && Shows(a) && Shows(b) && SameTexels(fa, a, fb, b); // GS pixels: further is another thing, or a cut
 }
 
+size_t g_runsMissing = 0, g_runsOrder = 0, g_runsOtherLen = 0, g_runsUnlined = 0; // (GT4_INB_TIMING: triangles)
+
+// this frame's batch run f[i, i + len) against the frame before's p[s, s + len), triangle by
+// triangle (partner and placeMoved set for each); how many line up, and their moves summed
+uint32_t LineUp(const hal::GsFrame& p, const hal::GsFrame& f, uint32_t s, uint32_t i, uint32_t len, double& sum)
+{
+    uint32_t lined = 0;
+    sum = 0.0;
+    for (uint32_t k = 0; k < len; k++)
+    {
+        const hal::GsPrim &a = p.prims[s + k], &b = f.prims[i + k];
+        float moved = 0.0f;
+        bool ok = !g_in.used[s + k] && a.vtx == b.vtx && a.type == b.type && a.count == b.count && a.prim == b.prim && (!Textured(b) || TexState(a) == TexState(b)) &&
+                  FrameState(a.frame) == FrameState(b.frame) && a.alpha == b.alpha && a.test == b.test && ZbufState(a.zbuf) == ZbufState(b.zbuf);
+        for (int q = 0; q < b.count && ok; q++)
+        {
+            ok = std::isfinite(a.v[q].x) && std::isfinite(a.v[q].y);
+            moved = std::max(moved, std::max(std::fabs(a.v[q].x - b.v[q].x), std::fabs(a.v[q].y - b.v[q].y)));
+        }
+        ok = ok && moved <= 128.0f; // (shown or not: a triangle edge-on or culled to nothing in one frame turns into view in the next)
+        g_in.partner[i + k] = ok ? int32_t(s + k) : -1;
+        g_in.placeMoved[i + k] = moved;
+        lined += ok;
+        sum += ok ? moved : 0.0f;
+        if ((k + 1 - lined) * 10 > len)
+            break; // (it will not line up: the rest left unset)
+    }
+    return lined;
+}
+
+// 3D batches in place. A VU1 batch (GsPrim::batch: its program and data, unique within a frame)
+// drawn with as many triangles as the frame before drew in it is the same model with the same
+// culling: its k-th triangle is the frame before's k-th, its vertex number (vtx) too. Those
+// pair by place, one table lookup a batch rather than several a triangle (the garage's turning
+// car: 25,000 triangles, 10 ms by key). Their texture coordinates need not match: a
+// reflection pass's follow the view (by key those went unpaired, then by shared vertices), and
+// the in-betweens draw this frame's coordinates where the triangle was. A batch the frame before
+// did not have (its data built at another address each frame: two fifths of the car) goes with
+// one of the frame before's unclaimed batches in drawing order: of the next few as long, the
+// one that lines up and moved least (not the wheel beside it). A batch with another count
+// (culling changed), or whose triangles do not line up (nine in ten: same state, vertex number,
+// under 128 GS pixels off, shown or not), is left to the key search. Returns the triangles of this
+// frame in batches paired in place.
+size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
+{
+    g_runsMissing = g_runsOrder = g_runsOtherLen = g_runsUnlined = 0;
+    g_in.search.assign(f.prims.size(), 1);
+    g_in.listed.assign(p.prims.size(), 1);
+    g_in.placeMoved.resize(f.prims.size());
+    g_in.runStart.clear(), g_in.runLen.clear(), g_in.runClaimed.clear(), g_in.orphans.clear();
+    g_in.batchRun.Clear(p.prims.size() / 8 + 64);
+    for (uint32_t i = 0; i < p.prims.size();)
+    {
+        const uint64_t batch = p.prims[i].batch;
+        uint32_t e = i + 1;
+        if (!batch)
+        {
+            i = e;
+            continue;
+        }
+        while (e < p.prims.size() && p.prims[e].batch == batch)
+            e++;
+        if (uint32_t* v = g_in.batchRun.Find(batch, true))
+            *v = *v ? ~0u : uint32_t(g_in.runStart.size() + 1); // (~0: the batch came twice)
+        g_in.runStart.push_back(i), g_in.runLen.push_back(e - i), g_in.runClaimed.push_back(0);
+        i = e;
+    }
+    const auto accept = [&](uint32_t s, uint32_t i, uint32_t len) {
+        for (uint32_t k = 0; k < len; k++)
+        {
+            g_in.search[i + k] = 0, g_in.listed[s + k] = 0;
+            if (g_in.partner[i + k] >= 0)
+                g_in.used[s + k] = 1;
+        }
+    };
+    const auto drop = [&](uint32_t i, uint32_t len) {
+        for (uint32_t k = 0; k < len; k++)
+            g_in.partner[i + k] = -1;
+    };
+    // this frame's batches: with the frame before's run of the same batch (each claimed once), or new
+    g_in.fRuns.clear();
+    for (uint32_t i = 0; i < f.prims.size();)
+    {
+        const uint64_t batch = f.prims[i].batch;
+        uint32_t e = i + 1;
+        if (!batch)
+        {
+            i = e;
+            continue;
+        }
+        while (e < f.prims.size() && f.prims[e].batch == batch)
+            e++;
+        const uint32_t len = e - i;
+        const uint32_t* v = g_in.batchRun.Find(batch, false);
+        if (!v || *v == 0 || *v == ~0u || g_in.runClaimed[*v - 1])
+        {
+            g_in.orphans.push_back(i), g_in.orphans.push_back(len); // (by drawing order below)
+            i = e;
+            continue;
+        }
+        const uint32_t r = *v - 1;
+        g_in.runClaimed[r] = 1;
+        if (g_in.runLen[r] != len)
+            g_runsOtherLen += len;
+        else
+            g_in.fRuns.push_back(i), g_in.fRuns.push_back(len), g_in.fRuns.push_back(r);
+        i = e;
+    }
+    // lined up across the workers (each run its own triangles), a part by drawing place
+    std::atomic<size_t> placedAll{ 0 }, unlinedAll{ 0 };
+    g_inWorkers.Run([&](unsigned part) {
+        size_t lo, hi, placedHere = 0, unlinedHere = 0;
+        PartOf(f.prims.size(), part, lo, hi);
+        for (size_t x = 0; x < g_in.fRuns.size(); x += 3)
+        {
+            const uint32_t i = g_in.fRuns[x], len = g_in.fRuns[x + 1], s = g_in.runStart[g_in.fRuns[x + 2]];
+            if (i < lo || i >= hi)
+                continue;
+            double sum;
+            if (LineUp(p, f, s, i, len, sum) * 10 >= len * 9)
+                accept(s, i, len), placedHere += len;
+            else
+                unlinedHere += len, drop(i, len);
+        }
+        placedAll += placedHere, unlinedAll += unlinedHere;
+    });
+    size_t placed = placedAll.load();
+    g_runsUnlined = unlinedAll.load();
+    // the batches new to this frame, against the frame before's unclaimed ones in drawing order
+    size_t cursor = 0;
+    for (size_t o = 0; o < g_in.orphans.size(); o += 2)
+    {
+        const uint32_t i = g_in.orphans[o], len = g_in.orphans[o + 1];
+        while (cursor < g_in.runStart.size() && g_in.runClaimed[cursor])
+            cursor++;
+        size_t best = SIZE_MAX;
+        double bestMove = INFINITY;
+        for (size_t r = cursor, tried = 0; r < g_in.runStart.size() && tried < 8; r++)
+        {
+            if (g_in.runClaimed[r])
+                continue;
+            tried++;
+            if (g_in.runLen[r] != len)
+                continue;
+            double sum;
+            const uint32_t lined = LineUp(p, f, g_in.runStart[r], i, len, sum);
+            if (lined * 10 >= len * 9 && sum / double(std::max(lined, 1u)) < bestMove)
+                best = r, bestMove = sum / double(std::max(lined, 1u));
+        }
+        if (best == SIZE_MAX)
+        {
+            g_runsMissing += len, drop(i, len);
+            continue;
+        }
+        double sum;
+        LineUp(p, f, g_in.runStart[best], i, len, sum);
+        accept(g_in.runStart[best], i, len);
+        placed += len;
+        g_in.runClaimed[best] = 1, g_runsOrder += len;
+        cursor = best + 1;
+    }
+    return placed;
+}
+
 hal::GsVertex Blend(const hal::GsVertex& from, const hal::GsVertex& to, float a, bool stq)
 {
     hal::GsVertex v = to; // texture coordinates as this frame has them; in perspective, Q blended
@@ -2351,8 +2639,6 @@ void KeepFrame(hal::GsFrame& f)
 {
     g_in.prevShownBefore = g_in.prev.displayFb;
     std::swap(g_in.prev, f);
-    std::swap(g_in.keys, g_in.nextKeys); // (the keys InBetweenPlan worked out for it, if it did)
-    g_in.keysOk = g_in.nextKeysOk && g_in.keys.size() == g_in.prev.prims.size(), g_in.nextKeysOk = false;
 }
 double InCostNs() { return g_in.costNs; }
 double InLagNs() { return g_in.lagNs; }
@@ -2379,6 +2665,26 @@ void Was(const hal::GsFrame& p, const hal::GsPrim& a, const hal::GsFrame& f, con
     const float field = FieldDy(p, a) - FieldDy(f, b);
     for (int k = 0; k < b.count; k++)
         was[k] = a.v[k], was[k].y += field;
+}
+
+// b (this frame's i-th) paired with a: its move from where a was shown, in this frame's field (its
+// own field's offset taken out with this one's), unless it is unchanged
+void AddPair(const hal::GsFrame& p, const hal::GsPrim& a, const hal::GsFrame& f, const hal::GsPrim& b, uint32_t i, std::vector<InState::Pair>& pairs)
+{
+    hal::GsVertex was[3];
+    Was(p, a, f, b, was);
+    bool same = true;
+    for (int k = 0; k < b.count; k++)
+    {
+        const hal::GsVertex &u = was[k], &v = b.v[k];
+        same = same && u.x == v.x && u.y == v.y && u.z == v.z && u.rgba == v.rgba && u.fog == v.fog;
+    }
+    if (same)
+        return; // (unchanged: as it is)
+    InState::Pair& q = pairs.emplace_back();
+    q.i = i;
+    for (int k = 0; k < b.count; k++)
+        q.from[k] = was[k], q.to[k] = b.v[k];
 }
 
 // The glyphs of a line of text move as one. Each glyph is paired with the nearest copy of itself,
@@ -2526,6 +2832,12 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
 // What this frame's in-between pictures are: 0 none, 1 drawn before it (the screen shows what
 // the frame drew), 2 after it (a double-buffered screen: the frame drew into the buffer shown at
 // the next VBLANK, while the one it shows was drawn by the frame before). Pairs the primitives.
+bool InProf()
+{
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    return prof;
+}
+
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
 {
     const hal::GsFrame& p = g_in.prev;
@@ -2551,24 +2863,22 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     // just fits went on and off frame by frame, and the pictures that did not fit pushed the next
     // frames late (merged: never shown), choppier than no in-between pictures at all.
     const int fixed = gt4_hfr_fixed();
-    // (the pairing is only timed when it runs: off, a lighter scene (a fifth fewer primitives) is
-    // timed afresh rather than kept off by the last one's cost; not a heavier one: the showroom
-    // goes between 20,000 and 38,000 and each fresh timing that does not fit costs a late frame)
-    // A second of it, not a dip: a turning car's culling takes a fifth off for a few frames,
-    // and those fresh timings put the in-betweens on for a frame or two every few seconds (a
-    // car turning in the garage stuttered).
+    // The pairing is only timed when it runs, so off, every two seconds a frame is paired as a
+    // probe: timed afresh, and its pictures drawn only if that timing leaves room for them. (The
+    // garage's car view was timed once at 20 ms, its first frame against the list before it, and
+    // stayed off; a probe that does not fit costs that frame's pairing, not late pictures.)
     const size_t prims = f.prims.size() + p.prims.size();
-    g_in.lighter = !g_in.on && prims * 5 < g_in.planPrims * 4 ? g_in.lighter + 1 : 0;
-    if (g_in.lighter >= 60)
-        g_in.planNsPerPrim = 0, g_in.lighter = 0;
-    const double planNs = g_in.planNsPerPrim * double(prims);
+    g_in.offFor = g_in.on ? 0 : g_in.offFor + 1;
+    const bool probe = fixed <= 0 && g_in.offFor >= 120;
+    if (probe)
+        g_in.offFor = 0;
+    const double planNs = probe ? 0.0 : g_in.planNsPerPrim * double(prims);
     const double room = g_in.costNs > 0 ? (0.85 * kFrameNs - planNs) / g_in.costNs : 2.0;
     if (fixed <= 0)
     {
         const bool was = g_in.on;
         g_in.on = g_in.on ? room >= 2.0 : room >= 2.3;
-        static const bool prof = getenv("GT4_PROF") != nullptr;
-        if (prof && was != g_in.on)
+        if (InProf() && was != g_in.on && !probe)
             Log("inbetween: %s, room %.2f pictures: pairing %.2f ms (%zu primitives), a picture %.2f ms", g_in.on ? "on" : "off", room, planNs / 1e6, prims, g_in.costNs / 1e6);
         if (!g_in.on)
             return 0;
@@ -2587,40 +2897,89 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     {
         std::chrono::steady_clock::time_point t0;
         size_t prims;
+        bool fresh;
         std::chrono::steady_clock::duration aside{}; // (GT4_INB_TIMING's logging: not the pairing's)
+        double Ns() const { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0 - aside).count()); }
         ~PlanCost()
         {
-            const double ns = double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0 - aside).count()) / double(std::max<size_t>(prims, 1));
-            g_in.planNsPerPrim = g_in.planNsPerPrim > 0 ? g_in.planNsPerPrim + (ns - g_in.planNsPerPrim) * 0.1 : ns;
-            g_in.planPrims = prims;
+            const double ns = Ns() / double(std::max<size_t>(prims, 1));
+            g_in.planNsPerPrim = g_in.planNsPerPrim > 0 && !fresh ? g_in.planNsPerPrim + (ns - g_in.planNsPerPrim) * 0.1 : ns;
         }
-    } planCost{ planT0, prims };
+    } planCost{ planT0, prims, probe };
     g_texelBytes = 0, g_texelCalls = 0, g_searchSteps = 0, g_searches = 0;
-    g_in.byKey.Clear(p.prims.size()), g_in.total.Clear(p.prims.size());
+    g_in.used.assign(p.prims.size(), 0);
+    g_in.partner.assign(f.prims.size(), -1);
+    const size_t placed = PairBatchesInPlace(p, f);
+    const auto planTp = std::chrono::steady_clock::now();
+    // the rest by key: the frame before's primitives not in a batch paired in place
+    size_t listed = 0;
+    for (uint32_t i = 0; i < p.prims.size(); i++)
+        listed += g_in.listed[i];
+    g_in.byKey.Clear(listed), g_in.total.Clear(listed);
     for (uint32_t i = 0; i < p.prims.size(); i++)
     {
-        const uint64_t k = g_in.keysOk ? g_in.keys[i] : BaseKey(p.prims[i]); // (worked out last frame)
+        if (!g_in.listed[i])
+            continue;
+        const uint64_t k = BaseKey(p.prims[i]);
         if (uint32_t* v = g_in.byKey.Find(WithOcc(k, Occurrence(k, g_in.total)), true))
             *v = i;
     }
     const auto planTk = std::chrono::steady_clock::now();
-    g_in.nextKeys.resize(f.prims.size());
-    g_in.used.assign(p.prims.size(), 0);
-    g_in.count.Clear(f.prims.size());
-    g_in.pairs.clear(), g_in.from.clear(), g_in.to.clear();
+    g_in.count.Clear(f.prims.size() - std::min(placed, f.prims.size()));
     g_in.paired.assign(f.prims.size(), 0);
-    g_in.partner.assign(f.prims.size(), -1);
-    size_t batchPairs = 0, batchFar = 0;
     const uint32_t shownFbp = uint32_t(f.displayFb & 0x1FF), lastShownFbp = uint32_t(p.displayFb & 0x1FF);
-    uint32_t drawsShown = 0, drawsLastShown = 0, lastDrewShown = 0;
-    for (const hal::GsPrim& a : p.prims)
-        lastDrewShown += uint32_t(a.frame & 0x1FF) == shownFbp;
+    // those paired in place, across the workers (and the buffers each frame drew into)
+    std::atomic<uint32_t> drawsShownAll{ 0 }, drawsLastShownAll{ 0 }, lastDrewShownAll{ 0 }, batchPairsAll{ 0 }, batchFarAll{ 0 };
+    g_inWorkers.Run([&](unsigned part) {
+        InState::Part& c = g_in.parts[part];
+        c.pairs.clear(), c.batchPaired.clear(), c.left.clear();
+        uint32_t drawsShownHere = 0, drawsLastShownHere = 0, lastDrewShownHere = 0, pairsHere = 0, farHere = 0;
+        size_t lo, hi;
+        PartOf(f.prims.size(), part, lo, hi);
+        for (size_t i = lo; i < hi; i++)
+        {
+            const hal::GsPrim& b = f.prims[i];
+            drawsShownHere += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShownHere += uint32_t(b.frame & 0x1FF) == lastShownFbp;
+            if (g_in.search[i])
+                continue;
+            const int32_t j = g_in.partner[i];
+            if (j < 0)
+            {
+                if (b.batch && b.type >= 3)
+                    c.left.push_back(uint32_t(i));
+                continue;
+            }
+            g_in.paired[i] = 1; // (its partner marked used in place)
+            pairsHere++, farHere += g_in.placeMoved[i] > 48.0f;
+            c.batchPaired.push_back(uint32_t(i));
+            AddPair(p, p.prims[size_t(j)], f, b, uint32_t(i), c.pairs);
+        }
+        PartOf(p.prims.size(), part, lo, hi);
+        for (size_t i = lo; i < hi; i++)
+            lastDrewShownHere += uint32_t(p.prims[i].frame & 0x1FF) == shownFbp;
+        drawsShownAll += drawsShownHere, drawsLastShownAll += drawsLastShownHere, lastDrewShownAll += lastDrewShownHere, batchPairsAll += pairsHere, batchFarAll += farHere;
+    });
+    const uint32_t drawsShown = drawsShownAll, drawsLastShown = drawsLastShownAll, lastDrewShown = lastDrewShownAll;
+    size_t batchPairs = batchPairsAll, batchFar = batchFarAll;
+    {
+        size_t pairs = 0, batch = 0, left = 0, at[kInParts];
+        for (unsigned c = 0; c < kInParts; c++)
+            at[c] = pairs, pairs += g_in.parts[c].pairs.size(), batch += g_in.parts[c].batchPaired.size(), left += g_in.parts[c].left.size();
+        g_in.pairs.resize(pairs), g_in.batchPaired.clear(), g_in.left.clear();
+        g_inWorkers.Run([&](unsigned c) { std::copy(g_in.parts[c].pairs.begin(), g_in.parts[c].pairs.end(), g_in.pairs.begin() + ptrdiff_t(at[c])); });
+        for (unsigned c = 0; c < kInParts; c++)
+        {
+            g_in.batchPaired.insert(g_in.batchPaired.end(), g_in.parts[c].batchPaired.begin(), g_in.parts[c].batchPaired.end());
+            g_in.left.insert(g_in.left.end(), g_in.parts[c].left.begin(), g_in.parts[c].left.end());
+        }
+    }
+    // the rest by key
     for (uint32_t i = 0; i < f.prims.size(); i++)
     {
+        if (!g_in.search[i])
+            continue;
         const hal::GsPrim& b = f.prims[i];
-        drawsShown += uint32_t(b.frame & 0x1FF) == shownFbp, drawsLastShown += uint32_t(b.frame & 0x1FF) == lastShownFbp;
         const uint64_t k = BaseKey(b);
-        g_in.nextKeys[i] = k;
         const uint32_t occ = Occurrence(k, g_in.count);
         int64_t j = -1, pick = -1;
         float moved = 0.0f, pickAt = 0.0f;
@@ -2674,85 +3033,73 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
                 a && !(Shows(*a) && Shows(b)) ? " not shown" : "", a && !SameTexels(p, *a, f, b) ? " other texels" : "", a && !SamePrim(p, *a, f, b, m) ? " not same" : "");
         }
         if (j < 0)
+        {
+            if (b.batch && b.type >= 3)
+                g_in.left.push_back(i);
             continue;
+        }
         if (dbg >= 0.0f && !b.batch && moved > dbg)
             Log("inb: frame %u prim %u occ %u -> prev %lld moved %.1f type %d tex0 %016llX (%.1f,%.1f)->(%.1f,%.1f) st %.1f,%.1f", unsigned(g_r.number), i, occ, (long long)j, moved, int(b.type),
                 (unsigned long long)b.tex0, p.prims[size_t(j)].v[0].x, p.prims[size_t(j)].v[0].y, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t);
         g_in.used[size_t(j)] = 1;
         g_in.paired[i] = 1;
         g_in.partner[i] = int32_t(j);
-        const hal::GsPrim& a = p.prims[size_t(j)];
-        // where it was shown, in this frame's field (its own field's offset is taken out with this one's)
-        hal::GsVertex was[3];
-        const float field = FieldDy(p, a) - FieldDy(f, b);
-        for (int k = 0; k < b.count; k++)
-            was[k] = a.v[k], was[k].y += field;
         if (b.batch)
         {
             batchPairs++, batchFar += moved > 48.0f;
-            for (int k = 0; k < b.count; k++) // where each of its vertices was (looked up by place below)
-                g_in.from.push_back(was[k]), g_in.to.push_back(b.v[k]);
+            g_in.batchPaired.push_back(i); // (where each of its vertices was: looked up by place below)
         }
-        bool same = true;
-        for (int k = 0; k < b.count; k++)
-        {
-            const hal::GsVertex &u = was[k], &v = b.v[k];
-            same = same && u.x == v.x && u.y == v.y && u.z == v.z && u.rgba == v.rgba && u.fog == v.fog;
-        }
-        if (same)
-            continue; // (unchanged: as it is)
-        InState::Pair& q = g_in.pairs.emplace_back();
-        q.i = i;
-        for (int k = 0; k < b.count; k++)
-            q.from[k] = was[k], q.to[k] = b.v[k];
+        AddPair(p, p.prims[size_t(j)], f, b, i, g_in.pairs);
     }
-    g_in.nextKeysOk = true;
     const auto planT1 = std::chrono::steady_clock::now();
     AgreeRuns(p, f);
     const auto planT2 = std::chrono::steady_clock::now();
-    static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
-    if (timing)
-    {
-        const auto logT0 = std::chrono::steady_clock::now();
-        struct Aside { PlanCost& c; std::chrono::steady_clock::time_point t; ~Aside() { c.aside += std::chrono::steady_clock::now() - t; } } aside{ planCost, logT0 };
-        const auto ms = [](auto d) { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count()) / 1e6; };
-        size_t batch = 0;
-        for (const hal::GsPrim& b : f.prims)
-            batch += b.batch != 0;
-        Log("inbtime: plan %zu prims (%zu batch), before %zu: pairing %.2f ms, lines %.2f ms; texel compares %llu, %.1f MB; %llu searches, %llu steps; keys %.2f ms", f.prims.size(), batch, p.prims.size(), ms(planT1 - planT0),
-            ms(planT2 - planT1), (unsigned long long)g_texelCalls, double(g_texelBytes) / 1e6, (unsigned long long)g_searches, (unsigned long long)g_searchSteps, ms(planTk - planT0));
-    }
     // the rest of the 3D primitives go with the vertices they share with paired ones (their other
     // passes, whose texture coordinates follow the view; a neighbour whose vertex number shifted):
     // each part of a model moves one way, without cracks between parts. (The paired vertices by
     // place only when some are left: most frames have none.)
-    bool rest = false;
-    for (uint32_t i = 0; i < f.prims.size() && !rest; i++)
-        rest = !g_in.paired[i] && f.prims[i].batch && f.prims[i].type >= 3;
-    if (rest)
+    const size_t left = g_in.left.size();
+    if (left)
     {
-        g_in.moves.Clear(g_in.to.size()), g_in.movesXY.Clear(g_in.to.size());
-        for (uint32_t at = 0; at < g_in.to.size(); at++)
-        {
-            if (uint32_t* m = g_in.moves.Find(VertexKey(g_in.to[at]), true))
-                *m = at;
-            if (uint32_t* m = g_in.movesXY.Find(PlaceKey(g_in.to[at]), true))
-                *m = at;
-        }
+        // the vertices of those left are listed (none found yet: 0), then one pass over the paired
+        // ones (across the workers) finds each its last (1 + where): a small table for a turning
+        // car's few hundred left rather than one of all its 60,000 paired vertices
+        g_in.moves.Clear(left * 3), g_in.movesXY.Clear(left * 3);
+        for (const uint32_t i : g_in.left)
+            for (int k = 0; k < f.prims[i].count; k++)
+                g_in.moves.Find(VertexKey(f.prims[i].v[k]), true), g_in.movesXY.Find(PlaceKey(f.prims[i].v[k]), true);
+        const auto last = [](uint32_t* m, uint32_t at) {
+            std::atomic_ref<uint32_t> v(*m);
+            for (uint32_t was = v.load(std::memory_order_relaxed); was < at && !v.compare_exchange_weak(was, at, std::memory_order_relaxed);)
+                ;
+        };
+        g_inWorkers.Run([&](unsigned part) {
+            size_t lo, hi;
+            PartOf(g_in.batchPaired.size(), part, lo, hi);
+            for (size_t x = lo; x < hi; x++)
+            {
+                const uint32_t i = g_in.batchPaired[x];
+                for (int k = 0; k < f.prims[i].count; k++)
+                {
+                    if (uint32_t* m = g_in.moves.Find(VertexKey(f.prims[i].v[k]), false))
+                        last(m, i * 4 + k + 1);
+                    if (uint32_t* m = g_in.movesXY.Find(PlaceKey(f.prims[i].v[k]), false))
+                        last(m, i * 4 + k + 1);
+                }
+            }
+        });
     }
-    for (uint32_t i = 0; i < f.prims.size() && rest; i++)
+    for (const uint32_t i : g_in.left)
     {
         const hal::GsPrim& b = f.prims[i];
-        if (g_in.paired[i] || !b.batch || b.type < 3)
-            continue;
         uint32_t at[3];
         int k = 0;
         for (; k < b.count; k++)
         {
             const uint32_t* m = g_in.moves.Find(VertexKey(b.v[k]), false);
-            if (!m && !(m = g_in.movesXY.Find(PlaceKey(b.v[k]), false)))
+            if ((!m || !*m) && (!(m = g_in.movesXY.Find(PlaceKey(b.v[k]), false)) || !*m))
                 break;
-            at[k] = *m;
+            at[k] = *m - 1;
         }
         if (k < b.count)
             continue;
@@ -2763,7 +3110,10 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         {
             q.to[k] = q.from[k] = b.v[k]; // (its own colours)
             // where the vertex it shares was; its own depth as far from that (a pass's offset)
-            const hal::GsVertex &w = g_in.from[at[k]], &t = g_in.to[at[k]];
+            const hal::GsPrim &tp = f.prims[at[k] / 4], &wp = p.prims[size_t(g_in.partner[at[k] / 4])];
+            const hal::GsVertex& t = tp.v[at[k] % 4];
+            hal::GsVertex w = wp.v[at[k] % 4];
+            w.y += FieldDy(p, wp) - FieldDy(f, tp);
             const double z = double(b.v[k].z) + double(w.z) - double(t.z);
             q.from[k].x = w.x, q.from[k].y = w.y, q.from[k].z = uint32_t(std::clamp(z, 0.0, 4294967295.0));
             if (t.q != 0.0f)
@@ -2772,6 +3122,30 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         }
         if (!same)
             g_in.pairs.push_back(q);
+    }
+    const auto planT3 = std::chrono::steady_clock::now();
+    static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
+    if (timing)
+    {
+        const auto logT0 = std::chrono::steady_clock::now();
+        struct Aside { PlanCost& c; std::chrono::steady_clock::time_point t; ~Aside() { c.aside += std::chrono::steady_clock::now() - t; } } aside{ planCost, logT0 };
+        const auto ms = [](auto d) { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count()) / 1e6; };
+        size_t batch = 0;
+        for (const hal::GsPrim& b : f.prims)
+            batch += b.batch != 0;
+        Log("inbtime: plan %zu prims (%zu batch), before %zu: in place %.2f ms, keys %.2f ms, pairing %.2f ms, lines %.2f ms, shared %.2f ms (%zu left); texel compares %llu, %.1f MB; %llu searches, %llu steps; to keys %.2f ms; %zu in place (%zu by order; not: %zu new batch, %zu other count, %zu unlined)", f.prims.size(), batch, p.prims.size(), ms(planTp - planT0), ms(planTk - planTp), ms(planT1 - planTk),
+            ms(planT2 - planT1), ms(planT3 - planT2), left, (unsigned long long)g_texelCalls, double(g_texelBytes) / 1e6, (unsigned long long)g_searches, (unsigned long long)g_searchSteps, ms(planTk - planT0), placed,
+            g_runsOrder, g_runsMissing, g_runsOtherLen, g_runsUnlined);
+    }
+    // a probe: on only if this frame's pairing leaves room for the pictures
+    if (probe)
+    {
+        const double ns = planCost.Ns(), left = g_in.costNs > 0 ? (0.85 * kFrameNs - ns) / g_in.costNs : 2.0;
+        g_in.on = left >= 2.3;
+        if (InProf())
+            Log("inbetween: probe %s, room %.2f pictures: pairing %.2f ms (%zu primitives), a picture %.2f ms", g_in.on ? "on" : "still off", left, ns / 1e6, prims, g_in.costNs / 1e6);
+        if (!g_in.on)
+            return 0;
     }
     // a camera cut in a 3D scene: most of its batches jumped (each within the limit or not)
     if (batchPairs && batchFar * 2 > batchPairs)
@@ -2813,16 +3187,31 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
 void InBetweenPictures(hal::GsFrame& f, bool after)
 {
     const int n = g_in.n;
+    // each pair's primitive k/n of the way (a = 1: where it is), across the workers when many
+    const auto blendAll = [&](float a) {
+        const auto blend = [&](size_t lo, size_t hi) {
+            for (size_t x = lo; x < hi; x++)
+            {
+                const InState::Pair& q = g_in.pairs[x];
+                hal::GsPrim& b = f.prims[q.i];
+                const bool stq = Textured(b) && !((b.prim >> 8) & 1);
+                for (int v = 0; v < b.count; v++)
+                    b.v[v] = a < 1.0f ? Blend(q.from[v], q.to[v], a, stq) : q.to[v];
+            }
+        };
+        if (g_in.pairs.size() < 4096)
+            blend(0, g_in.pairs.size());
+        else
+            g_inWorkers.Run([&](unsigned part) {
+                size_t lo, hi;
+                PartOf(g_in.pairs.size(), part, lo, hi);
+                blend(lo, hi);
+            });
+    };
     for (int k = 1; k < n; k++)
     {
         const float a = float(k) / float(n);
-        for (const InState::Pair& q : g_in.pairs)
-        {
-            hal::GsPrim& b = f.prims[q.i];
-            const bool stq = Textured(b) && !((b.prim >> 8) & 1);
-            for (int v = 0; v < b.count; v++)
-                b.v[v] = Blend(q.from[v], q.to[v], a, stq);
-        }
+        blendAll(a);
         const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(int64_t(g_in.base + (after ? k : k - 1) * kFrameNs / n)));
         if (at > std::chrono::steady_clock::now())
             PreciseSleepUntil(at, 300);
@@ -2840,9 +3229,7 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
             Log("inbtime: frame %u picture %d of %d: due %.2f started %.2f ms cost %.2f ms", unsigned(g_r.number), k, n, (double(at.time_since_epoch().count()) - vb) / 1e6, (s - vb) / 1e6, (e - s) / 1e6);
         }
     }
-    for (const InState::Pair& q : g_in.pairs)
-        for (int v = 0; v < f.prims[q.i].count; v++)
-            f.prims[q.i].v[v] = q.to[v];
+    blendAll(1.0f);
     if (!after)
     {
         // this frame, at its time
