@@ -2123,6 +2123,7 @@ struct InState
     double lagNs = 0;           // a frame's arrival after its VBLANK, smoothed
     double planNsPerPrim = 0;   // InBetweenPlan's pairing, a primitive (this frame's and the one before's), smoothed
     size_t planPrims = 0;       // the primitives it was last timed with
+    int lighter = 0;            // frames in a row with a fifth fewer than that, while off
     bool on = true;             // in-between pictures (adaptive: InBetweenPlan)
     int n = 1;                  // this frame's pictures (its own included)
     uint64_t shownFb = 0;       // DISPFB the in-between pictures show
@@ -2553,14 +2554,22 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     // (the pairing is only timed when it runs: off, a lighter scene (a fifth fewer primitives) is
     // timed afresh rather than kept off by the last one's cost; not a heavier one: the showroom
     // goes between 20,000 and 38,000 and each fresh timing that does not fit costs a late frame)
+    // A second of it, not a dip: a turning car's culling takes a fifth off for a few frames,
+    // and those fresh timings put the in-betweens on for a frame or two every few seconds (a
+    // car turning in the garage stuttered).
     const size_t prims = f.prims.size() + p.prims.size();
-    if (!g_in.on && prims * 5 < g_in.planPrims * 4)
-        g_in.planNsPerPrim = 0;
+    g_in.lighter = !g_in.on && prims * 5 < g_in.planPrims * 4 ? g_in.lighter + 1 : 0;
+    if (g_in.lighter >= 60)
+        g_in.planNsPerPrim = 0, g_in.lighter = 0;
     const double planNs = g_in.planNsPerPrim * double(prims);
     const double room = g_in.costNs > 0 ? (0.85 * kFrameNs - planNs) / g_in.costNs : 2.0;
     if (fixed <= 0)
     {
+        const bool was = g_in.on;
         g_in.on = g_in.on ? room >= 2.0 : room >= 2.3;
+        static const bool prof = getenv("GT4_PROF") != nullptr;
+        if (prof && was != g_in.on)
+            Log("inbetween: %s, room %.2f pictures: pairing %.2f ms (%zu primitives), a picture %.2f ms", g_in.on ? "on" : "off", room, planNs / 1e6, prims, g_in.costNs / 1e6);
         if (!g_in.on)
             return 0;
     }
