@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <new>
@@ -126,12 +127,27 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
 // goes on with VIF1/VU1 meanwhile (the GS used to be half its time).
 enum : uint32_t { kRecPath1, kRecPath2, kRecPath3, kRecEndFrame, kRecPresentTick, kRecPresentMid };
 using hal::Bytes;
+// The queue is whole buffers in order (`chunks`: the VU1 thread's staged batches, handed over
+// without a copy), then `buf`, where the other threads write their records in place. The GS thread
+// takes them all and gives the emptied buffers back (`spare`) for reuse.
 struct GsQueue
 {
     std::mutex m;
     std::condition_variable work, space, idle;
+    std::deque<Bytes> chunks;
+    size_t chunkBytes = 0;
     Bytes buf;
+    std::vector<Bytes> spare;
     bool busy = false, started = false;
+    size_t Size() const { return chunkBytes + buf.size(); }
+    bool Empty() const { return chunks.empty() && buf.empty(); }
+    Bytes Spare()
+    {
+        Bytes b;
+        if (!spare.empty())
+            b = std::move(spare.back()), spare.pop_back();
+        return b;
+    }
 } g_gsq;
 constexpr size_t kQueueLimit = 48u << 20; // the GS thread takes it all at once: room for a picture or two of bursts (16 MB held the VIF1 thread back a tenth of its time in the high frame rate loop)
 
@@ -204,23 +220,32 @@ DWORD WINAPI GsThread(void*)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     t_busy = &g_busyGs;
-    Bytes local;
+    std::deque<Bytes> local;
+    Bytes tail;
     for (;;)
     {
         {
             std::unique_lock lock(g_gsq.m);
+            for (Bytes& b : local) // the buffers run last time, for the writers to reuse
+                if (g_gsq.spare.size() < 8)
+                    b.clear(), g_gsq.spare.push_back(std::move(b));
+            local.clear();
             g_gsq.busy = false;
-            if (g_gsq.buf.empty())
+            if (g_gsq.Empty())
                 g_gsq.idle.notify_all();
             g_busyGs.Stop();
-            g_gsq.work.wait(lock, [] { return !g_gsq.buf.empty(); });
+            g_gsq.work.wait(lock, [] { return !g_gsq.Empty(); });
             g_busyGs.Start();
-            local.clear();
-            std::swap(local, g_gsq.buf);
+            std::swap(local, g_gsq.chunks);
+            g_gsq.chunkBytes = 0;
+            tail.clear();
+            std::swap(tail, g_gsq.buf);
             g_gsq.busy = true;
             g_gsq.space.notify_all();
         }
-        RunRecords(local.data(), local.data() + local.size());
+        for (const Bytes& b : local)
+            RunRecords(b.data(), b.data() + b.size());
+        RunRecords(tail.data(), tail.data() + tail.size());
         hal::GsFlushFront();
     }
 }
@@ -241,18 +266,26 @@ void FlushStage()
         g_gsq.started = true;
         CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
     }
-    if (g_gsq.buf.size() >= kQueueLimit)
+    if (g_gsq.Size() >= kQueueLimit)
     {
         if (t_busy)
             t_busy->Stop();
-        g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+        g_gsq.space.wait(lock, [] { return g_gsq.Size() < kQueueLimit; });
         if (t_busy)
             t_busy->Start();
     }
-    if (g_gsq.buf.empty())
-        std::swap(g_gsq.buf, g_vuStage);
-    else
-        g_gsq.buf.insert(g_gsq.buf.end(), g_vuStage.begin(), g_vuStage.end());
+    // the batch goes over whole, after what the other threads queued before it (appending it to
+    // `buf` copied it: vector::insert with hal::NoInit's construct byte by byte, 44% of the VU1
+    // thread in races, and a memcpy still 30%)
+    if (!g_gsq.buf.empty())
+    {
+        g_gsq.chunkBytes += g_gsq.buf.size();
+        g_gsq.chunks.push_back(std::move(g_gsq.buf));
+        g_gsq.buf = g_gsq.Spare();
+    }
+    g_gsq.chunkBytes += g_vuStage.size();
+    g_gsq.chunks.push_back(std::move(g_vuStage));
+    g_vuStage = g_gsq.Spare();
     g_vuStage.clear();
     g_gsq.work.notify_one();
 }
@@ -284,13 +317,13 @@ void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
     {
         // GT4_PROF: time the EE spends waiting on the GS thread, every 5 s
         static const bool prof = getenv("GT4_PROF") != nullptr;
-        if (prof && g_gsq.buf.size() >= kQueueLimit)
+        if (prof && g_gsq.Size() >= kQueueLimit)
         {
             static LONGLONG waited = 0;
             static ULONGLONG next = GetTickCount64() + 5000;
             LARGE_INTEGER a, b, f;
             QueryPerformanceCounter(&a);
-            g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+            g_gsq.space.wait(lock, [] { return g_gsq.Size() < kQueueLimit; });
             QueryPerformanceCounter(&b);
             waited += b.QuadPart - a.QuadPart;
             if (GetTickCount64() >= next)
@@ -301,10 +334,10 @@ void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
                 next += 5000;
             }
         }
-        if (g_gsq.buf.size() >= kQueueLimit && t_busy)
+        if (g_gsq.Size() >= kQueueLimit && t_busy)
         {
             t_busy->Stop();
-            g_gsq.space.wait(lock, [] { return g_gsq.buf.size() < kQueueLimit; });
+            g_gsq.space.wait(lock, [] { return g_gsq.Size() < kQueueLimit; });
             t_busy->Start();
         }
     }
@@ -681,7 +714,7 @@ void GsDrain()
     }
     {
         std::unique_lock lock(g_gsq.m);
-        g_gsq.idle.wait(lock, [] { return g_gsq.buf.empty() && !g_gsq.busy; });
+        g_gsq.idle.wait(lock, [] { return g_gsq.Empty() && !g_gsq.busy; });
     }
     GsBackDrain();
     if (prof)
