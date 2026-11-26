@@ -538,7 +538,7 @@ int32_t g_peak[2][3]; // GT4_SPU_LOG: per core, the largest |voices|, |effect re
 void LogVoices()
 {
     for (int ci = 0; ci < 2; ci++)
-        Log("spu2: core %d peaks voices %d effect %d input %d (mvol %d/%d)", ci, g_peak[ci][0], g_peak[ci][1], g_peak[ci][2], g_cores[ci].mvolL.level, g_cores[ci].mvolR.level);
+        Log("spu2: core %d peaks voices %d effect %d input %d (mvol %d/%d) vmix %06X/%06X wet %06X/%06X attr %04X", ci, g_peak[ci][0], g_peak[ci][1], g_peak[ci][2], g_cores[ci].mvolL.level, g_cores[ci].mvolR.level, g_cores[ci].vmixl, g_cores[ci].vmixr, g_cores[ci].vmixel, g_cores[ci].vmixer, g_cores[ci].attr);
     memset(g_peak, 0, sizeof g_peak);
     for (uint32_t ci = 0; ci < 2; ci++)
     {

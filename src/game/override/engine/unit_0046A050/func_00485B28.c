@@ -12,7 +12,9 @@ struct func_00485B28_arg0 {
     char *unk30;
 };
 
-s32 func_00485B28(struct func_00485B28_arg0 *arg0, s32 arg1, void (*arg2)(s64)) {
+/* Port: the key is the 64-bit name hash (func_00485BA0); as an s32 it never matched the keys
+ * func_00463000 stored, so no menu sound effect ever played. */
+s32 func_00485B28(struct func_00485B28_arg0 *arg0, u64 arg1, void (*arg2)(s64)) {
     s32 found = 0;
     s32 i;
 
