@@ -53,6 +53,7 @@ struct Vertex
     float r, g, b, a; // 0..1 (GS 0x80 = 1.0 for modulate, so colours go up to ~2)
     float u, v, q;    // texture coordinates (normalised, divided by q in the shader)
     float textured;
+    float fog; // PRIM.FGE: the vertex's F / 255 (255: no fog); -1 without fog
 };
 
 const char* kShader = R"(
@@ -65,7 +66,7 @@ Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the dra
 SamplerState samp : register(s0);
 SamplerState sampL : register(s1); // linear, clamped: targets read at their own resolution, the picture to the window
 // m7: x clarity (settings.h: target reads keep every sample, not one per GS pixel), y the run's sprites cover
-// whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes)
+// whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes), z FOGCOL (24 bits)
 static int2 g_sub;      // this sample's place inside its GS pixel (clarity: read the same place of a target)
 static float2 g_dx, g_dy; // the UVs' derivatives (clarity: a target read's footprint)
 // GS local memory addressing (src/hal/gs_mem.h): 32-bit blocks and columns, 8-bit columns
@@ -165,9 +166,9 @@ float4 Sampled(float2 uv, float q) {
     int2 a = int2(i0);
     return lerp(lerp(Texel(a), Texel(a + int2(1, 0)), w.x), lerp(Texel(a + int2(0, 1)), Texel(a + int2(1, 1)), w.x), w.y);
 }
-struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
-struct P { float4 p : SV_Position; float4 c : COLOR; float4 t : TEXCOORD; };
-P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; return o; }
+struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; float f : FOG; };
+struct P { float4 p : SV_Position; float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG; };
+P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; o.f = i.f; return o; }
 struct PO { float4 c : SV_Target0; float a : SV_Target1; };
 // SV_Target1: the alpha byte as the GS writes it (Target::ab), beside the target's own alpha (0x80 = 1.0 at most)
 PO ps(P i) {
@@ -200,10 +201,14 @@ PO ps(P i) {
         float3 rgb; float a;
         // colours: vertex 0x80 is 0.5 here, so x2 makes it 1.0; alphas (texture and vertex) are
         // already 0x80 = 1.0
-        if (mode.x < 0.5)      { rgb = t.rgb * c.rgb * 2.0;       a = t.a * c.a; }       // MODULATE
-        else if (mode.x < 1.5) { rgb = t.rgb;                     a = t.a; }             // DECAL
-        else if (mode.x < 2.5) { rgb = t.rgb * c.rgb * 2.0 + c.a * (128.0 / 255.0); a = t.a + c.a; } // HIGHLIGHT
-        else                   { rgb = t.rgb * c.rgb * 2.0 + c.a * (128.0 / 255.0); a = t.a; } // HIGHLIGHT2
+        // the GS's integer arithmetic: (T * C) >> 7 on bytes, so vertex 0x80 leaves a texel as it is
+        // (a float T * C * 2 made it 256/255 of itself, rounded to nearest: race pictures were a
+        // few levels brighter than PCSX2's once through the colour curve)
+        const float3 mod = floor(floor(t.rgb * 255.0 + 0.5) * floor(c.rgb * 255.0 + 0.5) / 128.0) / 255.0;
+        if (mode.x < 0.5)      { rgb = mod;                     a = t.a * c.a; }       // MODULATE
+        else if (mode.x < 1.5) { rgb = t.rgb;                   a = t.a; }             // DECAL
+        else if (mode.x < 2.5) { rgb = mod + c.a * (128.0 / 255.0); a = t.a + c.a; } // HIGHLIGHT
+        else                   { rgb = mod + c.a * (128.0 / 255.0); a = t.a; } // HIGHLIGHT2
         if (mode.y > 0.5) {
             if (mode.x < 0.5)      ga = t.a * 128.0 * c.a;
             else if (mode.x < 2.5 && mode.x > 1.5) ga = t.a * 128.0 + c.a * 128.0;
@@ -211,6 +216,13 @@ PO ps(P i) {
         }
         af = mode.y > 0.5 ? a : c.a;
         c = float4(saturate(rgb), mode.y > 0.5 ? saturate(a) : c.a);
+    }
+    // fog (PRIM.FGE), on the GS's bytes: ((C - FOGCOL) * F >> 8) + FOGCOL, FOGCOL in m7.z
+    if (i.f >= 0.0) {
+        const uint fc = uint(m7.z);
+        const float3 fog = float3(fc & 255u, (fc >> 8) & 255u, (fc >> 16) & 255u);
+        const float F = floor(i.f * 255.0 + 0.5);
+        c.rgb = (floor((floor(c.rgb * 255.0 + 0.5) - fog) * F / 256.0) + fog) / 255.0;
     }
     // alpha test: pad.x = TEST.ATST, pad.y = TEST.AREF; mode.z = 1 draws the failing pixels instead
     float a8 = floor(min(ga, 255.0) + 0.5);
@@ -483,12 +495,13 @@ bool Init()
         { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+        { "FOG", 0, DXGI_FORMAT_R32_FLOAT, 0, 48, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
     };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = g_r.root.Get();
     pd.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
     pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
-    pd.InputLayout = { layout, 3 };
+    pd.InputLayout = { layout, 4 };
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
     pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
@@ -1046,6 +1059,7 @@ Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, 
 {
     const hal::GsVertex& c = gouraud ? v : flat;
     Vertex o{};
+    o.fog = -1.0f; // no fog unless the caller sets it (PRIM.FGE)
     const float s = float(Scale());
     // GS pixel centres sit on integer coordinates, D3D's on halves
     o.x = (v.x + 0.5f) * s;
@@ -1483,10 +1497,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
-                    p.test != p0.test || p.zbuf != p0.zbuf)
+                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)))
                     break;
                 const bool fst = (p.prim >> 8) & 1;
                 const bool gouraud = (p.prim >> 3) & 1;
+                const bool fge = (p.prim >> 5) & 1;
                 const uint32_t tw = 1u << ((p.tex0 >> 26) & 0xF), th = 1u << ((p.tex0 >> 30) & 0xF);
                 const hal::GsVertex& last = p.v[p.count - 1];
                 const float su = fb ? float(tw) / float(fb->w) : 1.0f, sv = fb ? float(th) / float(fb->h) : 1.0f;
@@ -1529,6 +1544,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             o.x = std::ceil(v.x) * float(s), o.y = std::ceil(v.y) * float(sy);
                         o.u *= su, o.v *= sv;
                         o.z = float(b.z) / zmax; // a sprite is flat, at its second corner's depth
+                        o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
                         vb[used++] = o;
                     }
                 }
@@ -1539,6 +1555,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
                         o.u *= su, o.v *= sv;
                         o.z = float(p.v[k].z) / zmax;
+                        o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
                         vb[used++] = o;
                     }
                 }
@@ -1671,8 +1688,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
                                               // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
                                               float(fb ? fb->w : kTargetW), float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
-                                              // m7: clarity, the sprites cover whole target pixels (memAligned)
-                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, 0.0f, 0.0f };
+                                              // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
+                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
