@@ -66,7 +66,8 @@ Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the dra
 SamplerState samp : register(s0);
 SamplerState sampL : register(s1); // linear, clamped: targets read at their own resolution, the picture to the window
 // m7: x clarity (settings.h: target reads keep every sample, not one per GS pixel), y the run's sprites cover
-// whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes), z FOGCOL (24 bits)
+// whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes), z FOGCOL (24 bits), w the
+// shader's own blend (BlendFloors): 1 + ALPHA's low byte | PSMCT24 << 8 | FIX << 9, 0 for none
 static int2 g_sub;      // this sample's place inside its GS pixel (clarity: read the same place of a target)
 static float2 g_dx, g_dy; // the UVs' derivatives (clarity: a target read's footprint)
 // GS local memory addressing (src/hal/gs_mem.h): 32-bit blocks and columns, 8-bit columns
@@ -176,6 +177,9 @@ PO ps(P i) {
     // alpha 0x80 as 1.0 and nothing above it, so bit 7 is set exactly where it is 1.0.
     if (m6.w > 0.5 && (dstc.Load(int3(i.p.xy, 0)).a > 254.5 / 255.0) != (m6.w > 1.5)) discard;
     float4 c = i.c;
+    // the GS steps colours across a primitive in fixed point and keeps the integer part (a float
+    // interpolation written to an 8-bit target rounds instead: gouraud skies came out a level brighter)
+    c.rgb = floor(c.rgb * 255.0 + 0.01) / 255.0;
     float ga = c.a * 128.0; // alpha in GS units (0x80 = 1.0), for the alpha test
     float af = c.a;
     if (i.t.w > 0.5) {
@@ -238,6 +242,18 @@ PO ps(P i) {
     if (ok == (mode.z > 0.5)) discard;
     PO o;
     o.c = c;
+    if (m7.w > 0.5) { // BlendFloors: the GS blend on bytes, the target's colour from its copy (dstc)
+        const uint code = uint(m7.w) - 1u, sel = code & 255u;
+        const float4 dst = dstc.Load(int3(i.p.xy, 0));
+        const float3 Cs = floor(o.c.rgb * 255.0 + 0.5), Cd = floor(dst.rgb * 255.0 + 0.5);
+        const float As = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0), Ad = (code & 256u) ? 128.0 : floor(dst.a * 128.0 + 0.5);
+        const float3 A = (sel & 3u) == 0u ? Cs : (sel & 3u) == 1u ? Cd : float3(0, 0, 0);
+        const float3 B = ((sel >> 2) & 3u) == 0u ? Cs : ((sel >> 2) & 3u) == 1u ? Cd : float3(0, 0, 0);
+        const float C = ((sel >> 4) & 3u) == 0u ? As : ((sel >> 4) & 3u) == 1u ? Ad : float(code >> 9);
+        const float3 D = ((sel >> 6) & 3u) == 0u ? Cs : ((sel >> 6) & 3u) == 1u ? Cd : float3(0, 0, 0);
+        o.c.rgb = clamp(floor((A - B) * C / 128.0) + D, 0.0, 255.0) / 255.0;
+    }
+
     o.a = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0) / 255.0;
     return o;
 }
@@ -905,6 +921,20 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv)
 // no alpha (PSMCT24: Ad reads as 0x80). The GS computes (A - B) * C + D with A, B, D one of Cs, Cd, 0
 // and C one of As, Ad, FIX (the blend factor); alpha is written unblended.
 // ztst: TEST.ZTST 1 always, 2 gequal, 3 greater. mask: the channels written, as D3D12_COLOR_WRITE_ENABLE (R 1, G 2, B 4, A 8).
+// A blend (PsoFor's key: 0x100 | ALPHA's low byte) whose result is Cd times a factor alone: Cd C,
+// Cd (1 + C), Cd (1 - C). The GS floors ((A - B) C >> 7 is an arithmetic shift) where a blend unit
+// rounds to nearest, and GT4 darkens every race picture by Cd * 0x7F >> 7, which on the GS takes a
+// level off all but black (the blend unit left anything under 64 as it was: skies and shadows a
+// level brighter, two to four after the colour curve). The shader works these out on bytes from a
+// copy of the target (sprite runs: their primitives do not overlap one another).
+bool BlendFloors(unsigned blend)
+{
+    if (!(blend & 0x100))
+        return false;
+    const unsigned a = std::min(blend & 3, 2u), b = std::min((blend >> 2) & 3, 2u), d = std::min((blend >> 6) & 3, 2u);
+    return (a == 1 && b == 2 && d != 0) || (a == 2 && b == 1 && d == 1);
+}
+
 ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned mask)
 {
     ComPtr<ID3D12PipelineState>& pso = g_r.pso[blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15];
@@ -916,7 +946,7 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     auto& bt = pd.BlendState.RenderTarget[0];
     bt.RenderTargetWriteMask = UINT8(mask & D3D12_COLOR_WRITE_ENABLE_ALL);
     pd.BlendState.RenderTarget[1].RenderTargetWriteMask = UINT8((mask & 8) ? D3D12_COLOR_WRITE_ENABLE_RED : 0);
-    bt.BlendEnable = blend != 0;
+    bt.BlendEnable = blend != 0 && !(blend & 0x400); // 0x400: the shader blends (BlendFloors)
     if (blend)
     {
         const unsigned A = blend & 3, B = (blend >> 2) & 3, C = (blend >> 4) & 3, D = (blend >> 6) & 3;
@@ -1451,7 +1481,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // TEST.DATE reads the target's alpha bit 7 from a copy too (GT4's car thumbnails: the
             // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
             const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
-            Target* dc = date || selfTex ? &SelfCopy(t, list) : nullptr;
+            const bool shaderBlend = blend && p0.type == 6 && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF));
+            Target* dc = date || selfTex || shaderBlend ? &SelfCopy(t, list) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             if (dc)
                 Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -1497,7 +1528,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.frame != p0.frame || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
-                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)))
+                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (shaderBlend && p.type != 6))
                     break;
                 const bool fst = (p.prim >> 8) & 1;
                 const bool gouraud = (p.prim >> 3) & 1;
@@ -1639,7 +1670,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 list->SetGraphicsRootDescriptorTable(2, SrvGpu(srv1));
                 list->SetGraphicsRootDescriptorTable(3, SrvGpu(mi ? mi->abSrv : 0));
                 list->SetGraphicsRootDescriptorTable(4, SrvGpu(mc ? mc->abSrv : 0));
-                list->SetGraphicsRootDescriptorTable(5, SrvGpu(date ? dc->srv : 0));
+                list->SetGraphicsRootDescriptorTable(5, SrvGpu(date || shaderBlend ? dc->srv : 0));
                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
                                               sizeof(Vertex) };
                 list->IASetVertexBuffers(0, 1, &vbv);
@@ -1667,7 +1698,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (int c = 0; colour && c < 4; c++)
                         if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && noAlpha))
                             mask |= 1u << c;
-                    const unsigned eq = blend && colour ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) : 0;
+                    const unsigned eq = blend && colour ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) : 0;
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     const float factor[4] = { std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f), std::min(fix, 1.0f) };
                     list->OMSetBlendFactor(factor);
@@ -1689,7 +1720,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
                                               float(fb ? fb->w : kTargetW), float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
-                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), 0.0f };
+                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     list->DrawInstanced(used - first, 1, 0, 0);
                 }
