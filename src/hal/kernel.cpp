@@ -330,6 +330,18 @@ DWORD WINAPI TimerThread(void*)
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
     uint64_t lastV = 0;
+    // Windows 11 stops honouring a process's timer resolution request while none of its windows
+    // shows (minimised, hidden, covered): this thread's 1 ms waits then last 15.6 ms, VBLANKs come
+    // in bursts, and frames reach the renderer up to a frame after they were due (too late for
+    // in-between pictures; a hidden test run lost a third of them). Keep the request honoured.
+#ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+#define PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION 0x4
+#endif
+    PROCESS_POWER_THROTTLING_STATE throttling{};
+    throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    throttling.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    throttling.StateMask = 0;
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof throttling);
     timeBeginPeriod(1);
     // GT4_SPEED=N: the PS2 clock runs N times real time (scripted test runs; the game waits on
     // vsyncs, so menus, movies and loads go N times faster while the host keeps up), until

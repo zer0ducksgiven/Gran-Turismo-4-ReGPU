@@ -33,6 +33,10 @@ bool PresenterFenceDone(uint64_t value);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();
+// Time spent waiting on a vsynced screen (for a back buffer, in Present, at a simulated refresh),
+// all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
+// paced by their due times, not by how long the screen held the last one back)
+int64_t PresenterPacedNs();
 ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 
 // Mouse input for the pad (hal/iop_pad.cpp), from the game window's messages: wheel notches since the

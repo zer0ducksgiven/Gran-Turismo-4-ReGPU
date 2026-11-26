@@ -1549,12 +1549,13 @@ void GsRendererFrame()
     if (plan == 1)
         InBetweenPictures(f, false);
     const auto t0 = std::chrono::steady_clock::now();
+    const int64_t paced0 = PresenterPacedNs();
     g_r.snapshot = plan == 2;
     g_r.snapGen++;
     DrawPicture(f, have, false, f.displayFb);
     g_r.snapshot = false;
     if (have)
-        NoteCost(std::chrono::steady_clock::now() - t0);
+        NoteCost(std::chrono::steady_clock::now() - t0 - std::chrono::nanoseconds(PresenterPacedNs() - paced0));
     static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
     if (timing && have && f.vblankAt)
     {
@@ -3216,9 +3217,10 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
         if (at > std::chrono::steady_clock::now())
             PreciseSleepUntil(at, 300);
         const auto t0 = std::chrono::steady_clock::now();
+        const int64_t paced0 = PresenterPacedNs();
         g_r.shadowGen++;
         DrawPicture(f, true, true, g_in.shownFb);
-        NoteCost(std::chrono::steady_clock::now() - t0);
+        NoteCost(std::chrono::steady_clock::now() - t0 - std::chrono::nanoseconds(PresenterPacedNs() - paced0));
         // GT4_INB_TIMING=1: each in-between picture's start (ms after the VBLANK) and cost
         static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
         if (timing)

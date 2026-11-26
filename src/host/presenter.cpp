@@ -421,6 +421,18 @@ UINT g_frameIndex = 0;
 D3D12_RESOURCE_BARRIER g_backBarrier{};
 }
 
+static unsigned SimRefresh();
+static int64_t g_pacedNs = 0;
+int64_t PresenterPacedNs() { return g_pacedNs; }
+// whether presents wait for the screen's refresh: vsync on a showing window, or GT4_SIM_REFRESH
+static bool Paced() { return (GetSettings().vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window)) || SimRefresh(); }
+// the time from t0 to now, counted as waiting on the screen when presents are paced
+static void NotePaced(std::chrono::steady_clock::time_point t0)
+{
+    if (Paced())
+        g_pacedNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+}
+
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 {
     if (IsIconic(g_p.window))
@@ -432,8 +444,10 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
     g_frameIndex = index;
     if (g_p.fence->GetCompletedValue() < g_p.fenceValues[index])
     {
+        const auto t0 = std::chrono::steady_clock::now();
         g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
         WaitForSingleObject(g_p.fenceEvent, INFINITE);
+        NotePaced(t0); // (the buffer was still queued for a refresh)
     }
     g_p.allocators[index]->Reset();
     g_p.list->Reset(g_p.allocators[index].Get(), nullptr);
@@ -502,15 +516,29 @@ void PresenterEndFrame()
     // vsync only while the window shows: the system holds a hidden or minimized window's
     // presents back to a few a second, and the renderer waiting there held up the GS and the game
     const bool vsync = s.vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window);
+    const auto presentT0 = std::chrono::steady_clock::now();
     g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    struct Paced { std::chrono::steady_clock::time_point t0; ~Paced() { NotePaced(t0); } } paced{ presentT0 };
     if (!vsync && SimRefresh())
     {
-        // GT4_SIM_REFRESH (hidden test runs): a present waits for the next refresh of a vsynced
-        // screen of that rate, as Present(1) would
+        // GT4_SIM_REFRESH (hidden test runs): a vsynced screen of that rate, as Present(1) on
+        // this swap chain behaves. Each picture is shown at a refresh of its own, the first after
+        // it was presented; the present itself returns at once, and only a picture's buffer
+        // being needed again holds the renderer back: buffer k comes free when the picture after
+        // it is shown, so with kBuffers of them a present waits until the one before it is up.
         static const auto epoch = std::chrono::steady_clock::now();
+        static std::chrono::steady_clock::time_point shown[kBuffers]{};
+        static unsigned k = 0;
         const auto period = std::chrono::nanoseconds(1'000'000'000LL / SimRefresh());
         const auto now = std::chrono::steady_clock::now();
-        PreciseSleepUntil(epoch + ((now - epoch) / period + 1) * period, 500);
+        auto at = epoch + ((now - epoch) / period + 1) * period;
+        if (const auto last = shown[(k + kBuffers - 1) % kBuffers]; last + period > at)
+            at = last + period;
+        shown[k % kBuffers] = at;
+        const auto before = shown[(k + kBuffers - 1) % kBuffers];
+        k++;
+        if (before > now)
+            PreciseSleepUntil(before, 500);
     }
     g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
     g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
