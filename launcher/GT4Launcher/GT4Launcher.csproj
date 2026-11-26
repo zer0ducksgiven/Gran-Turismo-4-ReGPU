@@ -24,6 +24,7 @@
   <ItemGroup>
     <Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\assets\icon.png" Link="wwwroot\icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\icon_spin.png" Link="wwwroot\icon_spin.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\assets\gt4.ico" Link="gt4.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

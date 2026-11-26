@@ -55,18 +55,24 @@ def parse(d):
     return verts, tex
 
 
-def render(verts, tex, size, yaw, pitch):
+def render(verts, tex, size, yaw, pitch, fixed=False):
+    """fixed: one scale and centre for every angle (the model's bounding sphere), for animation frames."""
     ss = 4  # supersampling
     S = size * ss
     P = np.array([v[0] for v in verts]); N = np.array([v[1] for v in verts])
     UV = np.array([v[2] for v in verts]); C = np.array([v[3] for v in verts], np.float64)
     cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
     R = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]])
+    if fixed:
+        c3 = (P.min(0) + P.max(0)) / 2
+        scale = 0.9 * S / (2 * np.linalg.norm(P - c3, axis=1).max())
+        centre = (c3 @ R.T)[:2]
     P = P @ R.T; N = N @ R.T
-    # PS2 icon space: y grows downwards; fit the model into the square with a margin
-    lo, hi = P[:, :2].min(0), P[:, :2].max(0)
-    scale = 0.9 * S / max(hi - lo)
-    centre = (lo + hi) / 2
+    if not fixed:
+        # PS2 icon space: y grows downwards; fit the model into the square with a margin
+        lo, hi = P[:, :2].min(0), P[:, :2].max(0)
+        scale = 0.9 * S / max(hi - lo)
+        centre = (lo + hi) / 2
     sx = (P[:, 0] - centre[0]) * scale + S / 2
     sy_ = (P[:, 1] - centre[1]) * scale + S / 2
     light = np.array([-0.4, -0.6, -0.7]); light /= np.linalg.norm(light)
@@ -116,4 +122,5 @@ def main():
     print('wrote', dst, len(verts), 'vertices')
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -102,9 +102,15 @@ select:focus, input:focus { border-color: var(--accent); }
 .switch.on::after { left: 21px; }
 
 /* play */
-.hero-art { flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center; margin: 4px 0 14px;
-  background: radial-gradient(closest-side, #ffffff 0%, #eef0f3 55%, transparent 100%); }
-.hero-art img { width: min(240px, 70%); filter: drop-shadow(0 10px 18px rgba(20, 30, 50, .28)); }
+.hero { position: relative; }
+.hero-fill { flex: 1; min-height: 40px; }
+/* GT4's save icon turning, in the panel's corner: 36 frames of the real model in one strip
+   (icon_spin.png, made by tools/ps2icon_spin.py), stepped through one frame at a time */
+.spin { position: absolute; top: 8px; right: 12px; width: 64px; height: 64px; pointer-events: none;
+  background: url(icon_spin.png) 0 0 / 2304px 64px no-repeat; filter: drop-shadow(0 4px 6px rgba(20, 30, 50, .25));
+  animation: spin 4.8s steps(36) infinite; }
+@keyframes spin { to { background-position-x: -2304px; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; background-position-x: -256px; } }
 .file-row { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 5px 5px 10px; }
 .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .file-name.missing { color: var(--muted); font-weight: 400; }
