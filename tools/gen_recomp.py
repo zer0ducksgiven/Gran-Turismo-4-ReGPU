@@ -74,7 +74,7 @@ def fsig(name):
         k = sig(int(name[-8:], 16))
         return k[1] if k else None
     ps = [x.strip() for x in m.group(1).split(",") if x.strip() and x.strip() != "void"]
-    k = "".join("f" if re.match(r"(const\s+)?(float|f32)\b[^*]*$", x) else "i" for x in ps)
+    k = "".join("f" if re.match(r"(const\s+)?(float|f32)\b[^*&]*$", x) else "i" for x in ps)
     text = m.string
     ret = text[max(text.rfind("\n", 0, m.start()), text.rfind(";", 0, m.start()), text.rfind("}", 0, m.start())) + 1:m.start()]
     ret = re.sub(r'\bextern\s*"C"|\bstatic\b|\binline\b', "", ret).strip()
@@ -121,11 +121,11 @@ def sig(addr):
             ret = ret.strip()
             if re.search(r"\breturn\b", ret):
                 return None
-            rk = "f" if re.search(r"\b(float|f32)\b", ret) and "*" not in ret else "i"
+            rk = "f" if re.search(r"\b(float|f32)\b", ret) and "*" not in ret and "&" not in ret else "i"
             ps = [x.strip() for x in ps.split(",") if x.strip() and x.strip() != "void"]
             if "..." in ps:
                 return None
-            return rk, "".join("f" if re.match(r"(const\s+)?(float|f32)\b[^*]*$", x) else "i" for x in ps)
+            return rk, "".join("f" if re.match(r"(const\s+)?(float|f32)\b[^*&]*$", x) else "i" for x in ps)
 
         def wkinds(ret, ps, alias=None):
             """kinds() with 64-bit integers as 'w': the return kind, then the parameters

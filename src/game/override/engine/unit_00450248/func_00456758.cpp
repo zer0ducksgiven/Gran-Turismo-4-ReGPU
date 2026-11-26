@@ -3,9 +3,9 @@
 void *memcpy(void *, const void *, unsigned int);
 
 extern "C" {
-f32 func_00455000(f32); // MIPS: callee takes only f12
+f32 func_00455000(void *, f32); // MIPS: a0 passes through to func_00454F40 (the point)
 
-static inline f32 call_00455000(void *p, f32 x) { return func_00455000(x); }
+static inline f32 call_00455000(void *p, f32 x) { return func_00455000(p, x); }
 
 struct func_00456758_arg0 {
     char pad0[0x16];

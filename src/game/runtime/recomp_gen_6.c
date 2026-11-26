@@ -12197,13 +12197,14 @@ L_00488DBC:;
 }
 
 /* func_00488E28 (0x00488E28) */
-int gr_00488E28_1057(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00488E28");
-int gr_00488E28_1057(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_00488E28_1057(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00488E28");
+int gr_00488E28_1057(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
     if (gt4_recomp_tracing) gt4_recomp_enter("func_00488E28");
     int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f6 = 0, f12 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0;
+    f12 = f12_in;
     int h_v0 = 0, h_v1 = 0;
     int q_v0[2] = {0, 0}, q_v1[2] = {0, 0};
     char fr[128] __attribute__((aligned(16)));
@@ -12261,7 +12262,7 @@ L_00488E88:;
     *(int *)(sp + 24) = f0;
     __builtin_memcpy(q_v0, ((char *)((v1 + 0) & ~15)) + 8, 8); h_v0 = *(int *)(((char *)((v1 + 0) & ~15)) + 4); v0 = *(int *)((char *)((v1 + 0) & ~15));
     *(int *)((char *)(sp + 0)) = v0; *(int *)(((char *)(sp + 0)) + 4) = h_v0; __builtin_memcpy(((char *)(sp + 0)) + 8, q_v0, 8);
-    v0 = cf_00488E28(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_00488E28(a0, a1, a2, f12, a3, t0, t1, t2); h_v0 = v0 >> 31;
     { int c_ = 0 == 0; s0 = *(int *)(sp + 64); if (c_) goto L_00489034; }
 L_00488F10:;
     at = 0xBF800000;
