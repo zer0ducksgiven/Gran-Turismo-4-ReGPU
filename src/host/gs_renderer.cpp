@@ -1457,6 +1457,13 @@ struct
     uint64_t count = 0;                 // pictures kept
     uint64_t drainAt = 0, drainEnd = 0; // F9: the ones still to write (none: drainAt == drainEnd)
     std::vector<ReplayMeta> meta;
+    int dumps = 0; // written so far (each one's pictures numbered from dumps * 10000)
+    // GT4_REPLAY_AUTO=s: also written s seconds after a screen comes up from a loading screen
+    // (a frame of 300+ primitives after 10+ of 64 or fewer), at most 6 times: the user's own
+    // session catches a menu's entry without a key press
+    unsigned smallRun = 0;
+    int autoLeft = 6;
+    std::chrono::steady_clock::time_point autoDue{};
 } g_replay;
 bool ReplayOn()
 {
@@ -2193,13 +2200,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return 0;
         }();
         // F9: the next 150 pictures likewise (as many as wait to be written before any are skipped)
-        if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && PresenterTakeCapture())
+        static const double replayAuto = getenv("GT4_REPLAY_AUTO") ? atof(getenv("GT4_REPLAY_AUTO")) : 0.0;
+        bool autoNow = false;
+        if (ReplayOn() && replayAuto > 0 && have && !shadow)
         {
+            const size_t np = f.prims.size();
+            if (np >= 300 && g_replay.smallRun >= 10 && g_replay.autoLeft > 0)
+                g_replay.autoDue = std::chrono::steady_clock::now() + std::chrono::nanoseconds(int64_t(replayAuto * 1e9));
+            g_replay.smallRun = np <= 64 ? g_replay.smallRun + 1 : 0;
+            if (g_replay.autoDue != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= g_replay.autoDue)
+                autoNow = true;
+        }
+        if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
+        {
+            if (autoNow)
+                g_replay.autoDue = {}, g_replay.autoLeft--;
+            g_replay.dumps++;
             g_replay.drainEnd = g_replay.count, g_replay.drainAt = g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0;
             D3D12_RESOURCE_BARRIER bb{};
             bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
             list->ResourceBarrier(1, &bb);
-            Log("gs renderer: F9: writing the last %llu pictures (GT4_REPLAY)", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt));
+            Log("gs renderer: %s: writing the last %llu pictures (GT4_REPLAY) from seq_%d", autoNow ? "GT4_REPLAY_AUTO" : "F9", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt), (g_replay.dumps - 1) * 10000);
         }
         if (g_replay.drainAt != g_replay.drainEnd)
         {
@@ -2230,7 +2251,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_BOX box{ bx, by, 0, bx + kReplayW, by + kReplayH, 1 };
                 list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 const ReplayMeta& m = g_replay.meta[slot];
-                g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, int(g_replay.drainAt - first), m.when, m.frame, m.between, m.fbp, m.why, m.merged });
+                g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
                 g_replay.drainAt++;
             }
             if (g_replay.drainAt == g_replay.drainEnd)
