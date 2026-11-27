@@ -87,21 +87,32 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
     }
     if (!conductor || !t.Open() || t.frames >= t.limit)
         return;
-    // GT4_PHYS_KICK=<trace frame>: scale car 0's velocity by 1+1e-6 there (a chaos test: how far a
-    // nudge that small carries the race, against how far n ticks do)
-    static int kick = -2;
+    // GT4_PHYS_KICK=<trace frame>[,scale[,car]]: scale that car's velocity (default car 0) by
+    // 1 + scale (default 1e-6) there: a chaos test, and a way to draw independent races
+    static int kick = -2, kickCar = 0;
+    static float kickScale = 1e-6f;
     if (kick == -2)
     {
-        char w[16];
+        char w[48];
         DWORD n = GetEnvironmentVariableA("GT4_PHYS_KICK", w, sizeof w);
-        kick = (n && n < sizeof w) ? atoi(w) : -1;
+        kick = -1;
+        if (n && n < sizeof w)
+        {
+            kick = atoi(w);
+            if (const char* a = strchr(w, ','))
+            {
+                kickScale = (float)atof(a + 1);
+                if (const char* b = strchr(a + 1, ','))
+                    kickCar = atoi(b + 1) & 7;
+            }
+        }
     }
     if (kick >= 0 && t.frames == (unsigned)kick)
     {
-        float* v = (float*)((uint8_t*)conductor + kEntrantBase + 0x648);
-        v[0] *= 1.000001f;
-        v[1] *= 1.000001f;
-        Log("phys kick: car 0 velocity at trace frame %d", kick);
+        float* v = (float*)((uint8_t*)conductor + kEntrantBase + (uint32_t)kickCar * kEntrantSize + 0x648);
+        v[0] *= 1.0f + kickScale;
+        v[1] *= 1.0f + kickScale;
+        Log("phys kick: car %d velocity by 1%+g at trace frame %d", kickCar, kickScale, kick);
     }
     const uint8_t* c = (const uint8_t*)conductor;
     int32_t count;
@@ -200,7 +211,7 @@ struct Probe
     std::vector<uint8_t> before, atN;
     std::vector<double> logSum;
     std::vector<uint32_t> count, flips;
-    double vAlong[8] = {}, vLat[8] = {}, vLatRef[8] = {};
+    double vAlong[8] = {}, vLat[8] = {}, vLatRef[8] = {}, vSide[8] = {}, vSideAbs[8] = {};
     uint32_t vAlongN[8] = {}, vLatN[8] = {};
     unsigned probes = 0;
     bool parsed = false;
@@ -288,8 +299,9 @@ extern "C" void gt4_phys_probe_end(const void* conductor, unsigned frame)
     }
     // each car's velocity change over the frame at n against at 1: along the velocity (drive and
     // drag) and across it, toward where the n = 1 step turned the car (cornering grip)
-    for (int car = 0; car < 8; car++)
+    for (int who = 0; who < 8; who++)
     {
+        int car = who;
         const uint32_t vo = 0x6698 + (uint32_t)car * 0x10A0 + 0x648;
         float v0[3], vn[3], v1[3];
         memcpy(v0, p.before.data() + vo, 12);
@@ -308,8 +320,47 @@ extern "C" void gt4_phys_probe_end(const void* conductor, unsigned frame)
         double ddAlong = 0, ddLat = 0;
         for (int k = 0; k < 3; k++)
             ddAlong += dd[k] * u[k];
+        // where the car is: 0 in clear air, 1 within 8 m of another car, 2 behind one 8-40 m ahead
+        // within 3 m of its line (in its slipstream)
+        int32_t cars;
+        memcpy(&cars, p.before.data() + kCountOff, 4);
+        int bin = 0;
+        float me[3];
+        memcpy(me, p.before.data() + 0x6698 + (uint32_t)car * 0x10A0 + 0x104, 12);
+        for (int o = 0; o < cars && o < 8; o++)
+        {
+            if (o == car)
+                continue;
+            float him[3];
+            memcpy(him, p.before.data() + 0x6698 + (uint32_t)o * 0x10A0 + 0x104, 12);
+            double r[3], d2 = 0, ahead = 0;
+            for (int k = 0; k < 3; k++)
+                r[k] = (double)him[k] - me[k], d2 += r[k] * r[k], ahead += r[k] * u[k];
+            const double side = sqrt(fmax(d2 - ahead * ahead, 0.0));
+            if (d2 < 64)
+                bin = 1;
+            else if (bin == 0 && ahead > 8 && ahead < 40 && side < 3)
+                bin = 2;
+        }
+        // 3: any wheel off the tarmac (its surface byte, wheel+0x89, not 0), whatever the traffic
+        for (int w = 0; w < 4; w++)
+            if (p.before[0x6698 + (uint32_t)who * 0x10A0 + 0x164 + (uint32_t)w * 0xEC + 0x89] != 0)
+                bin = 3;
+        // 4: braking in clear air (the brake command, entrant+0x104+0x48C, on)
+        float brake;
+        memcpy(&brake, p.before.data() + 0x6698 + (uint32_t)who * 0x10A0 + 0x104 + 0x48C, 4);
+        if (bin == 0 && brake > 0.5f)
+            bin = 4;
+        car = bin; // accumulate by where the car is, over all cars
         p.vAlong[car] += ddAlong;
         p.vAlongN[car]++;
+        // signed across: toward the car's left (z up), whatever the cornering
+        {
+            const double hl = sqrt(u[0] * u[0] + u[1] * u[1]);
+            const double side = hl > 0 ? (-dd[0] * u[1] + dd[1] * u[0]) / hl : 0.0;
+            p.vSide[car] += side;
+            p.vSideAbs[car] += fabs(side);
+        }
         const double ln = sqrt(l2);
         if (ln * 60 < 3) // under 3 m/s/s of cornering
             continue;
@@ -322,12 +373,17 @@ extern "C" void gt4_phys_probe_end(const void* conductor, unsigned frame)
     p.probes++;
     if ((int)frame + p.every > p.to)
     {
-        for (int car = 0; car < 8; car++)
+        static const char* const where[5] = {"clear air", "within 8 m", "slipstream", "off the tarmac", "braking"};
+        for (int car = 0; car < 5; car++)
             if (p.vAlongN[car])
-                Log("phys probe: car%d velocity change at n minus at 1: along %+.5f m/s/s (%u frames), across toward the turn %+.5f m/s/s "
+                Log("phys probe: %s: velocity change at n minus at 1: along %+.5f m/s/s (%u frames), across toward the turn %+.5f m/s/s "
                     "against %.3f m/s/s of cornering (%u frames)",
-                    car, p.vAlong[car] * 60 / p.vAlongN[car], p.vAlongN[car], p.vLatN[car] ? p.vLat[car] * 60 / p.vLatN[car] : 0.0,
+                    where[car], p.vAlong[car] * 60 / p.vAlongN[car], p.vAlongN[car], p.vLatN[car] ? p.vLat[car] * 60 / p.vLatN[car] : 0.0,
                     p.vLatN[car] ? p.vLatRef[car] * 60 / p.vLatN[car] : 0.0, p.vLatN[car]);
+        for (int car = 0; car < 5; car++)
+            if (p.vAlongN[car])
+                Log("phys probe: %s: toward the left %+.5f m/s/s, mean size %.5f m/s/s", where[car], p.vSide[car] * 60 / p.vAlongN[car],
+                    p.vSideAbs[car] * 60 / p.vAlongN[car]);
         struct Row { double mean; uint32_t w, n, flips; };
         std::vector<Row> rows;
         for (uint32_t w = 0; w < kConductorSize / 4; w++)
@@ -347,3 +403,69 @@ extern "C" void gt4_phys_probe_end(const void* conductor, unsigned frame)
 }
 
 extern "C" int gt4_phys_probe_forced(void) { return g_probe.forced; }
+
+// GT4_PHYS_TICKLOG=<trace frame>[,frames]: after every physics tick of those frames, log the first
+// car's wheel 0 contact inputs (func_0034DB30 calls this at the end of each tick)
+extern "C" void gt4_phys_tick_log(const void* car, int tick)
+{
+    static int from = -2, count = 3;
+    if (from == -2)
+    {
+        char v[32];
+        DWORD n = GetEnvironmentVariableA("GT4_PHYS_TICKLOG", v, sizeof v);
+        from = -1;
+        if (n && n < sizeof v)
+        {
+            from = atoi(v);
+            if (const char* c = strchr(v, ','))
+                count = atoi(c + 1);
+        }
+    }
+    if (from < 0 || !car)
+        return;
+    const int frame = (int)g_trace.frames;
+    if (frame < from || frame >= from + count)
+        return;
+    // ,frames,1: per tick index, the mean over those frames of the four wheels' load (+0x48), spring
+    // (+0x9C) and damper (+0xA0), and the body's vertical velocity change
+    static int mean = -1;
+    if (mean < 0)
+    {
+        char v[32];
+        DWORD n = GetEnvironmentVariableA("GT4_PHYS_TICKLOG", v, sizeof v);
+        const char* c = n && n < sizeof v ? strchr(v, ',') : nullptr;
+        c = c ? strchr(c + 1, ',') : nullptr;
+        mean = c ? atoi(c + 1) : 0;
+    }
+    if (mean)
+    {
+        static double sum[16][4];
+        static float lastVz;
+        static int samples[16];
+        const uint8_t* q = (const uint8_t*)car;
+        auto g = [q](uint32_t o) { float x; memcpy(&x, q + o, 4); return x; };
+        if (tick < 16)
+        {
+            for (int w = 0; w < 4; w++)
+            {
+                sum[tick][0] += g(0x164 + w * 0xEC + 0x48);
+                sum[tick][1] += g(0x164 + w * 0xEC + 0x9C);
+                sum[tick][2] += g(0x164 + w * 0xEC + 0xA0);
+            }
+            sum[tick][3] += (g(0x650) - lastVz) / g(0x54C);
+            samples[tick]++;
+        }
+        lastVz = g(0x650);
+        if (frame == from + count - 1 && tick == gt4_phys_div_env() - 1)
+            for (int k = 0; k < 16 && samples[k]; k++)
+                Log("tick mean %d: load %.1f spring %.1f damper %+.1f vertical accel %+.4f (%d)", k, sum[k][0] / samples[k],
+                    sum[k][1] / samples[k], sum[k][2] / samples[k], sum[k][3] / samples[k], samples[k]);
+        return;
+    }
+    const uint8_t* p = (const uint8_t*)car;
+    auto f = [p](uint32_t o) { float x; memcpy(&x, p + o, 4); return x; };
+    const uint32_t w = 0x164;
+    Log("tick %d.%d: ground %.5f probe %.5f x %.6f pos %.6f vel %+.5f spring %.2f damper %+.2f z %.5f vz %+.5f dt %.6f",
+        frame, tick, f(w + 0x8C), f(0x7B8 + 0x10), f(0x514), f(w + 0x94), f(w + 0x98), f(w + 0x9C), f(w + 0xA0), f(0x10C), f(0x650),
+        f(0x54C));
+}

@@ -25,6 +25,7 @@ void func_0045F340(void *);
 void func_0045FAD0(void *,int);
 extern int gt4port_phys_tick, gt4port_phys_last, gt4port_phys_div; /* func_0034DB30 */
 static float g_impact[16]; /* the frame's impact so far, per item */
+static int g_contact[16][2]; /* the frame's last car and wall contact (item+0x43C/+0x440), per item */
 void func_0045BB60(Obj *p) {
  float finalTime=1.0f;
  int i,j;
@@ -66,8 +67,16 @@ void func_0045BB60(Obj *p) {
    float *imp=(float *)((char *)&p->items[i]+0x448);
    if(gt4port_phys_tick==0) g_impact[i]=0.0f;
    g_impact[i]+=*imp;
+   /* the contact flags are cleared each call (func_0045C488): keep a contact from any tick, for
+      the once-a-frame readers (func_0045CC08 / func_0045CC30: driver messages, pit gating) */
+   int *hit=(int *)((char *)&p->items[i]+0x43C);
+   if(gt4port_phys_tick==0) g_contact[i][0]=g_contact[i][1]=0;
+   if(hit[0]) g_contact[i][0]=hit[0];
+   if(hit[1]) g_contact[i][1]=hit[1];
    if(!gt4port_phys_last) continue;
    *imp=g_impact[i];
+   if(!hit[0]) hit[0]=g_contact[i][0];
+   if(!hit[1]) hit[1]=g_contact[i][1];
   }
   func_0045CC60(&p->items[i],func_0045B8A8(p,i));
  }

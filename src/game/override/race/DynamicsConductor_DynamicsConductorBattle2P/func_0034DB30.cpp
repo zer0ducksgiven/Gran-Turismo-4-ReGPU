@@ -80,7 +80,9 @@ int gt4port_phys_div = 1;   /* ticks this frame (func_003658A0 reads it) */
 int gt4port_phys_tick = 0;  /* the tick being run, 0..n-1 */
 int gt4port_phys_last = 1;  /* it is the frame's last */
 int gt4port_phys_half = 0;  /* func_00344530: 0 all, 1 its physics, 2 its frame part */
+unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its history on it) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
+void gt4_phys_tick_log(const void *car, int tick) throw(); /* hal/phys_trace.cpp: GT4_PHYS_TICKLOG */
 void func_003658A0(Entrant *);
 void func_00343ED0(Entrant *) throw();
 void func_00344420(Entrant *) throw();
@@ -228,6 +230,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             for (k = 0; k < div; k++) {
             gt4port_phys_tick = k;
             gt4port_phys_last = k == div - 1;
+            gt4port_phys_serial++;
             for (i = first; i < n; i++)
                 func_00357700(func_0034C190(self, i)); /* (its frame-counted part on tick 0 only) */
             if (k == 0) {
@@ -300,6 +303,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             gt4port_phys_half = 0;
             for (i = first; i < n; i++)
                 func_00352EA0(func_0034C190(self, i));
+            gt4_phys_tick_log(func_0034C190(self, first), k);
             }
             /* --- once a frame, after the physics (with the frame's step) --- */
             if (div > 1) {
