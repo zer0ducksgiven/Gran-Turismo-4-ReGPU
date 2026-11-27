@@ -2286,6 +2286,30 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
             o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
             vb[k] = o;
         }
+    // A field picture moved the extra half line down leaves the target's top line bare on that
+    // field (a black line flickering at the top of the Polyphony logo and the movies); a TV fills
+    // it from the other field. The top edge is drawn up to the line instead, with its texture
+    // coordinate carried along (the half line above the first texel row clamps to that row), so
+    // the picture itself does not move.
+    if (dyp != dy)
+    {
+        static const float sy = float(ScaleY());
+        const int n = p.type == 6 ? 6 : 3;
+        int lo = 0, hi = 0;
+        for (int k = 1; k < n; k++)
+        {
+            if (vb[k].y < vb[lo].y) lo = k;
+            if (vb[k].y > vb[hi].y) hi = k;
+        }
+        const float lift = (dyp - dy) * sy, ymin = vb[lo].y, span = vb[hi].y - ymin;
+        if (span > 0.0f && vb[lo].q == vb[hi].q && std::fabs(ymin - lift) < 0.25f * sy)
+        {
+            const float dv = (vb[hi].v - vb[lo].v) / span * lift;
+            for (int k = 0; k < n; k++)
+                if (vb[k].y == ymin)
+                    vb[k].y -= lift, vb[k].v -= dv;
+        }
+    }
 }
 std::vector<VertexRun> g_vertexRuns;
 std::vector<VertexJob> g_vertexJobs;
