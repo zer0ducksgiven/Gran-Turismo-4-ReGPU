@@ -19,6 +19,9 @@ extern "C" unsigned gt4port_hfr_serial;
 extern "C" void gt4_pad_race_step(int mode); /* port: hal/iop_pad.cpp (the PC driving keys) */
 extern "C" void gt4_phys_trace(const void *conductor,unsigned frame); /* port: hal/phys_trace.cpp (GT4_PHYS_TRACE) */
 extern "C" void gt4_phys_time(int end); /* port: the same (the step's cost) */
+extern "C" int gt4_phys_probe_begin(const void *conductor,unsigned frame); /* port: the same (GT4_PHYS_PROBE) */
+extern "C" void gt4_phys_probe_mid(void *conductor);
+extern "C" void gt4_phys_probe_end(const void *conductor,unsigned frame);
 static inline char *get(char *s,int off,int a) { R *e=(R *)(F(s,char *,0x64)+off); return e->fn(s+e->delta,a); }
 static inline bool exceeds(int n,int limit) { return n>limit; }
 extern "C" void RaceBase__updateRace(char *s) {
@@ -37,9 +40,16 @@ extern "C" void RaceBase__updateRace(char *s) {
   func_00394D80(F(F(s,char *,0x6c),void *,0x80),dt);
   char *a=F(F(F(s,char *,0x6c),char *,0x80),char *,4);
   DynamicsConductor__Update(F(a,void *,0x80),a);
+  if(gt4_phys_probe_begin(F(s,void *,0x70),gt4port_hfr_serial)) { /* port: GT4_PHYS_PROBE (the step at n ticks, then again at 1) */
+   func_0034DB30(F(s,void *,0x70),0);
+   gt4_phys_probe_mid(F(s,void *,0x70));
+   func_0034DB30(F(s,void *,0x70),0);
+   gt4_phys_probe_end(F(s,void *,0x70),gt4port_hfr_serial);
+  } else {
   gt4_phys_time(0);
   func_0034DB30(F(s,void *,0x70),0);
   gt4_phys_time(1);
+  }
   gt4_phys_trace(F(s,void *,0x70),gt4port_hfr_serial);
   VF *ef=(VF *)(F(s,char *,0x64)+0x158); ef->fn(s+ef->delta,dt);
   RaceDisplayLapDiffEvent__structor_2(race);
