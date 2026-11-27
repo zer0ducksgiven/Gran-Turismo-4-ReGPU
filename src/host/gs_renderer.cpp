@@ -2436,6 +2436,7 @@ struct
     // session catches a menu's entry without a key press
     unsigned smallRun = 0;
     int autoLeft = 6;
+    uint64_t allEnd = 0; // GT4_REPLAY_ALL: pictures written so far (every one, in runs of 2048)
     std::chrono::steady_clock::time_point autoDue{};
 } g_replay;
 bool ReplayOn()
@@ -2754,7 +2755,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         static double dumpAt = getenv("GT4_PRIMLOG") ? atof(getenv("GT4_PRIMLOG")) : -1;
         static const ULONGLONG dumpStart = GetTickCount64();
         static const bool frameClock = getenv("GT4_INPUT_CLOCK") && !strcmp(getenv("GT4_INPUT_CLOCK"), "frames");
-        const double nowSec = frameClock ? hal::FrameSeconds() : (GetTickCount64() - dumpStart) / 1000.0;
+        static const bool gameClock = getenv("GT4_PRIMLOG_GAME") != nullptr; // (GT4_PRIMLOG_GAME=1: vsync seconds, the clock GT4_REPLAY's pictures carry)
+        const double nowSec = gameClock ? hal::GameSeconds() : frameClock ? hal::FrameSeconds() : (GetTickCount64() - dumpStart) / 1000.0;
         const bool dumpRuns = !shadow && dumpAt >= 0 && nowSec >= dumpAt && !f.prims.empty();
         if (dumpRuns)
         {
@@ -3210,7 +3212,21 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (g_replay.autoDue != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= g_replay.autoDue)
                 autoNow = true;
         }
-        if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
+        // GT4_REPLAY_ALL=1: every shown picture is written, 512 at a time, numbered by its place in
+        // the run (seq_<n>): a whole scripted tour without gaps
+        static const bool replayAll = getenv("GT4_REPLAY_ALL") != nullptr;
+        if (ReplayOn() && replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && g_replay.count - g_replay.allEnd >= 512)
+        {
+            g_replay.drainEnd = g_replay.count;
+            g_replay.drainAt = std::max(g_replay.allEnd, g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0);
+            if (g_replay.drainAt != g_replay.allEnd)
+                Log("gs renderer: GT4_REPLAY_ALL: pictures %llu to %llu were overwritten before being written", (unsigned long long)g_replay.allEnd, (unsigned long long)g_replay.drainAt);
+            g_replay.allEnd = g_replay.count;
+            D3D12_RESOURCE_BARRIER bb{};
+            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
+            list->ResourceBarrier(1, &bb);
+        }
+        else if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
         {
             if (autoNow)
                 g_replay.autoDue = {}, g_replay.autoLeft--;
@@ -3250,7 +3266,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_BOX box{ bx, by, 0, bx + kReplayW, by + kReplayH, 1 };
                 list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 const ReplayMeta& m = g_replay.meta[slot];
-                g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
+                g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, replayAll ? int(g_replay.drainAt) : int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
                 g_replay.drainAt++;
             }
             if (g_replay.drainAt == g_replay.drainEnd)
@@ -4303,8 +4319,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             continue;
         }
         if (dbg >= 0.0f && !b.batch && moved > dbg)
-            Log("inb: frame %u prim %u occ %u -> prev %lld moved %.1f type %d tex0 %016llX (%.1f,%.1f)->(%.1f,%.1f) st %.1f,%.1f", unsigned(g_r.number), i, occ, (long long)j, moved, int(b.type),
-                (unsigned long long)b.tex0, p.prims[size_t(j)].v[0].x, p.prims[size_t(j)].v[0].y, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t);
+            Log("inb: frame %u prim %u occ %u -> prev %lld moved %.1f type %d tex0 %016llX (%.1f,%.1f)->(%.1f,%.1f) st %.1f,%.1f fdy %.2f->%.2f", unsigned(g_r.number), i, occ, (long long)j, moved, int(b.type),
+                (unsigned long long)b.tex0, p.prims[size_t(j)].v[0].x, p.prims[size_t(j)].v[0].y, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t, FieldDy(p, p.prims[size_t(j)]), FieldDy(f, b));
         g_in.used[size_t(j)] = 1;
         g_in.paired[i] = 1;
         g_in.partner[i] = int32_t(j);
