@@ -1,0 +1,29 @@
+// The shader precompile screen and the in-game shader compile panel (src/host/boot_screen.cpp).
+// Both are drawn on the CPU into RGBA8 pictures the renderer copies onto the window, so the screen
+// shows before any shader exists. The art is GT4's own loading screen pieces (the GT mark and the
+// slanted loading blocks, advertise/gtloading.img in GT4.VOL), read off the disc: nothing is bundled.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+// The full-window picture, w x h: title ("COMPILING SHADERS"), done of total, the time in seconds
+// since the screen came up (the leading block pulses). False when w or h is 0.
+bool BootScreenCompose(uint32_t w, uint32_t h, const char* title, uint32_t done, uint32_t total, const char* detail, double t, std::vector<uint8_t>& rgba);
+
+// The panel shown over the game while pipelines are being made: its own size at this scale.
+struct ShaderPanelInfo
+{
+    uint32_t aheadDone = 0, aheadTotal = 0; // pipelines made ahead at boot
+    uint32_t drawMade = 0;                  // made while drawing (each a possible hitch)
+    double drawMs = 0;                      // their time, all told
+    uint32_t lastKey = 0;                   // the last one made
+    double lastMs = 0;
+    bool building = false;                  // still making some now
+};
+void ShaderPanelCompose(float scale, const ShaderPanelInfo& info, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+
+// Reads the art off the disc (once; any thread): the first compose does it otherwise
+void BootArtLoad();
+
+// GT4_BOOT_SCREEN_PREVIEW=dir: the art and a few composed pictures as PNGs (then the game goes on)
+void BootScreenPreview(const char* dir);

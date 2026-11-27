@@ -34,6 +34,7 @@
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
 #include "log.h"
+#include "boot_screen.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "presenter.h"
@@ -676,6 +677,7 @@ struct ShaderCache
     bool stale = false;            // a pipeline the library has under its name no longer fits: write none
     std::chrono::steady_clock::time_point lastNew{};
     std::atomic<bool> saving{ false };
+    bool off = false; // GT4_SHADER_CACHE=0: nothing read or written (a first start, for testing)
 } g_sc;
 constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 1; // 'GTSC'
 
@@ -700,6 +702,12 @@ uint64_t Fnv(const void* p, size_t n, uint64_t h = 0xCBF29CE484222325ull)
 void LoadShaderCache()
 {
     g_sc.textHash = Fnv(kShader, strlen(kShader), Fnv(&kCacheVersion, 4));
+    if (const char* e = getenv("GT4_SHADER_CACHE"); e && atoi(e) == 0)
+    {
+        g_sc.off = true;
+        Log("gs renderer: GT4_SHADER_CACHE=0: the shader cache is neither read nor written");
+        return;
+    }
     const HANDLE h = CreateFileW(CachePath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE)
     {
@@ -761,7 +769,7 @@ void LoadShaderCache()
 // written on a thread of its own (the library's Serialize under the lock, the file after)
 void SaveShaderCache()
 {
-    if (g_sc.saving.exchange(true))
+    if (g_sc.off || g_sc.saving.exchange(true))
         return;
     std::vector<uint8_t> out;
     const auto put = [&](const void* p, size_t n) { out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
@@ -808,13 +816,16 @@ void SaveShaderCache()
 
 ComPtr<ID3DBlob> Compile(const char* entry, const char* target)
 {
-    if (const auto c = g_sc.code.find(entry); c != g_sc.code.end())
     {
-        ComPtr<ID3DBlob> code;
-        if (SUCCEEDED(D3DCreateBlob(c->second.size(), &code)))
+        std::lock_guard lock(g_sc.m);
+        if (const auto c = g_sc.code.find(entry); c != g_sc.code.end())
         {
-            memcpy(code->GetBufferPointer(), c->second.data(), c->second.size());
-            return code;
+            ComPtr<ID3DBlob> code;
+            if (SUCCEEDED(D3DCreateBlob(c->second.size(), &code)))
+            {
+                memcpy(code->GetBufferPointer(), c->second.data(), c->second.size());
+                return code;
+            }
         }
     }
     ComPtr<ID3DBlob> code, errors;
@@ -824,13 +835,165 @@ ComPtr<ID3DBlob> Compile(const char* entry, const char* target)
         return nullptr;
     }
     const uint8_t* b = static_cast<const uint8_t*>(code->GetBufferPointer());
-    g_sc.code[entry].assign(b, b + code->GetBufferSize());
+    {
+        std::lock_guard lock(g_sc.m);
+        g_sc.code[entry].assign(b, b + code->GetBufferSize());
+    }
     g_sc.dirty = true;
     return code;
 }
 
+// What the shader compile panel and the boot screen show (pipelines made ahead and while drawing)
+struct ShaderActivity
+{
+    std::atomic<unsigned> aheadDone{ 0 }, aheadTotal{ 0 }, aheadMade{ 0 }; // made: not from the cache
+    std::atomic<bool> aheadRunning{ false };
+    std::mutex m; // the rest
+    unsigned drawMade = 0;
+    double drawMs = 0, lastMs = 0;
+    uint32_t lastKey = 0;
+    std::chrono::steady_clock::time_point lastAt{}, aheadEnd{};
+} g_act;
+
+// The precompile screen: up while shaders and pipelines are made, when that is real work (no cache
+// yet, a new driver) or GT4_BOOT_SCREEN=1; GT4_BOOT_SCREEN=0 never. The picture is drawn on the
+// CPU and copied onto the window (no shader needed).
+void BootPresent(const std::vector<uint8_t>& px, uint32_t w, uint32_t h)
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE back;
+    ID3D12GraphicsCommandList* list = PresenterBeginFrame(back);
+    if (!list)
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const UINT cw = std::min<UINT>(w, UINT(bd.Width)), ch = std::min<UINT>(h, bd.Height);
+    const UINT pitch = (cw * 4 + 255) & ~255u;
+    ComPtr<ID3D12Resource> up = cw && ch ? Buffer(UINT64(pitch) * ch, D3D12_HEAP_TYPE_UPLOAD) : nullptr;
+    uint8_t* m = nullptr;
+    if (up && SUCCEEDED(up->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+    {
+        for (UINT y = 0; y < ch; y++)
+            memcpy(m + size_t(y) * pitch, &px[size_t(y) * w * 4], size_t(cw) * 4);
+        up->Unmap(0, nullptr);
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = bb;
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        list->ResourceBarrier(1, &b);
+        D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+        dst.SubresourceIndex = 0;
+        src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, cw, ch, 1, pitch };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        // GT4_SHOT_WIN: the first boot picture as presented, read back (boot_win.png)
+        static bool shot = getenv("GT4_SHOT_WIN") == nullptr;
+        ComPtr<ID3D12Resource> rb;
+        if (!shot)
+        {
+            shot = true;
+            D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+            D3D12_RESOURCE_DESC rd{};
+            rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            rd.Width = UINT64(pitch) * ch;
+            rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+            rd.SampleDesc.Count = 1;
+            rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            if (SUCCEEDED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))))
+            {
+                b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                list->ResourceBarrier(1, &b);
+                D3D12_TEXTURE_COPY_LOCATION rdst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, rsrc{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+                rdst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, cw, ch, 1, pitch };
+                rsrc.SubresourceIndex = 0;
+                list->CopyTextureRegion(&rdst, 0, 0, 0, &rsrc, nullptr);
+                b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+                list->ResourceBarrier(1, &b);
+            }
+        }
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        list->ResourceBarrier(1, &b);
+        PresenterEndFrame();
+        PresenterWaitIdle(); // (the upload buffer goes with this call)
+        void* rm = nullptr;
+        if (rb && SUCCEEDED(rb->Map(0, nullptr, &rm)))
+        {
+            std::vector<uint8_t> out(size_t(cw) * ch * 4);
+            for (UINT y = 0; y < ch; y++)
+                memcpy(&out[size_t(y) * cw * 4], static_cast<uint8_t*>(rm) + size_t(y) * pitch, size_t(cw) * 4);
+            rb->Unmap(0, nullptr);
+            Log("gs renderer: wrote boot_win.png (%ux%u)%s", cw, ch, WritePng("boot_win.png", cw, ch, out) ? "" : " FAILED");
+        }
+        return;
+    }
+    PresenterEndFrame();
+    PresenterWaitIdle();
+}
+
+struct BootScreen
+{
+    int mode = -1; // GT4_BOOT_SCREEN: -1 when there is work, 0 never, 1 always (held 3 s: to look at it)
+    bool shown = false;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), shownAt{}, lastAt{};
+    uint32_t total = 0;
+    std::vector<uint8_t> px;
+    BootScreen()
+    {
+        if (const char* e = getenv("GT4_BOOT_SCREEN"))
+            mode = atoi(e) ? 1 : 0;
+    }
+    double Since(std::chrono::steady_clock::time_point t) const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(); }
+    // work: real compiling is going on (else it comes up only when this takes over 150 ms)
+    void Show(const char* title, uint32_t done, bool work)
+    {
+        if (mode == 0)
+            return;
+        if (!shown)
+        {
+            if (!work && mode != 1 && Since(t0) < 0.15)
+                return;
+            shown = true;
+            shownAt = std::chrono::steady_clock::now();
+            Log("gs renderer: precompile screen up (%u shader programs and pipelines to make)", total);
+        }
+        if (lastAt != std::chrono::steady_clock::time_point{} && Since(lastAt) < 0.03)
+            return;
+        lastAt = std::chrono::steady_clock::now();
+        if (mode == 1) // (held 3 s: the bar runs no faster than that)
+            done = std::min(done, uint32_t(total * std::min(1.0, Since(shownAt) / 3.0)));
+        uint32_t w = 0, h = 0;
+        PresenterOutputSize(w, h);
+        char detail[96];
+        snprintf(detail, sizeof detail, "%u / %u  \xB7  shader programs and pipelines", done, total);
+        if (BootScreenCompose(w, h, title, done, total, detail, Since(shownAt), px))
+            BootPresent(px, w, h);
+    }
+    // the bar full for a moment; a screen that came up stays at least 1.2 s (3.3 s when forced)
+    void Finish()
+    {
+        if (!shown)
+            return;
+        const double hold = mode == 1 ? 3.3 : 1.2;
+        while (Since(shownAt) < hold - 0.35)
+        {
+            Show("BUILDING PIPELINES", total, true);
+            PresenterPump();
+            Sleep(10);
+        }
+        const auto end = std::chrono::steady_clock::now();
+        while (Since(end) < 0.35)
+        {
+            Show("READY", total, true);
+            PresenterPump();
+            Sleep(10);
+        }
+        Log("gs renderer: precompile screen down after %.2f s", Since(shownAt));
+    }
+};
+
 UINT Scale();
 void PrecompilePsos();
+size_t PsoKeyCount();
 UINT ScaleY();
 
 bool Init()
@@ -873,8 +1036,45 @@ bool Init()
         return false;
 
     const auto compileT0 = std::chrono::steady_clock::now();
+    if (const char* dir = getenv("GT4_BOOT_SCREEN_PREVIEW"))
+        BootScreenPreview(dir);
+    std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
-    auto vs = Compile("vs", "vs_5_0"), ps = Compile("ps", "ps_5_0"), bvs = Compile("blitvs", "vs_5_0"), bps = Compile("blitps", "ps_5_0");
+    static const char* const kEntries[6][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" } };
+    ComPtr<ID3DBlob> codes[6];
+    BootScreen boot;
+    boot.total = uint32_t(6 + PsoKeyCount());
+    {
+        bool cached = true;
+        {
+            std::lock_guard lock(g_sc.m);
+            for (const auto& e : kEntries)
+                cached = cached && g_sc.code.count(e[0]);
+        }
+        if (cached)
+            for (int i = 0; i < 6; i++)
+                codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
+        else
+        {
+            // (the uber shader takes ~0.5 s a program: six threads, one each)
+            std::atomic<unsigned> left{ 6 };
+            std::thread threads[6];
+            for (int i = 0; i < 6; i++)
+                threads[i] = std::thread([&, i] {
+                    codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
+                    left--;
+                });
+            while (left)
+            {
+                boot.Show("COMPILING SHADERS", 6 - left, true);
+                PresenterPump(); // (this is the window's thread: it must answer, or it ghosts)
+                Sleep(5);
+            }
+            for (auto& t : threads)
+                t.join();
+        }
+    }
+    auto vs = codes[0], ps = codes[1], bvs = codes[2], bps = codes[3];
     if (!vs || !ps || !bvs || !bps)
         return false;
     static const D3D12_INPUT_ELEMENT_DESC layout[] = {
@@ -909,7 +1109,7 @@ bool Init()
     if (!Check(g_r.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&g_r.psoBlit)), "blit PSO"))
         return false;
     {
-        auto dvs = Compile("depthvs", "vs_5_0"), dps = Compile("depthps", "ps_5_0");
+        auto dvs = codes[4], dps = codes[5];
         if (!dvs || !dps)
             return false;
         D3D12_GRAPHICS_PIPELINE_STATE_DESC dd = pd;
@@ -929,6 +1129,22 @@ bool Init()
     g_texHeaps.spare = MakeTexHeap(); // (the first heap: made when the first texture comes, it takes this one)
     Log("gs renderer: shaders ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileT0).count());
     PrecompilePsos();
+    // With the screen up (or able to come up) the pipelines are all made before the game draws:
+    // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
+    // them to the worker threads while the game starts (the shader compile panel shows them).
+    if (boot.mode != 0)
+    {
+        while (g_act.aheadRunning)
+        {
+            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", 6 + g_act.aheadDone, g_act.aheadMade > 2);
+            if (boot.shown)
+                PresenterPump();
+            Sleep(2);
+        }
+        boot.Finish();
+        std::lock_guard lock(g_act.m);
+        g_act.aheadEnd = {}; // (all made before the game drew: nothing for the panel)
+    }
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1024 }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
@@ -1444,6 +1660,9 @@ void PrecompilePsos()
     auto loadedN = std::make_shared<std::atomic<unsigned>>(0);
     const unsigned threads = std::max(1u, std::min(3u, std::thread::hardware_concurrency() / 2));
     g_precompileLeft = threads;
+    g_act.aheadTotal = unsigned(keys->size());
+    g_act.aheadDone = 0;
+    g_act.aheadRunning = true;
     const auto t0 = std::chrono::steady_clock::now();
     for (unsigned t = 0; t < threads; t++)
         std::thread([=] {
@@ -1453,23 +1672,42 @@ void PrecompilePsos()
                 {
                     std::lock_guard lock(g_sc.m);
                     if (g_r.pso.count(key))
+                    {
+                        g_act.aheadDone++;
                         continue;
+                    }
                 }
                 bool loaded = false;
                 ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
                 *loadedN += loaded;
-                std::lock_guard lock(g_sc.m);
-                if (pso && !g_r.pso[key])
-                    g_r.pso[key] = pso;
+                g_act.aheadMade += !loaded;
+                {
+                    std::lock_guard lock(g_sc.m);
+                    if (pso && !g_r.pso[key])
+                        g_r.pso[key] = pso;
+                }
+                g_act.aheadDone++;
             }
             if (--g_precompileLeft == 0)
             {
+                {
+                    std::lock_guard lock(g_act.m);
+                    g_act.aheadEnd = std::chrono::steady_clock::now();
+                }
+                g_act.aheadRunning = false;
                 Log("gs renderer: %zu pipelines made ahead in %.0f ms (%u from the cache)", keys->size(),
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), loadedN->load());
                 if (g_sc.dirty)
                     SaveShaderCache();
             }
         }).detach();
+}
+
+size_t PsoKeyCount()
+{
+    std::set<uint32_t> all(std::begin(kKnownPsos), std::end(kKnownPsos));
+    all.insert(g_sc.keys.begin(), g_sc.keys.end());
+    return all.size();
 }
 
 // the pipeline for a draw: made ahead at boot (PrecompilePsos), else now (and kept in the cache)
@@ -1495,14 +1733,116 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     static double msAll = 0;
     const double ms = std::chrono::duration<double, std::milli>(g_sc.lastNew - t0).count();
     made_++, msAll += ms, g_hitch.psos++;
+    {
+        std::lock_guard alock(g_act.m);
+        g_act.drawMade++, g_act.drawMs += ms, g_act.lastKey = key, g_act.lastMs = ms, g_act.lastAt = g_sc.lastNew;
+    }
     Log("gs renderer: PSO %08X made while drawing in %.2f ms (%u so far, %.1f ms in all%s)", key, ms, made_, msAll, g_precompileLeft ? "; still making ahead" : "");
     return pso.Get();
+}
+
+// The shader compile panel: over the game's top left corner while pipelines are made (ahead, when
+// that was new work, or while drawing) and 4 s after. GT4_SHADER_PANEL=0 never, 2 always.
+struct ShaderPanel
+{
+    ComPtr<ID3D12Resource> tex;
+    D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
+    uint32_t w = 0, h = 0;
+    float scale = 0;
+    ShaderPanelInfo shown{};
+    bool have = false, told = false;
+    std::vector<uint8_t> px;
+} g_panel;
+
+bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
+{
+    return a.aheadDone == b.aheadDone && a.aheadTotal == b.aheadTotal && a.drawMade == b.drawMade && a.drawMs == b.drawMs && a.lastKey == b.lastKey &&
+           a.lastMs == b.lastMs && a.building == b.building;
+}
+
+void DrawShaderPanel(ID3D12GraphicsCommandList* list)
+{
+    static const int mode = getenv("GT4_SHADER_PANEL") ? atoi(getenv("GT4_SHADER_PANEL")) : 1;
+    if (mode == 0)
+        return;
+    ShaderPanelInfo info;
+    info.aheadDone = g_act.aheadDone, info.aheadTotal = g_act.aheadTotal, info.building = g_act.aheadRunning;
+    const auto now = std::chrono::steady_clock::now();
+    bool recent;
+    {
+        std::lock_guard lock(g_act.m);
+        info.drawMade = g_act.drawMade, info.drawMs = g_act.drawMs, info.lastKey = g_act.lastKey, info.lastMs = g_act.lastMs;
+        const bool madeAhead = g_act.aheadMade > 0 && (info.building || now - g_act.aheadEnd < std::chrono::seconds(4));
+        recent = madeAhead || (info.drawMade && now - g_act.lastAt < std::chrono::seconds(4));
+        info.building = info.building || (info.drawMade && now - g_act.lastAt < std::chrono::milliseconds(500));
+    }
+    if (mode != 2 && !recent)
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    if (!g_panel.have || scale != g_panel.scale || !SamePanel(info, g_panel.shown))
+    {
+        uint32_t w, h;
+        ShaderPanelCompose(scale, info, w, h, g_panel.px);
+        if (!g_panel.tex || w != g_panel.w || h != g_panel.h)
+        {
+            if (g_panel.tex)
+                g_r.uploads[g_r.frame].push_back(std::move(g_panel.tex)); // (pictures in flight still copy from it)
+            g_panel.tex = Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
+            g_panel.state = D3D12_RESOURCE_STATE_COPY_DEST;
+            g_panel.w = w, g_panel.h = h;
+        }
+        const UINT pitch = (w * 4 + 255) & ~255u;
+        ComPtr<ID3D12Resource> up = Buffer(UINT64(pitch) * h, D3D12_HEAP_TYPE_UPLOAD);
+        uint8_t* m = nullptr;
+        if (!up || FAILED(up->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+            return;
+        for (UINT y = 0; y < h; y++)
+            memcpy(m + size_t(y) * pitch, &g_panel.px[size_t(y) * w * 4], size_t(w) * 4);
+        up->Unmap(0, nullptr);
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = g_panel.tex.Get();
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        if (g_panel.state != D3D12_RESOURCE_STATE_COPY_DEST)
+        {
+            b.Transition.StateBefore = g_panel.state, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+            list->ResourceBarrier(1, &b);
+        }
+        D3D12_TEXTURE_COPY_LOCATION dst{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+        dst.SubresourceIndex = 0;
+        src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        list->ResourceBarrier(1, &b);
+        g_panel.state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        g_r.uploads[g_r.frame].push_back(std::move(up));
+        g_panel.shown = info, g_panel.scale = scale, g_panel.have = true;
+    }
+    const UINT x = UINT(16 * scale), y = UINT(16 * scale);
+    if (x + g_panel.w > bd.Width || y + g_panel.h > bd.Height)
+        return;
+    if (!g_panel.told)
+        g_panel.told = true, Log("gs renderer: shader compile panel shown (%u/%u made ahead, %u made while drawing)", info.aheadDone, info.aheadTotal, info.drawMade);
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = bb;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    list->ResourceBarrier(1, &b);
+    D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+    dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
+    list->CopyTextureRegion(&dst, x, y, 0, &src, nullptr);
+    std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+    list->ResourceBarrier(1, &b);
 }
 
 // a cache with new pipelines goes to disk once none have come for 3 s
 void MaybeSaveShaderCache()
 {
-    if (!g_sc.dirty || g_precompileLeft || g_sc.saving)
+    if (g_sc.off || !g_sc.dirty || g_precompileLeft || g_sc.saving)
         return;
     {
         std::lock_guard lock(g_sc.m);
@@ -2774,6 +3114,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         tt = &f2->second, Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 if (!win)
                     GrowTarget(list, *tt, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
+                DrawShaderPanel(list); // (this picture is presented here: the panel goes on it too)
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -2971,6 +3312,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         }
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
+    DrawShaderPanel(list);
     PresenterEndFrame();
     SeqCollect();
     if (!shadow)
