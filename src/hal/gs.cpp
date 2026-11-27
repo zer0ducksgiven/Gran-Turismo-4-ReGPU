@@ -92,7 +92,10 @@ std::unordered_map<uint64_t, TexEntry> g_texCache;
 hal::GsClut g_clut; // the CLUT buffer
 uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
 // decoded textures by a hash of TEX0, TEXA and the bytes of every page they were read from
-std::unordered_map<uint64_t, std::pair<std::shared_ptr<hal::GsTexture>, bool>> g_texByContent;
+// (first: the texture, null when the format has no decoder; second: decoded; used: g_buildSerial
+// of the frame that last looked it up)
+struct ContentEntry { std::shared_ptr<hal::GsTexture> first; bool second = false; uint64_t used = 0; };
+std::unordered_map<uint64_t, ContentEntry> g_texByContent;
 size_t g_texByContentBytes = 0; // their pixels (a 32-bit process: kept under 96 MB)
 // 16 lanes of 32-bit multiply-xorshift over the 8 KB page, folded to 64 bits: 64-bit multiplies
 // are library calls in a 32-bit build, and this ran on every texture whose pages were rewritten
@@ -557,10 +560,11 @@ void BackPrim(const hal::GsPrim& src)
                 }
             // GT4_NO_TEXCONTENT: decode every time (to rule the content cache out)
             static const bool noContent = getenv("GT4_NO_TEXCONTENT") != nullptr;
-            static std::pair<std::shared_ptr<hal::GsTexture>, bool> fresh;
+            static ContentEntry fresh;
             if (noContent)
                 fresh = {};
             auto& known = noContent ? fresh : g_texByContent[h];
+            known.used = g_buildSerial;
             if (!known.second)
             {
                 auto t = std::make_shared<hal::GsTexture>();
@@ -855,12 +859,14 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
     // read again (the sun's test, every frame) keep the copy from a few frames back: waiting for
     // the renderer every frame halved the race's frame rate.
     if (fresh && bytes != 1 && SyncReadback(lock, sbp))
-        Log("gs readback: drawn this frame, waited for the renderer");
+        if (static int told = 0; told < 20) // (every frame in a race: the sun's test)
+            told++, Log("gs readback: drawn this frame, waited for the renderer");
     const RbDrawn* drawn = nullptr;
     for (const RbDrawn& d : g_rbDrawn)
         if (d.r.bp == sbp && d.r.bw == sbw && d.r.psm == spsm)
             drawn = &d;
-    Log("gs readback: sbp %X sbw %u spsm %X pos %u,%u size %ux%u qwc %u to %p", sbp, sbw, spsm, sx, sy, w, h, qwc, (void*)dst);
+    if (static int told = 0; told < 20) // (every frame in a race)
+        told++, Log("gs readback: sbp %X sbw %u spsm %X pos %u,%u size %ux%u qwc %u to %p", sbp, sbw, spsm, sx, sy, w, h, qwc, (void*)dst);
     uint8_t* end = dst + size_t(qwc) * 16;
     memset(dst, 0, size_t(qwc) * 16);
     for (uint32_t y = 0; y < h; y++)
@@ -1202,10 +1208,42 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
     g_building.textures.reserve(textures + textures / 4);
     g_buildSerial++;
+    // Over their limits the caches lose what has gone unused longest, not everything: clearing
+    // them made the next frame decode and hash every texture in use again. In a race some ~2 MB
+    // textures come new every frame (drawn into, then read), which filled the content cache every
+    // 50 frames or so, and each clear made a late frame.
     if (g_texCache.size() > 2048)
-        g_texCache.clear();
+    {
+        for (auto it = g_texCache.begin(); it != g_texCache.end();)
+            if (it->second.frame == ~0ull || it->second.frame + 120 < g_buildSerial)
+                it = g_texCache.erase(it);
+            else
+                ++it;
+        if (g_texCache.size() > 1536) // (all in recent use: as before)
+            g_texCache.clear();
+    }
     if (g_texByContentBytes > (96u << 20))
-        g_texByContent.clear(), g_texByContentBytes = 0;
+    {
+        // held by nothing else (no key entry, no frame), oldest first, down to 64 MB; then the
+        // oldest of the rest if that was not enough
+        static std::vector<std::pair<uint64_t, uint64_t>> order; // (used, content hash)
+        order.clear();
+        for (const auto& [h, c] : g_texByContent)
+            order.push_back({ c.used + (c.first && c.first.use_count() > 1 ? (1ull << 40) : 0), h });
+        std::sort(order.begin(), order.end());
+        for (const auto& [used, h] : order)
+        {
+            if (g_texByContentBytes <= (64u << 20))
+                break;
+            auto it = g_texByContent.find(h);
+            if (it->second.first)
+                g_texByContentBytes -= it->second.first->pixels.size() * 4;
+            g_texByContent.erase(it);
+        }
+        static unsigned n = 0;
+        if (++n <= 20)
+            Log("gs: texture content cache trimmed to %zu MB (%zu kept)", g_texByContentBytes >> 20, g_texByContent.size());
+    }
 }
 
 bool GsWaitFrame(unsigned ms)

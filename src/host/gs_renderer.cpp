@@ -28,6 +28,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "hal/gs.h"
@@ -322,13 +323,19 @@ struct Depth
     UINT w = 0, h = 0; // GS pixels held, as Target
 };
 
+// GT4_HITCH=ms: a picture that takes longer is logged with what it made (hitch hunting)
+struct HitchCounts { unsigned textures, uploadKb, psos, targets, selfCopies, released; double texMs, releaseMs, createMs, bufMs, copyMs, targetMs; };
+HitchCounts g_hitch{};
+
 struct Texture
 {
     ComPtr<ID3D12Resource> tex;
     UINT srv = 0;
     uint64_t hash = 0;
     uint64_t lastUse = 0;
+    uint32_t bytes = 0; // (counted in g_texBytes)
 };
+uint64_t g_texBytes = 0; // the GS textures g_r.textures holds
 
 struct Renderer
 {
@@ -352,7 +359,7 @@ struct Renderer
     UINT abSinkRtv = 0;
     // targets as they were before a draw that reads them (SelfCopy), one per size: a draw's view is
     // read when the GPU runs it, so a copy's view must not be pointed elsewhere later in the frame
-    struct SelfCopyTex { Target t; uint64_t lastUse = 0; };
+    struct SelfCopyTex { Target t; std::chrono::steady_clock::time_point lastUse{}; };
     std::map<uint64_t, SelfCopyTex> selfCopies; // by width << 32 | height
     ComPtr<ID3D12Resource> vb[kFrames];
     Vertex* vbMapped[kFrames] = {};
@@ -454,6 +461,192 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
     return r;
 }
 
+// GS textures as placed resources in heaps made ahead (64 MB each), in blocks of power-of-two size
+// classes (4 KB to 4 MB; larger ones are committed). A committed resource of its own was ~55% of
+// a texture's cost (an allocation in the driver and the kernel each time), and a race start or a
+// replay cut brings 50-100 in at once; one took 50 ms. A block goes back to its class's free list
+// when the resource is destroyed (a private-data object the resource releases), which is after
+// the frames that read it retired (textures are let go through ReleaseLater or the frame's list).
+struct TexHeaps
+{
+    static constexpr UINT64 kHeap = 64ull << 20;
+    static constexpr int kMinShift = 12, kMaxShift = 22;
+    std::mutex m;
+    std::vector<ComPtr<ID3D12Heap>> heaps;
+    ComPtr<ID3D12Heap> spare;      // the next heap, made ahead on a thread (a 64 MB heap took 35 ms)
+    bool making = false;           // spare on its way
+    std::unordered_map<uint32_t, D3D12_RESOURCE_ALLOCATION_INFO> info; // by w << 16 | h (asking took 0.5-2 ms)
+    UINT64 bump = kHeap; // in heaps.back()
+    struct Block { ID3D12Heap* heap; UINT64 off; };
+    std::vector<Block> free[kMaxShift - kMinShift + 1];
+    bool off = false; // GT4_TEX_PLACED=0, or a heap could not be made
+} g_texHeaps;
+
+// returns the block when the resource holding it goes
+struct BlockReturn final : IUnknown
+{
+    std::atomic<ULONG> refs{ 1 };
+    TexHeaps::Block block;
+    int cls;
+    BlockReturn(TexHeaps::Block b, int c) : block(b), cls(c) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override
+    {
+        if (id == __uuidof(IUnknown))
+        {
+            *out = static_cast<IUnknown*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        const ULONG n = --refs;
+        if (n == 0)
+        {
+            {
+                std::lock_guard lock(g_texHeaps.m);
+                g_texHeaps.free[cls].push_back(block);
+            }
+            delete this;
+        }
+        return n;
+    }
+};
+// {6E2B6C1A-7E44-4D63-9A0C-2B1F3B8D5A11}
+constexpr GUID kBlockReturnGuid = { 0x6e2b6c1a, 0x7e44, 0x4d63, { 0x9a, 0x0c, 0x2b, 0x1f, 0x3b, 0x8d, 0x5a, 0x11 } };
+
+ComPtr<ID3D12Heap> MakeTexHeap()
+{
+    D3D12_HEAP_DESC hd{};
+    hd.SizeInBytes = TexHeaps::kHeap;
+    hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+    ComPtr<ID3D12Heap> heap;
+    if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
+        return nullptr;
+    return heap;
+}
+
+// a GS texture (RGBA8, copied into, then read): placed when it fits a class (any thread)
+ComPtr<ID3D12Resource> GsTexture2D(UINT w, UINT h)
+{
+    static const bool off = [] { const char* e = getenv("GT4_TEX_PLACED"); return e && atoi(e) == 0; }();
+    if (off || g_texHeaps.off)
+        return Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM);
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = w;
+    rd.Height = h;
+    rd.DepthOrArraySize = rd.MipLevels = 1;
+    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rd.SampleDesc.Count = 1;
+    rd.Alignment = D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT;
+    const auto tA = std::chrono::steady_clock::now();
+    D3D12_RESOURCE_ALLOCATION_INFO ai{};
+    {
+        std::unique_lock lock(g_texHeaps.m);
+        const auto known = g_texHeaps.info.find(w << 16 | h);
+        if (known != g_texHeaps.info.end())
+            ai = known->second;
+        else
+        {
+            lock.unlock();
+            ai = g_r.device->GetResourceAllocationInfo(0, 1, &rd);
+            if (ai.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT)
+            {
+                rd.Alignment = 0;
+                ai = g_r.device->GetResourceAllocationInfo(0, 1, &rd);
+            }
+            lock.lock();
+            g_texHeaps.info[w << 16 | h] = ai;
+        }
+    }
+    if (ai.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT)
+        rd.Alignment = 0;
+    int cls = 0;
+    while ((1ull << (TexHeaps::kMinShift + cls)) < ai.SizeInBytes || (1ull << (TexHeaps::kMinShift + cls)) < ai.Alignment)
+        cls++;
+    if (TexHeaps::kMinShift + cls > TexHeaps::kMaxShift)
+        return Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM);
+    const UINT64 size = 1ull << (TexHeaps::kMinShift + cls);
+    TexHeaps::Block b{};
+    {
+        std::lock_guard lock(g_texHeaps.m);
+        auto& fl = g_texHeaps.free[cls];
+        if (!fl.empty())
+            b = fl.back(), fl.pop_back();
+        else
+        {
+            // a block starts on a multiple of its size (classes of all sizes share a heap; a 256 KB
+            // block after a 4 KB one sat off its 64 KB alignment and CreatePlacedResource refused it)
+            g_texHeaps.bump = (g_texHeaps.bump + size - 1) & ~(size - 1);
+            if (g_texHeaps.bump + size > TexHeaps::kHeap)
+            {
+                ComPtr<ID3D12Heap> heap = std::move(g_texHeaps.spare);
+                if (!heap)
+                    heap = MakeTexHeap();
+                if (heap && !g_texHeaps.making)
+                {
+                    g_texHeaps.making = true;
+                    std::thread([] {
+                        ComPtr<ID3D12Heap> next = MakeTexHeap();
+                        std::lock_guard lock(g_texHeaps.m);
+                        g_texHeaps.spare = std::move(next);
+                        g_texHeaps.making = false;
+                    }).detach();
+                }
+                if (!heap)
+                {
+                    g_texHeaps.off = true;
+                    Log("gs renderer: no texture heap could be made; textures are committed resources");
+                    return Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM);
+                }
+                g_texHeaps.heaps.push_back(heap);
+                g_texHeaps.bump = 0;
+                static int told = 0;
+                if (told < 20)
+                {
+                    char fls[256];
+                    int at = 0;
+                    for (int c = 0; c <= TexHeaps::kMaxShift - TexHeaps::kMinShift && at < 240; c++)
+                        at += snprintf(fls + at, sizeof(fls) - at, " %zu", g_texHeaps.free[c].size());
+                    told++, Log("gs renderer: texture heap %zu made (%llu MB) for a %ux%u texture (class %d); free blocks by class:%s", g_texHeaps.heaps.size(), (unsigned long long)(TexHeaps::kHeap >> 20), w, h, cls, fls);
+                }
+            }
+            b = { g_texHeaps.heaps.back().Get(), g_texHeaps.bump };
+            g_texHeaps.bump += size;
+        }
+    }
+    ComPtr<ID3D12Resource> r;
+    const auto tB = std::chrono::steady_clock::now();
+    const HRESULT placed = g_r.device->CreatePlacedResource(b.heap, b.off, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&r));
+    if (static const bool timing = getenv("GT4_TEX_TIMING") != nullptr; timing)
+    {
+        const auto tC = std::chrono::steady_clock::now();
+        const double all = std::chrono::duration<double, std::milli>(tC - tA).count();
+        if (all > 0.5)
+            Log("gs renderer: texture %ux%u (class %llu KB) took %.2f ms: info and block %.2f, placed %.2f", w, h, (unsigned long long)(size >> 10), all,
+                std::chrono::duration<double, std::milli>(tB - tA).count(), std::chrono::duration<double, std::milli>(tC - tB).count());
+    }
+    if (FAILED(placed))
+    {
+        std::lock_guard lock(g_texHeaps.m);
+        g_texHeaps.free[cls].push_back(b);
+        static int told = 0;
+        if (told < 20)
+            told++, Log("gs renderer: placed %ux%u texture refused (%08X); committed", w, h, unsigned(placed));
+        return Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM);
+    }
+    BlockReturn* ret = new BlockReturn(b, cls);
+    r->SetPrivateDataInterface(kBlockReturnGuid, ret); // (the resource holds it now)
+    ret->Release();
+    return r;
+}
+
 void MakeSrv(ID3D12Resource* res, UINT slot, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM)
 {
     D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
@@ -464,18 +657,180 @@ void MakeSrv(ID3D12Resource* res, UINT slot, DXGI_FORMAT format = DXGI_FORMAT_R8
     g_r.device->CreateShaderResourceView(res, &sd, SrvCpu(slot));
 }
 
+// The shader cache (gt4_shaders.cache beside the exe): the compiled shaders, the keys of every
+// pipeline made so far, and the driver's own compiled pipelines (an ID3D12PipelineLibrary). Boot
+// compiled the shaders from source (0.6 s) and each pipeline was made the first time a draw needed
+// it, a stall in the middle of play: 0.1 ms with the driver's cache warm, tens of ms cold (a new
+// driver, a new PC). Now the pipelines known (kKnownPsos, from test runs, plus those in the file)
+// are made at boot on worker threads, from the library when it still fits the driver.
+struct ShaderCache
+{
+    uint64_t textHash = 0;
+    std::map<std::string, std::vector<uint8_t>> code; // by entry point
+    std::set<uint32_t> keys;
+    std::vector<uint8_t> library; // as read (the library reads from it while it lives)
+    std::set<uint32_t> stored;     // keys in lib (two threads can make one pipeline: the second store would fail)
+    ComPtr<ID3D12PipelineLibrary> lib;
+    std::mutex m;                  // keys, lib, g_r.pso
+    std::atomic<bool> dirty{ false }; // keys or pipelines not yet written
+    bool stale = false;            // a pipeline the library has under its name no longer fits: write none
+    std::chrono::steady_clock::time_point lastNew{};
+    std::atomic<bool> saving{ false };
+} g_sc;
+constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 1; // 'GTSC'
+
+std::wstring CachePath()
+{
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    std::wstring w(path, n);
+    const size_t slash = w.find_last_of(L"\\/");
+    return (slash == std::wstring::npos ? std::wstring() : w.substr(0, slash + 1)) + L"gt4_shaders.cache";
+}
+
+uint64_t Fnv(const void* p, size_t n, uint64_t h = 0xCBF29CE484222325ull)
+{
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ static_cast<const uint8_t*>(p)[i]) * 0x100000001B3ull;
+    return h;
+}
+
+// the file: magic, version, text hash, then sections (u32 count of shaders: name, size, bytes; u32
+// count of keys; u64 library size, bytes), all little endian
+void LoadShaderCache()
+{
+    g_sc.textHash = Fnv(kShader, strlen(kShader), Fnv(&kCacheVersion, 4));
+    const HANDLE h = CreateFileW(CachePath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        Log("gs renderer: no shader cache yet; the shaders compile (and the cache is written once the game has drawn)");
+        return;
+    }
+    LARGE_INTEGER size{};
+    GetFileSizeEx(h, &size);
+    std::vector<uint8_t> all(size_t(std::min<LONGLONG>(size.QuadPart, 256ll << 20)));
+    DWORD got = 0;
+    const bool ok = size.QuadPart < (256ll << 20) && ReadFile(h, all.data(), DWORD(all.size()), &got, nullptr) && got == all.size();
+    CloseHandle(h);
+    size_t at = 0;
+    const auto take = [&](void* to, size_t n) {
+        if (n > all.size() - at)
+            return false;
+        memcpy(to, all.data() + at, n);
+        at += n;
+        return true;
+    };
+    uint32_t magic = 0, version = 0, count = 0;
+    uint64_t hash = 0;
+    if (!ok || !take(&magic, 4) || !take(&version, 4) || !take(&hash, 8) || magic != kCacheMagic || version != kCacheVersion)
+    {
+        Log("gs renderer: the shader cache is unreadable; starting it again");
+        return;
+    }
+    const bool sameText = hash == g_sc.textHash;
+    if (!take(&count, 4))
+        return;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint32_t nameLen = 0, codeLen = 0;
+        std::string name;
+        if (!take(&nameLen, 4) || nameLen > 64)
+            return;
+        name.resize(nameLen);
+        if (!take(name.data(), nameLen) || !take(&codeLen, 4) || codeLen > all.size() - at)
+            return;
+        if (sameText)
+            g_sc.code[name].assign(all.begin() + at, all.begin() + at + codeLen);
+        at += codeLen;
+    }
+    if (!take(&count, 4))
+        return;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        uint32_t key = 0;
+        if (!take(&key, 4))
+            return;
+        g_sc.keys.insert(key);
+    }
+    uint64_t libLen = 0;
+    if (take(&libLen, 8) && libLen <= all.size() - at && sameText)
+        g_sc.library.assign(all.begin() + at, all.begin() + size_t(at + libLen));
+    Log("gs renderer: shader cache: %zu shaders%s, %zu pipelines known, library %zu KB", g_sc.code.size(), sameText ? "" : " (old shader text: compiling)", g_sc.keys.size(), g_sc.library.size() >> 10);
+}
+
+// written on a thread of its own (the library's Serialize under the lock, the file after)
+void SaveShaderCache()
+{
+    if (g_sc.saving.exchange(true))
+        return;
+    std::vector<uint8_t> out;
+    const auto put = [&](const void* p, size_t n) { out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
+    {
+        std::lock_guard lock(g_sc.m);
+        g_sc.dirty = false;
+        put(&kCacheMagic, 4), put(&kCacheVersion, 4), put(&g_sc.textHash, 8);
+        uint32_t count = uint32_t(g_sc.code.size());
+        put(&count, 4);
+        for (const auto& [name, code] : g_sc.code)
+        {
+            const uint32_t nameLen = uint32_t(name.size()), codeLen = uint32_t(code.size());
+            put(&nameLen, 4), put(name.data(), nameLen), put(&codeLen, 4), put(code.data(), codeLen);
+        }
+        count = uint32_t(g_sc.keys.size());
+        put(&count, 4);
+        for (const uint32_t k : g_sc.keys)
+            put(&k, 4);
+        uint64_t libLen = g_sc.lib && !g_sc.stale ? g_sc.lib->GetSerializedSize() : 0;
+        const size_t libAt = out.size() + 8;
+        put(&libLen, 8);
+        out.resize(libAt + size_t(libLen));
+        if (libLen && FAILED(g_sc.lib->Serialize(out.data() + libAt, size_t(libLen))))
+        {
+            out.resize(libAt);
+            libLen = 0;
+            memcpy(out.data() + libAt - 8, &libLen, 8);
+        }
+    }
+    std::thread([out = std::move(out)] {
+        const std::wstring path = CachePath(), temp = path + L".new";
+        const HANDLE h = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        DWORD wrote = 0;
+        bool ok = h != INVALID_HANDLE_VALUE && WriteFile(h, out.data(), DWORD(out.size()), &wrote, nullptr) && wrote == out.size();
+        if (h != INVALID_HANDLE_VALUE)
+            CloseHandle(h);
+        ok = ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+        static int told = 0;
+        if (told < 20)
+            told++, Log("gs renderer: shader cache %s (%zu KB)", ok ? "written" : "NOT written", out.size() >> 10);
+        g_sc.saving = false;
+    }).detach();
+}
+
 ComPtr<ID3DBlob> Compile(const char* entry, const char* target)
 {
+    if (const auto c = g_sc.code.find(entry); c != g_sc.code.end())
+    {
+        ComPtr<ID3DBlob> code;
+        if (SUCCEEDED(D3DCreateBlob(c->second.size(), &code)))
+        {
+            memcpy(code->GetBufferPointer(), c->second.data(), c->second.size());
+            return code;
+        }
+    }
     ComPtr<ID3DBlob> code, errors;
     if (FAILED(D3DCompile(kShader, strlen(kShader), "gs", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
     {
         Log("gs renderer: shader %s: %s", entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?");
         return nullptr;
     }
+    const uint8_t* b = static_cast<const uint8_t*>(code->GetBufferPointer());
+    g_sc.code[entry].assign(b, b + code->GetBufferSize());
+    g_sc.dirty = true;
     return code;
 }
 
 UINT Scale();
+void PrecompilePsos();
 UINT ScaleY();
 
 bool Init()
@@ -517,6 +872,8 @@ bool Init()
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
         return false;
 
+    const auto compileT0 = std::chrono::steady_clock::now();
+    LoadShaderCache();
     auto vs = Compile("vs", "vs_5_0"), ps = Compile("ps", "ps_5_0"), bvs = Compile("blitvs", "vs_5_0"), bps = Compile("blitps", "ps_5_0");
     if (!vs || !ps || !bvs || !bps)
         return false;
@@ -569,6 +926,9 @@ bool Init()
         if (!Check(g_r.device->CreateGraphicsPipelineState(&dd, IID_PPV_ARGS(&g_r.psoDepthCopy)), "depth copy PSO"))
             return false;
     }
+    g_texHeaps.spare = MakeTexHeap(); // (the first heap: made when the first texture comes, it takes this one)
+    Log("gs renderer: shaders ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileT0).count());
+    PrecompilePsos();
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1024 }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
@@ -653,6 +1013,7 @@ UINT AllocSrv()
             {
                 g_r.freeSrv.push_back(it->second.srv);
                 dead.push_back(std::move(it->second.tex));
+                g_texBytes -= it->second.bytes;
                 it = g_r.textures.erase(it);
             }
             else
@@ -755,6 +1116,7 @@ Target* ShownTarget(uint32_t fbp)
 // A frame buffer target of w x h GS pixels, cleared (black, alpha bytes 0)
 Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
+    g_hitch.targets++;
     Target t;
     t.rtv = g_r.nextRtv++;
     t.abRtv = g_r.nextRtv++;
@@ -768,6 +1130,7 @@ Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h)
 void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bool keep)
 {
     const UINT s = Scale(), sy = ScaleY();
+    struct Timed { std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(); ~Timed() { g_hitch.targetMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } timed;
     Target old = t;
     const float black[4] = { 0, 0, 0, 1 }, none[4] = { 0, 0, 0, 0 };
     const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } }, zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
@@ -954,11 +1317,11 @@ bool BlendFloors(unsigned blend)
     return (a == 1 && b == 2 && d != 0) || (a == 2 && b == 1 && d == 1);
 }
 
-ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned mask)
+// key: blend | ztst << 12 | zwrite << 14 | mask << 15
+D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
 {
-    ComPtr<ID3D12PipelineState>& pso = g_r.pso[blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15];
-    if (pso)
-        return pso.Get();
+    const unsigned blend = key & 0xFFF, ztst = (key >> 12) & 3, mask = key >> 15;
+    const bool zwrite = (key >> 14) & 1;
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = g_r.pd;
     pd.VS = { g_r.vsCode->GetBufferPointer(), g_r.vsCode->GetBufferSize() };
     pd.PS = { g_r.psCode->GetBufferPointer(), g_r.psCode->GetBufferSize() };
@@ -1005,8 +1368,148 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     pd.DepthStencilState.DepthEnable = ztst != 1 || zwrite;
     pd.DepthStencilState.DepthFunc = ztst == 2 ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : ztst == 3 ? D3D12_COMPARISON_FUNC_GREATER : D3D12_COMPARISON_FUNC_ALWAYS;
     pd.DepthStencilState.DepthWriteMask = zwrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-    Check(g_r.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)), "primitive PSO");
+    return pd;
+}
+
+// from the library when it has it, else made and stored there (any thread)
+ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
+{
+    const D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = PsoDesc(key);
+    wchar_t name[10] = L"p";
+    for (int d = 0; d < 8; d++)
+        name[1 + d] = L"0123456789ABCDEF"[(key >> (28 - 4 * d)) & 15];
+    name[9] = 0;
+    ComPtr<ID3D12PipelineState> pso;
+    loaded = false;
+    if (g_sc.lib)
+    {
+        std::lock_guard lock(g_sc.m);
+        loaded = SUCCEEDED(g_sc.lib->LoadGraphicsPipeline(name, &pd, IID_PPV_ARGS(&pso)));
+        if (loaded)
+            g_sc.stored.insert(key);
+    }
+    if (!loaded)
+    {
+        if (!Check(g_r.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)), "primitive PSO"))
+            return nullptr;
+        std::lock_guard lock(g_sc.m);
+        if (g_sc.lib && g_sc.stored.insert(key).second && FAILED(g_sc.lib->StorePipeline(name, pso.Get())))
+            g_sc.stale = true; // (a stale one has the name: the PSO still works; the next save leaves the library out)
+        g_sc.dirty = true;
+    }
+    return pso;
+}
+
+// pipelines seen in test runs (menus, races, replays): made at boot even with no cache file
+constexpr uint32_t kKnownPsos[] = {
+    0x0007E000, 0x0007D000, 0x0007A158, 0x00079164, 0x00079000, 0x00045000, 0x00042000, 0x00041000, 0x0003E144, 0x0003A344,
+    0x0003A144, 0x00039364, 0x00039348, 0x00039344, 0x00039000, 0x00005000, 0x00001000, 0x0003E344, 0x0003E000, 0x00039368,
+    0x0007E144, 0x0007A144, 0x0007A000, 0x000795A9, 0x00079158, 0x00079148, 0x00042144, 0x00041144, 0x0003D000, 0x0003A148,
+    0x00039168, 0x00039164, 0x00039144, 0x00021364, 0x00011364, 0x00009364, 0x00005144, 0x0007A168, 0x000791A8, 0x00079188,
+    0x0003A000, 0x0003A348, 0x00039321, 0x000415A9, 0x00041188, 0x0003A158,
+};
+std::atomic<unsigned> g_precompileLeft{ 0 };
+
+void PrecompilePsos()
+{
+    if (getenv("GT4_PSO_PRECOMPILE") && atoi(getenv("GT4_PSO_PRECOMPILE")) == 0)
+        return;
+    {
+        ComPtr<ID3D12Device1> d1;
+        if (SUCCEEDED(g_r.device->QueryInterface(IID_PPV_ARGS(&d1))))
+        {
+            HRESULT hr = E_FAIL;
+            if (!g_sc.library.empty())
+                hr = d1->CreatePipelineLibrary(g_sc.library.data(), g_sc.library.size(), IID_PPV_ARGS(&g_sc.lib));
+            if (FAILED(hr))
+            {
+                if (!g_sc.library.empty())
+                    Log("gs renderer: the cached pipelines do not fit this driver (%08X); making them again", unsigned(hr));
+                g_sc.library.clear();
+                if (FAILED(d1->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&g_sc.lib))))
+                    g_sc.lib.Reset();
+            }
+        }
+    }
+    auto keys = std::make_shared<std::vector<uint32_t>>();
+    {
+        std::set<uint32_t> all(std::begin(kKnownPsos), std::end(kKnownPsos));
+        all.insert(g_sc.keys.begin(), g_sc.keys.end());
+        if (all.size() > g_sc.keys.size())
+            g_sc.dirty = true;
+        g_sc.keys = all;
+        keys->assign(all.begin(), all.end());
+    }
+    auto next = std::make_shared<std::atomic<size_t>>(0);
+    auto loadedN = std::make_shared<std::atomic<unsigned>>(0);
+    const unsigned threads = std::max(1u, std::min(3u, std::thread::hardware_concurrency() / 2));
+    g_precompileLeft = threads;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (unsigned t = 0; t < threads; t++)
+        std::thread([=] {
+            for (size_t i; (i = (*next)++) < keys->size();)
+            {
+                const uint32_t key = (*keys)[i];
+                {
+                    std::lock_guard lock(g_sc.m);
+                    if (g_r.pso.count(key))
+                        continue;
+                }
+                bool loaded = false;
+                ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
+                *loadedN += loaded;
+                std::lock_guard lock(g_sc.m);
+                if (pso && !g_r.pso[key])
+                    g_r.pso[key] = pso;
+            }
+            if (--g_precompileLeft == 0)
+            {
+                Log("gs renderer: %zu pipelines made ahead in %.0f ms (%u from the cache)", keys->size(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), loadedN->load());
+                if (g_sc.dirty)
+                    SaveShaderCache();
+            }
+        }).detach();
+}
+
+// the pipeline for a draw: made ahead at boot (PrecompilePsos), else now (and kept in the cache)
+ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned mask)
+{
+    const uint32_t key = blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15;
+    {
+        std::lock_guard lock(g_sc.m);
+        if (const auto it = g_r.pso.find(key); it != g_r.pso.end() && it->second)
+            return it->second.Get();
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    bool loaded = false;
+    ComPtr<ID3D12PipelineState> made = MakePso(key, loaded);
+    std::lock_guard lock(g_sc.m);
+    ComPtr<ID3D12PipelineState>& pso = g_r.pso[key];
+    if (!pso)
+        pso = made;
+    if (g_sc.keys.insert(key).second)
+        g_sc.dirty = true;
+    g_sc.lastNew = std::chrono::steady_clock::now();
+    static unsigned made_ = 0;
+    static double msAll = 0;
+    const double ms = std::chrono::duration<double, std::milli>(g_sc.lastNew - t0).count();
+    made_++, msAll += ms, g_hitch.psos++;
+    Log("gs renderer: PSO %08X made while drawing in %.2f ms (%u so far, %.1f ms in all%s)", key, ms, made_, msAll, g_precompileLeft ? "; still making ahead" : "");
     return pso.Get();
+}
+
+// a cache with new pipelines goes to disk once none have come for 3 s
+void MaybeSaveShaderCache()
+{
+    if (!g_sc.dirty || g_precompileLeft || g_sc.saving)
+        return;
+    {
+        std::lock_guard lock(g_sc.m);
+        if (std::chrono::steady_clock::now() - g_sc.lastNew < std::chrono::seconds(3))
+            return;
+    }
+    std::thread(SaveShaderCache).detach();
 }
 
 void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
@@ -1044,13 +1547,15 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
 {
     const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
-    // sizes of grown targets nothing copies any more go once the frames in flight are done with them
-    static uint64_t sweptAt = 0;
-    if (g_r.number - sweptAt > 600)
+    // sizes of grown targets nothing has copied for 10 s go once the frames in flight are done with
+    // them (counted in pictures, 600 was under a second with in-betweens: copies were made again)
+    const auto now = std::chrono::steady_clock::now();
+    static std::chrono::steady_clock::time_point sweptAt{};
+    if (now - sweptAt > std::chrono::seconds(10))
     {
-        sweptAt = g_r.number;
+        sweptAt = now;
         for (auto it = g_r.selfCopies.begin(); it != g_r.selfCopies.end();)
-            if (g_r.number - it->second.lastUse > 600)
+            if (now - it->second.lastUse > std::chrono::seconds(10))
             {
                 g_r.uploads[g_r.frame].push_back(it->second.t.tex);
                 g_r.deadSrv[g_r.frame].push_back(it->second.t.srv);
@@ -1063,18 +1568,60 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
     Target& c = sc.t;
     if (!c.tex)
     {
+        g_hitch.selfCopies++;
         c.tex = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
         c.state = D3D12_RESOURCE_STATE_COPY_DEST;
         c.srv = AllocSrv();
         MakeSrv(c.tex.Get(), c.srv);
     }
-    sc.lastUse = g_r.number;
+    sc.lastUse = now;
     Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     c.w = t.w, c.h = t.h;
     return c;
+}
+
+// Texture uploads go through one persistently mapped upload buffer per frame slot (reused once the
+// slot's picture is done) instead of a buffer of their own: making and freeing a committed buffer
+// per texture was ~40% of a texture's cost, and a race start or a replay cut brings in 50-75 new
+// textures in one frame (20-35 ms pictures)
+struct UploadRing { ComPtr<ID3D12Resource> buf; uint8_t* map = nullptr; UINT64 size = 0, used = 0; };
+UploadRing g_ring[kFrames];
+// room for bytes in this slot's ring (512-aligned, as texture copies need): its buffer and offset
+std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
+{
+    UploadRing& r = g_ring[g_r.frame];
+    UINT64 off = (r.used + 511) & ~UINT64(511);
+    if (!r.buf || off + bytes > r.size)
+    {
+        if (r.buf)
+            g_r.uploads[g_r.frame].push_back(r.buf); // (copies recorded from it still run)
+        r.size = std::max<UINT64>(std::max<UINT64>(r.size * 2, 8u << 20), bytes);
+        r.buf = Buffer(r.size, D3D12_HEAP_TYPE_UPLOAD);
+        r.buf->Map(0, nullptr, reinterpret_cast<void**>(&r.map));
+        off = 0;
+    }
+    r.used = off + bytes;
+    at = r.map + off;
+    return { r.buf.Get(), off };
+}
+
+// the copy of a texture's pixels into its new resource, from the ring
+void RecordUpload(ID3D12GraphicsCommandList* list, ID3D12Resource* tex, ID3D12Resource* from, UINT64 off, UINT tw, UINT th, UINT pitch)
+{
+    D3D12_TEXTURE_COPY_LOCATION dst{ tex, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+    D3D12_TEXTURE_COPY_LOCATION src{ from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+    src.PlacedFootprint.Offset = off;
+    src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tw, th, 1, pitch };
+    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = tex;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    list->ResourceBarrier(1, &b);
 }
 
 // A texture for TEX0, decoded from local memory: 32/24/16-bit colour, and 8/4-bit indices through the CLUT.
@@ -1090,31 +1637,30 @@ UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
         it->second.lastUse = g_r.number;
         return it->second.srv;
     }
+    const auto texT0 = std::chrono::steady_clock::now();
+    struct TexTime { std::chrono::steady_clock::time_point t0; ~TexTime() { g_hitch.texMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); } } texTime{ texT0 };
     Texture& t = g_r.textures[key];
+    g_hitch.textures++, g_hitch.uploadKb += tw * th * 4 / 1024;
     t.hash = hash;
     t.lastUse = g_r.number;
-    t.tex = Texture2D(tw, th, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
+    const auto ms = [](std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };
+    auto c0 = std::chrono::steady_clock::now();
+    t.tex = GsTexture2D(tw, th);
+    g_texBytes += uint64_t(tw) * th * 4 - t.bytes, t.bytes = tw * th * 4;
+    g_hitch.createMs += ms(c0);
     if (!t.srv)
         t.srv = AllocSrv();
     MakeSrv(t.tex.Get(), t.srv);
     const UINT pitch = (tw * 4 + 255) & ~255u;
-    auto up = Buffer(UINT64(pitch) * th, D3D12_HEAP_TYPE_UPLOAD);
+    c0 = std::chrono::steady_clock::now();
     uint8_t* p;
-    up->Map(0, nullptr, reinterpret_cast<void**>(&p));
+    const auto [from, off] = RingAlloc(UINT64(pitch) * th, p);
+    g_hitch.bufMs += ms(c0);
+    c0 = std::chrono::steady_clock::now();
     for (uint32_t y = 0; y < th; y++)
         memcpy(p + size_t(y) * pitch, &pixels[size_t(y) * tw], tw * 4);
-    up->Unmap(0, nullptr);
-    D3D12_TEXTURE_COPY_LOCATION dst{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-    D3D12_TEXTURE_COPY_LOCATION src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
-    src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tw, th, 1, pitch };
-    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-    D3D12_RESOURCE_BARRIER b{};
-    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    b.Transition.pResource = t.tex.Get();
-    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    list->ResourceBarrier(1, &b);
-    g_r.uploads[g_r.frame].push_back(up);
+    g_hitch.copyMs += ms(c0);
+    RecordUpload(list, t.tex.Get(), from, off, tw, th, pitch);
     return t.srv;
 }
 
@@ -1240,6 +1786,93 @@ private:
 
 // a part's share of n things: [lo, hi)
 void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / kInParts, hi = n * (part + 1) / kInParts; }
+
+// The frame's textures not made yet, made before its primitives are drawn: the resources made
+// across the worker threads (device calls are free-threaded) and their pixels copied into the ring
+// there, then the copies recorded here. A frame bringing in 50-75 textures took 20-35 ms, made one
+// by one where each was first drawn.
+// The textures kept are held to 192 MB (down to 128 MB, the longest unused first; none a frame
+// in flight can still read). They went only when the 4096 descriptors ran out: the intro movie's
+// 1 MB frames (one a frame) piled up to gigabytes of video memory.
+void TrimTextures()
+{
+    constexpr uint64_t kMax = 192ull << 20, kKeep = 128ull << 20;
+    if (g_texBytes <= kMax)
+        return;
+    static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
+    order.clear();
+    for (const auto& [key, t] : g_r.textures)
+        if (t.lastUse + kFrames < g_r.number)
+            order.push_back({ t.lastUse, key });
+    std::sort(order.begin(), order.end());
+    std::vector<ComPtr<ID3D12Resource>> dead;
+    const uint64_t before = g_texBytes;
+    for (const auto& [use, key] : order)
+    {
+        if (g_texBytes <= kKeep)
+            break;
+        const auto it = g_r.textures.find(key);
+        g_r.freeSrv.push_back(it->second.srv);
+        dead.push_back(std::move(it->second.tex));
+        g_texBytes -= it->second.bytes;
+        g_r.textures.erase(it);
+    }
+    g_hitch.released += unsigned(dead.size());
+    static int told = 0;
+    if (told < 20)
+        told++, Log("gs renderer: textures trimmed from %llu to %llu MB (%zu let go, %zu kept)", (unsigned long long)(before >> 20), (unsigned long long)(g_texBytes >> 20), dead.size(), g_r.textures.size());
+    ReleaseLater(std::move(dead));
+}
+
+void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
+{
+    struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; };
+    static std::vector<Job> jobs;
+    static std::unordered_set<uint64_t> seen;
+    jobs.clear(), seen.clear();
+    for (const auto& sp : f.textures)
+    {
+        if (!sp || sp->w == 0 || sp->h == 0 || sp->pixels.size() < size_t(sp->w) * sp->h)
+            continue;
+        if (g_r.textures.find(sp->hash) != g_r.textures.end() || !seen.insert(sp->hash).second)
+            continue;
+        jobs.push_back({ sp.get(), (sp->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr });
+    }
+    if (jobs.size() < 2)
+        return; // (one: TextureFor makes it where it is drawn)
+    const auto t0 = std::chrono::steady_clock::now();
+    for (Job& j : jobs)
+    {
+        const auto [from, off] = RingAlloc(UINT64(j.pitch) * j.tx->h, j.at);
+        j.from = from, j.off = off;
+    }
+    g_inWorkers.Run([&](unsigned part) {
+        size_t lo, hi;
+        PartOf(jobs.size(), part, lo, hi);
+        for (size_t k = lo; k < hi; k++)
+        {
+            Job& j = jobs[k];
+            const uint32_t tw = j.tx->w, th = j.tx->h;
+            j.tex = GsTexture2D(tw, th);
+            for (uint32_t y = 0; y < th; y++)
+                memcpy(j.at + size_t(y) * j.pitch, &j.tx->pixels[size_t(y) * tw], tw * 4);
+        }
+    });
+    for (Job& j : jobs)
+    {
+        Texture& t = g_r.textures[j.tx->hash];
+        t.hash = j.tx->hash;
+        t.lastUse = g_r.number;
+        t.tex = std::move(j.tex);
+        g_texBytes += uint64_t(j.tx->w) * j.tx->h * 4 - t.bytes, t.bytes = j.tx->w * j.tx->h * 4;
+        if (!t.srv)
+            t.srv = AllocSrv();
+        MakeSrv(t.tex.Get(), t.srv);
+        RecordUpload(list, t.tex.Get(), j.from, j.off, j.tx->w, j.tx->h, j.pitch);
+        g_hitch.textures++, g_hitch.uploadKb += j.tx->w * j.tx->h * 4 / 1024;
+    }
+    g_hitch.texMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
 
 
 // A primitive's vertices (DrawPicture's): its run's state, then each built where the run's draw
@@ -1648,6 +2281,22 @@ void GsRendererFrame()
 // copies: shadow), the shown buffer into the window, presented
 void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t displayFb)
 {
+    static const double hitchMs = getenv("GT4_HITCH") ? atof(getenv("GT4_HITCH")) : 0.0;
+    struct HitchLog
+    {
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        const hal::GsFrame& f;
+        bool have, shadow;
+        ~HitchLog()
+        {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (hitchMs > 0 && ms >= hitchMs)
+                Log("hitch: picture %u took %.1f ms (%s, %zu prims): %u textures made (%u KB, %.1f ms: create %.1f, buffer %.1f, copy %.1f), %u PSOs, %u targets (%.1f ms of target work), %u self copies, %u released (%.1f ms)",
+                    unsigned(g_r.number), ms, shadow ? "in between" : have ? "frame" : "redraw", f.prims.size(), g_hitch.textures, g_hitch.uploadKb, g_hitch.texMs, g_hitch.createMs, g_hitch.bufMs, g_hitch.copyMs,
+                    g_hitch.psos, g_hitch.targets, g_hitch.targetMs, g_hitch.selfCopies, g_hitch.released, g_hitch.releaseMs);
+            g_hitch = {};
+        }
+    } hitchLog{ std::chrono::steady_clock::now(), f, have, shadow };
     D3D12_CPU_DESCRIPTOR_HANDLE back;
     ID3D12GraphicsCommandList* list = PresenterBeginFrame(back);
     if (!list)
@@ -1659,10 +2308,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     g_r.shadow = shadow;
     struct ShadowOff { ~ShadowOff() { g_r.shadow = false; } } shadowOff;
     g_r.frame = (g_r.frame + 1) % kFrames;
-    g_r.uploads[g_r.frame].clear();
+    g_hitch.released += unsigned(g_r.uploads[g_r.frame].size());
+    {
+        const auto r0 = std::chrono::steady_clock::now();
+        g_r.uploads[g_r.frame].clear();
+        g_hitch.releaseMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - r0).count();
+    }
+    g_ring[g_r.frame].used = 0; // (the slot's last picture is done: the fence was waited for)
+    MaybeSaveShaderCache();
     g_r.freeSrv.insert(g_r.freeSrv.end(), g_r.deadSrv[g_r.frame].begin(), g_r.deadSrv[g_r.frame].end());
     g_r.deadSrv[g_r.frame].clear();
     g_r.number++;
+    TrimTextures();
+    PrepareTextures(f, list);
     FinishReadbacks();
     g_r.drawn.clear();
     ID3D12DescriptorHeap* heaps[] = { g_r.srvHeap.Get() };

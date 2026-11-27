@@ -70,9 +70,11 @@ void Write(const char* prefix, const char* fmt, va_list args)
 
     char line[2120];
     snprintf(line, sizeof(line), "[%9.4f] %s%s\n", t, prefix, buffer);
-    // GT4_LOG_ASYNC=1: the writer thread (opt-in: a process ending through ExitProcess loses what is still
-    // queued unless it calls LogFlush first).
-    static const bool sync = getenv("GT4_LOG_ASYNC") == nullptr;
+    // Lines go to the writer thread: written here, each line's write and flush (stderr and the file)
+    // held the caller, the GS thread with its mutex among them, and a stalling drive made hitches.
+    // Every way out (exit, Fatal, the crash handler, GT4_RUN_SECONDS) calls LogFlush first.
+    // GT4_LOG_SYNC=1 writes each line here instead (a hang that kills the process loses nothing).
+    static const bool sync = getenv("GT4_LOG_SYNC") != nullptr;
     std::lock_guard lock(g_logMutex);
     g_recent.emplace_back(line, strlen(line) - 1);
     if (g_recent.size() > 2000)
