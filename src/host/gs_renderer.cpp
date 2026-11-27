@@ -1541,6 +1541,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
 void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
 void InBetweenPictures(hal::GsFrame& f, bool after);
+uint64_t InShownFb();
 void KeepFrame(hal::GsFrame& f);
 double InCostNs();
 double InLagNs();
@@ -1605,7 +1606,13 @@ void GsRendererFrame()
             (ns(std::chrono::steady_clock::now()) - vb) / 1e6, unsigned(f.merged), plan, int(wasIdle), unsigned(f.why), unsigned(f.displayFb & 0x1FF), by);
     }
     if (plan == 2)
+    {
         InBetweenPictures(f, true);
+        // a picture with no new frame shows the buffer those pictures went towards (this frame's,
+        // shown next), not the one shown before them: that stepped back a frame (L's Home's menu
+        // icons jumped back whenever a frame came late)
+        lastDispFb = InShownFb();
+    }
     // GT4_PROF: frames taken outside the race, the game frames merged into them (the renderer
     // fell behind: those were never shown), and how many had in-between pictures
     static const bool prof = getenv("GT4_PROF") != nullptr;
@@ -2511,8 +2518,20 @@ bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame
     }
     if (!std::isfinite(u0) || !std::isfinite(u1) || !std::isfinite(v0) || !std::isfinite(v1))
         return false;
-    const uint32_t x0 = uint32_t(std::clamp(std::floor(u0), 0.0f, float(tb->w - 1))), x1 = uint32_t(std::clamp(std::ceil(u1), 0.0f, float(tb->w - 1)));
-    const uint32_t y0 = uint32_t(std::clamp(std::floor(v0), 0.0f, float(tb->h - 1))), y1 = uint32_t(std::clamp(std::ceil(v1), 0.0f, float(tb->h - 1)));
+    // the texels it can show: u0..u1 are texel edges (the last one ceil(u1) - 1), and a region
+    // clamp (CLAMP WMS/WMT 2) keeps reads inside MINU..MAXU, MINV..MAXV. L's Home's icons sit in
+    // 128 x 128 slots that move each frame, clamped to their 94 x 88 texels; the texels past those
+    // are whatever the slot held, and compared they left every icon unpaired (drawn a frame ahead
+    // in each in-between picture, then back where the real picture has it: the icons flickered)
+    float ux0 = std::floor(u0), ux1 = std::max(ux0, std::ceil(u1) - 1.0f), vy0 = std::floor(v0), vy1 = std::max(vy0, std::ceil(v1) - 1.0f);
+    if ((b.clamp & 3) == 2)
+        ux0 = std::max(ux0, float((b.clamp >> 4) & 0x3FF)), ux1 = std::min(ux1, float((b.clamp >> 14) & 0x3FF));
+    if (((b.clamp >> 2) & 3) == 2)
+        vy0 = std::max(vy0, float((b.clamp >> 24) & 0x3FF)), vy1 = std::min(vy1, float((b.clamp >> 34) & 0x3FF));
+    if (ux1 < ux0 || vy1 < vy0)
+        return false;
+    const uint32_t x0 = uint32_t(std::clamp(ux0, 0.0f, float(tb->w - 1))), x1 = uint32_t(std::clamp(ux1, 0.0f, float(tb->w - 1)));
+    const uint32_t y0 = uint32_t(std::clamp(vy0, 0.0f, float(tb->h - 1))), y1 = uint32_t(std::clamp(vy1, 0.0f, float(tb->h - 1)));
     g_texelCalls++, g_texelBytes += uint64_t(y1 - y0 + 1) * (x1 - x0 + 1) * 4;
     for (uint32_t y = y0; y <= y1; y++)
         if (memcmp(&ta->pixels[size_t(y) * ta->w + x0], &tb->pixels[size_t(y) * tb->w + x0], size_t(x1 - x0 + 1) * 4) != 0)
@@ -2765,6 +2784,7 @@ void KeepFrame(hal::GsFrame& f)
     std::swap(g_in.prev, f);
 }
 double InCostNs() { return g_in.costNs; }
+uint64_t InShownFb() { return g_in.shownFb; }
 double InLagNs() { return g_in.lagNs; }
 // a picture's cost: every frame's own picture and each in-between one (drawing and presenting;
 // the wait for a free frame slot included)
@@ -3061,7 +3081,10 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         !f.vblankAt || !p.vblankAt || f.prims.empty() || p.prims.empty())
         return 0;
     const double gap = double(f.vblankAt - p.vblankAt);
-    if (gap < 0.5 * kFrameNs || gap > 1.5 * kFrameNs)
+    // GT4_INB_TEST=1 (test runs slowed by GT4_SPEED): any gap and any lag, so each game frame is
+    // paired whole on a busy PC (the pairing does not depend on the timing)
+    static const bool anyGap = getenv("GT4_INB_TEST") != nullptr;
+    if (!anyGap && (gap < 0.5 * kFrameNs || gap > 1.5 * kFrameNs))
         return 0;
     // not in the race, whose loop draws its own pictures: a step that missed its VBLANK has none
     // after its first, so its frames close at VBLANKs too
@@ -3070,7 +3093,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     const auto vblank = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(f.vblankAt));
     const double lag = double(std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt - vblank).count());
     g_in.lagNs = g_in.lagNs > 0 ? g_in.lagNs + (lag - g_in.lagNs) * 0.1 : lag;
-    if (lag > 0.6 * kFrameNs) // late: no room for pictures
+    if (lag > 0.6 * kFrameNs && !anyGap) // late: no room for pictures
         return 0;
     // pictures: GT4_HFR_PICTURES, else as many as 14 ms of the frame hold after the pairing below
     // (its cost a primitive, smoothed: the showroom's car is 20,000 of them); a vsynced screen's
@@ -3248,6 +3271,9 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             Log("inb: frame %u prim %u occ %u unpaired type %d tex0 %016llX at (%.1f,%.1f) st %.1f,%.1f rgba %08X: copy %lld %.1f away%s%s%s%s", unsigned(g_r.number), i, occ, int(b.type),
                 (unsigned long long)b.tex0, b.v[0].x, b.v[0].y, b.v[0].s, b.v[0].t, b.v[0].rgba, (long long)pick, pickAt, a && g_in.used[size_t(pick)] ? " taken" : "",
                 a && !(Shows(*a) && Shows(b)) ? " not shown" : "", a && !SameTexels(p, *a, f, b) ? " other texels" : "", a && !SamePrim(p, *a, f, b, m) ? " not same" : "");
+            Log("inb:   tex1 %llX clamp %llX alpha %llX test %llX frame %llX zbuf %llX prim %X st %.6f,%.6f,%.6f / %.6f,%.6f,%.6f kind %016llX key %016llX", (unsigned long long)b.tex1, (unsigned long long)b.clamp,
+                (unsigned long long)b.alpha, (unsigned long long)b.test, (unsigned long long)b.frame, (unsigned long long)b.zbuf, unsigned(b.prim), b.v[0].s, b.v[0].t, b.v[0].q, b.v[1].s, b.v[1].t, b.v[1].q,
+                (unsigned long long)Kind(b), (unsigned long long)BaseKey(b));
         }
         if (j < 0)
         {
