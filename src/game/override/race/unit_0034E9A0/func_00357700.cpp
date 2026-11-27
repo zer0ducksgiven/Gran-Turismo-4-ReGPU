@@ -39,6 +39,7 @@ extern "C" f32 func_0034E9A0(void *a, void *b, f32 c);
 // the engine and every automatic upshift hung in shift mode 3 at the rev limit)
 extern "C" f32 func_0034EA08(void *a, f32 c);
 extern "C" void func_00357418(void *self);
+extern "C" int gt4port_phys_tick; /* func_0034DB30 */
 extern "C" void func_00357690(void *self);
 
 extern "C" void func_00357700(S *self) {
@@ -50,11 +51,15 @@ extern "C" void func_00357700(S *self) {
     sub = &self->sub;
     tuningBlock = (char *)self + 0x6DC;
     carData = self->s4;
-    if (sub->h4BA != 0) {
-        func_0035C0B8(self);
+    /* port: these two count calls (60 Hz frames): once a frame, on the first physics tick (func_0034DB30) */
+    if (gt4port_phys_tick == 0) {
+        if (sub->h4BA != 0) {
+            func_0035C0B8(self);
+        }
     }
     curveTable = carData + 0x134;
-    func_0035ACB0(self);
+    if (gt4port_phys_tick == 0)
+        func_0035ACB0(self);
     func_003658A0(self);
     func_00354AC0(self);
     func_003F3090(self);
