@@ -5,6 +5,8 @@
 // only the kick addresses, for timing Vu1Exec (ns per VU cycle).
 #include "hal/vu1_rt.h"
 #include <windows.h>
+#include <timeapi.h>
+#pragma comment(lib, "winmm.lib")
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -28,6 +30,36 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
 }
 }
 using namespace hal;
+// VU1_REPLAY_PROF=n: the records n times over, the main thread's EIP sampled by a second thread
+// (counts per address to prof.txt; llvm-objdump the exe there)
+static HANDLE g_main;
+static volatile bool g_stop = false;
+static DWORD WINAPI Sampler(void* out)
+{
+    static uint32_t hist[1 << 20];
+    static uint32_t base = 0x400000;
+    for (; !g_stop;)
+    {
+        SuspendThread(g_main);
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_CONTROL;
+        if (GetThreadContext(g_main, &c) && c.Eip >= base && c.Eip < base + (1u << 20))
+            hist[c.Eip - base]++;
+        ResumeThread(g_main);
+        LARGE_INTEGER q0, q, fq;
+        QueryPerformanceCounter(&q0);
+        QueryPerformanceFrequency(&fq);
+        do
+            QueryPerformanceCounter(&q);
+        while (q.QuadPart - q0.QuadPart < fq.QuadPart / 20000); // (50 us apart)
+    }
+    FILE* f = fopen(static_cast<const char*>(out), "w");
+    for (uint32_t i = 0; i < (1u << 20); i++)
+        if (hist[i])
+            fprintf(f, "%u %08X\n", hist[i], base + i);
+    fclose(f);
+    return 0;
+}
 int main(int argc, char** argv)
 {
     FILE* f = fopen(argv[1], "rb");
@@ -37,6 +69,14 @@ int main(int argc, char** argv)
     int n = 0;
     long long ticks = 0, cycles = 0;
     uint32_t head[2];
+    const int passes = getenv("VU1_REPLAY_PROF") ? atoi(getenv("VU1_REPLAY_PROF")) : 0;
+    HANDLE sampler = nullptr;
+    if (passes && timeBeginPeriod(1) == 0)
+    {
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        sampler = CreateThread(nullptr, 0, Sampler, (void*)"prof.txt", 0, nullptr);
+    }
+    for (int pass = 0; pass <= passes; pass++, fseek(f, 0, SEEK_SET))
     while (fread(head, 8, 1, f) == 1)
     {
         if (head[1] != sizeof(Vu1)) { printf("size %u vs %u\n", head[1], unsigned(sizeof(Vu1))); return 1; }
@@ -55,6 +95,11 @@ int main(int argc, char** argv)
         ticks += t1.QuadPart - t0.QuadPart;
         cycles += v.cyc - c0;
         _mm_setcsr(csr);
+        if (passes)
+        {
+            n++;
+            continue;
+        }
         uint64_t h = 1469598103934665603ull;
         Mix(h, v.vf, sizeof v.vf); Mix(h, &v.acc, 16); Mix(h, v.vi, sizeof v.vi);
         Mix(h, &v.q, 4); Mix(h, &v.qNew, 4); Mix(h, &v.i, 4); Mix(h, &v.p, 4);
@@ -66,6 +111,11 @@ int main(int argc, char** argv)
         fprintf(o, "%d %04X %08X %016llX %016llX %u bk %d %u pbk %d %u\n", n, head[0], end, (unsigned long long)h,
                 (unsigned long long)g_kickHash, v.cyc, v.bk, unsigned(v.bkv), v.pbk, unsigned(v.pbkv));
         n++;
+    }
+    if (sampler)
+    {
+        g_stop = true;
+        WaitForSingleObject(sampler, INFINITE);
     }
     LARGE_INTEGER fq;
     QueryPerformanceFrequency(&fq);

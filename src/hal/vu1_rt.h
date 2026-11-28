@@ -425,6 +425,10 @@ VU_INLINE void VuSetViFlag(Vu1& v, int r, uint32_t x)
 // a branch's view of vi r: the value before the previous instruction's write
 VU_INLINE int16_t VuBr(const Vu1& v, int r) { return int16_t(r == v.pbk ? v.pbkv : v.vi[r]); }
 
+// a vi as the translated VU1 code reads it: a 16-bit load, kept one (a compiler widens a vi read
+// whose high bits go unused to 32 bits, which then overlaps the 16-bit store of the next vi just
+// before it: store forwarding fails, the hottest stall of the VU1 thread)
+VU_INLINE uint32_t VuVi(const Vu1& v, int r) { return *static_cast<const volatile uint16_t*>(&v.vi[r]); }
 VU_INLINE Vf& VuMem(Vu1& v, uint32_t a) { return *reinterpret_cast<Vf*>(v.mem + (a & 0x3FF) * 16); }
 
 VU_INLINE int32_t VuFtoi(float x, float scale)

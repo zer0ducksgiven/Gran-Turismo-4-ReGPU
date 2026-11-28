@@ -620,6 +620,8 @@ def main(argv):
             text = text.replace('VuIn4(v.vf[%d])' % r, '_mm_loadu_ps(v.vf[%d].f)' % r)
             text = re.sub(r'VuIn\(v\.vf\[%d\]\.f\[(\d)\]\)' % r, r'v.vf[%d].f[\1]' % r, text)
         print('registers only written clamped (their reads unclamped): %s' % ' '.join(map(str, clamped)))
+        # vi reads as 16-bit loads (VuVi, src/hal/vu1_rt.h: a widened read stalls on the store before it)
+        text = re.sub(r'v\.vi\[(\d+)\]', r'VuVi(v, \1)', text)
     for a, b in (('VuIn4(v.acc)', '_mm_loadu_ps(v.acc.f)'), ('VuIn(v.acc.f[j])', 'v.acc.f[j]'), ('VuIn4(v.vf[0])', '_mm_loadu_ps(v.vf[0].f)')):
         text = text.replace(a, b)
     text = re.sub(r'VuIn\(v\.vf\[0\]\.f\[(\d)\]\)', r'v.vf[0].f[\1]', text)
