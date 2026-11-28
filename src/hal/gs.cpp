@@ -853,8 +853,8 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
             g_rbRects.erase(g_rbRects.begin() + 4); // the seeded four stay
         g_rbRects.push_back(rect);
     }
-    // A first readback of a rectangle drawn into since the renderer last took a frame (GT4's car
-    // thumbnails at a race's load: drawn, read back at once, shown later in the split-time popups):
+    // A first readback of a rectangle the renderer drew (GT4's car thumbnails at a race's load:
+    // drawn, read back at once or a frame later, shown in the split-time popups and the results):
     // the frame so far goes to the renderer now, and this waits for what it drew there. Rectangles
     // read again (the sun's test, every frame) keep the copy from a few frames back: waiting for
     // the renderer every frame halved the race's frame rate.
@@ -926,13 +926,11 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp)
 {
     if (std::chrono::steady_clock::now() - g_lastTake > std::chrono::seconds(1))
         return false;
-    bool drawn = false;
-    for (const hal::GsPrim& q : g_building.prims)
-        if (uint32_t(q.frame & 0x1FF) * 32 == sbp)
-        {
-            drawn = true;
-            break;
-        }
+    // drawn in the frame being built, or in an earlier one with no upload there since (a sync
+    // frame's readbacks are copied whether or not it drew them)
+    bool drawn = (sbp & 31) == 0 && g_fbDrawn[(sbp >> 5) & 511] > g_pageTouched[(sbp >> 5) & 511];
+    for (size_t i = 0; !drawn && i < g_building.prims.size(); i++)
+        drawn = uint32_t(g_building.prims[i].frame & 0x1FF) * 32 == sbp;
     if (!drawn)
         return false;
     g_building.pmode = g_lastPriv[0];

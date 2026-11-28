@@ -2316,13 +2316,16 @@ std::vector<VertexJob> g_vertexJobs;
 
 // The readback rectangles in targets drawn this frame: copied out of the target (one sample per GS
 // pixel is used later), into a readback buffer of this frame's slot
-void StartReadbacks(ID3D12GraphicsCommandList* list)
+// A frame closed for a readback (sync) copies its targets whether or not it drew them: a buffer
+// drawn a frame before its first readback had no copy yet (GT4's race-load car thumbnails: one
+// car's came back as stale bytes, a clipped car in the results table).
+void StartReadbacks(ID3D12GraphicsCommandList* list, bool sync)
 {
     const UINT s = Scale(), sy = ScaleY();
     for (const hal::GsReadbackRect& r : hal::GsReadbackRects())
     {
         if ((r.psm != 0 && r.psm != 1 && r.psm != 2 && r.psm != 0x0A) || r.w == 0 || r.h == 0 || r.x + r.w > kTargetW || r.y + r.h > kTargetH ||
-            std::find(g_r.drawn.begin(), g_r.drawn.end(), r.bp) == g_r.drawn.end())
+            (!sync && std::find(g_r.drawn.begin(), g_r.drawn.end(), r.bp) == g_r.drawn.end()))
             continue;
         auto it = g_r.targets.find(r.bp);
         if (it == g_r.targets.end())
@@ -3020,7 +3023,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     }
 
     if (have && !shadow)
-        StartReadbacks(list);
+        StartReadbacks(list, f.sync != 0);
 
     // the displayed buffer into the window's picture rectangle
     const uint64_t dispfb = displayFb, display = f.display;
