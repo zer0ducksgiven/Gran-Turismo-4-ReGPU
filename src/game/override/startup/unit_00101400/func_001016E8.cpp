@@ -101,8 +101,10 @@ unsigned gt4port_hfr_serial = 0; /* every simulation step's number (the same) */
    n is as many as the frame has room for. Each step's load is the busiest render thread's (VU1,
    GS, GS back) busy time and the EE's (the frame less its VBLANK wait), smoothed per n; what one
    more picture adds is the step from n-1 to n (or the per-picture share before that is known).
-   One more is tried after 60 steps it is predicted to fit under 13 ms of the 16.7; one fewer as
-   soon as a load passes 14.5 ms or a VBLANK is missed (a miss costs a hitch, no game time: the
+   One more is tried after 60 steps it is predicted to fit (render load under 16 ms, EE under
+   13 ms of the 16.7); one fewer as soon as the render load passes 18 ms or the EE's 14.5 ms (the
+   render threads overlap the step, and pictures the renderer cannot take are dropped), or a
+   VBLANK is missed (limits: gt4_hfr_limit, src/hal/gs.cpp) (a miss costs a hitch, no game time: the
    loop's catch-up step), and then no more for 300 steps. The count taken up starts from its
    prediction (one more) or its share of the load (one fewer), not what it learnt before. With
    vsync on the screen bounds n (its
@@ -111,7 +113,7 @@ unsigned gt4port_hfr_serial = 0; /* every simulation step's number (the same) */
    The step from n-1 is only a prediction while n-1's load is recent: one learnt in another
    scene (a menu at one picture before the race) made the race's third picture look 4-5 ms
    dearer than its 1 ms, and after a scene change's spike took n down it stayed there. With
-   n-1's load older than 600 steps, n + 1 is tried when n's load leaves room (under 11 ms),
+   n-1's load older than 600 steps, n + 1 is tried when n's load leaves room (render under 14 ms, EE under 11 ms),
    starting from n's load; a try taken down again within 300 steps doubles the next wait. One
    picture is always tried that way. */
 #define HFR_MAX 16
