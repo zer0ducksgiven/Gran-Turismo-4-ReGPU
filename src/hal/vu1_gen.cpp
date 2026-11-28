@@ -471,10 +471,10 @@ L_0098:
 L_00A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_00A8:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_00B0:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_00B8:
@@ -515,10 +515,10 @@ L_0100:
 L_0108:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0110:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0118:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0120:
@@ -528,11 +528,11 @@ L_0128:
 L_0130:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_0138:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0140:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0148:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_0150:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[5], 5, 15, ut); }
 L_0158:
@@ -540,7 +540,7 @@ L_0158:
 L_0160:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[4].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0168:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[4].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[4].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0170:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 207); _mm_storeu_ps(v.vf[20].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0178:
@@ -550,7 +550,7 @@ L_0180:
 L_0188:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0190:
-    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0198:
     cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_01A0:
@@ -558,9 +558,9 @@ L_01A0:
 L_01A8:
     cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = _mm_set1_ps(VuIn(v.vf[6].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_01B0:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_01B8:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_01C0:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_01C8:
@@ -578,11 +578,11 @@ L_01F0:
 L_01F8:
     cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0200:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0208:
     cyc++; VuStall(v, cyc, 7); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[7], 1.0f)), 15)); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_0210:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0218:
     v.bk = -1; cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = _mm_set1_ps(VuIn(v.vf[6].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0220:
@@ -630,10 +630,10 @@ L_0278:
 L_0280:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0288:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0290:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0298:
@@ -643,15 +643,15 @@ L_02A0:
 L_02A8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_02B0:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 129); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 129); }
 L_02B8:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_02C0:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_02C8:
     cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 209); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_02D0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
 L_02D8:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_02E0:
@@ -665,19 +665,19 @@ L_02F8:
 L_0300:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 208); _mm_storeu_ps(v.vf[21].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
 L_0308:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0310:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0318:
     cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0320:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0328:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0330:
     cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = _mm_set1_ps(VuIn(v.vf[6].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0338:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0340:
     cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0348:
@@ -699,9 +699,9 @@ L_0380:
 L_0388:
     cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0390:
-    cyc++; VuStall(v, cyc, 7); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[7], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 7); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[7], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_0398:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_03A0:
     v.bk = -1; cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_03A8:
@@ -749,10 +749,10 @@ L_0400:
 L_0408:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0410:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0418:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0420:
@@ -762,17 +762,17 @@ L_0428:
 L_0430:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_0438:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 129); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 129); }
 L_0440:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0448:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0450:
     cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0458:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
 L_0460:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0468:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0470:
@@ -788,17 +788,17 @@ L_0490:
 L_0498:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
 L_04A0:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_04A8:
     cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_04B0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_04B8:
     cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_04C0:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[7].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_04C8:
-    cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = _mm_set1_ps(VuIn(v.vf[7].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = _mm_set1_ps(VuIn(v.vf[7].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_04D0:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_04D8:
@@ -822,9 +822,9 @@ L_0518:
 L_0520:
     cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0528:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
 L_0530:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0538:
     v.bk = -1; cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 4); v.vf[5].u[0] = v.vf[4].u[0]; v.vf[5].u[1] = v.vf[4].u[1]; v.vf[5].u[2] = v.vf[4].u[2]; v.vf[5].u[3] = v.vf[4].u[3]; VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0540:
@@ -872,10 +872,10 @@ L_0598:
 L_05A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_05A8:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_05B0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_05B8:
@@ -893,11 +893,11 @@ L_05E0:
 L_05E8:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 129); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[2], 2, ut); }
 L_05F0:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 130); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 130); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_05F8:
-    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0600:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_0608:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[6].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0610:
@@ -905,7 +905,7 @@ L_0610:
 L_0618:
     cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[2].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[4], 4, 15, ut); }
 L_0620:
-    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[2], 2, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[2], 2, ut); }
 L_0628:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[6].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0630:
@@ -929,7 +929,7 @@ L_0670:
 L_0678:
     cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0680:
-    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[4].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[4].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0688:
     cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[4].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0690:
@@ -961,16 +961,16 @@ L_06F0:
 L_06F8:
     cyc++; VuStall(v, cyc, 6); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), _mm_castsi128_ps(VuFtoi4(v.vf[6], 1.0f)), 15)); v.vf[6] = ut; v.vfReady[6] = cyc + 4; }
 L_0700:
-    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0708:
     v.bk = -1; cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0710:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[4], 4, ut); }
     { const bool tk = VuBr(v, 9) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_0670; goto L_0720; }
 L_0718:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0720:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_0728:
@@ -1011,10 +1011,10 @@ L_0770:
 L_0778:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0780:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0788:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_0790:
@@ -1024,7 +1024,7 @@ L_0798:
 L_07A0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 211); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_07A8:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 129); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 129); }
 L_07B0:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[7].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_07B8:
@@ -1032,9 +1032,9 @@ L_07B8:
 L_07C0:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[9].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_07C8:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 128); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 128); }
 L_07D0:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_07D8:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_07E0:
@@ -1042,9 +1042,9 @@ L_07E0:
 L_07E8:
     cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_07F0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); }
 L_07F8:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + v.vi[9]); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + v.vi[9]); }
 L_0800:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0808:
@@ -1062,7 +1062,7 @@ L_0830:
 L_0838:
     cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 216); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0840:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0848:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0850:
@@ -1082,7 +1082,7 @@ L_0880:
 L_0888:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[3], 3, 15, ut); }
 L_0890:
-    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0898:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_08A0:
@@ -1102,7 +1102,7 @@ L_08D0:
 L_08D8:
     cyc++; VuStall(v, cyc, 6); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), _mm_castsi128_ps(VuFtoi4(v.vf[6], 1.0f)), 15)); v.vf[6] = ut; v.vfReady[6] = cyc + 4; }
 L_08E0:
-    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_08E8:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_08F0:
@@ -1150,10 +1150,10 @@ L_0948:
 L_0950:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0958:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0960:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_0968:
@@ -1165,17 +1165,17 @@ L_0978:
 L_0980:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[7].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0988:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0990:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 202); _mm_storeu_ps(v.vf[8].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[2], 2, ut); }
 L_0998:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[9].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_09A0:
-    cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[2].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[2], 2, 15, ut); }
+    cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[2].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[2], 2, 15, ut); }
 L_09A8:
-    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_09B0:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_09B8:
     cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[2]), b = VuIn4(v.vf[2]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_09C0:
@@ -1183,7 +1183,7 @@ L_09C0:
 L_09C8:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[5], 5, 15, ut); }
 L_09D0:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_09D8:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_09E0:
@@ -1211,7 +1211,7 @@ L_0A30:
 L_0A38:
     cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0A40:
-    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[4].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[4].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0A48:
     cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[4].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0A50:
@@ -1243,16 +1243,16 @@ L_0AB0:
 L_0AB8:
     cyc++; VuStall(v, cyc, 6); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), _mm_castsi128_ps(VuFtoi4(v.vf[6], 1.0f)), 15)); v.vf[6] = ut; v.vfReady[6] = cyc + 4; }
 L_0AC0:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_0AC8:
     v.bk = -1; cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[2].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[2], 2, 15, ut); }
 L_0AD0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[4], 4, ut); }
     { const bool tk = VuBr(v, 9) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_0A20; goto L_0AE0; }
 L_0AD8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0AE0:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_0AE8:
@@ -1293,10 +1293,10 @@ L_0B30:
 L_0B38:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0B40:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0B48:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0B50:
@@ -1306,9 +1306,9 @@ L_0B58:
 L_0B60:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_0B68:
-    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 129); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0B70:
-    cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0B78:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0B80:
@@ -1324,19 +1324,19 @@ L_0BA0:
 L_0BA8:
     cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0BB0:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0BB8:
     cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0BC0:
-    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0BC8:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[5], 5, 15, ut); }
 L_0BD0:
-    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0BD8:
-    cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[3].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0BE0:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
 L_0BE8:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[3].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_0BF0:
@@ -1747,13 +1747,13 @@ L_0C00:
 L_0C08:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0C10:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0C18:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0C20:
     cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 1.0f)), 15)); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_0C28:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuSetVi(v, 9, v.vi[9] - 2); VuWriteRaw(v, cyc, &v.vf[5], 5, 15, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuSetViNb(v, 9, v.vi[9] - 2); VuWriteRaw(v, cyc, &v.vf[5], 5, 15, ut); }
 L_0C30:
     v.bk = -1; cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 3); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[3].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0C38:
@@ -1801,40 +1801,40 @@ L_0C90:
 L_0C98:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0CA0:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0CA8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0CB0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } }
 L_0CB8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_0CC0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0CC8:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(a, b); } VuSetVi(v, 5, v.vi[2] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(a, b); } VuSetViNb(v, 5, v.vi[2] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0CD0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0CD8:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } v.i = VuBits(0x42FE0000u); VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0CE0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_0CE8:
     cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 0); VuStall(v, cyc, 6); { const float a = v.vf[0].f[3], b = std::sqrt(std::fabs(VuIn(v.vf[6].f[0]))); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, a), 13); } VuWriteD<false, false, 15>(v, cyc, &v.vf[9], 9, ut); }
 L_0CF0:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[20].u[0] = v.vf[4].u[0]; v.vf[20].u[1] = v.vf[4].u[1]; v.vf[20].u[2] = v.vf[4].u[2]; v.vf[20].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0CF8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_0D00:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0D08:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D10:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 202); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D18:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0D20:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0D28:
@@ -1846,13 +1846,13 @@ L_0D38:
 L_0D40:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0D48:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_0D50:
     cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[7].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[20].u[0] = v.vf[4].u[0]; v.vf[20].u[1] = v.vf[4].u[1]; v.vf[20].u[2] = v.vf[4].u[2]; v.vf[20].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D58:
     cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[7].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 6); { const float a = v.vf[0].f[3], b = std::sqrt(std::fabs(VuIn(v.vf[6].f[0]))); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, a), 13); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D60:
-    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[7].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[7].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0D68:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D70:
@@ -1866,7 +1866,7 @@ L_0D88:
 L_0D90:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0D98:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_0DA0:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0DA8:
@@ -1880,11 +1880,11 @@ L_0DC0:
 L_0DC8:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0DD0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_0DD8:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 8); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[8]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[20].u[0] = v.vf[4].u[0]; v.vf[20].u[1] = v.vf[4].u[1]; v.vf[20].u[2] = v.vf[4].u[2]; v.vf[20].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_0DE0:
-    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[7].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = _mm_set1_ps(VuIn(v.vf[7].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0DE8:
     cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = _mm_set1_ps(VuIn(v.vf[7].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 6); { const float a = v.vf[0].f[3], b = std::sqrt(std::fabs(VuIn(v.vf[6].f[0]))); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, a), 13); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0DF0:
@@ -1900,7 +1900,7 @@ L_0E10:
 L_0E18:
     cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 1.0f)), 7)); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
 L_0E20:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0E28:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0E30:
@@ -1948,10 +1948,10 @@ L_0E88:
 L_0E90:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_0E98:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_0EA0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_0EA8:
@@ -1959,13 +1959,13 @@ L_0EA8:
 L_0EB0:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_0EB8:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0EC0:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 4); v.vf[20].u[0] = v.vf[4].u[0]; v.vf[20].u[1] = v.vf[4].u[1]; v.vf[20].u[2] = v.vf[4].u[2]; v.vf[20].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_0EC8:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 129); VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[1])); ut = _mm_add_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 129); VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0ED0:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = VuIn4(v.vf[1]); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = VuIn4(v.vf[1]); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_0ED8:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0EE0:
@@ -1975,7 +1975,7 @@ L_0EE8:
 L_0EF0:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0EF8:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0F00:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0F08:
@@ -1997,25 +1997,25 @@ L_0F40:
 L_0F48:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0F50:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0F58:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_0F60:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[7].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
 L_0F68:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[13]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_0F70:
     cyc++; VuStall(v, cyc, 9); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[9], 1.0f)), 15)); VuStall(v, cyc, 0); VuStall(v, cyc, 6); { const float a = v.vf[0].f[3], b = std::sqrt(std::fabs(VuIn(v.vf[6].f[0]))); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, a), 13); } v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
 L_0F78:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0F80:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_0F88:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0F90:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0F98:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[5]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_0FA0:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 8); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[8]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_0FA8:
@@ -2037,7 +2037,7 @@ L_0FE0:
 L_0FE8:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_0FF0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_0FF8:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 8>(v, cyc, &v.vf[6], 6, ut); }
 L_1000:
@@ -2051,7 +2051,7 @@ L_1018:
 L_1020:
     cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 1.0f)), 7)); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
 L_1028:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[7]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_1030:
     v.bk = -1; cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1038:
@@ -2099,10 +2099,10 @@ L_1090:
 L_1098:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_10A0:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_10A8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_10B0:
@@ -2122,13 +2122,13 @@ L_10E0:
 L_10E8:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 1); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_10F0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 11, v.vi[2] + 2); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 11, v.vi[2] + 2); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_10F8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[16]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 10, v.vi[2] + 65); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[16]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 10, v.vi[2] + 65); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1100:
-    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 10, v.vi[10] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 10, v.vi[10] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1108:
-    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1110:
     cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_1118:
@@ -2142,25 +2142,25 @@ L_1130:
 L_1138:
     cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[11]), b = VuIn4(v.vf[1]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_1140:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[11]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 11, v.vi[11] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[11]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 11, v.vi[11] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[5], 5, ut); }
 L_1148:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 2>(v, cyc, &v.vf[6], 6, ut); }
 L_1150:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1158:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[16]); ut = _mm_sub_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1160:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = VuIn4(v.vf[6]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_1168:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1170:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<false, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_1178:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[7].f[1])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[7].f[1])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[7], 7, ut); }
 L_1180:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[1].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1188:
-    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 10, v.vi[10] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 10, v.vi[10] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1190:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[7].f[2])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 6); v.vf[8].u[0] = v.vf[6].u[0]; v.vf[8].u[1] = v.vf[6].u[1]; v.vf[8].u[2] = v.vf[6].u[2]; v.vf[8].u[3] = v.vf[6].u[3]; VuWriteD<false, false, 8>(v, cyc, &v.vf[7], 7, ut); }
 L_1198:
@@ -2184,7 +2184,7 @@ L_11D8:
 L_11E0:
     cyc++; VuStall(v, cyc, 10); VuStall(v, cyc, 13); { __m128 ut; { const __m128 a = VuIn4(v.vf[10]), b = VuIn4(v.vf[13]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_11E8:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[11]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 11, v.vi[11] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[11]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 11, v.vi[11] + 1); VuWriteD<false, false, 8>(v, cyc, &v.vf[5], 5, ut); }
 L_11F0:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 2>(v, cyc, &v.vf[6], 6, ut); }
 L_11F8:
@@ -2198,13 +2198,13 @@ L_1210:
 L_1218:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_1220:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1228:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.vf[5].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_1230:
     cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 7); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = _mm_set1_ps(VuIn(v.vf[7].f[1])); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 8>(v, cyc, &v.vf[7], 7, ut); }
 L_1238:
-    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 20); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[20]); ut = _mm_add_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 8>(v, cyc, &v.vf[9], 9, ut); }
+    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 20); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[20]); ut = _mm_add_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 8>(v, cyc, &v.vf[9], 9, ut); }
 L_1240:
     cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 8); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = VuIn4(v.vf[8]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 4>(v, cyc, &v.vf[9], 9, ut); }
 L_1248:
@@ -2256,10 +2256,10 @@ L_12B0:
 L_12B8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_12C0:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_12C8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_12D0:
@@ -2273,21 +2273,21 @@ L_12E8:
 L_12F0:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[11], 11, ut); }
 L_12F8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[18]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 5, v.vi[2] + 65); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[18]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 5, v.vi[2] + 65); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1300:
     cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[18].f[3])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 202); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 4>(v, cyc, &v.vf[20], 20, ut); }
 L_1308:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 10, v.vi[2] + 2); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 10, v.vi[2] + 2); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1310:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[11].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[11].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(v.vf[4].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1318:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[11].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[11].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_1320:
     cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 15); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[15].f[3])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 8>(v, cyc, &v.vf[19], 19, ut); }
 L_1328:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[16].f[3])); ut = _mm_add_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 128); VuWriteD<false, false, 8>(v, cyc, &v.vf[20], 20, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[16].f[3])); ut = _mm_add_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 128); VuWriteD<false, false, 8>(v, cyc, &v.vf[20], 20, ut); }
 L_1330:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[4]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1338:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 14); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(VuIn(v.vf[14].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1340:
@@ -2295,15 +2295,15 @@ L_1340:
 L_1348:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 14); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[14].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 206); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_1350:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 17); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[17].f[3])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 10, v.vi[10] + 1); VuWriteD<true, false, 4>(v, cyc, &v.vf[19], 19, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 17); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.vf[17].f[3])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 10, v.vi[10] + 1); VuWriteD<true, false, 4>(v, cyc, &v.vf[19], 19, ut); }
 L_1358:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 128); VuWriteD<true, false, 8>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(a, b); } VuSetViNb(v, 13, v.vi[0] + 128); VuWriteD<true, false, 8>(v, cyc, &v.vf[5], 5, ut); }
 L_1360:
     cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[11].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[12], 12, 15, ut); }
 L_1368:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_sub_ps(a, b); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_1370:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 6); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[6].f[2])); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_1378:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[2])); ut = _mm_add_ps(a, b); } { Vf pv; pv.f[0] = v.p; v.vf[7].u[0] = pv.u[0]; v.vf[7].u[1] = pv.u[0]; v.vf[7].u[2] = pv.u[0]; v.vf[7].u[3] = pv.u[0]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[11], 11, ut); }
 L_1380:
@@ -2359,11 +2359,11 @@ L_1428:
 L_1430:
     cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 14); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.vf[14].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[6], 6, ut); }
 L_1438:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1440:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 9); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = VuIn4(v.vf[9]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 10, v.vi[10] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[9], 9, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 9); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = VuIn4(v.vf[9]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[10]); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 10, v.vi[10] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[9], 9, ut); }
 L_1448:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 8>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[5].f[1])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 8>(v, cyc, &v.vf[5], 5, ut); }
 L_1450:
     v.bk = -1; cyc++; VuStall(v, cyc, 11); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[11].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[12], 12, 15, ut); }
 L_1458:
@@ -2439,44 +2439,44 @@ L_14F0:
 L_14F8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_1500:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_1508:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_1510:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 129); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 129); }
 L_1518:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 203); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_1520:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } }
 L_1528:
-    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1530:
-    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1538:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[10]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 6, v.vi[2] + 128); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[10]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 6, v.vi[2] + 128); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1540:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1548:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2] + 202); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1550:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[10]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1558:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1560:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 11); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[11].u)))); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
 L_1568:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1570:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[10]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1578:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); VuSetVi(v, 9, v.vi[9] + v.vi[9]); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[13], 1.0f), 15)); VuSetViNb(v, 9, v.vi[9] + v.vi[9]); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1580:
-    cyc++; VuStall(v, cyc, 7); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[7], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 7); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[7], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_1588:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 11); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[11].u)))); VuSetVi(v, 9, v.vi[9] - 2); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 11); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[6].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[11].u)))); VuSetViNb(v, 9, v.vi[9] - 2); VuWriteRaw(v, cyc, &v.vf[7], 7, 15, ut); }
 L_1590:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMax4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(v.vf[0].u[0])))); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1598:
@@ -2524,12 +2524,12 @@ L_15F0:
 L_15F8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_1600:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_1608:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_1610:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 205); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_1618:
@@ -2541,30 +2541,30 @@ L_1628:
 L_1630:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 204); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } }
 L_1638:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_1640:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 128); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 128); }
 L_1648:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_1650:
-    cyc++; VuStall(v, cyc, 17); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[17], 1.0f)), 15)); VuSetVi(v, 1, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 17); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[17], 1.0f)), 15)); VuSetViNb(v, 1, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_1658:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1660:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[16].f[0])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1668:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[16].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[16].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1670:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[16].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 16); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(VuIn(v.vf[16].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_1678:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[1]); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 1, v.vi[1] + 1); }
 L_1680:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) > 0;
-    v.bk = -1; cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[18].f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[18].f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_1660; goto L_1690; }
 L_1688:
-    v.bk = -1; cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[18].f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[18].f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1690:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1698:
@@ -2605,28 +2605,28 @@ L_16E0:
 L_16E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
     (void)tk; { jt = 0x1A38; return 0; } }
 L_16F0:
-    v.bk = -1; cyc++; { VuSetVi(v, 1, v.vi[1] + 2); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + 2); }
 L_16F8:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[2] + 202).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[2] + 202).u[0] & 0xFFFF); }
 L_1700:
-    cyc++; { VuSetVi(v, 3, v.vi[0] + 16384); }
+    cyc++; { VuSetViNb(v, 3, v.vi[0] + 16384); }
 L_1708:
     cyc++; { v.i = VuBits(0x3B808081u); }
 L_1710:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 201); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } }
 L_1718:
-    cyc++; { VuSetVi(v, 1, v.vi[1] + v.vi[2]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] + v.vi[2]); }
 L_1720:
     cyc++; { { const Vf& m = VuMem(v, v.vi[1] + 203); _mm_storeu_ps(v.vf[10].f, _mm_loadu_ps(m.f)); } }
 L_1728:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[1] + 203).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[1] + 203).u[0] & 0xFFFF); }
 L_1730:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_1738:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[3] + 16384); VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[3] + 16384); VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_1740:
     v.bk = -1; cyc++; VuStall(v, cyc, 10); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[10].f), VuItof4(v.vf[10], 1.0f), 15)); { Vf& m = VuMem(v, v.vi[2] + 242); m.u[0] = v.vi[3]; } v.vf[10] = ut; v.vfReady[10] = cyc + 4; }
 L_1748:
@@ -2637,31 +2637,31 @@ L_1748:
 L_1750:
     v.bk = -1; cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[2] + 129); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1758:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[10].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 130); VuWriteD<true, false, 1>(v, cyc, &v.vf[11], 11, ut); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 10); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[10].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 130); VuWriteD<true, false, 1>(v, cyc, &v.vf[11], 11, ut); }
 L_1760:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[14] = ut; v.vfReady[14] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[14] = ut; v.vfReady[14] = cyc + 4; }
 L_1768:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1770:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_1778:
     cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); v.i = VuBits(0x437F0000u); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1780:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(VuU(v.i))))); VuSetVi(v, 6, v.vi[2] + 128); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(VuU(v.i))))); VuSetViNb(v, 6, v.vi[2] + 128); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1788:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[14] = ut; v.vfReady[14] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), VuItof4(v.vf[13], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[14] = ut; v.vfReady[14] = cyc + 4; }
 L_1790:
-    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[15].u)), _mm_set1_epi32(int(VuU(v.i))))); VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteRaw(v, cyc, &v.vf[16], 16, 15, ut); }
+    cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[15].u)), _mm_set1_epi32(int(VuU(v.i))))); VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteRaw(v, cyc, &v.vf[16], 16, 15, ut); }
 L_1798:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_17A0:
     cyc++; VuStall(v, cyc, 6); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[7].f), _mm_castsi128_ps(VuFtoi4(v.vf[6], 1.0f)), 15)); v.vf[7] = ut; v.vfReady[7] = cyc + 4; }
 L_17A8:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 11); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = VuIn4(v.vf[11]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_17B0:
     cyc++; VuStall(v, cyc, 16); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[16], 1.0f)), 15)); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_17B8:
-    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); VuSetVi(v, 9, v.vi[9] - 4); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[3], 1.0f), 15)); VuSetViNb(v, 9, v.vi[9] - 4); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_17C0:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_set1_epi32(int(VuU(v.i))))); VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[7].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_17C8:
@@ -2681,10 +2681,10 @@ L_17E0:
 L_17E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 7, v.vi[2] + 242); }
+    cyc++; { VuSetViNb(v, 7, v.vi[2] + 242); }
     if (tk) { jt = 0x1800; return 0; } goto L_17F8; }
 L_17F0:
-    v.bk = -1; cyc++; { VuSetVi(v, 7, v.vi[2] + 242); }
+    cyc++; { VuSetViNb(v, 7, v.vi[2] + 242); }
 L_17F8:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
     { jt = 0x1800; return 0; }
@@ -2925,19 +2925,19 @@ L_1800:
 L_1808:
     v.bk = -1; cyc++; { }
 L_1810:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_1818:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_1820:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_1828:
     cyc++; { { const Vf& m = VuMem(v, v.vi[3] + 0); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } }
 L_1830:
-    cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[3].f), VuItof4(v.vf[1], 1.0f), 15)); VuSetVi(v, 9, v.vi[9] + v.vi[9]); v.vf[3] = ut; v.vfReady[3] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[3].f), VuItof4(v.vf[1], 1.0f), 15)); VuSetViNb(v, 9, v.vi[9] + v.vi[9]); v.vf[3] = ut; v.vfReady[3] = cyc + 4; }
 L_1838:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 1); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_1840:
-    cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[2], 4096.0f), 15)); VuSetVi(v, 9, v.vi[9] - 2); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[2], 4096.0f), 15)); VuSetViNb(v, 9, v.vi[9] - 2); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1848:
     cyc++; { { const Vf& m = VuMem(v, v.vi[3] + 1); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } }
 L_1850:
@@ -2957,7 +2957,7 @@ L_1868:
 L_1870:
     v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
 L_1878:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_1880:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_1888:
@@ -2965,13 +2965,13 @@ L_1888:
 L_1890:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 128); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_1898:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_18A0:
-    cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[1], 1.0f), 15)); VuSetVi(v, 4, v.vi[2] + 128); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[1], 1.0f), 15)); VuSetViNb(v, 4, v.vi[2] + 128); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_18A8:
     cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[5].f), VuItof4(v.vf[2], 4096.0f), 15)); v.i = VuBits(0x3C010204u); v.vf[5] = ut; v.vfReady[5] = cyc + 4; }
 L_18B0:
-    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), VuItof4(v.vf[3], 1.0f), 15)); VuSetVi(v, 9, v.vi[9] + v.vi[9]); v.vf[6] = ut; v.vfReady[6] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 3); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), VuItof4(v.vf[3], 1.0f), 15)); VuSetViNb(v, 9, v.vi[9] + v.vi[9]); v.vf[6] = ut; v.vfReady[6] = cyc + 4; }
 L_18B8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 1); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_18C0:
@@ -2979,9 +2979,9 @@ L_18C0:
 L_18C8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } }
 L_18D0:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_18D8:
-    cyc++; { VuStall(v, cyc, 4); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[4].f), 7)); } VuSetVi(v, 2, v.vi[2] + 1); }
+    cyc++; { VuStall(v, cyc, 4); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[4].f), 7)); } VuSetViNb(v, 2, v.vi[2] + 1); }
 L_18E0:
     v.bk = -1; cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[1], 1.0f), 15)); VuStall(v, cyc, 5); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[5].f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_18E8:
@@ -3003,21 +3003,21 @@ L_1908:
 L_1910:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_1918:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_1920:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_1928:
     cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[2], 1.0f), 15)); v.i = VuBits(0x3C010204u); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1930:
     cyc++; VuStall(v, cyc, 1); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[3].f), VuItof4(v.vf[1], 1.0f), 15)); { const Vf& m = VuMem(v, v.vi[3] + 1); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } v.vf[3] = ut; v.vfReady[3] = cyc + 4; }
 L_1938:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + v.vi[9]); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + v.vi[9]); }
 L_1940:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 1); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_1948:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 2); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_1950:
-    cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[2], 1.0f), 15)); VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 7)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 2); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), VuItof4(v.vf[2], 1.0f), 15)); VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 7)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[4] = ut; v.vfReady[4] = cyc + 4; }
 L_1958:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[3] + 2); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } }
 L_1960:
@@ -3044,13 +3044,13 @@ L_1988:
 L_1990:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 242); _mm_storeu_ps(v.vf[21].f, _mm_loadu_ps(m.f)); } }
 L_1998:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_19A0:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_19A8:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 128); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 128); }
 L_19B0:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 21); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[21]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.vf[20], 20, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 21); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[21]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 9, v.vi[9] + v.vi[9]); VuWriteD<true, false, 15>(v, cyc, &v.vf[20], 20, ut); }
 L_19B8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 0); _mm_storeu_ps(v.vf[1].f, _mm_loadu_ps(m.f)); } }
 L_19C0:
@@ -3070,9 +3070,9 @@ L_19F0:
 L_19F8:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 20); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.vf[20].f[3])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1A00:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 21); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[21].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[7].f), 7)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[9], 9, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 21); { __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(VuIn(v.vf[21].f[3])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[7].f), 7)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[9], 9, ut); }
 L_1A08:
-    cyc++; { VuSetVi(v, 9, v.vi[9] - 2); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] - 2); }
 L_1A10:
     v.bk = -1; cyc++; { VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[8].f), 7)); } VuSetVi(v, 3, v.vi[3] + 1); }
 L_1A18:
@@ -3092,15 +3092,15 @@ L_1A30:
 L_1A38:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 242); _mm_storeu_ps(v.vf[21].f, _mm_loadu_ps(m.f)); } }
 L_1A40:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[2] + 192).u[0] & 0xFFFF); }
 L_1A48:
-    cyc++; { VuSetVi(v, 3, v.vi[2] + 64); }
+    cyc++; { VuSetViNb(v, 3, v.vi[2] + 64); }
 L_1A50:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 128); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 128); }
 L_1A58:
     cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 21); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[21]); ut = _mm_sub_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[20], 20, ut); }
 L_1A60:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + v.vi[9]); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + v.vi[9]); }
 L_1A68:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[5].f, _mm_loadu_ps(m.f)); } }
 L_1A70:
@@ -3128,9 +3128,9 @@ L_1AC0:
 L_1AC8:
     cyc++; { }
 L_1AD0:
-    cyc++; VuStall(v, cyc, 9); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[9], 1.0f)), 15)); VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[7].f), 7)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 9); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_castsi128_ps(VuFtoi4(v.vf[9], 1.0f)), 15)); VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[7].f), 7)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[9] = ut; v.vfReady[9] = cyc + 4; }
 L_1AD8:
-    cyc++; { VuSetVi(v, 9, v.vi[9] - 2); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] - 2); }
 L_1AE0:
     v.bk = -1; cyc++; { VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[8].f), 7)); } VuSetVi(v, 3, v.vi[3] + 1); }
 L_1AE8:
@@ -3150,10 +3150,10 @@ L_1B00:
 L_1B08:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x363);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1B10:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1B18:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1B20:
@@ -3166,10 +3166,10 @@ L_1B28:
 L_1B30:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x368);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1B38:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1B40:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1B48:
@@ -3182,10 +3182,10 @@ L_1B50:
 L_1B58:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x36D);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1B60:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1B68:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1B70:
@@ -3198,10 +3198,10 @@ L_1B78:
 L_1B80:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x372);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1B88:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1B90:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1B98:
@@ -3214,10 +3214,10 @@ L_1BA0:
 L_1BA8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x377);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1BB0:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1BB8:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1BC0:
@@ -3230,10 +3230,10 @@ L_1BC8:
 L_1BD0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x37C);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1BD8:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1BE0:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1BE8:
@@ -3246,10 +3246,10 @@ L_1BF0:
 L_1BF8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x381);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1C00:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1C08:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1C10:
@@ -3262,10 +3262,10 @@ L_1C18:
 L_1C20:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x386);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1C28:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1C30:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1C38:
@@ -3278,10 +3278,10 @@ L_1C40:
 L_1C48:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x38B);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1C50:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1C58:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1C60:
@@ -3294,10 +3294,10 @@ L_1C68:
 L_1C70:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x390);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1C78:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1C80:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1C88:
@@ -3310,10 +3310,10 @@ L_1C90:
 L_1C98:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x395);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1CA0:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1CA8:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1CB0:
@@ -3326,10 +3326,10 @@ L_1CB8:
 L_1CC0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x39A);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1CC8:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1CD0:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
 L_1CD8:
@@ -3342,10 +3342,10 @@ L_1CE0:
 L_1CE8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x39F);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1CF0:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1CF8:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 985); }
 L_1D00:
@@ -3358,10 +3358,10 @@ L_1D08:
 L_1D10:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3A4);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1D18:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1D20:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 985); }
 L_1D28:
@@ -3374,10 +3374,10 @@ L_1D30:
 L_1D38:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3A9);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1D40:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1D48:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1035); }
 L_1D50:
@@ -3390,10 +3390,10 @@ L_1D58:
 L_1D60:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3AE);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1D68:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1D70:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1035); }
 L_1D78:
@@ -3406,10 +3406,10 @@ L_1D80:
 L_1D88:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3B3);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1D90:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1D98:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1038); }
 L_1DA0:
@@ -3422,10 +3422,10 @@ L_1DA8:
 L_1DB0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3B8);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1DB8:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1DC0:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1038); }
 L_1DC8:
@@ -3438,10 +3438,10 @@ L_1DD0:
 L_1DD8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3BD);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1DE0:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1DE8:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1120); }
 L_1DF0:
@@ -3454,10 +3454,10 @@ L_1DF8:
 L_1E00:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3C2);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1E08:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1E10:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1120); }
 L_1E18:
@@ -3470,10 +3470,10 @@ L_1E20:
 L_1E28:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3C7);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1E30:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1E38:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1269); }
 L_1E40:
@@ -3486,10 +3486,10 @@ L_1E48:
 L_1E50:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3CC);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1E58:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1E60:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1269); }
 L_1E68:
@@ -3502,10 +3502,10 @@ L_1E70:
 L_1E78:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3D1);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1E80:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1E88:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1371); }
 L_1E90:
@@ -3518,16 +3518,16 @@ L_1E98:
 L_1EA0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x3D6);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
     (void)tk; { jt = 0x0000; return 0; } }
 L_1EA8:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.top); }
+    cyc++; { VuSetViNb(v, 2, v.top); }
 L_1EB0:
     v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1371); }
 L_1EB8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 14, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 14, v.vi[0] | v.vi[0]); }
     (void)tk; { jt = 0x0048; return 0; } }
 }
 uint32_t Vu1Exec_3(Vu1& v, uint32_t& jt)
@@ -3594,110 +3594,110 @@ uint32_t Vu1Exec_3(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_1EC0:
-    v.bk = -1; cyc++; { VuSetVi(v, 14, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 14, v.vi[0] | v.vi[0]); }
 L_1EC8:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
 L_1ED0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 127); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 127); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1ED8:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 5, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 5, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1EE0:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); { const Vf s = v.vf[0]; v.vf[9].u[0] = s.u[1]; v.vf[9].u[1] = s.u[2]; v.vf[9].u[2] = s.u[3]; v.vf[9].u[3] = s.u[0]; } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1EE8:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1EF0:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1EF8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + 190); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } }
 L_1F00:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 7, v.vi[2] + 240); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 7, v.vi[2] + 240); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F08:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F10:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x45000000u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F18:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
 L_1F20:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1F28:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_1F30:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_1F38:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F40:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1F48:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_1F50:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F58:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F60:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F68:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_1F70:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1F78:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_1F80:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 8, v.vi[8] + v.vi[6]); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_1F88:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1F90:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1F98:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_1FA0:
     cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1FA8:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1FB0:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1FB8:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_1FC0:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_1FC8:
     v.bk = -1; cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_1FD0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_1F90; goto L_1FE0; }
 L_1FD8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1FE0:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_1FE8:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_1FF0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_1FF8:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2000:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2008:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_2010:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2018:
     v.bk = -1; cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2020:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
     { const bool tk = VuBr(v, 9) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_1F40; goto L_2030; }
 L_2028:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2030:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_2048; goto L_2040; }
 L_2038:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_2040:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_2048:
@@ -3810,77 +3810,77 @@ L_2058:
 L_2060:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0xFFFFFFFFu); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0xFFFFFFFFu); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     (void)tk; goto L_2088; }
 L_2068:
-    v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0xFFFFFFFFu); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0xFFFFFFFFu); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2070:
     v.bk = -1; cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 11, v.vi[0] + 32); VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
 L_2078:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x00000001u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x00000001u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     (void)tk; goto L_2088; }
 L_2080:
-    v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x00000001u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x00000001u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2088:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 191); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2090:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 7, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 7, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2098:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetVi(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetViNb(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_20A0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); }
 L_20A8:
     cyc++; { VuStall(v, cyc, 0); { const Vf s = v.vf[0]; v.vf[9].u[0] = s.u[1]; v.vf[9].u[1] = s.u[2]; v.vf[9].u[2] = s.u[3]; v.vf[9].u[3] = s.u[0]; } }
 L_20B0:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_20B8:
-    cyc++; { VuSetVi(v, 5, v.vi[2] + 63); }
+    cyc++; { VuSetViNb(v, 5, v.vi[2] + 63); }
 L_20C0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_20C8:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 62); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 62); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_20D0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_20D8:
     cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x45000000u); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_20E0:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
 L_20E8:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 125); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 125); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_20F0:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_20F8:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2100:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2108:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2110:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 10, v.vi[0] + 34); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 10, v.vi[0] + 34); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2118:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2120:
     cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2128:
-    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[27]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_loadu_ps(v.vf[27].f); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2130:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_2138:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2140:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2148:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_2150:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 5, v.vi[5] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 5, v.vi[5] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_2158:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[18]); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[18]); ut = _mm_add_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_2160:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2168:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2170:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2178:
@@ -3895,13 +3895,13 @@ L_2188:
 L_2190:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 26); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[26]); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2198:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_21A0:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_21A8:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_21B0:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_21B8:
     cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 15); { __m128 ut = VuOpm(v.vf[16], v.vf[15]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
 L_21C0:
@@ -3909,10 +3909,10 @@ L_21C0:
 L_21C8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = VuBr(v, 8) == VuBr(v, 6);
-    v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2240; goto L_21D8; }
 L_21D0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_21D8:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_21E0:
@@ -3927,13 +3927,13 @@ L_21F0:
 L_21F8:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 26); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[26]); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2200:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_2208:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2210:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2218:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_2220:
     cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 15); { __m128 ut = VuOpm(v.vf[16], v.vf[15]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
 L_2228:
@@ -3941,10 +3941,10 @@ L_2228:
 L_2230:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = VuBr(v, 8) != VuBr(v, 6);
-    v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2170; goto L_2240; }
 L_2238:
-    v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[17].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2240:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2248:
@@ -3959,15 +3959,15 @@ L_2258:
 L_2260:
     cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 26); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[26]); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2268:
-    cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); }
+    cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); }
 L_2270:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2278:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2280:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_2288:
-    cyc++; { VuSetVi(v, 9, v.vi[9] - 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] - 1); }
 L_2290:
     v.bk = -1; cyc++; { { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); }
 L_2298:
@@ -3980,10 +3980,10 @@ L_22A0:
 L_22A8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_22C0; goto L_22B8; }
 L_22B0:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_22B8:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_22C0:
@@ -3993,23 +3993,23 @@ L_22C0:
 L_22C8:
     v.bk = -1; cyc++; { }
 L_22D0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[27]); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_loadu_ps(v.vf[27].f); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = true;
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
     (void)tk; goto L_21A0; }
 L_22D8:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_22E0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[27]); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_loadu_ps(v.vf[27].f); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = true;
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
     (void)tk; goto L_2208; }
 L_22E8:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_22F0:
-    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = VuIn4(v.vf[27]); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 27); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_loadu_ps(v.vf[27].f); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); }
+    cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); }
     (void)tk; goto L_2270; }
 }
 uint32_t Vu1Exec_5(Vu1& v, uint32_t& jt)
@@ -4173,127 +4173,127 @@ uint32_t Vu1Exec_5(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_22F8:
-    v.bk = -1; cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); }
+    cyc++; { VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); }
 L_2300:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
 L_2308:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[2] + 127); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[2] + 127); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2310:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 5, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 5, v.vi[2] + 64); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2318:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 7, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 7, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2320:
     cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[2] + 191); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2328:
     cyc++; { VuStall(v, cyc, 0); { const Vf s = v.vf[0]; v.vf[9].u[0] = s.u[1]; v.vf[9].u[1] = s.u[2]; v.vf[9].u[2] = s.u[3]; v.vf[9].u[3] = s.u[0]; } }
 L_2330:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); }
 L_2338:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); }
 L_2340:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_2348:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { Vf& m = VuMem(v, v.vi[0] + 870); m.u[1] = v.vi[0]; } VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2350:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2358:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x45000000u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2360:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetViNb(v, 13, v.vi[0] + 63); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
 L_2368:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2370:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 6, v.vi[7] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_2378:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2380:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2388:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2390:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 4); { const float a = v.vf[0].f[3], b = VuIn(v.vf[4].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_2398:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_23A0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_23A8:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_23B0:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_23B8:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetVi(v, 5, v.vi[5] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetViNb(v, 5, v.vi[5] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_23C0:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_23C8:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_23D0:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_23D8:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_23E0:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_23E8:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 5); { const float a = v.vf[0].f[3], b = VuIn(v.vf[5].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_23F0:
-    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
+    cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 8, v.vi[8] + v.vi[6]); VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_23F8:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2400:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2408:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, (v.clip.Read(cyc) & 0x03FFFF) != 0); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2410:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 12, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 12, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2470; goto L_2420; }
 L_2418:
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 12, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 12, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2420:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2428:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2430:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2438:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2440:
     v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_2448:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
     if (tk) goto L_2508; goto L_2458; }
 L_2450:
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2458:
     v.bk = -1; cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2460:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
     (void)tk; goto L_2578; }
 L_2468:
-    v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_2470:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
 L_2478:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_2480:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
 L_2488:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_2490:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2498:
     v.bk = -1; cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_24A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2440; goto L_24B0; }
 L_24A8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_24B0:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, cyc, us, uw); }
 L_24B8:
@@ -4318,44 +4318,44 @@ L_24F0:
 L_24F8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[20], 20, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1160); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1160); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
     (void)tk; { jt = 0x2FE0; return 0; } }
 L_2500:
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1160); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1160); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
 L_2508:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2510:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, (v.clip.Read(cyc) & 0x03FFFF) != 0); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2518:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_25C0; goto L_2528; }
 L_2520:
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2528:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_2530:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2538:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2540:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2548:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 4); { const Vf us = v.vf[4]; const uint32_t uw = v.vf[4].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 4); { const float a = v.vf[0].f[3], b = VuIn(v.vf[4].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_2550:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
     if (tk) goto L_2658; goto L_2560; }
 L_2558:
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[4].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2560:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2568:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 4); v.vf[3].u[0] = v.vf[4].u[0]; v.vf[3].u[1] = v.vf[4].u[1]; v.vf[3].u[2] = v.vf[4].u[2]; v.vf[3].u[3] = v.vf[4].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2570:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_2578:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2580:
@@ -4370,10 +4370,10 @@ L_2590:
 L_2598:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_25B0; goto L_25A8; }
 L_25A0:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_25A8:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_25B0:
@@ -4383,24 +4383,24 @@ L_25B0:
 L_25B8:
     v.bk = -1; cyc++; { }
 L_25C0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
 L_25C8:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_25D0:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
 L_25D8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_25E0:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_25E8:
     v.bk = -1; cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_25F0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2548; goto L_2600; }
 L_25F8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2600:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, cyc, us, uw); }
 L_2608:
@@ -4425,44 +4425,44 @@ L_2640:
 L_2648:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[20], 20, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1193); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1193); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
     (void)tk; { jt = 0x2FE0; return 0; } }
 L_2650:
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1193); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1193); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
 L_2658:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2660:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, (v.clip.Read(cyc) & 0x03FFFF) != 0); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2668:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2710; goto L_2678; }
 L_2670:
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2678:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_2680:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2688:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2690:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2698:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 5); { const Vf us = v.vf[5]; const uint32_t uw = v.vf[5].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 5); { const float a = v.vf[0].f[3], b = VuIn(v.vf[5].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_26A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 7); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[7]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
     if (tk) goto L_2400; goto L_26B0; }
 L_26A8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[5].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_26B0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_26B8:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 5); v.vf[3].u[0] = v.vf[5].u[0]; v.vf[3].u[1] = v.vf[5].u[1]; v.vf[3].u[2] = v.vf[5].u[2]; v.vf[3].u[3] = v.vf[5].u[3]; VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_26C0:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[8].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); v.vf[8] = ut; v.vfReady[8] = cyc + 4; }
 L_26C8:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_26D0:
@@ -4477,10 +4477,10 @@ L_26E0:
 L_26E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_2700; goto L_26F8; }
 L_26F0:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_26F8:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_2700:
@@ -4490,24 +4490,24 @@ L_2700:
 L_2708:
     v.bk = -1; cyc++; { }
 L_2710:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[10] & v.vi[11]); VuWriteD<false, false, 15>(v, cyc, &v.vf[19], 19, ut); }
 L_2718:
-    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[12]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_2720:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 1, v.vi[1] & v.vi[13]); VuWriteD<false, false, 15>(v, cyc, &v.vf[13], 13, ut); }
 L_2728:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 23); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[23]); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_2730:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_2738:
     v.bk = -1; cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 8); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[8].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[7], 7, ut); }
 L_2740:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2698; goto L_2750; }
 L_2748:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2750:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } VuClip(v, cyc, us, uw); }
 L_2758:
@@ -4648,82 +4648,82 @@ L_2790:
 L_2798:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 15>(v, cyc, &v.vf[20], 20, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1235); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1235); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
     (void)tk; { jt = 0x2FE0; return 0; } }
 L_27A0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 15, v.vi[0] + 1235); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 15, v.vi[0] + 1235); VuWriteD<false, false, 15>(v, cyc, &v.vf[21], 21, ut); }
 L_27A8:
     cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 191); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
 L_27B0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 6, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 6, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_27B8:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[0] = v.vi[6]; } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_27C0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_27C8:
     cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[1] = v.vi[0]; } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_27D0:
     cyc++; { VuStall(v, cyc, 0); { const Vf s = v.vf[0]; v.vf[9].u[0] = s.u[1]; v.vf[9].u[1] = s.u[2]; v.vf[9].u[2] = s.u[3]; v.vf[9].u[3] = s.u[0]; } }
 L_27D8:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 127); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 127); }
 L_27E0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); }
 L_27E8:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_27F0:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuSetVi(v, 5, v.vi[2] + 63); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuSetViNb(v, 5, v.vi[2] + 63); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_27F8:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2800:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x45400000u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2808:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
 L_2810:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2818:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2820:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[0] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_2828:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2830:
     cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 1>(v, cyc, &v.vf[9], 9, ut); }
 L_2838:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2840:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2848:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2850:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 7, v.vi[0] + 34); VuClip(v, cyc, us, uw); }
 L_2858:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2860:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2868:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetVi(v, 5, v.vi[5] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetViNb(v, 5, v.vi[5] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2870:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2878:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_2880:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2888:
     cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2890:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2898:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_28A0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
 L_28A8:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_28B0:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_28B8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 12, v.vi[10] | v.vi[0]); VuClip(v, cyc, us, uw); }
 L_28C0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_28C8:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_28D0:
@@ -4738,29 +4738,29 @@ L_28E0:
 L_28E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
     if (tk) goto L_2A58; goto L_28F8; }
 L_28F0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_28F8:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2900:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2908:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2910:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = VuOpm(v.vf[17], v.vf[16]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) == VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
     if (tk) goto L_2990; goto L_2920; }
 L_2918:
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
 L_2920:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2928:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 12, v.vi[11] | v.vi[0]); VuClip(v, cyc, us, uw); }
 L_2930:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2938:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2940:
@@ -4775,29 +4775,29 @@ L_2950:
 L_2958:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
     if (tk) goto L_2A98; goto L_2968; }
 L_2960:
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
 L_2968:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2970:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2978:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2980:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = VuOpm(v.vf[17], v.vf[16]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
     if (tk) goto L_28B0; goto L_2990; }
 L_2988:
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[16], v.vf[17])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
 L_2990:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2998:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuClip(v, cyc, us, uw); }
 L_29A0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_29A8:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_29B0:
@@ -4808,15 +4808,15 @@ L_29B0:
 L_29B8:
     v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_29C0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_29C8:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_29D0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); }
 L_29D8:
     cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_29E0:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_29E8:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_29F0:
@@ -4829,10 +4829,10 @@ L_29F8:
 L_2A00:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_2A18; goto L_2A10; }
 L_2A08:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_2A10:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_2A18:
@@ -4858,44 +4858,44 @@ L_2A40:
 L_2A48:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 9); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[9].f[3])); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 1>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     (void)tk; goto L_29C8; }
 L_2A50:
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2A58:
-    cyc++; { VuSetVi(v, 1, v.vi[12] & v.vi[10]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[12] & v.vi[10]); }
 L_2A60:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[11]); }
 L_2A68:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[13]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[13]); }
 L_2A70:
     v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2A78:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2908; goto L_2A88; }
 L_2A80:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2A88:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1313); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1313); }
     (void)tk; { jt = 0x2E08; return 0; } }
 L_2A90:
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1313); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1313); }
 L_2A98:
-    cyc++; { VuSetVi(v, 1, v.vi[12] & v.vi[10]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[12] & v.vi[10]); }
 L_2AA0:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[11]); }
 L_2AA8:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[13]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[13]); }
 L_2AB0:
     v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2AB8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2978; { jt = 0x2AC8; return 0; } }
 }
 uint32_t Vu1Exec_7(Vu1& v, uint32_t& jt)
@@ -5014,86 +5014,86 @@ uint32_t Vu1Exec_7(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_2AC0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2AC8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1327); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1327); }
     (void)tk; { jt = 0x2E08; return 0; } }
 L_2AD0:
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1327); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1327); }
 L_2AD8:
     cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2] + 191); _mm_storeu_ps(v.vf[22].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.vf[27], 27, ut); }
 L_2AE0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetVi(v, 6, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 6, v.vi[2] + 241); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2AE8:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[0] = v.vi[6]; } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2AF0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 3, v.vi[2] + 63); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2AF8:
     cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[1] = v.vi[0]; } VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2B00:
     cyc++; { VuStall(v, cyc, 0); { const Vf s = v.vf[0]; v.vf[9].u[0] = s.u[1]; v.vf[9].u[1] = s.u[2]; v.vf[9].u[2] = s.u[3]; v.vf[9].u[3] = s.u[0]; } }
 L_2B08:
-    cyc++; { VuSetVi(v, 4, v.vi[2] + 127); }
+    cyc++; { VuSetViNb(v, 4, v.vi[2] + 127); }
 L_2B10:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); }
 L_2B18:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuClip(v, cyc, us, uw); }
 L_2B20:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuSetVi(v, 5, v.vi[2] + 63); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuSetViNb(v, 5, v.vi[2] + 63); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2B28:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B30:
     cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } v.i = VuBits(0x45400000u); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B38:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetVi(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuSetViNb(v, 9, VuMem(v, v.vi[5] + -1).u[3] & 0xFFFF); VuWriteD<false, false, 1>(v, cyc, &v.vf[27], 27, ut); }
 L_2B40:
     cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B48:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2B50:
-    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
+    cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[0] + 63); VuWriteD<false, false, 15>(v, cyc, &v.vf[4], 4, ut); }
 L_2B58:
-    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
+    cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[22].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2B60:
     cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuWriteD<false, false, 1>(v, cyc, &v.vf[9], 9, ut); }
 L_2B68:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B70:
     cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2B78:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2B80:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 7, v.vi[0] + 34); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 7, v.vi[0] + 34); VuClip(v, cyc, us, uw); }
 L_2B88:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B90:
-    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 8, VuMem(v, v.vi[5]).u[3] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2B98:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetVi(v, 5, v.vi[5] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetViNb(v, 5, v.vi[5] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2BA0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2BA8:
     cyc++; VuStall(v, cyc, 6); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[6]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[5], 5, ut); }
 L_2BB0:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2BB8:
     cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2BC0:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2BC8:
     cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2BD0:
-    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 8, v.vi[8] + v.vi[6]); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
 L_2BD8:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_2BE0:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2BE8:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[10] | v.vi[0]); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 12, v.vi[10] | v.vi[0]); VuClip(v, cyc, us, uw); }
 L_2BF0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2BF8:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2C00:
@@ -5108,29 +5108,29 @@ L_2C10:
 L_2C18:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
     if (tk) goto L_2D88; goto L_2C28; }
 L_2C20:
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[4]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_2C28:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2C30:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2C38:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2C40:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = VuOpm(v.vf[16], v.vf[17]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) == VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
     if (tk) goto L_2CC0; goto L_2C50; }
 L_2C48:
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
 L_2C50:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2C58:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetVi(v, 12, v.vi[11] | v.vi[0]); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuSetViNb(v, 12, v.vi[11] | v.vi[0]); VuClip(v, cyc, us, uw); }
 L_2C60:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2C68:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2C70:
@@ -5145,29 +5145,29 @@ L_2C80:
 L_2C88:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[3], 3, ut); }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
     if (tk) goto L_2DC8; goto L_2C98; }
 L_2C90:
-    v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[5]); ut = _mm_sub_ps(a, b); } VuSetViFlag(v, 11, v.clip.Read(cyc) & 0xFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
 L_2C98:
-    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2CA0:
-    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2CA8:
     v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<true, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2CB0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 17); { __m128 ut = VuOpm(v.vf[16], v.vf[17]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 6) != VuBr(v, 8);
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
     if (tk) goto L_2BE0; goto L_2CC0; }
 L_2CB8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 16); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[17], v.vf[16])); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteOpmT<true, false>(v, cyc, &v.vf[0], 0, ut); }
 L_2CC0:
-    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetVi(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[3].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); { const Vf& m = VuMem(v, v.vi[3]); _mm_storeu_ps(v.vf[9].f, _mm_blend_ps(_mm_loadu_ps(v.vf[9].f), _mm_loadu_ps(m.f), 3)); } VuSetViNb(v, 3, v.vi[3] + 1); VuWriteRaw(v, cyc, &v.vf[6], 6, 15, ut); }
 L_2CC8:
     cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 3); { const Vf us = v.vf[3]; const uint32_t uw = v.vf[3].u[3]; VuClip(v, cyc, us, uw); }
 L_2CD0:
-    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 28); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[28]), b = _mm_set1_ps(VuIn(v.vf[2].f[0])); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 10); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[10].f)); } VuSetViNb(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2CD8:
     v.bk = -1; cyc++; VuStall(v, cyc, 29); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[29]), b = _mm_set1_ps(VuIn(v.vf[2].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViFlag(v, 1, v.mac.Read(cyc) & v.vi[7]); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2CE0:
@@ -5178,15 +5178,15 @@ L_2CE0:
 L_2CE8:
     v.bk = -1; cyc++; VuStall(v, cyc, 9); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[9]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuStall(v, cyc, 11); { Vf& m = VuMem(v, v.vi[6]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[11].f)); } VuSetVi(v, 6, v.vi[6] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[10], 10, ut); }
 L_2CF0:
-    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2CF8:
-    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 31); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[31]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 9, v.vi[9] - 1); VuWriteD<false, false, 15>(v, cyc, &v.vf[3], 3, ut); }
 L_2D00:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); }
 L_2D08:
     cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); VuSetViFlag(v, 10, v.clip.Read(cyc) & 0xFFF); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2D10:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 2, v.vi[2] + 1); VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2D18:
     v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuStall(v, cyc, 0); VuStall(v, cyc, 3); { const float a = v.vf[0].f[3], b = VuIn(v.vf[3].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteD<false, false, 15>(v, cyc, &v.vf[8], 8, ut); }
 L_2D20:
@@ -5199,10 +5199,10 @@ L_2D28:
 L_2D30:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { }
+    cyc++; { }
     if (tk) goto L_2D48; goto L_2D40; }
 L_2D38:
-    v.bk = -1; cyc++; { }
+    cyc++; { }
 L_2D40:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_2D48:
@@ -5228,44 +5228,44 @@ L_2D70:
 L_2D78:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 8); VuStall(v, cyc, 9); { __m128 ut; { const __m128 a = VuIn4(v.vf[8]), b = _mm_set1_ps(VuIn(v.vf[9].f[3])); ut = _mm_add_ps(a, b); } VuWriteD<true, false, 1>(v, cyc, &v.vf[8], 8, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     (void)tk; goto L_2CF8; }
 L_2D80:
-    v.bk = -1; cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 30); VuStall(v, cyc, 2); { __m128 ut; { const __m128 a = VuIn4(v.vf[30]), b = _mm_set1_ps(VuIn(v.vf[2].f[2])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 1, VuMem(v, v.vi[0] + 870).u[0] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2D88:
-    cyc++; { VuSetVi(v, 1, v.vi[12] & v.vi[10]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[12] & v.vi[10]); }
 L_2D90:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[11]); }
 L_2D98:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[13]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[13]); }
 L_2DA0:
     v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2DA8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2C38; goto L_2DB8; }
 L_2DB0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2DB8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1415); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1415); }
     (void)tk; { jt = 0x2E08; return 0; } }
 L_2DC0:
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1415); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1415); }
 L_2DC8:
-    cyc++; { VuSetVi(v, 1, v.vi[12] & v.vi[10]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[12] & v.vi[10]); }
 L_2DD0:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[11]); }
 L_2DD8:
-    cyc++; { VuSetVi(v, 1, v.vi[1] & v.vi[13]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[1] & v.vi[13]); }
 L_2DE0:
     v.bk = -1; cyc++; VuStall(v, cyc, 8); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[18].f), _mm_castsi128_ps(VuFtoi4(v.vf[8], 16.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[11].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); v.vf[18] = ut; v.vfReady[18] = cyc + 4; }
 L_2DE8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     if (tk) goto L_2CA8; { jt = 0x2DF8; return 0; } }
 }
 uint32_t Vu1Exec_8(Vu1& v, uint32_t& jt)
@@ -5330,14 +5330,14 @@ uint32_t Vu1Exec_8(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_2DF0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[2]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 2, v.vi[2] + 1); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2DF8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true;
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1429); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1429); }
     (void)tk; goto L_2E08; }
 L_2E00:
-    v.bk = -1; cyc++; { VuSetVi(v, 15, v.vi[0] + 1429); }
+    cyc++; { VuSetViNb(v, 15, v.vi[0] + 1429); }
 L_2E08:
     cyc++; { { const Vf& m = VuMem(v, v.vi[2] + -5); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_2E10:
@@ -5373,11 +5373,11 @@ L_2E80:
 L_2E88:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 12); { const Vf us = v.vf[12]; const uint32_t uw = v.vf[12].u[3]; VuClip(v, cyc, us, uw); }
 L_2E90:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; VuSetVi(v, 7, v.vi[15] - 1313); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 13); { const Vf us = v.vf[13]; const uint32_t uw = v.vf[13].u[3]; VuSetViNb(v, 7, v.vi[15] - 1313); VuClip(v, cyc, us, uw); }
 L_2E98:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; VuSetVi(v, 1, v.vi[15] - 1429); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 14); { const Vf us = v.vf[14]; const uint32_t uw = v.vf[14].u[3]; VuSetViNb(v, 1, v.vi[15] - 1429); VuClip(v, cyc, us, uw); }
 L_2EA0:
-    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } VuSetVi(v, 7, v.vi[7] & v.vi[1]); VuWriteD<true, false, 15>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[20]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 7, v.vi[7] & v.vi[1]); VuWriteD<true, false, 15>(v, cyc, &v.vf[13], 13, ut); }
 L_2EA8:
     cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[21]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } VuStall(v, cyc, 19); v.vf[12].u[0] = v.vf[19].u[0]; v.vf[12].u[1] = v.vf[19].u[1]; VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_2EB0:
@@ -5408,10 +5408,10 @@ L_2EE8:
 L_2EF0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 13); { __m128 ut = VuOpm(v.vf[14], v.vf[13]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = true;
-    v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 14); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[13], v.vf[14])); VuWriteOpmT<true, false>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 14); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[13], v.vf[14])); VuWriteOpmT<true, false>(v, cyc, &v.vf[13], 13, ut); }
     (void)tk; goto L_2F10; }
 L_2EF8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 14); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[13], v.vf[14])); VuWriteOpmT<true, false>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 14); { __m128 ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), VuOpm(v.vf[13], v.vf[14])); VuWriteOpmT<true, false>(v, cyc, &v.vf[13], 13, ut); }
 L_2F00:
     cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 14); { __m128 ut = VuOpm(v.vf[13], v.vf[14]); VuWriteOpmT<true, false>(v, cyc, &v.acc, -1, ut); }
 L_2F08:
@@ -5427,7 +5427,7 @@ L_2F28:
 L_2F30:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 14); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[14].f[1])); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[0], 0, ut); }
 L_2F38:
-    cyc++; { VuSetVi(v, 7, v.vi[0] + 34); }
+    cyc++; { VuSetViNb(v, 7, v.vi[0] + 34); }
 L_2F40:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 873); m.u[3] = v.vi[15]; } }
 L_2F48:
@@ -5444,7 +5444,7 @@ L_2F60:
 L_2F68:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = true; VuSetVi(v, 15, 0x5EF);
-    v.bk = -1; cyc++; { VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[0] + 876); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } }
+    cyc++; { VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[0] + 876); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } }
     (void)tk; { jt = 0x2FA8; return 0; } }
 }
 uint32_t Vu1Exec_9(Vu1& v, uint32_t& jt)
@@ -5523,9 +5523,9 @@ uint32_t Vu1Exec_9(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_2F70:
-    v.bk = -1; cyc++; { VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[0] + 876); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } }
+    cyc++; { VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[0] + 876); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } }
 L_2F78:
-    cyc++; { VuSetVi(v, 15, VuMem(v, v.vi[0] + 873).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 15, VuMem(v, v.vi[0] + 873).u[3] & 0xFFFF); }
 L_2F80:
     cyc++; { { const Vf& m = VuMem(v, v.vi[0] + 874); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_2F88:
@@ -5535,10 +5535,10 @@ L_2F90:
 L_2F98:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const uint32_t tj = v.vi[15] * 8u;
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 7, v.vi[0] + 34); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 7, v.vi[0] + 34); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     jt = tj; return 0; }
 L_2FA0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 7, v.vi[0] + 34); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 7, v.vi[0] + 34); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_2FA8:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 871); m.u[0] = v.vi[2]; } }
 L_2FB0:
@@ -5582,7 +5582,7 @@ L_3040:
 L_3048:
     cyc++; { VuSetViFlag(v, 1, v.clip.Read(cyc) & 0xFFF); }
 L_3050:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3058:
     cyc++; { VuStall(v, cyc, 20); { Vf& m = VuMem(v, v.vi[0] + 938); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[20].f)); } }
 L_3060:
@@ -5602,7 +5602,7 @@ L_3090:
 L_3098:
     cyc++; { VuSetViFlag(v, 1, v.clip.Read(cyc) & 0xFFF); }
 L_30A0:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_30A8:
     cyc++; { VuStall(v, cyc, 21); { Vf& m = VuMem(v, v.vi[0] + 943); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[21].f)); } }
 L_30B0:
@@ -5616,36 +5616,36 @@ L_30C8:
 L_30D0:
     cyc++; { VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[0] + 945); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } }
 L_30D8:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 933); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 933); }
 L_30E0:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 931); m.u[3] = v.vi[1]; } }
 L_30E8:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 946); m.u[3] = v.vi[1]; } }
 L_30F0:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 938); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 938); }
 L_30F8:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 936); m.u[3] = v.vi[1]; } }
 L_3100:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 943); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 943); }
 L_3108:
     v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 941); m.u[3] = v.vi[1]; } }
 L_3110:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 10) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 13, v.vi[0] + 948); }
+    cyc++; { VuSetViNb(v, 13, v.vi[0] + 948); }
     if (tk) { jt = 0x3168; return 0; } goto L_3120; }
 L_3118:
-    v.bk = -1; cyc++; { VuSetVi(v, 13, v.vi[0] + 948); }
+    cyc++; { VuSetViNb(v, 13, v.vi[0] + 948); }
 L_3120:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 933); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 933); }
 L_3128:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 942); m.u[3] = v.vi[1]; } }
 L_3130:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 938); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 938); }
 L_3138:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 947); m.u[3] = v.vi[1]; } }
 L_3140:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 943); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 943); }
 L_3148:
     cyc++; { { Vf& m = VuMem(v, v.vi[0] + 937); m.u[3] = v.vi[1]; } }
 L_3150:
@@ -5779,36 +5779,36 @@ uint32_t Vu1Exec_10(Vu1& v, uint32_t& jt)
 L_3160:
     v.bk = -1; cyc++; { VuSetVi(v, 9, v.vi[0] | v.vi[0]); }
 L_3168:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 32); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 32); }
 L_3170:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_3178:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3180:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
     if (tk) goto L_3320; goto L_3190; }
 L_3188:
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
 L_3190:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_3198:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_31A0:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_31A8:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_31B0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 3); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_31B8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_31C0:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_31C8:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_31D0:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_31D8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 3); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_31E0:
@@ -5816,31 +5816,31 @@ L_31E0:
 L_31E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_3228; goto L_31F8; }
 L_31F0:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_31F8:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3200:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_3208:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_3210:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_3218:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_3220:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3228:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_3230:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[2])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_32E0; goto L_3240; }
 L_3238:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3240:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3248:
@@ -5860,11 +5860,11 @@ L_3278:
 L_3280:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3288:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3290:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3298:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_32A0:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_32A8:
@@ -5878,13 +5878,13 @@ L_32C0:
 L_32C8:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_32D0:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_32D8:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_32E0:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_32E8:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_32F0:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_32F8:
@@ -5897,43 +5897,43 @@ L_3300:
 L_3308:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) { jt = 0x3CF8; return 0; } goto L_3318; }
 L_3310:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_3318:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_3320:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 16); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 16); }
 L_3328:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_3330:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3338:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
     if (tk) { jt = 0x34D8; return 0; } goto L_3348; }
 L_3340:
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
 L_3348:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_3350:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_3358:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_3360:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3368:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 4); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_3370:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_3378:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_3380:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_3388:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_3390:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 4); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_3398:
@@ -5941,31 +5941,31 @@ L_3398:
 L_33A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_33E0; goto L_33B0; }
 L_33A8:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_33B0:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_33B8:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_33C0:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_33C8:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_33D0:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_33D8:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_33E0:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_33E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[2])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_3498; goto L_33F8; }
 L_33F0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[2])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_33F8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3400:
@@ -5985,11 +5985,11 @@ L_3430:
 L_3438:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3440:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3448:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3450:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_3458:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_3460:
@@ -6003,13 +6003,13 @@ L_3478:
 L_3480:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_3488:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3490:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_3498:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_34A0:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_34A8:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_34B0:
@@ -6146,43 +6146,43 @@ L_34B8:
 L_34C0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) { jt = 0x3CF8; return 0; } goto L_34D0; }
 L_34C8:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_34D0:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_34D8:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 8); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 8); }
 L_34E0:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_34E8:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_34F0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
     if (tk) goto L_3690; goto L_3500; }
 L_34F8:
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
 L_3500:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_3508:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_3510:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_3518:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3520:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 3); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_3528:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_3530:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_3538:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_3540:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_3548:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 3); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_3550:
@@ -6190,31 +6190,31 @@ L_3550:
 L_3558:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_3598; goto L_3568; }
 L_3560:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_3568:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3570:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_3578:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_3580:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_3588:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_3590:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3598:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_35A0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[1])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_3650; goto L_35B0; }
 L_35A8:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_35B0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_35B8:
@@ -6234,11 +6234,11 @@ L_35E8:
 L_35F0:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_35F8:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3600:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3608:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_3610:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_3618:
@@ -6252,13 +6252,13 @@ L_3630:
 L_3638:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_3640:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3648:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_3650:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_3658:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3660:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3668:
@@ -6271,43 +6271,43 @@ L_3670:
 L_3678:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) { jt = 0x3CF8; return 0; } goto L_3688; }
 L_3680:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_3688:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_3690:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 4); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 4); }
 L_3698:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_36A0:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_36A8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
     if (tk) { jt = 0x3848; return 0; } goto L_36B8; }
 L_36B0:
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
 L_36B8:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_36C0:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_36C8:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_36D0:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_36D8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 4); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_36E0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_36E8:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_36F0:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_36F8:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_3700:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 4); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_3708:
@@ -6315,31 +6315,31 @@ L_3708:
 L_3710:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_3750; goto L_3720; }
 L_3718:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_3720:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3728:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_3730:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_3738:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_3740:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_3748:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3750:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_3758:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[1])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_3808; goto L_3768; }
 L_3760:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[1])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3768:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3770:
@@ -6359,11 +6359,11 @@ L_37A0:
 L_37A8:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_37B0:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_37B8:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_37C0:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_37C8:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_37D0:
@@ -6377,13 +6377,13 @@ L_37E8:
 L_37F0:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_37F8:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3800:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_3808:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_3810:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3818:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3820:
@@ -6520,43 +6520,43 @@ L_3828:
 L_3830:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) { jt = 0x3CF8; return 0; } goto L_3840; }
 L_3838:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_3840:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_3848:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 2); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 2); }
 L_3850:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_3858:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3860:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
     if (tk) goto L_3A00; goto L_3870; }
 L_3868:
-    v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
+    cyc++; { VuSetViNb(v, 12, v.vi[0] + 928); }
 L_3870:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_3878:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_3880:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_3888:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3890:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 3); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_3898:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_38A0:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_38A8:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_38B0:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_38B8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 3); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_38C0:
@@ -6564,31 +6564,31 @@ L_38C0:
 L_38C8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_3908; goto L_38D8; }
 L_38D0:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_38D8:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_38E0:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_38E8:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_38F0:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_38F8:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_3900:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3908:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_3910:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_39C0; goto L_3920; }
 L_3918:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3920:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3928:
@@ -6608,11 +6608,11 @@ L_3958:
 L_3960:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3968:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3970:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3978:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_3980:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_3988:
@@ -6626,13 +6626,13 @@ L_39A0:
 L_39A8:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_39B0:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_39B8:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_39C0:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_39C8:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_39D0:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_39D8:
@@ -6645,16 +6645,16 @@ L_39E0:
 L_39E8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) { jt = 0x3CF8; return 0; } goto L_39F8; }
 L_39F0:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_39F8:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_3A00:
-    cyc++; { VuSetVi(v, 11, v.vi[0] + 1); }
+    cyc++; { VuSetViNb(v, 11, v.vi[0] + 1); }
 L_3A08:
-    cyc++; { VuSetVi(v, 1, v.vi[10] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 1, v.vi[10] & v.vi[11]); }
 L_3A10:
     v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3A18:
@@ -6665,23 +6665,23 @@ L_3A18:
 L_3A20:
     v.bk = -1; cyc++; { VuSetVi(v, 12, v.vi[0] + 928); }
 L_3A28:
-    cyc++; { VuSetVi(v, 9, v.vi[0] - 3); }
+    cyc++; { VuSetViNb(v, 9, v.vi[0] - 3); }
 L_3A30:
-    cyc++; { VuSetVi(v, 10, v.vi[0] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[0] | v.vi[0]); }
 L_3A38:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_3A40:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3A48:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 4); _mm_storeu_ps(v.vf[18].f, _mm_loadu_ps(m.f)); } }
 L_3A50:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_3A58:
-    cyc++; { VuSetVi(v, 8, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[4] | v.vi[0]); }
 L_3A60:
-    cyc++; { VuSetVi(v, 2, v.vi[2] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] & v.vi[11]); }
 L_3A68:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[5] + 1).u[3] & 0xFFFF); }
 L_3A70:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 4); _mm_storeu_ps(v.vf[19].f, _mm_loadu_ps(m.f)); } }
 L_3A78:
@@ -6689,31 +6689,31 @@ L_3A78:
 L_3A80:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
     if (tk) goto L_3AC0; goto L_3A90; }
 L_3A88:
-    v.bk = -1; cyc++; { VuSetVi(v, 3, v.vi[3] & v.vi[11]); }
+    cyc++; { VuSetViNb(v, 3, v.vi[3] & v.vi[11]); }
 L_3A90:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 1).u[3] & 0xFFFF); }
 L_3A98:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[4]; } }
 L_3AA0:
     cyc++; { { Vf& m = VuMem(v, v.vi[4] + 4); m.u[3] = v.vi[12]; } }
 L_3AA8:
-    cyc++; { VuSetVi(v, 12, v.vi[4] | v.vi[0]); }
+    cyc++; { VuSetViNb(v, 12, v.vi[4] | v.vi[0]); }
 L_3AB0:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + 1); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + 1); }
 L_3AB8:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3AC0:
     v.bk = -1; cyc++; VuStall(v, cyc, 18); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[18]), b = VuIn4(v.vf[19]); ut = _mm_sub_ps(a, b); } { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[1], 1, ut); }
 L_3AC8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 18); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(VuIn(v.vf[18].f[0])); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     { const bool tk = VuBr(v, 2) == VuBr(v, 3);
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
     if (tk) goto L_3B78; goto L_3AD8; }
 L_3AD0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 19); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(VuIn(v.vf[19].f[0])); ut = _mm_sub_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3AD8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3AE0:
@@ -6733,11 +6733,11 @@ L_3B10:
 L_3B18:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13] + 4); m.u[3] = v.vi[12]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3B20:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 12, v.vi[13] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3B28:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[13] + 5); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3B30:
-    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetVi(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
+    cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { const Vf us = v.vf[1]; const uint32_t uw = v.vf[1].u[3]; VuSetViNb(v, 9, v.vi[9] + 1); VuClip(v, cyc, us, uw); }
 L_3B38:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 12); { Vf& m = VuMem(v, v.vi[12] + 0); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[12].f)); } VuWriteD<true, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_3B40:
@@ -6751,13 +6751,13 @@ L_3B58:
 L_3B60:
     cyc++; { VuStall(v, cyc, 17); { Vf& m = VuMem(v, v.vi[12] + 4); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[17].f), 7)); } }
 L_3B68:
-    cyc++; { VuSetVi(v, 10, v.vi[10] | v.vi[1]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] | v.vi[1]); }
 L_3B70:
     cyc++; { { Vf& m = VuMem(v, v.vi[12] + 1); m.u[3] = v.vi[1]; } }
 L_3B78:
-    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
+    cyc++; VuStall(v, cyc, 19); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[19]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 4, v.vi[5] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_3B80:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 5, VuMem(v, v.vi[5] + 3).u[3] & 0xFFFF); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3B88:
     v.bk = -1; cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3B90:
@@ -6838,33 +6838,33 @@ L_3B98:
 L_3BA0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 9) < 0;
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
     if (tk) goto L_3CF8; goto L_3BB0; }
 L_3BA8:
-    v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
+    cyc++; { { Vf& m = VuMem(v, v.vi[0] + 932); m.u[3] = v.vi[12]; } }
 L_3BB0:
     v.bk = -1; cyc++; { { Vf& m = VuMem(v, v.vi[12] + 3); m.u[3] = v.vi[1]; } }
 L_3BB8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 14) == VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
     if (tk) goto L_3BD0; goto L_3BC8; }
 L_3BC0:
-    v.bk = -1; cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 4, VuMem(v, v.vi[0] + 931).u[3] & 0xFFFF); }
 L_3BC8:
     cyc++; { GifPath1(v.mem, v.vi[14]); }
 L_3BD0:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_loadu_ps(v.vf[0].f); ut = _mm_sub_ps(a, b); } VuSetVi(v, 14, VuMem(v, v.vi[0] + 870).u[1] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_loadu_ps(v.vf[0].f); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 14, VuMem(v, v.vi[0] + 870).u[1] & 0xFFFF); VuWriteD<false, false, 15>(v, cyc, &v.vf[14], 14, ut); }
 L_3BD8:
-    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_loadu_ps(v.vf[0].f); ut = _mm_sub_ps(a, b); } VuSetVi(v, 9, v.vi[9] - 32765); VuWriteD<false, false, 15>(v, cyc, &v.vf[15], 15, ut); }
+    cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = _mm_loadu_ps(v.vf[0].f); ut = _mm_sub_ps(a, b); } VuSetViNb(v, 9, v.vi[9] - 32765); VuWriteD<false, false, 15>(v, cyc, &v.vf[15], 15, ut); }
 L_3BE0:
     cyc++; { v.i = VuBits(0x3F000000u); }
 L_3BE8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } }
 L_3BF0:
-    cyc++; { VuSetVi(v, 1, v.vi[0] + 25); }
+    cyc++; { VuSetViNb(v, 1, v.vi[0] + 25); }
 L_3BF8:
-    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuSetVi(v, 14, v.vi[1] - v.vi[14]); VuWriteD<false, false, 2>(v, cyc, &v.vf[14], 14, ut); }
+    cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } VuSetViNb(v, 14, v.vi[1] - v.vi[14]); VuWriteD<false, false, 2>(v, cyc, &v.vf[14], 14, ut); }
 L_3C00:
     cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_add_ps(a, b); } { Vf& m = VuMem(v, v.vi[0] + 870); m.u[1] = v.vi[14]; } VuWriteD<false, false, 2>(v, cyc, &v.vf[15], 15, ut); }
 L_3C08:
@@ -6872,33 +6872,33 @@ L_3C08:
 L_3C10:
     cyc++; { }
 L_3C18:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[0] + 932).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[0] + 932).u[3] & 0xFFFF); }
 L_3C20:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), _mm_loadu_ps(m.f), 3)); } }
 L_3C28:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 2); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_3C30:
-    cyc++; { VuSetVi(v, 14, v.vi[14] + 878); }
+    cyc++; { VuSetViNb(v, 14, v.vi[14] + 878); }
 L_3C38:
-    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[1] + 0); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
+    cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[1] + 0); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuWriteD<false, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_3C40:
-    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[14] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 13, v.vi[14] | v.vi[0]); VuWriteD<false, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3C48:
     cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } { Vf& m = VuMem(v, v.vi[13]); m.u[0] = v.vi[9]; } VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
 L_3C50:
-    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[22].f), 14)); } VuSetVi(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 22); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[22].f), 14)); } VuSetViNb(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3C58:
     cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[13].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 13); { const float a = v.vf[0].f[3], b = VuIn(v.vf[13].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[13], 13, 15, ut); }
 L_3C60:
-    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 5, v.vi[1] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
+    cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[12]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 5, v.vi[1] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[12], 12, ut); }
 L_3C68:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[4] + 3).u[3] & 0xFFFF); }
 L_3C70:
     cyc++; VuStall(v, cyc, 16); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[16].f), _mm_castsi128_ps(VuFtoi4(v.vf[16], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[5] + 1); _mm_storeu_ps(v.vf[15].f, _mm_blend_ps(_mm_loadu_ps(v.vf[15].f), _mm_loadu_ps(m.f), 3)); } v.vf[16] = ut; v.vfReady[16] = cyc + 4; }
 L_3C78:
     cyc++; { { const Vf& m = VuMem(v, v.vi[5] + 2); _mm_storeu_ps(v.vf[17].f, _mm_loadu_ps(m.f)); } }
 L_3C80:
-    cyc++; VuStall(v, cyc, 12); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_castsi128_ps(VuFtoi4(v.vf[12], 16.0f)), 15)); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetVi(v, 13, v.vi[13] + 1); v.vf[1] = ut; v.vfReady[1] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 12); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_castsi128_ps(VuFtoi4(v.vf[12], 16.0f)), 15)); VuStall(v, cyc, 18); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[18].f)); } VuSetViNb(v, 13, v.vi[13] + 1); v.vf[1] = ut; v.vfReady[1] = cyc + 4; }
 L_3C88:
     cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[1] + 0); _mm_storeu_ps(v.vf[12].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_3C90:
@@ -6906,22 +6906,22 @@ L_3C90:
 L_3C98:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 15); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[15]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[19], 19, ut); }
     { const bool tk = VuBr(v, 4) == VuBr(v, 5);
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetVi(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetViNb(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
     if (tk) goto L_3CF8; goto L_3CA8; }
 L_3CA0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetVi(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
+    cyc++; VuStall(v, cyc, 17); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[17]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetViNb(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[17], 17, ut); }
 L_3CA8:
     cyc++; VuStall(v, cyc, 12); VuStall(v, cyc, 24); { alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), VuFpMin4(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[12].u)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[24].u)))); VuStall(v, cyc, 0); VuStall(v, cyc, 12); { const float a = v.vf[0].f[3], b = VuIn(v.vf[12].f[3]); VuDiv(v, cyc, b != 0.0f ? a / b : std::copysign(3.40282347e38f, (std::signbit(a) != std::signbit(b)) ? -1.0f : 1.0f), 7); } VuWriteRaw(v, cyc, &v.vf[12], 12, 15, ut); }
 L_3CB0:
-    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetVi(v, 4, v.vi[1] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[13], 13, ut); }
+    cyc++; VuStall(v, cyc, 13); VuStall(v, cyc, 25); { __m128 ut; { const __m128 a = VuIn4(v.vf[13]), b = VuIn4(v.vf[25]); ut = _mm_add_ps(_mm_loadu_ps(v.acc.f), _mm_mul_ps(a, b)); } VuSetViNb(v, 4, v.vi[1] | v.vi[0]); VuWriteD<true, false, 15>(v, cyc, &v.vf[13], 13, ut); }
 L_3CB8:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[5] + 4).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[5] + 4).u[3] & 0xFFFF); }
 L_3CC0:
     cyc++; VuStall(v, cyc, 17); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[17].f), _mm_castsi128_ps(VuFtoi4(v.vf[17], 1.0f)), 15)); { const Vf& m = VuMem(v, v.vi[4] + 1); _mm_storeu_ps(v.vf[14].f, _mm_blend_ps(_mm_loadu_ps(v.vf[14].f), _mm_loadu_ps(m.f), 3)); } v.vf[17] = ut; v.vfReady[17] = cyc + 4; }
 L_3CC8:
     cyc++; { { const Vf& m = VuMem(v, v.vi[4] + 2); _mm_storeu_ps(v.vf[16].f, _mm_loadu_ps(m.f)); } }
 L_3CD0:
-    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_castsi128_ps(VuFtoi4(v.vf[13], 16.0f)), 15)); VuStall(v, cyc, 19); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[19].f)); } VuSetVi(v, 13, v.vi[13] + 1); v.vf[1] = ut; v.vfReady[1] = cyc + 4; }
+    cyc++; VuStall(v, cyc, 13); { Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_castsi128_ps(VuFtoi4(v.vf[13], 16.0f)), 15)); VuStall(v, cyc, 19); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[19].f)); } VuSetViNb(v, 13, v.vi[13] + 1); v.vf[1] = ut; v.vfReady[1] = cyc + 4; }
 L_3CD8:
     cyc++; VuStall(v, cyc, 26); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[26]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } { const Vf& m = VuMem(v, v.vi[1] + 0); _mm_storeu_ps(v.vf[13].f, _mm_loadu_ps(m.f)); } VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_3CE0:
@@ -6929,32 +6929,32 @@ L_3CE0:
 L_3CE8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 14); VuStall(v, cyc, 0); { const float qv = VuQ(v, cyc); __m128 ut; { const __m128 a = VuIn4(v.vf[14]), b = _mm_set1_ps(qv); ut = _mm_mul_ps(a, b); } VuWriteD<true, false, 15>(v, cyc, &v.vf[18], 18, ut); }
     { const bool tk = VuBr(v, 4) != VuBr(v, 5);
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetVi(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetViNb(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
     if (tk) goto L_3C58; goto L_3CF8; }
 L_3CF0:
-    v.bk = -1; cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetVi(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
+    cyc++; VuStall(v, cyc, 16); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[16]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[13]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[1].f)); } VuSetViNb(v, 13, v.vi[13] + 1); VuWriteD<true, false, 15>(v, cyc, &v.vf[16], 16, ut); }
 L_3CF8:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[0] + 871).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[0] + 871).u[0] & 0xFFFF); }
 L_3D00:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[0] + 871).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[0] + 871).u[1] & 0xFFFF); }
 L_3D08:
-    cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[0] + 871).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 4, VuMem(v, v.vi[0] + 871).u[2] & 0xFFFF); }
 L_3D10:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[0] + 871).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[0] + 871).u[3] & 0xFFFF); }
 L_3D18:
-    cyc++; { VuSetVi(v, 8, VuMem(v, v.vi[0] + 872).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 8, VuMem(v, v.vi[0] + 872).u[2] & 0xFFFF); }
 L_3D20:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[0] + 872).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[0] + 872).u[3] & 0xFFFF); }
 L_3D28:
-    cyc++; { VuSetVi(v, 10, VuMem(v, v.vi[0] + 873).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 10, VuMem(v, v.vi[0] + 873).u[0] & 0xFFFF); }
 L_3D30:
-    cyc++; { VuSetVi(v, 11, VuMem(v, v.vi[0] + 873).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 11, VuMem(v, v.vi[0] + 873).u[1] & 0xFFFF); }
 L_3D38:
     v.bk = -1; cyc++; VuStall(v, cyc, 20); VuStall(v, cyc, 20); { const Vf us = v.vf[20]; const uint32_t uw = v.vf[20].u[3]; VuSetVi(v, 12, VuMem(v, v.vi[0] + 873).u[2] & 0xFFFF); VuClip(v, cyc, us, uw); }
 L_3D40:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 21); VuStall(v, cyc, 21); { const Vf us = v.vf[21]; const uint32_t uw = v.vf[21].u[3]; VuClip(v, cyc, us, uw); }
     { const uint32_t tj = v.vi[15] * 8u;
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
     jt = tj; return 0; }
 }
 uint32_t Vu1Exec_14(Vu1& v, uint32_t& jt)
@@ -7053,45 +7053,45 @@ uint32_t Vu1Exec_14(Vu1& v, uint32_t& jt)
     default: return 2;
     }
 L_3D48:
-    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[27]), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
+    v.bk = -1; cyc++; VuStall(v, cyc, 27); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[27].f), b = _mm_set1_ps(v.vf[0].f[3]); ut = _mm_mul_ps(a, b); } VuSetVi(v, 13, v.vi[0] + 63); VuWriteD<true, false, 15>(v, cyc, &v.acc, -1, ut); }
 L_3D50:
-    cyc++; { VuSetVi(v, 13, v.top); }
+    cyc++; { VuSetViNb(v, 13, v.top); }
 L_3D58:
-    cyc++; { VuSetVi(v, 7, VuMem(v, v.vi[13]).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 7, VuMem(v, v.vi[13]).u[1] & 0xFFFF); }
 L_3D60:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[13]).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[13]).u[2] & 0xFFFF); }
 L_3D68:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[13]).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[13]).u[3] & 0xFFFF); }
 L_3D70:
-    cyc++; { VuSetVi(v, 8, v.vi[13] + 242); }
+    cyc++; { VuSetViNb(v, 8, v.vi[13] + 242); }
 L_3D78:
-    cyc++; { VuSetVi(v, 7, v.vi[7] + v.vi[13]); }
+    cyc++; { VuSetViNb(v, 7, v.vi[7] + v.vi[13]); }
 L_3D80:
     v.bk = -1; cyc++; { v.vf[22].i[0] = int16_t(v.vi[7]); v.vf[22].i[2] = int16_t(v.vi[7]); }
 L_3D88:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { v.vf[22].i[1] = int16_t(v.vi[8]); v.vf[22].i[3] = int16_t(v.vi[8]); }
+    cyc++; { v.vf[22].i[1] = int16_t(v.vi[8]); v.vf[22].i[3] = int16_t(v.vi[8]); }
     if (tk) goto L_3DA0; goto L_3D98; }
 L_3D90:
-    v.bk = -1; cyc++; { v.vf[22].i[1] = int16_t(v.vi[8]); v.vf[22].i[3] = int16_t(v.vi[8]); }
+    cyc++; { v.vf[22].i[1] = int16_t(v.vi[8]); v.vf[22].i[3] = int16_t(v.vi[8]); }
 L_3D98:
     cyc++; { VuStall(v, cyc, 22); { const Vf s = v.vf[22]; v.vf[22].u[0] = s.u[1]; v.vf[22].u[1] = s.u[2]; v.vf[22].u[2] = s.u[3]; v.vf[22].u[3] = s.u[0]; } }
 L_3DA0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[7]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 7, v.vi[7] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[7]); _mm_storeu_ps(v.vf[6].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 7, v.vi[7] + 1); }
 L_3DA8:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[7]); _mm_storeu_ps(v.vf[7].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 7, v.vi[7] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[7]); _mm_storeu_ps(v.vf[7].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 7, v.vi[7] + 1); }
 L_3DB0:
-    cyc++; { VuSetVi(v, 2, v.vi[2] - 1); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] - 1); }
 L_3DB8:
     v.bk = -1; cyc++; { VuStall(v, cyc, 6); { Vf& m = VuMem(v, v.vi[8]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[6].f)); } VuSetVi(v, 8, v.vi[8] + 1); }
 L_3DC0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[8]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[7].f)); } VuSetVi(v, 8, v.vi[8] + 1); }
+    cyc++; { VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[8]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[7].f)); } VuSetViNb(v, 8, v.vi[8] + 1); }
     if (tk) goto L_3DA0; goto L_3DD0; }
 L_3DC8:
-    v.bk = -1; cyc++; { VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[8]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[7].f)); } VuSetVi(v, 8, v.vi[8] + 1); }
+    cyc++; { VuStall(v, cyc, 7); { Vf& m = VuMem(v, v.vi[8]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[7].f)); } VuSetViNb(v, 8, v.vi[8] + 1); }
 L_3DD0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[13] + 4); _mm_storeu_ps(v.vf[4].f, _mm_blend_ps(_mm_loadu_ps(v.vf[4].f), _mm_loadu_ps(m.f), 12)); } }
 L_3DD8:
@@ -7099,36 +7099,36 @@ L_3DD8:
 L_3DE0:
     cyc++; { { const Vf& m = VuMem(v, v.vi[13] + 2); _mm_storeu_ps(v.vf[1].f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_loadu_ps(m.f), 7)); } }
 L_3DE8:
-    cyc++; { VuSetVi(v, 3, VuMem(v, v.vi[13] + 3).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 3, VuMem(v, v.vi[13] + 3).u[3] & 0xFFFF); }
 L_3DF0:
     cyc++; VuStall(v, cyc, 0); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = _mm_loadu_ps(v.vf[0].f), b = VuIn4(v.vf[5]); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 4); v.vf[2].u[2] = v.vf[4].u[2]; VuWriteD<false, false, 2>(v, cyc, &v.vf[3], 3, ut); }
 L_3DF8:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[13] + 3).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[13] + 3).u[2] & 0xFFFF); }
 L_3E00:
-    cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[13] + 1).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 4, VuMem(v, v.vi[13] + 1).u[0] & 0xFFFF); }
 L_3E08:
-    cyc++; { VuSetVi(v, 5, VuMem(v, v.vi[13] + 1).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 5, VuMem(v, v.vi[13] + 1).u[1] & 0xFFFF); }
 L_3E10:
-    cyc++; { VuStall(v, cyc, 22); VuSetVi(v, 6, v.vf[22].u[0] & 0xFFFF); }
+    cyc++; { VuStall(v, cyc, 22); VuSetViNb(v, 6, v.vf[22].u[0] & 0xFFFF); }
 L_3E18:
-    cyc++; { VuSetVi(v, 4, v.vi[4] + v.vi[6]); }
+    cyc++; { VuSetViNb(v, 4, v.vi[4] + v.vi[6]); }
 L_3E20:
-    cyc++; { VuSetVi(v, 5, v.vi[5] + v.vi[6]); }
+    cyc++; { VuSetViNb(v, 5, v.vi[5] + v.vi[6]); }
 L_3E28:
     cyc++; { VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[4] + 0); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[1].f), 1)); } }
 L_3E30:
-    cyc++; { VuSetVi(v, 1, v.vi[5] + 24); }
+    cyc++; { VuSetViNb(v, 1, v.vi[5] + 24); }
 L_3E38:
-    cyc++; { VuSetVi(v, 5, v.vi[5] + 3); }
+    cyc++; { VuSetViNb(v, 5, v.vi[5] + 3); }
 L_3E40:
     v.bk = -1; cyc++; VuStall(v, cyc, 2); VuStall(v, cyc, 4); { __m128 ut; { const __m128 a = VuIn4(v.vf[2]), b = _mm_set1_ps(VuIn(v.vf[4].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 2); { Vf& m = VuMem(v, v.vi[5] + -2); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[2].f), 4)); } VuWriteD<false, false, 2>(v, cyc, &v.vf[2], 2, ut); }
 L_3E48:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) != VuBr(v, 5);
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5] + -1); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 4)); } VuWriteD<false, false, 2>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5] + -1); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 4)); } VuWriteD<false, false, 2>(v, cyc, &v.vf[3], 3, ut); }
     if (tk) goto L_3E38; goto L_3E58; }
 L_3E50:
-    v.bk = -1; cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5] + -1); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 4)); } VuWriteD<false, false, 2>(v, cyc, &v.vf[3], 3, ut); }
+    cyc++; VuStall(v, cyc, 3); VuStall(v, cyc, 5); { __m128 ut; { const __m128 a = VuIn4(v.vf[3]), b = _mm_set1_ps(VuIn(v.vf[5].f[3])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5] + -1); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[3].f), 4)); } VuWriteD<false, false, 2>(v, cyc, &v.vf[3], 3, ut); }
 L_3E58:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(a, b); } GifPath1(v.mem, v.vi[6]); VuWriteD<false, false, 8>(v, cyc, &v.vf[1], 1, ut); }
 L_3E60:
@@ -7136,19 +7136,19 @@ L_3E60:
 L_3E68:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.vi[2] - 1); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] - 1); }
     if (tk) goto L_3E00; goto L_3E78; }
 L_3E70:
-    v.bk = -1; cyc++; { VuSetVi(v, 2, v.vi[2] - 1); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] - 1); }
 L_3E78:
     v.bk = -1; cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[2])); ut = _mm_add_ps(a, b); } v.i = VuBits(0x41800000u); VuWriteD<false, false, 8>(v, cyc, &v.vf[1], 1, ut); }
 L_3E80:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; VuStall(v, cyc, 4); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[4]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuWriteD<false, false, 3>(v, cyc, &v.vf[4], 4, ut); }
     { const bool tk = VuBr(v, 3) != VuBr(v, 0);
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[3] - 1); VuWriteD<false, false, 3>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[3] - 1); VuWriteD<false, false, 3>(v, cyc, &v.vf[5], 5, ut); }
     if (tk) goto L_3DF0; goto L_3E90; }
 L_3E88:
-    v.bk = -1; cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetVi(v, 3, v.vi[3] - 1); VuWriteD<false, false, 3>(v, cyc, &v.vf[5], 5, ut); }
+    cyc++; VuStall(v, cyc, 5); VuStall(v, cyc, 0); { __m128 ut; { const __m128 a = VuIn4(v.vf[5]), b = _mm_set1_ps(VuIn(v.i)); ut = _mm_mul_ps(a, b); } VuSetViNb(v, 3, v.vi[3] - 1); VuWriteD<false, false, 3>(v, cyc, &v.vf[5], 5, ut); }
 L_3E90:
     cyc++; { }
     v.bk = -1; cyc++; { }
@@ -7156,43 +7156,43 @@ L_3E90:
 L_3E98:
     v.bk = -1; cyc++; { }
 L_3EA0:
-    cyc++; { VuSetVi(v, 11, v.top); }
+    cyc++; { VuSetViNb(v, 11, v.top); }
 L_3EA8:
-    cyc++; { VuSetVi(v, 4, VuMem(v, v.vi[11]).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 4, VuMem(v, v.vi[11]).u[1] & 0xFFFF); }
 L_3EB0:
-    cyc++; { VuSetVi(v, 2, VuMem(v, v.vi[11]).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 2, VuMem(v, v.vi[11]).u[2] & 0xFFFF); }
 L_3EB8:
-    cyc++; { VuSetVi(v, 1, VuMem(v, v.vi[11]).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 1, VuMem(v, v.vi[11]).u[3] & 0xFFFF); }
 L_3EC0:
-    cyc++; { VuSetVi(v, 5, v.vi[11] + 242); }
+    cyc++; { VuSetViNb(v, 5, v.vi[11] + 242); }
 L_3EC8:
-    cyc++; { VuSetVi(v, 4, v.vi[4] + v.vi[11]); }
+    cyc++; { VuSetViNb(v, 4, v.vi[4] + v.vi[11]); }
 L_3ED0:
     v.bk = -1; cyc++; { v.vf[7].i[0] = int16_t(v.vi[4]); v.vf[7].i[2] = int16_t(v.vi[4]); }
 L_3ED8:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 1) == VuBr(v, 0);
-    v.bk = -1; cyc++; { v.vf[7].i[1] = int16_t(v.vi[5]); v.vf[7].i[3] = int16_t(v.vi[5]); }
+    cyc++; { v.vf[7].i[1] = int16_t(v.vi[5]); v.vf[7].i[3] = int16_t(v.vi[5]); }
     if (tk) goto L_3EF0; goto L_3EE8; }
 L_3EE0:
-    v.bk = -1; cyc++; { v.vf[7].i[1] = int16_t(v.vi[5]); v.vf[7].i[3] = int16_t(v.vi[5]); }
+    cyc++; { v.vf[7].i[1] = int16_t(v.vi[5]); v.vf[7].i[3] = int16_t(v.vi[5]); }
 L_3EE8:
     cyc++; { VuStall(v, cyc, 7); { const Vf s = v.vf[7]; v.vf[7].u[0] = s.u[1]; v.vf[7].u[1] = s.u[2]; v.vf[7].u[2] = s.u[3]; v.vf[7].u[3] = s.u[0]; } }
 L_3EF0:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[2].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); }
 L_3EF8:
-    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetVi(v, 4, v.vi[4] + 1); }
+    cyc++; { { const Vf& m = VuMem(v, v.vi[4]); _mm_storeu_ps(v.vf[3].f, _mm_loadu_ps(m.f)); } VuSetViNb(v, 4, v.vi[4] + 1); }
 L_3F00:
-    cyc++; { VuSetVi(v, 2, v.vi[2] - 1); }
+    cyc++; { VuSetViNb(v, 2, v.vi[2] - 1); }
 L_3F08:
     v.bk = -1; cyc++; { VuStall(v, cyc, 2); { Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[2].f)); } VuSetVi(v, 5, v.vi[5] + 1); }
 L_3F10:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 2) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[3].f)); } VuSetVi(v, 5, v.vi[5] + 1); }
+    cyc++; { VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[3].f)); } VuSetViNb(v, 5, v.vi[5] + 1); }
     if (tk) goto L_3EF0; goto L_3F20; }
 L_3F18:
-    v.bk = -1; cyc++; { VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[3].f)); } VuSetVi(v, 5, v.vi[5] + 1); }
+    cyc++; { VuStall(v, cyc, 3); { Vf& m = VuMem(v, v.vi[5]); _mm_storeu_ps(m.f, _mm_loadu_ps(v.vf[3].f)); } VuSetViNb(v, 5, v.vi[5] + 1); }
 L_3F20:
     cyc++; { { const Vf& m = VuMem(v, v.vi[11] + 2); _mm_storeu_ps(v.vf[1].f, _mm_blend_ps(_mm_loadu_ps(v.vf[1].f), _mm_loadu_ps(m.f), 3)); } }
 L_3F28:
@@ -7202,25 +7202,25 @@ L_3F30:
 L_3F38:
     cyc++; { { const Vf& m = VuMem(v, v.vi[11] + 5); _mm_storeu_ps(v.vf[6].f, _mm_blend_ps(_mm_loadu_ps(v.vf[6].f), _mm_loadu_ps(m.f), 3)); } }
 L_3F40:
-    cyc++; { VuSetVi(v, 6, VuMem(v, v.vi[11] + 2).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 6, VuMem(v, v.vi[11] + 2).u[2] & 0xFFFF); }
 L_3F48:
-    cyc++; { VuStall(v, cyc, 7); VuSetVi(v, 3, v.vf[7].u[0] & 0xFFFF); }
+    cyc++; { VuStall(v, cyc, 7); VuSetViNb(v, 3, v.vf[7].u[0] & 0xFFFF); }
 L_3F50:
-    cyc++; { VuSetVi(v, 7, VuMem(v, v.vi[11] + 1).u[0] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 7, VuMem(v, v.vi[11] + 1).u[0] & 0xFFFF); }
 L_3F58:
-    cyc++; { VuSetVi(v, 8, VuMem(v, v.vi[11] + 1).u[1] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 8, VuMem(v, v.vi[11] + 1).u[1] & 0xFFFF); }
 L_3F60:
-    cyc++; { VuSetVi(v, 9, VuMem(v, v.vi[11] + 1).u[2] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 9, VuMem(v, v.vi[11] + 1).u[2] & 0xFFFF); }
 L_3F68:
-    cyc++; { VuSetVi(v, 10, VuMem(v, v.vi[11] + 1).u[3] & 0xFFFF); }
+    cyc++; { VuSetViNb(v, 10, VuMem(v, v.vi[11] + 1).u[3] & 0xFFFF); }
 L_3F70:
-    cyc++; { VuSetVi(v, 7, v.vi[7] + v.vi[3]); }
+    cyc++; { VuSetViNb(v, 7, v.vi[7] + v.vi[3]); }
 L_3F78:
-    cyc++; { VuSetVi(v, 8, v.vi[8] + v.vi[3]); }
+    cyc++; { VuSetViNb(v, 8, v.vi[8] + v.vi[3]); }
 L_3F80:
-    cyc++; { VuSetVi(v, 9, v.vi[9] + v.vi[3]); }
+    cyc++; { VuSetViNb(v, 9, v.vi[9] + v.vi[3]); }
 L_3F88:
-    cyc++; { VuSetVi(v, 10, v.vi[10] + v.vi[3]); }
+    cyc++; { VuSetViNb(v, 10, v.vi[10] + v.vi[3]); }
 L_3F90:
     cyc++; VuStall(v, cyc, 1); VuStall(v, cyc, 1); { __m128 ut; { const __m128 a = VuIn4(v.vf[1]), b = _mm_set1_ps(VuIn(v.vf[1].f[1])); ut = _mm_add_ps(a, b); } VuStall(v, cyc, 1); { Vf& m = VuMem(v, v.vi[7] + 0); _mm_storeu_ps(m.f, _mm_blend_ps(_mm_loadu_ps(m.f), _mm_loadu_ps(v.vf[1].f), 1)); } VuWriteD<false, false, 8>(v, cyc, &v.vf[1], 1, ut); }
 L_3F98:
@@ -7236,10 +7236,10 @@ L_3FB8:
 L_3FC0:
     v.pbk = v.bk; v.pbkv = v.bkv; v.bk = -1; cyc++; { }
     { const bool tk = VuBr(v, 6) != VuBr(v, 0);
-    v.bk = -1; cyc++; { VuSetVi(v, 6, v.vi[6] - 1); }
+    cyc++; { VuSetViNb(v, 6, v.vi[6] - 1); }
     if (tk) goto L_3F48; goto L_3FD0; }
 L_3FC8:
-    v.bk = -1; cyc++; { VuSetVi(v, 6, v.vi[6] - 1); }
+    cyc++; { VuSetViNb(v, 6, v.vi[6] - 1); }
 L_3FD0:
     cyc++; { }
     v.bk = -1; cyc++; { }

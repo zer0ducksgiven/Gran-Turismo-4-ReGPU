@@ -60,9 +60,11 @@ int main(int argc, char** argv)
         Mix(h, &v.q, 4); Mix(h, &v.qNew, 4); Mix(h, &v.i, 4); Mix(h, &v.p, 4);
         Mix(h, &v.qReady, 4); Mix(h, &v.cyc, 4); Mix(h, v.vfReady, sizeof v.vfReady);
         Mix(h, &v.mac, sizeof v.mac); Mix(h, &v.stat, sizeof v.stat); Mix(h, &v.clip, sizeof v.clip);
-        Mix(h, &v.bk, 4); Mix(h, &v.pbk, 4); Mix(h, &v.bkv, 2); Mix(h, &v.pbkv, 2); Mix(h, &v.bad, 4);
+        Mix(h, &v.bad, 4);
         Mix(h, mem, sizeof mem);
-        fprintf(o, "%d %04X %08X %016llX %016llX %u\n", n, head[0], end, (unsigned long long)h, (unsigned long long)g_kickHash, v.cyc);
+        // bk/pbk apart (which vi the last pairs wrote, read only by a branch right after them)
+        fprintf(o, "%d %04X %08X %016llX %016llX %u bk %d %u pbk %d %u\n", n, head[0], end, (unsigned long long)h,
+                (unsigned long long)g_kickHash, v.cyc, v.bk, unsigned(v.bkv), v.pbk, unsigned(v.pbkv));
         n++;
     }
     LARGE_INTEGER fq;

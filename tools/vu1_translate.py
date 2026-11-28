@@ -268,9 +268,10 @@ def float_lit(u):
 
 
 # A branch reads the vi the pair just before it wrote as the old value (VuBr): bk names the vi a
-# pair wrote. Only a branch needs it (it takes bk over as pbk), and only a pair that can run just
-# before a branch (BK_RESET: the one in front of it, every delay slot, so any jump target, and an
-# E pair's delay slot, before the next program's first pair) has to start bk afresh.
+# pair wrote. Only a branch needs it (it takes bk over as pbk), so only a pair that can run just
+# before a branch (BK_RESET: the one in front of it, a delay slot whose jump lands on a branch or
+# somewhere unknown (jr), and an E pair's delay slot, before the next program's first pair) starts
+# bk afresh and keeps the old value of a vi it writes; elsewhere VuSetViNb writes the vi alone.
 BK_RESET = set()
 
 
@@ -281,7 +282,10 @@ def pair_code(d):
         head = 'v.bk = -1; v.cyc++;'
     else:
         head = 'v.cyc++;'
-    parts = [head, d['reads'], '{', d['comp'], d['lcode'], d['commit'], '}']
+    lcode = d['lcode']
+    if not d['br'] and d['pc'] not in BK_RESET and lcode:
+        lcode = lcode.replace('VuSetVi(v, ', 'VuSetViNb(v, ')
+    parts = [head, d['reads'], '{', d['comp'], lcode, d['commit'], '}']
     return ' '.join(p for p in parts if p)
 
 
@@ -468,7 +472,10 @@ def main(argv):
     for pc in labels:
         d = seen[pc]
         if d['br']:
-            BK_RESET.update((pc - 8, pc + 8))
+            kind, tgt = d['br'][0], d['br'][1]
+            BK_RESET.add(pc - 8)
+            if kind == 'jr' or not isinstance(tgt, int) or tgt not in seen or seen[tgt]['br']:
+                BK_RESET.add(pc + 8)
         if d['e']:
             BK_RESET.add(pc + 8)
     mac_live, stat_read = flag_liveness(seen, walked)
@@ -587,6 +594,32 @@ def main(argv):
     # is only written through VuWrite/VuWriteOpm, which clamp, and vf0 is never written (stores to
     # register 0 are skipped) beyond MsCal's w = 1.0.
     text = '\n'.join(L)
+    if name == 'Vu1Exec':
+        # A register only ever written with a clamped result (FMAC/OPM writes, ITOF: never exponent
+        # 255) is read without the clamp too: VuF4 leaves its values as they are. Anything else
+        # writing it (loads, moves, FTOI, MAX/MINI, MFIR, ...) keeps every read clamped. VU1's
+        # registers are written by its own code alone (vf0's w = 1.0 by MsCal), not by the EE.
+        raw = set()
+        for pc in labels:
+            d = seen[pc]
+            commit, comp = d['commit'] or '', d['comp'] or ''
+            for m in re.finditer(r'(\w+)\(v, &v\.vf\[(\d+)\]', commit):
+                if m.group(1) not in ('VuWrite', 'VuWriteOpm'):
+                    raw.add(int(m.group(2)))
+            for m in re.finditer(r'v\.vf\[(\d+)\] = ut;', commit):
+                if 'VuItof4' not in comp and 'std::fabs(VuInExact' not in comp:
+                    raw.add(int(m.group(1)))
+            rest = re.sub(r'\w+\(v, &v\.vf\[\d+\][^;]*;', '', commit)
+            rest = re.sub(r'v\.vf\[\d+\] = ut;', '', rest)
+            for code in (d['lcode'] or '', rest, comp):
+                for m in re.finditer(r'&v\.vf\[(\d+)\]|v\.vf\[(\d+)\](?:\.[fui]\[[^\]]*\])?\s*=(?!=)|'
+                                     r'_mm_store\w*\((?:reinterpret_cast<__m128i\*>\()?v\.vf\[(\d+)\]', code):
+                    raw.add(int(next(g for g in m.groups() if g)))
+        clamped = [r for r in range(1, 32) if r not in raw]
+        for r in clamped:
+            text = text.replace('VuIn4(v.vf[%d])' % r, '_mm_loadu_ps(v.vf[%d].f)' % r)
+            text = re.sub(r'VuIn\(v\.vf\[%d\]\.f\[(\d)\]\)' % r, r'v.vf[%d].f[\1]' % r, text)
+        print('registers only written clamped (their reads unclamped): %s' % ' '.join(map(str, clamped)))
     for a, b in (('VuIn4(v.acc)', '_mm_loadu_ps(v.acc.f)'), ('VuIn(v.acc.f[j])', 'v.acc.f[j]'), ('VuIn4(v.vf[0])', '_mm_loadu_ps(v.vf[0].f)')):
         text = text.replace(a, b)
     text = re.sub(r'VuIn\(v\.vf\[0\]\.f\[(\d)\]\)', r'v.vf[0].f[\1]', text)

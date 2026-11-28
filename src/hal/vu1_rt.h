@@ -409,6 +409,12 @@ VU_INLINE void VuSetVi(Vu1& v, int r, uint32_t x)
     v.bkv = v.vi[r];
     v.vi[r] = uint16_t(x);
 }
+// VuSetVi where no branch can follow (tools/vu1_translate.py BK_RESET): no old value kept
+VU_INLINE void VuSetViNb(Vu1& v, int r, uint32_t x)
+{
+    if (r != 0)
+        v.vi[r] = uint16_t(x);
+}
 // a flag instruction's result (FMAND, FSAND, FCAND, FCGET, ...): a branch right after it reads
 // the new value (PCSX2's microVU: no VI backup when the writer reads flags)
 VU_INLINE void VuSetViFlag(Vu1& v, int r, uint32_t x)
