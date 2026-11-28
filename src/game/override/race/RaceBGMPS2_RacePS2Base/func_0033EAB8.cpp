@@ -125,43 +125,14 @@ static s32 hfr_pos(const f32 *a, f32 *p) {
     }
     return 1;
 }
-/* the projection likewise: the camera's t = 0 one (its update's) unless its field of view at
-   t ~ 0 makes the same (the last call is the one kept: it also sets the GS's LOD from it) */
-static void hfr_projection(char *cam, f32 t, f32 own) {
-    V *e = entry(cam, 0x10);
-    if (own != 0.0f || t == 0.0f) {
-        ((FnF)e->fn)(cam + e->d, t);
-        return;
-    }
-    f32 top[16], now[16], rig[16];
-    func_004A7550(top);
-    ((FnF)e->fn)(cam + e->d, 0.0f);
-    func_004A7550(now);
-    func_004A74B4(top);
-    ((FnF)e->fn)(cam + e->d, 1.0f / 65536.0f);
-    func_004A7550(rig);
-    s32 same = 1;
-    for (int i = 0; i < 16; i++) {
-        f32 m = hfr_abs(now[i]);
-        if (hfr_abs(rig[i] - now[i]) > 1e-3f * (m > 1.0f ? m : 1.0f)) same = 0;
-    }
-    func_004A74B4(top);
-    ((FnF)e->fn)(cam + e->d, same ? t : 0.0f);
-}
 static char *hfr_peer(char *cam) {
     V *g = (V *)(P(cam, 0) + 27 * 8);
     return ((char *(*)(char *, int))g->fn)(cam + g->d, I(cam, 0x9BC));
 }
-static void hfr_view(char *cam, f32 t, f32 own) {
-    V *e = entry(cam, 0x18);
-    f32 top[16], now[16];
-    func_004A7550(top);
-    ((FnF)e->fn)(cam + e->d, own);
-    if (own != 0.0f) { /* the game's own t: its own way */
-        if (t != own) { func_004A74B4(top); ((FnF)e->fn)(cam + e->d, t); }
-        return;
-    }
-    func_004A7550(now);
+/* the step's camera bookkeeping, from its view at t = 0 (now): the last step's view, and whether
+   the camera cut between them (h.cut). Once a step, from whichever of hfr_projection and
+   hfr_view comes first. */
+static void hfr_track(char *cam, const f32 *now) {
     HfrCam &h = g_hfrCam;
     char *peer = hfr_peer(cam);
     if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.haveVel = 0, h.serial = gt4port_hfr_serial - 2u, h.rigBad = 0; /* no blend across cameras */
@@ -175,14 +146,15 @@ static void hfr_view(char *cam, f32 t, f32 own) {
     if (h.cut < 0) {
         /* a view change (select: bumper to chase) moves the camera a few metres in one step, under
            hfr_cut's 10 m, and blending it puts pictures inside the car. A camera's move per step
-           changes little from one step to the next (1.5 m: 90 m/s in 1/60 s), so a step whose
-           move differs from the last one's by more is a cut too. */
+           changes little from one step to the next (racing: under 0.06 m; hood to bumper:
+           0.44 m), so a step whose move differs from the last one's by more than 0.15 m is a cut
+           too. A false one only costs a step's in-betweens. */
         f32 p[3];
         s32 ok = hfr_pos(now, p), jump = 0;
         if (ok && h.havePrev && h.haveVel) {
             f32 d = 0.0f;
             for (int k = 0; k < 3; k++) d += (p[k] - h.pos[k] - h.vel[k]) * (p[k] - h.pos[k] - h.vel[k]);
-            jump = d > 1.5f * 1.5f;
+            jump = d > 0.15f * 0.15f;
         }
         h.cut = h.havePrev && (jump || hfr_cut(h.prev, now));
         /* after a cut the next step's move is measured afresh */
@@ -190,6 +162,53 @@ static void hfr_view(char *cam, f32 t, f32 own) {
         h.haveVel = ok && h.havePrev && !h.cut;
         if (ok) for (int k = 0; k < 3; k++) h.pos[k] = p[k];
     }
+}
+/* the projection likewise: the camera's t = 0 one (its update's) unless its field of view at
+   t ~ 0 makes the same (the last call is the one kept: it also sets the GS's LOD from it) */
+static void hfr_projection(char *cam, f32 t, f32 own) {
+    V *e = entry(cam, 0x10);
+    if (own != 0.0f || t == 0.0f) {
+        ((FnF)e->fn)(cam + e->d, t);
+        return;
+    }
+    f32 top[16], now[16], rig[16];
+    func_004A7550(top);
+    { /* a cut (chase to hood) changes the field of view too: the rig's at t is the old view's */
+        V *ev = entry(cam, 0x18);
+        ((FnF)ev->fn)(cam + ev->d, 0.0f);
+        func_004A7550(now);
+        func_004A74B4(top);
+        hfr_track(cam, now);
+    }
+    ((FnF)e->fn)(cam + e->d, 0.0f);
+    func_004A7550(now);
+    func_004A74B4(top);
+    if (g_hfrCam.cut) {
+        ((FnF)e->fn)(cam + e->d, 0.0f);
+        return;
+    }
+    ((FnF)e->fn)(cam + e->d, 1.0f / 65536.0f);
+    func_004A7550(rig);
+    s32 same = 1;
+    for (int i = 0; i < 16; i++) {
+        f32 m = hfr_abs(now[i]);
+        if (hfr_abs(rig[i] - now[i]) > 1e-3f * (m > 1.0f ? m : 1.0f)) same = 0;
+    }
+    func_004A74B4(top);
+    ((FnF)e->fn)(cam + e->d, same ? t : 0.0f);
+}
+static void hfr_view(char *cam, f32 t, f32 own) {
+    V *e = entry(cam, 0x18);
+    f32 top[16], now[16];
+    func_004A7550(top);
+    ((FnF)e->fn)(cam + e->d, own);
+    if (own != 0.0f) { /* the game's own t: its own way */
+        if (t != own) { func_004A74B4(top); ((FnF)e->fn)(cam + e->d, t); }
+        return;
+    }
+    func_004A7550(now);
+    hfr_track(cam, now);
+    HfrCam &h = g_hfrCam;
     if (t == 0.0f) return;
     f32 rig[16];
     func_004A74B4(top);
