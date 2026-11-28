@@ -87,6 +87,7 @@ struct TexEntry
     uint64_t frame = ~0ull;              // g_frameNumber of the frame whose list holds it at `index`
     int index = -1;
     uint64_t checked = 0;                // g_uploadCount + 1 when its pages were last found unchanged
+    uint64_t pagesFor = ~0ull;           // the TEX0 fields `pages` was made for (they decide it alone)
 };
 std::unordered_map<uint64_t, TexEntry> g_texCache;
 hal::GsClut g_clut; // the CLUT buffer
@@ -151,6 +152,12 @@ uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) 
 uint32_t g_trxX = 0, g_trxY = 0, g_trxLeft = 0;
 // what the CLUT that TEX0 names was read from: its first and last entries' pages, as their changing
 // uploads and every draw into them leave them (ClutLoad skips a load of the same entries from the same bytes)
+// whether a TEX0 can load the CLUT (or set CBP0/CBP1): an indexed format and CLD 1-5 (ClutLoad)
+bool ClutRecordNeeded(uint64_t tex0)
+{
+    const uint32_t cld = uint32_t((tex0 >> 61) & 7);
+    return hal::PsmIndexed(uint32_t((tex0 >> 20) & 0x3F)) && cld >= 1 && cld <= 5;
+}
 uint64_t ClutPagesVersion(uint64_t tex0)
 {
     const uint32_t cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
@@ -510,12 +517,16 @@ void BackPrim(const hal::GsPrim& src)
     struct TexMemo { uint64_t tex0, texa, frame, uploads, clut, fbDrawn, serial; uint32_t tme; int tex, fbTex, memIdxFbp, memClutFbp; uint32_t memIdxFbw, memClutFbw; int memIdx, memPal; bool ok; };
     static TexMemo memo{};
     const uint32_t tme = (p.prim >> 4) & 1;
-    const bool hit = memo.ok && memo.tex0 == p.tex0 && memo.texa == p.texa && memo.frame == p.frame && memo.tme == tme && memo.uploads == g_uploadCount &&
+    // (an untextured primitive keeps its texture fields as Kick left them: it neither reads nor
+    // replaces the memo, so a run of one texture with untextured ones between still hits)
+    const bool hit = tme && memo.ok && memo.tex0 == p.tex0 && memo.texa == p.texa && memo.frame == p.frame && memo.tme == tme && memo.uploads == g_uploadCount &&
         memo.clut == g_clutVersion && memo.fbDrawn == g_fbDrawnVersion && memo.serial == g_buildSerial;
     if (hit)
         p.tex = memo.tex, p.fbTex = memo.fbTex, p.memIdxFbp = memo.memIdxFbp, p.memClutFbp = memo.memClutFbp, p.memIdxFbw = memo.memIdxFbw,
         p.memClutFbw = memo.memClutFbw, p.memIdx = memo.memIdx, p.memPal = memo.memPal;
-    else if (tme && MemTexture(p))
+    else if (!tme)
+        ;
+    else if (MemTexture(p))
         ;
     else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5]) // (its own frame buffer too: SelfCopy)
         p.fbTex = int(texBp);
@@ -553,18 +564,28 @@ void BackPrim(const hal::GsPrim& src)
         {
             e.stamp = g_uploadCount + 1; // a later upload into one of its pages stamps that page >= this
             e.frame = ~0ull;
-            memset(e.pages, 0, sizeof e.pages);
-            // (64-bit shifts by a variable are library calls in a 32-bit build: the halves apart)
-            auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= (pg & 32) ? uint64_t(1u << (pg & 31)) << 32 : uint64_t(1u << (pg & 31)); };
-            const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
-            const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
-            hal::gsmem::ForEachPage(psm, tbp, tbw, 0, 0, tw, th, mark);
-            if (hal::gsmem::TransferBits(psm) <= 8 && psm != 0x01)
+            // The pages it reads follow from TEX0's address, size, format and CLUT fields (and
+            // whether the palette comes from the CLUT buffer): walked again only when those change
+            // (an entry is found by its key, so a key collision lands here with other fields)
+            const uint64_t pagesFor = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (npal ? 0x8000000000000000ull : 0);
+            if (e.pagesFor != pagesFor)
             {
-                const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
-                for (uint32_t y = 0; y < 16; y += 8)
-                    for (uint32_t x = 0; x < 16; x += 8)
-                        mark(PageOf(cpsm == 0 ? 0 : cpsm == 0xA ? 0x0A : 0x02, cbp, 1, x, y));
+                e.pagesFor = pagesFor;
+                memset(e.pages, 0, sizeof e.pages);
+                // (64-bit shifts by a variable are library calls in a 32-bit build: the halves apart)
+                auto mark = [&](uint32_t pg) { e.pages[(pg & 511) >> 6] |= (pg & 32) ? uint64_t(1u << (pg & 31)) << 32 : uint64_t(1u << (pg & 31)); };
+                const uint32_t tbp = uint32_t(p.tex0 & 0x3FFF), tbw = uint32_t((p.tex0 >> 14) & 0x3F), psm = uint32_t((p.tex0 >> 20) & 0x3F);
+                const uint32_t tw = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)), th = 1u << std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF));
+                hal::gsmem::ForEachPage(psm, tbp, tbw, 0, 0, tw, th, mark);
+                // an indexed texture's colours come from the CLUT buffer (`pal`, part of the key) and
+                // DecodeTexture reads nothing at CBP then: those pages only without one
+                if (hal::gsmem::TransferBits(psm) <= 8 && psm != 0x01 && !npal)
+                {
+                    const uint32_t cbp = uint32_t((p.tex0 >> 37) & 0x3FFF), cpsm = uint32_t((p.tex0 >> 51) & 0xF);
+                    for (uint32_t y = 0; y < 16; y += 8)
+                        for (uint32_t x = 0; x < 16; x += 8)
+                            mark(PageOf(cpsm == 0 ? 0 : cpsm == 0xA ? 0x0A : 0x02, cbp, 1, x, y));
+                }
             }
             // The game streams textures through the same pages several times a frame: one decoded
             // before from the same bytes (pages read, TEX0, TEXA) is reused, not decoded again.
@@ -603,7 +624,7 @@ void BackPrim(const hal::GsPrim& src)
         }
         p.tex = e.index;
     }
-    if (!hit) // (a hit's memo holds all this already: built and copied over again it stalled store forwarding)
+    if (!hit && tme) // (a hit's memo holds all this already: built and copied over again it stalled store forwarding)
         memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
                  p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu && g_fbDrawn[p.frame & 0x1FF] != g_uploadCount + 1)
@@ -784,13 +805,17 @@ void GsWrite(int address, uint64_t value)
     case 0x0A: g_fog = uint8_t(value >> 56); break;
     case 0x0C: g_fog = uint8_t(value >> 56); Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t((value >> 32) & 0xFFFFFF), g_fog, false); break;
     case 0x0D: Kick(uint32_t(value & 0xFFFF), uint32_t((value >> 16) & 0xFFFF), uint32_t(value >> 32), g_fog, false); break;
-    case 0x06: case 0x07: memcpy(OutRecord(kBkClut, 8), &value, 8); break; // TEX0: CLUT load by CLD (the back thread's)
+    case 0x06: case 0x07: // TEX0: CLUT load by CLD (the back thread's; not sent when it cannot load: ClutLoad)
+        if (ClutRecordNeeded(value))
+            memcpy(OutRecord(kBkClut, 8), &value, 8);
+        break;
     case 0x16: case 0x17: // TEX2: TEX0's PSM and CLUT fields, then the load
     {
         const uint64_t m = (0x3Full << 20) | (0x7FFFFFFull << 37);
         uint64_t& t0 = g_regs[address - 0x10];
         t0 = (t0 & ~m) | (value & m);
-        memcpy(OutRecord(kBkClut, 8), &t0, 8);
+        if (ClutRecordNeeded(t0))
+            memcpy(OutRecord(kBkClut, 8), &t0, 8);
         break;
     }
     case 0x1A: case 0x1B: break; // PRMODECONT, PRMODE: primitive attributes come from PRIM
@@ -1018,7 +1043,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         {
             uint64_t t0;
             memcpy(&t0, d, 8);
-            g_clutVersion += hal::ClutLoad(g_mem, t0, g_clut, ClutPagesVersion(t0)); // (a version only when it changed)
+            g_clutVersion += hal::ClutLoad(g_mem, t0, g_clut, ClutPagesVersion); // (a version only when it changed)
             break;
         }
         case kBkTrx:
@@ -1207,9 +1232,17 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
         g_done.textures.insert(g_done.textures.end(), std::make_move_iterator(g_building.textures.begin()),
                                std::make_move_iterator(g_building.textures.end()));
         g_building.textures = std::move(g_done.textures);
-        g_done.prims.insert(g_done.prims.end(), std::make_move_iterator(g_building.prims.begin()),
-                            std::make_move_iterator(g_building.prims.end()));
-        g_building.prims = std::move(g_done.prims);
+        // (GsPrim is plain data: one copy, into room made at once; the move-iterator insert went
+        // primitive by primitive, 7% of this thread in hidden races)
+        std::vector<hal::GsPrim>& d = g_done.prims;
+        const size_t nd = d.size(), nb = g_building.prims.size();
+        if (d.capacity() < nd + nb)
+            d.reserve(std::max(nd + nb, d.capacity() * 2));
+        d.insert(d.end(), g_building.prims.data(), g_building.prims.data() + nb);
+        g_building.prims.clear();
+        if (g_primPool.size() < 3)
+            g_primPool.push_back(std::move(g_building.prims));
+        g_building.prims = std::move(d);
     }
     g_done = std::move(g_building);
     g_doneFrames = frames;
@@ -1220,10 +1253,16 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     g_building = {};
     if (!g_primPool.empty())
     {
-        g_building.prims = std::move(g_primPool.back());
-        g_primPool.pop_back();
+        // the roomiest (a smaller one would be grown again, a copy of everything in it)
+        size_t best = 0;
+        for (size_t k = 1; k < g_primPool.size(); k++)
+            if (g_primPool[k].capacity() > g_primPool[best].capacity())
+                best = k;
+        g_building.prims = std::move(g_primPool[best]);
+        g_primPool.erase(g_primPool.begin() + ptrdiff_t(best));
     }
-    g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
+    if (g_building.prims.capacity() < prims + prims / 4)
+        g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
     g_building.textures.reserve(textures + textures / 4);
     g_buildSerial++;
     // Over their limits the caches lose what has gone unused longest, not everything: clearing

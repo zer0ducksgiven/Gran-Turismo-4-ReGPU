@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include <smmintrin.h>
 
 #include "hal/gs_mem.h"
 
@@ -31,10 +32,26 @@ struct GsClut
     Fill fill32[17], fill16[33];
 };
 inline bool PsmIndexed(uint32_t psm) { return psm == 0x13 || psm == 0x14 || psm == 0x1B || psm == 0x24 || psm == 0x2C; }
+// A 32-bit CLUT column (16 entries, 64 bytes at src) into dst: words 0,1,4,5,8,9,12,13 are the
+// column's first row (entries 0-7), 2,3,6,7,... its second, so entries pair up as 8-byte halves
+inline void ClutColumn32(const uint8_t* src, uint32_t* dst, __m128i& diff)
+{
+    const __m128i c0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src)), c1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + 16));
+    const __m128i c2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + 32)), c3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + 48));
+    const __m128i e[4] = { _mm_unpacklo_epi64(c0, c1), _mm_unpacklo_epi64(c2, c3), _mm_unpackhi_epi64(c0, c1), _mm_unpackhi_epi64(c2, c3) };
+    __m128i* d = reinterpret_cast<__m128i*>(dst);
+    for (int k = 0; k < 4; k++)
+    {
+        diff = _mm_or_si128(diff, _mm_xor_si128(_mm_loadu_si128(d + k), e[k]));
+        _mm_storeu_si128(d + k, e[k]);
+    }
+}
 // A TEX0 write (or TEX0 as TEX2 left it): load the CLUT as CLD says. true: an entry changed.
-// pagesVersion: what the source pages hold (any change to them changes it): when the entries this
-// load writes were last filled by a load of the same entries from the same bytes, nothing changes.
-inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, uint64_t pagesVersion)
+// pagesVersion(tex0): what the source pages hold (any change to them changes it), asked only when
+// a load is due: when the entries it writes were last filled by a load of the same entries from the
+// same bytes, nothing changes.
+template <class PagesVersion>
+inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, PagesVersion&& pagesVersionOf)
 {
     const uint32_t psm = uint32_t((tex0 >> 20) & 0x3F), cbp = uint32_t((tex0 >> 37) & 0x3FFF), cpsm = uint32_t((tex0 >> 51) & 0xF);
     const uint32_t csa = uint32_t((tex0 >> 56) & 0x1F), cld = uint32_t((tex0 >> 61) & 7);
@@ -52,6 +69,7 @@ inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, uint64_t page
     }
     if (!load)
         return false;
+    const uint64_t pagesVersion = pagesVersionOf(tex0);
     const bool c16 = cpsm != 0;
     const uint32_t n = (psm == 0x13 || psm == 0x1B) ? 256 : 16;
     const uint32_t off = n == 16 ? csa * 16 : 0;
@@ -100,6 +118,18 @@ inline bool ClutLoad(const uint8_t* mem, uint64_t tex0, GsClut& b, uint64_t page
     const uint32_t base = cbp * 256;
     const uint32_t* const t = offsets.t[c16 ? (cpsm == 0xA ? 2 : 1) : 0][n == 256];
     uint32_t diff = 0;
+    if (!c16 && base + 1024 <= gsmem::kMemMask + 1)
+    {
+        // whole columns: 16 entries are one, a 256-entry CLUT (CSM1) sixteen, column (g >> 1) & 3 of
+        // block 2 * (g >> 3) + (g & 1) for entries 16g..16g+15 (no wrap: under 4 MB)
+        __m128i d = _mm_setzero_si128();
+        if (n == 16)
+            ClutColumn32(mem + base, b.c32 + (off & 255), d);
+        else
+            for (uint32_t g = 0; g < 16; g++)
+                ClutColumn32(mem + base + (((((g >> 3) * 2 + (g & 1)) * 4) + ((g >> 1) & 3)) * 64), b.c32 + g * 16, d);
+        return !_mm_testz_si128(d, d);
+    }
     if (c16)
         for (uint32_t i = 0; i < n; i++)
         {
