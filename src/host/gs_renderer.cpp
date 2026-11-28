@@ -2942,6 +2942,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     n, mean, mx, wait, g_cnt.pictures ? double(g_cnt.draws) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.barriers) / g_cnt.pictures : 0.0,
                     g_cnt.pictures ? double(g_cnt.syncs) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.copies) / g_cnt.pictures : 0.0);
             PresenterGpuSectionsLog();
+            PresenterPaceLog();
             if (g_cnt.pictures)
                 for (int l = 0; l < 4096; l++)
                     if (g_barrierAt[l][0] >= g_cnt.pictures * 4)

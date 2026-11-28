@@ -46,6 +46,7 @@ void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
 // GT4_GPU_SECTIONS: a GPU timestamp tagged (source line << 16 | target), summed to the next one
 void PresenterGpuMark(uint32_t tag);
 void PresenterGpuSectionsLog();
+void PresenterPaceLog(); // GT4_PROF: the time between presents
 // the GPU time of the last picture retired
 double PresenterLastGpuMs();
 // F9 pressed since the last call (the renderer's picture capture: GT4_SHOT_SEQ's, on demand)

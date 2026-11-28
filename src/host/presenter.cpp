@@ -476,6 +476,31 @@ static struct SectionSum { uint32_t tag; double ms; unsigned n; } g_sectionSum[2
 static UINT g_sectionCount = 0;
 static unsigned g_sectionPictures = 0;
 
+// the time between presents (GT4_PROF: PresenterPaceLog), 0.1 ms bins up to 25 ms
+static unsigned g_gapBins[251];
+static void NotePresentGap(std::chrono::steady_clock::time_point t)
+{
+    static std::chrono::steady_clock::time_point last{};
+    if (last.time_since_epoch().count())
+    {
+        const double ms = std::chrono::duration<double, std::milli>(t - last).count();
+        g_gapBins[std::min(250, int(ms * 10.0))]++;
+    }
+    last = t;
+}
+
+void PresenterPaceLog()
+{
+    unsigned n = 0, over = 0;
+    for (int i = 0; i <= 250; i++)
+        n += g_gapBins[i], over += i >= 60 ? g_gapBins[i] : 0;
+    if (!n)
+        return;
+    auto at = [&](double q) { unsigned c = 0; for (int i = 0; i <= 250; i++) if ((c += g_gapBins[i]) >= q * n) return i / 10.0; return 25.0; };
+    Log("gpu:   presents %.1f ms apart at the median, %.1f at 95%%, %.1f at 99%%; %u of %u 6 ms or more", at(0.5), at(0.95), at(0.99), over, n);
+    memset(g_gapBins, 0, sizeof g_gapBins);
+}
+
 void PresenterGpuMark(uint32_t tag)
 {
     if (!g_marks)
@@ -700,6 +725,7 @@ void PresenterEndFrame()
     // presents back to a few a second, and the renderer waiting there held up the GS and the game
     const bool vsync = s.vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window);
     const auto presentT0 = std::chrono::steady_clock::now();
+    NotePresentGap(presentT0);
     g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     struct Paced { std::chrono::steady_clock::time_point t0; ~Paced() { NotePaced(t0); } } paced{ presentT0 };
     if (!vsync && SimRefresh())
