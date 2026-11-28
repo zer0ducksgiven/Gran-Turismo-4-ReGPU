@@ -43,6 +43,9 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+// GT4_GPU_SECTIONS: a GPU timestamp tagged (source line << 16 | target), summed to the next one
+void PresenterGpuMark(uint32_t tag);
+void PresenterGpuSectionsLog();
 // the GPU time of the last picture retired
 double PresenterLastGpuMs();
 // F9 pressed since the last call (the renderer's picture capture: GT4_SHOT_SEQ's, on demand)

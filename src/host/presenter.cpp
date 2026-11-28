@@ -463,6 +463,68 @@ static double g_lastGpuMs = 0;
 // every picture's GPU time and count so far (PresenterGpuBusy: the high frame rate loop's load)
 static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 
+// GT4_GPU_SECTIONS=1 (with GT4_PROF): timestamps at PresenterGpuMark(tag) calls, the time to the
+// next mark summed by tag and logged with the gpu line (PresenterGpuSectionsLog)
+constexpr UINT kMarks = 4096;
+static const bool g_sections = getenv("GT4_GPU_SECTIONS") != nullptr;
+static ComPtr<ID3D12QueryHeap> g_marks;
+static ComPtr<ID3D12Resource> g_marksBack;
+static const uint64_t* g_marksMapped = nullptr;
+static uint32_t g_markTag[kBuffers][kMarks];
+static UINT g_markN[kBuffers], g_markDone[kBuffers];
+static struct SectionSum { uint32_t tag; double ms; unsigned n; } g_sectionSum[256];
+static UINT g_sectionCount = 0;
+static unsigned g_sectionPictures = 0;
+
+void PresenterGpuMark(uint32_t tag)
+{
+    if (!g_marks)
+        return;
+    const UINT index = g_frameIndex, n = g_markN[index];
+    if (n >= kMarks - 1)
+        return;
+    g_p.list->EndQuery(g_marks.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * kMarks + n);
+    g_markTag[index][n] = tag;
+    g_markN[index] = n + 1;
+}
+
+static void SectionsRetire(UINT index)
+{
+    const UINT n = g_markDone[index];
+    g_markDone[index] = 0;
+    if (n < 2)
+        return;
+    const uint64_t* t = g_marksMapped + index * kMarks;
+    for (UINT i = 0; i + 1 < n; i++)
+    {
+        if (t[i + 1] < t[i])
+            continue;
+        const double ms = double(t[i + 1] - t[i]) * g_p.tickMs;
+        UINT k = 0;
+        while (k < g_sectionCount && g_sectionSum[k].tag != g_markTag[index][i])
+            k++;
+        if (k == g_sectionCount)
+        {
+            if (g_sectionCount == 256)
+                continue;
+            g_sectionSum[g_sectionCount++] = { g_markTag[index][i], 0.0, 0 };
+        }
+        g_sectionSum[k].ms += ms, g_sectionSum[k].n++;
+    }
+    g_sectionPictures++;
+}
+
+void PresenterGpuSectionsLog()
+{
+    if (!g_sectionPictures)
+        return;
+    std::sort(g_sectionSum, g_sectionSum + g_sectionCount, [](const SectionSum& a, const SectionSum& b) { return a.ms > b.ms; });
+    for (UINT k = 0; k < g_sectionCount && k < 24; k++)
+        Log("gpu:   section line %u target %u: %.3f ms a picture (%.1f a picture)", g_sectionSum[k].tag >> 16, g_sectionSum[k].tag & 0xFFFF,
+            g_sectionSum[k].ms / g_sectionPictures, double(g_sectionSum[k].n) / g_sectionPictures);
+    g_sectionCount = 0, g_sectionPictures = 0;
+}
+
 // the picture that last used buffer index (retired now): its GPU time; then this one's start
 static void GpuTimeStart(UINT index)
 {
@@ -493,6 +555,18 @@ static void GpuTimeStart(UINT index)
         }
         g_p.timesMapped = static_cast<const uint64_t*>(mapped);
         g_p.tickMs = 1000.0 / double(freq);
+        if (g_sections)
+        {
+            qd.Count = kMarks * kBuffers;
+            rd.Width = UINT64(kMarks) * kBuffers * sizeof(uint64_t);
+            void* m = nullptr;
+            if (SUCCEEDED(g_p.device->CreateQueryHeap(&qd, IID_PPV_ARGS(&g_marks))) &&
+                SUCCEEDED(g_p.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_marksBack))) &&
+                SUCCEEDED(g_marksBack->Map(0, nullptr, &m)))
+                g_marksMapped = static_cast<const uint64_t*>(m);
+            else
+                g_marks.Reset();
+        }
     }
     if (g_p.timed[index])
     {
@@ -505,6 +579,8 @@ static void GpuTimeStart(UINT index)
             g_gpuShown.fetch_add(1, std::memory_order_relaxed);
         }
     }
+    if (g_marks)
+        SectionsRetire(index), g_markN[index] = 0;
     g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index);
     g_p.timed[index] = true;
 }
@@ -513,6 +589,12 @@ static void GpuTimeEnd(UINT index)
 {
     if (!g_p.times)
         return;
+    if (g_marks && g_markN[index])
+    {
+        PresenterGpuMark(0xFFFFFFFFu);
+        g_p.list->ResolveQueryData(g_marks.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * kMarks, g_markN[index], g_marksBack.Get(), UINT64(index) * kMarks * sizeof(uint64_t));
+        g_markDone[index] = g_markN[index];
+    }
     g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index + 1);
     g_p.list->ResolveQueryData(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index, 2, g_p.timesBack.Get(), 2 * index * sizeof(uint64_t));
 }

@@ -1369,6 +1369,7 @@ UINT AllocSrv()
 }
 
 void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line);
+#define GpuMark(target) PresenterGpuMark(uint32_t(__LINE__) << 16 | (uint32_t(target) & 0xFFFF))
 #define Transition(list, t, to) TransitionAt(list, t, to, __LINE__) // (the caller's line: GT4_PROF barrier counts)
 void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
 Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h);
@@ -2940,6 +2941,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Log("gpu: %u pictures in 5 s, %.2f ms a picture on the GPU (at most %.2f), %.0f ms waiting for a buffer's last picture; a picture records %.0f draws, %.0f barriers (%.0f waits), %.0f copies",
                     n, mean, mx, wait, g_cnt.pictures ? double(g_cnt.draws) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.barriers) / g_cnt.pictures : 0.0,
                     g_cnt.pictures ? double(g_cnt.syncs) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.copies) / g_cnt.pictures : 0.0);
+            PresenterGpuSectionsLog();
             if (g_cnt.pictures)
                 for (int l = 0; l < 4096; l++)
                     if (g_barrierAt[l][0] >= g_cnt.pictures * 4)
@@ -2970,6 +2972,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     g_r.freeSrv.insert(g_r.freeSrv.end(), g_r.deadSrv[g_r.frame].begin(), g_r.deadSrv[g_r.frame].end());
     g_r.deadSrv[g_r.frame].clear();
     g_r.number++;
+    GpuMark(0);
     TrimTextures();
     PrepareTextures(f, list);
     FinishReadbacks();
@@ -3102,6 +3105,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
             }
             const UINT needW = segW, needH = segH;
+            if (i == 0 || f.prims[i - 1].frame != p0.frame) // (GT4_GPU_SECTIONS)
+                GpuMark(fbp);
             Target& t = TargetFor(fbp, list, needW, needH);
             GrowTarget(list, t, needW, needH);
             Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -3160,6 +3165,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // pixels [i, i+1) * scale, not from the middle of i, or above scale 1 each sprite would
             // leave a column and row to its neighbour and read the wrong texel there.
             const bool memAligned = mem && p0.type == 6 && (f.smode2 & 3) == 3 && ((p0.xyoffset >> 32) & 0xF) == 0;
+            // GT4_GPU_SECTIONS=2: every run timed, by its kind (as "line": textured, blend, shader blend,
+            // own-target copy, 8-bit index, target texture, type << 6, DATE, Z test, self texture)
+            if (static const bool runs = getenv("GT4_GPU_SECTIONS") && atoi(getenv("GT4_GPU_SECTIONS")) == 2; runs)
+                PresenterGpuMark((uint32_t(textured) | uint32_t(blend) << 1 | uint32_t(shaderBlend) << 2 | uint32_t(dc || dcBox) << 3 | uint32_t(mem) << 4 |
+                                  uint32_t(fb != nullptr) << 5 | uint32_t(p0.type & 7) << 6 | uint32_t(date) << 9 | uint32_t(zte) << 10 | uint32_t(selfTex) << 11) << 16 | (fbp & 0xFFFF));
             const uint32_t run = uint32_t(g_vertexRuns.size());
             g_vertexRuns.push_back({ fb ? float(fb->w) : 0.0f, fb ? float(fb->h) : 0.0f, zmax, float(s), float(sy), textured, memAligned });
             // the last 6 vertices are the present quad's (a merged frame filled the buffer to the end and
@@ -3364,8 +3374,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             });
     }
 
+    GpuMark(0);
     if (have && !shadow)
         StartReadbacks(list, f.sync != 0);
+    GpuMark(0);
 
     // the displayed buffer into the window's picture rectangle
     const uint64_t dispfb = displayFb, display = f.display;
