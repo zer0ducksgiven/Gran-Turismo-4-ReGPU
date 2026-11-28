@@ -52,7 +52,8 @@ void Packed(int reg, const uint8_t* q)
 }
 
 // Feed `qwc` quadwords of GIF data into a path.
-void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
+// toEop: stop after the packet with EOP (an XGKICK's copy, which holds exactly that)
+void GifData(GifState& s, const uint8_t* data, uint32_t qwc, bool toEop = false)
 {
     const uint8_t* q = data;
     const uint8_t* end = data + size_t(qwc) * 16;
@@ -79,19 +80,28 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
             s.inPacket = s.nloop != 0;
             if (s.flg == 2 || s.flg == 3)
                 s.nreg = 1;
+            if (toEop && !s.inPacket && s.eop)
+                return;
             continue;
         }
         switch (s.flg)
         {
-        case 0: // PACKED: one quadword per register
-            Packed(int((s.regs >> (4 * s.reg)) & 0xF), q);
-            q += 16;
-            if (++s.reg == s.nreg)
+        case 0: // PACKED: one quadword per register, the packet's quadwords in one go
+        {
+            uint8_t code[16];
+            for (uint32_t r = 0; r < s.nreg; r++)
+                code[r] = uint8_t((s.regs >> (4 * r)) & 0xF);
+            uint32_t reg = s.reg, loop = s.loop;
+            const uint32_t nreg = s.nreg, nloop = s.nloop;
+            for (; q < end && loop < nloop; q += 16)
             {
-                s.reg = 0;
-                s.loop++;
+                Packed(code[reg], q);
+                if (++reg == nreg)
+                    reg = 0, loop++;
             }
+            s.reg = reg, s.loop = loop;
             break;
+        }
         case 1: // REGLIST: two 64-bit register writes per quadword
             for (int half = 0; half < 2 && s.loop < s.nloop; half++)
             {
@@ -118,7 +128,11 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc)
         }
         }
         if (s.loop >= s.nloop)
+        {
             s.inPacket = false;
+            if (toEop && s.eop)
+                return;
+        }
     }
 }
 
@@ -176,12 +190,7 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
             // XGKICK: through the packet with EOP (the copy holds exactly that)
             GifState& s = g_path[0];
             s.inPacket = false;
-            for (uint32_t n = 0; n < qwc; n++)
-            {
-                GifData(s, data + size_t(n) * 16, 1);
-                if (!s.inPacket && s.eop)
-                    break;
-            }
+            GifData(s, data, qwc, true);
         }
         else
         {
