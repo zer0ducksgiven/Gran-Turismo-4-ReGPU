@@ -1216,9 +1216,14 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     }
     const bool merge = g_haveDone && !g_done.prims.empty();
     const unsigned frames = merge ? g_doneFrames + 1 : 1;
+    // A frame the renderer has not taken hands on its readback sync, merged or not: a sync frame
+    // with nothing drawn (a car thumbnail drawn the frame before its readback) was replaced here
+    // unseen, its readback waited the full second, past the game's own DMA timeout, and the race
+    // load hung with ch 1 and ch 2 timeouts (Speed 4 route, since 11468d2).
+    if (g_haveDone)
+        g_building.sync = std::max(g_building.sync, g_done.sync);
     if (merge)
     {
-        g_building.sync = std::max(g_building.sync, g_done.sync);
         const int base = int(g_done.textures.size());
         // every GsFrame::textures index moves, the GS-addressed reads' raw indices and CLUT too
         // (missing those painted the colour-LUT tile pass from another frame's textures: black)
