@@ -22,6 +22,11 @@ struct Masks
     alignas(16) uint8_t m8[16][4][16];     // 8-bit: [y & 15][quarter] -> 16 bytes
     alignas(16) uint8_t m16[8][2][4][16];  // 16-bit: [y & 7][out][quarter] -> 32 bytes
     alignas(16) uint8_t m4[2][8][2][4][16]; // 4-bit: [half][y & 7][out][quarter] -> 32 bytes (each holds its nibble)
+    // 4-bit writes: for each quarter, the column bytes from pixels 0-15 / 16-31 (pshufb over the
+    // pixels one to a byte) and which of its bytes the group writes (0xFF)
+    alignas(16) uint8_t w4[2][8][4][2][16];
+    alignas(16) uint8_t wm4[2][8][4][16];
+    alignas(16) uint8_t w8[16][4][16], wm8[16][4][16]; // 8-bit: the same from the group's 16 bytes
     uint8_t c8[16], c16[8], c4[2][8], s4[2][8];
     bool ok8[16], ok16[8], ok4[2][8];
     Masks()
@@ -34,10 +39,15 @@ struct Masks
         {
             const uint32_t base = kColumn8[y][0] & ~63u;
             c8[y] = uint8_t(base), ok8[y] = true;
+            for (uint32_t q = 0; q < 4; q++)
+                for (uint32_t b = 0; b < 16; b++)
+                    w8[y][q][b] = 0x80, wm8[y][q][b] = 0;
             for (uint32_t j = 0; j < 16; j++)
             {
                 ok8[y] = ok8[y] && (kColumn8[y][j] & ~63u) == base;
                 place(m8[y], j, kColumn8[y][j] - base);
+                const uint32_t at = (kColumn8[y][j] - base) & 63;
+                w8[y][at / 16][at % 16] = uint8_t(j), wm8[y][at / 16][at % 16] = 0xFF;
             }
         }
         for (uint32_t y = 0; y < 8; y++)
@@ -57,11 +67,17 @@ struct Masks
             {
                 const uint32_t n0 = kColumn4[y][0] + h * 256, base = (n0 >> 1) & ~63u;
                 c4[h][y] = uint8_t(base), s4[h][y] = uint8_t((n0 & 1) * 4), ok4[h][y] = true;
+                for (uint32_t q = 0; q < 4; q++)
+                    for (uint32_t b = 0; b < 16; b++)
+                        w4[h][y][q][0][b] = w4[h][y][q][1][b] = 0x80, wm4[h][y][q][b] = 0;
                 for (uint32_t j = 0; j < 32; j++)
                 {
                     const uint32_t n = kColumn4[y][j] + h * 256;
                     ok4[h][y] = ok4[h][y] && ((n >> 1) & ~63u) == base && (n & 1) * 4 == s4[h][y];
                     place(m4[h][y][j / 16], j % 16, (n >> 1) - base);
+                    const uint32_t at = ((n >> 1) - base) & 63;
+                    w4[h][y][at / 16][j / 16][at % 16] = uint8_t(j % 16);
+                    wm4[h][y][at / 16][at % 16] = 0xFF;
                 }
             }
     }
@@ -94,11 +110,20 @@ inline uint32_t Row8(uint8_t* mem, uint32_t rowBase, uint32_t y, uint32_t x, uin
         {
             uint8_t* block = mem + (((rowBase + (x / 128) * 2048 + blk[(x / 16) & 7] * 64) * 4) & kMemMask);
             const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + k));
-            if (Same(Gather(block + M.c8[y & 15], M.m8[y & 15]), s))
+            if (!Same(Gather(block + M.c8[y & 15], M.m8[y & 15]), s))
             {
-                k += 15, x += 15;
-                continue;
+                // the group's 16 bytes of the column
+                for (int q = 0; q < 4; q++)
+                {
+                    const __m128i v = _mm_shuffle_epi8(s, _mm_load_si128(reinterpret_cast<const __m128i*>(M.w8[y & 15][q])));
+                    const __m128i wm = _mm_load_si128(reinterpret_cast<const __m128i*>(M.wm8[y & 15][q]));
+                    __m128i* d = reinterpret_cast<__m128i*>(block + M.c8[y & 15] + 16 * q);
+                    _mm_store_si128(d, _mm_or_si128(_mm_andnot_si128(wm, _mm_load_si128(d)), _mm_and_si128(v, wm)));
+                }
+                changed |= 1;
             }
+            k += 15, x += 15;
+            continue;
         }
         uint8_t& d = mem[((rowBase + (x / 128) * 2048 + blk[(x / 16) & 7] * 64) * 4 + col[x & 15]) & kMemMask];
         changed |= uint32_t(d ^ src[k]);
@@ -157,11 +182,26 @@ inline uint32_t Row4(uint8_t* mem, uint32_t rowBase, uint32_t y, uint32_t x, uin
             const __m128i e1 = _mm_and_si128(_mm_srl_epi16(Gather(column, M.m4[h][y & 7][1]), sh), lowNibbles);
             const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + (i >> 1)));
             const __m128i lo = _mm_and_si128(s, lowNibbles), hi = _mm_and_si128(_mm_srli_epi16(s, 4), lowNibbles);
-            if (Same(e0, _mm_unpacklo_epi8(lo, hi)) && Same(e1, _mm_unpackhi_epi8(lo, hi)))
+            __m128i p0 = _mm_unpacklo_epi8(lo, hi), p1 = _mm_unpackhi_epi8(lo, hi);
+            if (!Same(e0, p0) || !Same(e1, p1))
             {
-                k += 31, x += 31, i += 31;
-                continue;
+                // the group's 32 bytes of the column, each at the same nibble
+                uint8_t* out = mem + (nb >> 1) + M.c4[h][y & 7];
+                if (M.s4[h][y & 7])
+                    p0 = _mm_slli_epi16(p0, 4), p1 = _mm_slli_epi16(p1, 4);
+                const __m128i nibble = _mm_set1_epi8(char(M.s4[h][y & 7] ? 0xF0 : 0x0F));
+                for (int q = 0; q < 4; q++)
+                {
+                    const __m128i v = _mm_or_si128(_mm_shuffle_epi8(p0, _mm_load_si128(reinterpret_cast<const __m128i*>(M.w4[h][y & 7][q][0]))),
+                                                   _mm_shuffle_epi8(p1, _mm_load_si128(reinterpret_cast<const __m128i*>(M.w4[h][y & 7][q][1]))));
+                    const __m128i wm = _mm_and_si128(_mm_load_si128(reinterpret_cast<const __m128i*>(M.wm4[h][y & 7][q])), nibble);
+                    __m128i* d = reinterpret_cast<__m128i*>(out + 16 * q);
+                    _mm_store_si128(d, _mm_or_si128(_mm_andnot_si128(wm, _mm_load_si128(d)), _mm_and_si128(v, wm)));
+                }
+                changed |= 1;
             }
+            k += 31, x += 31, i += 31;
+            continue;
         }
         const uint32_t nib = (((rowBase + (x / 128) * 2048 + blk[(x / 32) & 3] * 64) * 8 + col[x & 31] + half) & (kMemMask * 2 + 1));
         const uint32_t v = (data[i >> 1] >> ((i & 1) * 4)) & 0xF;
