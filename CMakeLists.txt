@@ -33,8 +33,31 @@ set(GT4_GAME_LIB "${CMAKE_SOURCE_DIR}/build/game/gt4game.lib")
 if(NOT EXISTS "${GT4_GAME_LIB}")
     list(FILTER GT4_SOURCES EXCLUDE REGEX "src/hal/game\\.cpp$")
 endif()
+# The translated VU1 microcode (src/hal/vu1_gen.cpp, the VU1 thread's hot path) is built by the
+# repository's clang-cl (tools/llvm) when MSVC builds the rest: MSVC keeps its huge functions'
+# values in memory (GT4_VU1_CLANG=OFF: MSVC for it too). The object is MSVC ABI, linked as is.
+set(GT4_CLANG_CL "${CMAKE_SOURCE_DIR}/tools/llvm/bin/clang-cl.exe")
+set(GT4_VU1_CLANG_DEFAULT OFF)
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND EXISTS "${GT4_CLANG_CL}")
+    set(GT4_VU1_CLANG_DEFAULT ON)
+endif()
+option(GT4_VU1_CLANG "Build src/hal/vu1_gen.cpp with tools/llvm clang-cl" ${GT4_VU1_CLANG_DEFAULT})
+set(GT4_EXTRA_OBJECTS)
+if(GT4_VU1_CLANG)
+    list(FILTER GT4_SOURCES EXCLUDE REGEX "src/hal/vu1_gen\.cpp$")
+    set(GT4_VU1_OBJ "${CMAKE_BINARY_DIR}/vu1_gen_clang.obj")
+    add_custom_command(OUTPUT "${GT4_VU1_OBJ}"
+        COMMAND "${GT4_CLANG_CL}" --target=i686-pc-windows-msvc -m32 -msse4.1 -fno-strict-aliasing
+                /O2 /EHsc -std:c++20 /MT /DNDEBUG /DWIN32 /D_WINDOWS -DNOMINMAX -DUNICODE -D_UNICODE
+                -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS "-I${CMAKE_SOURCE_DIR}/src"
+                /c "${CMAKE_SOURCE_DIR}/src/hal/vu1_gen.cpp" "/Fo${GT4_VU1_OBJ}"
+        DEPENDS "${CMAKE_SOURCE_DIR}/src/hal/vu1_gen.cpp" "${CMAKE_SOURCE_DIR}/src/hal/vu1_rt.h"
+        COMMENT "clang-cl vu1_gen.cpp" VERBATIM)
+    set_source_files_properties("${GT4_VU1_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    list(APPEND GT4_EXTRA_OBJECTS "${GT4_VU1_OBJ}")
+endif()
 configure_file(src/gt4pc.rc.in "${CMAKE_BINARY_DIR}/gt4pc.rc" @ONLY)
-add_executable(gt4pc ${GT4_SOURCES} "${CMAKE_BINARY_DIR}/gt4pc.rc")
+add_executable(gt4pc ${GT4_SOURCES} ${GT4_EXTRA_OBJECTS} "${CMAKE_BINARY_DIR}/gt4pc.rc")
 target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
 target_compile_definitions(gt4pc PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE GT4PC_VERSION="${PROJECT_VERSION}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")

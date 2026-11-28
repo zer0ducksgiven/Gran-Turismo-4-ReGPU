@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -14,6 +15,7 @@
 #include <smmintrin.h>
 
 #include "hal/gif.h"
+#include "hal/kernel.h"
 #include "hal/vu1_rt.h"
 #include "host/log.h"
 
@@ -89,6 +91,47 @@ void MsCal(uint32_t entry)
     const uint32_t k0 = hal::g_path1Kicks;
     // the translated code leaves denormal operands and results to the SSE unit (DAZ, FTZ: the VU
     // has none; src/hal/vu1_rt.h VU_DAZ), for this thread only and only while it runs
+    {
+        // GT4_VU1_RECORD=file,from,every,count: from `from` game seconds, every `every`th program's
+        // start (pc, registers, data memory) appended to file, `count` of them: test input for
+        // a build of vu1_gen.cpp against another (scratch replay tool)
+        static HANDLE file = [] {
+            const char* e = getenv("GT4_VU1_RECORD");
+            if (!e)
+                return INVALID_HANDLE_VALUE;
+            char name[260] = {};
+            const char* c = strchr(e, ',');
+            memcpy(name, e, c ? std::min<size_t>(size_t(c - e), 259) : std::min<size_t>(strlen(e), 259));
+            return CreateFileA(name, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
+        }();
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            static double from = 0;
+            static unsigned every = 1, left = 0, seen = 0;
+            static const bool parsed = [] {
+                const char* c = strchr(getenv("GT4_VU1_RECORD"), ',');
+                if (c) from = atof(c + 1), c = strchr(c + 1, ',');
+                if (c) every = std::max(1, atoi(c + 1)), c = strchr(c + 1, ',');
+                left = c ? unsigned(atoi(c + 1)) : 1000;
+                return true;
+            }();
+            (void)parsed;
+            if (left && hal::GameSeconds() >= from && seen++ % every == 0)
+            {
+                DWORD w = 0;
+                const uint32_t head[2] = { pc, uint32_t(sizeof g_vu) };
+                WriteFile(file, head, sizeof head, &w, nullptr);
+                WriteFile(file, &g_vu, sizeof g_vu, &w, nullptr);
+                WriteFile(file, g_data, sizeof g_data, &w, nullptr);
+                if (!--left)
+                {
+                    CloseHandle(file);
+                    file = INVALID_HANDLE_VALUE;
+                    Log("vu1: GT4_VU1_RECORD done");
+                }
+            }
+        }
+    }
     const unsigned csr = _mm_getcsr();
     _mm_setcsr(csr | 0x8040u);
     const uint32_t end = hal::Vu1Exec(g_vu, pc);
