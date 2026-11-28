@@ -1380,6 +1380,23 @@ extern "C" int gt4_hfr_render_behind(void)
     static const unsigned at = getenv("GT4_HFR_BEHIND") ? unsigned(atoi(getenv("GT4_HFR_BEHIND"))) : 1u;
     return at != 0 && g_doneBehind.load(std::memory_order_relaxed) >= at;
 }
+// the adaptive count's limits (us a step, func_001016E8): 0-2 the render load, 3-5 the EE's time.
+// 0/3 one fewer above it, 1/4 one more when the next count is predicted under it, 2/5 one more from a
+// stale count under it. Render: GT4_HFR_DOWN, _UP, _UP_STALE; EE: GT4_HFR_EE_DOWN, _EE_UP, _EE_UP_STALE.
+// The render limits sit above a 16.7 ms step: the render threads overlap the step, and pictures the
+// renderer cannot take are dropped (gt4_hfr_render_behind); at 14.5/13/11 ms a race held 4 pictures a
+// step (240 shown a second), at 18/16/14 it holds 5 (300) with no VBLANK missed.
+extern "C" int gt4_hfr_limit(int which)
+{
+    static const char* const names[6] = { "GT4_HFR_DOWN", "GT4_HFR_UP", "GT4_HFR_UP_STALE", "GT4_HFR_EE_DOWN", "GT4_HFR_EE_UP", "GT4_HFR_EE_UP_STALE" };
+    static const int defaults[6] = { 18000, 16000, 14000, 14500, 13000, 11000 };
+    static int limits[6] = { -1, -1, -1, -1, -1, -1 };
+    if (which < 0 || which > 5)
+        return 0;
+    if (limits[which] < 0)
+        limits[which] = getenv(names[which]) ? atoi(getenv(names[which])) : defaults[which];
+    return limits[which];
+}
 extern "C" unsigned gt4_hfr_vsyncs(void) { return unsigned(hal::VsyncCount()); }
 extern "C" unsigned gt4_hfr_now_us(void)
 {

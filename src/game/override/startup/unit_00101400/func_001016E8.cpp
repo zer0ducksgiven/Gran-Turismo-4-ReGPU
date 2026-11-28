@@ -29,6 +29,7 @@ extern "C" void func_001077F8(void);
 extern "C" void func_00107840(void);
 extern "C" s32 func_00107878(s32);
 extern "C" int gt4_hfr_render_behind(void);
+extern "C" int gt4_hfr_limit(int which);
 extern "C" void func_004A0690(void);
 extern "C" void func_004A06F0(void);
 extern "C" void func_00576788(void *);
@@ -141,7 +142,7 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
         g_at[n] = g_step;
     hfr_smooth(&g_render[n], (float)(g_load < 25000u ? g_load : 25000u)); /* (a loading hitch: not all the pictures') */
     hfr_smooth(&g_ee[n], (float)(slackUs < 16683u ? 16683u - slackUs : 0u));
-    if (missed || (g_n > 1 && (g_render[g_n] > 14500.0f || g_ee[g_n] > 14500.0f))) {
+    if (missed || (g_n > 1 && (g_render[g_n] > (float)gt4_hfr_limit(0) || g_ee[g_n] > (float)gt4_hfr_limit(3)))) {
         if (g_n > 1) {
             gt4_hfr_note(g_n, g_n - 1, missed, g_load, g_render[g_n], g_ee[g_n]);
             hfr_seed(g_render, g_n - 1, g_render[g_n] * (float)(g_n - 1) / (float)g_n);
@@ -154,7 +155,7 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
             g_tryWait = 300u;
         g_tryAt = 0;
         g_fit = -(int)(g_tryWait > 300u ? g_tryWait : 300u);
-    } else if (g_n < HFR_MAX && n == g_n && hfr_stale(g_n) && g_render[g_n] < 11000.0f && g_ee[g_n] < 11000.0f) {
+    } else if (g_n < HFR_MAX && n == g_n && hfr_stale(g_n) && g_render[g_n] < (float)gt4_hfr_limit(2) && g_ee[g_n] < (float)gt4_hfr_limit(5)) {
         if (++g_fit >= 60) {
             gt4_hfr_note(g_n, g_n + 1, 0, g_load, g_render[g_n], g_ee[g_n]);
             g_render[g_n + 1] = g_render[g_n];
@@ -162,7 +163,7 @@ static int hfr_learn(unsigned vs, unsigned slackUs) {
             g_at[g_n + 1] = g_step;
             g_n++, g_fit = 0, g_tryAt = g_step;
         }
-    } else if (g_n < HFR_MAX && n == g_n && !hfr_stale(g_n) && hfr_next(g_render, g_n) < 13000.0f && hfr_next(g_ee, g_n) < 13000.0f) {
+    } else if (g_n < HFR_MAX && n == g_n && !hfr_stale(g_n) && hfr_next(g_render, g_n) < (float)gt4_hfr_limit(1) && hfr_next(g_ee, g_n) < (float)gt4_hfr_limit(4)) {
         if (++g_fit >= 60) {
             gt4_hfr_note(g_n, g_n + 1, 0, g_load, g_render[g_n], g_ee[g_n]);
             g_render[g_n + 1] = hfr_next(g_render, g_n);
