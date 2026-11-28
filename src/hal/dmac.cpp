@@ -69,6 +69,12 @@ struct RefRange { uint32_t lo, hi; };
 constexpr int kMaxRefs = 16384;
 RefRange g_refs[kMaxRefs];
 std::atomic<int> g_refCount{ 0 }, g_refDone{ 0 };
+// The last local -> host transfers (GS readbacks) written to memory, by sequence number, for
+// gt4_dmac_wait_readback: a game that reads back in one frame's display list and uses the bytes a
+// frame later relies on the PS2's DMA having run by then, which this DMA thread need not have.
+struct ReadbackDone { uint32_t lo, hi; };
+ReadbackDone g_rbDone[16];
+std::atomic<uint32_t> g_rbSeq{ 0 };
 
 // The REF / REFS / REFE blocks of the chain at tadr, in the order RunChannelLocked walks them.
 void CollectRefs(uint32_t tadr, int sp, bool tie)
@@ -152,7 +158,12 @@ void RunChannelLocked(int ch)
         const uint32_t qwc = Reg(base + QWC) & 0xFFFF;
         hal::GsDrain(); // the transfer setup (BITBLTBUF, TRXDIR) went through the GS queue
         if (uint8_t* dst = const_cast<uint8_t*>(Source(Reg(base + MADR), false)))
+        {
             hal::GsReadback(dst, qwc);
+            const uint32_t seq = g_rbSeq.load(std::memory_order_relaxed);
+            g_rbDone[seq & 15] = { Reg(base + MADR) & 0x01FFFFF0u, (Reg(base + MADR) & 0x01FFFFF0u) + qwc * 16 };
+            g_rbSeq.store(seq + 1, std::memory_order_release);
+        }
         Reg(base + MADR) += qwc * 16;
         Reg(base + QWC) = 0;
     }
@@ -329,6 +340,37 @@ void DmacComplete(int ch)
     g_transfers++;
     RaiseDmac(ch);
 }
+}
+
+// The GS readbacks written to memory so far (a count), and a wait (at most a second) until one
+// since that count has written the byte at addr. GT4's race loading screen reads its two field
+// buffers back in two frames' display lists and hands them to its converter thread the frame after:
+// the second readback could land just after the hand-off, and the picture came out as noise.
+extern "C" uint32_t gt4_dmac_readback_seq()
+{
+    return g_rbSeq.load(std::memory_order_acquire);
+}
+extern "C" void gt4_dmac_wait_readback(uint32_t since, uint32_t addr)
+{
+    addr &= 0x01FFFFFFu;
+    const ULONGLONG start = GetTickCount64();
+    for (unsigned spins = 0;;)
+    {
+        hal::KernelPoll();
+        const uint32_t n = g_rbSeq.load(std::memory_order_acquire);
+        for (uint32_t k = n - since > 16 ? n - 16 : since; k != n; k++)
+            if (addr >= g_rbDone[k & 15].lo && addr < g_rbDone[k & 15].hi)
+                return;
+        if (GetTickCount64() - start > 1000)
+        {
+            static bool logged = false;
+            if (!logged)
+                Log("dmac: waited a second for a readback into %08X; going ahead (%u since)", addr, n - since);
+            logged = true;
+            return;
+        }
+        hal::DmacIdle(spins);
+    }
 }
 
 // Waits (at most a second) while the VIF1 chain in flight still has to read a block in [lo, hi).
