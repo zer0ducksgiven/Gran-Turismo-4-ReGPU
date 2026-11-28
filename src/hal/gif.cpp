@@ -495,8 +495,11 @@ void RunVuRecords(const uint8_t* p, const uint8_t* end, bool& referenced)
 // one before last takes the other's state first, and the picture after that one waits for it.
 // Each segment's GS records go to the GS queue in order (CommitSegment).
 // Off by default: offline (a prototype over race recordings) two workers ran 1.7-2.0x
-// the one thread with no kick different, but in game with another program on 3.5 of 8 cores they
-// gave 4.3 pictures a step against 5.9 (2026-11-28): not enough free cores for them.
+// the one thread with no kick different, but in game they gave 4.2-4.7 pictures a step against
+// 5.97 (2026-11-28, scale 1, an idle machine). Not cores: the workers sat idle two thirds of the
+// time while the DMA thread spun in the VIF1 interrupt stall. GT4 holds VIF1 until the previous
+// frame's FINISH reaches the GS, so the game itself takes pictures one after another, and the
+// dispatch -> worker -> ordered commit path only delays that FINISH.
 const int g_vuWorkers = [] {
     const char* e = getenv("GT4_VU_WORKERS");
     return e && atoi(e) == 2 && g_mtvu ? 2 : 0;
