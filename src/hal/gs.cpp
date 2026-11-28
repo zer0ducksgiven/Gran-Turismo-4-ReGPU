@@ -223,6 +223,13 @@ void PageIntoBuffer(hal::GsPrim& p)
     p.frame = (p.frame & ~0x3F01FFull) | base | uint64_t(bw) << 16;
 }
 
+// ceil for GS coordinates (|x| well under 2^31): std::ceil is a library call here
+inline float CeilF(float x)
+{
+    const float t = float(int32_t(x));
+    return t < x ? t + 1.0f : t;
+}
+
 // The pages a drawing primitive covers (its box within the scissor), for GpuPage. 32/24-bit frame
 // buffers only.
 void MarkDrawnPages(const hal::GsPrim& p)
@@ -235,9 +242,9 @@ void MarkDrawnPages(const hal::GsPrim& p)
         x0 = std::min(x0, p.v[i].x), x1 = std::max(x1, p.v[i].x), y0 = std::min(y0, p.v[i].y), y1 = std::max(y1, p.v[i].y);
     // the right and bottom edges are not drawn (pixel centres): a sprite to x 64 ends in page 0
     if (x1 > x0)
-        x1 = std::ceil(x1) - 1.0f;
+        x1 = CeilF(x1) - 1.0f;
     if (y1 > y0)
-        y1 = std::ceil(y1) - 1.0f;
+        y1 = CeilF(y1) - 1.0f;
     const uint64_t sc = p.scissor;
     const float sx0 = float(sc & 0x7FF), sx1 = float((sc >> 16) & 0x7FF), sy0 = float((sc >> 32) & 0x7FF), sy1 = float((sc >> 48) & 0x7FF);
     x0 = std::max(x0, sx0), x1 = std::min(x1, sx1), y0 = std::max(y0, sy0), y1 = std::min(y1, sy1);
@@ -251,8 +258,10 @@ void MarkDrawnPages(const hal::GsPrim& p)
         if (!((p.zbuf >> 32) & 1)) // a Z buffer written: as wide as the frame
             g_baseFbw[p.zbuf & 0x1FF] = uint8_t(fbw);
     }
-    for (uint32_t py = uint32_t(y0) / 32; py <= uint32_t(y1) / 32; py++)
-        for (uint32_t px = uint32_t(x0) / 64; px <= uint32_t(x1) / 64 && px < pw; px++)
+    // (all >= 0 here, within the scissor: through int, as float to unsigned is a library call)
+    const uint32_t py0 = uint32_t(int32_t(y0)) / 32, py1 = uint32_t(int32_t(y1)) / 32, px0 = uint32_t(int32_t(x0)) / 64, px1 = uint32_t(int32_t(x1)) / 64;
+    for (uint32_t py = py0; py <= py1; py++)
+        for (uint32_t px = px0; px <= px1 && px < pw; px++)
         {
             PageDraw& d = g_pageDrawn[(fbp / 32 + py * pw + px) & 511];
             g_pageDraws[(fbp / 32 + py * pw + px) & 511]++;
@@ -413,6 +422,20 @@ uint64_t g_batch = 0;     // GsBatch: the key, made unique within the frame by i
 uint32_t g_batchVtx = 0;  // vertices kicked in this batch so far (drawing or not: ADC culls keep the count)
 std::unordered_map<uint64_t, uint32_t> g_batchSeen; // keys seen this frame, how often
 
+// A copy of a fixed number of bytes (a multiple of 8) in 16-byte moves: memcpy of a primitive was a
+// rep movs here, with its start-up cost on every primitive
+template <size_t N>
+__forceinline void CopyFixed(void* d, const void* s)
+{
+    static_assert(N % 8 == 0);
+    char* dc = static_cast<char*>(d);
+    const char* sc = static_cast<const char*>(s);
+    for (size_t i = 0; i + 16 <= N; i += 16)
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dc + i), _mm_loadu_si128(reinterpret_cast<const __m128i*>(sc + i)));
+    if (N % 16)
+        _mm_storel_epi64(reinterpret_cast<__m128i*>(dc + N - 8), _mm_loadl_epi64(reinterpret_cast<const __m128i*>(sc + N - 8)));
+}
+
 void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
 {
     g_batchVtx++;
@@ -471,8 +494,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.count = need;
     p.batch = g_batch;
     p.vtx = g_batchVtx;
-    for (int i = 0; i < need; i++)
-        p.v[i] = g_queue[i];
+    CopyFixed<sizeof p.v>(p.v, g_queue); // (all three: those past count are not read)
     if (type == 0 || type == 1 || type == 3 || type == 6)
         g_queued = 0; // lists start over
 }
@@ -482,7 +504,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
 void BackPrim(const hal::GsPrim& src)
 {
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
-    memcpy(static_cast<void*>(&p), &src, sizeof p);
+    CopyFixed<sizeof p>(&p, &src);
     PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
@@ -584,8 +606,9 @@ void BackPrim(const hal::GsPrim& src)
         }
         p.tex = e.index;
     }
-    memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
-             p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
+    if (!hit) // (a hit's memo holds all this already: built and copied over again it stalled store forwarding)
+        memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
+                 p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu && g_fbDrawn[p.frame & 0x1FF] != g_uploadCount + 1)
         g_fbDrawn[p.frame & 0x1FF] = g_uploadCount + 1, g_fbDrawnVersion++;
     if (p.Mem())

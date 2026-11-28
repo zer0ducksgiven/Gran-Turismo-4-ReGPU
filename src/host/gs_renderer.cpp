@@ -2989,8 +2989,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (int n = 0; n < p.count; n++)
                         mx = std::max(mx, p.v[n].x), my = std::max(my, p.v[n].y);
                     const UINT sw = UINT((p.scissor >> 16) & 0x7FF) + 1, sh = UINT((p.scissor >> 48) & 0x7FF) + 1;
-                    segW = std::max(segW, std::min(sw, UINT(std::min(mx, 2048.0f)) + 2));
-                    segH = std::max(segH, std::min(sh, UINT(std::min(my, 2048.0f)) + 2));
+                    // (0..2048: through int, as float to unsigned is a library call here)
+                    segW = std::max(segW, std::min(sw, UINT(int32_t(std::min(mx, 2048.0f))) + 2));
+                    segH = std::max(segH, std::min(sh, UINT(int32_t(std::min(my, 2048.0f))) + 2));
                 }
             }
             const UINT needW = segW, needH = segH;
