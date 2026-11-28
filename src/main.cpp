@@ -735,9 +735,30 @@ int g_x87ThreadN = 0;
 struct ProfSlot { DWORD eip; DWORD n; DWORD tid; };
 ProfSlot g_prof[1 << 16];
 DWORD g_profTotal = 0, g_profWait = 0;
+// GT4_PROF_CALLER=1: a sample in memcpy counts at its caller instead (the first return address on the
+// stack that follows a call), so the copies show who makes them
+DWORD ProfCaller(const CONTEXT& c, DWORD eip)
+{
+    static const bool on = getenv("GT4_PROF_CALLER") != nullptr;
+    const DWORD mc = DWORD(uintptr_t(&memcpy));
+    if (!on || eip < mc || eip >= mc + 0x400)
+        return eip;
+    const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c.Esp));
+    for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, 4); j++)
+    {
+        const DWORD r = sp[j];
+        if (r < 0x60001005 || r >= 0x64000000 || IsBadReadPtr(reinterpret_cast<const void*>(uintptr_t(r - 6)), 6))
+            continue;
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(uintptr_t(r));
+        if (b[-5] == 0xE8 || b[-6] == 0xFF || b[-2] == 0xFF || b[-3] == 0xFF)
+            return r;
+    }
+    return eip;
+}
+
 void ProfCount(const CONTEXT& c, DWORD tid = 0)
 {
-    DWORD eip = c.Eip;
+    DWORD eip = ProfCaller(c, c.Eip);
     if (eip < 0x60001000 || eip >= 0x64000000)
     {
         g_profWait++;

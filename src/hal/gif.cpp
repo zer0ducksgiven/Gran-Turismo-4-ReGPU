@@ -140,6 +140,9 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc, bool toEop = false)
 // feeds it to the GS back end (src/hal/gs.cpp), which then has a single owner. The DMA thread
 // goes on with VIF1/VU1 meanwhile (the GS used to be half its time).
 enum : uint32_t { kRecPath1, kRecPath2, kRecPath3, kRecEndFrame, kRecPresentTick, kRecPresentMid };
+// kind | kRecRef: the record's 16 bytes hold a pointer to its data instead of the data (the VU1
+// thread's PATH2/PATH3 records, left in the ring buffer they came in: GsQueue::holds)
+constexpr uint32_t kRecRef = 0x100;
 using hal::Bytes;
 // The queue is whole buffers in order (`chunks`: the VU1 thread's staged batches, handed over
 // without a copy), then `buf`, where the other threads write their records in place. The GS thread
@@ -152,6 +155,9 @@ struct GsQueue
     size_t chunkBytes = 0;
     Bytes buf;
     std::vector<Bytes> spare;
+    // the VU1 thread's ring buffers that kRecRef records point into, kept until the GS thread has
+    // run every record queued before them, then given back (vuSpare)
+    std::vector<Bytes> holds, vuSpare;
     bool busy = false, started = false;
     size_t Size() const { return chunkBytes + buf.size(); }
     bool Empty() const { return chunks.empty() && buf.empty(); }
@@ -173,7 +179,14 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
         memcpy(&kind, p, 4);
         memcpy(&qwc, p + 4, 4);
         const uint8_t* data = p + 16;
-        p = data + size_t(qwc) * 16;
+        if (kind & kRecRef)
+        {
+            memcpy(&data, p + 16, sizeof data);
+            kind &= ~kRecRef;
+            p += 32;
+        }
+        else
+            p = data + size_t(qwc) * 16;
         if (kind == kRecEndFrame || kind == kRecPresentTick || kind == kRecPresentMid)
         {
             uint64_t priv[4];
@@ -230,6 +243,7 @@ DWORD WINAPI GsThread(void*)
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     t_busy = &g_busyGs;
     std::deque<Bytes> local;
+    std::vector<Bytes> held;
     Bytes tail;
     for (;;)
     {
@@ -239,6 +253,10 @@ DWORD WINAPI GsThread(void*)
                 if (g_gsq.spare.size() < 8)
                     b.clear(), g_gsq.spare.push_back(std::move(b));
             local.clear();
+            for (Bytes& b : held) // (the VU1 thread's ring buffers: its records here have all run)
+                if (g_gsq.vuSpare.size() < 4)
+                    b.clear(), g_gsq.vuSpare.push_back(std::move(b));
+            held.clear();
             g_gsq.busy = false;
             if (g_gsq.Empty())
                 g_gsq.idle.notify_all();
@@ -246,6 +264,7 @@ DWORD WINAPI GsThread(void*)
             g_gsq.work.wait(lock, [] { return !g_gsq.Empty(); });
             g_busyGs.Start();
             std::swap(local, g_gsq.chunks);
+            std::swap(held, g_gsq.holds);
             g_gsq.chunkBytes = 0;
             tail.clear();
             std::swap(tail, g_gsq.buf);
@@ -407,6 +426,7 @@ void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* d
         g_vr.work.notify_one();
 }
 
+constexpr uint32_t kRefQwc = 64; // smaller records are copied (1 KB: a reference costs a record of its own)
 DWORD WINAPI VuThread(void*)
 {
     t_vuThread = true;
@@ -432,7 +452,25 @@ DWORD WINAPI VuThread(void*)
         }
         const uint8_t* p = local.data();
         const uint8_t* end = p + local.size();
-        struct Flush { ~Flush() { FlushStage(); } } flush; // (before it waits for more)
+        bool referenced = false; // (records in the stage point into `local`)
+        struct Flush
+        {
+            Bytes& local;
+            bool& referenced;
+            ~Flush()
+            {
+                FlushStage();
+                if (!referenced)
+                    return;
+                // `local` goes with the queue until the GS thread has run it; a spare comes back
+                std::lock_guard lock(g_gsq.m);
+                g_gsq.chunkBytes += local.size();
+                g_gsq.holds.push_back(std::move(local));
+                local = Bytes();
+                if (!g_gsq.vuSpare.empty())
+                    local = std::move(g_gsq.vuSpare.back()), g_gsq.vuSpare.pop_back();
+            }
+        } flush{ local, referenced }; // (before it waits for more)
         while (p < end)
         {
             uint32_t head[4];
@@ -443,6 +481,23 @@ DWORD WINAPI VuThread(void*)
             p = data + ((size_t(head[3]) + 15) & ~size_t(15));
             if (head[0] == kVuCommand)
                 hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
+            else if (head[0] == kVuGs && head[2] >= kRefQwc && head[1] != kRecPath1)
+            {
+                // PATH2/PATH3 data stays where it is (no copy: a fifth of this thread in races)
+                // (a record of its own: header with the data's size, then the pointer)
+                const size_t at = g_vuStage.size();
+                g_vuStage.resize(at + 32);
+                uint8_t* r = g_vuStage.data() + at;
+                const uint32_t kind = head[1] | kRecRef;
+                memcpy(r, &kind, 4);
+                memcpy(r + 4, &head[2], 4);
+                memcpy(r + 8, &tag, 8);
+                memset(r + 16, 0, 16);
+                memcpy(r + 16, &data, sizeof data);
+                referenced = true;
+                if (g_vuStage.size() >= kStage)
+                    FlushStage();
+            }
             else if (head[0] == kVuGs)
                 QueueGs(head[1], data, head[2], true, tag);
             else
