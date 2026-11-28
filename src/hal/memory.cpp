@@ -39,6 +39,38 @@ void LogOccupant(HANDLE process, uint32_t address, uint32_t size)
         a = uintptr_t(mbi.BaseAddress) + mbi.RegionSize;
     }
 }
+
+// Wine (Linux, macOS): MapViewOfFile2 into another process is a stub there (MapViewOfFileNuma2
+// aborts the program), so the views go in through ntdll (MapViewInto)
+bool UnderWine()
+{
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll && GetProcAddress(ntdll, "wine_get_version");
+}
+
+// the register windows (plain memory)
+constexpr std::pair<uint32_t, uint32_t> kWindows[] = { { kEeRegisters, 0x10000 }, { kVuMemory, 0x10000 }, { kGsPrivileged, 0x10000 } };
+
+// One view of the RAM section at its address in the (suspended) game process: MapViewOfFile2, or
+// under Wine ntdll's NtMapViewOfSection, which Wine carries out in the other process for us
+void* MapViewInto(HANDLE ram, HANDLE process, const View& v, bool wine)
+{
+    if (!wine)
+        return MapViewOfFile2(ram, process, v.offset, Ptr(v.address), v.size, 0, PAGE_READWRITE);
+    using MapFn = LONG(NTAPI*)(HANDLE, HANDLE, void**, ULONG_PTR, SIZE_T, LARGE_INTEGER*, SIZE_T*, DWORD, ULONG, ULONG);
+    static const auto map = reinterpret_cast<MapFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtMapViewOfSection"));
+    void* base = Ptr(v.address);
+    LARGE_INTEGER offset{};
+    offset.QuadPart = v.offset;
+    SIZE_T size = v.size;
+    const LONG status = map ? map(ram, process, &base, 0, 0, &offset, &size, 2 /* ViewUnmap */, 0, PAGE_READWRITE) : -1;
+    if (status < 0)
+    {
+        Log("memory: NtMapViewOfSection status 0x%08lX", static_cast<unsigned long>(status));
+        return nullptr;
+    }
+    return base;
+}
 }
 
 bool GuestMemoryMapped()
@@ -69,6 +101,7 @@ bool GuestMemoryMapped()
 
 int RunWithGuestMemory()
 {
+    const bool wine = UnderWine();
     HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kRamSize, nullptr);
     if (!ram)
     {
@@ -90,7 +123,7 @@ int RunWithGuestMemory()
     bool ok = true;
     for (const View& v : kViews)
     {
-        void* p = MapViewOfFile2(ram, pi.hProcess, v.offset, reinterpret_cast<void*>(uintptr_t(v.address)), v.size, 0, PAGE_READWRITE);
+        void* p = MapViewInto(ram, pi.hProcess, v, wine);
         if (p != reinterpret_cast<void*>(uintptr_t(v.address)))
         {
             Log("memory: cannot map 0x%08X-0x%08X into the game process (%lu)", v.address, v.address + v.size, GetLastError());
@@ -107,7 +140,7 @@ int RunWithGuestMemory()
     // Hardware register windows as plain memory: EE registers (timers, DMAC, INTC, VIF/GIF
     // FIFOs), VU micro/data memory, GS privileged registers. The native device thread
     // (src/hal/devices.cpp) acts on what the game writes there, as the hardware runs beside the CPU.
-    for (const auto& [address, size] : { std::pair<uint32_t, uint32_t>{ kEeRegisters, 0x10000 }, { kVuMemory, 0x10000 }, { kGsPrivileged, 0x10000 } })
+    for (const auto& [address, size] : kWindows)
     {
         if (ok && VirtualAllocEx(pi.hProcess, Ptr(address), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(address))
         {

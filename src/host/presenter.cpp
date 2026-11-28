@@ -269,7 +269,13 @@ bool PresenterInit()
         }
     }
     Check(CreateDXGIFactory2(0, IID_PPV_ARGS(&g_p.factory)), "CreateDXGIFactory2");
-    Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
+    // 12_0 where there is one; the renderer needs nothing above 11_0, which is all some D3D12
+    // translations give (VKD3D-Proton on a software Vulkan device, under Wine)
+    if (FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
+    {
+        Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
+        Log("presenter: D3D12 device at feature level 11_0");
+    }
     if (getenv("GT4_D3D12_DEBUG")) // the debug layer's messages into the log (they go to a debugger otherwise)
     {
         ComPtr<ID3D12InfoQueue1> q;
