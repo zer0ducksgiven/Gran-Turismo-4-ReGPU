@@ -2,8 +2,9 @@
 // Upload): writes `run` pixels from x on and returns non-zero if any stored value changed.
 // The game sends the same textures again every frame, so a row is compared before it is written:
 // a group of pixels that shares one 64-byte column of a block (16 at 8 and 16 bits, 32 at 4 bits)
-// is read out of the column with byte shuffles and compared with the source at once; a group that
-// differs, and the row's unaligned ends, go pixel by pixel as before.
+// is read out of the column with byte shuffles and compared with the source at once; at 8 and 4
+// bits a group that differs is written back the same way. The rest (16-bit groups that differ, the
+// row's unaligned ends) go pixel by pixel.
 #pragma once
 #include <cstdint>
 #include <immintrin.h>
