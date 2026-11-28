@@ -398,6 +398,8 @@ struct Renderer
     // pictures' copies are made from those
     bool snapshot = false;  // the frame being drawn keeps them
     uint64_t snapGen = 0;   // that frame's number: a snapshot made for an earlier one is stale
+    // HoldsShown: the frame whose snapshot of the shown buffer is shown instead of the buffer (0: none)
+    uint64_t heldGen = 0;
     std::map<uint32_t, ShadowTarget> snapTargets;
     std::map<uint32_t, ShadowDepth> snapDepths;
     // the maps above are never erased from, so their entries are also kept here, by Slot's index
@@ -1390,6 +1392,9 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0, UIN
 // The target the display shows: in an in-between picture its copy when the picture drew it
 Target* ShownTarget(uint32_t fbp)
 {
+    if (g_r.heldGen && !g_r.shadow)
+        if (Renderer::ShadowTarget* p = Find(g_r.snapTargets, g_r.snapTargetAt, fbp, true); p && p->gen == g_r.heldGen)
+            return &p->t;
     if (g_r.shadow)
         if (Renderer::ShadowTarget* s = Find(g_r.shadowTargets, g_r.shadowTargetAt, fbp, true); s && s->gen == g_r.shadowGen)
             return &s->t;
@@ -2624,6 +2629,43 @@ void InBetweenPictures(hal::GsFrame& f, bool after);
 uint64_t InShownFb();
 void KeepFrame(hal::GsFrame& f);
 double InCostNs();
+
+// A double-buffered game drawing into the buffer on screen: the frame shows that buffer as it was
+// before (its snapshot). At the loading screen's hand-over to the race menu the loader draws its
+// last picture into the back buffer and stops before its flip, and the race's first frame draws
+// into the buffer still shown; this PC finishes that frame before the next VBLANK, and the track
+// with no menu over it flashed for a frame. The PS2 takes longer than a frame over it, and its
+// display had scanned the buffer out before the frame's drawing reached it. (A screen that keeps
+// drawing into the shown buffer, single-buffered, flips no more: only its first frame waits.)
+bool HoldsShown(const hal::GsFrame& f)
+{
+    static uint32_t lastFb = ~0u;
+    static bool flipped = false;
+    if (f.why != uint8_t(hal::GsClose::Vblank))
+    {
+        lastFb = ~0u, flipped = false;
+        return false;
+    }
+    const uint32_t fb = uint32_t(f.displayFb & 0x1FF);
+    if (f.merged != 1) // (frames merged into one, the renderer behind: the flips between them are not seen)
+    {
+        lastFb = fb, flipped = false;
+        return false;
+    }
+    bool hold = false;
+    if (flipped && fb == lastFb && f.display != 0)
+        for (const hal::GsPrim& b : f.prims)
+            if (uint32_t(b.frame & 0x1FF) == fb)
+            {
+                hold = true;
+                break;
+            }
+    static const bool prof = getenv("GT4_PROF") != nullptr;
+    if (hold && prof)
+        Log("gs renderer: frame %u draws into the buffer it shows (%X) after a flip: shown as it was", unsigned(g_r.number), fb);
+    flipped = fb != lastFb, lastFb = fb;
+    return hold;
+}
 double InLagNs();
 
 void GsRendererFrame()
@@ -2652,15 +2694,18 @@ void GsRendererFrame()
         lastPmode = f.pmode, lastSmode2 = f.smode2, lastDispFb = f.displayFb, lastDisplay = f.display;
     if (!have)
         f.pmode = lastPmode, f.smode2 = lastSmode2, f.displayFb = lastDispFb, f.display = lastDisplay;
+    const bool hold = have && HoldsShown(f);
     // the pictures between the last frame and this one: before it, or after it on a
     // double-buffered screen (InBetweenPlan)
-    const int plan = have ? InBetweenPlan(f, takenAt) : 0;
+    const int plan = have && !hold ? InBetweenPlan(f, takenAt) : 0;
     if (plan == 1)
         InBetweenPictures(f, false);
     const auto t0 = std::chrono::steady_clock::now();
     const int64_t paced0 = PresenterPacedNs();
-    g_r.snapshot = plan == 2;
+    g_r.snapshot = plan == 2 || hold;
     g_r.snapGen++;
+    if (have) // (a picture with no new frame goes on showing what the last one showed)
+        g_r.heldGen = hold ? g_r.snapGen : 0;
     DrawPicture(f, have, false, f.displayFb);
     g_r.snapshot = false;
     if (have)
