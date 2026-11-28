@@ -1,8 +1,10 @@
 // The controller service (dbcman/ds2u on the IOP, libdbc on the EE), natively. For now it only
 // lets the EE library start: 0x80001300 function 0x80001363 reports the module version the
 // library checks for ((version >> 4) == 0x31); every other call answers success and is logged
-// once. A controller in port 0 is fed from the keyboard (KeyboardButtons has the key map).
+// once. A controller in port 0 is fed from the keyboard (KeyboardButtons has the key map) and an
+// XInput controller (XInputPad: Xbox-style pads, the PS2 layout position for position).
 #include <windows.h>
+#include <xinput.h>
 
 #include <algorithm>
 #include <atomic>
@@ -326,17 +328,23 @@ const Key kDrivingKeys[] = {
     { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
 };
 
+// Whether one of this process's windows has focus (the keyboard and the controller count only then)
+bool Focused()
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
 // The buttons pressed (bits as the report's, set = pressed) and the keyboard's steering (-1, 0, 1).
 uint16_t KeyboardButtons(int& steer)
 {
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     const bool driving = Driving();
     const Key* map = driving ? kDrivingKeys : kMenuKeys;
     const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
     uint32_t keys = 0;
-    const bool focused = pid == GetCurrentProcessId();
+    const bool focused = Focused();
     for (size_t k = 0; k < count; k++)
         if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
             keys |= 1u << map[k].bit;
@@ -358,6 +366,128 @@ uint16_t KeyboardButtons(int& steer)
     return pressed;
 }
 
+// An XInput controller (Xbox and alike) as the DualShock 2, each button where the PS2 pad has it:
+// A Cross, B Circle, X Square, Y Triangle (the face buttons by position), LB L1, RB R1, LT L2,
+// RT R2 (analog: their pressure as the DualShock 2's pressure-sensitive L2/R2, the button itself
+// pressed past a small deadzone), View/Back Select, Menu/Start Start, the stick
+// clicks L3/R3, the d-pad, both sticks (analog, a round deadzone at XInput's recommended sizes).
+// GT4's own controller options then work as on the PS2 (the right stick for throttle/brake, say).
+// The first connected controller, while the game window has focus; never in hidden runs, and
+// GT4_XINPUT=0 turns it off. xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
+// first needed: no import, so a PC without either still starts.
+struct XPad
+{
+    uint16_t buttons = 0;                           // report bits, set = pressed
+    uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y (0 left/up)
+    uint8_t l2 = 0, r2 = 0;                         // the triggers' pressure (0 released, 255 full)
+};
+
+// A trigger's pressure: none in a small deadzone at rest (the button is released there), past it
+// the rest of the travel over 1-255, full a little before the stop. The game takes the pressures
+// linearly (func_0043CF90's override), so the trigger's travel is the throttle's or the brake's.
+constexpr int kTriggerRest = 8, kTriggerFull = 250;
+uint8_t TriggerPressure(BYTE t)
+{
+    if (t <= kTriggerRest)
+        return 0;
+    const int span = kTriggerFull - kTriggerRest;
+    return uint8_t(std::clamp(((t - kTriggerRest) * 255 + span / 2) / span, 1, 255));
+}
+
+// One stick to the DualShock's bytes: inside a round deadzone centred, past it the rest of the
+// travel over the whole range. XInput's y is up-positive, the DualShock's down-positive.
+void StickBytes(SHORT x, SHORT y, int deadzone, uint8_t& bx, uint8_t& by)
+{
+    const double fx = x, fy = -double(y), mag = std::sqrt(fx * fx + fy * fy);
+    if (mag <= deadzone)
+    {
+        bx = by = 0x80;
+        return;
+    }
+    const double scale = std::min((mag - deadzone) / (32767.0 - deadzone), 1.0) / mag;
+    const auto byte = [](double v) { return uint8_t(std::clamp(int(std::lround(127.5 + v * 127.5)), 0, 255)); };
+    bx = byte(std::clamp(fx * scale, -1.0, 1.0)), by = byte(std::clamp(fy * scale, -1.0, 1.0));
+}
+
+XPad FromXInput(const XINPUT_GAMEPAD& g)
+{
+    static const struct { WORD x; int bit; } kButtons[] = {
+        { XINPUT_GAMEPAD_BACK, 0 }, { XINPUT_GAMEPAD_LEFT_THUMB, 1 }, { XINPUT_GAMEPAD_RIGHT_THUMB, 2 }, { XINPUT_GAMEPAD_START, 3 },
+        { XINPUT_GAMEPAD_DPAD_UP, 4 }, { XINPUT_GAMEPAD_DPAD_RIGHT, 5 }, { XINPUT_GAMEPAD_DPAD_DOWN, 6 }, { XINPUT_GAMEPAD_DPAD_LEFT, 7 },
+        { XINPUT_GAMEPAD_LEFT_SHOULDER, 10 }, { XINPUT_GAMEPAD_RIGHT_SHOULDER, 11 },
+        { XINPUT_GAMEPAD_Y, 12 }, { XINPUT_GAMEPAD_B, 13 }, { XINPUT_GAMEPAD_A, 14 }, { XINPUT_GAMEPAD_X, 15 },
+    };
+    XPad p;
+    for (const auto& b : kButtons)
+        if (g.wButtons & b.x)
+            p.buttons |= uint16_t(1u << b.bit);
+    p.l2 = TriggerPressure(g.bLeftTrigger), p.r2 = TriggerPressure(g.bRightTrigger);
+    if (p.l2)
+        p.buttons |= 1u << 8; // L2
+    if (p.r2)
+        p.buttons |= 1u << 9; // R2
+    StickBytes(g.sThumbRX, g.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE, p.sticks[0], p.sticks[1]);
+    StickBytes(g.sThumbLX, g.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE, p.sticks[2], p.sticks[3]);
+    return p;
+}
+
+// The controller's state now; false when there is none (or it does not count: see above)
+bool XInputPad(XPad& out)
+{
+    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+    static const GetState get = []() -> GetState {
+        const char* e = getenv("GT4_XINPUT");
+        if ((e && e[0] == '0') || getenv("GT4_HIDDEN"))
+            return nullptr;
+        for (const wchar_t* dll : { L"xinput1_4.dll", L"xinput9_1_0.dll" })
+            if (HMODULE m = LoadLibraryW(dll))
+                if (auto f = reinterpret_cast<GetState>(GetProcAddress(m, "XInputGetState")))
+                    return f;
+        Log("pad: no XInput library; controllers are not read");
+        return nullptr;
+    }();
+    if (!get)
+        return false;
+    // the slot in use is read every poll; empty slots are slow to ask, so they are looked
+    // through every 2 s until a controller turns up
+    static int user = -1;
+    static ULONGLONG nextScan = 0;
+    XINPUT_STATE st{};
+    if (user >= 0 && get(DWORD(user), &st) != ERROR_SUCCESS)
+    {
+        Log("pad: XInput controller %d disconnected", user);
+        user = -1;
+    }
+    if (user < 0)
+    {
+        const ULONGLONG now = GetTickCount64();
+        if (now < nextScan)
+            return false;
+        nextScan = now + 2000;
+        for (DWORD i = 0; i < XUSER_MAX_COUNT && user < 0; i++)
+            if (get(i, &st) == ERROR_SUCCESS)
+            {
+                user = int(i);
+                Log("pad: XInput controller %d connected", user);
+            }
+        if (user < 0)
+            return false;
+    }
+    out = FromXInput(st.Gamepad);
+    return true;
+}
+
+// func_0043CF90's override: whether pressures count linearly over their whole range (1, the
+// default: PC triggers) or as on the PS2, full at a fifth to a third of it (GT4_PS2_PRESSURE=1)
+extern "C" int gt4_pad_pressure_linear(void)
+{
+    static const int linear = [] {
+        const char* e = getenv("GT4_PS2_PRESSURE");
+        return e && e[0] == '1' ? 0 : 1;
+    }();
+    return linear;
+}
+
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
 // the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
 void WriteReport(uint32_t socket)
@@ -366,8 +496,22 @@ void WriteReport(uint32_t socket)
         return;
     uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0);
     int steer = 0;
-    const uint16_t buttons = uint16_t(~KeyboardButtons(steer)); // (the report's bits are set when released)
+    uint16_t pressed = KeyboardButtons(steer);
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
+    // the controller (read while focused, as the keyboard): its buttons with the keyboard's, its
+    // sticks unless a key or a scripted push says otherwise
+    XPad pad;
+    const bool padIn = Focused() && XInputPad(pad);
+    if (padIn)
+    {
+        static uint16_t lastPad = 0;
+        if (pad.buttons & ~lastPad)
+            PresenterKeyInput(); // (as a key press: the menu pointer follows the focus again)
+        lastPad = pad.buttons;
+        pressed |= pad.buttons;
+        memcpy(sticks, pad.sticks, sizeof sticks);
+    }
+    const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (steer)
         sticks[2] = steer < 0 ? 0x00 : 0xFF;
     const uint32_t pushes = Scripted() >> 16;
@@ -376,10 +520,24 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
-    const uint8_t payload[6] = { uint8_t(buttons), uint8_t(buttons >> 8), sticks[0], sticks[1], sticks[2], sticks[3] };
-    // fields 0-15 buttons, 16-19 the analog sticks: mask 0xFFFFF, which the game's input bridge
-    // (0x551ED0) identifies as a DualShock
-    const uint8_t fields[5] = { 0xFF, 0xFF, 0x0F, 0x00, 0x00 };
+    // The DualShock 2's pressure bytes, in its order: Right, Left, Up, Down, Triangle, Circle,
+    // Cross, Square, L1, R1, L2, R2 (as the report's bits). A pressed key or button is pressed
+    // fully; the controller's triggers give their own pressure unless a key presses them too.
+    static const uint8_t kPressureBits[12] = { 5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9 };
+    uint8_t payload[18] = { uint8_t(buttons), uint8_t(buttons >> 8), sticks[0], sticks[1], sticks[2], sticks[3] };
+    const uint16_t others = padIn ? uint16_t(pressed & ~pad.buttons) : pressed; // (pressed by something else as well)
+    for (int k = 0; k < 12; k++)
+    {
+        const int bit = kPressureBits[k];
+        uint8_t v = (pressed >> bit) & 1 ? 0xFF : 0x00;
+        if (padIn && !((others >> bit) & 1) && (bit == 8 || bit == 9))
+            v = bit == 8 ? pad.l2 : pad.r2;
+        payload[6 + k] = v;
+    }
+    // fields 0-15 buttons, 16-19 the analog sticks, 20-31 the pressures: mask 0xFFFFFFFF, which the
+    // game's input bridge (0x551ED0) identifies as a DualShock 2 (pad type 5, the PS2 pad's own
+    // pressure mode; 0xFFFFF, a DualShock without pressures, is type 2)
+    const uint8_t fields[5] = { 0xFF, 0xFF, 0xFF, 0xFF, 0x00 };
     memset(slot, 0, 0x80);
     slot[0] = 1;                  // connected
     slot[2] = sizeof payload;
