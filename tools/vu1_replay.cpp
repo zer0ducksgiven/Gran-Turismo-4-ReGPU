@@ -9,6 +9,7 @@
 #pragma comment(lib, "winmm.lib")
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <vector>
 namespace hal
 {
@@ -69,6 +70,7 @@ int main(int argc, char** argv)
     int n = 0;
     long long ticks = 0, cycles = 0;
     uint32_t head[2];
+    static uint64_t byPc[0x4000][3]; // VU cycles, programs, ticks by entry
     const int passes = getenv("VU1_REPLAY_PROF") ? atoi(getenv("VU1_REPLAY_PROF")) : 0;
     HANDLE sampler = nullptr;
     if (passes && timeBeginPeriod(1) == 0)
@@ -94,6 +96,7 @@ int main(int argc, char** argv)
         QueryPerformanceCounter(&t1);
         ticks += t1.QuadPart - t0.QuadPart;
         cycles += v.cyc - c0;
+        byPc[head[0] & 0x3FFF][0] += v.cyc - c0, byPc[head[0] & 0x3FFF][1]++, byPc[head[0] & 0x3FFF][2] += uint64_t(t1.QuadPart - t0.QuadPart);
         _mm_setcsr(csr);
         if (passes)
         {
@@ -119,6 +122,17 @@ int main(int argc, char** argv)
     }
     LARGE_INTEGER fq;
     QueryPerformanceFrequency(&fq);
+    if (getenv("VU1_REPLAY_BYPC")) // the entries by VU cycles (share of all, programs, ns per cycle)
+    {
+        std::vector<uint32_t> pcs;
+        for (uint32_t k = 0; k < 0x4000; k++)
+            if (byPc[k][1])
+                pcs.push_back(k);
+        std::sort(pcs.begin(), pcs.end(), [&](uint32_t a, uint32_t b) { return byPc[a][0] > byPc[b][0]; });
+        for (uint32_t k : pcs)
+            printf("  %04X: %5.1f%% of cycles, %6llu programs, %7.0f cycles each, %.2f ns/cycle\n", k, 100.0 * byPc[k][0] / double(cycles),
+                   (unsigned long long)byPc[k][1], double(byPc[k][0]) / byPc[k][1], byPc[k][2] * 1e9 / fq.QuadPart / double(byPc[k][0]));
+    }
     printf("%d programs, %.1f ms in Vu1Exec, %lld cycles, %.2f ns/cycle, %u kicks\n", n, ticks * 1000.0 / fq.QuadPart,
            cycles, ticks * 1e9 / fq.QuadPart / double(cycles), g_path1Kicks);
 }
