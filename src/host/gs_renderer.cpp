@@ -2001,7 +2001,7 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 // onto itself half a texel over, filtered, and alpha passes reading their own alpha) reads a copy
 // made just before it; a resource cannot be read and written by one draw. Its ab plane is not
 // copied: what reads alpha bytes as data reads them from the target itself.
-Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
+Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* box = nullptr)
 {
     const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
     // sizes of grown targets nothing has copied for 10 s go once the frames in flight are done with
@@ -2034,7 +2034,14 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
     sc.lastUse = now;
     Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
-    g_cnt.worked = true, g_cnt.copies++, list->CopyResource(c.tex.Get(), t.tex.Get());
+    if (box) // (only what the draw reads: the rest of the copy is left as it was)
+    {
+        D3D12_TEXTURE_COPY_LOCATION dst{ c.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        dst.SubresourceIndex = src.SubresourceIndex = 0;
+        g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, box->left, box->top, 0, &src, box);
+    }
+    else
+        g_cnt.worked = true, g_cnt.copies++, list->CopyResource(c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     c.w = t.w, c.h = t.h;
     return c;
@@ -3073,7 +3080,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
             const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
             const bool shaderBlend = blend && p0.type == 6 && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF));
-            Target* dc = date || selfTex || shaderBlend ? &SelfCopy(t, list) : nullptr;
+            // A draw reading its own target where it draws (DATE, the shader's blend) gets a copy of only
+            // the box its primitives cover, made once the run is known: whole-target copies were most of
+            // the showroom's GPU time. One reading it as a texture (selfTex) can read anywhere: all of it.
+            static const bool fullCopies = getenv("GT4_SELFCOPY_FULL") != nullptr; // GT4_SELFCOPY_FULL=1: whole copies (to compare)
+            const bool dcBox = (date || shaderBlend) && !selfTex && !fullCopies;
+            Target* dc = selfTex || ((date || shaderBlend) && fullCopies) ? &SelfCopy(t, list) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             if (dc)
                 Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -3186,6 +3198,31 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             if (fb && !selfTex && !blend && p0.type == 6)
                 g_r.flickerCopy = { p0.fbTex, int32_t(fbp), g_r.number, p0.v[0].s, p0.v[0].t };
+            if (used > first && dcBox)
+            {
+                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                for (size_t k = i; k < j; k++)
+                    for (int n = 0; n < f.prims[k].count; n++)
+                    {
+                        const hal::GsVertex& v = f.prims[k].v[n];
+                        x0 = std::min(x0, v.x), y0 = std::min(y0, v.y), x1 = std::max(x1, v.x), y1 = std::max(y1, v.y);
+                    }
+                // two GS pixels to spare (the half line a field picture moves, pixel centres), within the
+                // scissor (all the draws are cut to it) and the copy
+                const uint64_t sc = p0.scissor;
+                const float sx0 = float(sc & 0x7FF), sx1 = float((sc >> 16) & 0x7FF) + 1.0f, sy0 = float((sc >> 32) & 0x7FF), sy1 = float((sc >> 48) & 0x7FF) + 1.0f;
+                x0 = std::max(x0 - 2.0f, sx0), y0 = std::max(y0 - 2.0f, sy0), x1 = std::min(x1 + 3.0f, sx1), y1 = std::min(y1 + 3.0f, sy1);
+                const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
+                const UINT tw = UINT(td.Width), th = td.Height;
+                D3D12_BOX box{ 0, 0, 0, 0, 0, 1 };
+                if (x1 > x0 && y1 > y0)
+                {
+                    box.left = std::min(tw, UINT(int32_t(std::max(x0, 0.0f))) * s), box.top = std::min(th, UINT(int32_t(std::max(y0, 0.0f))) * sy);
+                    box.right = std::min(tw, UINT(int32_t(std::min(x1, 4096.0f))) * s), box.bottom = std::min(th, UINT(int32_t(std::min(y1, 4096.0f))) * sy);
+                }
+                dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
+                Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            }
             if (used > first)
             {
                 // RT1: the target's alpha bytes when the draw writes alpha, else a sink
