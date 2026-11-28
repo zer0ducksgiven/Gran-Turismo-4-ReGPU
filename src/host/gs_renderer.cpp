@@ -267,6 +267,14 @@ PO ps(P i) {
         o.c.rgb = clamp(floor((A - B) * C / 128.0) + D, 0.0, 255.0) / 255.0;
     }
 
+    if (m7.w < -0.5) { // the blend unit's Cs C + Cd (1 - C), floored as the GS's ((Cs - Cd) C >> 7) + Cd
+        // (C: As, or FIX -(m7.w + 2)/128). The blend rounds to nearest; Cs pulled down by just under half a
+        // level over C makes that the floor. (A copy of the target would do it exactly, but these runs'
+        // triangles overlap: tyre marks, clouds, smoke.)
+        const float C = m7.w > -1.5 ? saturate(o.c.a) : min((-m7.w - 2.0) / 128.0, 1.0);
+        if (C > 0.0 && C < 1.0)
+            o.c.rgb = saturate(o.c.rgb - (127.0 / 256.0) / (255.0 * C));
+    }
     o.a = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0) / 255.0;
     return o;
 }
@@ -1630,6 +1638,20 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv)
 // no alpha (PSMCT24: Ad reads as 0x80). The GS computes (A - B) * C + D with A, B, D one of Cs, Cd, 0
 // and C one of As, Ad, FIX (the blend factor); alpha is written unblended.
 // ztst: TEST.ZTST 1 always, 2 gequal, 3 greater. mask: the channels written, as D3D12_COLOR_WRITE_ENABLE (R 1, G 2, B 4, A 8).
+// The usual blend, (Cs - Cd) C + Cd with C As or FIX, left to the blend unit, which rounds where the
+// GS floors: the shader's m7.w for it (-1 As, -(2 + FIX)), so the shader takes Cs down to make the
+// rounding a floor (0: none). Unfloored, every alpha-blended pixel came out half a level brighter on
+// average than PCSX2's (road under the tyre marks +0.6, clouds +0.5).
+float FloorBias(unsigned eq, uint64_t alpha)
+{
+    if (!(eq & 0x100) || (eq & 0x400))
+        return 0.0f;
+    const unsigned a = eq & 3, b = (eq >> 2) & 3, c = (eq >> 4) & 3, d = (eq >> 6) & 3;
+    if (a != 0 || b != 1 || d != 1 || c == 1)
+        return 0.0f;
+    return c == 0 ? -1.0f : -2.0f - float((alpha >> 32) & 0xFF);
+}
+
 // A blend (PsoFor's key: 0x100 | ALPHA's low byte) whose result is Cd times a factor alone: Cd C,
 // Cd (1 + C), Cd (1 - C). The GS floors ((A - B) C >> 7 is an arithmetic shift) where a blend unit
 // rounds to nearest, and GT4 darkens every race picture by Cd * 0x7F >> 7, which on the GS takes a
@@ -3168,6 +3190,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     memcpy(px.data(), tx.pixels.data(), px.size());
                     WritePng(nm, tx.w, tx.h, px);
                 }
+                // GT4_PRIMLOG_VERTS=tbp: every vertex of the runs textured from that base (x, y, z, s, t, q)
+                static const int vertsTbp = getenv("GT4_PRIMLOG_VERTS") ? atoi(getenv("GT4_PRIMLOG_VERTS")) : -1;
+                if (textured && int(p0.tex0 & 0x3FFF) == vertsTbp)
+                    for (size_t k = i; k < j; k++)
+                        for (int n = 0; n < f.prims[k].count; n++)
+                        {
+                            const hal::GsVertex& v = f.prims[k].v[n];
+                            Log("primlog:      vert %zu.%d %.4f %.4f %u %.9g %.9g %.9g", k - i, n, v.x, v.y, unsigned(v.z), v.s, v.t, v.q);
+                        }
                 if (mem)
                     Log("primlog:      mem: indices %s %d (fbw %u), clut %s %d (fbw %u)", mi ? "target" : "local", mi ? p0.memIdxFbp : p0.memIdx, p0.memIdxFbw,
                         mc ? "target" : "local", mc ? p0.memClutFbp : p0.memPal, p0.memClutFbw);
@@ -3295,7 +3326,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
                                               float(fb ? fb->w : kTargetW), float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
-                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : 0.0f };
+                                              GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : FloorBias(eq, p0.alpha) };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(used - first, 1, 0, 0);
                 }
@@ -3427,7 +3458,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
             D3D12_RESOURCE_DESC rd{};
             rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            rd.Width = UINT64(pitch) * h;
+            rd.Width = UINT64(pitch) * h * 2; // (GT4_SHOT_FBP2: its copy in the second half)
             rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
             rd.SampleDesc.Count = 1;
             rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -3439,6 +3470,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const char* e = getenv("GT4_SHOT_FBP"))
                     if (auto f2 = g_r.targets.find(uint32_t(atoi(e))); f2 != g_r.targets.end())
                         tt = &f2->second, Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                // GT4_SHOT_FBP2=<fbp>: also that target, from the same picture, to frame_<t>_b.png
+                // (a pass's input and output side by side: two runs never quite agree)
+                Target* t2 = nullptr;
+                if (const char* e = getenv("GT4_SHOT_FBP2"); e && !win)
+                    if (auto f2 = g_r.targets.find(uint32_t(atoi(e))); f2 != g_r.targets.end() && &f2->second != tt)
+                        t2 = &f2->second, Transition(list, *t2, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 if (!win)
                     GrowTarget(list, *tt, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
                 DrawShaderPanel(list); // (this picture is presented here: the panel goes on it too)
@@ -3457,6 +3494,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 src.SubresourceIndex = 0;
                 const D3D12_BOX box{ win ? 0 : UINT(x0) * sc, win ? 0 : UINT(y0) * sy, 0, (win ? 0 : UINT(x0) * sc) + w, (win ? 0 : UINT(y0) * sy) + h, 1 };
                 g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                if (t2)
+                {
+                    GrowTarget(list, *t2, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
+                    Transition(list, *t2, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    D3D12_TEXTURE_COPY_LOCATION dst2 = dst, src2{ t2->tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+                    dst2.PlacedFootprint.Offset = UINT64(pitch) * h;
+                    src2.SubresourceIndex = 0;
+                    g_cnt.copies++, list->CopyTextureRegion(&dst2, 0, 0, 0, &src2, &box);
+                    Transition(list, *t2, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                }
                 if (win)
                 {
                     std::swap(bb.Transition.StateBefore, bb.Transition.StateAfter);
@@ -3474,6 +3521,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 {
                     for (UINT y = 0; y < h; y++)
                         memcpy(&rgba[size_t(y) * w * 4], static_cast<uint8_t*>(m) + size_t(y) * pitch, size_t(w) * 4);
+                    std::vector<uint8_t> rgba2;
+                    if (t2)
+                    {
+                        rgba2.resize(rgba.size());
+                        for (UINT y = 0; y < h; y++)
+                            memcpy(&rgba2[size_t(y) * w * 4], static_cast<uint8_t*>(m) + size_t(pitch) * h + size_t(y) * pitch, size_t(w) * 4);
+                        for (size_t i = 3; i < rgba2.size(); i += 4)
+                            rgba2[i] = 255;
+                    }
                     rb->Unmap(0, nullptr);
                     // GT4_SHOT_ALPHA=1: the alpha channel as grey (white: GS alpha 0x80) instead of the colours
                     static const bool shotAlpha = getenv("GT4_SHOT_ALPHA") != nullptr;
@@ -3484,6 +3540,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         rgba[i] = 255;
                     }
                     char name[64];
+                    if (t2)
+                    {
+                        snprintf(name, sizeof name, "frame_%g_b.png", when);
+                        WritePng(name, w, h, rgba2);
+                    }
                     snprintf(name, sizeof name, "frame_%g.png", when);
                     Log("gs renderer: wrote %s (%ux%u)%s frame %u dispfb %llX prims %u, frame clock %.2f s", name, w, h, WritePng(name, w, h, rgba) ? "" : " FAILED", unsigned(g_r.number), (unsigned long long)dispfb, unsigned(f.prims.size()), hal::FrameSeconds());
                     // GT4_SHOT_RAM=1: also write EE RAM from 0x600000 (the first mapped byte) to ram_<t>.bin, to set
