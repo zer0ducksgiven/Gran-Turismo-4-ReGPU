@@ -16,4 +16,17 @@ void Vif1RefSourceGet(uint32_t& addr, uint32_t& qwc); // this thread's (GT4_VU_W
 void Vif1BatchStart(uint32_t entry); // MSCAL (not MSCNT) // IMAGE-mode chunks PATH3 has carried so far (counted as queued)
 void Vif1Data(const uint8_t* data, uint32_t qwc);
 void Vif1Tag(const uint8_t* upper); // the upper 64 bits of a DMA tag with TTE set
+// A wait of the emulated side on the host (scope object): with GT4_WAIT_LOG=<ms>, logged when it
+// lasts longer; `holdClock`: the host renderer holding the DMA side back, past a quarter second of
+// which the game clock stands still (src/hal/kernel.cpp)
+struct WaitLog
+{
+    WaitLog(const char* what, bool holdClock);
+    ~WaitLog();
+    WaitLog(const WaitLog&) = delete;
+    WaitLog& operator=(const WaitLog&) = delete;
+    const char* what;
+    int64_t from = 0;
+    bool hold;
+};
 }

@@ -37,5 +37,9 @@ double GameSeconds();
 // marks the game time and ends GT4_SPEED there; MarkSeconds is that time, or -1 before it
 void NoteCodePointer(uint32_t pc);
 double MarkSeconds();
+// The DMA side held back by the host renderer (src/hal/gif.cpp WaitLog): past GT4_CLOCK_HOLD_MS
+// of it the game clock stands still (TimerThread). Pairs may nest.
+void ClockWaitBegin();
+void ClockWaitEnd();
 uint32_t ThreadFuncOfHost(unsigned long tid); // the entry of the game thread a host thread runs (0: none)
 }

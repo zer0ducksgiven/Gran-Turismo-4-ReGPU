@@ -323,6 +323,11 @@ void RunAlarms()
     }
 }
 
+// hal::ClockWaitBegin/End: the DMA side held back by the host renderer (since: when the outermost
+// such wait began, QPC)
+std::atomic<int> g_clockWaits{ 0 };
+std::atomic<int64_t> g_clockWaitSince{ 0 };
+
 // The interrupt source: NTSC timing, 15734 hsyncs and 59.94 vsyncs a second.
 DWORD WINAPI TimerThread(void*)
 {
@@ -330,6 +335,13 @@ DWORD WINAPI TimerThread(void*)
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
     uint64_t lastV = 0;
+    // QPC ticks the clock stood still (ClockWait past the hold) since `start`
+    const char* hm = getenv("GT4_CLOCK_HOLD_MS");
+    const int holdMs = hm ? atoi(hm) : 250;
+    const int64_t holdAfter = freq.QuadPart * holdMs / 1000;
+    int64_t held = 0, lastNow = start.QuadPart;
+    unsigned holds = 0;
+    bool holding = false;
     // Windows 11 stops honouring a process's timer resolution request while none of its windows
     // shows (minimised, hidden, covered): this thread's 1 ms waits then last 15.6 ms, VBLANKs come
     // in bursts, and frames reach the renderer up to a frame after they were due (too late for
@@ -356,11 +368,29 @@ DWORD WINAPI TimerThread(void*)
         // wake for the next hsync batch, or at once when an interrupt is raised while the CPU idles
         WaitForSingleObject(g_idleEvent, 1);
         QueryPerformanceCounter(&now);
-        double secs = before + speed * double(now.QuadPart - start.QuadPart) / double(freq.QuadPart);
+        // The DMA side held back by a renderer slower than the GS (software Vulkan under Wine: race
+        // load pictures of 400-900 draws at 0.3-0.5 s): the renderer's four-frame limit holds the
+        // GS thread, the GS queue the VU1 thread, the VU1 ring the DMA thread, for a second or more
+        // at a time. The clock ran on meanwhile, and the game's own DMA wait (120 VBLANK and DMA
+        // wake-ups, src/game/runtime/gfx_dma.c) timed out mid-chain, again and again: the race load
+        // stalled. On a PS2 the GS keeps up, so past GT4_CLOCK_HOLD_MS (250; 0: never) of such a
+        // wait the clock stands still. Shorter waits keep real time.
+        if (holdMs > 0)
+        {
+            const int64_t since = g_clockWaitSince.load(std::memory_order_acquire) + holdAfter;
+            const bool hold = g_clockWaits.load(std::memory_order_acquire) > 0 && now.QuadPart > since;
+            if (hold)
+                held += now.QuadPart - std::max(lastNow, since);
+            if (hold && !holding && (++holds <= 5 || holds % 100 == 0))
+                Log("kernel: game clock held while the DMA side waits on the renderer (%u times, %.1f s)", holds, double(held) / double(freq.QuadPart));
+            holding = hold;
+            lastNow = now.QuadPart;
+        }
+        double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart);
         // (by the VBLANKs given, game time: the clock runs ahead of them when the host falls behind;
         // the clock itself goes on from where it is, never back: alarms wait on its hsyncs)
         if (speed != 1.0 && (double(g_vsyncs) / 59.94 >= until || hal::MarkSeconds() >= 0.0))
-            before = secs, start = now, speed = 1.0;
+            before = secs, start = now, speed = 1.0, held = 0;
         g_hsync = uint64_t(secs * 15734.26);
         const uint64_t v = uint64_t(secs * 59.94);
         KLock lock;
@@ -1145,6 +1175,15 @@ void NoteCodePointer(uint32_t pc)
         g_mark = GameSeconds();
 }
 double MarkSeconds() { return g_mark.load(); }
+void ClockWaitBegin()
+{
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    if (g_clockWaits.load(std::memory_order_relaxed) == 0)
+        g_clockWaitSince.store(t.QuadPart, std::memory_order_release);
+    g_clockWaits.fetch_add(1, std::memory_order_acq_rel);
+}
+void ClockWaitEnd() { g_clockWaits.fetch_sub(1, std::memory_order_acq_rel); }
 
 void KernelInit()
 {

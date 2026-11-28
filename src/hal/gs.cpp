@@ -29,6 +29,7 @@
 #include <windows.h>
 
 #include "hal/bytes.h"
+#include "hal/gif.h"
 #include "hal/kernel.h"
 #include "host/log.h"
 #include "host/presenter.h"
@@ -985,6 +986,7 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp)
     g_building.display = g_lastPriv[3];
     g_building.number = g_frameNumber++;
     const uint64_t want = g_building.sync = ++g_syncWant;
+    hal::WaitLog waited("readback sync", true);
     FinishBuilding(lock);
     GsBusyPause();
     const bool got = g_syncCv.wait_for(lock, std::chrono::milliseconds(1000), [want] { return g_syncGot >= want; });

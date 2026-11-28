@@ -429,8 +429,11 @@ void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* d
         g_vr.started = true;
         CloseHandle(CreateThread(nullptr, 0, VuThread, nullptr, 0, nullptr));
     }
-    if (wait)
+    if (wait && g_vr.buf.size() >= kRingLimit)
+    {
+        hal::WaitLog waited("VU1 ring full", true);
         g_vr.space.wait(lock, [] { return g_vr.buf.size() < kRingLimit; });
+    }
     const size_t at = g_vr.buf.size();
     g_vr.buf.resize(at + 32 + ((size_t(bytes) + 15) & ~size_t(15)));
     uint8_t* r = g_vr.buf.data() + at;
@@ -818,6 +821,7 @@ constexpr uint32_t kVif1Stat = 0x10003C00, kVif1Fbrst = 0x10003C10, kVif1Code = 
 // here, so the stall polls for the STC write; PATH3 and the other channels keep running meanwhile.
 void Vif1Interrupt(uint32_t code)
 {
+    hal::WaitLog waited("VIF1 interrupt stall", false); // (the game's own wait for its handler)
     IoReg(kVif1Fbrst) = 0;
     IoReg(kVif1Code) = code;
     IoReg(kVif1Stat) |= 0xC00u; // VIS, INT
@@ -917,6 +921,32 @@ uint32_t g_path1Kicks = 0;
 thread_local uint32_t g_refAddr = 0, g_refQwc = 0, g_batchEntry = 0, g_batchRef = 0, g_batchRefQwc = 0, g_kickOrd = 0;
 void Vif1RefSourceNow(uint32_t addr, uint32_t qwc) { g_refAddr = addr, g_refQwc = qwc; }
 void Vif1RefSourceGet(uint32_t& addr, uint32_t& qwc) { addr = g_refAddr, qwc = g_refQwc; }
+const int g_waitLogMs = [] { const char* e = getenv("GT4_WAIT_LOG"); return e ? atoi(e) : 0; }();
+WaitLog::WaitLog(const char* w, bool holdClock) : what(w), hold(holdClock)
+{
+    if (hold)
+        ClockWaitBegin();
+    if (g_waitLogMs > 0)
+    {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        from = t.QuadPart;
+    }
+}
+WaitLog::~WaitLog()
+{
+    if (hold)
+        ClockWaitEnd();
+    if (!from)
+        return;
+    LARGE_INTEGER t, f;
+    QueryPerformanceCounter(&t);
+    QueryPerformanceFrequency(&f);
+    const double ms = double(t.QuadPart - from) * 1000.0 / double(f.QuadPart);
+    static std::atomic<int> told{ 0 };
+    if (ms >= g_waitLogMs && told.fetch_add(1) < 500)
+        Log("wait: %s %.0f ms", what, ms);
+}
 void Vif1RefSource(uint32_t addr, uint32_t qwc)
 {
     if (g_mtvu)
@@ -1044,6 +1074,7 @@ void GsDrain()
     LARGE_INTEGER a = {}, b, f;
     if (prof)
         QueryPerformanceCounter(&a);
+    hal::WaitLog waited("GS drain", true);
     if (g_mtvu)
     {
         std::unique_lock vl(g_vr.m);
