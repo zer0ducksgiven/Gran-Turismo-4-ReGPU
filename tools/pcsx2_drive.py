@@ -211,7 +211,7 @@ def main():
     start = time.time()
     done = set()
     try:
-        p = connect(start + 30)
+        p = connect(start + 90)  # (a loaded machine: the game can take a minute to come up)
         print(f"PINE up after {time.time() - start:.1f} s; game {p.text(Pine.ID)!r} {p.text(Pine.TITLE)!r}", flush=True)
         if a.sync_title is not None:
             start = sync_title(p, a.out, a.sync_title)
