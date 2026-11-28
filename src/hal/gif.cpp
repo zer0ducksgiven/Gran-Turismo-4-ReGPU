@@ -158,6 +158,7 @@ struct GsQueue
     // the VU1 thread's ring buffers that kRecRef records point into, kept until the GS thread has
     // run every record queued before them, then given back (vuSpare)
     std::vector<Bytes> holds, vuSpare;
+    std::vector<std::shared_ptr<Bytes>> sholds; // (GT4_VU_WORKERS: ring batches the workers' segments point into)
     bool busy = false, started = false;
     size_t Size() const { return chunkBytes + buf.size(); }
     bool Empty() const { return chunks.empty() && buf.empty(); }
@@ -169,6 +170,7 @@ struct GsQueue
         return b;
     }
 } g_gsq;
+std::atomic<size_t> g_spareCap{ 8 }; // (GT4_VU_WORKERS: more, the workers' stages come back through it)
 constexpr size_t kQueueLimit = 48u << 20; // the GS thread takes it all at once: room for a picture or two of bursts (16 MB held the VIF1 thread back a tenth of its time in the high frame rate loop)
 
 void RunRecords(const uint8_t* p, const uint8_t* end)
@@ -245,19 +247,21 @@ DWORD WINAPI GsThread(void*)
     t_busy = &g_busyGs;
     std::deque<Bytes> local;
     std::vector<Bytes> held;
+    std::vector<std::shared_ptr<Bytes>> sheld;
     Bytes tail;
     for (;;)
     {
         {
             std::unique_lock lock(g_gsq.m);
             for (Bytes& b : local) // the buffers run last time, for the writers to reuse
-                if (g_gsq.spare.size() < 8)
+                if (g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
                     b.clear(), g_gsq.spare.push_back(std::move(b));
             local.clear();
             for (Bytes& b : held) // (the VU1 thread's ring buffers: its records here have all run)
                 if (g_gsq.vuSpare.size() < 4)
                     b.clear(), g_gsq.vuSpare.push_back(std::move(b));
             held.clear();
+            sheld.clear();
             g_gsq.busy = false;
             if (g_gsq.Empty())
                 g_gsq.idle.notify_all();
@@ -266,6 +270,7 @@ DWORD WINAPI GsThread(void*)
             g_busyGs.Start();
             std::swap(local, g_gsq.chunks);
             std::swap(held, g_gsq.holds);
+            std::swap(sheld, g_gsq.sholds);
             g_gsq.chunkBytes = 0;
             tail.clear();
             std::swap(tail, g_gsq.buf);
@@ -283,12 +288,24 @@ DWORD WINAPI GsThread(void*)
 // holds the kernel lock the GS thread may need for an interrupt)
 // The VU1 thread's records gather here and go to the GS queue a batch at a time (FlushStage):
 // one lock and wake-up per XGKICK was a twentieth of its time
-Bytes g_vuStage;
+thread_local Bytes g_vuStage;
+// a GT4_VU_WORKERS worker's GS records, gathered until its segment's turn (CommitSegment)
+thread_local std::vector<Bytes>* t_collect = nullptr;
+thread_local std::vector<Bytes> t_stageSpare; // (a worker's: emptied stages from the GS thread)
 constexpr size_t kStage = 256u << 10;
 void FlushStage()
 {
     if (g_vuStage.empty())
         return;
+    if (t_collect)
+    {
+        t_collect->push_back(std::move(g_vuStage));
+        g_vuStage = Bytes();
+        if (!t_stageSpare.empty())
+            g_vuStage = std::move(t_stageSpare.back()), t_stageSpare.pop_back();
+        g_vuStage.reserve(kStage + (64u << 10));
+        return;
+    }
     std::unique_lock lock(g_gsq.m);
     if (!g_gsq.started)
     {
@@ -428,6 +445,284 @@ void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* d
 }
 
 constexpr uint32_t kRefQwc = 64; // smaller records are copied (1 KB: a reference costs a record of its own)
+// The VU1 thread's records from `p` to `end`, in order (`referenced`: a PATH2/PATH3 record was
+// left where it is, pointing into that buffer)
+void RunVuRecords(const uint8_t* p, const uint8_t* end, bool& referenced)
+{
+    while (p < end)
+    {
+        uint32_t head[4];
+        uint64_t tag;
+        memcpy(head, p, 16);
+        memcpy(&tag, p + 16, 8);
+        const uint8_t* data = p + 32;
+        p = data + ((size_t(head[3]) + 15) & ~size_t(15));
+        if (head[0] == kVuCommand)
+            hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
+        else if (head[0] == kVuGs && head[2] >= kRefQwc && head[1] != kRecPath1)
+        {
+            // PATH2/PATH3 data stays where it is (no copy: a fifth of this thread in races)
+            // (a record of its own: header with the data's size, then the pointer)
+            const size_t at = g_vuStage.size();
+            g_vuStage.resize(at + 32);
+            uint8_t* r = g_vuStage.data() + at;
+            const uint32_t kind = head[1] | kRecRef;
+            memcpy(r, &kind, 4);
+            memcpy(r + 4, &head[2], 4);
+            memcpy(r + 8, &tag, 8);
+            memset(r + 16, 0, 16);
+            memcpy(r + 16, &data, sizeof data);
+            referenced = true;
+            if (g_vuStage.size() >= kStage)
+                FlushStage();
+        }
+        else if (head[0] == kVuGs)
+            QueueGs(head[1], data, head[2], true, tag);
+        else
+            hal::Vif1RefSourceNow(head[1], head[2]);
+    }
+}
+
+// GT4_VU_WORKERS=2: race pictures on two VU1 workers in turn. Each picture of the race (from the
+// first MSCAL 1C48 after the HUD's 3D50 to the next) builds everything it reads from its own
+// UNPACKs and programs: run from the state the picture before last left (the same worker's), it
+// gives the same kicks, registers and data memory as run after the picture before (checked over
+// race recordings). The VIF1 registers do carry over (double buffering, ROW): the dispatcher
+// follows them in a shadow and hands each picture its own. A worker whose last picture was not the
+// one before last takes the other's state first, and the picture after that one waits for it.
+// Each segment's GS records go to the GS queue in order (CommitSegment).
+// Off by default: offline (a prototype over race recordings) two workers ran 1.7-2.0x
+// the one thread with no kick different, but in game with another program on 3.5 of 8 cores they
+// gave 4.3 pictures a step against 5.9 (2026-11-28): not enough free cores for them.
+const int g_vuWorkers = [] {
+    const char* e = getenv("GT4_VU_WORKERS");
+    return e && atoi(e) == 2 && g_mtvu ? 2 : 0;
+}();
+struct VuSeg
+{
+    std::shared_ptr<Bytes> batch; // the ring batch its records are in, [from, to)
+    size_t from = 0, to = 0;
+    uint64_t seq = 0, picture = 0;
+    bool first = false, copy = false, barrier = false;
+    uint32_t refAddr = 0, refQwc = 0;
+    alignas(16) uint8_t vif[128] = {};
+};
+struct VuWorker
+{
+    std::mutex m;
+    std::condition_variable cv;
+    std::deque<VuSeg> q;
+    void* ctx = nullptr;
+    BusyClock busy;
+} g_vw[2];
+std::mutex g_commitM;
+std::condition_variable g_commitCv;
+uint64_t g_commitSeq = 0, g_segSeq = 0; // the next segment to commit, to hand out (g_commitM)
+size_t g_segBytes = 0; // handed out, not yet committed (g_commitM): the dispatcher waits over kRingLimit
+
+// ring batches: back to the VU1 thread for reuse once nothing points into them (a fresh buffer
+// grew page by page in RingPush)
+std::mutex g_batchPoolM;
+std::vector<Bytes> g_batchPool;
+std::shared_ptr<Bytes> WrapBatch(Bytes& b)
+{
+    return std::shared_ptr<Bytes>(new Bytes(std::move(b)), [](Bytes* x) {
+        {
+            std::lock_guard lock(g_batchPoolM);
+            if (g_batchPool.size() < 8)
+            {
+                x->clear();
+                g_batchPool.push_back(std::move(*x));
+            }
+        }
+        delete x;
+    });
+}
+Bytes TakeBatchBuffer()
+{
+    std::lock_guard lock(g_batchPoolM);
+    if (g_batchPool.empty())
+        return Bytes();
+    Bytes b = std::move(g_batchPool.back());
+    g_batchPool.pop_back();
+    return b;
+}
+
+// a segment's GS records to the GS queue, then its ring batch (PATH2/PATH3 data left in place
+// points into it) until the GS thread has run them
+void CommitSegment(std::vector<Bytes>& out, const VuSeg& seg)
+{
+    std::unique_lock lock(g_gsq.m);
+    if (!g_gsq.started)
+    {
+        g_gsq.started = true;
+        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+    }
+    if (g_gsq.Size() >= kQueueLimit)
+    {
+        if (t_busy)
+            t_busy->Stop();
+        g_gsq.space.wait(lock, [] { return g_gsq.Size() < kQueueLimit; });
+        if (t_busy)
+            t_busy->Start();
+    }
+    if (!g_gsq.buf.empty())
+    {
+        g_gsq.chunkBytes += g_gsq.buf.size();
+        g_gsq.chunks.push_back(std::move(g_gsq.buf));
+        g_gsq.buf = g_gsq.Spare();
+    }
+    for (Bytes& b : out)
+        if (!b.empty())
+            g_gsq.chunkBytes += b.size(), g_gsq.chunks.push_back(std::move(b));
+    out.clear();
+    g_gsq.chunkBytes += seg.to - seg.from;
+    g_gsq.sholds.push_back(seg.batch);
+    while (t_stageSpare.size() < 16 && !g_gsq.spare.empty())
+        t_stageSpare.push_back(g_gsq.Spare());
+    g_gsq.work.notify_one();
+}
+
+DWORD WINAPI VuWorkerThread(void* arg)
+{
+    const int w = int(reinterpret_cast<intptr_t>(arg));
+    VuWorker& me = g_vw[w];
+    t_vuThread = true;
+    t_busy = &me.busy;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    hal::Vu1CtxUse(me.ctx);
+    std::vector<Bytes> out;
+    t_collect = &out;
+    g_vuStage.reserve(kStage + (64u << 10));
+    for (;;)
+    {
+        VuSeg s;
+        {
+            std::unique_lock lock(me.m);
+            me.cv.wait(lock, [&] { return !me.q.empty(); });
+            s = std::move(me.q.front());
+            me.q.pop_front();
+        }
+        if (s.barrier || s.copy)
+        {
+            std::unique_lock lock(g_commitM);
+            g_commitCv.wait(lock, [&] { return g_commitSeq == s.seq; });
+        }
+        me.busy.Start();
+        if (s.copy)
+            hal::Vu1CtxCopyState(me.ctx, g_vw[1 - w].ctx);
+        if (s.first)
+        {
+            hal::Vu1CtxSetVif(me.ctx, s.vif);
+            hal::Vif1RefSourceNow(s.refAddr, s.refQwc);
+        }
+        bool referenced = false;
+        RunVuRecords(s.batch->data() + s.from, s.batch->data() + s.to, referenced);
+        FlushStage();
+        me.busy.Stop();
+        {
+            std::unique_lock lock(g_commitM);
+            g_commitCv.wait(lock, [&] { return g_commitSeq == s.seq; });
+        }
+        const size_t bytes = s.to - s.from;
+        CommitSegment(out, s);
+        s.batch.reset();
+        {
+            std::lock_guard lock(g_commitM);
+            g_commitSeq++;
+            g_segBytes -= bytes;
+        }
+        g_commitCv.notify_all();
+    }
+}
+
+// The dispatcher (the VU1 thread with GT4_VU_WORKERS): the ring's records cut into segments, the
+// VIF1 registers followed in its shadow
+void VuDispatch(const std::shared_ptr<Bytes>& batch)
+{
+    const uint8_t* const base = batch->data();
+    const uint8_t* p = base;
+    const uint8_t* const end = base + batch->size();
+    static void* shadow = nullptr;
+    static VuSeg cur;
+    static uint64_t picture = 0, lastPic[2] = { 0, 1ull << 62 }; // (worker 1 has run none: it copies first)
+    static bool sawHud = false, nextBarrier = false;
+    if (!shadow)
+    {
+        shadow = hal::Vu1CtxNew(false, false);
+        hal::Vu1CtxUse(shadow);
+        for (int w = 0; w < 2; w++)
+        {
+            g_vw[w].ctx = hal::Vu1CtxNew(true, true);
+            CloseHandle(CreateThread(nullptr, 0, VuWorkerThread, reinterpret_cast<void*>(intptr_t(w)), 0, nullptr));
+        }
+        g_spareCap = 48;
+        Log("vu1: GT4_VU_WORKERS=2, race pictures on two workers");
+    }
+    size_t segFrom = 0;
+    auto submit = [&] {
+        cur.batch = batch, cur.from = segFrom, cur.to = size_t(p - base);
+        segFrom = cur.to;
+        if (cur.to == cur.from)
+            return;
+        VuWorker& w = g_vw[cur.picture & 1];
+        {
+            // (as the ring's own limit: the DMA side waits when the workers are behind)
+            std::unique_lock lock(g_commitM);
+            if (g_segBytes > kRingLimit)
+            {
+                g_busyVu.Stop();
+                g_commitCv.wait(lock, [] { return g_segBytes <= kRingLimit; });
+                g_busyVu.Start();
+            }
+            cur.seq = g_segSeq++;
+            g_segBytes += cur.to - cur.from;
+        }
+        {
+            std::lock_guard lock(w.m);
+            w.q.push_back(std::move(cur));
+        }
+        w.cv.notify_one();
+        cur = VuSeg();
+        cur.picture = picture;
+    };
+    while (p < end)
+    {
+        uint32_t head[4];
+        memcpy(head, p, 16);
+        const uint8_t* data = p + 32;
+        const uint8_t* next = data + ((size_t(head[3]) + 15) & ~size_t(15));
+        const uint32_t cmd = head[1] >> 24 & 0x7F, entry = (head[1] & 0xFFFF) * 8;
+        const bool mscal = head[0] == kVuCommand && (cmd == 0x14 || cmd == 0x15);
+        if (mscal && entry == 0x1C48 && sawHud)
+        {
+            // a race picture starts
+            submit();
+            sawHud = false;
+            picture++;
+            const int w = int(picture & 1);
+            cur.picture = picture;
+            cur.first = true;
+            cur.barrier = nextBarrier;
+            nextBarrier = false;
+            cur.copy = lastPic[w] + 2 != picture;
+            if (cur.copy)
+                nextBarrier = true;
+            lastPic[w] = picture;
+            hal::Vu1CtxGetVif(shadow, cur.vif);
+            hal::Vif1RefSourceGet(cur.refAddr, cur.refQwc);
+        }
+        if (mscal && entry == 0x3D50)
+            sawHud = true;
+        if (head[0] == kVuCommand)
+            hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
+        else if (head[0] == kVuRef)
+            hal::Vif1RefSourceNow(head[1], head[2]);
+        p = next;
+    }
+    submit(); // (the picture goes on in its next segment, on the same worker)
+}
+
 DWORD WINAPI VuThread(void*)
 {
     t_vuThread = true;
@@ -473,38 +768,14 @@ DWORD WINAPI VuThread(void*)
                     local = std::move(g_gsq.vuSpare.back()), g_gsq.vuSpare.pop_back();
             }
         } flush{ local, referenced }; // (before it waits for more)
-        while (p < end)
+        if (g_vuWorkers)
         {
-            uint32_t head[4];
-            uint64_t tag;
-            memcpy(head, p, 16);
-            memcpy(&tag, p + 16, 8);
-            const uint8_t* data = p + 32;
-            p = data + ((size_t(head[3]) + 15) & ~size_t(15));
-            if (head[0] == kVuCommand)
-                hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
-            else if (head[0] == kVuGs && head[2] >= kRefQwc && head[1] != kRecPath1)
-            {
-                // PATH2/PATH3 data stays where it is (no copy: a fifth of this thread in races)
-                // (a record of its own: header with the data's size, then the pointer)
-                const size_t at = g_vuStage.size();
-                g_vuStage.resize(at + 32);
-                uint8_t* r = g_vuStage.data() + at;
-                const uint32_t kind = head[1] | kRecRef;
-                memcpy(r, &kind, 4);
-                memcpy(r + 4, &head[2], 4);
-                memcpy(r + 8, &tag, 8);
-                memset(r + 16, 0, 16);
-                memcpy(r + 16, &data, sizeof data);
-                referenced = true;
-                if (g_vuStage.size() >= kStage)
-                    FlushStage();
-            }
-            else if (head[0] == kVuGs)
-                QueueGs(head[1], data, head[2], true, tag);
-            else
-                hal::Vif1RefSourceNow(head[1], head[2]);
+            // (no copies: the workers' segments point into the batch)
+            VuDispatch(WrapBatch(local));
+            local = TakeBatchBuffer();
+            continue;
         }
+        RunVuRecords(p, end, referenced);
     }
 }
 
@@ -642,8 +913,10 @@ namespace hal
 {
 // XGKICK: GIF packets from VU1 data memory starting at quadword `qaddr`, through the one with EOP
 uint32_t g_path1Kicks = 0;
-uint32_t g_refAddr = 0, g_refQwc = 0, g_batchEntry = 0, g_batchRef = 0, g_batchRefQwc = 0, g_kickOrd = 0;
+// (per thread: with GT4_VU_WORKERS each worker and the dispatcher follow the stream themselves)
+thread_local uint32_t g_refAddr = 0, g_refQwc = 0, g_batchEntry = 0, g_batchRef = 0, g_batchRefQwc = 0, g_kickOrd = 0;
 void Vif1RefSourceNow(uint32_t addr, uint32_t qwc) { g_refAddr = addr, g_refQwc = qwc; }
+void Vif1RefSourceGet(uint32_t& addr, uint32_t& qwc) { addr = g_refAddr, qwc = g_refQwc; }
 void Vif1RefSource(uint32_t addr, uint32_t qwc)
 {
     if (g_mtvu)
@@ -776,6 +1049,11 @@ void GsDrain()
         std::unique_lock vl(g_vr.m);
         g_vr.idle.wait(vl, [] { return g_vr.buf.empty() && !g_vr.busy; });
     }
+    if (g_vuWorkers)
+    {
+        std::unique_lock lock(g_commitM);
+        g_commitCv.wait(lock, [] { return g_commitSeq == g_segSeq; });
+    }
     {
         std::unique_lock lock(g_gsq.m);
         g_gsq.idle.wait(lock, [] { return g_gsq.Empty() && !g_gsq.busy; });
@@ -828,6 +1106,20 @@ extern "C" unsigned gt4_hfr_load_us(void)
     const int64_t gs = g_busyGs.total.load(std::memory_order_relaxed), vu = g_busyVu.total.load(std::memory_order_relaxed);
     const int64_t back = g_busyBack.total.load(std::memory_order_relaxed);
     int64_t d = std::max(std::max(gs - lastGs, vu - lastVu), back - lastBack);
+    if (g_vuWorkers)
+    {
+        // (the workers' busier one stands for VU1)
+        static int64_t lastW[2] = {};
+        int64_t wd = 0;
+        for (int w = 0; w < 2; w++)
+        {
+            const int64_t t = g_vw[w].busy.total.load(std::memory_order_relaxed);
+            wd = std::max(wd, t - lastW[w]);
+            lastW[w] = t;
+        }
+        d = std::max(d, wd);
+        g_hfrParts[0] += uint64_t(wd) * 1000000 / f.QuadPart;
+    }
     static uint64_t lastGpu = 0, lastShown = 0;
     uint64_t gpu = 0, shown = 0;
     PresenterGpuBusy(gpu, shown);

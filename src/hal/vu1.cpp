@@ -21,7 +21,6 @@
 
 namespace
 {
-alignas(16) uint8_t g_data[0x4000];
 alignas(16) uint8_t g_micro[0x4000];
 
 struct Vif1Regs
@@ -32,10 +31,26 @@ struct Vif1Regs
     uint32_t row[4] = {}, col[4] = {};
     uint32_t base = 0, ofst = 0, tops = 0, top = 0, dbf = 0;
     uint32_t itops = 0, itop = 0;
-} g_r;
+};
 
-hal::Vu1 g_vu;
-uint32_t g_endPc = 0; // where the last program stopped (MSCNT continues there)
+// The VU1 state a thread works on: the one VU1 thread's, or with GT4_VU_WORKERS one per worker
+// plus the dispatcher's shadow (VIF1 registers only: no programs run, unpacks only where they
+// change ROW). src/hal/gif.cpp hands race pictures to the workers in turn.
+struct VuCtx
+{
+    alignas(16) uint8_t data[0x4000];
+    Vif1Regs r;
+    hal::Vu1 vu;
+    uint32_t endPc = 0; // where the last program stopped (MSCNT continues there)
+    bool exec = true;   // false: the shadow
+    bool worker = false;
+};
+VuCtx g_ctx0;
+thread_local VuCtx* t_vc = &g_ctx0;
+#define g_data (t_vc->data)
+#define g_r (t_vc->r)
+#define g_vu (t_vc->vu)
+#define g_endPc (t_vc->endPc)
 std::set<uint32_t> g_missing;
 
 // GT4_VU1_STATS
@@ -53,6 +68,8 @@ void MsCal(uint32_t entry)
     g_r.itop = g_r.itops;
     g_r.dbf ^= 1;
     g_r.tops = g_r.base + (g_r.dbf ? g_r.ofst : 0);
+    if (!t_vc->exec)
+        return;
     if (!g_vu.mem)
     {
         g_vu.mem = g_data;
@@ -317,6 +334,8 @@ const bool g_unpackCheck = getenv("GT4_UNPACK_CHECK") != nullptr;
 
 void Unpack(uint32_t code, const uint32_t* payload)
 {
+    if (!t_vc->exec && g_r.mode != 2)
+        return; // (the shadow: only ROW matters, and only difference mode changes it)
     const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
     const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3;
     const bool masked = cmd & 0x10, usn = code & 0x4000, flg = code & 0x8000;
@@ -450,6 +469,27 @@ void UnpackGeneric(uint32_t code, const uint32_t* payload)
 namespace hal
 {
 uint8_t* Vu1Data() { return g_data; }
+// GT4_VU_WORKERS contexts (src/hal/gif.cpp)
+void* Vu1CtxNew(bool exec, bool worker)
+{
+    VuCtx* c = new VuCtx;
+    c->exec = exec, c->worker = worker;
+    return c;
+}
+void Vu1CtxUse(void* c) { t_vc = c ? static_cast<VuCtx*>(c) : &g_ctx0; }
+// registers, flags and data memory (not the VIF1 registers)
+void Vu1CtxCopyState(void* dst, const void* src)
+{
+    VuCtx* d = static_cast<VuCtx*>(dst);
+    const VuCtx* s = static_cast<const VuCtx*>(src);
+    memcpy(d->data, s->data, sizeof d->data);
+    d->vu = s->vu;
+    d->vu.mem = s->vu.mem ? d->data : nullptr;
+    d->endPc = s->endPc;
+}
+static_assert(sizeof(Vif1Regs) <= 128, "Vu1CtxGetVif buffers are 128 bytes");
+void Vu1CtxGetVif(const void* ctx, void* out) { memcpy(out, &static_cast<const VuCtx*>(ctx)->r, sizeof(Vif1Regs)); }
+void Vu1CtxSetVif(void* ctx, const void* in) { memcpy(&static_cast<VuCtx*>(ctx)->r, in, sizeof(Vif1Regs)); }
 uint8_t* Vu1Micro() { return g_micro; }
 
 uint32_t g_parseCl = 1, g_parseWl = 1; // STCYCL as the VIF1 parse has seen it (the VU1 thread may lag)
@@ -495,6 +535,8 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     case 0x31: memcpy(g_r.col, p, 16); return true;
     case 0x4A:
     {
+        if (t_vc->worker)
+            return true; // (the dispatcher's shadow keeps the micro memory)
         const uint32_t num = code >> 16 & 0xFF ? code >> 16 & 0xFF : 256;
         // the translated code is the boot image's (vu1_gen.cpp): an upload that changes it is logged
         static std::set<uint64_t> told;

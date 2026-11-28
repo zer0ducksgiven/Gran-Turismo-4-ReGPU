@@ -15,4 +15,12 @@ bool Vu1Handles(uint32_t code); // whether Vu1Command takes it
 
 uint8_t* Vu1Data();  // 16 KB data memory
 uint8_t* Vu1Micro(); // 16 KB micro memory
+
+// GT4_VU_WORKERS (src/hal/gif.cpp): the VU1 state this thread works on (nullptr: the one VU1
+// thread's), a shadow that only follows the VIF1 registers (exec false), state copies
+void* Vu1CtxNew(bool exec, bool worker);
+void Vu1CtxUse(void* ctx);
+void Vu1CtxCopyState(void* dst, const void* src); // registers, flags, data memory
+void Vu1CtxGetVif(const void* ctx, void* out128); // the VIF1 registers
+void Vu1CtxSetVif(void* ctx, const void* in128);
 }
