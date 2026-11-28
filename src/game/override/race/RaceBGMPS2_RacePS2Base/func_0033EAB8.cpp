@@ -81,8 +81,10 @@ static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off)
 struct HfrCam {
     char *peer;          /* the camera the manager had active */
     unsigned serial;     /* the simulation step `now` belongs to */
-    s32 havePrev, rigBad;
+    s32 havePrev, rigBad, cut;
     f32 now[16], prev[16];
+    f32 pos[3], vel[3]; /* the camera's position this step and its move since the last */
+    s32 haveVel;
 };
 static HfrCam g_hfrCam;
 static inline f32 hfr_abs(f32 x) { return x < 0.0f ? -x : x; }
@@ -112,6 +114,16 @@ static s32 hfr_cut(const f32 *a, const f32 *b) {
         d += (pa / la - pb / lb) * (pa / la - pb / lb);
     }
     return d > 100.0f;
+}
+/* the camera's position p from p.x r0 + p.y r1 + p.z r2 + r3 = 0, rows orthogonal */
+static s32 hfr_pos(const f32 *a, f32 *p) {
+    for (int r = 0; r < 3; r++) {
+        f32 pa = 0.0f, la = 0.0f;
+        for (int k = 0; k < 3; k++) pa -= a[12 + k] * a[r * 4 + k], la += a[r * 4 + k] * a[r * 4 + k];
+        if (la <= 0.0f) return 0;
+        p[r] = pa / la;
+    }
+    return 1;
 }
 /* the projection likewise: the camera's t = 0 one (its update's) unless its field of view at
    t ~ 0 makes the same (the last call is the one kept: it also sets the GS's LOD from it) */
@@ -152,13 +164,32 @@ static void hfr_view(char *cam, f32 t, f32 own) {
     func_004A7550(now);
     HfrCam &h = g_hfrCam;
     char *peer = hfr_peer(cam);
-    if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.serial = gt4port_hfr_serial - 1u, h.rigBad = 0;
+    if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.haveVel = 0, h.serial = gt4port_hfr_serial - 2u, h.rigBad = 0; /* no blend across cameras */
     if (h.serial != gt4port_hfr_serial) {
         h.havePrev = h.serial + 1u == gt4port_hfr_serial;
         for (int i = 0; i < 16; i++) h.prev[i] = h.now[i];
         h.serial = gt4port_hfr_serial;
+        h.cut = -1;
     }
     for (int i = 0; i < 16; i++) h.now[i] = now[i];
+    if (h.cut < 0) {
+        /* a view change (select: bumper to chase) moves the camera a few metres in one step, under
+           hfr_cut's 10 m, and blending it puts pictures inside the car. A camera's move per step
+           changes little from one step to the next (1.5 m: 90 m/s in 1/60 s), so a step whose
+           move differs from the last one's by more is a cut too. */
+        f32 p[3];
+        s32 ok = hfr_pos(now, p), jump = 0;
+        if (ok && h.havePrev && h.haveVel) {
+            f32 d = 0.0f;
+            for (int k = 0; k < 3; k++) d += (p[k] - h.pos[k] - h.vel[k]) * (p[k] - h.pos[k] - h.vel[k]);
+            jump = d > 1.5f * 1.5f;
+        }
+        h.cut = h.havePrev && (jump || hfr_cut(h.prev, now));
+        /* after a cut the next step's move is measured afresh */
+        if (ok && h.havePrev && !h.cut) for (int k = 0; k < 3; k++) h.vel[k] = p[k] - h.pos[k];
+        h.haveVel = ok && h.havePrev && !h.cut;
+        if (ok) for (int k = 0; k < 3; k++) h.pos[k] = p[k];
+    }
     if (t == 0.0f) return;
     f32 rig[16];
     func_004A74B4(top);
@@ -166,11 +197,15 @@ static void hfr_view(char *cam, f32 t, f32 own) {
     func_004A7550(rig);
     h.rigBad = !hfr_same_view(rig, now);
     func_004A74B4(top);
+    if (h.cut) { /* the rig's old view would be the other side of the cut too */
+        func_004A74B4(now);
+        return;
+    }
     if (!h.rigBad) {
         ((FnF)e->fn)(cam + e->d, t);
         return;
     }
-    if (!h.havePrev || hfr_cut(h.prev, now)) {
+    if (!h.havePrev) {
         func_004A74B4(now);
         return;
     }
