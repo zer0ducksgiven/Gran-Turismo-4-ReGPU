@@ -415,6 +415,27 @@ struct Renderer
 
 // k's place in an array of entries, or 512 for none: a target's key is FBP * 32 or a block address
 // (a page's start, k / 32), a Z buffer's its ZBP (k)
+// std::isfinite / std::isnan of a float on the raw bits: MSVC calls the CRT's _fdtest for each,
+// and the in-between pictures make several a vertex (a sixth of a showroom picture's time)
+inline bool Finite(float x)
+{
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    return (u & 0x7F800000u) != 0x7F800000u;
+}
+inline bool IsNan(float x)
+{
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    return (u & 0x7FFFFFFFu) > 0x7F800000u;
+}
+// Conversions MSVC makes CRT calls of on x86 (_ultod3, _ultof3, _dtoui3, _ftoui3), done exactly
+// with the signed ones: a uint32 to double, and to float through it, and truncations of non-negative
+// values below 2^32 (doubles) and 2^31 (floats)
+inline double U32ToDouble(uint32_t x) { return double(int32_t(x ^ 0x80000000u)) + 2147483648.0; }
+inline float U32ToFloat(uint32_t x) { return float(U32ToDouble(x)); }
+inline uint32_t TruncU32(double x) { return x < 2147483648.0 ? uint32_t(int32_t(x)) : uint32_t(int32_t(x - 2147483648.0)) + 0x80000000u; }
+inline uint32_t TruncU31(float x) { return uint32_t(int32_t(x)); }
 inline uint32_t SlotIndex(uint32_t k, bool page) { return page ? ((k & 31) == 0 && k < 512 * 32 ? k >> 5 : 512) : (k < 512 ? k : 512); }
 
 // m[k] (made when missing) through at, its array of entries
@@ -2081,18 +2102,21 @@ UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     return t.srv;
 }
 
-Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, uint32_t th, bool gouraud, const hal::GsVertex& flat, float dy)
+// the colour bytes as floats (MakeVertex): tables of the same divisions. (Out here, not a static
+// in the function: MSVC checks a function's statics through thread-local storage at every call.)
+const struct ByteF
+{
+    float c[256], a[256];
+    ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = std::min(1.0f, float(i) / 128.0f); }
+} g_byteF;
+
+// s, sy: Scale() and ScaleY()
+Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, uint32_t th, bool gouraud, const hal::GsVertex& flat, float dy, float s, float sy)
 {
     const hal::GsVertex& c = gouraud ? v : flat;
     Vertex o{};
     o.fog = -1.0f; // no fog unless the caller sets it (PRIM.FGE)
-    static const float s = float(Scale()), sy = float(ScaleY());
-    // the colour bytes as floats: tables of the same divisions
-    static const struct ByteF
-    {
-        float c[256], a[256];
-        ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = std::min(1.0f, float(i) / 128.0f); }
-    } bf;
+    const ByteF& bf = g_byteF;
     // GS pixel centres sit on integer coordinates, D3D's on halves
     o.x = (v.x + 0.5f) * s;
     o.y = (v.y + 0.5f + dy) * sy;
@@ -2340,11 +2364,11 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
         {
             const hal::GsVertex& v = k ? b : a;
             Vertex& o = ab[k];
-            o = MakeVertex(v, textured, fst, tw, th, false, last, dyp);
+            o = MakeVertex(v, textured, fst, tw, th, false, last, dyp, r.s, r.sy);
             if (r.memAligned)
                 o.x = std::ceil(v.x) * r.s, o.y = std::ceil(v.y) * r.sy;
             o.u *= su, o.v *= sv;
-            o.z = float(b.z) / r.zmax; // a sprite is flat, at its second corner's depth
+            o.z = U32ToFloat(b.z) / r.zmax; // a sprite is flat, at its second corner's depth
             o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
         }
         Vertex c1 = ab[0], c2 = ab[0];
@@ -2357,9 +2381,9 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
     else
         for (int k = 0; k < 3; k++)
         {
-            Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp);
+            Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp, r.s, r.sy);
             o.u *= su, o.v *= sv;
-            o.z = float(p.v[k].z) / r.zmax;
+            o.z = U32ToFloat(p.v[k].z) / r.zmax;
             o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
             vb[k] = o;
         }
@@ -2886,7 +2910,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (const Pos* o = pg ? posFind(pp, pg, k, false) : nullptr)
             {
                 paired++;
-                if (const float d = std::hypot(v.x - o->x, v.y - o->y); std::isfinite(d) && nMoves < 100000)
+                if (const float d = std::hypot(v.x - o->x, v.y - o->y); Finite(d) && nMoves < 100000)
                     moves[nMoves++] = d;
             }
             else if (const Bat* b = pg ? batFind(pb, pg, p.batch, false) : nullptr)
@@ -3733,7 +3757,7 @@ bool SameTexels(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame
         const float u = fst ? v.s : v.s / q * float(tb->w), t = fst ? v.t : v.t / q * float(tb->h);
         u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, t), v1 = std::max(v1, t);
     }
-    if (!std::isfinite(u0) || !std::isfinite(u1) || !std::isfinite(v0) || !std::isfinite(v1))
+    if (!Finite(u0) || !Finite(u1) || !Finite(v0) || !Finite(v1))
         return false;
     // the texels it can show: u0..u1 are texel edges (the last one ceil(u1) - 1), and a region
     // clamp (CLAMP WMS/WMT 2) keeps reads inside MINU..MAXU, MINV..MAXV. L's Home's icons sit in
@@ -3765,7 +3789,7 @@ float Apart(const hal::GsPrim& a, const hal::GsPrim& b)
     for (int k = 0; k < b.count; k++)
     {
         const float e = std::max(std::fabs(a.v[k].x - b.v[k].x), std::fabs(a.v[k].y - b.v[k].y));
-        if (!std::isfinite(e))
+        if (!Finite(e))
             return INFINITY;
         d = std::max(d, e);
     }
@@ -3791,7 +3815,7 @@ bool SamePrim(const hal::GsFrame& fa, const hal::GsPrim& a, const hal::GsFrame& 
                     : u.q == 0.0f || v.q == 0.0f || !Near(u.s / u.q, v.s / v.q) || !Near(u.t / u.q, v.t / v.q))
                 return false;
         }
-        if (!std::isfinite(u.x) || !std::isfinite(u.y))
+        if (!Finite(u.x) || !Finite(u.y))
             return false;
         moved = std::max(moved, std::max(std::fabs(u.x - v.x), std::fabs(u.y - v.y)));
     }
@@ -3816,7 +3840,7 @@ uint32_t LineUp(const hal::GsFrame& p, const hal::GsFrame& f, uint32_t s, uint32
                   FrameState(a.frame) == FrameState(b.frame) && a.alpha == b.alpha && a.test == b.test && ZbufState(a.zbuf) == ZbufState(b.zbuf);
         for (int q = 0; q < b.count && ok; q++)
         {
-            ok = std::isfinite(a.v[q].x) && std::isfinite(a.v[q].y);
+            ok = Finite(a.v[q].x) && Finite(a.v[q].y);
             moved = std::max(moved, std::max(std::fabs(a.v[q].x - b.v[q].x), std::fabs(a.v[q].y - b.v[q].y)));
         }
         ok = ok && moved <= 128.0f; // (shown or not: a triangle edge-on or culled to nothing in one frame turns into view in the next)
@@ -3967,19 +3991,19 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
 hal::GsVertex Blend(const hal::GsVertex& from, const hal::GsVertex& to, float a, bool stq)
 {
     hal::GsVertex v = to; // texture coordinates as this frame has them; in perspective, Q blended
-    if (stq && to.q != 0.0f && std::isfinite(from.q))
+    if (stq && to.q != 0.0f && Finite(from.q))
     {
         v.q = from.q + (to.q - from.q) * a;
         v.s = to.s / to.q * v.q, v.t = to.t / to.q * v.q;
     }
     v.x = from.x + (to.x - from.x) * a;
     v.y = from.y + (to.y - from.y) * a;
-    v.z = uint32_t(double(from.z) + (double(to.z) - double(from.z)) * double(a) + 0.5);
+    v.z = TruncU32(U32ToDouble(from.z) + (U32ToDouble(to.z) - U32ToDouble(from.z)) * double(a) + 0.5);
     uint32_t c = 0;
     for (int s = 0; s < 32; s += 8)
     {
         const float x = float((from.rgba >> s) & 0xFF), y = float((to.rgba >> s) & 0xFF);
-        c |= uint32_t(x + (y - x) * a + 0.5f) << s;
+        c |= TruncU31(x + (y - x) * a + 0.5f) << s;
     }
     v.rgba = c;
     v.fog = uint8_t(float(from.fog) + (float(to.fog) - float(from.fog)) * a + 0.5f);
@@ -4148,11 +4172,11 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
         size_t best = run, votes = 0;
         for (size_t a = 0; a < run; a++)
         {
-            if (std::isnan(dx[a]))
+            if (IsNan(dx[a]))
                 continue;
             size_t c = 0;
             for (size_t b = 0; b < run; b++)
-                c += !std::isnan(dx[b]) && std::fabs(dx[b] - dx[a]) <= 1.5f && std::fabs(dy[b] - dy[a]) <= 1.5f;
+                c += !IsNan(dx[b]) && std::fabs(dx[b] - dx[a]) <= 1.5f && std::fabs(dy[b] - dy[a]) <= 1.5f;
             if (c > votes)
                 best = a, votes = c;
         }
@@ -4169,7 +4193,7 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
         for (size_t r = 0; r < run; r++)
         {
             const uint32_t i = idx[r];
-            if (!std::isnan(dx[r]) && std::fabs(dx[r] - mx) <= 1.5f && std::fabs(dy[r] - my) <= 1.5f)
+            if (!IsNan(dx[r]) && std::fabs(dx[r] - mx) <= 1.5f && std::fabs(dy[r] - my) <= 1.5f)
             {
                 follow++;
                 continue;
