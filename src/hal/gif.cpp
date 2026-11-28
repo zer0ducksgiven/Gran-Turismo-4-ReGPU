@@ -241,6 +241,7 @@ thread_local bool t_vuThread = false; // the VU1 thread (GT4_MTVU)
 DWORD WINAPI GsThread(void*)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    hal::OwnCore(2);
     t_busy = &g_busyGs;
     std::deque<Bytes> local;
     std::vector<Bytes> held;
@@ -432,6 +433,7 @@ DWORD WINAPI VuThread(void*)
     t_vuThread = true;
     t_busy = &g_busyVu;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    hal::OwnCore(0);
     Bytes local;
     for (;;)
     {

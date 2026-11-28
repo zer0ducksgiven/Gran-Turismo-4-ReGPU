@@ -1075,6 +1075,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
 DWORD WINAPI GsBackThread(void*)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    OwnCore(1);
     GsBusyThread(2);
     Bytes chunk;
     for (;;)

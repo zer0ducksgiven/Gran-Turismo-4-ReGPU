@@ -1085,6 +1085,58 @@ std::chrono::steady_clock::time_point LastVblankTime()
 }
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
 
+void OwnCore(int rank)
+{
+    struct Cpu { ULONG id; BYTE core; };
+    static std::mutex m;
+    static std::vector<Cpu> cpus;
+    static std::vector<BYTE> cores; // core indices, last first
+    static std::vector<int> taken;  // ranks given a core
+    static const int want = [] { const char* e = getenv("GT4_OWN_CORES"); return e ? atoi(e) : 3; }();
+    std::lock_guard lock(m);
+    if (rank >= want)
+        return;
+    if (cpus.empty())
+    {
+        ULONG len = 0;
+        GetSystemCpuSetInformation(nullptr, 0, &len, GetCurrentProcess(), 0);
+        std::vector<uint8_t> buf(len);
+        if (!len || !GetSystemCpuSetInformation(reinterpret_cast<SYSTEM_CPU_SET_INFORMATION*>(buf.data()), len, &len, GetCurrentProcess(), 0))
+            return;
+        for (ULONG at = 0; at < len;)
+        {
+            const auto* i = reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buf.data() + at);
+            if (i->Type == CpuSetInformation && i->CpuSet.Group == 0)
+            {
+                cpus.push_back({ i->CpuSet.Id, i->CpuSet.CoreIndex });
+                if (std::find(cores.begin(), cores.end(), i->CpuSet.CoreIndex) == cores.end())
+                    cores.push_back(i->CpuSet.CoreIndex);
+            }
+            at += i->Size;
+        }
+        std::sort(cores.rbegin(), cores.rend());
+    }
+    if (size_t(rank) >= cores.size() || cores.size() < size_t(want) + 4 || std::find(taken.begin(), taken.end(), rank) != taken.end())
+        return;
+    taken.push_back(rank);
+    const BYTE core = cores[size_t(rank)];
+    std::vector<ULONG> others;
+    ULONG mine = 0;
+    for (const Cpu& c : cpus)
+    {
+        bool reserved = false;
+        for (const int r : taken)
+            reserved |= c.core == cores[size_t(r)];
+        if (!reserved)
+            others.push_back(c.id);
+        else if (c.core == core && !mine)
+            mine = c.id;
+    }
+    SetProcessDefaultCpuSets(GetCurrentProcess(), others.data(), ULONG(others.size()));
+    SetThreadSelectedCpuSets(GetCurrentThread(), &mine, 1);
+    Log("cores: rank %d thread on core %u (cpu set %lu), %zu sets left for the other threads", rank, unsigned(core), mine, others.size());
+}
+
 static std::atomic<double> g_mark{ -1.0 };
 void NoteCodePointer(uint32_t pc)
 {
