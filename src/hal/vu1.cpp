@@ -137,15 +137,27 @@ template <uint32_t VN, uint32_t VL, bool USN>
 __m128i UnpackElement(const uint8_t* src)
 {
     constexpr uint32_t bytes = (4u >> VL) * (VN + 1);
+    // (loads of the element's own width: bytes stored into a zeroed buffer then loaded as one
+    // quadword stalled store forwarding on every element)
+    const auto u32 = [](const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return int(v); };
+    const auto u16 = [](const uint8_t* p) { uint16_t v; memcpy(&v, p, 2); return int(v); };
     __m128i x;
     if constexpr (bytes == 16)
         x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src));
+    else if constexpr (bytes == 12)
+        x = _mm_insert_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(src)), u32(src + 8), 2);
+    else if constexpr (bytes == 8)
+        x = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(src));
+    else if constexpr (bytes == 6)
+        x = _mm_insert_epi16(_mm_cvtsi32_si128(u32(src)), u16(src + 4), 2);
+    else if constexpr (bytes == 4)
+        x = _mm_cvtsi32_si128(u32(src));
+    else if constexpr (bytes == 3)
+        x = _mm_cvtsi32_si128(u16(src) | int(src[2]) << 16);
+    else if constexpr (bytes == 2)
+        x = _mm_cvtsi32_si128(u16(src));
     else
-    {
-        alignas(16) uint8_t b[16] = {};
-        memcpy(b, src, bytes);
-        x = _mm_load_si128(reinterpret_cast<const __m128i*>(b));
-    }
+        x = _mm_cvtsi32_si128(int(src[0]));
     if constexpr (VL == 1)
         x = USN ? _mm_cvtepu16_epi32(x) : _mm_cvtepi16_epi32(x);
     else if constexpr (VL == 2)
