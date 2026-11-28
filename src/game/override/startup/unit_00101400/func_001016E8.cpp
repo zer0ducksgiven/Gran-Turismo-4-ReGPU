@@ -28,6 +28,7 @@ extern "C" void func_00107788(void);
 extern "C" void func_001077F8(void);
 extern "C" void func_00107840(void);
 extern "C" s32 func_00107878(s32);
+extern "C" int gt4_hfr_render_behind(void);
 extern "C" void func_004A0690(void);
 extern "C" void func_004A06F0(void);
 extern "C" void func_00576788(void *);
@@ -240,7 +241,7 @@ extern "C" void func_001016E8(void) {
                 /* the later pictures of the step, each shown k/n of a frame on; none once the
                    next VBLANK has come (they would be late) */
                 int shown = 1;
-                for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs; k++) {
+                for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs && !gt4_hfr_render_behind(); k++) {
                     gt4port_hfr_t = (float)(n - 1 - k) / (float)n;
                     func_004A0690();
                     func_001077F8();

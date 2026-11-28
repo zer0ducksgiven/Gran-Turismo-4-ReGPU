@@ -1092,7 +1092,7 @@ void OwnCore(int rank)
     static std::vector<Cpu> cpus;
     static std::vector<BYTE> cores; // core indices, last first
     static std::vector<int> taken;  // ranks given a core
-    static const int want = [] { const char* e = getenv("GT4_OWN_CORES"); return e ? atoi(e) : 3; }();
+    static const int want = [] { const char* e = getenv("GT4_OWN_CORES"); return e ? atoi(e) : 0; }();
     std::lock_guard lock(m);
     if (rank >= want)
         return;

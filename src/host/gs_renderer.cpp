@@ -341,7 +341,14 @@ struct Depth
 // GPU work recorded, counted for GT4_PROF's gpu line
 struct GpuCounts { uint64_t draws, barriers, copies, pictures, syncs; bool worked; } g_cnt{};
 // a barrier after a draw or copy: where the GPU waits for that work (barriers in a row share one wait)
-inline void NoteBarrier() { g_cnt.barriers++, g_cnt.syncs += g_cnt.worked, g_cnt.worked = false; }
+// (GT4_PROF: barriers and waits per call site, by source line, in the "gpu:" log)
+uint32_t g_barrierAt[4096][2];
+inline void NoteBarrierAt(int line)
+{
+    g_barrierAt[line & 4095][0]++, g_barrierAt[line & 4095][1] += g_cnt.worked;
+    g_cnt.barriers++, g_cnt.syncs += g_cnt.worked, g_cnt.worked = false;
+}
+#define NoteBarrier() NoteBarrierAt(__LINE__)
 struct HitchCounts { unsigned textures, uploadKb, psos, targets, selfCopies, released; double texMs, releaseMs, createMs, bufMs, copyMs, targetMs; };
 HitchCounts g_hitch{};
 
@@ -1361,7 +1368,8 @@ UINT AllocSrv()
     return srv;
 }
 
-void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
+void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line);
+#define Transition(list, t, to) TransitionAt(list, t, to, __LINE__) // (the caller's line: GT4_PROF barrier counts)
 void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
 Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h);
 void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bool keep);
@@ -1991,7 +1999,7 @@ void MaybeSaveShaderCache()
     std::thread(SaveShaderCache).detach();
 }
 
-void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
+void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
 {
     if (t.state == to)
         return;
@@ -2001,7 +2009,7 @@ void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATE
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = t.state;
     b.Transition.StateAfter = to;
-    NoteBarrier(), list->ResourceBarrier(1, &b);
+    NoteBarrierAt(line), list->ResourceBarrier(1, &b);
     t.state = to;
 }
 
@@ -2932,6 +2940,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Log("gpu: %u pictures in 5 s, %.2f ms a picture on the GPU (at most %.2f), %.0f ms waiting for a buffer's last picture; a picture records %.0f draws, %.0f barriers (%.0f waits), %.0f copies",
                     n, mean, mx, wait, g_cnt.pictures ? double(g_cnt.draws) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.barriers) / g_cnt.pictures : 0.0,
                     g_cnt.pictures ? double(g_cnt.syncs) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.copies) / g_cnt.pictures : 0.0);
+            if (g_cnt.pictures)
+                for (int l = 0; l < 4096; l++)
+                    if (g_barrierAt[l][0] >= g_cnt.pictures * 4)
+                        Log("gpu:   barriers at line %d: %.1f a picture (%.1f waits)", l, double(g_barrierAt[l][0]) / g_cnt.pictures, double(g_barrierAt[l][1]) / g_cnt.pictures);
+            memset(g_barrierAt, 0, sizeof g_barrierAt);
             g_cnt = {};
         }
     }

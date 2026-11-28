@@ -460,6 +460,8 @@ static void NotePaced(std::chrono::steady_clock::time_point t0)
 static double g_gpuMsSum = 0, g_gpuMsMax = 0, g_waitMsSum = 0;
 static unsigned g_gpuN = 0;
 static double g_lastGpuMs = 0;
+// every picture's GPU time and count so far (PresenterGpuBusy: the high frame rate loop's load)
+static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 
 // the picture that last used buffer index (retired now): its GPU time; then this one's start
 static void GpuTimeStart(UINT index)
@@ -499,6 +501,8 @@ static void GpuTimeStart(UINT index)
         {
             g_lastGpuMs = double(b - a) * g_p.tickMs;
             g_gpuMsSum += g_lastGpuMs, g_gpuMsMax = std::max(g_gpuMsMax, g_lastGpuMs), g_gpuN++;
+            g_gpuBusyUs.fetch_add(uint64_t(g_lastGpuMs * 1000.0), std::memory_order_relaxed);
+            g_gpuShown.fetch_add(1, std::memory_order_relaxed);
         }
     }
     g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index);
@@ -522,6 +526,10 @@ bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& 
 }
 
 double PresenterLastGpuMs() { return g_lastGpuMs; }
+void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
+{
+    us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);
+}
 
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 {

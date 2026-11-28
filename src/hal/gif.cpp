@@ -812,9 +812,12 @@ void Vif1Data(const uint8_t* data, uint32_t qwc) { VifWords(reinterpret_cast<con
 void Vif1Tag(const uint8_t* upper) { VifWords(reinterpret_cast<const uint32_t*>(upper), 2); }
 }
 
-static uint64_t g_hfrParts[3]; // gt4_hfr_load_parts
-// the busiest render thread's (VU1, GS, GS back) busy time since the last call, in microseconds (the
-// high frame rate loop's GT4_PROF stats, once a step: func_001016E8 override)
+static uint64_t g_hfrParts[5]; // gt4_hfr_load_parts
+void PresenterGpuBusy(uint64_t& us, uint64_t& pictures); // (src/host/presenter.cpp)
+// the busiest render thread's (VU1, GS, GS back) busy time since the last call, or the GPU's time on
+// the pictures it finished since, if more, in microseconds (the high frame rate loop's load and its
+// GT4_PROF stats, once a step: func_001016E8 override). Without the GPU's, pictures the GPU had no
+// time for were merged into later ones (all of them still drawn) and fewer were shown.
 extern "C" unsigned gt4_hfr_load_us(void)
 {
     static int64_t lastGs = 0, lastVu = 0;
@@ -824,11 +827,19 @@ extern "C" unsigned gt4_hfr_load_us(void)
     static int64_t lastBack = 0;
     const int64_t gs = g_busyGs.total.load(std::memory_order_relaxed), vu = g_busyVu.total.load(std::memory_order_relaxed);
     const int64_t back = g_busyBack.total.load(std::memory_order_relaxed);
-    const int64_t d = std::max(std::max(gs - lastGs, vu - lastVu), back - lastBack);
+    int64_t d = std::max(std::max(gs - lastGs, vu - lastVu), back - lastBack);
+    static uint64_t lastGpu = 0, lastShown = 0;
+    uint64_t gpu = 0, shown = 0;
+    PresenterGpuBusy(gpu, shown);
+    const uint64_t gpuUs = gpu - lastGpu;
+    g_hfrParts[3] += gpuUs, g_hfrParts[4] += shown - lastShown;
+    lastGpu = gpu, lastShown = shown;
+    d = std::max(d, int64_t(gpuUs * uint64_t(f.QuadPart) / 1000000));
     g_hfrParts[0] += uint64_t(vu - lastVu) * 1000000 / f.QuadPart, g_hfrParts[1] += uint64_t(gs - lastGs) * 1000000 / f.QuadPart;
     g_hfrParts[2] += uint64_t(back - lastBack) * 1000000 / f.QuadPart;
     lastGs = gs, lastVu = vu, lastBack = back;
     return unsigned(d * 1000000 / f.QuadPart);
 }
 // each render thread's busy time so far over the steps gt4_hfr_load_us measured (VU1, GS, GS back), in us
-extern "C" void gt4_hfr_load_parts(uint64_t us[3]) { us[0] = g_hfrParts[0], us[1] = g_hfrParts[1], us[2] = g_hfrParts[2]; }
+// (and the GPU's time, then the pictures it finished)
+extern "C" void gt4_hfr_load_parts(uint64_t us[5]) { memcpy(us, g_hfrParts, sizeof g_hfrParts); }

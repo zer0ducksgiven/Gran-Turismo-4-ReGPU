@@ -10,8 +10,9 @@ constexpr int kIntcGs = 0, kIntcSbus = 1, kIntcVblankStart = 2, kIntcVblankEnd =
 // The calling render thread gets a physical core to itself (rank 0 VU1, 1 GS back, 2 GS front): the
 // rank-th core from the last, its first logical processor for this thread, and both kept from the
 // process's other threads (CPU sets), so no busy thread of ours shares it through SMT (VU1 ran ~40%
-// slower beside one). GT4_OWN_CORES=n gives ranks below n one (default 3; 0 off), only while
-// that leaves the others at least 4 cores.
+// slower beside one). GT4_OWN_CORES=n gives ranks below n one (default 0: off), only while that
+// leaves the others at least 4 cores. Off by default: the render thread then fell behind the
+// pictures VU1 made, and fewer were shown (GPU "pictures in 5 s"), not more.
 void OwnCore(int rank);
 void KernelPoll(); // a game thread busy on a device: take pending interrupts now, as the EE would
 bool IntcEnabled(int cause); // the cause's INTC mask bit (EnableIntc / DisableIntc)

@@ -74,6 +74,7 @@ hal::GsVertex g_queue[3];
 int g_queued = 0;
 hal::GsFrame g_building, g_done;
 bool g_haveDone = false;
+std::atomic<unsigned> g_doneBehind{0}; // g_doneFrames while the renderer has not taken g_done, else 0 (gt4_hfr_render_behind)
 unsigned g_doneFrames = 0; // frames g_done holds: more than one when the renderer fell behind
 uint64_t g_frameNumber = 0;
 uint64_t g_primCount = 0, g_uploadCount = 0;
@@ -1249,6 +1250,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     g_doneFrames = frames;
     g_done.merged = uint8_t(std::min(frames, 255u));
     g_haveDone = true;
+    g_doneBehind.store(g_doneFrames, std::memory_order_relaxed);
     g_frameReady.notify_one();
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size();
     g_building = {};
@@ -1327,6 +1329,7 @@ bool GsTakeFrame(GsFrame& out)
         return false;
     out = std::move(g_done);
     g_haveDone = false;
+    g_doneBehind.store(0, std::memory_order_relaxed);
     g_lastTake = std::chrono::steady_clock::now();
     g_frameTaken.notify_all();
     return true;
@@ -1365,6 +1368,13 @@ extern "C" int gt4_hfr_fixed(void) // GT4_HFR_PICTURES (test runs): that many pi
     static const int n = getenv("GT4_HFR_PICTURES") ? atoi(getenv("GT4_HFR_PICTURES")) : 0;
     return n;
 }
+// The renderer holds GT4_HFR_BEHIND (default 1) or more finished frames it has not taken: a later
+// picture of the step would only be merged into them and drawn unseen (the GPU the limit)
+extern "C" int gt4_hfr_render_behind(void)
+{
+    static const unsigned at = getenv("GT4_HFR_BEHIND") ? unsigned(atoi(getenv("GT4_HFR_BEHIND"))) : 1u;
+    return at != 0 && g_doneBehind.load(std::memory_order_relaxed) >= at;
+}
 extern "C" unsigned gt4_hfr_vsyncs(void) { return unsigned(hal::VsyncCount()); }
 extern "C" unsigned gt4_hfr_now_us(void)
 {
@@ -1372,7 +1382,7 @@ extern "C" unsigned gt4_hfr_now_us(void)
 }
 // GT4_PROF (or GT4_HFR_STATS alone, without the sampler's load): the loop's pictures a step and its
 // VBLANK wait, every 300 steps
-extern "C" void gt4_hfr_load_parts(uint64_t us[3]);
+extern "C" void gt4_hfr_load_parts(uint64_t us[5]);
 extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
     static const bool prof = getenv("GT4_PROF") != nullptr || getenv("GT4_HFR_STATS") != nullptr;
@@ -1385,12 +1395,13 @@ extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsign
     n++, n2 += unsigned(pictures), nMax = std::max(nMax, unsigned(pictures)), slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
     if (n == 300)
     {
-        static uint64_t lastParts[3];
-        uint64_t parts[3];
+        static uint64_t lastParts[5];
+        uint64_t parts[5];
         gt4_hfr_load_parts(parts);
-        Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step (VU1 %.2f, GS %.2f, GS back %.2f)",
+        Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step (VU1 %.2f, GS %.2f, GS back %.2f, GPU %.2f), %.0f shown a second",
             n2 / 300.0, n2 / 300.0 * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0,
-            (parts[0] - lastParts[0]) / 300.0 / 1000.0, (parts[1] - lastParts[1]) / 300.0 / 1000.0, (parts[2] - lastParts[2]) / 300.0 / 1000.0);
+            (parts[0] - lastParts[0]) / 300.0 / 1000.0, (parts[1] - lastParts[1]) / 300.0 / 1000.0, (parts[2] - lastParts[2]) / 300.0 / 1000.0,
+            (parts[3] - lastParts[3]) / 300.0 / 1000.0, (parts[4] - lastParts[4]) * 59.94 / 300.0);
         memcpy(lastParts, parts, sizeof parts);
         n = n2 = nMax = misses = low = stepped = 0, slack = costs = 0;
     }
