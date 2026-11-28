@@ -274,6 +274,9 @@ struct BV { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
 // A grown Z buffer: the old one's depths (t0), pixel for pixel, by a triangle over the viewport
 float4 depthvs(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }
 float depthps(float4 p : SV_Position) : SV_Depth { return tex.Load(int3(p.xy, 0)).r; }
+// A readback's GS pixels: each one's first texel (m0.xy the scale, m0.zw the rectangle's corner),
+// as FinishReadbacks took them from a copy at the render scale
+float4 pickps(float4 p : SV_Position) : SV_Target { return tex.Load(int3(uint2(p.xy) * uint2(m0.xy) + uint2(m0.zw), 0)); }
 P blitvs(BV i) { P o; o.p = i.p; o.c = i.c; o.t = i.t; return o; }
 // The shown rectangle (c: u0, v0, u1, v1) into the window. Point sampling at an uneven ratio drops
 // or doubles rows; this blends only across texel edges (sharp bilinear) when it magnifies, and
@@ -351,6 +354,7 @@ struct Renderer
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> psoBlit;
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
+    ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
     std::map<uint32_t, ComPtr<ID3D12PipelineState>> pso; // by blend equation, ZTST, Z write, channel mask: made when first used
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     ComPtr<ID3DBlob> vsCode, psCode;
@@ -383,6 +387,8 @@ struct Renderer
         hal::GsReadbackRect r{};
         UINT pitch = 0, s = 1, sy = 1;
         bool pending = false;
+        ComPtr<ID3D12Resource> picked; // the GS pixels (StartReadbacks' pick at a render scale above 1)
+        UINT pickedRtv = 0;
         std::vector<uint32_t> px; // the GS back end's last buffer for this rectangle, filled again next time
     };
     std::vector<Readback> readbacks[kFrames];
@@ -1131,10 +1137,11 @@ bool Init()
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
-    static const char* const kEntries[6][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" } };
-    ComPtr<ID3DBlob> codes[6];
+    static const char* const kEntries[7][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" } };
+    constexpr int kCodes = 7;
+    ComPtr<ID3DBlob> codes[kCodes];
     BootScreen boot;
-    boot.total = uint32_t(6 + PsoKeyCount());
+    boot.total = uint32_t(kCodes + PsoKeyCount());
     {
         bool cached = true;
         {
@@ -1143,21 +1150,21 @@ bool Init()
                 cached = cached && g_sc.code.count(e[0]);
         }
         if (cached)
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < kCodes; i++)
                 codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
         else
         {
             // (the uber shader takes ~0.5 s a program: six threads, one each)
-            std::atomic<unsigned> left{ 6 };
-            std::thread threads[6];
-            for (int i = 0; i < 6; i++)
+            std::atomic<unsigned> left{ kCodes };
+            std::thread threads[kCodes];
+            for (int i = 0; i < kCodes; i++)
                 threads[i] = std::thread([&, i] {
                     codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
                     left--;
                 });
             while (left)
             {
-                boot.Show("COMPILING SHADERS", 6 - left, true);
+                boot.Show("COMPILING SHADERS", kCodes - left, true);
                 PresenterPump(); // (this is the window's thread: it must answer, or it ghosts)
                 Sleep(5);
             }
@@ -1216,6 +1223,15 @@ bool Init()
         dd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&dd, IID_PPV_ARGS(&g_r.psoDepthCopy)), "depth copy PSO"))
             return false;
+        // (StartReadbacks: without it, readbacks copy at the render scale)
+        if (auto pps = codes[6])
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC pk = pd;
+            pk.InputLayout = {};
+            pk.VS = { dvs->GetBufferPointer(), dvs->GetBufferSize() };
+            pk.PS = { pps->GetBufferPointer(), pps->GetBufferSize() };
+            Check(g_r.device->CreateGraphicsPipelineState(&pk, IID_PPV_ARGS(&g_r.psoPick)), "readback pick PSO");
+        }
     }
     g_texHeaps.spare = MakeTexHeap(); // (the first heap: made when the first texture comes, it takes this one)
     g_rtHeaps.heapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, g_rtHeaps.maxShift = 22, g_rtHeaps.what = "target";
@@ -2459,8 +2475,14 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, bool sync)
             rb = slot.end() - 1;
             rb->r = r;
         }
-        const UINT w = r.w * s, h = r.h * sy, pitch = (w * 4 + 255) & ~255u;
-        if (!rb->buf || rb->pitch != pitch || rb->s != s || rb->sy != sy)
+        // Above scale 1 the GS pixels are picked out on the GPU and only they come back: copied at
+        // the render scale, the two 640x224 display fields mirrored every picture were 5 MB each
+        // at scale 3, ~0.75 ms a picture of the GPU's time in a race. GT4_READBACK_FULL=1: as before.
+        static const bool full = getenv("GT4_READBACK_FULL") != nullptr;
+        const bool pick = !full && g_r.psoPick && (s > 1 || sy > 1);
+        const UINT bs = pick ? 1 : s, bsy = pick ? 1 : sy;
+        const UINT w = r.w * bs, h = r.h * bsy, pitch = (w * 4 + 255) & ~255u;
+        if (!rb->buf || rb->pitch != pitch || rb->s != bs || rb->sy != bsy)
         {
             D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
             D3D12_RESOURCE_DESC rd{};
@@ -2471,18 +2493,59 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, bool sync)
             rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
             rb->buf.Reset();
             g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb->buf));
-            rb->pitch = pitch, rb->s = s, rb->sy = sy;
+            rb->pitch = pitch, rb->s = bs, rb->sy = bsy;
         }
         if (!rb->buf)
             continue;
         Target& t = it->second;
         GrowTarget(list, t, r.x + r.w, r.y + r.h);
-        Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        D3D12_TEXTURE_COPY_LOCATION dst{ rb->buf.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-        dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
-        src.SubresourceIndex = 0;
-        const D3D12_BOX box{ r.x * s, r.y * sy, 0, r.x * s + w, r.y * sy + h, 1 };
-        g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        if (pick)
+        {
+            if (!rb->picked || rb->picked->GetDesc().Width != r.w || rb->picked->GetDesc().Height != r.h)
+            {
+                rb->picked = Texture2D(r.w, r.h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE, nullptr);
+                if (!rb->picked)
+                    continue;
+                if (!rb->pickedRtv)
+                    rb->pickedRtv = g_r.nextRtv++;
+                g_r.device->CreateRenderTargetView(rb->picked.Get(), nullptr, Rtv(rb->pickedRtv));
+            }
+            Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource = rb->picked.Get();
+            b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+            b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            NoteBarrier(), list->ResourceBarrier(1, &b);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rtv = Rtv(rb->pickedRtv);
+            list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+            const D3D12_VIEWPORT vp{ 0, 0, float(r.w), float(r.h), 0, 1 };
+            const D3D12_RECT rect{ 0, 0, LONG(r.w), LONG(r.h) };
+            list->RSSetViewports(1, &vp);
+            list->RSSetScissorRects(1, &rect);
+            list->SetPipelineState(g_r.psoPick.Get());
+            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            const float m0[4] = { float(s), float(sy), float(r.x * s), float(r.y * sy) };
+            list->SetGraphicsRoot32BitConstants(0, 4, m0, 8); // (cbuffer C's m0)
+            list->SetGraphicsRootDescriptorTable(1, SrvGpu(t.srv));
+            g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(3, 1, 0, 0);
+            std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+            NoteBarrier(), list->ResourceBarrier(1, &b);
+            D3D12_TEXTURE_COPY_LOCATION dst{ rb->buf.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ rb->picked.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+            dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+            src.SubresourceIndex = 0;
+            g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        }
+        else
+        {
+            Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            D3D12_TEXTURE_COPY_LOCATION dst{ rb->buf.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+            dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+            src.SubresourceIndex = 0;
+            const D3D12_BOX box{ r.x * s, r.y * sy, 0, r.x * s + w, r.y * sy + h, 1 };
+            g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        }
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
         rb->pending = true;
     }
