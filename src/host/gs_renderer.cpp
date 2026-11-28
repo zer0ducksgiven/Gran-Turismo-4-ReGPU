@@ -13,6 +13,7 @@
 #include "hal/kernel.h"
 
 #include <d3d12.h>
+#include <emmintrin.h>
 #include <d3dcompiler.h>
 #include <windows.h>
 #include <wrl/client.h>
@@ -58,6 +59,7 @@ struct Vertex
     float textured;
     float fog; // PRIM.FGE: the vertex's F / 255 (255: no fog); -1 without fog
 };
+static_assert(sizeof(Vertex) == 13 * 4 && offsetof(Vertex, r) == 16 && offsetof(Vertex, u) == 32 && offsetof(Vertex, fog) == 48); // (PrimVertices stores it in 16-byte parts)
 
 const char* kShader = R"(
 cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; float4 m7; };
@@ -429,13 +431,12 @@ inline bool IsNan(float x)
     memcpy(&u, &x, 4);
     return (u & 0x7FFFFFFFu) > 0x7F800000u;
 }
-// Conversions MSVC makes CRT calls of on x86 (_ultod3, _ultof3, _dtoui3, _ftoui3), done exactly
-// with the signed ones: a uint32 to double, and to float through it, and truncations of non-negative
-// values below 2^32 (doubles) and 2^31 (floats)
+// Conversions MSVC makes CRT calls of on x86 (_ultod3, _ultof3, _dtoui3), done exactly with the
+// signed ones: a uint32 to double, and to float through it, and the truncation of a non-negative
+// double below 2^32
 inline double U32ToDouble(uint32_t x) { return double(int32_t(x ^ 0x80000000u)) + 2147483648.0; }
 inline float U32ToFloat(uint32_t x) { return float(U32ToDouble(x)); }
 inline uint32_t TruncU32(double x) { return x < 2147483648.0 ? uint32_t(int32_t(x)) : uint32_t(int32_t(x - 2147483648.0)) + 0x80000000u; }
-inline uint32_t TruncU31(float x) { return uint32_t(int32_t(x)); }
 inline uint32_t SlotIndex(uint32_t k, bool page) { return page ? ((k & 31) == 0 && k < 512 * 32 ? k >> 5 : 512) : (k < 512 ? k : 512); }
 
 // m[k] (made when missing) through at, its array of entries
@@ -2110,8 +2111,9 @@ const struct ByteF
     ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = std::min(1.0f, float(i) / 128.0f); }
 } g_byteF;
 
-// s, sy: Scale() and ScaleY()
-Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, uint32_t th, bool gouraud, const hal::GsVertex& flat, float dy, float s, float sy)
+// s, sy: Scale() and ScaleY(). (Inlined: called, its result went back through memory, field by
+// field stored and read back whole, a store-forwarding stall at every vertex.)
+__forceinline Vertex MakeVertex(const hal::GsVertex& v, bool textured, bool fst, uint32_t tw, uint32_t th, bool gouraud, const hal::GsVertex& flat, float dy, float s, float sy)
 {
     const hal::GsVertex& c = gouraud ? v : flat;
     Vertex o{};
@@ -2329,6 +2331,7 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
     const uint32_t tw = 1u << ((p.tex0 >> 26) & 0xF), th = 1u << ((p.tex0 >> 30) & 0xF);
     const hal::GsVertex& last = p.v[p.count - 1];
     const float su = r.fbW > 0 ? float(tw) / r.fbW : 1.0f, sv = r.fbW > 0 ? float(th) / r.fbH : 1.0f;
+    const float iz = 1.0f / r.zmax; // (a power of two: the same as dividing by it)
     // Interlaced field mode: the game moves XYOFFSET.OFY a quarter line up or down on
     // alternate fields, so that the two fields sample the scene half a frame line
     // apart. Every field is shown full height here, where that offset would make the
@@ -2368,7 +2371,7 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
             if (r.memAligned)
                 o.x = std::ceil(v.x) * r.s, o.y = std::ceil(v.y) * r.sy;
             o.u *= su, o.v *= sv;
-            o.z = U32ToFloat(b.z) / r.zmax; // a sprite is flat, at its second corner's depth
+            o.z = U32ToFloat(b.z) * iz; // a sprite is flat, at its second corner's depth
             o.fog = fge ? float(b.fog) / 255.0f : -1.0f;
         }
         Vertex c1 = ab[0], c2 = ab[0];
@@ -2381,11 +2384,26 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
     else
         for (int k = 0; k < 3; k++)
         {
-            Vertex o = MakeVertex(p.v[k], textured, fst, tw, th, gouraud, last, dyp, r.s, r.sy);
-            o.u *= su, o.v *= sv;
-            o.z = U32ToFloat(p.v[k].z) / r.zmax;
-            o.fog = fge ? float(p.v[k].fog) / 255.0f : -1.0f;
-            vb[k] = o;
+            // MakeVertex's fields, then the run's, built in registers and stored whole (a Vertex
+            // built in memory was stored field by field and copied out in 16-byte loads: a
+            // store-forwarding stall at every vertex)
+            const hal::GsVertex& v = p.v[k];
+            const hal::GsVertex& c = gouraud ? v : last;
+            float u = 0.0f, t = 0.0f, q = 1.0f, tx = 0.0f;
+            if (textured)
+            {
+                if (fst)
+                    u = v.s / float(tw), t = v.t / float(th);
+                else
+                    u = v.s, t = v.t, q = v.q != 0 ? v.q : 1.0f;
+                tx = 1.0f;
+            }
+            const ByteF& bf = g_byteF;
+            Vertex* o = vb + k;
+            _mm_storeu_ps(&o->x, _mm_setr_ps((v.x + 0.5f) * r.s, (v.y + 0.5f + dyp) * r.sy, U32ToFloat(v.z) * iz, 1.0f));
+            _mm_storeu_ps(&o->r, _mm_setr_ps(bf.c[c.rgba & 0xFF], bf.c[(c.rgba >> 8) & 0xFF], bf.c[(c.rgba >> 16) & 0xFF], bf.a[c.rgba >> 24]));
+            _mm_storeu_ps(&o->u, _mm_setr_ps(u * su, t * sv, q, tx));
+            o->fog = fge ? float(v.fog) / 255.0f : -1.0f;
         }
     // A field picture moved the extra half line down leaves the target's top line bare on that
     // field (a black line flickering at the top of the Polyphony logo and the movies); a TV fills
@@ -3988,26 +4006,29 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
     return placed;
 }
 
-hal::GsVertex Blend(const hal::GsVertex& from, const hal::GsVertex& to, float a, bool stq)
+// v (not from or to) a of the way from from to to. (Field by field into v: a vertex built whole and
+// copied out went through memory in parts, stored and loaded back in other sizes, and stalled.)
+__forceinline void Blend(hal::GsVertex& v, const hal::GsVertex& from, const hal::GsVertex& to, float a, bool stq)
 {
-    hal::GsVertex v = to; // texture coordinates as this frame has them; in perspective, Q blended
+    // texture coordinates as this frame has them; in perspective, Q blended
     if (stq && to.q != 0.0f && Finite(from.q))
     {
-        v.q = from.q + (to.q - from.q) * a;
-        v.s = to.s / to.q * v.q, v.t = to.t / to.q * v.q;
+        const float q = from.q + (to.q - from.q) * a;
+        v.q = q, v.s = to.s / to.q * q, v.t = to.t / to.q * q;
     }
+    else
+        v.s = to.s, v.t = to.t, v.q = to.q;
     v.x = from.x + (to.x - from.x) * a;
     v.y = from.y + (to.y - from.y) * a;
     v.z = TruncU32(U32ToDouble(from.z) + (U32ToDouble(to.z) - U32ToDouble(from.z)) * double(a) + 0.5);
-    uint32_t c = 0;
-    for (int s = 0; s < 32; s += 8)
-    {
-        const float x = float((from.rgba >> s) & 0xFF), y = float((to.rgba >> s) & 0xFF);
-        c |= TruncU31(x + (y - x) * a + 0.5f) << s;
-    }
-    v.rgba = c;
+    // the four colour bytes x + (y - x) * a + 0.5, truncated: in one register, the same float
+    // operations lane by lane
+    const __m128i zero = _mm_setzero_si128();
+    const __m128 x = _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(int(from.rgba)), zero), zero));
+    const __m128 y = _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(int(to.rgba)), zero), zero));
+    const __m128i c = _mm_cvttps_epi32(_mm_add_ps(_mm_add_ps(x, _mm_mul_ps(_mm_sub_ps(y, x), _mm_set1_ps(a))), _mm_set1_ps(0.5f)));
+    v.rgba = uint32_t(_mm_cvtsi128_si32(_mm_packus_epi16(_mm_packs_epi32(c, zero), zero)));
     v.fog = uint8_t(float(from.fog) + (float(to.fog) - float(from.fog)) * a + 0.5f);
-    return v;
 }
 
 // GT4_MENU_HFR=0 turns the renderer's in-between pictures off (frame_interpolation does both)
@@ -4680,7 +4701,10 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
                 hal::GsPrim& b = f.prims[q.i];
                 const bool stq = Textured(b) && !((b.prim >> 8) & 1);
                 for (int v = 0; v < b.count; v++)
-                    b.v[v] = a < 1.0f ? Blend(q.from[v], q.to[v], a, stq) : q.to[v];
+                    if (a < 1.0f)
+                        Blend(b.v[v], q.from[v], q.to[v], a, stq);
+                    else
+                        b.v[v] = q.to[v];
             }
         };
         if (g_in.pairs.size() < 4096)

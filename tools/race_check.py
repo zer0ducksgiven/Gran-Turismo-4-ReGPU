@@ -5,8 +5,11 @@
 
 A shot fails when more than half of its scene area (clear of the HUD and captions) is near black
 (luma < 16). Calibrated on the Paris night replay: with the track it measured at most 36% dark,
-with the track missing (self copies of different sizes sharing one view) 60-100%. Also fails when a
-run crashed, or never reached a race (no `race step mode` line in its log) or took no shots.
+with the track missing (self copies of different sizes sharing one view) 60-100%. The attract
+replay's camera varies from run to run, and its darkest night views measured up to 85% below 16
+(but at most 44% below 2, mean luma at least 10), so a dark shot fails only when it is also more
+than 60% pure black (luma < 2) or its mean luma is below 8. Also fails when a run
+crashed, or never reached a race (no `race step mode` line in its log) or took no shots.
 """
 import glob
 import os
@@ -16,6 +19,7 @@ import numpy as np
 from PIL import Image
 
 DARK_LIMIT = 0.5
+BLACK_LIMIT = 0.6
 
 
 def shot_time(f):
@@ -36,11 +40,11 @@ def check(run):
     for f in shots:
         im = Image.open(f).convert('RGB')
         luma = np.asarray(im.convert('L').resize((320, 224))).astype(float)[40:180, 20:300]
-        dark = (luma < 16).mean()
+        dark, black = (luma < 16).mean(), (luma < 2).mean()
         ok = dark <= DARK_LIMIT
-        print(f'{os.path.basename(run)} {shot_time(f):6.1f} s: mean {luma.mean():5.1f}, dark {dark:4.0%} {"ok" if ok else "TRACK MISSING"}')
-        if not ok:
-            bad.append(f'{shot_time(f):g} s mostly black ({dark:.0%})')
+        print(f'{os.path.basename(run)} {shot_time(f):6.1f} s: mean {luma.mean():5.1f}, dark {dark:4.0%}, black {black:4.0%} {"ok" if ok else "dark"}')
+        if black > BLACK_LIMIT or (not ok and luma.mean() < 8):
+            bad.append(f'{shot_time(f):g} s mostly black ({dark:.0%} dark, {black:.0%} pure black): track missing')
         tiles.append(im.resize((256, 180)))
     if tiles:
         sheet = Image.new('RGB', (256 * 4, 180 * ((len(tiles) + 3) // 4)))
