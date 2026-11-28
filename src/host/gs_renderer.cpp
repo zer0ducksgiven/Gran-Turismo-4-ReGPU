@@ -325,6 +325,8 @@ struct Depth
 };
 
 // GT4_HITCH=ms: a picture that takes longer is logged with what it made (hitch hunting)
+// GPU work recorded, counted for GT4_PROF's gpu line
+struct GpuCounts { uint64_t draws, barriers, copies, pictures; } g_cnt{};
 struct HitchCounts { unsigned textures, uploadKb, psos, targets, selfCopies, released; double texMs, releaseMs, createMs, bufMs, copyMs, targetMs; };
 HitchCounts g_hitch{};
 
@@ -944,11 +946,11 @@ void BootPresent(const std::vector<uint8_t>& px, uint32_t w, uint32_t h)
         b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
         b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-        list->ResourceBarrier(1, &b);
+        g_cnt.barriers++, list->ResourceBarrier(1, &b);
         D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
         dst.SubresourceIndex = 0;
         src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, cw, ch, 1, pitch };
-        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         // GT4_SHOT_WIN: the first boot picture as presented, read back (boot_win.png)
         static bool shot = getenv("GT4_SHOT_WIN") == nullptr;
         ComPtr<ID3D12Resource> rb;
@@ -965,17 +967,17 @@ void BootPresent(const std::vector<uint8_t>& px, uint32_t w, uint32_t h)
             if (SUCCEEDED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rb))))
             {
                 b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-                list->ResourceBarrier(1, &b);
+                g_cnt.barriers++, list->ResourceBarrier(1, &b);
                 D3D12_TEXTURE_COPY_LOCATION rdst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, rsrc{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
                 rdst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, cw, ch, 1, pitch };
                 rsrc.SubresourceIndex = 0;
-                list->CopyTextureRegion(&rdst, 0, 0, 0, &rsrc, nullptr);
+                g_cnt.copies++, list->CopyTextureRegion(&rdst, 0, 0, 0, &rsrc, nullptr);
                 b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-                list->ResourceBarrier(1, &b);
+                g_cnt.barriers++, list->ResourceBarrier(1, &b);
             }
         }
         b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        list->ResourceBarrier(1, &b);
+        g_cnt.barriers++, list->ResourceBarrier(1, &b);
         PresenterEndFrame();
         PresenterWaitIdle(); // (the upload buffer goes with this call)
         void* rm = nullptr;
@@ -1348,10 +1350,10 @@ void CopyTarget(ID3D12GraphicsCommandList* list, Target& from, Target& to)
         ResizeTarget(list, to, from.w, from.h, false);
     Transition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(to.tex.Get(), from.tex.Get());
+    g_cnt.copies++, list->CopyResource(to.tex.Get(), from.tex.Get());
     AbTransition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
     AbTransition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(to.ab.Get(), from.ab.Get());
+    g_cnt.copies++, list->CopyResource(to.ab.Get(), from.ab.Get());
     Transition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
     AbTransition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
     Transition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1437,9 +1439,9 @@ void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bo
         Transition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
         AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_TEXTURE_COPY_LOCATION dst{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ old.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         dst.pResource = t.ab.Get(), src.pResource = old.ab.Get();
-        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
         AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
@@ -1496,7 +1498,7 @@ void GrowDepth(ID3D12GraphicsCommandList* list, Depth& d, UINT w, UINT h)
     list->RSSetScissorRects(1, &rect);
     list->SetPipelineState(g_r.psoDepthCopy.Get());
     list->SetGraphicsRootDescriptorTable(1, SrvGpu(srv));
-    list->DrawInstanced(3, 1, 0, 0);
+    g_cnt.draws++, list->DrawInstanced(3, 1, 0, 0);
     g_r.uploads[g_r.frame].push_back(old.tex);
     g_r.deadSrv[g_r.frame].push_back(srv);
 }
@@ -1509,7 +1511,7 @@ void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESO
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = from;
     b.Transition.StateAfter = to;
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
 }
 
 // a Z buffer into another (Z buffers stay in DEPTH_WRITE between uses)
@@ -1519,7 +1521,7 @@ void CopyDepth(ID3D12GraphicsCommandList* list, Depth& from, Depth& to)
         g_r.uploads[g_r.frame].push_back(to.tex), to = MakeDepth(list, from.w, from.h, to.dsv);
     DepthBarrier(list, from.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
     DepthBarrier(list, to.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(to.tex.Get(), from.tex.Get());
+    g_cnt.copies++, list->CopyResource(to.tex.Get(), from.tex.Get());
     DepthBarrier(list, from.tex.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     DepthBarrier(list, to.tex.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 }
@@ -1878,14 +1880,14 @@ void DrawShaderPanel(ID3D12GraphicsCommandList* list)
         if (g_panel.state != D3D12_RESOURCE_STATE_COPY_DEST)
         {
             b.Transition.StateBefore = g_panel.state, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-            list->ResourceBarrier(1, &b);
+            g_cnt.barriers++, list->ResourceBarrier(1, &b);
         }
         D3D12_TEXTURE_COPY_LOCATION dst{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
         dst.SubresourceIndex = 0;
         src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
-        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-        list->ResourceBarrier(1, &b);
+        g_cnt.barriers++, list->ResourceBarrier(1, &b);
         g_panel.state = D3D12_RESOURCE_STATE_COPY_SOURCE;
         g_r.uploads[g_r.frame].push_back(std::move(up));
         g_panel.shown = info, g_panel.scale = scale, g_panel.have = true;
@@ -1901,12 +1903,12 @@ void DrawShaderPanel(ID3D12GraphicsCommandList* list)
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
     b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
     D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
     dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
-    list->CopyTextureRegion(&dst, x, y, 0, &src, nullptr);
+    g_cnt.copies++, list->CopyTextureRegion(&dst, x, y, 0, &src, nullptr);
     std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
 }
 
 // a cache with new pipelines goes to disk once none have come for 3 s
@@ -1932,7 +1934,7 @@ void Transition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATE
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = t.state;
     b.Transition.StateAfter = to;
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
     t.state = to;
 }
 
@@ -1946,7 +1948,7 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     b.Transition.StateBefore = t.abState;
     b.Transition.StateAfter = to;
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
     t.abState = to;
 }
 
@@ -1987,7 +1989,7 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list)
     sc.lastUse = now;
     Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(c.tex.Get(), t.tex.Get());
+    g_cnt.copies++, list->CopyResource(c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     c.w = t.w, c.h = t.h;
     return c;
@@ -2025,13 +2027,13 @@ void RecordUpload(ID3D12GraphicsCommandList* list, ID3D12Resource* tex, ID3D12Re
     D3D12_TEXTURE_COPY_LOCATION src{ from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
     src.PlacedFootprint.Offset = off;
     src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tw, th, 1, pitch };
-    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     b.Transition.pResource = tex;
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
     b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    list->ResourceBarrier(1, &b);
+    g_cnt.barriers++, list->ResourceBarrier(1, &b);
 }
 
 // A texture for TEX0, decoded from local memory: 32/24/16-bit colour, and 8/4-bit indices through the CLUT.
@@ -2431,7 +2433,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, bool sync)
         dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
         src.SubresourceIndex = 0;
         const D3D12_BOX box{ r.x * s, r.y * sy, 0, r.x * s + w, r.y * sy + h, 1 };
-        list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+        g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
         rb->pending = true;
     }
@@ -2735,6 +2737,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             g_hitch = {};
         }
     } hitchLog{ std::chrono::steady_clock::now(), f, have, shadow };
+    g_cnt.pictures++;
+    // GT4_PROF: the GPU's time per picture, every 5 s
+    if (static const bool prof = getenv("GT4_PROF") != nullptr; prof)
+    {
+        static auto next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        if (const auto now = std::chrono::steady_clock::now(); now >= next)
+        {
+            next = now + std::chrono::seconds(5);
+            double mean, mx, wait;
+            unsigned n;
+            if (PresenterGpuStats(mean, mx, wait, n))
+                Log("gpu: %u pictures in 5 s, %.2f ms a picture on the GPU (at most %.2f), %.0f ms waiting for a buffer's last picture; a picture records %.0f draws, %.0f barriers, %.0f copies",
+                    n, mean, mx, wait, g_cnt.pictures ? double(g_cnt.draws) / g_cnt.pictures : 0.0, g_cnt.pictures ? double(g_cnt.barriers) / g_cnt.pictures : 0.0,
+                    g_cnt.pictures ? double(g_cnt.copies) / g_cnt.pictures : 0.0);
+            g_cnt = {};
+        }
+    }
     D3D12_CPU_DESCRIPTOR_HANDLE back;
     ID3D12GraphicsCommandList* list = PresenterBeginFrame(back);
     if (!list)
@@ -3088,7 +3107,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
                                               GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : 0.0f };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
-                    list->DrawInstanced(used - first, 1, 0, 0);
+                    g_cnt.draws++, list->DrawInstanced(used - first, 1, 0, 0);
                 }
             }
             i = std::max(j, i + 1);
@@ -3161,7 +3180,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
         list->IASetVertexBuffers(0, 1, &vbv);
-        list->DrawInstanced(6, 1, 0, 0);
+        g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
         if (ReplayOn() && g_replay.drainAt == g_replay.drainEnd)
         {
             if (!g_replay.tex)
@@ -3183,7 +3202,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const D3D12_VIEWPORT svp{ float(sx), float(sy0), float(kReplayW), float(kReplayH), 0, 1 };
             list->RSSetViewports(1, &svp);
             list->RSSetScissorRects(1, &sr);
-            list->DrawInstanced(6, 1, 0, 0);
+            g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
             list->OMSetRenderTargets(1, &back, FALSE, nullptr);
             list->RSSetViewports(1, &vp);
             list->RSSetScissorRects(1, &rect);
@@ -3240,18 +3259,18 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 bb.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
                 bb.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
                 if (win)
-                    list->ResourceBarrier(1, &bb);
+                    g_cnt.barriers++, list->ResourceBarrier(1, &bb);
                 else
                     Transition(list, *tt, D3D12_RESOURCE_STATE_COPY_SOURCE);
                 D3D12_TEXTURE_COPY_LOCATION dst{ rb.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT }, src{ from, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
                 dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
                 src.SubresourceIndex = 0;
                 const D3D12_BOX box{ win ? 0 : UINT(x0) * sc, win ? 0 : UINT(y0) * sy, 0, (win ? 0 : UINT(x0) * sc) + w, (win ? 0 : UINT(y0) * sy) + h, 1 };
-                list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 if (win)
                 {
                     std::swap(bb.Transition.StateBefore, bb.Transition.StateAfter);
-                    list->ResourceBarrier(1, &bb);
+                    g_cnt.barriers++, list->ResourceBarrier(1, &bb);
                 }
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -3340,7 +3359,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             g_replay.allEnd = g_replay.count;
             D3D12_RESOURCE_BARRIER bb{};
             bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            list->ResourceBarrier(1, &bb);
+            g_cnt.barriers++, list->ResourceBarrier(1, &bb);
         }
         else if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
         {
@@ -3350,7 +3369,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             g_replay.drainEnd = g_replay.count, g_replay.drainAt = g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0;
             D3D12_RESOURCE_BARRIER bb{};
             bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            list->ResourceBarrier(1, &bb);
+            g_cnt.barriers++, list->ResourceBarrier(1, &bb);
             Log("gs renderer: %s: writing the last %llu pictures (GT4_REPLAY) from seq_%d", autoNow ? "GT4_REPLAY_AUTO" : "F9", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt), (g_replay.dumps - 1) * 10000);
         }
         if (g_replay.drainAt != g_replay.drainEnd)
@@ -3380,7 +3399,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 src.SubresourceIndex = 0;
                 const UINT bx = slot % kReplayCols * kReplayW, by = slot / kReplayCols * kReplayH;
                 const D3D12_BOX box{ bx, by, 0, bx + kReplayW, by + kReplayH, 1 };
-                list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 const ReplayMeta& m = g_replay.meta[slot];
                 g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, replayAll ? int(g_replay.drainAt) : int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
                 g_replay.drainAt++;
@@ -3389,7 +3408,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             {
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET };
-                list->ResourceBarrier(1, &bb);
+                g_cnt.barriers++, list->ResourceBarrier(1, &bb);
                 Log("gs renderer: F9: the replay pictures are queued; keeping pictures again");
             }
         }
@@ -3435,7 +3454,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
                 src.SubresourceIndex = 0;
                 const D3D12_BOX box{ UINT(x0) * sc, UINT(y0) * sy, 0, UINT(x0) * sc + w, UINT(y0) * sy + h, 1 };
-                list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+                g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 static int seqIndex = 0;
                 g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) });
                 seqLeft--;

@@ -46,6 +46,13 @@ struct Presenter
     UINT64 nextFence = 1;
     HANDLE fenceEvent = nullptr;
     std::chrono::steady_clock::time_point nextFrame{};
+    // GPU time of each picture: timestamps at the start and end of its command list, read back
+    // when its buffer comes round again (PresenterGpuStats)
+    ComPtr<ID3D12QueryHeap> times;
+    ComPtr<ID3D12Resource> timesBack;
+    const uint64_t* timesMapped = nullptr;
+    bool timed[kBuffers] = {};
+    double tickMs = 0;
 };
 
 Presenter g_p;
@@ -443,6 +450,73 @@ static void NotePaced(std::chrono::steady_clock::time_point t0)
         g_pacedNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// GPU time per picture, summed until PresenterGpuStats takes it
+static double g_gpuMsSum = 0, g_gpuMsMax = 0, g_waitMsSum = 0;
+static unsigned g_gpuN = 0;
+static double g_lastGpuMs = 0;
+
+// the picture that last used buffer index (retired now): its GPU time; then this one's start
+static void GpuTimeStart(UINT index)
+{
+    if (!g_p.times)
+    {
+        static bool tried = false;
+        if (tried)
+            return;
+        tried = true;
+        UINT64 freq = 0;
+        if (FAILED(g_p.queue->GetTimestampFrequency(&freq)) || !freq)
+            return;
+        D3D12_QUERY_HEAP_DESC qd{ D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 * kBuffers, 0 };
+        D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+        D3D12_RESOURCE_DESC rd{};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        rd.Width = 2 * kBuffers * sizeof(uint64_t);
+        rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+        rd.SampleDesc.Count = 1;
+        rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        void* mapped = nullptr;
+        if (FAILED(g_p.device->CreateQueryHeap(&qd, IID_PPV_ARGS(&g_p.times))) ||
+            FAILED(g_p.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_p.timesBack))) ||
+            FAILED(g_p.timesBack->Map(0, nullptr, &mapped)))
+        {
+            g_p.times.Reset();
+            return;
+        }
+        g_p.timesMapped = static_cast<const uint64_t*>(mapped);
+        g_p.tickMs = 1000.0 / double(freq);
+    }
+    if (g_p.timed[index])
+    {
+        const uint64_t a = g_p.timesMapped[2 * index], b = g_p.timesMapped[2 * index + 1];
+        if (b > a)
+        {
+            g_lastGpuMs = double(b - a) * g_p.tickMs;
+            g_gpuMsSum += g_lastGpuMs, g_gpuMsMax = std::max(g_gpuMsMax, g_lastGpuMs), g_gpuN++;
+        }
+    }
+    g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index);
+    g_p.timed[index] = true;
+}
+
+static void GpuTimeEnd(UINT index)
+{
+    if (!g_p.times)
+        return;
+    g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index + 1);
+    g_p.list->ResolveQueryData(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index, 2, g_p.timesBack.Get(), 2 * index * sizeof(uint64_t));
+}
+
+bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures)
+{
+    pictures = g_gpuN;
+    meanMs = g_gpuN ? g_gpuMsSum / g_gpuN : 0.0, maxMs = g_gpuMsMax, waitMs = g_waitMsSum;
+    g_gpuMsSum = g_gpuMsMax = g_waitMsSum = 0, g_gpuN = 0;
+    return g_p.times != nullptr;
+}
+
+double PresenterLastGpuMs() { return g_lastGpuMs; }
+
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 {
     if (IsIconic(g_p.window))
@@ -458,9 +532,11 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
         WaitForSingleObject(g_p.fenceEvent, INFINITE);
         NotePaced(t0); // (the buffer was still queued for a refresh)
+        g_waitMsSum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
     g_p.allocators[index]->Reset();
     g_p.list->Reset(g_p.allocators[index].Get(), nullptr);
+    GpuTimeStart(index);
 
     D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
     barrier = {};
@@ -518,6 +594,7 @@ void PresenterEndFrame()
     D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
     std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
     g_p.list->ResourceBarrier(1, &barrier);
+    GpuTimeEnd(g_frameIndex);
     g_p.list->Close();
     ID3D12CommandList* lists[] = { g_p.list.Get() };
     g_p.queue->ExecuteCommandLists(1, lists);

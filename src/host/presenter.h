@@ -37,6 +37,12 @@ unsigned PresenterPicturesPerFrame();
 // all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
 // paced by their due times, not by how long the screen held the last one back)
 int64_t PresenterPacedNs();
+// The GPU time of the pictures retired since the last call (their command lists, timestamped):
+// mean and max per picture, and the time spent waiting for a buffer's last picture to retire.
+// False when the GPU cannot time them.
+bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
+// the GPU time of the last picture retired
+double PresenterLastGpuMs();
 // F9 pressed since the last call (the renderer's picture capture: GT4_SHOT_SEQ's, on demand)
 bool PresenterTakeCapture();
 ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
