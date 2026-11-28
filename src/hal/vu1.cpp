@@ -196,6 +196,70 @@ void UnpackPlainU(bool usn, const uint8_t* src, uint32_t addr, uint32_t num, uin
     usn ? UnpackPlain<VN, VL, true>(src, addr, num, cl, wl) : UnpackPlain<VN, VL, false>(src, addr, num, cl, wl);
 }
 
+// Unpack with a write mask or offset/difference mode (no filling writes): each mask row's lanes
+// as SSE selects, ROW kept in a register. The generic loop below took 7 % of the VU1 thread.
+template <uint32_t VN, uint32_t VL, bool USN>
+void UnpackRows(const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl, bool masked)
+{
+    constexpr uint32_t bytesPer = (4u >> VL) * (VN + 1);
+    __m128i takeData[4], takeRow[4], takeCol[4];
+    for (uint32_t r = 0; r < 4; r++)
+    {
+        alignas(16) uint32_t d[4], w[4], c[4];
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            const uint32_t m = masked ? (g_r.mask >> (r * 8 + j * 2) & 3) : 0;
+            d[j] = m == 0 ? ~0u : 0, w[j] = m == 1 ? ~0u : 0, c[j] = m == 2 ? g_r.col[r] : 0;
+        }
+        takeData[r] = _mm_load_si128(reinterpret_cast<const __m128i*>(d));
+        takeRow[r] = _mm_load_si128(reinterpret_cast<const __m128i*>(w));
+        takeCol[r] = _mm_load_si128(reinterpret_cast<const __m128i*>(c)); // COL[r] itself in its lanes
+    }
+    // lanes kept: mask 3 (neither data, ROW nor COL)
+    __m128i keep[4];
+    for (uint32_t r = 0; r < 4; r++)
+    {
+        alignas(16) uint32_t k[4];
+        for (uint32_t j = 0; j < 4; j++)
+            k[j] = masked && (g_r.mask >> (r * 8 + j * 2) & 3) == 3 ? ~0u : 0;
+        keep[r] = _mm_load_si128(reinterpret_cast<const __m128i*>(k));
+    }
+    __m128i row = _mm_loadu_si128(reinterpret_cast<const __m128i*>(g_r.row));
+    const uint32_t mode = g_r.mode;
+    uint32_t cycle = 0;
+    for (uint32_t n = 0; n < num; n++, src += bytesPer)
+    {
+        const uint32_t r = cycle < 3 ? cycle : 3;
+        __m128i v = UnpackElement<VN, VL, USN>(src);
+        if (mode == 1)
+            v = _mm_add_epi32(v, row);
+        else if (mode == 2)
+            v = _mm_add_epi32(v, row), row = _mm_blendv_epi8(row, v, takeData[r]);
+        __m128i* dst = reinterpret_cast<__m128i*>(g_data + (addr & 0x3FF) * 16);
+        __m128i out = _mm_or_si128(_mm_or_si128(_mm_and_si128(v, takeData[r]), _mm_and_si128(row, takeRow[r])), takeCol[r]);
+        out = _mm_or_si128(out, _mm_and_si128(_mm_load_si128(dst), keep[r]));
+        _mm_store_si128(dst, out);
+        addr++;
+        if (++cycle == wl)
+        {
+            if (cl > wl)
+                addr += cl - wl;
+            cycle = 0;
+        }
+    }
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(g_r.row), row);
+}
+
+template <uint32_t VN, uint32_t VL>
+void UnpackRowsU(bool usn, const uint8_t* src, uint32_t addr, uint32_t num, uint32_t cl, uint32_t wl, bool masked)
+{
+    usn ? UnpackRows<VN, VL, true>(src, addr, num, cl, wl, masked) : UnpackRows<VN, VL, false>(src, addr, num, cl, wl, masked);
+}
+
+void UnpackGeneric(uint32_t code, const uint32_t* payload);
+// GT4_UNPACK_CHECK=1: each UnpackRows also run through the generic loop, differences logged
+const bool g_unpackCheck = getenv("GT4_UNPACK_CHECK") != nullptr;
+
 void Unpack(uint32_t code, const uint32_t* payload)
 {
     const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
@@ -224,6 +288,53 @@ void Unpack(uint32_t code, const uint32_t* payload)
         default: break; // vl 3 (only V4-5 exists): the generic loop
         }
     }
+    if (wl <= cl && !(vn == 3 && vl == 3) && g_r.mode <= 2)
+    {
+        alignas(16) static uint8_t before[0x4000], after[0x4000];
+        uint32_t rowBefore[4], rowAfter[4];
+        if (g_unpackCheck)
+            memcpy(before, g_data, sizeof before), memcpy(rowBefore, g_r.row, 16);
+        switch (vn * 4 + vl)
+        {
+        case 0: UnpackRowsU<0, 0>(usn, src, addr, num, cl, wl, masked); break;
+        case 1: UnpackRowsU<0, 1>(usn, src, addr, num, cl, wl, masked); break;
+        case 2: UnpackRowsU<0, 2>(usn, src, addr, num, cl, wl, masked); break;
+        case 4: UnpackRowsU<1, 0>(usn, src, addr, num, cl, wl, masked); break;
+        case 5: UnpackRowsU<1, 1>(usn, src, addr, num, cl, wl, masked); break;
+        case 6: UnpackRowsU<1, 2>(usn, src, addr, num, cl, wl, masked); break;
+        case 8: UnpackRowsU<2, 0>(usn, src, addr, num, cl, wl, masked); break;
+        case 9: UnpackRowsU<2, 1>(usn, src, addr, num, cl, wl, masked); break;
+        case 10: UnpackRowsU<2, 2>(usn, src, addr, num, cl, wl, masked); break;
+        case 12: UnpackRowsU<3, 0>(usn, src, addr, num, cl, wl, masked); break;
+        case 13: UnpackRowsU<3, 1>(usn, src, addr, num, cl, wl, masked); break;
+        case 14: UnpackRowsU<3, 2>(usn, src, addr, num, cl, wl, masked); break;
+        }
+        if (g_unpackCheck)
+        {
+            memcpy(after, g_data, sizeof after), memcpy(rowAfter, g_r.row, 16);
+            memcpy(g_data, before, sizeof before), memcpy(g_r.row, rowBefore, 16);
+            UnpackGeneric(code, payload);
+            static int told = 0;
+            if ((memcmp(after, g_data, sizeof after) || memcmp(rowAfter, g_r.row, 16)) && told < 20)
+                told++, Log("vu1: UnpackRows differs from the generic loop (code %08X mode %u mask %08X cl %u wl %u)", code, g_r.mode, g_r.mask, cl, wl);
+            static unsigned checked = 0;
+            if (++checked % 100000 == 0)
+                Log("vu1: %u UnpackRows checked", checked);
+        }
+        return;
+    }
+    UnpackGeneric(code, payload);
+}
+
+void UnpackGeneric(uint32_t code, const uint32_t* payload)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
+    const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3;
+    const bool masked = cmd & 0x10, usn = code & 0x4000, flg = code & 0x8000;
+    uint32_t addr = (code & 0x3FF) + (flg ? g_r.tops : 0);
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(payload);
+    const uint32_t bytesPer = vn == 3 && vl == 3 ? 2 : (4u >> vl) * (vn + 1);
+    const uint32_t cl = g_r.cl, wl = g_r.wl ? g_r.wl : 1;
     uint32_t cycle = 0, consumed = 0;
     for (uint32_t n = 0; n < num; n++)
     {

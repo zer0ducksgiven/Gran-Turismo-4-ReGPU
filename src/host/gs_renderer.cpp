@@ -398,7 +398,41 @@ struct Renderer
     uint64_t snapGen = 0;   // that frame's number: a snapshot made for an earlier one is stale
     std::map<uint32_t, ShadowTarget> snapTargets;
     std::map<uint32_t, ShadowDepth> snapDepths;
+    // the maps above are never erased from, so their entries for keys below 512 (every FBP and
+    // ZBP) are also kept here: a draw looks up several, and the trees cost 13 % of the thread
+    Target* targetAt[512] = {};
+    Depth* depthAt[512] = {};
+    ShadowTarget* shadowTargetAt[512] = {};
+    ShadowDepth* shadowDepthAt[512] = {};
+    ShadowTarget* snapTargetAt[512] = {};
+    ShadowDepth* snapDepthAt[512] = {};
 } g_r;
+
+// m[k] (made when missing) through at, its array of entries
+template <class M>
+typename M::mapped_type& Slot(M& m, typename M::mapped_type* (&at)[512], uint32_t k)
+{
+    if (k < 512 && at[k])
+        return *at[k];
+    auto& v = m[k];
+    if (k < 512)
+        at[k] = &v;
+    return v;
+}
+
+// m's entry for k, or null
+template <class M>
+typename M::mapped_type* Find(M& m, typename M::mapped_type* (&at)[512], uint32_t k)
+{
+    if (k < 512 && at[k])
+        return at[k];
+    auto it = m.find(k);
+    if (it == m.end())
+        return nullptr;
+    if (k < 512)
+        at[k] = &it->second;
+    return &it->second;
+}
 
 bool Check(HRESULT hr, const char* what)
 {
@@ -1268,9 +1302,8 @@ void GrowTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h)
 
 Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
 {
-    auto it = g_r.targets.find(fbp);
-    if (it != g_r.targets.end())
-        return it->second;
+    if (Target* t = Find(g_r.targets, g_r.targetAt, fbp))
+        return *t;
     Log("gs renderer: new frame buffer target for FBP %u", fbp);
     return g_r.targets.emplace(fbp, MakeTarget(list, 64, 32)).first->second;
 }
@@ -1299,7 +1332,7 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     Target& real = RealTargetFor(fbp, list);
     if (g_r.snapshot)
     {
-        Renderer::ShadowTarget& p = g_r.snapTargets[fbp];
+        Renderer::ShadowTarget& p = Slot(g_r.snapTargets, g_r.snapTargetAt, fbp);
         if (!p.t.tex)
             p.t = MakeTarget(list, real.w, real.h);
         if (p.gen != g_r.snapGen)
@@ -1307,14 +1340,14 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
     }
     if (!g_r.shadow)
         return real;
-    Renderer::ShadowTarget& s = g_r.shadowTargets[fbp];
+    Renderer::ShadowTarget& s = Slot(g_r.shadowTargets, g_r.shadowTargetAt, fbp);
     if (!s.t.tex)
         s.t = MakeTarget(list, real.w, real.h);
     if (s.gen != g_r.shadowGen)
     {
         s.gen = g_r.shadowGen;
-        auto p = g_r.snapTargets.find(fbp);
-        CopyTarget(list, p != g_r.snapTargets.end() && p->second.gen == g_r.snapGen ? p->second.t : real, s.t);
+        Renderer::ShadowTarget* p = Find(g_r.snapTargets, g_r.snapTargetAt, fbp);
+        CopyTarget(list, p && p->gen == g_r.snapGen ? p->t : real, s.t);
     }
     return s.t;
 }
@@ -1323,10 +1356,9 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list)
 Target* ShownTarget(uint32_t fbp)
 {
     if (g_r.shadow)
-        if (auto s = g_r.shadowTargets.find(fbp); s != g_r.shadowTargets.end() && s->second.gen == g_r.shadowGen)
-            return &s->second.t;
-    auto it = g_r.targets.find(fbp);
-    return it != g_r.targets.end() ? &it->second : nullptr;
+        if (Renderer::ShadowTarget* s = Find(g_r.shadowTargets, g_r.shadowTargetAt, fbp); s && s->gen == g_r.shadowGen)
+            return &s->t;
+    return Find(g_r.targets, g_r.targetAt, fbp);
 }
 
 // A frame buffer target of w x h GS pixels, cleared (black, alpha bytes 0)
@@ -1396,9 +1428,8 @@ D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
 Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv = ~0u);
 Depth& RealDepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
-    auto it = g_r.depths.find(zbp);
-    if (it != g_r.depths.end())
-        return it->second;
+    if (Depth* d = Find(g_r.depths, g_r.depthAt, zbp))
+        return *d;
     Log("gs renderer: new Z buffer for ZBP %u", zbp);
     return g_r.depths.emplace(zbp, MakeDepth(list, ExtentW(w), ExtentH(h))).first->second;
 }
@@ -1466,7 +1497,7 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
     Depth& real = RealDepthFor(zbp, list, w, h);
     if (g_r.snapshot)
     {
-        Renderer::ShadowDepth& p = g_r.snapDepths[zbp];
+        Renderer::ShadowDepth& p = Slot(g_r.snapDepths, g_r.snapDepthAt, zbp);
         if (!p.d.tex)
             p.d = MakeDepth(list, real.w, real.h);
         if (p.gen != g_r.snapGen)
@@ -1474,14 +1505,14 @@ Depth& DepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
     }
     if (!g_r.shadow)
         return real;
-    Renderer::ShadowDepth& s = g_r.shadowDepths[zbp];
+    Renderer::ShadowDepth& s = Slot(g_r.shadowDepths, g_r.shadowDepthAt, zbp);
     if (!s.d.tex)
         s.d = MakeDepth(list, real.w, real.h);
     if (s.gen != g_r.shadowGen)
     {
         s.gen = g_r.shadowGen;
-        auto p = g_r.snapDepths.find(zbp);
-        CopyDepth(list, p != g_r.snapDepths.end() && p->second.gen == g_r.snapGen ? p->second.d : real, s.d);
+        Renderer::ShadowDepth* p = Find(g_r.snapDepths, g_r.snapDepthAt, zbp);
+        CopyDepth(list, p && p->gen == g_r.snapGen ? p->d : real, s.d);
     }
     return s.d;
 }
@@ -1714,10 +1745,16 @@ size_t PsoKeyCount()
 ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned mask)
 {
     const uint32_t key = blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15;
+    // the drawing thread's last pipelines: they are never let go, so no lock or tree is needed
+    struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
+    thread_local Seen seen[64];
+    Seen& slot = seen[(key ^ key >> 6 ^ key >> 12) & 63];
+    if (slot.key == key)
+        return slot.pso;
     {
         std::lock_guard lock(g_sc.m);
         if (const auto it = g_r.pso.find(key); it != g_r.pso.end() && it->second)
-            return it->second.Get();
+            return slot = { key, it->second.Get() }, slot.pso;
     }
     const auto t0 = std::chrono::steady_clock::now();
     bool loaded = false;
