@@ -55,8 +55,15 @@ def upper(w):
             fn = 'VuFpMax' if base == 'max' else 'VuFpMin'
             inner = b2[5:-1]
             rawb = inner.replace('.f[', '.u[') if inner.startswith('v.vf[') else 'VuU(%s)' % inner
-            comp = ('uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
-                    'ut[j] = %s(v.vf[%d].u[j], %s); }' % (dest, fn, fs, rawb))
+            # all four lanes at once (VuWriteRaw keeps the dest lanes): ft's register, or one value
+            m4 = re.fullmatch(r'v\.vf\[(\d+)\]\.u\[j\]', rawb)
+            if m4 or 'j' not in rawb:
+                b4 = ('_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[%s].u))' % m4.group(1)) if m4 else '_mm_set1_epi32(int(%s))' % rawb
+                comp = ('alignas(16) uint32_t ut[4]; _mm_store_si128(reinterpret_cast<__m128i*>(ut), %s4('
+                        '_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[%d].u)), %s));' % (fn, fs, b4))
+            else:
+                comp = ('uint32_t ut[4] = {}; for (int j = 0; j < 4; j++) { if (!(%d & (8 >> j))) continue; '
+                        'ut[j] = %s(v.vf[%d].u[j], %s); }' % (dest, fn, fs, rawb))
             return reads, comp, 'VuWriteRaw(v, &v.vf[%d], %d, %d, ut);' % (dst, dst, dest)
         # packed: every lane computed (VuWriteD keeps the dest lanes), each lane's IEEE ops as in
         # the scalar form, so the results are the same bits
@@ -101,10 +108,10 @@ def upper(w):
             return arith('mul', bc(x & 3), 'acc')
         if 0x10 <= x < 0x18:
             sh = (0, 4, 12, 15)[x & 3]
-            if (x >> 2) & 1:  # ftoi ft, fs
-                comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.i[j] = VuFtoi(v.vf[%d].f[j], %d.0f);' % (ft, dest, fs, 1 << sh)
-            else:  # itof ft, fs
-                comp = 'Vf ut = v.vf[%d]; for (int j = 0; j < 4; j++) if (%d & (8 >> j)) ut.f[j] = float(v.vf[%d].i[j]) / %d.0f;' % (ft, dest, fs, 1 << sh)
+            # all four lanes at once (VuFtoi4/VuItof4: the scalar forms' bits), dest's lanes blended in
+            lanes4 = sum(1 << j for j in range(4) if dest & (8 >> j))
+            fn4 = '_mm_castsi128_ps(VuFtoi4(v.vf[%d], %d.0f))' % (fs, 1 << sh) if (x >> 2) & 1 else 'VuItof4(v.vf[%d], %d.0f)' % (fs, 1 << sh)
+            comp = 'Vf ut; _mm_storeu_ps(ut.f, _mm_blend_ps(_mm_loadu_ps(v.vf[%d].f), %s, %d));' % (ft, fn4, lanes4)
             commit = ('v.vf[%d] = ut; v.vfReady[%d] = v.cyc + 4;' % (ft, ft)) if ft else ''
             return 'VuStall(v, %d);' % fs, comp, commit
         if x == 0x1D:
@@ -151,13 +158,22 @@ def lower(w, pc):
     op = w >> 25
     L = lanes(dest)
 
+    # LQ/SQ move the quadword as one 16-byte load and store (lanes not written blended in): four
+    # 4-byte stores read back by the next instruction's 16-byte load stalled store forwarding
+    blend = sum(1 << j for j in L)
+
+    def move(dst, src):
+        if blend == 15:
+            return '_mm_storeu_ps(%s, _mm_loadu_ps(%s));' % (dst, src)
+        return '_mm_storeu_ps(%s, _mm_blend_ps(_mm_loadu_ps(%s), _mm_loadu_ps(%s), %d));' % (dst, dst, src, blend)
+
     def load(addr):
         if ft == 0:
             return ''
-        return '{ const Vf& m = VuMem(v, %s); %s }' % (addr, ' '.join('v.vf[%d].u[%d] = m.u[%d];' % (ft, j, j) for j in L))
+        return '{ const Vf& m = VuMem(v, %s); %s }' % (addr, move('v.vf[%d].f' % ft, 'm.f'))
 
     def store(addr):
-        return 'VuStall(v, %d); { Vf& m = VuMem(v, %s); %s }' % (fs, addr, ' '.join('m.u[%d] = v.vf[%d].u[%d];' % (j, fs, j) for j in L))
+        return 'VuStall(v, %d); { Vf& m = VuMem(v, %s); %s }' % (fs, addr, move('m.f', 'v.vf[%d].f' % fs))
 
     if op == 0x00: return load('v.vi[%d] + %d' % (is_, imm11)), None
     if op == 0x01: return store('v.vi[%d] + %d' % (it, imm11)), None

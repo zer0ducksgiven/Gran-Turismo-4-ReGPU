@@ -202,15 +202,26 @@ VU_INLINE uint32_t VuFpMin(uint32_t a, uint32_t b)
     const int32_t sa = int32_t(a), sb = int32_t(b);
     return (sa < 0 && sb < 0) ? uint32_t(sa > sb ? sa : sb) : uint32_t(sa < sb ? sa : sb);
 }
+// the same on four lanes: both negative compare the other way round
+VU_INLINE __m128i VuFpMax4(__m128i a, __m128i b)
+{
+    const __m128i neg = _mm_srai_epi32(_mm_and_si128(a, b), 31);
+    return _mm_blendv_epi8(_mm_max_epi32(a, b), _mm_min_epi32(a, b), neg);
+}
+VU_INLINE __m128i VuFpMin4(__m128i a, __m128i b)
+{
+    const __m128i neg = _mm_srai_epi32(_mm_and_si128(a, b), 31);
+    return _mm_blendv_epi8(_mm_min_epi32(a, b), _mm_max_epi32(a, b), neg);
+}
 
 // write lanes `dest` of `t` (raw bits) to a register with no MAC/status update (MAX/MINI)
 VU_INLINE void VuWriteRaw(Vu1& v VU_CP, Vf* d, int reg, int dest, const uint32_t* t)
 {
     if (reg == 0)
         return;
-    for (int j = 0; j < 4; j++)
-        if (dest & (8 >> j))
-            d->u[j] = t[j];
+    const __m128i m = _mm_set_epi32(dest & 1 ? -1 : 0, dest & 2 ? -1 : 0, dest & 4 ? -1 : 0, dest & 8 ? -1 : 0);
+    const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d->u));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(d->u), _mm_blendv_epi8(old, _mm_loadu_si128(reinterpret_cast<const __m128i*>(t)), m));
     v.vfReady[reg] = VU_CYC + 4;
 }
 
@@ -296,17 +307,13 @@ VU_INLINE void VuWriteD(Vu1& v VU_CP, Vf* d, int reg, __m128 t)
         mac = (rev[_mm_movemask_ps(_mm_cmpeq_ps(x, _mm_setzero_ps()))] & D) | (uint32_t(rev[_mm_movemask_ps(x)] & D) << 4);
     if (reg != 0)
     {
+        // (one 16-byte store, the other lanes blended back in: lane stores read back whole by the
+        // next instruction stalled store forwarding)
+        constexpr int lanes = (D >> 3 & 1) | (D >> 2 & 1) << 1 | (D >> 1 & 1) << 2 | (D & 1) << 3;
         if (D == 15)
             _mm_storeu_ps(d->f, x);
         else
-        {
-            alignas(16) float l[4];
-            _mm_store_ps(l, x);
-            if (D & 8) d->f[0] = l[0];
-            if (D & 4) d->f[1] = l[1];
-            if (D & 2) d->f[2] = l[2];
-            if (D & 1) d->f[3] = l[3];
-        }
+            _mm_storeu_ps(d->f, _mm_blend_ps(_mm_loadu_ps(d->f), x, lanes));
     }
     if (S)
     {
@@ -360,11 +367,7 @@ VU_INLINE void VuWriteOpmT(Vu1& v VU_CP, Vf* d, int reg, __m128 t)
         mac = (v.mac.Latest() & 0x11u) | (rev[_mm_movemask_ps(_mm_cmpeq_ps(x, _mm_setzero_ps()))] & 14u) |
               (uint32_t(rev[_mm_movemask_ps(x)] & 14u) << 4);
     if (reg != 0)
-    {
-        alignas(16) float l[4];
-        _mm_store_ps(l, x);
-        d->f[0] = l[0], d->f[1] = l[1], d->f[2] = l[2];
-    }
+        _mm_storeu_ps(d->f, _mm_blend_ps(_mm_loadu_ps(d->f), x, 7));
     if (S)
     {
         const uint32_t old = v.stat.Latest();
@@ -424,6 +427,19 @@ VU_INLINE int32_t VuFtoi(float x, float scale)
     if (d >= 2147483647.0) return 0x7FFFFFFF;
     if (d <= -2147483648.0) return int32_t(0x80000000);
     return int32_t(d);
+}
+// VuFtoi on four lanes: the scales are powers of two, so the float product is the double's
+// exact value (or overflows to an infinity, which saturates the same way); truncation gives
+// 0x80000000 for anything out of range, turned into 0x7FFFFFFF where it is positive
+VU_INLINE __m128i VuFtoi4(const Vf& s, float scale)
+{
+    const __m128 x = _mm_mul_ps(VuIn4(s), _mm_set1_ps(scale));
+    return _mm_xor_si128(_mm_cvttps_epi32(x), _mm_castps_si128(_mm_cmpge_ps(x, _mm_set1_ps(2147483648.0f))));
+}
+// ITOF on four lanes: float(i) / scale, as the scalar form
+VU_INLINE __m128 VuItof4(const Vf& s, float scale)
+{
+    return _mm_div_ps(_mm_cvtepi32_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(s.i))), _mm_set1_ps(scale));
 }
 
 #ifdef VU_DAZ
