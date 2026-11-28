@@ -441,37 +441,34 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     g_batchVtx++;
     const int ctx = (Attr() >> 9) & 1; // CTXT
     const uint64_t xyoffset = g_regs[0x18 + ctx];
-    hal::GsVertex v;
-    v.x = (float(xyz_x) - float(xyoffset & 0xFFFF)) / 16.0f;
-    v.y = (float(xyz_y) - float((xyoffset >> 32) & 0xFFFF)) / 16.0f;
-    v.z = z;
-    v.rgba = g_rgbaq;
-    v.fog = fog;
+    // The vertex built in two registers and stored whole: filled in field by field on the stack,
+    // its copy into the queue read it back as 16-byte loads and stalled store forwarding. (The
+    // coordinates are 16-bit and UV 14-bit: int conversions, not the unsigned helpers.)
+    const float x = (float(int32_t(xyz_x)) - float(int32_t(xyoffset & 0xFFFF))) / 16.0f;
+    const float y = (float(int32_t(xyz_y)) - float(int32_t((xyoffset >> 32) & 0xFFFF))) / 16.0f;
     const bool fst = (Attr() >> 8) & 1;
-    if (fst)
-    {
-        v.s = float(g_u) / 16.0f;
-        v.t = float(g_v) / 16.0f;
-        v.q = 1.0f;
-    }
-    else
-    {
-        v.s = g_s;
-        v.t = g_t;
-        v.q = g_q;
-    }
+    const float s = fst ? float(int32_t(g_u)) / 16.0f : g_s, t = fst ? float(int32_t(g_v)) / 16.0f : g_t, q = fst ? 1.0f : g_q;
+    static_assert(sizeof(hal::GsVertex) == 32 && offsetof(hal::GsVertex, s) == 16 && offsetof(hal::GsVertex, fog) == 28);
+    const __m128 lo = _mm_movelh_ps(_mm_unpacklo_ps(_mm_set_ss(x), _mm_set_ss(y)),
+                                    _mm_castsi128_ps(_mm_unpacklo_epi32(_mm_cvtsi32_si128(int(z)), _mm_cvtsi32_si128(int(g_rgbaq)))));
+    const __m128 hi = _mm_movelh_ps(_mm_unpacklo_ps(_mm_set_ss(s), _mm_set_ss(t)),
+                                    _mm_castsi128_ps(_mm_unpacklo_epi32(_mm_castps_si128(_mm_set_ss(q)), _mm_cvtsi32_si128(fog))));
+    const auto put = [&](hal::GsVertex& d) {
+        _mm_storeu_ps(reinterpret_cast<float*>(&d), lo);
+        _mm_storeu_ps(reinterpret_cast<float*>(&d) + 4, hi);
+    };
     const int type = int(g_prim & 7);
     const int need = PrimVertices(type);
     // the queue: strips and fans keep earlier vertices
     if (g_queued < need)
-        g_queue[g_queued++] = v;
+        put(g_queue[g_queued++]);
     else
     {
         switch (type)
         {
-        case 2: case 4: g_queue[0] = g_queue[1]; if (need == 3) g_queue[1] = g_queue[2]; g_queue[need - 1] = v; break; // strips
-        case 5: g_queue[1] = g_queue[2]; g_queue[2] = v; break;                                                        // fan
-        default: g_queue[0] = v; g_queued = 1; break;
+        case 2: case 4: g_queue[0] = g_queue[1]; if (need == 3) g_queue[1] = g_queue[2]; put(g_queue[need - 1]); break; // strips
+        case 5: g_queue[1] = g_queue[2]; put(g_queue[2]); break;                                                        // fan
+        default: put(g_queue[0]); g_queued = 1; break;
         }
     }
     if (!drawing || g_queued < need)
