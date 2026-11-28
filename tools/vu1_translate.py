@@ -496,10 +496,24 @@ def main(argv):
             raise Unsupported('falls off reachable code at %04X' % pc)
         out.append('goto L_%04X;' % (pc + 8))
         body[pc] = (out, False)
-    CHUNK = 48
+    # A chunk is not ended inside a loop (a goto back to an earlier label crossing the split, in
+    # label order) unless it would pass MAX_CHUNK: each pass of a loop split across two chunks
+    # went out through the dispatcher and back (~8 million chunk calls a second in a race).
+    CHUNK, MAX_CHUNK = 48, 8 * 48
+    index = {pc: k for k, pc in enumerate(labels)}
+    looped = [0] * (len(labels) + 1)  # looped[k]: back edges crossing the split before labels[k]
+    for k, pc in enumerate(labels):
+        for line in body[pc][0]:
+            for m in re.finditer(r'goto L_([0-9A-F]{4});', line):
+                t = index.get(int(m.group(1), 16))
+                if t is not None and t < k:
+                    looped[t + 1] += 1
+                    looped[k + 1] -= 1
+    for k in range(1, len(looped)):
+        looped[k] += looped[k - 1]
     chunks, cur = [], []
     for k, pc in enumerate(labels):
-        if cur and (len(cur) >= 2 * CHUNK or (len(cur) >= CHUNK and body[labels[k - 1]][1])):
+        if cur and (len(cur) >= MAX_CHUNK or (len(cur) >= CHUNK and not looped[k] and (len(cur) >= 2 * CHUNK or body[labels[k - 1]][1]))):
             chunks.append(cur)
             cur = []
         cur.append(pc)
