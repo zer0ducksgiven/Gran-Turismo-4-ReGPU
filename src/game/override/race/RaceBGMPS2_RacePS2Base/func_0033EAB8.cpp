@@ -81,6 +81,7 @@ static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off)
 struct HfrCam {
     char *peer;          /* the camera the manager had active */
     unsigned serial;     /* the simulation step `now` belongs to */
+    unsigned gap;        /* steps since the last one tracked (drawn) */
     s32 havePrev, rigBad, cut;
     f32 now[16], prev[16];
     f32 pos[3], vel[3]; /* the camera's position this step and its move since the last */
@@ -137,7 +138,8 @@ static void hfr_track(char *cam, const f32 *now) {
     char *peer = hfr_peer(cam);
     if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.haveVel = 0, h.serial = gt4port_hfr_serial - 2u, h.rigBad = 0; /* no blend across cameras */
     if (h.serial != gt4port_hfr_serial) {
-        h.havePrev = h.serial + 1u == gt4port_hfr_serial;
+        h.gap = gt4port_hfr_serial - h.serial;
+        h.havePrev = h.gap == 1u;
         for (int i = 0; i < 16; i++) h.prev[i] = h.now[i];
         h.serial = gt4port_hfr_serial;
         h.cut = -1;
@@ -148,18 +150,20 @@ static void hfr_track(char *cam, const f32 *now) {
            hfr_cut's 10 m, and blending it puts pictures inside the car. A camera's move per step
            changes little from one step to the next (racing: under 0.06 m; hood to bumper:
            0.44 m), so a step whose move differs from the last one's by more than 0.15 m is a cut
-           too. A false one only costs a step's in-betweens. */
+           too. A false one only costs a step's in-betweens. After a step or two the renderer
+           skipped (it fell behind) the move is checked over the gap: the in-betweens then come
+           from the game's own rig, which blends from the step before, across a cut too. */
         f32 p[3];
         s32 ok = hfr_pos(now, p), jump = 0;
-        if (ok && h.havePrev && h.haveVel) {
-            f32 d = 0.0f;
-            for (int k = 0; k < 3; k++) d += (p[k] - h.pos[k] - h.vel[k]) * (p[k] - h.pos[k] - h.vel[k]);
-            jump = d > 0.15f * 0.15f;
+        if (ok && h.haveVel && h.gap <= 3u) {
+            f32 g = (f32)h.gap, d = 0.0f;
+            for (int k = 0; k < 3; k++) d += (p[k] - h.pos[k] - h.vel[k] * g) * (p[k] - h.pos[k] - h.vel[k] * g);
+            jump = d > 0.15f * 0.15f * g * g;
         }
-        h.cut = h.havePrev && (jump || hfr_cut(h.prev, now));
+        h.cut = jump || (h.havePrev && hfr_cut(h.prev, now));
         /* after a cut the next step's move is measured afresh */
-        if (ok && h.havePrev && !h.cut) for (int k = 0; k < 3; k++) h.vel[k] = p[k] - h.pos[k];
-        h.haveVel = ok && h.havePrev && !h.cut;
+        if (ok && h.gap <= 3u && !h.cut) for (int k = 0; k < 3; k++) h.vel[k] = (p[k] - h.pos[k]) / (f32)h.gap;
+        h.haveVel = ok && h.gap <= 3u && !h.cut && (h.havePrev || h.haveVel);
         if (ok) for (int k = 0; k < 3; k++) h.pos[k] = p[k];
     }
 }
