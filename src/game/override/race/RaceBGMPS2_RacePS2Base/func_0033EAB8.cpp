@@ -75,7 +75,8 @@ static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off)
    t = 0, and some cameras (the rolling start's) leave the rig alone and set the matrix some other
    way: their rig view is stale (a fixed point, in the barrier), and the chase camera's rig field
    of view is not the one it draws with. So the view at t is the camera's
-   own only when its rig at t ~ 0 gives the matrix t = 0 does; otherwise the views t = 0 gives at
+   own only when its rig at t ~ 0 gives the matrix t = 0 does and its rig at 1 the last step's (a
+   replay camera's rig can match at t ~ 0 for a step and still hold an old view); otherwise the views t = 0 gives at
    this step and the step before are blended, old * t + new * (1 - t) as the game's getters do,
    unless the camera cut or turned sharply between them (then the current view). */
 struct HfrCam {
@@ -85,6 +86,9 @@ struct HfrCam {
     s32 havePrev, rigBad, cut;
     f32 now[16], prev[16];
     f32 pos[3], vel[3]; /* the camera's position this step and its move since the last */
+    unsigned pserial;    /* the projection's step, and its t = 0 one then and the step before */
+    s32 havePP;
+    f32 pnow[16], pprev[16];
     s32 haveVel;
 };
 static HfrCam g_hfrCam;
@@ -187,7 +191,14 @@ static void hfr_projection(char *cam, f32 t, f32 own) {
     ((FnF)e->fn)(cam + e->d, 0.0f);
     func_004A7550(now);
     func_004A74B4(top);
-    if (g_hfrCam.cut) {
+    HfrCam &h = g_hfrCam;
+    if (h.pserial != gt4port_hfr_serial) {
+        h.havePP = h.pserial + 1u == gt4port_hfr_serial;
+        for (int i = 0; i < 16; i++) h.pprev[i] = h.pnow[i];
+        h.pserial = gt4port_hfr_serial;
+    }
+    for (int i = 0; i < 16; i++) h.pnow[i] = now[i];
+    if (h.cut) {
         ((FnF)e->fn)(cam + e->d, 0.0f);
         return;
     }
@@ -199,6 +210,15 @@ static void hfr_projection(char *cam, f32 t, f32 own) {
         if (hfr_abs(rig[i] - now[i]) > 1e-3f * (m > 1.0f ? m : 1.0f)) same = 0;
     }
     func_004A74B4(top);
+    if (same && h.havePP) { /* and its old end the last step's */
+        ((FnF)e->fn)(cam + e->d, 1.0f);
+        func_004A7550(rig);
+        func_004A74B4(top);
+        for (int i = 0; i < 16; i++) {
+            f32 m = hfr_abs(h.pprev[i]);
+            if (hfr_abs(rig[i] - h.pprev[i]) > 1e-3f * (m > 1.0f ? m : 1.0f)) same = 0;
+        }
+    }
     ((FnF)e->fn)(cam + e->d, same ? t : 0.0f);
 }
 static void hfr_view(char *cam, f32 t, f32 own) {
@@ -219,6 +239,12 @@ static void hfr_view(char *cam, f32 t, f32 own) {
     ((FnF)e->fn)(cam + e->d, 1.0f / 65536.0f);
     func_004A7550(rig);
     h.rigBad = !hfr_same_view(rig, now);
+    if (!h.rigBad && h.havePrev) { /* its old end must be the last step's view too */
+        func_004A74B4(top);
+        ((FnF)e->fn)(cam + e->d, 1.0f);
+        func_004A7550(rig);
+        h.rigBad = !hfr_same_view(rig, h.prev);
+    }
     func_004A74B4(top);
     if (h.cut) { /* the rig's old view would be the other side of the cut too */
         func_004A74B4(now);
