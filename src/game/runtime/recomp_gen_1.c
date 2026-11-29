@@ -14267,8 +14267,8 @@ L_00333478:;
 }
 
 /* func_003335F8 (0x003335F8) */
-int gr_003335F8_505(int a0, int a1, int a2, int a3, int t0, int f12_in, int t1, int t2, int t3) __asm__("_func_003335F8");
-int gr_003335F8_505(int a0, int a1, int a2, int a3, int t0, int f12_in, int t1, int t2, int t3)
+int gr_003335F8_505(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3) __asm__("_func_003335F8");
+int gr_003335F8_505(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;

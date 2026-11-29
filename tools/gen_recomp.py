@@ -153,6 +153,8 @@ def sig(addr):
             for ret, a, ps, end in decl.findall(text):
                 if not ret.strip():
                     continue  # a call statement
+                if re.search(r"\bstatic\b", ret):
+                    continue  # a file's own wrapper (port_import's float-order ones take the EE order), not the function
                 k = kinds(ret, ps)
                 if not k:
                     continue
@@ -183,6 +185,8 @@ def sig(addr):
             for ret, n, ps, end in named.findall(f.read_text(errors="replace")):
                 if not ret.strip() or n not in names:
                     continue
+                if re.search(r"\bstatic\b", ret):
+                    continue  # a file's own wrapper (SePlayer__Play's in SystemSoundPlay.cpp), not the function
                 wk = wkinds(ret, ps)
                 if wk:
                     v = nwvotes.setdefault(names[n], {})

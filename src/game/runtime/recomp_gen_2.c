@@ -13732,7 +13732,7 @@ L_0037EB2C:;
     f13 = f23;
     f14 = f27;
     a0 = sp + 96;
-    f0 = FI(cff_003FC948(f12, f13, f14, a0, a1, a2, a3, t0));
+    f0 = FI(cff_003FC948(a0, f12, f13, f14, a1, a2, a3, t0));
     f2 = *(int *)(s2 + 408);
     f26 = f0;
     fcc = FL(f20) < FL(f2);
@@ -18449,7 +18449,7 @@ L_003905B0:;
     v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
     a0 = *(int *)(s1 + 0);
     f12 = f20;
-    v0 = cf_004596A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004596A8(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
     __builtin_memcpy(&v0, &vf[29][0], 4); __builtin_memcpy(&h_v0, &vf[29][1], 4); __builtin_memcpy(q_v0, &vf[29][2], 8);
     { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
     *(int *)(sp + 0) = v0; *(int *)(sp + 4) = h_v0;
@@ -18505,7 +18505,7 @@ L_00390660:;
     v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
     a0 = *(int *)(s1 + 0);
     f12 = f20;
-    v0 = cf_004596A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004596A8(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
     __builtin_memcpy(&v0, &vf[29][0], 4); __builtin_memcpy(&h_v0, &vf[29][1], 4); __builtin_memcpy(q_v0, &vf[29][2], 8);
     { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
     *(int *)(s0 + 0) = v0; *(int *)(s0 + 4) = h_v0;
