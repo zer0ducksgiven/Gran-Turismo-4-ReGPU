@@ -86,6 +86,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "render_scale") s.renderScale = std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
         else if (key == "clarity") s.clarity = ParseBool(value);
         else if (key == "deflicker") s.deflicker = ParseBool(value);
+        else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "disc") s.disc = value;
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
@@ -96,4 +97,10 @@ void LoadSettings(const std::filesystem::path& ini)
     s.height = std::max<uint32_t>(s.height, 240);
     Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
         s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.renderScale);
+}
+
+// the race camera override asks (game code cannot include the host headers)
+extern "C" int gt4_look_camera(void)
+{
+    return GetSettings().lookCamera ? 1 : 0;
 }

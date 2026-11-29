@@ -35,6 +35,10 @@ struct Settings
     // GT4's flicker filter (the field buffer blended with itself a line lower): softens the picture
     // for an interlaced TV; off on a progressive screen.
     bool deflicker = false;
+    // the right stick (or J/L/I/K) turns the race camera: in-car about the eye, the chase views
+    // round the car (src/game/override/race/RaceBGMPS2_RacePS2Base/func_0033EAB8.cpp); off for GT4's
+    // right-stick throttle option
+    bool lookCamera = true;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen

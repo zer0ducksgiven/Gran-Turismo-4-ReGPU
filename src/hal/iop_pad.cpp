@@ -488,6 +488,37 @@ extern "C" int gt4_pad_pressure_linear(void)
     return linear;
 }
 
+// The race camera's look (the race override of func_0033EAB8 turns the view with it, as GT3 and
+// Forza do): port 0's right stick as the report has it (the controller's, or a scripted push), or
+// while driving the keys J/L (left/right) and I/K (ahead/behind). While driving, the right stick
+// is then taken off the report, so GT4's right-stick throttle/brake option does not brake when
+// you look back; look_camera = false in gt4.ini gives it back to the game.
+extern "C" int gt4_look_camera(void); // host/settings.cpp
+std::atomic<uint32_t> g_look{ 0 }; // x and y in 1/32767 (int16 each), y towards the player
+void NoteLook(uint8_t rx, uint8_t ry)
+{
+    const auto axis = [](uint8_t b) { return b == 0x80 ? 0.0 : std::clamp((double(b) - 127.5) / 127.5, -1.0, 1.0); };
+    double x = axis(rx), y = axis(ry);
+    if (Driving())
+    {
+        const bool focused = Focused();
+        const auto down = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+        const int kx = int(down('L')) - int(down('J')), ky = int(down('K')) - int(down('I'));
+        if (kx || ky)
+            x = kx, y = ky;
+    }
+    const auto q = [](double v) { return uint32_t(uint16_t(int16_t(std::lround(v * 32767.0)))); };
+    g_look.store(q(x) | (q(y) << 16), std::memory_order_relaxed);
+}
+
+// The look as NoteLook last saw it, -1..1 each (x right, y towards the player)
+extern "C" void gt4_pad_look(float* x, float* y)
+{
+    const uint32_t v = g_look.load(std::memory_order_relaxed);
+    *x = float(int16_t(uint16_t(v))) / 32767.0f;
+    *y = float(int16_t(uint16_t(v >> 16))) / 32767.0f;
+}
+
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
 // the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
 void WriteReport(uint32_t socket)
@@ -520,6 +551,12 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+    if (socket == 0)
+    {
+        NoteLook(sticks[0], sticks[1]);
+        if (gt4_look_camera() && Driving())
+            sticks[0] = sticks[1] = 0x80; // the look's alone (not GT4's right-stick throttle as well)
+    }
     // The DualShock 2's pressure bytes, in its order: Right, Left, Up, Down, Triangle, Circle,
     // Cross, Square, L1, R1, L2, R2 (as the report's bits). A pressed key or button is pressed
     // fully; the controller's triggers give their own pressure unless a key presses them too.

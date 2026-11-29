@@ -263,6 +263,34 @@ static void hfr_view(char *cam, f32 t, f32 own) {
     func_004A74B4(m);
 }
 
+/* port: the right stick's look (src/hal/look_camera.cpp, as GT3 Revisited and Forza have it), on the
+   picture's final view (after hfr_track and the blend: the look is no camera move). Only the
+   player's own camera (the window's cams[0], at +0x148 of the window; no override mode at +0x134
+   (9 none; 5 the course introduction, 7 photo mode) or replay/TV direction (+0x138 == 2)), with the car it rides (its
+   RaceEntryCar at +0x18C, the Automobile at +0x18; position getters func_00344798/7F8/828 at the
+   picture's t). The camera's own view class (vtable 0xA8) does not tell the views apart (bumper 0,
+   hood and chase 1), so look_camera.cpp goes by the eye's distance from the car. */
+extern "C" void gt4_look_view(f32 *m, s32 kind, const f32 *pivot, unsigned serial, f32 t);
+extern "C" s32 gt4_look_hides_mirror(void);
+extern "C" f32 func_00344798(char *, f32);
+extern "C" f32 func_003447F8(char *, f32);
+extern "C" f32 func_00344828(char *, f32);
+static void look_view(char *cam, f32 t) {
+    char *peer = hfr_peer(cam);
+    char *win = cam + 0x10 + I(cam, 0x9BC) * 0x19C;
+    s32 kind = 0;
+    f32 pivot[3];
+    if (peer && peer == P(win, 0x148) && I(win, 0x134) == 9 && I(win, 0x138) != 2) {
+        char *entryCar = P(peer, 0x18C);
+        char *a = entryCar ? P(entryCar, 0x18) : 0;
+        if (a) kind = 1, pivot[0] = func_00344798(a, t), pivot[1] = func_003447F8(a, t), pivot[2] = func_00344828(a, t);
+    }
+    f32 m[16];
+    func_004A7550(m);
+    gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
+    func_004A74B4(m);
+}
+
 extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t, s32 car) {
     /* port: the high frame rate loop (startup func_001016E8) draws the world n times a step, k/n of
        a step back. t is the game's own: 0 the current step, 1 the one before (the car and camera
@@ -291,6 +319,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     RaceEntryCar__update(0);
     func_004A7454(self, buf, cur, aux);
     hfr_view(cam, t, t - gt4port_hfr_t);
+    look_view(cam, t);
     func_00397CE0(scene);
     if (I(self, 0xE340)) {
         func_00396B80(course, P(course, 0x54), -1, one, 1000.0f);
@@ -348,7 +377,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     s32 flag = 0;
     if (F(self, 0xE328) <= 0.999f) flag = on != 0;
     I(self, 0xE324) = flag;
-    if (on) {
+    if (on && !gt4_look_hides_mirror()) { /* port: not while the look turns the view aside */
         s32 w = I(buf, 8);
         s32 h = func_00105818(buf);
         s32 rh = h * 58 / 448;
