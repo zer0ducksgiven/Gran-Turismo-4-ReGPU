@@ -1,8 +1,10 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 struct Vec3 { float x,y,z; };
 struct State { float x,y,z; State():x(0),y(1),z(0){} };
-struct VEv { short d,p; Vec3 (*f)(void *,float); };
-struct VEi { short d,p; Vec3 (*f)(void *,float,int); };
+/* the state object's getters take (out, this, index, time) natively (func_0045AA70, func_0045ADF0; the
+   other state class's func_003D7698 takes (out, this, index)): the MIPS reads the time from f12 and the
+   index from a2 whatever the order, x86 needs them in their slots */
+struct VEv { short d,p; void (*f)(Vec3 *,void *,int,float); };
 struct Obj { char *vt; };
 struct Item { float x,y,z,dx,dy,dz; };
 struct Data { char pad[0x38]; int count; Item *items; };
@@ -33,12 +35,12 @@ void func_004A79D8(float);
 float func_0057D118(float,float);
 float func_0059D2A0(float);
 }
-inline Vec3 vcall(Obj *o,int off,float t) {
- VEv *e=(VEv *)(o->vt+off); return e->f((char *)o+e->d,t);
+inline Vec3 vcall(Obj *o,int off,float t,int i=0) {
+ VEv *e=(VEv *)(o->vt+off);
+ struct { Vec3 v; char pad[32]; } out; /* GT4 port: the callee may write past 12 bytes */
+ e->f(&out.v,(char *)o+e->d,i,t); return out.v;
 }
-inline Vec3 vcalli(Obj *o,float t,int i) {
- VEi *e=(VEi *)(o->vt+0xd8); return e->f((char *)o+e->d,t,i);
-}
+inline Vec3 vcalli(Obj *o,float t,int i) { return vcall(o,0xd8,t,i); }
 extern "C" void func_00452AC8(void *self,Obj *obj,int flag,Model *model,float t) {
  Data *data=func_00450FB0(self);
  if(data && obj) {

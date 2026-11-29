@@ -2,7 +2,11 @@
 struct Vec3 { float x, y, z; };
 
 struct Obj;
-struct VEv { short d; short pad; Vec3 (*f)(void *, float); };
+/* the state object's getters take (out, this, index, time) natively (func_0045AA70, func_003D7150): the
+   MIPS reads the time from f12 whatever the int slots hold, so (this, t) worked there; here t must sit
+   in the fourth slot, or the getter blends at whatever is on the stack (the shadow jumped between
+   high frame rate pictures) */
+struct VEv { short d; short pad; void (*f)(Vec3 *, void *, int, float); };
 struct VEf { short d; short pad; float (*f)(void *); };
 struct VT {
     char p0[0x38];
@@ -31,7 +35,9 @@ void func_00452998(Self *, int, float);
 
 static inline Vec3 vcallv(Obj *o, int off, float t) {
     VEv *e = (VEv *)((char *)o->vt + off);
-    return e->f((char *)o + e->d, t);
+    struct { Vec3 v; char pad[32]; } out; /* GT4 port: the callee may write past 12 bytes */
+    e->f(&out.v, (char *)o + e->d, 0, t);
+    return out.v;
 }
 static inline float vcallf(Obj *o, int off) {
     VEf *e = (VEf *)((char *)o->vt + off);
