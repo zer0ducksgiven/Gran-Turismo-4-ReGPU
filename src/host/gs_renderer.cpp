@@ -3305,7 +3305,25 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     }
                 // GT4_PRIMLOG_MINAREA=n: only runs whose box covers n GS pixels or more (full-screen passes)
                 static const float minArea = getenv("GT4_PRIMLOG_MINAREA") ? float(atof(getenv("GT4_PRIMLOG_MINAREA"))) : 0.0f;
-                if ((x1 - x0) * (y1 - y0) >= minArea) {
+                // GT4_PRIMLOG_PIXEL=x,y: only the runs with a triangle or sprite over that pixel's middle, and those primitives' vertices
+                static const float pix[2] = { getenv("GT4_PRIMLOG_PIXEL") ? float(atof(getenv("GT4_PRIMLOG_PIXEL"))) + 0.5f : -1.0f,
+                                              getenv("GT4_PRIMLOG_PIXEL") && strchr(getenv("GT4_PRIMLOG_PIXEL"), ',') ? float(atof(strchr(getenv("GT4_PRIMLOG_PIXEL"), ',') + 1)) + 0.5f : -1.0f };
+                const auto covers = [&](const hal::GsPrim& p) {
+                    if (p.type == 6 && p.count >= 2)
+                        return std::min(p.v[0].x, p.v[1].x) <= pix[0] && pix[0] < std::max(p.v[0].x, p.v[1].x) && std::min(p.v[0].y, p.v[1].y) <= pix[1] && pix[1] < std::max(p.v[0].y, p.v[1].y);
+                    if (p.type < 3 || p.type > 5 || p.count < 3)
+                        return false;
+                    const auto e = [&](const hal::GsVertex& a, const hal::GsVertex& b) { return (b.x - a.x) * (pix[1] - a.y) - (b.y - a.y) * (pix[0] - a.x); };
+                    const float e0 = e(p.v[0], p.v[1]), e1 = e(p.v[1], p.v[2]), e2 = e(p.v[2], p.v[0]);
+                    return (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
+                };
+                // GT4_PRIMLOG_TBP=tbp: only the runs textured from that base
+                static const int onlyTbp = getenv("GT4_PRIMLOG_TBP") ? atoi(getenv("GT4_PRIMLOG_TBP")) : -1;
+                bool hit = pix[0] < 0;
+                for (size_t k = i; k < j && !hit; k++)
+                    hit = covers(f.prims[k]);
+                hit = hit && (onlyTbp < 0 || (textured && int(p0.tex0 & 0x3FFF) == onlyTbp));
+                if (hit && (x1 - x0) * (y1 - y0) >= minArea) {
                 Log("primlog: %4u prims type %d fbp %u fbw %u fpsm %X mask %08X zbp %u zpsm %X zmsk %u | tme %d tbp %u tbw %u psm %X tw %u th %u tex %d fb %d tcc %d tfx %d rgba %08X | abe %d alpha %llX test %llX | box %.0f,%.0f-%.0f,%.0f",
                     unsigned(j - i), p0.type, unsigned(p0.frame & 0x1FF) * 32, unsigned((p0.frame >> 16) & 0x3F), unsigned((p0.frame >> 24) & 0x3F),
                     unsigned(p0.frame >> 32), unsigned(p0.zbuf & 0x1FF) * 32, unsigned((p0.zbuf >> 24) & 0xF), unsigned((p0.zbuf >> 32) & 1), int(textured), unsigned(p0.tex0 & 0x3FFF), unsigned((p0.tex0 >> 14) & 0x3F),
@@ -3321,14 +3339,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     memcpy(px.data(), tx.pixels.data(), px.size());
                     WritePng(nm, tx.w, tx.h, px);
                 }
-                // GT4_PRIMLOG_VERTS=tbp: every vertex of the runs textured from that base (x, y, z, s, t, q)
+                // GT4_PRIMLOG_VERTS=tbp: every vertex of the runs textured from that base (x, y, z, s, t, q, colour, fog, PRIM)
                 static const int vertsTbp = getenv("GT4_PRIMLOG_VERTS") ? atoi(getenv("GT4_PRIMLOG_VERTS")) : -1;
-                if (textured && int(p0.tex0 & 0x3FFF) == vertsTbp)
+                if ((textured && int(p0.tex0 & 0x3FFF) == vertsTbp) || pix[0] >= 0)
                     for (size_t k = i; k < j; k++)
-                        for (int n = 0; n < f.prims[k].count; n++)
+                        for (int n = 0; n < f.prims[k].count && (pix[0] < 0 || covers(f.prims[k])); n++)
                         {
                             const hal::GsVertex& v = f.prims[k].v[n];
-                            Log("primlog:      vert %zu.%d %.4f %.4f %u %.9g %.9g %.9g", k - i, n, v.x, v.y, unsigned(v.z), v.s, v.t, v.q);
+                            Log("primlog:      vert %zu.%d %.4f %.4f %u %.9g %.9g %.9g rgba %08X fog %u prim %X", k - i, n, v.x, v.y, unsigned(v.z), v.s, v.t, v.q, v.rgba, unsigned(v.fog), unsigned(f.prims[k].prim));
                         }
                 if (mem)
                     Log("primlog:      mem: indices %s %d (fbw %u), clut %s %d (fbw %u)", mi ? "target" : "local", mi ? p0.memIdxFbp : p0.memIdx, p0.memIdxFbw,
