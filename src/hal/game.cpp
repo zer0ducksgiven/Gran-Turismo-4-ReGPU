@@ -61,6 +61,13 @@ extern "C" void gt4_dbg(const char* fmt, ...)
     Log("dbg: %s", buf);
 }
 
+// Nonzero when address lies in the calling thread's own stack (game code has no Windows headers).
+extern "C" int gt4_on_thread_stack(unsigned address)
+{
+    const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+    return address >= uintptr_t(tib->StackLimit) && address < uintptr_t(tib->StackBase);
+}
+
 extern "C" void gt4_unimplemented(unsigned address, const char* name)
 {
     g_stubCalls++;
