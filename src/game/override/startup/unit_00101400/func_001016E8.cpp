@@ -83,6 +83,7 @@ static void hfr_flip(s32 arg0) {
 extern "C" int gt4_hfr_on(void);
 extern "C" unsigned gt4_hfr_vsyncs(void);
 extern "C" int gt4_hfr_fixed(void);
+extern "C" int gt4_hfr_test_miss(void); /* GT4_HFR_TEST_MISS (src/hal/gs.cpp) */
 extern "C" unsigned gt4_hfr_display_cap(void);
 extern "C" void gt4_hfr_shown(int k, int n);
 extern "C" unsigned gt4_hfr_now_us(void);
@@ -231,7 +232,7 @@ extern "C" void func_001016E8(void) {
             if (hfr) {
                 const unsigned slack = gt4_hfr_now_us() - waitFrom;
                 const unsigned vs = gt4_hfr_vsyncs();
-                const int missed = hfr_learn(vs, slack);
+                const int missed = hfr_learn(vs, slack) + (gt4port_hfr_steps != 0 && gt4_hfr_test_miss());
                 const int stepped = gt4port_hfr_steps;
                 gt4_hfr_shown(0, n);
                 if (missed && stepped && D_00617D84 == 0) {

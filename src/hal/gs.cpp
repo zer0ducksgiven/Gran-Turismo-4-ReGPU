@@ -1375,6 +1375,14 @@ extern "C" int gt4_hfr_fixed(void) // GT4_HFR_PICTURES (test runs): that many pi
     static const int n = getenv("GT4_HFR_PICTURES") ? atoi(getenv("GT4_HFR_PICTURES")) : 0;
     return n;
 }
+// GT4_HFR_TEST_MISS=k (test runs): every k-th race step counts as a missed VBLANK, so the loop's
+// catch-up path (a step drawn by nobody, the next one's pictures across a two-step gap) runs often
+extern "C" int gt4_hfr_test_miss(void)
+{
+    static const unsigned k = getenv("GT4_HFR_TEST_MISS") ? unsigned(atoi(getenv("GT4_HFR_TEST_MISS"))) : 0u;
+    static unsigned count = 0;
+    return k != 0 && ++count % k == 0;
+}
 // The renderer holds GT4_HFR_BEHIND (default 1) or more finished frames it has not taken: a later
 // picture of the step would only be merged into them and drawn unseen (the GPU the limit)
 extern "C" int gt4_hfr_render_behind(void)

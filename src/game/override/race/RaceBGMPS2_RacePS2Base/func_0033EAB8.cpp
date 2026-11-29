@@ -78,12 +78,19 @@ static inline V *method(char *self, int off) { return (V *)(P(self, 0x64) + off)
    own only when its rig at t ~ 0 gives the matrix t = 0 does and its rig at 1 the last step's (a
    replay camera's rig can match at t ~ 0 for a step and still hold an old view); otherwise the views t = 0 gives at
    this step and the step before are blended, old * t + new * (1 - t) as the game's getters do,
-   unless the camera cut or turned sharply between them (then the current view). */
+   unless the camera cut or turned sharply between them (then the current view). After a step or
+   two the loop drew nothing (its catch-up for a missed VBLANK) the step before is gap steps back:
+   the blend goes over the gap, old * t / gap + new * (1 - t / gap), as the cars' getters (they
+   keep the last step's state, drawn or not) put them t back too; the current view instead put a
+   replay's TV camera, panning after the car, half a step ahead of it (Motegi, a picture with the
+   car jumped 26 pixels). */
 struct HfrCam {
     char *peer;          /* the camera the manager had active */
     unsigned serial;     /* the simulation step `now` belongs to */
     unsigned gap;        /* steps since the last one tracked (drawn) */
     s32 havePrev, rigBad, cut;
+    s32 haveGap;         /* or prev is that camera's view gap (2 or 3) steps back */
+    s32 fresh;           /* the camera just changed: prev is another camera's */
     f32 now[16], prev[16];
     f32 pos[3], vel[3]; /* the camera's position this step and its move since the last */
     unsigned pserial;    /* the projection's step, and its t = 0 one then and the step before */
@@ -140,10 +147,12 @@ static char *hfr_peer(char *cam) {
 static void hfr_track(char *cam, const f32 *now) {
     HfrCam &h = g_hfrCam;
     char *peer = hfr_peer(cam);
-    if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.haveVel = 0, h.serial = gt4port_hfr_serial - 2u, h.rigBad = 0; /* no blend across cameras */
+    if (peer != h.peer) h.peer = peer, h.havePrev = 0, h.haveVel = 0, h.serial = gt4port_hfr_serial - 2u, h.rigBad = 0, h.fresh = 1; /* no blend across cameras */
     if (h.serial != gt4port_hfr_serial) {
         h.gap = gt4port_hfr_serial - h.serial;
         h.havePrev = h.gap == 1u;
+        h.haveGap = !h.fresh && h.gap >= 2u && h.gap <= 3u;
+        h.fresh = 0;
         for (int i = 0; i < 16; i++) h.prev[i] = h.now[i];
         h.serial = gt4port_hfr_serial;
         h.cut = -1;
@@ -164,7 +173,7 @@ static void hfr_track(char *cam, const f32 *now) {
             for (int k = 0; k < 3; k++) d += (p[k] - h.pos[k] - h.vel[k] * g) * (p[k] - h.pos[k] - h.vel[k] * g);
             jump = d > 0.15f * 0.15f * g * g;
         }
-        h.cut = jump || (h.havePrev && hfr_cut(h.prev, now));
+        h.cut = jump || ((h.havePrev || h.haveGap) && hfr_cut(h.prev, now));
         /* after a cut the next step's move is measured afresh */
         if (ok && h.gap <= 3u && !h.cut) for (int k = 0; k < 3; k++) h.vel[k] = (p[k] - h.pos[k]) / (f32)h.gap;
         h.haveVel = ok && h.gap <= 3u && !h.cut && (h.havePrev || h.haveVel);
@@ -254,12 +263,13 @@ static void hfr_view(char *cam, f32 t, f32 own) {
         ((FnF)e->fn)(cam + e->d, t);
         return;
     }
-    if (!h.havePrev) {
+    if (!h.havePrev && !h.haveGap) {
         func_004A74B4(now);
         return;
     }
+    const f32 w = h.havePrev ? t : t / (f32)h.gap;
     f32 m[16];
-    for (int i = 0; i < 16; i++) m[i] = h.prev[i] * t + now[i] * (1.0f - t);
+    for (int i = 0; i < 16; i++) m[i] = h.prev[i] * w + now[i] * (1.0f - w);
     func_004A74B4(m);
 }
 
