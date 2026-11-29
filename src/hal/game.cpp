@@ -53,12 +53,60 @@ static std::map<uint32_t, uint64_t> g_stubCounts;
 // printf-style log line from game code (a debugging aid for overrides)
 extern "C" void gt4_dbg(const char* fmt, ...)
 {
-    char buf[512];
+    char buf[2048];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
     Log("dbg: %s", buf);
+}
+
+// GT4_DIRECT_RACE=course[,car[,race[,camera]]][;course...] (the test hook in the override of
+// func_0010B290: Arcade races straight from boot, one after another; a lone "1" is the default
+// race). Field `field` of race `entry` into out (n bytes; an empty field gets the default); 0 when
+// the variable is not set or the list is done. Defaults: the --race route's race (nurburgring,
+// ka_01, sample_entry_6), camera 2 (the chase view). When the list is done and
+// GT4_DIRECT_EXIT=1, the process ends (the GT4_VIDEO files are complete then).
+extern "C" int gt4_direct_race(int entry, int field, char* out, int n)
+{
+    const char* e = getenv("GT4_DIRECT_RACE");
+    if (!e || !*e || n <= 0)
+        return 0;
+    std::string list(e), one;
+    size_t at = 0;
+    for (int k = 0; k <= entry; k++)
+    {
+        if (at > list.size())
+        {
+            if (field == 0 && getenv("GT4_DIRECT_EXIT"))
+            {
+                Log("direct race: list done after %d races, exiting", entry);
+                ExitProcess(0);
+            }
+            return 0;
+        }
+        const size_t end = std::min(list.find(';', at), list.size());
+        one = list.substr(at, end - at);
+        at = end + 1;
+    }
+    static const char* const defaults[4] = { "nurburgring", "ka_01", "sample_entry_6", "2" };
+    std::string v;
+    size_t f = 0;
+    for (int k = 0; k <= field; k++)
+    {
+        if (f > one.size())
+        {
+            v.clear();
+            break;
+        }
+        const size_t end = std::min(one.find(',', f), one.size());
+        v = one.substr(f, end - f);
+        f = end + 1;
+    }
+    if (v.empty() || (field == 0 && v == "1"))
+        v = field < 4 ? defaults[field] : "";
+    snprintf(out, size_t(n), "%s", v.c_str());
+    return 1;
 }
 
 // Nonzero when address lies in the calling thread's own stack (game code has no Windows headers).

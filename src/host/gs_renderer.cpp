@@ -2649,7 +2649,102 @@ struct SeqShot
     unsigned frame;
     bool between; // an in-between picture
     unsigned fbp, why, merged; // DISPFB's FBP (and DBY << 16), the frame's close (hal::GsClose), frames merged into it
+    int video = 0; // GT4_VIDEO: 1 a picture of the race video, 2 the first of a new race's video
 };
+
+// GT4_VIDEO=fps[,crf]: every race picture (the high frame rate loop's, replays too) goes in order
+// through a pipe to ffmpeg (on PATH, or GT4_FFMPEG), one race_<k>.mp4 per race (a new file after 2 s
+// without race pictures). Every picture is a fixed share of a step with GT4_HFR_PICTURES=n fixed,
+// so fps = 60 * n plays the race at its own speed. A test aid for hidden AI races: the game waits
+// for the writer rather than drop pictures.
+struct VideoJob { int video; UINT w, h; std::vector<uint8_t> rgba; };
+struct
+{
+    std::mutex m;
+    std::condition_variable cv, room;
+    std::vector<VideoJob> queue;
+    bool started = false;
+    int fps = 0, crf = 18;
+} g_video;
+int VideoFps()
+{
+    static const int fps = [] {
+        const char* e = getenv("GT4_VIDEO");
+        if (!e)
+            return 0;
+        g_video.crf = strchr(e, ',') ? atoi(strchr(e, ',') + 1) : 18;
+        return g_video.fps = std::clamp(atoi(e), 1, 1000);
+    }();
+    return fps;
+}
+void VideoWriter()
+{
+    HANDLE in = nullptr, proc = nullptr;
+    UINT w = 0, h = 0;
+    int file = 0;
+    uint64_t pictures = 0;
+    const auto close = [&] {
+        if (!in)
+            return;
+        CloseHandle(in), in = nullptr;
+        WaitForSingleObject(proc, 60000), CloseHandle(proc), proc = nullptr;
+        Log("gs renderer: GT4_VIDEO: race_%03d.mp4 done, %llu pictures", file - 1, (unsigned long long)pictures);
+    };
+    for (;;)
+    {
+        VideoJob job;
+        {
+            std::unique_lock lock(g_video.m);
+            g_video.cv.wait_for(lock, std::chrono::seconds(2), [] { return !g_video.queue.empty(); });
+            if (g_video.queue.empty())
+            {
+                lock.unlock();
+                close(); // (no race pictures for 2 s: the file is finished)
+                continue;
+            }
+            job = std::move(g_video.queue.front());
+            g_video.queue.erase(g_video.queue.begin());
+        }
+        g_video.room.notify_all();
+        if (job.video == 2 || job.w != w || job.h != h)
+            close();
+        if (!in)
+        {
+            SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
+            HANDLE rd = nullptr, wr = nullptr;
+            if (!CreatePipe(&rd, &wr, &sa, 1 << 22))
+                continue;
+            SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);
+            const char* ff = getenv("GT4_FFMPEG");
+            char cmd[1024];
+            snprintf(cmd, sizeof cmd,
+                     "\"%s\" -y -loglevel error -f rawvideo -pix_fmt rgba -s %ux%u -r %d -i - -c:v libx264 -preset veryfast -crf %d -pix_fmt yuv420p race_%03d.mp4",
+                     ff ? ff : "ffmpeg", job.w, job.h, g_video.fps, g_video.crf, file);
+            STARTUPINFOA si{ sizeof si };
+            si.dwFlags = STARTF_USESTDHANDLES;
+            si.hStdInput = rd;
+            si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE), si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+            PROCESS_INFORMATION pi{};
+            if (!CreateProcessA(nullptr, cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+            {
+                Log("gs renderer: GT4_VIDEO: could not start ffmpeg (%lu): %s", GetLastError(), cmd);
+                CloseHandle(rd), CloseHandle(wr);
+                continue;
+            }
+            CloseHandle(rd), CloseHandle(pi.hThread);
+            in = wr, proc = pi.hProcess, w = job.w, h = job.h, pictures = 0;
+            Log("gs renderer: GT4_VIDEO: race_%03d.mp4 (%ux%u, %d fps)", file, w, h, g_video.fps);
+            file++;
+        }
+        DWORD done = 0;
+        if (!WriteFile(in, job.rgba.data(), DWORD(job.rgba.size()), &done, nullptr) || done != job.rgba.size())
+        {
+            Log("gs renderer: GT4_VIDEO: ffmpeg stopped taking pictures");
+            CloseHandle(in), in = nullptr, CloseHandle(proc), proc = nullptr;
+        }
+        pictures++;
+    }
+}
 struct
 {
     std::vector<SeqShot> pending;
@@ -2721,6 +2816,18 @@ void SeqCollect()
                 rgba[i] = 255;
         }
         s.rb.Reset();
+        if (s.video)
+        {
+            std::unique_lock lock(g_video.m);
+            if (!g_video.started)
+                g_video.started = true, std::thread(VideoWriter).detach();
+            g_video.room.wait(lock, [] { return g_video.queue.size() < 32; }); // (the writer behind: wait)
+            g_video.queue.push_back({ s.video, s.w, s.h, std::move(rgba) });
+            lock.unlock();
+            g_video.cv.notify_one();
+            g_seq.pending.erase(g_seq.pending.begin() + k);
+            continue;
+        }
         {
             std::lock_guard lock(g_seq.m);
             g_seq.ready.emplace_back(std::move(s), std::move(rgba));
@@ -3712,7 +3819,20 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (!told)
                 told = true, Log("gs renderer: GT4_SHOT_SEQ skips pictures, %zu waiting to be written", seqQueued);
         }
-        else if (seqLeft > 0 && now >= seqFrom)
+        // GT4_VIDEO: a race picture (the race loop showed one in the last 0.2 s) when no
+        // GT4_SHOT_SEQ run is taking it
+        int video = 0;
+        if (VideoFps() && !(seqLeft > 0 && now >= seqFrom) && !shadow)
+        {
+            const int64_t at = hal::HfrRaceAt(), nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            static int64_t lastVideo = 0;
+            if (at && nowNs - at < 200000000)
+            {
+                video = lastVideo && nowNs - lastVideo < 2000000000 ? 1 : 2;
+                lastVideo = nowNs;
+            }
+        }
+        if (video || (seqLeft > 0 && now >= seqFrom && seqQueued <= 150))
         {
             const UINT sc = Scale(), w = UINT(srcW) * sc, h = UINT(srcH) * sy;
             const UINT pitch = (w * 4 + 255) & ~255u;
@@ -3733,8 +3853,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_BOX box{ UINT(x0) * sc, UINT(y0) * sy, 0, UINT(x0) * sc + w, UINT(y0) * sy + h, 1 };
                 g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
                 static int seqIndex = 0;
-                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, seqIndex++, now, unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) });
-                seqLeft--;
+                g_seq.pending.push_back({ std::move(rb), 0, w, h, pitch, video ? -1 : seqIndex++, now, unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged), video });
+                if (!video)
+                    seqLeft--;
                 g_seq.left = seqLeft;
             }
         }
