@@ -1383,6 +1383,13 @@ extern "C" int gt4_hfr_test_miss(void)
     static unsigned count = 0;
     return k != 0 && ++count % k == 0;
 }
+// GT4_HFR_TEST_FLAT=1 (test): every picture of a race step drawn at t = 0, the same moment (a
+// t-dependent glitch then goes; the step's pictures pair up as identical Mid and next Tick)
+extern "C" int gt4_hfr_test_flat(void)
+{
+    static const bool on = getenv("GT4_HFR_TEST_FLAT") != nullptr;
+    return on;
+}
 // The renderer holds GT4_HFR_BEHIND (default 1) or more finished frames it has not taken: a later
 // picture of the step would only be merged into them and drawn unseen (the GPU the limit)
 extern "C" int gt4_hfr_render_behind(void)

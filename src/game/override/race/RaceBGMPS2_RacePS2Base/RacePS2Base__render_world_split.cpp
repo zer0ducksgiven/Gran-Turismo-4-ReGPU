@@ -167,9 +167,8 @@ extern "C" void RacePS2Base__render_world_split(char *arg0, char *arg1, s32 arg2
     func_003985A0(temp_s3, temp_s6);
     temp_a1 = M2C_FIELD(temp_s3, s32 *, 0x10);
     if (!hasFlag(0x400000, temp_a1)) {
-        int enabled = 0; if (hasFlag(0x8000, temp_a1)) enabled = 1;
-        temp_v0_6 = M2C_FIELD(arg0, char **, 0x64) + 0x3F0;
-        M2C_FIELD(temp_v0_6, void (**)(char *, bool, f32), 4)(arg0 + M2C_FIELD(temp_v0_6, s16 *, 0), enabled, 0);
+        temp_v0_6 = M2C_FIELD(arg0, char **, 0x64) + 0x3F0; /* port: RacePS2Base__virtual_125 takes (self, t) (the 0x8000 flag the MIPS left in a1 is unread) */
+        M2C_FIELD(temp_v0_6, void (**)(char *, f32), 4)(arg0 + M2C_FIELD(temp_v0_6, s16 *, 0), 0.0f);
     }
     if (hasFlag(0x200000, M2C_FIELD(temp_s3, s32 *, 0x10))) { if (!hasFlag(0x400000, M2C_FIELD(temp_s3, s32 *, 0x10))) {
         temp_v0_7 = M2C_FIELD(arg0, char **, 0x64) + 0x3F8;

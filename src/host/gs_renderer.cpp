@@ -3333,6 +3333,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 for (size_t k = i; k < j && !hit; k++)
                     hit = covers(f.prims[k]);
                 hit = hit && (onlyTbp < 0 || (textured && int(p0.tex0 & 0x3FFF) == onlyTbp));
+                // GT4_PRIMLOG_ALPHA=hex: only the runs blended with that ALPHA register (GT4's light flares: 48), with their vertices
+                static const long long vertsAlpha = getenv("GT4_PRIMLOG_ALPHA") ? strtoll(getenv("GT4_PRIMLOG_ALPHA"), nullptr, 16) : -1;
+                hit = hit && (vertsAlpha < 0 || (blend && (long long)p0.alpha == vertsAlpha));
                 if (hit && (x1 - x0) * (y1 - y0) >= minArea) {
                 Log("primlog: %4u prims type %d fbp %u fbw %u fpsm %X mask %08X zbp %u zpsm %X zmsk %u | tme %d tbp %u tbw %u psm %X tw %u th %u tex %d fb %d tcc %d tfx %d rgba %08X | abe %d alpha %llX test %llX | box %.0f,%.0f-%.0f,%.0f",
                     unsigned(j - i), p0.type, unsigned(p0.frame & 0x1FF) * 32, unsigned((p0.frame >> 16) & 0x3F), unsigned((p0.frame >> 24) & 0x3F),
@@ -3351,7 +3354,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 // GT4_PRIMLOG_VERTS=tbp: every vertex of the runs textured from that base (x, y, z, s, t, q, colour, fog, PRIM)
                 static const int vertsTbp = getenv("GT4_PRIMLOG_VERTS") ? atoi(getenv("GT4_PRIMLOG_VERTS")) : -1;
-                if ((textured && int(p0.tex0 & 0x3FFF) == vertsTbp) || pix[0] >= 0)
+                if ((textured && int(p0.tex0 & 0x3FFF) == vertsTbp) || pix[0] >= 0 || vertsAlpha >= 0)
                     for (size_t k = i; k < j; k++)
                         for (int n = 0; n < f.prims[k].count && (pix[0] < 0 || covers(f.prims[k])); n++)
                         {

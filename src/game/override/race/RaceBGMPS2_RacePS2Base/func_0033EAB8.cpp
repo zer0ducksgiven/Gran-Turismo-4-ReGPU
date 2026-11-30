@@ -410,7 +410,11 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
         func_003B7B68(rb, 0);
         func_003B80E8(rb, buf);
         func_003985A0(scene, rb);
-        { bool on = hasFlag(scene, 0x8000); V *e = method(self, 0x3F0); ((FnIF)e->fn)(self + e->d, on, t); }
+        /* port: the lights pass (RacePS2Base__virtual_125) takes (self, t): the MIPS call also left
+           the scene's 0x8000 flag in a1, which it never reads. Called as (self, on, t), t went
+           into the wrong register here and the lights were placed at a stale time: in HFR
+           in-between pictures their flares sat off the headlights and their glow flickered. */
+        { V *e = method(self, 0x3F0); ((FnF)e->fn)(self + e->d, t); }
         if (hasFlag(scene, 0x200000)) { V *e = method(self, 0x3F8); ((Fn)e->fn)(self + e->d); }
         func_003B8848(rb);
         if (!Pitmen__isNotRenderOthersPeriod(self + 0x3628, index)) func_003C2838(self + 0x3238);

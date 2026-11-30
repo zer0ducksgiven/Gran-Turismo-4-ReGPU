@@ -84,6 +84,7 @@ extern "C" int gt4_hfr_on(void);
 extern "C" unsigned gt4_hfr_vsyncs(void);
 extern "C" int gt4_hfr_fixed(void);
 extern "C" int gt4_hfr_test_miss(void); /* GT4_HFR_TEST_MISS (src/hal/gs.cpp) */
+extern "C" int gt4_hfr_test_flat(void); /* GT4_HFR_TEST_FLAT (src/hal/gs.cpp) */
 extern "C" unsigned gt4_hfr_display_cap(void);
 extern "C" void gt4_hfr_shown(int k, int n);
 extern "C" unsigned gt4_hfr_now_us(void);
@@ -203,7 +204,7 @@ extern "C" void func_001016E8(void) {
             gt4port_hfr_steps = 0;
             func_00100E40((s32)D_00617CB8); /* func_00101400: the update list, */
             const int n = hfr && gt4port_hfr_steps != 0 ? hfr_pictures() : 1;
-            gt4port_hfr_t = (float)(n - 1) / (float)n;
+            gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : (float)(n - 1) / (float)n;
             func_00100EA0(D_00617CF8);      /* then the render list */
             gt4port_hfr_t = 0.0f;
             func_00107840();
@@ -246,7 +247,7 @@ extern "C" void func_001016E8(void) {
                    next VBLANK has come (they would be late) */
                 int shown = 1;
                 for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs && !gt4_hfr_render_behind(); k++) {
-                    gt4port_hfr_t = (float)(n - 1 - k) / (float)n;
+                    gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : (float)(n - 1 - k) / (float)n;
                     func_004A0690();
                     func_001077F8();
                     func_00100EA0(D_00617CF8);
