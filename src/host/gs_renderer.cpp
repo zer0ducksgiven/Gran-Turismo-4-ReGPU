@@ -1128,6 +1128,15 @@ void PrecompilePsos();
 size_t PsoKeyCount();
 UINT ScaleY();
 
+// The renderer's first Init says it is still starting (hal::GsRendererAlive: the GS holds the boot's
+// frames for it, 10 s past the last word); a retry of one that failed says nothing
+bool g_firstInit = false;
+void AliveIfFirst()
+{
+    if (g_firstInit)
+        hal::GsRendererAlive();
+}
+
 bool Init()
 {
     g_r.device = RenderDevice();
@@ -1201,6 +1210,7 @@ bool Init()
             while (left)
             {
                 boot.Show("COMPILING SHADERS", kCodes - left, true);
+                AliveIfFirst();
                 PresenterPump(); // (this is the window's thread: it must answer, or it ghosts)
                 Sleep(5);
             }
@@ -1290,6 +1300,7 @@ bool Init()
         while (g_act.aheadRunning)
         {
             boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", 6 + g_act.aheadDone, g_act.aheadMade > 2);
+            AliveIfFirst();
             if (boot.shown)
                 PresenterPump();
             Sleep(2);
@@ -2951,8 +2962,18 @@ double InLagNs();
 
 void GsRendererFrame()
 {
-    if (!g_r.ready && !Init())
-        return;
+    // (the first try says the renderer is coming, so the GS holds the boot's frames for it; one
+    // failing and tried again each frame does not, or it would hold the game for good)
+    if (!g_r.ready)
+    {
+        static bool tried = false;
+        g_firstInit = !std::exchange(tried, true);
+        AliveIfFirst();
+        const bool up = Init();
+        g_firstInit = false;
+        if (!up)
+            return;
+    }
     hal::GsFrame f;
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);

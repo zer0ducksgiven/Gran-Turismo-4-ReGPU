@@ -83,6 +83,7 @@ struct GsFrame
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
 bool GsTakeFrame(GsFrame& out);
+void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
 void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a

@@ -961,6 +961,7 @@ uint64_t g_lastPriv[4];
 uint64_t g_syncWant = 0, g_syncGot = 0;
 std::condition_variable g_syncCv;
 std::chrono::steady_clock::time_point g_lastTake{}; // when the renderer last took a frame (none running: nothing to wait for)
+std::chrono::steady_clock::time_point g_rendererAlive{}; // when the renderer, still starting, last said so (GsRendererAlive)
 void FinishBuilding(std::unique_lock<std::mutex>& lock);
 // The primitive arrays are some 12 MB a frame: allocated anew, each frame's first touch of every
 // page faulted (a fresh zero page from the system), on the GS thread. They go round instead.
@@ -1209,10 +1210,13 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // running: nothing to wait for). One wait of half a second let a renderer slower than that
     // (three instances on one GPU as a race starts) fall behind for good, each merged frame
     // bigger and slower to draw, until a merge of millions of primitives ran out of memory.
+    // A renderer still starting (GsRendererAlive: ~1.5 s with no shader cache) counts as drawing:
+    // the boot's frames merged unheld until it took its first, 1.8M primitives in 80 frames, and
+    // the doubled array ran out of the 32-bit address space (bad_alloc, 1 cold boot in 3).
     if (g_haveDone && g_doneFrames >= 4)
     {
         GsBusyPause();
-        while (g_haveDone && std::chrono::steady_clock::now() - g_lastTake < std::chrono::seconds(10))
+        while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < std::chrono::seconds(10))
             g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone; });
         GsBusyResume();
     }
@@ -1327,6 +1331,12 @@ void GsRecycle(GsFrame& done)
     std::lock_guard lock(g_mutex);
     if (g_primPool.size() < 3)
         g_primPool.push_back(std::move(done.prims));
+}
+
+void GsRendererAlive()
+{
+    std::lock_guard lock(g_mutex);
+    g_rendererAlive = std::chrono::steady_clock::now();
 }
 
 bool GsTakeFrame(GsFrame& out)
