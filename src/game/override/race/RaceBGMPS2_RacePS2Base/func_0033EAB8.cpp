@@ -14,9 +14,9 @@ typedef void (*FnF)(char *, f32);
 typedef void (*FnP)(char *, void *);
 typedef void (*FnPF)(char *, void *, f32);
 typedef void (*FnPI)(char *, void *, s32);
-/* port: render_cars (slot 0x378) also reads t0, which the MIPS leaves holding this function's
-   car argument (-1 from render_world: every car); natively it is passed as the fifth int */
-typedef void (*FnPPIIF)(char *, void *, void *, s32, s32, f32);
+/* port: slot 0x378 is render_reflection (self, buf, aux, flag, t): the MIPS sets a0-a3 and f12
+   only, so the car argument must not go in front of t (it read the -1 as t, a NaN) */
+typedef void (*FnPPIF)(char *, void *, void *, s32, f32);
 typedef void (*FnPPPF)(char *, void *, void *, void *, f32);
 typedef void (*FnPIIIF)(char *, void *, s32, s32, s32, f32);
 typedef void (*FnIF)(char *, s32, f32);
@@ -342,7 +342,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
         func_00342470(buf);
         { V *e = method(self, 0x370); ((FnPI)e->fn)(self + e->d, cam, I(self, 0xE334)); }
         if (I(self, 0xE34C)) func_001079C8(0, 0);
-        { V *e = method(self, 0x378); ((FnPPIIF)e->fn)(self + e->d, buf, aux, I(self, 0xE334), car, t); }
+        { V *e = method(self, 0x378); ((FnPPIF)e->fn)(self + e->d, buf, aux, I(self, 0xE334), t); }
     }
     func_00397D48(scene);
     func_00342580(buf, F(scene, 0x3C), 1.0f);

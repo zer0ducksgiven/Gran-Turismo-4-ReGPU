@@ -138,8 +138,8 @@ extern "C" void RacePS2Base__render_world_split(char *arg0, char *arg1, s32 arg2
     ModelSet2__texLOD(0);
     if (hasFlag(0x01000000, M2C_FIELD(temp_s3, s32 *, 0x10))) {
         temp_v0_3 = M2C_FIELD(arg0, char **, 0x64) + 0x378;
-        /* port: render_cars(buf, aux, view, car, t) natively; the MIPS leaves t0 (car) as it was: every car */
-        M2C_FIELD(temp_v0_3, void (**)(char *, void *, void *, int, int, f32), 4)(arg0 + M2C_FIELD(temp_v0_3, s16 *, 0), ((s8 *)&sp_), &sp_.sp80, 1, -1, 0.0f);
+        /* port: slot 0x378 is render_reflection (self, buf, aux, flag, t); the MIPS sets a0-a3 and f12 only */
+        M2C_FIELD(temp_v0_3, void (**)(char *, void *, void *, int, f32), 4)(arg0 + M2C_FIELD(temp_v0_3, s16 *, 0), ((s8 *)&sp_), &sp_.sp80, 1, 0.0f);
     }
     func_00397D48(temp_s3);
     func_00342580(((s8 *)&sp_), M2C_FIELD(temp_s3, f32 *, 0x3C), 1.0f);
