@@ -158,10 +158,20 @@ float4 Sampled(float2 uv, float q) {
             float2 dim = m6.xy * m3.xy;
             float2 d = clamp(float2(abs(g_dx.x) + abs(g_dy.x), abs(g_dx.y) + abs(g_dy.y)) * dim, 1.0, 4.0);
             int2 n = int2(ceil(d - 0.01));
+            // CLAMP keeps the taps inside TW x TH (1) or MINU..MAXU, MINV..MAXV (2), not the whole
+            // target: Motegi's sun glare reads a 64 x 64 corner of a wider target at u 64.5, and the
+            // texels past it darkened the screen's right edge
+            float2 lo = 0, hi = m6.xy;
+            const uint wms = uint(m3.z) & 3, wmt = uint(m3.z) >> 2;
+            if (wms == 1) hi.x = min(hi.x, m1.x);
+            if (wms == 2) lo.x = m4.x, hi.x = min(hi.x, m4.y + 1.0);
+            if (wmt == 1) hi.y = min(hi.y, m1.y);
+            if (wmt == 2) lo.y = m4.z, hi.y = min(hi.y, m4.w + 1.0);
+            lo = lo * m3.xy + 0.5, hi = max(hi * m3.xy - 0.5, lo);
             float4 acc = 0;
             for (int ty = 0; ty < n.y; ty++)
                 for (int tx = 0; tx < n.x; tx++)
-                    acc += tex.SampleLevel(sampL, uv + ((float2(tx, ty) + 0.5) / float2(n) - 0.5) * d / dim, 0);
+                    acc += tex.SampleLevel(sampL, clamp(uv * dim + ((float2(tx, ty) + 0.5) / float2(n) - 0.5) * d, lo, hi) / dim, 0);
             return acc / float(n.x * n.y);
         }
         float2 f = uv * m6.xy - 0.5;
