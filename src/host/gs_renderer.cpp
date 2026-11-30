@@ -292,6 +292,15 @@ struct BV { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; };
 // A grown Z buffer: the old one's depths (t0), pixel for pixel, by a triangle over the viewport
 float4 depthvs(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }
 float depthps(float4 p : SV_Position) : SV_Depth { return tex.Load(int3(p.xy, 0)).r; }
+// A Z buffer read as a texture of its own Z format, drawn into the Z buffer at FBP (ZCopy): the source
+// depth (t0) at the sample the UVs point at (m6.xy the texture target's GS size, m3.xy its samples per
+// GS pixel), point sampled as the copies are
+float zcopyps(P i) : SV_Depth {
+    uint w, h;
+    tex.GetDimensions(w, h);
+    int2 p = int2(floor(i.t.xy / i.t.z * m6.xy * m3.xy));
+    return tex.Load(int3(clamp(p, int2(0, 0), int2(w, h) - 1), 0)).r;
+}
 // A readback's GS pixels: each one's first texel (m0.xy the scale, m0.zw the rectangle's corner),
 // as FinishReadbacks took them from a copy at the render scale
 float4 pickps(float4 p : SV_Position) : SV_Target { return tex.Load(int3(uint2(p.xy) * uint2(m0.xy) + uint2(m0.zw), 0)); }
@@ -379,6 +388,7 @@ struct Renderer
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> psoBlit;
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
+    ComPtr<ID3D12PipelineState> psoZCopy;     // a Z buffer read as a texture into the Z buffer at FBP
     ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
     std::map<uint32_t, ComPtr<ID3D12PipelineState>> pso; // by blend equation, ZTST, Z write, channel mask: made when first used
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
@@ -1162,8 +1172,9 @@ bool Init()
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
-    static const char* const kEntries[7][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" } };
-    constexpr int kCodes = 7;
+    static const char* const kEntries[8][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+                                                { "zcopyps", "ps_5_0" } };
+    constexpr int kCodes = 8;
     ComPtr<ID3DBlob> codes[kCodes];
     BootScreen boot;
     boot.total = uint32_t(kCodes + PsoKeyCount());
@@ -1248,6 +1259,14 @@ bool Init()
         dd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&dd, IID_PPV_ARGS(&g_r.psoDepthCopy)), "depth copy PSO"))
             return false;
+        if (auto zps = codes[7]) // ZCopy: the GS's vertices, the depths out
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC zd = dd;
+            zd.InputLayout = pd.InputLayout;
+            zd.VS = pd.VS;
+            zd.PS = { zps->GetBufferPointer(), zps->GetBufferSize() };
+            Check(g_r.device->CreateGraphicsPipelineState(&zd, IID_PPV_ARGS(&g_r.psoZCopy)), "Z copy PSO");
+        }
         // (StartReadbacks: without it, readbacks copy at the render scale)
         if (auto pps = codes[6])
         {
@@ -3416,6 +3435,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
                 Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             }
+            // A Z buffer read as a texture of its own Z format (PSMZ32/24/16/16S) into a frame buffer of
+            // that format: on the GS both are local memory, so the frame buffer is then a Z buffer of those
+            // depths. Here Z buffers are their own resources, so the copy is also drawn into the Z buffer at
+            // FBP. GT4's wet-weather spray copies the scene's depths 0 -> 13376 and halves them into 12224,
+            // the Z buffer its particles test GEQUAL against: without this they were tested against an empty
+            // one and the mist covered the cars (the PS2 leaves it off them, in blocks).
+            const uint32_t fpsm = uint32_t((p0.frame >> 24) & 0x3F);
+            const bool zcopy = fb && !selfTex && !blend && !mem && atst == 1 && g_r.psoZCopy && (fpsm & 0x30) == 0x30 && uint32_t((p0.tex0 >> 20) & 0x3F) == fpsm &&
+                               uint32_t(p0.fbTex) != fbp && (tfx == 1 || (tfx == 0 && (p0.v[0].rgba & 0xFFFFFF) == 0x808080)) && (uint32_t(p0.frame >> 32) & 0xFFFFFF) == 0 &&
+                               Find(g_r.depths, g_r.depthAt, uint32_t(p0.fbTex) / 32, false) != nullptr;
             if (used > first)
             {
                 // RT1: the target's alpha bytes when the draw writes alpha, else a sink
@@ -3491,6 +3520,33 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : FloorBias(eq, p0.alpha) };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
                     g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(used - first, 1, 0, 0);
+                    if (zcopy && !failing)
+                    {
+                        Depth& zd = DepthFor(uint32_t(p0.frame & 0x1FF), list, needW, needH);
+                        GrowDepth(list, zd, needW, needH); // (sets its own pipeline, targets, viewport and table 1)
+                        Depth& zs = DepthFor(uint32_t(p0.fbTex) / 32, list, needW, needH);
+                        const UINT zsrv = AllocSrv();
+                        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+                        sd.Format = DXGI_FORMAT_R32_FLOAT;
+                        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                        sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                        sd.Texture2D.MipLevels = 1;
+                        g_r.device->CreateShaderResourceView(zs.tex.Get(), &sd, SrvCpu(zsrv));
+                        g_r.deadSrv[g_r.frame].push_back(zsrv);
+                        DepthBarrier(list, zs.tex.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                        const D3D12_CPU_DESCRIPTOR_HANDLE zdsv = Dsv(zd.dsv);
+                        list->OMSetRenderTargets(0, nullptr, FALSE, &zdsv);
+                        const D3D12_RECT zrect{ rect.left, rect.top, std::min(rect.right, LONG(zd.w * s)), std::min(rect.bottom, LONG(zd.h * sy)) };
+                        list->RSSetViewports(1, &vp);
+                        list->RSSetScissorRects(1, &zrect);
+                        list->SetPipelineState(g_r.psoZCopy.Get());
+                        list->SetGraphicsRootDescriptorTable(1, SrvGpu(zsrv));
+                        g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(used - first, 1, 0, 0);
+                        DepthBarrier(list, zs.tex.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+                        static int told = 0;
+                        if (told < 4)
+                            told++, Log("gs renderer: Z buffer %u read as a texture into the Z buffer at %u", uint32_t(p0.fbTex), fbp);
+                    }
                 }
             }
             i = std::max(j, i + 1);
