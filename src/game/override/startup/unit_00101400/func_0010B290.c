@@ -137,7 +137,8 @@ static int direct_race(void)
     str_copy(b + 4, course, 0x40);
     func_0043A220(b + 4, race); /* (its buffer is at +0x40 of the object: the block's +0x44) */
     { int i; const unsigned char *src = kBlock;
-      for (i = 0; i < (int)(sizeof kDirt / sizeof kDirt[0]); i++) if (str_eq(course, kDirt[i])) src = kDirtBlock;
+      const char *base = (course[0] == 'r' && course[1] == '_') ? course + 2 : course; /* reverse layouts */
+      for (i = 0; i < (int)(sizeof kDirt / sizeof kDirt[0]); i++) if (str_eq(base, kDirt[i])) src = kDirtBlock;
       for (i = 0; i < (int)sizeof kBlock; i++) b[0xC4 + i] = (char)src[i]; }
     func_004307D0((long long *)(b + 0xD8), car);
     *(int *)(b + 0x39DA4) = to_int(cam);

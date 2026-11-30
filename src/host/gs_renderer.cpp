@@ -1273,7 +1273,7 @@ bool Init()
         {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC zd = dd;
             zd.InputLayout = pd.InputLayout;
-            zd.VS = pd.VS;
+            zd.VS = g_r.pd.VS; // the GS vertex shader (pd's VS is the blit's by now: GS pixels taken as clip space drew almost nothing)
             zd.PS = { zps->GetBufferPointer(), zps->GetBufferSize() };
             Check(g_r.device->CreateGraphicsPipelineState(&zd, IID_PPV_ARGS(&g_r.psoZCopy)), "Z copy PSO");
         }
