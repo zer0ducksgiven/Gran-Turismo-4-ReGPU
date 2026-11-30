@@ -4034,6 +4034,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x0038F408u, "iiif" },
     { 0x003904E8u, "iif" },
     { 0x00390570u, "iif" },
+    { 0x003905B0u, "iif" },
     { 0x00390660u, "iiif" },
     { 0x00390728u, "iiif" },
     { 0x00390770u, "iiiif" },

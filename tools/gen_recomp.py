@@ -228,6 +228,9 @@ SIG_EXTRA = {
     # func_0042C348 (motion evaluation by time t and frame position p): its C callers pass
     # (motion, index, target, t, p); t in f12 goes on to getElement untouched
     0x0042C348: ("i", "iiiff"),
+    # RaceCarModel__virtual_34 (car slot 0x118, the reflected car's placement): (self, t); t in f12
+    # goes on to func_004596A8 and the state getter. Called from render_reflection_cars.
+    0x003905B0: ("i", "if"),
     # CarGeometry's getters forward to the NormalCarGeometry virtual with f12 untouched: it is
     # an angle argument where that implementation (or what it calls first) reads f12
     0x0038DCD8: ("i", "i"),  # CarGeometry__GetNumCrew
