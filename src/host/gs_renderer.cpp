@@ -4053,6 +4053,7 @@ struct InState
     std::vector<float> placeMoved;
     std::vector<uint32_t> fRuns; // this frame's batch runs with the frame before's of their batch: start, length, run
     std::vector<uint32_t> left;  // this frame's 3D primitives left unpaired (for the shared vertices)
+    std::vector<uint32_t> strays; // of those, the ones sharing no vertex with a paired one
     struct Part { std::vector<Pair> pairs; std::vector<uint32_t> batchPaired, left; } parts[kInParts]; // (InWorkers' parts)
     double costNs = 0;         // a picture's cost (drawing and presenting), smoothed
     double lagNs = 0;           // a frame's arrival after its VBLANK, smoothed
@@ -4755,6 +4756,88 @@ bool InProf()
     return prof;
 }
 
+// The strays (3D primitives with neither a partner nor a vertex shared with a paired one: a model
+// streaming in, its batches split anew each frame) move with the paired depth-writing ones around
+// them on the screen, in the same target. Drawn where they are, a decal over a body that moved
+// failed its depth test in the in-betweens: the Shell lettering of a dealer's car blinked out as
+// it loaded. A decal (no depth write) takes the nearest depth move around it, so it stays on top.
+// The moves in a table of 16-pixel cells, fixed and cleared by generation (no heap churn a frame).
+struct MotionCell { uint64_t key; uint32_t gen, n; double dx, dy, dz, dzMax; };
+constexpr uint32_t kMotionCells = 1u << 15;
+MotionCell g_motion[kMotionCells];
+uint32_t g_motionGen = 0;
+
+MotionCell* MotionFind(uint64_t k, bool add)
+{
+    for (uint32_t i = uint32_t((k * 0x9E3779B97F4A7C15ull) >> 49), n = 0; n < 64; i = (i + 1) & (kMotionCells - 1), n++)
+    {
+        MotionCell& c = g_motion[i];
+        if (c.gen != g_motionGen)
+        {
+            if (!add)
+                return nullptr;
+            c = { k, g_motionGen, 0, 0.0, 0.0, 0.0, -1e300 };
+            return &c;
+        }
+        if (c.key == k)
+            return &c;
+    }
+    return nullptr;
+}
+
+int MotionCellOf(float v) { return int(std::floor(std::clamp(v, -8192.0f, 8191.0f) / 16.0f)); }
+uint64_t MotionKey(uint32_t fbp, int cx, int cy) { return (uint64_t(fbp) << 32) | (uint64_t(uint16_t(cx)) << 16) | uint16_t(cy); }
+
+void MoveStrays(const hal::GsFrame& f)
+{
+    g_motionGen++;
+    for (const InState::Pair& q : g_in.pairs)
+    {
+        const hal::GsPrim& b = f.prims[q.i];
+        if (!b.batch || ((b.zbuf >> 32) & 1))
+            continue;
+        const uint32_t fbp = uint32_t(b.frame & 0x1FF);
+        for (int k = 0; k < b.count; k++)
+            if (MotionCell* c = MotionFind(MotionKey(fbp, MotionCellOf(q.to[k].x), MotionCellOf(q.to[k].y)), true))
+            {
+                const double dz = double(q.from[k].z) - double(q.to[k].z);
+                c->n++, c->dx += double(q.from[k].x) - double(q.to[k].x), c->dy += double(q.from[k].y) - double(q.to[k].y), c->dz += dz;
+                c->dzMax = std::max(c->dzMax, dz);
+            }
+    }
+    for (const uint32_t i : g_in.strays)
+    {
+        const hal::GsPrim& b = f.prims[i];
+        const bool decal = (b.zbuf >> 32) & 1;
+        const uint32_t fbp = uint32_t(b.frame & 0x1FF);
+        InState::Pair q;
+        q.i = i;
+        int k = 0;
+        for (; k < b.count; k++)
+        {
+            // the cells around the vertex, wider until a few paired vertices (at most 9 cells out)
+            const int cx = MotionCellOf(b.v[k].x), cy = MotionCellOf(b.v[k].y);
+            uint32_t n = 0;
+            double dx = 0.0, dy = 0.0, dz = 0.0, dzMax = -1e300;
+            for (int r = 1; r <= 9 && n < 6; r += 2)
+            {
+                n = 0, dx = dy = dz = 0.0, dzMax = -1e300;
+                for (int y = cy - r; y <= cy + r; y++)
+                    for (int x = cx - r; x <= cx + r; x++)
+                        if (const MotionCell* c = MotionFind(MotionKey(fbp, x, y), false))
+                            n += c->n, dx += c->dx, dy += c->dy, dz += c->dz, dzMax = std::max(dzMax, c->dzMax);
+            }
+            if (!n)
+                break;
+            q.to[k] = q.from[k] = b.v[k];
+            q.from[k].x = float(double(b.v[k].x) + dx / n), q.from[k].y = float(double(b.v[k].y) + dy / n);
+            q.from[k].z = uint32_t(std::clamp(double(b.v[k].z) + (decal ? dzMax : dz / n), 0.0, 4294967295.0));
+        }
+        if (k == b.count)
+            g_in.pairs.push_back(q);
+    }
+}
+
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
 {
     const hal::GsFrame& p = g_in.prev;
@@ -5015,6 +5098,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             }
         });
     }
+    g_in.strays.clear();
     for (const uint32_t i : g_in.left)
     {
         const hal::GsPrim& b = f.prims[i];
@@ -5028,7 +5112,10 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             at[k] = *m - 1;
         }
         if (k < b.count)
+        {
+            g_in.strays.push_back(i);
             continue;
+        }
         bool same = true;
         InState::Pair q;
         q.i = i;
@@ -5049,6 +5136,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         if (!same)
             g_in.pairs.push_back(q);
     }
+    if (!g_in.strays.empty())
+        MoveStrays(f);
     const auto planT3 = std::chrono::steady_clock::now();
     static const bool timing = getenv("GT4_INB_TIMING") != nullptr;
     if (timing)
