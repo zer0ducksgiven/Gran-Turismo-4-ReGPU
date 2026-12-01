@@ -282,17 +282,17 @@ DWORD WINAPI ExecWatchThread(LPVOID)
     }
 }
 // Debug: game code (a temporary override) hands over an address to write-watch in every thread, for heap
-// objects whose address moves from run to run. Needs GT4_WATCH_VPTR=0:0:0 so the arming thread runs; the
-// first call wins. Logged like GT4_WATCH=abs: (GT4_WATCH_AFTER / GT4_WATCH_VAL filter).
+// objects whose address moves from run to run. The calling thread is armed at once (a write right after
+// the call is caught); the watch thread then arms the rest. The first call wins. Logged like
+// GT4_WATCH=abs: (GT4_WATCH_AFTER / GT4_WATCH_VAL filter).
 extern "C" void gt4_watch_set(unsigned addr)
 {
-    if (g_execDataAddr)
+    if (g_execDataAddr || g_watchAbs)
         return;
     g_watchAbs = addr;
     g_watchOffset = 1;
-    g_execDataOwner = 0;
-    g_execDataAddr = addr;
     Log("watch: game asked to watch %08X", addr);
+    RaiseException(kWatchArm, 0, 0, nullptr);
 }
 void ExecWatchStart()
 {
