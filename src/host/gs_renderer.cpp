@@ -4048,6 +4048,7 @@ struct InState
     // the frame before's it may pick; how far each one paired in place moved
     FlatMap batchRun;
     std::vector<uint32_t> runStart, runLen, orphans; // (orphans: this frame's new batches, start and length)
+    std::vector<float> runMoveX, runMoveY; // (the moves of the runs paired in place: the scene's, by median)
     std::vector<uint8_t> runClaimed;
     std::vector<uint8_t> search, listed;
     std::vector<float> placeMoved;
@@ -4293,6 +4294,27 @@ uint32_t LineUp(const hal::GsFrame& p, const hal::GsFrame& f, uint32_t s, uint32
     return lined;
 }
 
+// whether the frame before's run p[s, s + len) shows the same image as this frame's f[i, i + len):
+// the texels of each textured triangle whose texture differs from the one before it. The world
+// map's country flags are one model each drawn with its own flag through one texture slot, so by
+// shape and state any flag lines up with any other, and an in-between swung a flag's triangles
+// across to its neighbour (torn flags); the event rings share their ring texture and differ only
+// in the inset flag (American Events swung in from European Events as it came on screen).
+bool SameImage(const hal::GsFrame& p, uint32_t s, const hal::GsFrame& f, uint32_t i, uint32_t len)
+{
+    const hal::GsPrim* last = nullptr;
+    for (uint32_t k = 0; k < len; k++)
+    {
+        const hal::GsPrim &a = p.prims[s + k], &b = f.prims[i + k];
+        if (!Textured(b) || (last && last->tex0 == b.tex0 && last->tex1 == b.tex1 && last->clamp == b.clamp))
+            continue;
+        last = &b;
+        if (Textured(a) && !SameTexels(p, a, f, b))
+            return false;
+    }
+    return true;
+}
+
 // 3D batches in place. A VU1 batch (GsPrim::batch: its program and data, unique within a frame)
 // drawn with as many triangles as the frame before drew in it is the same model with the same
 // culling: its k-th triangle is the frame before's k-th, its vertex number (vtx) too. Those
@@ -4391,6 +4413,28 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
     });
     size_t placed = placedAll.load();
     g_runsUnlined = unlinedAll.load();
+    // the scene's move: the median of the runs paired in place (each its first vertex). A new batch
+    // goes only where it moved about as the scene did: by shape, state and texels one event ring is
+    // another, and American Events coming on screen took European Events' ring 128 pixels off
+    // (swung in from it). Few runs paired in place (a model all new): any move, as before.
+    g_in.runMoveX.clear(), g_in.runMoveY.clear();
+    for (size_t x = 0; x < g_in.fRuns.size(); x += 3)
+    {
+        const uint32_t i = g_in.fRuns[x];
+        if (g_in.search[i] || g_in.partner[i] < 0)
+            continue;
+        const hal::GsVertex &a = p.prims[size_t(g_in.partner[i])].v[0], &b = f.prims[i].v[0];
+        g_in.runMoveX.push_back(b.x - a.x), g_in.runMoveY.push_back(b.y - a.y);
+    }
+    const bool sceneKnown = g_in.runMoveX.size() >= 4;
+    float sceneX = 0.0f, sceneY = 0.0f;
+    if (sceneKnown)
+    {
+        const size_t mid = g_in.runMoveX.size() / 2;
+        std::nth_element(g_in.runMoveX.begin(), g_in.runMoveX.begin() + ptrdiff_t(mid), g_in.runMoveX.end());
+        std::nth_element(g_in.runMoveY.begin(), g_in.runMoveY.begin() + ptrdiff_t(mid), g_in.runMoveY.end());
+        sceneX = g_in.runMoveX[mid], sceneY = g_in.runMoveY[mid];
+    }
     // the batches new to this frame, against the frame before's unclaimed ones in drawing order
     size_t cursor = 0;
     for (size_t o = 0; o < g_in.orphans.size(); o += 2)
@@ -4405,8 +4449,14 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
             if (g_in.runClaimed[r])
                 continue;
             tried++;
-            if (g_in.runLen[r] != len)
+            if (g_in.runLen[r] != len || !SameImage(p, g_in.runStart[r], f, i, len))
                 continue;
+            if (sceneKnown)
+            {
+                const hal::GsVertex &a = p.prims[g_in.runStart[r]].v[0], &b = f.prims[i].v[0];
+                if (!(std::max(std::fabs(b.x - a.x - sceneX), std::fabs(b.y - a.y - sceneY)) <= 48.0f))
+                    continue;
+            }
             double sum;
             const uint32_t lined = LineUp(p, f, g_in.runStart[r], i, len, sum);
             if (lined * 10 >= len * 9 && sum / double(std::max(lined, 1u)) < bestMove)
