@@ -1141,7 +1141,6 @@ int cf_0035E8B0() __asm__("_func_0035E8B0");
 int cf_0035E8B8() __asm__("_func_0035E8B8");
 int cf_0035E8D0() __asm__("_func_0035E8D0");
 int cf_0035F3D8() __asm__("_func_0035F3D8");
-int cf_0035FE80() __asm__("_func_0035FE80");
 int cf_0035FFB0() __asm__("_func_0035FFB0");
 int cf_00360028() __asm__("_func_00360028");
 int cf_003600E8() __asm__("_func_003600E8");
@@ -17910,53 +17909,6 @@ L_0034A494:;
     s5 = *(int *)(sp + 104);
     s6 = *(int *)(sp + 112);
     ra = *(int *)(sp + 120);
-    return v0;
-    return v0;
-}
-
-/* func_0034AC80 (0x0034AC80) */
-int gr_0034AC80_546(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0034AC80");
-int gr_0034AC80_546(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0034AC80");
-L_0034AC80:;
-    v0 = 1;
-    *(int *)(a1 + 0) = v0;
-    return v0;
-    return v0;
-}
-
-/* func_0034AC90 (0x0034AC90) */
-int gr_0034AC90_547(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0034AC90");
-int gr_0034AC90_547(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0034AC90");
-L_0034AC90:;
-    v0 = 1;
-    *(int *)(a1 + 4) = v0;
-    *(int *)(a1 + 0) = v0;
-    return v0;
-    return v0;
-}
-
-/* DynamicsConductor__processCollision (0x0034DB10) */
-int gr_0034DB10_548(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_DynamicsConductor__processCollision");
-int gr_0034DB10_548(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("DynamicsConductor__processCollision");
-    char fr[16] __attribute__((aligned(16)));
-L_0034DB10:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = ra;
-    a1 = 0;
-    v0 = cf_0034DAA8(a0, a1, a2, a3, t0, t1, t2, t3);
-    ra = *(int *)(sp + 0);
     return v0;
     return v0;
 }

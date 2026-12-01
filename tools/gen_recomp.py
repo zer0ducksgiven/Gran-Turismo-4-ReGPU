@@ -768,7 +768,7 @@ def translate(start):
         if op in (0x36, 0x3E):  # lqc2 / sqc2
             if rs_ == 29 and off >= frame[0]:
                 raise Skip("stack argument")
-            q = f"((char *)({A} + {off}))" if rs_ == 29 else f"((char *)(({A} + {off}) & ~15))"
+            q = f"((char *)({A} + {off}))"  # unmasked, as lq/sq (a native caller's vector may be unaligned)
             if op == 0x36:
                 return f"__builtin_memcpy(vf[{ft}], {q}, 16);" if ft else ""
             return f"__builtin_memcpy({q}, vf[{ft}], 16);"
@@ -1118,8 +1118,13 @@ def translate(start):
         if op in (0x1E, 0x1F):  # lq / sq: 16-byte aligned (the low 4 address bits are ignored)
             if rs == 29 and off >= frame[0]:
                 raise Skip("stack argument")
-            # the frame (fr) is 16-aligned as the EE stack is; no masking needed there
-            q = f"((char *)({A} + {off}))" if rs == 29 else f"((char *)(({A} + {off}) & ~15))"
+            # The EE ignores the low four address bits, but no PS2 code here hands lq/sq an unaligned
+            # address. Native callers can: i686 keeps 4-byte stack alignment, so a vector local of a
+            # native function may sit off a 16-byte boundary, and the masked access read (or wrote)
+            # the quadword before it. The driver posture's cross product 0x48D4C0 took garbage from
+            # its native callers, and an open-top car's driver became a spike across the screen.
+            # The address is used as given.
+            q = f"((char *)({A} + {off}))"
             if op == 0x1E:
                 if rt == 0:
                     return ""
@@ -1251,14 +1256,18 @@ def translate(start):
                         WANT[int(target_expr[3:], 16)] = need
                     raise Skip(f"float call arguments 0x{target_expr[3:]} sig {sig and sig} fa {fa} callee reads {list(need)}{'' if certain else '?'}")
                 raise Skip(f"float call arguments 0x{target_expr[3:]} sig {sig and sig} fa {fa}")
-            fl = [f"f{f}" for f in fa]
-            used_f.update(fa)  # a pass-through float (the callee's, never written here) is still declared
-            if sig.count("i") > len(ints):
-                # the ninth.. integer: the EE caller stored it at sp+0, sp+8, ..
-                if sig.count("i") - len(ints) > 4:
-                    raise Skip("stack call arguments")
-                ints = ints + [f"*(int *)(sp + {8 * k})" for k in range(sig.count("i") - len(ints))]
-            ints = [fl.pop(0) if c == "f" else ints.pop(0) for c in sig] + ints
+            fl = [f"f{f}" for f in fa if f < 20]
+            used_f.update(f for f in fa if f < 20)  # a pass-through float (the callee's, never written here) is still declared
+            # the ninth.. integer and the ninth.. float (f12..f19 are the EE's float argument
+            # registers) are stack arguments: the EE caller stored them at sp+0, sp+8, .. in
+            # argument order. (func_003B4040 stores 0.0f there for func_003B2508's ninth float;
+            # f20 was passed instead, a stale chair angle.)
+            nstack = max(0, sig.count("i") - len(ints)) + max(0, sig.count("f") - len(fl))
+            if nstack > 4:
+                raise Skip("stack call arguments")
+            stack = iter(f"*(int *)(sp + {8 * k})" for k in range(nstack))
+            ints = [(fl.pop(0) if fl else next(stack)) if c == "f" else (ints.pop(0) if ints else next(stack))
+                    for c in sig] + ints
             if len(sig) > 8:
                 # floats after all eight integer slots (a synthesized signature): its
                 # declaration is unprototyped (one_pass), so the extra arguments pass

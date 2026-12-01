@@ -3991,6 +3991,7 @@ extern "C" int gt4_hfr_fixed(void);
 namespace
 {
 constexpr int kInMax = 16;
+constexpr int kMenuPictures = 2; // the adaptive menu pictures' cap: 120 fps
 const double kFrameNs = 1e9 / 59.94;
 
 // keys to indices, cleared by generation (tables that only grow: no allocations a frame). Clear
@@ -4802,7 +4803,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         if (!g_in.on)
             return 0;
     }
-    int n = fixed > 0 ? fixed : int(room);
+    // menus at most 120 fps (two pictures a frame): more only burns the CPU on still screens
+    int n = fixed > 0 ? fixed : std::min(int(room), kMenuPictures);
     if (const unsigned cap = PresenterPicturesPerFrame(); cap && n > int(cap))
         n = int(cap);
     n = std::clamp(n, 1, kInMax);
