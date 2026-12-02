@@ -609,6 +609,21 @@ int Dispatch(int n, int a0, int a1, int a2, int a3)
         return 0;
     case 0x04: // Exit
         Log("kernel: Exit(%d)", a0);
+        {
+            // the game chose to end: return addresses into the executable say who (tools/addr2func.py)
+            const DWORD* sp = reinterpret_cast<const DWORD*>(_AddressOfReturnAddress());
+            char trace[16 * 9 + 1] = {};
+            int found = 0;
+            for (int i = 0; i < 2048 && found < 16; i++)
+            {
+                MEMORY_BASIC_INFORMATION mbi{};
+                if (!VirtualQuery(sp + i, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
+                    break;
+                if (sp[i] >= 0x60001000 && sp[i] < 0x64000000)
+                    snprintf(trace + 9 * found++, 10, " %08lX", sp[i]);
+            }
+            Log("kernel: Exit stack%s", trace);
+        }
         LogFlush();
         ExitProcess(a0);
     case 0x10: return AddHandler(g_intc, a0, uint32_t(a1), a2, uint32_t(a3)); // AddIntcHandler
