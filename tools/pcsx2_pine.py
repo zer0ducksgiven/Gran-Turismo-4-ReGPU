@@ -29,7 +29,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pcsx2_drive as d  # noqa: E402
 
-PIDFILE = os.path.join(d.ROOT, "build", "pcsx2_ref", "pine_launch.pid")
+PIDFILE = os.path.join(d.PCSX2_DIR, "pine_launch.pid")
 OPS = {"READ8": 0, "READ32": 2, "WRITE8": 4, "WRITE32": 6, "SAVE": 9, "LOAD": 10}
 
 

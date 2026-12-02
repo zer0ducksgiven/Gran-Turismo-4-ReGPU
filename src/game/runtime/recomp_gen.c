@@ -13,8 +13,8 @@ static inline float FL(int x) { union { int i; float f; } u; u.i = x; return u.f
 static inline int FI(float f) { union { int i; float f; } u; u.f = f; return u.i; }
 /* the R5900 FPU: x/0 gives the largest float of the right sign, sqrt ignores the sign,
    cvt.w.s truncates and saturates */
-static inline float FDIV(float a, float b) { return b != 0 ? a / b : FL(((FI(a) ^ FI(b)) & (int)0x80000000) | 0x7F7FFFFF); }
-static inline float FSQRT(float a) { return __builtin_sqrtf(a < 0 ? -a : a); }
+static inline float FDIV(float a, float b) { return a / b; } /* EE-exact (tools/port_link.py): x/0 saturates */
+static inline float FSQRT(float a) { return __builtin_sqrtf(a); } /* EE-exact: the root of |a| */
 /* a 128-bit EE register for the parallel (MMI) instructions */
 typedef union { unsigned w[4]; int sw[4]; unsigned short h[8]; short sh[8]; unsigned char b[16]; signed char sb[16]; unsigned long long d[2]; } gt4_q;
 /* VU0 (src/hal/vu0.cpp): the register file shared with micro programs (hal::Vu1's layout) */
@@ -2270,9 +2270,12 @@ int cf_004601A8() __asm__("_func_004601A8");
 int cf_00460560() __asm__("_func_00460560");
 int cf_00461AF8() __asm__("_func_00461AF8");
 int cf_00462500() __asm__("_func_00462500");
+int cf_00462998() __asm__("_func_00462998");
+int cf_004629E8() __asm__("_func_004629E8");
 int cf_00462A88() __asm__("_func_00462A88");
 int cf_00462C50() __asm__("_func_00462C50");
 int cf_00462E18() __asm__("_func_00462E18");
+int cf_00463278() __asm__("_func_00463278");
 int cf_00463540() __asm__("_func_00463540");
 int cf_00463988() __asm__("_func_00463988");
 int cf_00463BB8() __asm__("_func_00463BB8");
@@ -3826,6 +3829,8 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00364CE0u, "fiif" },
     { 0x00364D00u, "fiiff" },
     { 0x00365560u, "iiiiif" },
+    { 0x00365688u, "iiiiiiiiif" },
+    { 0x00365718u, "iiiiiiiiif" },
     { 0x00365790u, "fiiif" },
     { 0x00366300u, "fif" },
     { 0x00366B28u, "iiiiff" },
@@ -4220,6 +4225,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x003C04E8u, "iif" },
     { 0x003C0F40u, "iiff" },
     { 0x003C1358u, "iiiiiifff" },
+    { 0x003C1788u, "iiiiiiiiif" },
     { 0x003C1998u, "iffff" },
     { 0x003C20C8u, "iiiiffifi" },
     { 0x003C2780u, "iiif" },
@@ -4763,6 +4769,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00461A10u, "iiiiff" },
     { 0x00461AF8u, "if" },
     { 0x00461C28u, "iiiif" },
+    { 0x00461D78u, "iiiiif" },
     { 0x00461EE0u, "ff" },
     { 0x00462020u, "iiiif" },
     { 0x00462188u, "iiifi" },
@@ -4771,6 +4778,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x00462D30u, "iif" },
     { 0x00463318u, "iif" },
     { 0x00463378u, "iiiiff" },
+    { 0x00463458u, "iiiiiiiiiff" },
     { 0x00463988u, "fiff" },
     { 0x004646F8u, "fffff" },
     { 0x00464770u, "iiff" },
@@ -5043,6 +5051,7 @@ const struct { unsigned ps2; const char *sig; } gt4_fsig_table[] = {
     { 0x004A7350u, "if" },
     { 0x004A7438u, "if" },
     { 0x004A75D8u, "iffff" },
+    { 0x004A7698u, "iifff" },
     { 0x004A7844u, "ifff" },
     { 0x004A7890u, "ifff" },
     { 0x004A78C8u, "ff" },
@@ -19410,3 +19419,44 @@ L_00276810:;
     return v0;
     return v0;
 }
+
+/* Ipic__structor_1 (0x002770F8) */
+int gr_002770F8_259(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Ipic__structor_1");
+int gr_002770F8_259(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("Ipic__structor_1");
+    char fr[16] __attribute__((aligned(16)));
+L_002770F8:;
+    v0 = 0x00670000;
+    sp = (int)fr;
+    v0 = v0 + -31480;
+    a1 = a1 & 1;
+    *(int *)(sp + 0) = ra;
+    { int c_ = a1 == 0; *(int *)(a0 + 24) = v0; if (c_) goto L_00277120; }
+    ra = *(int *)(sp + 0);
+    v0 = cf_005C1628(a0, a1, a2, a3, t0, t1, t2, t3);
+    return v0;
+L_00277120:;
+    ra = *(int *)(sp + 0);
+    return v0;
+    return v0;
+}
+
+/* mActivateEvent__rc_class (0x00277358) */
+int gr_00277358_260(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_mActivateEvent__rc_class");
+int gr_00277358_260(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("mActivateEvent__rc_class");
+L_00277358:;
+    v0 = 0x006A0000;
+    v0 = v0 + -23056;
+    return v0;
+    return v0;
+}
+
+void *gt4_rcx_table[2];
+int gt4_rcx_count = 0;

@@ -4,10 +4,25 @@
   "iiiiiiiiff",
   "func_00121DD0"
  ],
+ "00365688": [
+  "i",
+  "iiiiiiiif",
+  "ComputeSlowEnemyBoost"
+ ],
+ "00365718": [
+  "i",
+  "iiiiiiiif",
+  "ComputeFastEnemyRestrain"
+ ],
  "0038E7F8": [
   "i",
   "iiiiiiiif",
   "func_0038E7F8"
+ ],
+ "003C1788": [
+  "i",
+  "iiiiiiiif",
+  "ThickLine2"
  ],
  "003CA698": [
   "i",
@@ -43,6 +58,16 @@
   "i",
   "iiiiiiiiffff",
   "func_00453A58"
+ ],
+ "00461D78": [
+  "i",
+  "iiiif",
+  "func_00461D78"
+ ],
+ "00463458": [
+  "i",
+  "iiiiiiiiff",
+  "SystemSoundPlay"
  ],
  "004684A8": [
   "i",
@@ -83,6 +108,11 @@
   "i",
   "iiiiiiiifff",
   "func_0049F658"
+ ],
+ "004A7698": [
+  "i",
+  "ifff",
+  "func_004A7698"
  ],
  "004A8AD0": [
   "i",

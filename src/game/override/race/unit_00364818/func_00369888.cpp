@@ -7,7 +7,9 @@ struct Table { char pad[12]; TableSub sub; char mode[24]; };
 extern Table D_00620938;
 static inline float other(TableSub * const t,int i) {return t->other[i];}
 extern "C" u8 *func_00359510(int);
-extern "C" float func_00369640(float,float,float,int) throw() __attribute__((const));
+/* port: (int, f12, f13, f14) as func_00369640 is defined; the EE passes the int in a0, so the
+   decomp's (float,float,float,int) only matched there - natively the arguments landed shuffled */
+extern "C" float func_00369640(int,float,float,float) throw() __attribute__((const));
 extern "C" int func_003F4E40(char *);
 extern "C" int func_003F4EA0(char *);
 extern "C" int gt4port_phys_last; /* func_0034DB30 */
@@ -48,7 +50,7 @@ extern "C" void func_00369888(char *p) {
    if(rate==0.0f) result=0.0f;
    else {
     int m=t->mode[w[0x89]];
-    float value=func_00369640(*(float *)(q+0x7B8),*(float *)(part+8),other(sub,w[0x89]),m);
+    float value=func_00369640(m,*(float *)(q+0x7B8),*(float *)(part+8),other(sub,w[0x89]));
     if(func_003F4EA0(part) && !all) value*=0.5f;
     if(D_00620938.sub.flag[w[0x89]]) value*=*(float *)(w+0x40);
     result=value*rate;

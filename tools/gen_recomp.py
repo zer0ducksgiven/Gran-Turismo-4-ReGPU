@@ -1600,6 +1600,18 @@ def candidates():
                 seen.setdefault(name, addr_s)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text("".join(f"{a} {n}\n" for n, a in sorted(seen.items(), key=lambda x: x[1])))
+    # GT4GEN_EXTRA=FILE ("ADDR name" lines): also recompile these, although the decomp has C for
+    # them. With GT4GEN_SHADOW=1 they keep their own label (_rcx_<name>) beside the decomp copy and
+    # gt4_rcx_table pairs the two: GT4_RCX (src/hal/game.cpp) patches chosen decomp copies to jump
+    # to the recompiled ones, to bisect where the decomp and the MIPS part (replay desyncs).
+    # Not written to the candidate cache: the next plain run drops them again.
+    if os.environ.get("GT4GEN_EXTRA"):
+        for line in open(os.environ["GT4GEN_EXTRA"]).read().splitlines():
+            if line.strip():
+                addr_s, name = line.split()
+                if name not in seen:
+                    seen[name] = addr_s
+                    EXTRA.add(name)
     native = set()
     for f in OUT.parent.glob("*.c"):
         if not is_out(f):
@@ -1623,7 +1635,10 @@ def candidates():
             native.add(name)
     # the PS2 newlib's fwrite/fclose/close/... must not take over the host C runtime's names
     crt = set((ROOT / "tools" / "crt_names.txt").read_text().split())
-    return [(a, n) for n, a in sorted(seen.items(), key=lambda x: x[1]) if n not in native and "_" + n not in crt]
+    # a shadow copy may stand beside an override too (GT4GEN_SHADOW: the override keeps its label)
+    shadow = EXTRA if os.environ.get("GT4GEN_SHADOW") else set()
+    return [(a, n) for n, a in sorted(seen.items(), key=lambda x: x[1])
+            if (n not in native or n in shadow) and "_" + n not in crt]
 
 
 def _each(n, f, e):
@@ -1808,12 +1823,15 @@ def main():
 
 
 NOSYNTH = set()
+EXTRA = set()  # GT4GEN_EXTRA functions (candidates())
+RCX = []  # (C name, PS2 name) of shadow copies: gt4_rcx_table
 FEEDBACK = set()
 FRET_T = set()  # targets some caller treats as float-returning (calls through cff_)
 
 
 def one_pass(stubs, want, quiet):
     out, skipped, decls = [], {}, set()
+    RCX.clear()
     done, okay = set(), set()
     for addr_s, name in stubs:
         if name in done:
@@ -1849,7 +1867,10 @@ def one_pass(stubs, want, quiet):
         regs = [r for r in R[1:] if r not in pnames] + ["hi", "lo", "hi1", "lo1", "fcc"]
         cid = f"gr_{addr_s}_{len(out)}"
         rt_, rv_ = ("float", "FL(f0)") if ret == "f" else ("long long", "((long long)h_v0 << 32 | (unsigned)v0)") if ret == "w" else ("int", "v0")
-        fn = [f"{rt_} {cid}({', '.join(params)}) __asm__(\"_{name}\");",
+        shadow = name in EXTRA and os.environ.get("GT4GEN_SHADOW")
+        if shadow:
+            RCX.append((cid, name))
+        fn = [f"{rt_} {cid}({', '.join(params)}) __asm__(\"_{'rcx_' if shadow else ''}{name}\");",
               f"{rt_} {cid}({', '.join(params)})",
               "{",
               "    int " + ", ".join(f"{r} = 0" for r in regs) + ";",
@@ -1860,9 +1881,18 @@ def one_pass(stubs, want, quiet):
         fn += [ln.replace("return RET;", f"return {rv_};") for ln in lines]
         fn.append(f"    return {rv_};")
         fn.append("}")
-        out.append(f"/* {name} (0x{addr_s}) */\n" + "\n".join(fn))
+        out.append(f"/* {'shadow ' if shadow else ''}{name} (0x{addr_s}) */\n" + "\n".join(fn))
         okay.add(name)
     return out, skipped, decls, okay
+
+
+def rcx_table():
+    """Shadow copies and the decomp functions they stand beside (GT4GEN_SHADOW, GT4_RCX)."""
+    if not RCX:
+        return "\nvoid *gt4_rcx_table[2];\nint gt4_rcx_count = 0;\n"
+    s = "\n" + "".join(f'extern char rcx_{c}[] __asm__("_rcx_{n}"), dcx_{c}[] __asm__("_{n}");\n' for c, n in RCX)
+    s += "void *gt4_rcx_table[] = {\n" + "".join(f"    rcx_{c}, dcx_{c},\n" for c, n in RCX) + "};\n"
+    return s + f"int gt4_rcx_count = {len(RCX)};\n"
 
 
 def write_out(out, skipped, decls, stubs, want):
@@ -1881,8 +1911,8 @@ def write_out(out, skipped, decls, stubs, want):
            "static inline int FI(float f) { union { int i; float f; } u; u.f = f; return u.i; }\n"
            "/* the R5900 FPU: x/0 gives the largest float of the right sign, sqrt ignores the sign,\n"
            "   cvt.w.s truncates and saturates */\n"
-           "static inline float FDIV(float a, float b) { return b != 0 ? a / b : FL(((FI(a) ^ FI(b)) & (int)0x80000000) | 0x7F7FFFFF); }\n"
-           "static inline float FSQRT(float a) { return __builtin_sqrtf(a < 0 ? -a : a); }\n"
+           "static inline float FDIV(float a, float b) { return a / b; } /* EE-exact (tools/port_link.py): x/0 saturates */\n"
+           "static inline float FSQRT(float a) { return __builtin_sqrtf(a); } /* EE-exact: the root of |a| */\n"
            "/* a 128-bit EE register for the parallel (MMI) instructions */\n"
            "typedef union { unsigned w[4]; int sw[4]; unsigned short h[8]; short sh[8]; unsigned char b[16]; signed char sb[16]; unsigned long long d[2]; } gt4_q;\n"
            "/* VU0 (src/hal/vu0.cpp): the register file shared with micro programs (hal::Vu1's layout) */\n"
@@ -1914,6 +1944,8 @@ def write_out(out, skipped, decls, stubs, want):
         for k, part in enumerate(parts):
             f = OUT if k == 0 else OUT.with_name(f"recomp_gen_{k}.c")
             text = head + ("unsigned gt4_vu0_r = 0x3F800000;\nunsigned gt4_vu0_clip;\n\n" + fsig_table() if k == 0 else "") + "\n\n".join(part) + "\n"
+            if k == 0:
+                text += rcx_table()
             if not f.exists() or f.read_text() != text:
                 f.write_text(text, newline="\n")
         for f in OUT.parent.glob("recomp_gen_*.c"):

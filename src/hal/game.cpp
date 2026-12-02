@@ -418,8 +418,47 @@ void Call(uint32_t ps2, const char* what)
     Log("game: <- %s", what);
 }
 
+// GT4_RCX=lo-hi[,lo-hi...] (indices into gt4_rcx_table): the decomp copies there jump to the
+// recompiled shadow copies (tools/gen_recomp.py GT4GEN_SHADOW): bisects decomp-vs-MIPS differences.
+extern "C" void* gt4_rcx_table[];
+extern "C" int gt4_rcx_count;
+void ApplyRcx()
+{
+    const char* e = getenv("GT4_RCX");
+    if (!e || !gt4_rcx_count)
+        return;
+    int n = 0;
+    while (*e)
+    {
+        char* end;
+        long lo = strtol(e, &end, 10), hi = lo;
+        if (end == e)
+            break;
+        if (*end == '-')
+            hi = strtol(end + 1, &end, 10);
+        for (long k = lo; k <= hi && k < gt4_rcx_count; k++)
+        {
+            unsigned char* at = static_cast<unsigned char*>(gt4_rcx_table[2 * k + 1]);
+            const auto to = reinterpret_cast<uintptr_t>(gt4_rcx_table[2 * k]);
+            DWORD old;
+            VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
+            at[0] = 0xE9;
+            const int32_t rel = int32_t(to - (reinterpret_cast<uintptr_t>(at) + 5));
+            memcpy(at + 1, &rel, 4);
+            VirtualProtect(at, 5, old, &old);
+            n++;
+        }
+        if (*end != ',')
+            break;
+        e = end + 1;
+    }
+    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    Log("rcx: %d of %d decomp functions jump to their recompiled copies", n, gt4_rcx_count);
+}
+
 DWORD WINAPI GameThread(void*)
 {
+    ApplyRcx();
     gt4_fpe_thread_init();
     gt4_watch_enter("@start");
     KernelInit();

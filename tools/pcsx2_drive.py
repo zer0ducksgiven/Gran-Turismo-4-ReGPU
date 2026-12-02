@@ -34,8 +34,10 @@ import zipfile
 # native resolution, 4:3, nearest filtering, no game patches, PINE on. The user's own PCSX2 setup
 # (Documents/PCSX2) is never touched.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PCSX2 = os.path.join(ROOT, "build", "pcsx2_ref", "pcsx2-qt.exe")
-SSTATES = os.path.join(ROOT, "build", "pcsx2_ref", "sstates")
+# GT4_PCSX2_DIR: another portable copy (build/pcsx2_reliq/app: a soft-float fork, the bit-exact FPU)
+PCSX2_DIR = os.environ.get("GT4_PCSX2_DIR", os.path.join(ROOT, "build", "pcsx2_ref"))
+PCSX2 = os.path.join(PCSX2_DIR, "pcsx2-qt.exe")
+SSTATES = os.path.join(PCSX2_DIR, "sstates")
 NAMES = ["select", "l3", "r3", "start", "up", "right", "down", "left",
          "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"]
 PAD_BUF = 0x0086F980  # socket 0's two DMA slots

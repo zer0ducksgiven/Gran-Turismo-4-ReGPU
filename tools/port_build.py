@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # ee_float
+
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "build" / "game"
 SRC = GAME / "src"
@@ -101,12 +103,47 @@ def categorize(message):
 # the physics again, so the car code must round like the EE, bit for bit. Sources under these
 # prefixes are compiled to LLVM IR and their scalar float add/sub/mul/div, int-to-float and sqrtf
 # become calls on raw bits (no a*b+c fusing, no vectorizing, which would merge or reorder them).
+# runtime/ too: its vector helpers (func_005F5268 subtracts two, for the car code) ran on the same FPU.
 # A ".ee" file beside the object marks it, so changing the list rebuilds just what moved.
-EE_FLOAT_DIRS = tuple(x for x in os.environ.get("GT4_EE_FLOAT_DIRS", "race/,engine/,libstream/unit_0057A128/").split(",") if x)
+EE_FLOAT_DIRS = tuple(x for x in os.environ.get("GT4_EE_FLOAT_DIRS", "race/,engine/,libstream/unit_0057A128/,runtime/").split(",") if x)
 # no LLVM passes before the rewrite: -O2 would reorder fmul operands (constants to the right), and
 # the EE multiplier is not commutative (the Booth tree recodes ft); the IR is optimised after it
-EE_FLAGS = ["-ffp-contract=off", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes"]
-EE_OPS = {"fadd": "gt4_ee_add", "fsub": "gt4_ee_sub", "fmul": "gt4_ee_mul", "fdiv": "gt4_ee_div"}
+# -frounding-math: clang folds constant float expressions (180.0f * (1.0f / 3.6f)) with IEEE rounding,
+# where the PS2's compiler folded them the EE's way (0x4247FFFF, not 50.0f); with it they stay as
+# constrained operations, which ee_unconstrain turns back into plain ones for the rewrite
+EE_FLAGS = ["-ffp-contract=off", "-fno-vectorize", "-fno-slp-vectorize", "-frounding-math", "-Xclang", "-disable-llvm-passes"]
+EE_CONSTRAINED_RE = re.compile(r"^(\s*)(%[-\w.$]+) = (?:tail )?call (\w+) @llvm\.experimental\.constrained\.(\w+)\.([\w.]+)\((.*?)\)(?: #\d+)?(, !.*)?$")
+EE_CAST = {"fptosi", "fptoui", "sitofp", "uitofp", "fpext", "fptrunc"}
+
+
+def ee_unconstrain(text):
+    """llvm.experimental.constrained.* (from -frounding-math) back to plain instructions and intrinsics"""
+    out = []
+    for line in text.splitlines():
+        m = EE_CONSTRAINED_RE.match(line)
+        if m:
+            ind, res, rty, op, types, args, md = m.groups()
+            vals = [x.strip() for x in args.split(", ") if not x.strip().startswith("metadata")]
+            preds = re.findall(r'metadata !"(\w+)"', args)
+            if op in ("fadd", "fsub", "fmul", "fdiv", "frem"):
+                ty, a = vals[0].split(" ", 1)
+                line = f"{ind}{res} = {op} {ty} {a}, {vals[1].split(' ', 1)[1]}"
+            elif op in ("fcmp", "fcmps"):
+                ty, a = vals[0].split(" ", 1)
+                line = f"{ind}{res} = fcmp {preds[0]} {ty} {a}, {vals[1].split(' ', 1)[1]}"
+            elif op in EE_CAST:
+                line = f"{ind}{res} = {op} {vals[0]} to {rty}"
+            else:
+                line = f"{ind}{res} = call {rty} @llvm.{op}.{types}({', '.join(vals)})"
+        elif line.startswith("attributes #"):
+            line = line.replace(" strictfp", "").replace("{ }", "{ nounwind }")
+        elif line.startswith("declare") and "@llvm.experimental.constrained." in line:
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+EE_OPS ={"fadd": "gt4_ee_add", "fsub": "gt4_ee_sub", "fmul": "gt4_ee_mul", "fdiv": "gt4_ee_div"}
 EE_BIN_RE = re.compile(r"^(\s*)(%[-\w.$]+) = (fadd|fsub|fmul|fdiv)((?: [a-z]+)*) float (.+?), (.+?)(, !.*)?$")
 EE_CVT_RE = re.compile(r"^(\s*)(%[-\w.$]+) = sitofp i32 (.+?) to float(, !.*)?$")
 EE_TOI_RE = re.compile(r"^(\s*)(%[-\w.$]+) = fptosi float (.+?) to i32(, !.*)?$")
@@ -118,13 +155,43 @@ EE_CMP_PRED = {"oeq": "eq", "ueq": "eq", "one": "ne", "une": "ne", "olt": "slt",
 EE_LEFT_RE = re.compile(r"= (fadd|fsub|fmul|fdiv)[^=]*<\d+ x float>|@llvm\.(sqrt|fmuladd|fma)\.v?\d*f32")
 
 
+def ee_const(tok, known):
+    """raw bits of an IR float constant (or of a value folded earlier), else None"""
+    import struct
+    tok = tok.strip()
+    if tok in known:
+        return known[tok]
+    try:
+        if tok.startswith("f0x"):
+            return int(tok[3:], 16)
+        if tok.startswith("0x") and len(tok) == 18:
+            return struct.unpack("<I", struct.pack("<f", struct.unpack("<d", struct.pack("<Q", int(tok[2:], 16)))[0]))[0]
+        if tok[:1].isdigit() or tok[:1] in "-+":
+            return struct.unpack("<I", struct.pack("<f", float(tok)))[0]
+    except (ValueError, OverflowError):
+        pass
+    return None
+
+
 def ee_rewrite(text):
-    out, n = [], 0
+    import ee_float  # tools/ee_float.py: constant expressions fold as the PS2's compiler did
+    out, n, known = [], 0, {}
+    text = ee_unconstrain(text)
     for line in text.splitlines():
         m = EE_BIN_RE.match(line)
         if m:
             ind, res, op, _flags, a, b, md = m.groups()
             n += 1
+            ca, cb = ee_const(a, known), ee_const(b, known)
+            v = ee_float.fold(op, ca, cb) if ca is not None and cb is not None else None
+            if v is not None:
+                known[res] = v
+                out.append(f"{ind}{res} = bitcast i32 {v - (1 << 32) if v >> 31 else v} to float")
+                continue
+            # x * 2.0f: the PS2's compiler emits add.s x, x, and the EE multiplier would not give
+            # the same bits (func_00360980, func_0035A678)
+            if op == "fmul" and (ca == 0x40000000) != (cb == 0x40000000) and (ca is None or cb is None):
+                op, a, b = "fadd", *((b, b) if ca == 0x40000000 else (a, a))
             out += [f"{ind}%ee.{n}.a = bitcast float {a} to i32", f"{ind}%ee.{n}.b = bitcast float {b} to i32",
                     f"{ind}%ee.{n}.r = call i32 @{EE_OPS[op]}(i32 %ee.{n}.a, i32 %ee.{n}.b)",
                     f"{ind}{res} = bitcast i32 %ee.{n}.r to float"]
@@ -153,7 +220,7 @@ def ee_rewrite(text):
                     f"{ind}{res} = icmp {EE_CMP_PRED[pred]} i32 %ee.{n}.r, 0"]
             continue
         if not line.startswith(("define", "declare")):  # calls (a source may define its own sqrtf)
-            line = line.replace("@gt4rt_sqrtf(", "@gt4_ee_sqrtf(").replace("@llvm.sqrt.f32(", "@gt4_ee_sqrtf(")
+            line = line.replace("@gt4rt_sqrtf(", "@gt4_ee_sqrtf(").replace("@llvm.sqrt.f32(", "@gt4_ee_sqrtf(").replace("@sqrtf(", "@gt4_ee_sqrtf(")  # msvc: errno sqrtf
         out.append(line)
     text = "\n".join(out) + "\n"
     text = re.sub(r"^declare [^\n]*@llvm\.sqrt\.f32\([^\n]*\n", "", text, flags=re.M)
@@ -163,6 +230,18 @@ def ee_rewrite(text):
     if "@gt4_ee_sqrtf(" in text:
         decls.append("declare float @gt4_ee_sqrtf(float)")
     return text + "\n".join(decls) + "\n"
+
+
+# float literals as the PS2's compiler read them, where the binary shows it: it truncated decimals
+# (0.1f is 0x3DCCCCCC there), but most decomp literals are m2c's round-trip decimals of the binary's
+# constants (0.099999994f), which truncating would move one ulp, so a literal is truncated only where
+# its function's MIPS holds the truncated value and not the nearest (ee_float.checked_literals).
+# GT4_EE_LITERALS=0: leave them all as written.
+def LITERALS(src, text):
+    if os.environ.get("GT4_EE_LITERALS") == "0":
+        return text
+    import ee_float
+    return ee_float.checked_literals(text, ee_float.source_addrs(src.stem, text))[0]
 
 
 def compile_one(src):
@@ -178,8 +257,11 @@ def compile_one(src):
     lang = CXX_FLAGS if src.suffix == ".cpp" else C_FLAGS
     if ee:
         ll = obj.with_suffix(".ll")
-        r = subprocess.run([str(CLANG), *COMMON, *lang, *EE_FLAGS, "-S", "-emit-llvm", str(src), "-o", str(ll)],
+        tsrc = obj.with_name(obj.stem + ".ee" + src.suffix)
+        tsrc.write_text(LITERALS(src, src.read_text(errors="replace")), errors="replace")
+        r = subprocess.run([str(CLANG), *COMMON, *lang, *EE_FLAGS, "-iquote", str(src.parent), "-S", "-emit-llvm", str(tsrc), "-o", str(ll)],
                            capture_output=True, text=True, errors="replace")
+        tsrc.unlink()
         if r.returncode == 0:
             try:
                 ll.write_text(ee_rewrite(ll.read_text(errors="replace")))
