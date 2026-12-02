@@ -15,16 +15,38 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 
 ## Status
 
-Work in progress. The game boots to its menus, races run and the cars drive, with sound and music. Licence
-tests, arcade races, replays and the results screens work; the parts of the game that haven't been played
-through yet will have bugs. See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+Work in progress, playable. The parts of the game that haven't been played through yet will have bugs;
+please report them as issues. See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+
+What works:
+
+- Boot, intro and attract movies, and every top-level menu.
+- GT Mode: the world map, dealers and buying cars, tune shops, the garage, licences (demos play back
+  bit-exact) and the Driving Park.
+- Arcade: single races, Time Trial, City, Dirt & Snow courses, two-lap races to the results screen and the
+  replay. Replay Theater.
+- Sound: a native SPU2 mixed through WASAPI; menu sound effects and the menu music play.
+- Saves in the PS2's own memory card format.
 
 What the port adds over the PS2:
 
 - Any resolution and aspect ratio, ultrawide included, and an internal resolution up to 4x the PS2's.
 - Clarity mode (full-resolution effects, filtered scaling) and an optional deflicker filter.
-- High frame rate races: the world drawn between the game's 60 steps a second.
-- Mouse support in the menus, XInput controllers and keyboard.
+- High frame rate: races are drawn at 120 fps and more between the game's 60 steps a second, and menus get
+  in-between pictures too. The game itself still runs at its own speed.
+- Shaders compiled and cached at first boot, so races don't hitch on new effects.
+- Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
+  pressure), keyboard driving, and a right-stick look camera in races.
+- Optional 360 Hz car physics (`GT4_PHYS_DIV=6`, experimental; see
+  [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)).
+- Runs on Linux under Wine with VKD3D-Proton (tested in WSL2; `tools/wine`).
+
+Known gaps:
+
+- Race sound (engines, tyres, race music) and SPU2 reverb are still missing or incomplete.
+- Brightest highlights are a few levels darker than PCSX2; some blend modes are not yet GS-exact.
+- The pre-race fly-by can drop frames on slower CPUs; movies decode slowly.
+- Large parts of GT Mode (championships, endurance races, photo mode) are not yet tested.
 
 ## Credits
 
@@ -88,6 +110,22 @@ build\Release\gt4pc.exe --boot "path\to\SCUS-97328 (1.01).iso"
 Settings live in `gt4.ini` beside `gt4pc.exe` (the launcher edits it; see
 [gt4.ini.example](gt4.ini.example)). Saves go to `memcard\port0` beside it, in the PS2's own format.
 Alt+Enter toggles borderless fullscreen.
+
+### Controls
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Menus | Arrows / WASD move, Enter or Space Cross, X Circle, Esc or Backspace Triangle, F Square, Q/E L1/R1, Tab Select, P Start; the mouse points and clicks, the wheel scrolls lists | D-pad and buttons |
+| Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Triggers (analogue), left stick |
+| Look around | | Right stick |
+| Pause | Esc, P or Pause; then the mouse picks an option | Start |
+
+Any XInput controller works as a DualShock 2. F9 saves the last pictures shown (a capture aid).
+
+### Linux
+
+`tools/wine/setup.sh` prepares a Wine prefix with VKD3D-Proton; `tools/wine/run.sh` runs a build in it.
+Any Wine with VKD3D-Proton and a Vulkan 1.3 driver should work the same way.
 
 ## Licence
 
