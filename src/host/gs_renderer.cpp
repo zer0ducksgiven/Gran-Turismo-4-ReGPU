@@ -4049,6 +4049,9 @@ struct InState
     FlatMap batchRun;
     std::vector<uint32_t> runStart, runLen, orphans; // (orphans: this frame's new batches, start and length)
     std::vector<float> runMoveX, runMoveY; // (the moves of the runs paired in place: the scene's, by median)
+    struct OrphanCand { double move; uint32_t o, r; }; // (a new batch's candidate run and how far it moved)
+    std::vector<OrphanCand> orphanCands;
+    std::vector<uint8_t> orphanDone;
     std::vector<uint8_t> runClaimed;
     std::vector<uint8_t> search, listed;
     std::vector<float> placeMoved;
@@ -4435,45 +4438,70 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
         std::nth_element(g_in.runMoveY.begin(), g_in.runMoveY.begin() + ptrdiff_t(mid), g_in.runMoveY.end());
         sceneX = g_in.runMoveX[mid], sceneY = g_in.runMoveY[mid];
     }
-    // the batches new to this frame, against the frame before's unclaimed ones in drawing order
+    // the batches new to this frame, against the frame before's unclaimed ones: each one's
+    // candidates that line up (of the next few unclaimed after the one the new batch before it
+    // liked best, and of those about as far into the frame before as it is into this frame), then
+    // taken least move first across all of them. First come first served in drawing order, a
+    // section of the License Center cone whose triangle count changed took the one other section
+    // with its new count, 6 pixels below, from the section it belonged to (the cone pulled apart).
+    g_in.orphanCands.clear();
+    g_in.orphanDone.assign(g_in.orphans.size() / 2, 0);
     size_t cursor = 0;
     for (size_t o = 0; o < g_in.orphans.size(); o += 2)
     {
         const uint32_t i = g_in.orphans[o], len = g_in.orphans[o + 1];
         while (cursor < g_in.runStart.size() && g_in.runClaimed[cursor])
             cursor++;
-        size_t best = SIZE_MAX;
-        double bestMove = INFINITY;
-        for (size_t r = cursor, tried = 0; r < g_in.runStart.size() && tried < 8; r++)
-        {
-            if (g_in.runClaimed[r])
-                continue;
-            tried++;
+        size_t liked = SIZE_MAX;
+        double likedMove = INFINITY;
+        const auto consider = [&](size_t r) {
             if (g_in.runLen[r] != len || !SameImage(p, g_in.runStart[r], f, i, len))
-                continue;
+                return;
             if (sceneKnown)
             {
                 const hal::GsVertex &a = p.prims[g_in.runStart[r]].v[0], &b = f.prims[i].v[0];
                 if (!(std::max(std::fabs(b.x - a.x - sceneX), std::fabs(b.y - a.y - sceneY)) <= 48.0f))
-                    continue;
+                    return;
             }
             double sum;
             const uint32_t lined = LineUp(p, f, g_in.runStart[r], i, len, sum);
-            if (lined * 10 >= len * 9 && sum / double(std::max(lined, 1u)) < bestMove)
-                best = r, bestMove = sum / double(std::max(lined, 1u));
-        }
-        if (best == SIZE_MAX)
-        {
-            g_runsMissing += len, drop(i, len);
-            continue;
-        }
-        double sum;
-        LineUp(p, f, g_in.runStart[best], i, len, sum);
-        accept(g_in.runStart[best], i, len);
-        placed += len;
-        g_in.runClaimed[best] = 1, g_runsOrder += len;
-        cursor = best + 1;
+            if (lined * 10 < len * 9)
+                return;
+            const double move = sum / double(std::max(lined, 1u));
+            g_in.orphanCands.push_back({ move, uint32_t(o / 2), uint32_t(r) });
+            if (move < likedMove)
+                liked = r, likedMove = move;
+        };
+        for (size_t r = cursor, tried = 0; r < g_in.runStart.size() && tried < 8; r++)
+            if (!g_in.runClaimed[r])
+                tried++, consider(r);
+        const size_t at = size_t(std::lower_bound(g_in.runStart.begin(), g_in.runStart.end(), i) - g_in.runStart.begin());
+        for (size_t r = at, tried = 0; r < g_in.runStart.size() && tried < 8; r++)
+            if (r >= cursor + 8 && !g_in.runClaimed[r])
+                tried++, consider(r);
+        for (size_t r = at, tried = 0; r > 0 && tried < 8; r--)
+            if (!g_in.runClaimed[r - 1])
+                tried++, r - 1 < cursor || r - 1 >= cursor + 8 ? consider(r - 1) : void();
+        if (liked != SIZE_MAX)
+            cursor = liked + 1;
     }
+    std::sort(g_in.orphanCands.begin(), g_in.orphanCands.end(), [](const InState::OrphanCand& x, const InState::OrphanCand& y) {
+        return x.move != y.move ? x.move < y.move : x.o != y.o ? x.o < y.o : x.r < y.r;
+    });
+    for (const InState::OrphanCand& c : g_in.orphanCands)
+    {
+        if (g_in.orphanDone[c.o] || g_in.runClaimed[c.r])
+            continue;
+        const uint32_t i = g_in.orphans[size_t(c.o) * 2], len = g_in.orphans[size_t(c.o) * 2 + 1];
+        double sum;
+        LineUp(p, f, g_in.runStart[c.r], i, len, sum);
+        accept(g_in.runStart[c.r], i, len);
+        placed += len;
+        g_in.runClaimed[c.r] = 1, g_in.orphanDone[c.o] = 1, g_runsOrder += len;
+    }
+    for (size_t o = 0; o < g_in.orphans.size(); o += 2)
+        if (!g_in.orphanDone[o / 2])
+            g_runsMissing += g_in.orphans[o + 1], drop(g_in.orphans[o], g_in.orphans[o + 1]);
     return placed;
 }
 
