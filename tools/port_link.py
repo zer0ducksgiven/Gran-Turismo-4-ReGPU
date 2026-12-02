@@ -33,6 +33,9 @@ GEN = GAME / "gen"
 LLVM = ROOT / "tools" / "llvm" / "bin"
 UPSTREAM = ROOT / "third_party" / "gt4-decomp"
 RUNTIME = ROOT / "src" / "game" / "runtime"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import port_build  # noqa: E402  (ee_rewrite: EE-exact float arithmetic)
+EE_RT = ("recomp_gen",)  # runtime sources compiled EE-exact
 
 ADDR_NAME = re.compile(r"^_?(?:D|B|func|jtbl|jumptable)_([0-9A-Fa-f]{8})$")
 
@@ -196,9 +199,22 @@ def main():
 
     def compile_rt(job):
         src, obj = job
-        return src, run([clang, "--target=i686-pc-windows-msvc", "-c", "-O2", "-w", "-fno-builtin", "-fno-stack-protector",
-                         f"-I{sdk_include()}/um", f"-I{sdk_include()}/shared", f"-I{sdk_include()}/ucrt", f"-I{msvc_include()}",
-                         str(src), "-o", str(obj)])
+        args = [clang, "--target=i686-pc-windows-msvc", "-c", "-O2", "-w", "-fno-builtin", "-fno-stack-protector",
+                f"-I{sdk_include()}/um", f"-I{sdk_include()}/shared", f"-I{sdk_include()}/ucrt", f"-I{msvc_include()}"]
+        if src.stem.startswith(EE_RT):
+            # recompiled EE code rounds like the EE too (tools/port_build.py ee_rewrite)
+            ll = obj.with_suffix(".ll")
+            rc, out = run([*args[:2], "-S", "-emit-llvm", *args[3:], *port_build.EE_FLAGS, str(src), "-o", str(ll)])
+            if rc:
+                return src, (rc, out)
+            try:
+                ll.write_text(port_build.ee_rewrite(ll.read_text(errors="replace")))
+            except ValueError as e:
+                return src, (1, str(e))
+            r = run([clang, "--target=i686-pc-windows-msvc", "-c", "-O2", "-w", "-x", "ir", str(ll), "-o", str(obj)])
+            ll.unlink()
+            return src, r
+        return src, run([*args, str(src), "-o", str(obj)])
     if stale:
         sdk_include(), msvc_include()  # looked up once, before the threads ask
         with ThreadPoolExecutor(min(len(stale), os.cpu_count() or 4)) as ex:

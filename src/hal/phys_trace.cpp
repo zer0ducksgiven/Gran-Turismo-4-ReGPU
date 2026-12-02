@@ -87,6 +87,8 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
     }
     if (!conductor || !t.Open() || t.frames >= t.limit)
         return;
+    if (t.frames == 0)
+        Log("phys trace: conductor at %08X", (unsigned)(uintptr_t)conductor);
     // GT4_PHYS_KICK=<trace frame>[,scale[,car]]: scale that car's velocity (default car 0) by
     // 1 + scale (default 1e-6) there: a chaos test, and a way to draw independent races
     static int kick = -2, kickCar = 0;

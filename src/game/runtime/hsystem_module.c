@@ -280,9 +280,90 @@ insert:
 
 /* 0x57D1F0: cosf. (Its rotation caller 0x24BEF8 puts this result on the matrix diagonal;
    PCSX2's RAM shows the map cursor's -22.5 degree matrix as cos 0.924 there.) */
-float cosf(float);
+/* GT4 port: the trig below is the EE code transcribed with the EE FPU's own arithmetic
+   (ee_float.c): physics reads it, and replays only reproduce the cars' paths bit for bit. */
+unsigned gt4_ee_add(unsigned, unsigned), gt4_ee_sub(unsigned, unsigned), gt4_ee_mul(unsigned, unsigned),
+    gt4_ee_div(unsigned, unsigned), gt4_ee_cvtsw(int);
+static unsigned trig_bits(float f) { union { float f; unsigned u; } v; v.f = f; return v.u; }
+static float trig_float(unsigned u) { union { float f; unsigned u; } v; v.u = u; return v.f; }
+/* cvt.w.s: truncate, saturate; exponent 0 is zero */
+static int trig_cvtws(unsigned x)
+{
+    const unsigned e = (x >> 23) & 0xFF;
+    if (!e) return 0;
+    if (e >= 158) return (x >> 31) ? (int)0x80000000 : 0x7FFFFFFF;
+    return (int)trig_float(x);
+}
+/* the shared odd polynomial: r (reduced, sign applied) -> r - r^3/6 + r^5/120 - r^7/5040 + r^9/362880,
+   accumulated as 0x57D1F0 / 0x57D2B8 do (adda, madda x3, madd) */
+static unsigned trig_poly(unsigned r, unsigned sgn)
+{
+    const unsigned r2 = gt4_ee_mul(r, r);
+    r = gt4_ee_mul(r, sgn);
+    const unsigned r4 = gt4_ee_mul(r2, r2);
+    const unsigned r3 = gt4_ee_mul(r2, r);
+    unsigned acc = gt4_ee_add(r, 0);
+    const unsigned r5 = gt4_ee_mul(r4, r);
+    const unsigned r7 = gt4_ee_mul(r4, r3);
+    acc = gt4_ee_add(acc, gt4_ee_mul(0xBE2AAAA4u, r3));
+    const unsigned r9 = gt4_ee_mul(r5, r4);
+    acc = gt4_ee_add(acc, gt4_ee_mul(0x3C08873Eu, r5));
+    acc = gt4_ee_add(acc, gt4_ee_mul(0xB94FB21Fu, r7));
+    return gt4_ee_add(acc, gt4_ee_mul(0x362E9C14u, r9));
+}
+static float ee_cos(float xf)
+{
+    const unsigned x = trig_bits(xf);
+    const int q = trig_cvtws(gt4_ee_mul(x, 0x3EA2F983u));
+    const unsigned neg = (x >> 31) & 1;
+    const unsigned pi = gt4_ee_add(0x3FC90FDBu, 0x3FC90FDBu);
+    const unsigned acc = gt4_ee_sub(x, 0x3FC90FDBu);
+    const int qq = q - (int)neg;
+    const unsigned sgn = ((neg ^ (~(unsigned)q & 1)) << 31) | 0x3F800000u;
+    const unsigned r = gt4_ee_sub(acc, gt4_ee_mul(gt4_ee_cvtsw(qq), pi));
+    return trig_float(trig_poly(r, sgn));
+}
+static float ee_sin(float xf)
+{
+    const unsigned x = trig_bits(xf);
+    const unsigned x4 = gt4_ee_add(x, 0x3FC90FDBu);
+    const unsigned pi = gt4_ee_add(0x3FC90FDBu, 0x3FC90FDBu);
+    const int q = trig_cvtws(gt4_ee_mul(x4, 0x3EA2F983u));
+    const unsigned neg = (x4 >> 31) & 1;
+    const unsigned acc = gt4_ee_add(x, 0);
+    const int qq = q - (int)neg;
+    const unsigned sgn = ((neg ^ ((unsigned)q & 1)) << 31) | 0x3F800000u;
+    const unsigned r = gt4_ee_sub(acc, gt4_ee_mul(gt4_ee_cvtsw(qq), pi));
+    return trig_float(trig_poly(r, sgn));
+}
+static float ee_tan(float xf)
+{
+    unsigned x = trig_bits(xf);
+    int odd = 0;
+    if ((x & 0x7FFFFFFFu) > 0x3F490FDBu && ((x >> 23) & 0xFF)) /* c.lt.s pi/4, |x| */
+    {
+        const unsigned half = (x >> 31) ? 0xBF000000u : 0x3F000000u;
+        const int q = trig_cvtws(gt4_ee_add(gt4_ee_mul(x, 0x3F22F983u), half));
+        odd = q & 1;
+        x = gt4_ee_sub(x, gt4_ee_mul(gt4_ee_cvtsw(q), 0x3FC90FDBu));
+    }
+    const unsigned r2 = gt4_ee_mul(x, x);
+    const unsigned r4 = gt4_ee_mul(r2, r2);
+    const unsigned r3 = gt4_ee_mul(r2, x);
+    unsigned acc = gt4_ee_add(0x3F800000u, 0);
+    acc = gt4_ee_add(acc, gt4_ee_mul(0xBEE38E39u, r2));
+    const unsigned r5 = gt4_ee_mul(r4, x);
+    unsigned den = gt4_ee_add(acc, gt4_ee_mul(0x3C820821u, r4));
+    acc = gt4_ee_add(x, 0);
+    acc = gt4_ee_add(acc, gt4_ee_mul(0xBDE38E39u, r3));
+    const unsigned num = gt4_ee_add(acc, gt4_ee_mul(0x3A8AB356u, r5));
+    if (odd)
+        return trig_float(gt4_ee_div(den ^ 0x80000000u, num));
+    return trig_float(gt4_ee_div(num, den));
+}
+
 float game_57D1F0(float x) __asm__("_func_0057D1F0");
-float game_57D1F0(float x) { return cosf(x); }
+float game_57D1F0(float x) { return ee_cos(x); }
 
 /* 0x5D9548: _Rb_tree<string, pair<const string, Handle>>::_M_insert(x, y, v): a 0x18-byte node
    (value at +0x10: string, handle), linked under y and rebalanced (0 = red, 1 = black). */
@@ -554,18 +635,16 @@ int game_320318(char *self, char *thread)
 }
 
 /* 0x57D380: tanf (reduces by pi/2, then sin/cos polynomials; odd quadrants give -cos/sin). */
-float tanf(float);
 float game_57D380(float x) __asm__("_func_0057D380");
-float game_57D380(float x) { return tanf(x); }
+float game_57D380(float x) { return ee_tan(x); }
 float game_57D380_cxx(float x) __asm__("__Z13func_0057D380f");
-float game_57D380_cxx(float x) { return tanf(x); }
+float game_57D380_cxx(float x) { return ee_tan(x); }
 
 /* 0x57D2B8: sinf (0x57D1F0's reduction and polynomial on x - pi/2). */
-float sinf(float);
 float game_57D2B8(float x) __asm__("_func_0057D2B8");
-float game_57D2B8(float x) { return sinf(x); }
+float game_57D2B8(float x) { return ee_sin(x); }
 float game_57D2B8_cxx(float x) __asm__("__Z13func_0057D2B8f");
-float game_57D2B8_cxx(float x) { return sinf(x); }
+float game_57D2B8_cxx(float x) { return ee_sin(x); }
 
 /* 0x578598: the next random number (0x579330) as a float in [0, 1): normalised by its leading
    bit (plzcw), exponent 95 + bit, the bits below the top two as the mantissa. */

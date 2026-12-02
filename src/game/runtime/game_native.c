@@ -666,6 +666,7 @@ static unsigned long long ee_mul_mant(unsigned a, unsigned b)
     const unsigned long long full = (unsigned long long)a * b;
     return full - ((sum ^ full) & 0x8000);
 }
+unsigned long long gt4_ee_mul_mant(unsigned a, unsigned b) { return ee_mul_mant(a, b); } /* ee_float.c */
 static unsigned ee_mul(unsigned x, unsigned y)
 {
     const int ex = (x >> 23) & 0xFF, ey = (y >> 23) & 0xFF;

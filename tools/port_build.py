@@ -97,15 +97,104 @@ def categorize(message):
     return "other"
 
 
+# EE-exact float arithmetic (src/game/runtime/ee_float.c): GT4's replays store only inputs and run
+# the physics again, so the car code must round like the EE, bit for bit. Sources under these
+# prefixes are compiled to LLVM IR and their scalar float add/sub/mul/div, int-to-float and sqrtf
+# become calls on raw bits (no a*b+c fusing, no vectorizing, which would merge or reorder them).
+# A ".ee" file beside the object marks it, so changing the list rebuilds just what moved.
+EE_FLOAT_DIRS = tuple(x for x in os.environ.get("GT4_EE_FLOAT_DIRS", "race/,engine/,libstream/unit_0057A128/").split(",") if x)
+# no LLVM passes before the rewrite: -O2 would reorder fmul operands (constants to the right), and
+# the EE multiplier is not commutative (the Booth tree recodes ft); the IR is optimised after it
+EE_FLAGS = ["-ffp-contract=off", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes"]
+EE_OPS = {"fadd": "gt4_ee_add", "fsub": "gt4_ee_sub", "fmul": "gt4_ee_mul", "fdiv": "gt4_ee_div"}
+EE_BIN_RE = re.compile(r"^(\s*)(%[-\w.$]+) = (fadd|fsub|fmul|fdiv)((?: [a-z]+)*) float (.+?), (.+?)(, !.*)?$")
+EE_CVT_RE = re.compile(r"^(\s*)(%[-\w.$]+) = sitofp i32 (.+?) to float(, !.*)?$")
+EE_TOI_RE = re.compile(r"^(\s*)(%[-\w.$]+) = fptosi float (.+?) to i32(, !.*)?$")
+# compares: the EE has no NaN (0x7FFFFFFF, what an overflow saturates to, is a number) and exponent 0
+# is zero, so c.lt.s/c.le.s/c.eq.s order every bit pattern; gt4_ee_cmp gives -1/0/1
+EE_CMP_RE = re.compile(r"^(\s*)(%[-\w.$]+) = fcmp((?: [a-z]+)*) (oeq|ogt|oge|olt|ole|one|ord|ueq|ugt|uge|ult|ule|une|uno) float (.+?), (.+?)(, !.*)?$")
+EE_CMP_PRED = {"oeq": "eq", "ueq": "eq", "one": "ne", "une": "ne", "olt": "slt", "ult": "slt", "ole": "sle",
+               "ule": "sle", "ogt": "sgt", "ugt": "sgt", "oge": "sge", "uge": "sge"}
+EE_LEFT_RE = re.compile(r"= (fadd|fsub|fmul|fdiv)[^=]*<\d+ x float>|@llvm\.(sqrt|fmuladd|fma)\.v?\d*f32")
+
+
+def ee_rewrite(text):
+    out, n = [], 0
+    for line in text.splitlines():
+        m = EE_BIN_RE.match(line)
+        if m:
+            ind, res, op, _flags, a, b, md = m.groups()
+            n += 1
+            out += [f"{ind}%ee.{n}.a = bitcast float {a} to i32", f"{ind}%ee.{n}.b = bitcast float {b} to i32",
+                    f"{ind}%ee.{n}.r = call i32 @{EE_OPS[op]}(i32 %ee.{n}.a, i32 %ee.{n}.b)",
+                    f"{ind}{res} = bitcast i32 %ee.{n}.r to float"]
+            continue
+        m = EE_CVT_RE.match(line)
+        if m:
+            ind, res, a, md = m.groups()
+            n += 1
+            out += [f"{ind}%ee.{n}.r = call i32 @gt4_ee_cvtsw(i32 {a})", f"{ind}{res} = bitcast i32 %ee.{n}.r to float"]
+            continue
+        m = EE_TOI_RE.match(line)
+        if m:
+            ind, res, a, md = m.groups()
+            n += 1
+            out += [f"{ind}%ee.{n}.a = bitcast float {a} to i32", f"{ind}{res} = call i32 @gt4_ee_cvtws(i32 %ee.{n}.a)"]
+            continue
+        m = EE_CMP_RE.match(line)
+        if m:
+            ind, res, _flags, pred, a, b, md = m.groups()
+            n += 1
+            if pred in ("ord", "uno"):
+                out.append(f"{ind}{res} = icmp {'eq' if pred == 'ord' else 'ne'} i32 0, 0")
+                continue
+            out += [f"{ind}%ee.{n}.a = bitcast float {a} to i32", f"{ind}%ee.{n}.b = bitcast float {b} to i32",
+                    f"{ind}%ee.{n}.r = call i32 @gt4_ee_cmp(i32 %ee.{n}.a, i32 %ee.{n}.b)",
+                    f"{ind}{res} = icmp {EE_CMP_PRED[pred]} i32 %ee.{n}.r, 0"]
+            continue
+        if not line.startswith(("define", "declare")):  # calls (a source may define its own sqrtf)
+            line = line.replace("@gt4rt_sqrtf(", "@gt4_ee_sqrtf(").replace("@llvm.sqrt.f32(", "@gt4_ee_sqrtf(")
+        out.append(line)
+    text = "\n".join(out) + "\n"
+    text = re.sub(r"^declare [^\n]*@llvm\.sqrt\.f32\([^\n]*\n", "", text, flags=re.M)
+    if EE_LEFT_RE.search(text):
+        raise ValueError("vector or fused float arithmetic left: " + EE_LEFT_RE.search(text).group(0))
+    decls = [f"declare i32 @{f}(i32, i32)" for f in EE_OPS.values()] + ["declare i32 @gt4_ee_cvtsw(i32)", "declare i32 @gt4_ee_cvtws(i32)", "declare i32 @gt4_ee_cmp(i32, i32)"]
+    if "@gt4_ee_sqrtf(" in text:
+        decls.append("declare float @gt4_ee_sqrtf(float)")
+    return text + "\n".join(decls) + "\n"
+
+
 def compile_one(src):
     rel = src.relative_to(SRC).as_posix()
     obj = OBJ / (rel.rsplit(".", 1)[0] + ".o")
-    if obj.exists() and obj.stat().st_mtime >= src.stat().st_mtime and not ARGS.force:
+    ee = rel.startswith(EE_FLOAT_DIRS)
+    mark = obj.with_suffix(".ee")
+    if obj.exists() and obj.stat().st_mtime >= src.stat().st_mtime and not ARGS.force and mark.exists() == ee:
         return rel, None
     obj.parent.mkdir(parents=True, exist_ok=True)
+    if mark.exists():
+        mark.unlink()
     lang = CXX_FLAGS if src.suffix == ".cpp" else C_FLAGS
-    cmd = [str(CLANG), *COMMON, *lang, str(src), "-o", str(obj)]
-    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if ee:
+        ll = obj.with_suffix(".ll")
+        r = subprocess.run([str(CLANG), *COMMON, *lang, *EE_FLAGS, "-S", "-emit-llvm", str(src), "-o", str(ll)],
+                           capture_output=True, text=True, errors="replace")
+        if r.returncode == 0:
+            try:
+                ll.write_text(ee_rewrite(ll.read_text(errors="replace")))
+                r = subprocess.run([str(CLANG), "--target=i686-pc-windows-itanium", "-c", "-O2", "-w", "-x", "ir", str(ll), "-o", str(obj)],
+                                   capture_output=True, text=True, errors="replace")
+            except ValueError as e:
+                r = subprocess.CompletedProcess([], 1, "", f"{src}: error: {e}")
+        if ll.exists():
+            ll.unlink()
+        if r.returncode == 0:
+            mark.write_text("")
+            return rel, None
+    else:
+        cmd = [str(CLANG), *COMMON, *lang, str(src), "-o", str(obj)]
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if r.returncode == 0:
         return rel, None
     if obj.exists():
