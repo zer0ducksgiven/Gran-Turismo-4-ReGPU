@@ -4,8 +4,10 @@
 //
 // The feel follows Forza Motorsport 2's follow camera, whose tuning ships with that game
 // (Media/Camera/CameraSettings.ini, FollowHighCam): the heading is a damped spring after the car's
-// (m_YRotSpringK 4.5, m_YRotSpringD 4.4: just over critical damping), the height another (K 30,
-// D 11.85), and the field of view widens with speed (53 degrees standing, 64 at speed).
+// (m_YRotSpringK 4.5, m_YRotSpringD 4.4: just over critical damping) and the field of view widens
+// with speed (53 degrees standing, 64 at speed). FM2's camera height is a spring in world height; here the
+// camera rides the car's own frame instead (back along its heading and slope, up off it, from its base,
+// the slope eased a little), so crests and dips at speed never leave it at road level.
 //
 // How it is drawn: GT4's own chase view stays the game's camera underneath (its culling, level of
 // detail and car drawing are a chase view's), and the race draw
@@ -41,6 +43,7 @@ constexpr double kTopSpeed = 250 / 3.6;  // the speed the speed settings are giv
 constexpr double kAimHeight = 0.6;       // the point looked at: this far over the car's position (m)
 constexpr double kMaxLag = 1.1;          // the heading never lags more than this (radians)
 constexpr int kSubsteps = 4;             // spring substeps a 1/60 s step
+constexpr double kPitchRate = 10.0;      // the slope's ease (1/s)
 
 double Wrap(double a) // to (-pi, pi]
 {
@@ -61,10 +64,10 @@ struct State
     bool have = false;
     unsigned serial = 0;
     double camYaw = 0, yawVel = 0;   // the heading's spring
-    double y = 0, yVel = 0;          // the height's (the car's position, smoothed)
+    double pitch = 0;                // the car's pitch (its slope), smoothed: the camera rides the car's frame
     double speed = 0;                // m/s, smoothed
     double px = 0, py = 0, pz = 0;   // the car at the last step
-    double lag[2] = {}, ys[2] = {}, sp[2] = {}; // the last step's and this one's ([1])
+    double lag[2] = {}, pitches[2] = {}, sp[2] = {}; // the last step's and this one's ([1])
     double upSign = 1;               // the world's up along y (+1 or -1), as GT4's chase eye shows it
     bool upKnown = false;
     // the projection: its focal lengths scaled by this the next picture (0: as the game has it)
@@ -85,41 +88,37 @@ double Noise(double t, double seed) // smooth, about -1..1
 }
 
 // The springs, one step on (gap steps since the last), toward the car's state at the step
-void Step(const State& in, State& s, const float* pivot, double yaw, unsigned gap)
+void Step(State& s, const float* pivot, double yaw, double pitch, unsigned gap)
 {
-    (void)in;
     const ChaseCamSettings& c = GetSettings().chase;
     // smoothing 0..100 %: the heading spring's stiffness from 50 down to 0.5 (FM2's 4.5 at about 52 %),
     // damped a touch over critical as FM2's is (D / 2 sqrt K = 1.04)
     const double k = 0.5 * std::pow(100.0, 1.0 - std::clamp(double(c.smoothing), 0.0, 100.0) / 100.0);
     const double d = 2.07 * std::sqrt(k);
-    const double kh = 30, dh = 11.85;
     const double h = 1.0 / (60.0 * kSubsteps);
-    const double py = pivot[1];
     for (unsigned g = 0; g < gap * kSubsteps; g++)
     {
         const double e = Wrap(yaw - s.camYaw);
         s.yawVel += (k * e - d * s.yawVel) * h;
         s.camYaw = Wrap(s.camYaw + s.yawVel * h);
-        s.yVel += (kh * (py - s.y) - dh * s.yVel) * h;
-        s.y += s.yVel * h;
     }
     // never further behind than kMaxLag (a spin: the camera is dragged round)
     const double e = Wrap(yaw - s.camYaw);
     if (std::fabs(e) > kMaxLag)
         s.camYaw = Wrap(yaw - std::copysign(kMaxLag, e)), s.yawVel = 0;
-    if (std::fabs(py - s.y) > 4)
-        s.y = py - std::copysign(4.0, py - s.y), s.yVel = 0;
+    // the slope: eased over about a tenth of a second (kerbs and bumps don't shake the view; crests
+    // and dips carry the camera round with the car, so it never sinks to the road behind it)
+    s.pitch += (std::clamp(pitch, -0.6, 0.6) - s.pitch) * (1 - std::exp(-kPitchRate * gap / 60.0));
     const double dx = pivot[0] - s.px, dy = pivot[1] - s.py, dz = pivot[2] - s.pz;
     const double v = std::sqrt(dx * dx + dy * dy + dz * dz) * 60.0 / gap;
     s.speed += (std::min(v, 150.0) - s.speed) * (1 - std::exp(-4.0 * gap / 60.0));
     s.px = pivot[0], s.py = pivot[1], s.pz = pivot[2];
 }
 
-void Fresh(State& s, const float* pivot, double yaw)
+void Fresh(State& s, const float* pivot, double yaw, double pitch)
 {
     s.camYaw = yaw, s.yawVel = 0;
-    s.y = pivot[1], s.yVel = 0;
+    s.pitch = std::clamp(pitch, -0.6, 0.6);
     s.speed = 0;
     s.px = pivot[0], s.py = pivot[1], s.pz = pivot[2];
     s.have = true;
@@ -207,25 +206,25 @@ extern "C" void gt4_chase_view(float* m, int kind, const float* pivot0, const fl
         return;
     }
     const ChaseCamSettings& c = GetSettings().chase;
-    const double yaw0 = ang0[2], yawT = angT[2];
+    const double yaw0 = ang0[2], yawT = angT[2], pitch0 = ang0[0]; // (+0x66C: the pitch, nose up +)
     // the springs: once a step (pictures come in time order; a new race or a replay's jump starts afresh)
     if (!s.have || serial - s.serial >= 8u)
     {
-        Fresh(s, pivot0, yaw0);
+        Fresh(s, pivot0, yaw0, pitch0);
         s.serial = serial;
-        s.lag[0] = s.lag[1] = 0, s.ys[0] = s.ys[1] = s.y, s.sp[0] = s.sp[1] = 0;
+        s.lag[0] = s.lag[1] = 0, s.pitches[0] = s.pitches[1] = s.pitch, s.sp[0] = s.sp[1] = 0;
     }
     else if (serial != s.serial)
     {
         const unsigned gap = serial - s.serial;
-        Step(s, s, pivot0, yaw0, gap);
+        Step(s, pivot0, yaw0, pitch0, gap);
         s.serial = serial;
-        s.lag[0] = s.lag[1], s.ys[0] = s.ys[1], s.sp[0] = s.sp[1];
-        s.lag[1] = Wrap(yaw0 - s.camYaw), s.ys[1] = s.y, s.sp[1] = s.speed;
+        s.lag[0] = s.lag[1], s.pitches[0] = s.pitches[1], s.sp[0] = s.sp[1];
+        s.lag[1] = Wrap(yaw0 - s.camYaw), s.pitches[1] = s.pitch, s.sp[1] = s.speed;
     }
     const double w = std::clamp(double(hfrT), 0.0, 1.0);
     const double lag = s.lag[1] * (1 - w) + s.lag[0] * w;
-    const double ys = s.ys[1] * (1 - w) + s.ys[0] * w;
+    const double slope = s.pitches[1] * (1 - w) + s.pitches[0] * w;
     const double speed = s.sp[1] * (1 - w) + s.sp[0] * w;
     const double sp = std::clamp(speed / kTopSpeed, 0.0, 1.0);
 
@@ -236,8 +235,19 @@ extern "C" void gt4_chase_view(float* m, int kind, const float* pivot0, const fl
     Heading(yawT, cx, cz);
     const double up = s.upSign;
     const double dist = std::max(1.0, double(c.distance) + double(c.speedDistance) * sp);
-    double e[3] = { pivotT[0] - hx * dist, ys + up * c.height, pivotT[2] - hz * dist };
-    double aim[3] = { pivotT[0] + cx * c.lookAhead, pivotT[1] + up * kAimHeight, pivotT[2] + cz * c.lookAhead };
+    // in the car's own frame, from its base: back along its heading and slope, up off its roof line (so
+    // a crest or a dip carries the camera with the car instead of leaving it high or at road level)
+    const double cp = std::cos(slope), spch = std::sin(slope);
+    const double back[3] = { hx * cp, up * spch, hz * cp };       // the camera's heading, on the slope
+    const double lift[3] = { -hx * spch, up * cp, -hz * spch };   // the car's up, tipped with the slope
+    const double ahead[3] = { cx * cp, up * spch, cz * cp };      // the car's heading, on the slope
+    const double liftC[3] = { -cx * spch, up * cp, -cz * spch };
+    double e[3], aim[3];
+    for (int k = 0; k < 3; k++)
+    {
+        e[k] = pivotT[k] - back[k] * dist + lift[k] * c.height;
+        aim[k] = pivotT[k] + ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
+    }
     // the shake: a little pitch and heading jitter and a bob, growing with the square of the speed
     const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
     const double time = (double(serial) - w) / 60.0;
