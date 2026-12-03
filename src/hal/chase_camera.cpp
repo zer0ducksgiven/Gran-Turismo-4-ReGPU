@@ -66,6 +66,7 @@ struct State
     unsigned serial = 0;
     double camYaw = 0, yawVel = 0;   // the heading's spring
     double pitch = 0;                // the car's pitch (its slope), smoothed: the camera rides the car's frame
+    bool lookBack = false;           // GT4's look-back is on (its chase eye in front of the car)
     double speed = 0;                // m/s, smoothed
     double px = 0, py = 0, pz = 0;   // the car at the last step
     double lag[2] = {}, pitches[2] = {}, sp[2] = {}; // the last step's and this one's ([1])
@@ -243,13 +244,20 @@ extern "C" void gt4_chase_view(float* m, int kind, const float* pivot0, const fl
     const double lift[3] = { -hx * spch, up * cp, -hz * spch };   // the car's up, tipped with the slope
     const double ahead[3] = { cx * cp, up * spch, cz * cp };      // the car's heading, on the slope
     const double liftC[3] = { -cx * spch, up * cp, -cz * spch };
+    // looking back (L1 / LB: GT4's own look-back moves its chase eye in front of the car): the same
+    // camera mirrored, in front of the car and looking behind it
+    const double hdx = off[0], hdz = off[2];
+    const bool lookBack = hdx * cx + hdz * cz > 0.5;
+    if (lookBack != s.lookBack)
+        s.lookBack = lookBack, Log("chase camera: %s", lookBack ? "looking back (GT4's look-back)" : "looking ahead again");
+    const double f = lookBack ? -1 : 1;
     double e[3], aim[3];
     for (int k = 0; k < 3; k++)
     {
         // the orbit point: the car's middle (its position), or about its rear or front axle
         const double base = pivotT[k] + ahead[k] * kAxle * (std::clamp(c.orbit, 0, 2) - 1);
-        e[k] = base - back[k] * dist + lift[k] * c.height;
-        aim[k] = base + ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
+        e[k] = base - f * back[k] * dist + lift[k] * c.height;
+        aim[k] = base + f * ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
     }
     // the shake: a little pitch and heading jitter and a bob, growing with the square of the speed
     const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
