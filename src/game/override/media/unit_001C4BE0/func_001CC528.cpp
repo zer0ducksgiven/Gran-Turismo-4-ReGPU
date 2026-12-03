@@ -15,7 +15,7 @@ extern "C" int func_001CC528(S *s, O *o)
     if ((s->flags >> 2) & 1)
     {
         VEntry *v = (VEntry *)((char *)s->tab + 0x38);
-        if (!((F)v->fn)((char *)s + v->off))
+        if (!((int (*)(void *, O *))v->fn)((char *)s + v->off, o)) /* a1 is still o on the EE: the slot (func_001CFD50) hands it on as the card file */
             return 0;
     }
     char buf[48];
