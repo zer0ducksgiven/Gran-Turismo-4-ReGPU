@@ -117,7 +117,7 @@ Alt+Enter toggles borderless fullscreen.
 
 | | Keyboard and mouse | Controller |
 |---|---|---|
-| Menus | Arrows / WASD move, Enter or Space Cross, X Circle, Esc or Backspace Triangle, F Square, Q/E L1/R1, Tab Select, P Start; the mouse points and clicks, the wheel scrolls lists | D-pad and buttons |
+| Menus | Arrows / WASD move, Enter or Space Cross, X Circle, Esc or Backspace Triangle, F Square, Q/E L1/R1, Tab Select, P Start; the mouse points and clicks (a first click switches to it from the keyboard or controller), the wheel scrolls lists | D-pad and buttons |
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Triggers (analogue), left stick |
 | Look around | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |

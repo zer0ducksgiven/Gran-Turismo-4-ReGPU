@@ -667,6 +667,31 @@ void ShaderPanelCompose(float scale, const ShaderPanelInfo& info, uint32_t& w, u
     c.Text(text, 14 * s, 64 * s, 12 * s, FW_NORMAL, 0, kDim);
 }
 
+void MouseToastCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    EnsureArt();
+    const float s = scale;
+    w = uint32_t(std::lround(380 * s)), h = uint32_t(std::lround(58 * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    const float bg[3] = { 9, 12, 20 }, edge[3] = { 70, 80, 100 };
+    c.Fill(0, 0, float(w), float(h), bg, 1.0f);
+    const float e = std::max(1.0f, std::floor(s));
+    c.Fill(0, 0, float(w), e, edge, 1.0f);
+    c.Fill(0, h - e, float(w), float(h), edge, 1.0f);
+    c.Fill(w - e, 0, float(w), float(h), edge, 1.0f);
+    c.Fill(0, 0, 4 * s, float(h), kRed, 1.0f);
+    float tx = 14 * s;
+    if (g_art.ok)
+    {
+        const float mh = 16 * s, mw = mh * g_art.mark.w / g_art.mark.h;
+        c.Image(g_art.mark, tx, 10 * s, mw, mh, kOne, 1.0f);
+        tx += mw + 9 * s;
+    }
+    c.Text("CLICK TO USE THE MOUSE", tx, 9 * s, 15 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 1.5f * s);
+    c.Text("Any controller button or key switches back", 14 * s, 33 * s, 12 * s, FW_NORMAL, 0, kGrey);
+}
+
 void BootScreenPreview(const char* dir)
 {
     const std::string d = dir;
@@ -687,5 +712,7 @@ void BootScreenPreview(const char* dir)
     uint32_t w, h;
     ShaderPanelCompose(1.333f, info, w, h, px);
     WritePng(d + "/panel.png", w, h, px);
+    MouseToastCompose(1.333f, w, h, px);
+    WritePng(d + "/mouse_toast.png", w, h, px);
     Log("boot screen preview written to %s", dir);
 }

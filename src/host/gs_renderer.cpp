@@ -1929,18 +1929,106 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     return pso.Get();
 }
 
-// The shader compile panel: over the game's top left corner while pipelines are made (ahead, when
-// that was new work, or while drawing) and 4 s after. GT4_SHADER_PANEL=0 never, 2 always.
-struct ShaderPanel
+// A picture composed on the CPU (boot_screen.h) and copied onto the window's back buffer: the shader
+// compile panel, the mouse toast.
+struct OverlayPicture
 {
     ComPtr<ID3D12Resource> tex;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
     uint32_t w = 0, h = 0;
     float scale = 0;
-    ShaderPanelInfo shown{};
     bool have = false, told = false;
     std::vector<uint8_t> px;
+};
+
+// px (w x h, RGBA8) into the picture's texture
+bool UploadOverlay(ID3D12GraphicsCommandList* list, OverlayPicture& o, uint32_t w, uint32_t h)
+{
+    if (!o.tex || w != o.w || h != o.h)
+    {
+        if (o.tex)
+            g_r.uploads[g_r.frame].push_back(std::move(o.tex)); // (pictures in flight still copy from it)
+        o.tex = Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
+        o.state = D3D12_RESOURCE_STATE_COPY_DEST;
+        o.w = w, o.h = h;
+    }
+    const UINT pitch = (w * 4 + 255) & ~255u;
+    ComPtr<ID3D12Resource> up = Buffer(UINT64(pitch) * h, D3D12_HEAP_TYPE_UPLOAD);
+    uint8_t* m = nullptr;
+    if (!up || FAILED(up->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+        return false;
+    for (UINT y = 0; y < h; y++)
+        memcpy(m + size_t(y) * pitch, &o.px[size_t(y) * w * 4], size_t(w) * 4);
+    up->Unmap(0, nullptr);
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = o.tex.Get();
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    if (o.state != D3D12_RESOURCE_STATE_COPY_DEST)
+    {
+        b.Transition.StateBefore = o.state, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        NoteBarrier(), list->ResourceBarrier(1, &b);
+    }
+    D3D12_TEXTURE_COPY_LOCATION dst{ o.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+    dst.SubresourceIndex = 0;
+    src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
+    g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    NoteBarrier(), list->ResourceBarrier(1, &b);
+    o.state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    g_r.uploads[g_r.frame].push_back(std::move(up));
+    return true;
+}
+
+// the picture onto the back buffer at (x, y)
+void CopyOverlay(ID3D12GraphicsCommandList* list, const OverlayPicture& o, ID3D12Resource* bb, UINT x, UINT y)
+{
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = bb;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    NoteBarrier(), list->ResourceBarrier(1, &b);
+    D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ o.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+    dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
+    g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, x, y, 0, &src, nullptr);
+    std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+    NoteBarrier(), list->ResourceBarrier(1, &b);
+}
+
+// The shader compile panel: over the game's top left corner while pipelines are made (ahead, when
+// that was new work, or while drawing) and 4 s after. GT4_SHADER_PANEL=0 never, 2 always.
+struct ShaderPanel : OverlayPicture
+{
+    ShaderPanelInfo shown{};
 } g_panel;
+
+// The mouse toast: at the bottom middle while the mouse is moved with the controller or keyboard
+// driving the menus, until a click hands them to the mouse (presenter.cpp).
+OverlayPicture g_toast;
+void DrawMouseToast(ID3D12GraphicsCommandList* list)
+{
+    if (!PresenterMouseToast())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    if (!g_toast.have || scale != g_toast.scale)
+    {
+        uint32_t w, h;
+        MouseToastCompose(scale, w, h, g_toast.px);
+        if (!UploadOverlay(list, g_toast, w, h))
+            return;
+        g_toast.scale = scale, g_toast.have = true;
+    }
+    const UINT margin = UINT(48 * scale);
+    if (g_toast.w > bd.Width || g_toast.h + margin > bd.Height)
+        return;
+    if (!g_toast.told)
+        g_toast.told = true, Log("gs renderer: mouse toast shown (the mouse moved while the controller or keyboard drives the menus)");
+    CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
+}
 
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
 {
@@ -1973,39 +2061,8 @@ void DrawShaderPanel(ID3D12GraphicsCommandList* list)
     {
         uint32_t w, h;
         ShaderPanelCompose(scale, info, w, h, g_panel.px);
-        if (!g_panel.tex || w != g_panel.w || h != g_panel.h)
-        {
-            if (g_panel.tex)
-                g_r.uploads[g_r.frame].push_back(std::move(g_panel.tex)); // (pictures in flight still copy from it)
-            g_panel.tex = Texture2D(w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr);
-            g_panel.state = D3D12_RESOURCE_STATE_COPY_DEST;
-            g_panel.w = w, g_panel.h = h;
-        }
-        const UINT pitch = (w * 4 + 255) & ~255u;
-        ComPtr<ID3D12Resource> up = Buffer(UINT64(pitch) * h, D3D12_HEAP_TYPE_UPLOAD);
-        uint8_t* m = nullptr;
-        if (!up || FAILED(up->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+        if (!UploadOverlay(list, g_panel, w, h))
             return;
-        for (UINT y = 0; y < h; y++)
-            memcpy(m + size_t(y) * pitch, &g_panel.px[size_t(y) * w * 4], size_t(w) * 4);
-        up->Unmap(0, nullptr);
-        D3D12_RESOURCE_BARRIER b{};
-        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b.Transition.pResource = g_panel.tex.Get();
-        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        if (g_panel.state != D3D12_RESOURCE_STATE_COPY_DEST)
-        {
-            b.Transition.StateBefore = g_panel.state, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-            NoteBarrier(), list->ResourceBarrier(1, &b);
-        }
-        D3D12_TEXTURE_COPY_LOCATION dst{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ up.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
-        dst.SubresourceIndex = 0;
-        src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, pitch };
-        g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST, b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-        NoteBarrier(), list->ResourceBarrier(1, &b);
-        g_panel.state = D3D12_RESOURCE_STATE_COPY_SOURCE;
-        g_r.uploads[g_r.frame].push_back(std::move(up));
         g_panel.shown = info, g_panel.scale = scale, g_panel.have = true;
     }
     const UINT x = UINT(16 * scale), y = UINT(16 * scale);
@@ -2013,18 +2070,7 @@ void DrawShaderPanel(ID3D12GraphicsCommandList* list)
         return;
     if (!g_panel.told)
         g_panel.told = true, Log("gs renderer: shader compile panel shown (%u/%u made ahead, %u made while drawing)", info.aheadDone, info.aheadTotal, info.drawMade);
-    D3D12_RESOURCE_BARRIER b{};
-    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    b.Transition.pResource = bb;
-    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-    NoteBarrier(), list->ResourceBarrier(1, &b);
-    D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ g_panel.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-    dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
-    g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, x, y, 0, &src, nullptr);
-    std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
-    NoteBarrier(), list->ResourceBarrier(1, &b);
+    CopyOverlay(list, g_panel, bb, x, y);
 }
 
 // a cache with new pipelines goes to disk once none have come for 3 s
@@ -3721,7 +3767,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         t2 = &f2->second, Transition(list, *t2, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 if (!win)
                     GrowTarget(list, *tt, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
-                DrawShaderPanel(list); // (this picture is presented here: the panel goes on it too)
+                DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
+                DrawMouseToast(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -3972,6 +4019,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     DrawShaderPanel(list);
+    DrawMouseToast(list);
     PresenterEndFrame();
     SeqCollect();
     if (!shadow)

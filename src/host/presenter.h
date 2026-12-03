@@ -64,6 +64,9 @@ bool PresenterGamePointerShown();
 bool PresenterRaceMenuClick();
 // A key or pad button was pressed: the menu pointer follows the focus again (mouse mode ends).
 void PresenterKeyInput();
+// Whether to show the toast asking for a click to switch the menus to the mouse (it was moved while
+// the controller or keyboard drives them).
+bool PresenterMouseToast();
 
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();

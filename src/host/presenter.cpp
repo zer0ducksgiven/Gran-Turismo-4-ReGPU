@@ -66,7 +66,13 @@ std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
 std::atomic<uint64_t> g_gamePointerAt{};
 std::atomic<uint64_t> g_raceMenuAt{}; // a race menu (pause, results) read the mouse lately
 std::atomic<bool> g_raceMenuOver{};   // ...and the pointer is over one of its buttons
-std::atomic<bool> g_mouseMode{}; // the mouse moved since the last key or pad button
+std::atomic<bool> g_mouseMode{}; // the mouse drives the menus (from a confirming click until a key or pad button)
+// Switching to the mouse takes a click: a move while the controller or keyboard drives the menus only
+// shows a toast asking for one (PresenterMouseToast), and that click presses nothing itself.
+std::atomic<bool> g_swallowLeft{};      // the confirming click's left button, kept from the game until released
+std::atomic<uint64_t> g_toastUntil{};   // the toast shows until then (GetTickCount64)
+std::atomic<bool> g_anchorSet{};        // where the mouse was when the controller took over...
+std::atomic<uint32_t> g_anchorXY{};     // ...so a twitch of a few pixels asks nothing
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
 
 void AddWheel(int axis, int delta)
@@ -184,10 +190,22 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_MOUSEMOVE:
-        g_mouseXY = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
-        g_mouseMoves++;
-        g_mouseMode = true;
+    {
+        const uint32_t xy = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
+        g_mouseXY = xy;
+        if (g_mouseMode)
+            g_mouseMoves++;
+        else if (!g_anchorSet.exchange(true))
+            g_anchorXY = xy;
+        else
+        {
+            const uint32_t a = g_anchorXY;
+            const int dx = int16_t(xy & 0xFFFF) - int16_t(a & 0xFFFF), dy = int16_t(xy >> 16) - int16_t(a >> 16);
+            if (std::abs(dx) + std::abs(dy) >= 8)
+                g_toastUntil = GetTickCount64() + 2500;
+        }
         return 0;
+    }
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
         {
@@ -207,14 +225,30 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
         SetCapture(hwnd);
+        if (msg == WM_LBUTTONDOWN && !g_mouseMode)
+        {
+            // the click that hands the menus to the mouse: the pointer goes where the mouse is (g_mouseXY,
+            // kept from its moves), nothing is pressed
+            g_mouseMoves++;
+            g_mouseMode = true;
+            g_swallowLeft = true;
+            g_toastUntil = 0;
+            Log("presenter: a click hands the menus to the mouse");
+        }
         [[fallthrough]];
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:
     {
-        const unsigned held = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+        unsigned held = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+        if (g_swallowLeft)
+        {
+            if (!(held & 1))
+                g_swallowLeft = false;
+            held &= ~1u;
+        }
         g_mouseButtons = held;
-        if (!held)
+        if (!(((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u)))
             ReleaseCapture();
         return 0;
     }
@@ -379,9 +413,17 @@ extern "C" void gt4_mouse_pointer_shown()
     g_gamePointerAt = GetTickCount64();
 }
 
-void PresenterKeyInput() { g_mouseMode = false; }
+void PresenterKeyInput()
+{
+    if (g_mouseMode.exchange(false))
+    {
+        g_anchorSet = false; // (the next move starts from where the mouse is now)
+        Log("presenter: a key or pad button hands the menus back from the mouse");
+    }
+}
+bool PresenterMouseToast() { return !g_mouseMode && GetTickCount64() < g_toastUntil; }
 extern "C" int gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
-// The pointer shows on every screen while the mouse is in use (from a move until a key is pressed).
+// The pointer shows on every screen while the mouse is in use (from a confirming click until a key is pressed).
 extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 
 // A race menu draws no pointer of its own: the Windows arrow shows there even while the menu UI

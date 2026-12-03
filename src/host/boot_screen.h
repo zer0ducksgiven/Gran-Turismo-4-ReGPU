@@ -22,6 +22,10 @@ struct ShaderPanelInfo
 };
 void ShaderPanelCompose(float scale, const ShaderPanelInfo& info, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 
+// The toast asking for a click before the mouse takes over the menus (it was moved while the controller
+// or keyboard drives them): its own size at this scale.
+void MouseToastCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+
 // Reads the art off the disc (once; any thread): the first compose does it otherwise
 void BootArtLoad();
 
