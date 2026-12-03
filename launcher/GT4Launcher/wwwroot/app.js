@@ -51,17 +51,34 @@ function toast(text, good) {
   toast.timer = setTimeout(() => { t.hidden = true }, 5000)
 }
 function confirmBox(title, text, yes) {
+  return askBox(title, text, yes).then((v) => v !== null)
+}
+// The same dialog with a text box (opts.input: its starting text) or a list (opts.options: [{value, name}]):
+// resolves to what was entered or picked, or null when cancelled.
+function askBox(title, text, yes, opts) {
+  opts = opts || {}
   return new Promise((resolve) => {
     $("confirm-title").textContent = title
     $("confirm-text").textContent = text
     $("confirm-yes").textContent = yes || "OK"
+    const input = $("confirm-input"), select = $("confirm-select")
+    input.hidden = opts.input === undefined
+    select.hidden = !opts.options
+    if (!input.hidden) input.value = opts.input
+    if (opts.options) fill(select, opts.options, opts.options.length ? opts.options[0].value : "")
     const box = $("confirm")
     box.hidden = false
+    if (!input.hidden) { input.focus(); input.select() }
+    const done = (ok) => {
+      box.hidden = true
+      input.onkeydown = null
+      resolve(!ok ? null : !input.hidden ? input.value.trim() : opts.options ? select.value : true)
+    }
+    input.onkeydown = (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false) }
     box.onclick = (e) => {
       const c = e.target.dataset && e.target.dataset.choice
       if (!c && e.target !== box) return
-      box.hidden = true
-      resolve(c === "yes")
+      done(c === "yes")
     }
   })
 }
@@ -107,13 +124,14 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "graphics", "enhancements", "settings", "updates"]
+const PAGES = ["play", "saves", "graphics", "enhancements", "settings", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
-  refresh()
+  if (b.dataset.tab === "saves") loadSaves()
+  else refresh()
 }
 
 // ---- drawing
@@ -202,7 +220,7 @@ function render() {
 
   // settings page
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) box.append(el("div", "k", k), el("div", "v", v)) }
-  kv($("memcard"), [["Card", s.paths.memcard], ["GT4 save", c.save ? "Yes" : "Not yet"]])
+  kv($("memcard"), [["Card", c.card], ["Folder", s.paths.memcard], ["GT4 save", c.save ? "Yes" : "Not yet"]])
   kv($("folders"), [["Install", s.paths.root], ["Game", s.paths.game], ["Settings", s.paths.settings]])
 }
 
@@ -348,6 +366,131 @@ async function refresh() {
   await guarded(async () => { state = await call("state"); render(); renderUpdate() })
 }
 
+
+// ---- saves: the memory cards, one folder each in memcard; backups, imports and exports (Saves.cs)
+
+let saves = null
+let cardSel = null
+async function loadSaves() {
+  await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
+}
+function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
+function when(d) { return d ? new Date(d).toLocaleString() : "never" }
+function renderSaves() {
+  const cs = saves.cards, running = saves.running
+  if (!cs.some((x) => x.name === cardSel)) cardSel = (cs.find((x) => x.active) || cs[0] || {}).name || null
+  const list = $("card-list")
+  list.replaceChildren()
+  for (const x of cs) {
+    const it = el("button", "item pick" + (x.name === cardSel ? " on" : ""))
+    const main = el("div", "main")
+    const title = el("div", "title", x.name)
+    if (x.active) title.append(el("span", "badge-on", "Playing"))
+    const what = x.gt4 ? "GT4 save" : x.saves.length ? `${x.saves.length} other save${x.saves.length === 1 ? "" : "s"}` : "Empty"
+    main.append(title, el("div", "meta", `${what} · ${x.bytes ? size(x.bytes) : "0 KB"} · ${x.lastSaved ? "saved " + new Date(x.lastSaved).toLocaleDateString() : "never saved"}`))
+    it.append(main)
+    it.onclick = () => {
+      cardSel = x.name
+      renderSaves()
+      if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${running ? " the next time the game starts" : ""}.`)
+    }
+    list.append(it)
+  }
+
+  const x = selectedCard()
+  $("card-title").textContent = x ? x.name : "Card"
+  $("card-active").hidden = !(x && x.active)
+  const info = $("card-info")
+  info.replaceChildren()
+  if (x) {
+    const rows = [["GT4 save", x.gt4 ? "Yes" : "None yet"], ["Last saved", when(x.lastSaved)], ["Size", x.bytes ? size(x.bytes) : "Empty"]]
+    if (x.saves.length) rows.push(["On the card", x.saves.join(", ")])
+    for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
+  }
+  for (const id of ["card-manage", "card-open"]) $(id).disabled = !x
+  $("card-delete").disabled = !x || running
+  for (const id of ["card-import", "card-import-folder"]) $(id).disabled = running
+  $("card-status").textContent = running ? "The game is running: close it to change, delete or restore cards. A card picked now is played next time." : ""
+
+  $("card-modal-title").textContent = x ? x.name : "Card"
+  $("card-modal-active").hidden = !(x && x.active)
+  for (const id of ["card-backup", "card-export"]) $(id).disabled = !x || !x.bytes
+  for (const id of ["card-duplicate", "card-rename"]) $(id).disabled = !x || running
+  $("card-export-psu").disabled = !x || !x.gt4
+  $("card-copy").disabled = !x || !x.gt4 || running || cs.length < 2
+  $("card-modal-status").textContent = running ? "The game is running: close it to duplicate, rename or copy saves." : ""
+
+  const bl = $("card-backups")
+  bl.replaceChildren()
+  if (!saves.backups.length) bl.append(el("div", "empty", "No backups yet. Manage… › Back up now makes one; deleting a card or restoring over it makes one too."))
+  for (const b of saves.backups) {
+    const it = el("div", "item")
+    const main = el("div", "main")
+    main.append(el("div", "title", b.card + (b.tag ? ` (${b.tag})` : "")), el("div", "meta", `${when(b.made)} · ${size(b.bytes)}`))
+    const restore = el("button", "ghost small", "Restore")
+    restore.dataset.tip = "Puts this backup back as the card it came from. That card's current contents are backed up first."
+    restore.disabled = running
+    restore.onclick = () => guarded(async () => {
+      if (!await confirmBox(`Restore ${b.card}?`, `The ${b.card} card goes back to this backup from ${when(b.made)}. Its current contents are backed up first.`, "Restore")) return
+      const r = await call("saves.restore", { file: b.file })
+      saves = r.state; cardSel = r.name; renderSaves()
+      toast(`${r.name} restored.`, true)
+    })
+    const del = el("button", "ghost small danger", "✕")
+    del.dataset.tip = "Deletes this backup."
+    del.onclick = () => guarded(async () => {
+      if (!await confirmBox("Delete this backup?", `${b.card}, from ${when(b.made)}. It can't be undone.`, "Delete")) return
+      saves = await call("saves.deleteBackup", { file: b.file }); renderSaves()
+    })
+    it.append(main, restore, del)
+    bl.append(it)
+  }
+}
+async function savesCall(cmd, args, done) {
+  await guarded(async () => {
+    const r = await call(cmd, args)
+    if (r && r.cards) saves = r
+    else if (r && r.state) { saves = r.state; if (r.name) cardSel = r.name }
+    state = await call("state")
+    render()
+    renderSaves()
+    const t = typeof done === "function" ? done(r) : done
+    if (t) toast(t, true)
+  })
+}
+$("card-manage").onclick = () => { $("card-modal").hidden = false }
+$("card-modal-close").onclick = () => { $("card-modal").hidden = true }
+$("card-modal").onclick = (e) => { if (e.target === $("card-modal")) $("card-modal").hidden = true }
+$("card-new").onclick = async () => {
+  const name = await askBox("New memory card", "A name of up to 32 letters.", "Create", { input: "" })
+  if (name) await savesCall("saves.create", { name }, `${name} made. Pick it in the list to play it.`)
+}
+$("card-backup").onclick = () => savesCall("saves.backup", { name: cardSel }, `${cardSel} backed up.`)
+$("card-duplicate").onclick = async () => {
+  const newName = await askBox(`Duplicate ${cardSel}`, "The copy's name. It gets everything on the card.", "Duplicate", { input: cardSel.slice(0, 28) + " 2" })
+  if (newName) await savesCall("saves.duplicate", { name: cardSel, newName }, `${newName} made.`)
+}
+$("card-rename").onclick = async () => {
+  const newName = await askBox(`Rename ${cardSel}`, "The new name. The save on it keeps working.", "Rename", { input: cardSel })
+  if (newName && newName !== cardSel) await savesCall("saves.rename", { name: cardSel, newName }, `Renamed to ${newName}.`)
+}
+$("card-export").onclick = () => guarded(async () => { if (await call("saves.export", { name: cardSel })) toast("Card exported.", true) })
+$("card-export-psu").onclick = () => guarded(async () => { if (await call("saves.exportPsu", { name: cardSel })) toast("GT4 save exported.", true) })
+$("card-copy").onclick = async () => {
+  const others = saves.cards.filter((x) => x.name !== cardSel).map((x) => ({ value: x.name, name: x.name + (x.gt4 ? " (has a GT4 save: backed up, then replaced)" : "") }))
+  const into = await askBox(`Copy ${cardSel}'s GT4 save`, "Onto which card? Its own GT4 save, if it has one, is backed up first and then replaced.", "Copy", { options: others })
+  if (into) await savesCall("saves.copy", { from: cardSel, into }, `GT4 save copied to ${into}.`)
+}
+const imported = (r) => `Imported as ${r.name}. Pick it in the list to play it.`
+$("card-import").onclick = () => savesCall("saves.import", {}, (r) => r ? imported(r) : null)
+$("card-import-folder").onclick = () => savesCall("saves.importFolder", {}, (r) => r ? imported(r) : null)
+$("card-open").onclick = () => guarded(() => call("saves.open", { name: cardSel }))
+$("card-backups-open").onclick = () => guarded(() => call("saves.open", {}))
+$("card-delete").onclick = async () => {
+  if (!await confirmBox("Are you sure you want to delete this card?", `${cardSel}: everything on it is deleted. A backup is made first, so you can restore it from the Backups list.`, "Delete")) return
+  await savesCall("saves.delete", { name: cardSel }, "Deleted (a backup was kept).")
+}
+
 // ---- the header cube: GT4's menu chime (read from the user's disc, DiscSound.cs), then the About box
 
 let chime = null // { disc, audio }: per picked disc ("" lets the host find one in the install)
@@ -369,9 +512,12 @@ $("about").addEventListener("click", (e) => {
   if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
   if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
 })
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("about").hidden = true })
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true } })
 
 const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
 if (startTab) startTab.click()
 refresh().then(() => { loadChime(true); checkUpdates(true) })
-setInterval(() => { if (!document.hidden && $("confirm").hidden && $("about").hidden && document.activeElement.tagName !== "SELECT") refresh() }, 5000)
+setInterval(() => {
+  if (document.hidden || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
+  if (!$("page-saves").hidden) loadSaves(); else refresh()
+}, 5000)

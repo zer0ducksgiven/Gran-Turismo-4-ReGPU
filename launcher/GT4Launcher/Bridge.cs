@@ -50,14 +50,16 @@ public sealed class Bridge
             case "save":
                 {
                     var s = a.Deserialize<GameSettings>(Json) ?? throw new ArgumentException("No settings.");
-                    s.Disc = GameSettings.Load().Disc; // picked with disc.pick only
+                    var on = GameSettings.Load();
+                    s.Disc = on.Disc; // picked with disc.pick only
+                    s.MemoryCard = on.MemoryCard; // picked on the Saves page only
                     s.Save();
                     return State();
                 }
             case "launch":
                 {
                     var s = a?["settings"]?.Deserialize<GameSettings>(Json);
-                    if (s is not null) { s.Disc = GameSettings.Load().Disc; s.Save(); }
+                    if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
                     Game.Launch();
                     return null;
                 }
@@ -126,6 +128,66 @@ public sealed class Bridge
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
                 }
+            case "saves.list": return SavesState();
+            case "saves.use":
+                Saves.SetActive(Str(a, "name"));
+                return SavesState();
+            case "saves.create": return Named(Saves.Create(Str(a, "name")));
+            case "saves.duplicate": return Named(Saves.Duplicate(Str(a, "name"), Str(a, "newName")));
+            case "saves.rename": return Named(Saves.Rename(Str(a, "name"), Str(a, "newName")));
+            case "saves.delete":
+                Saves.Delete(Str(a, "name"));
+                return SavesState();
+            case "saves.backup":
+                Saves.MakeBackup(Str(a, "name"));
+                return SavesState();
+            case "saves.restore": return Named(Saves.Restore(Str(a, "file")));
+            case "saves.deleteBackup":
+                Saves.DeleteBackup(Str(a, "file"));
+                return SavesState();
+            case "saves.copy":
+                Saves.CopySave(Str(a, "from"), Str(a, "into"));
+                return SavesState();
+            case "saves.import":
+                {
+                    var files = await _window.ShowOpenFileAsync("Choose a memory card or a save to import", null, false,
+                        [("Memory cards and saves", ["*.ps2", "*.mcd", "*.mc2", "*.bin", "*.psu", "*.zip"]), ("PCSX2 memory cards", ["*.ps2"]),
+                         ("PS2 saves (.psu)", ["*.psu"]), ("Zips made here", ["*.zip"]), ("All files", ["*.*"])]);
+                    if (files is not { Length: > 0 }) return null;
+                    return Named(await Task.Run(() => Saves.Import(files[0])));
+                }
+            case "saves.importFolder":
+                {
+                    var dirs = await _window.ShowOpenFolderAsync("Choose a PCSX2 folder memory card, or a save's folder", null, false);
+                    if (dirs is not { Length: > 0 }) return null;
+                    return Named(await Task.Run(() => Saves.Import(dirs[0])));
+                }
+            case "saves.export":
+                {
+                    var name = Str(a, "name");
+                    var file = await _window.ShowSaveFileAsync($"Export the {name} memory card", $"GT4 {name}.zip",
+                        [("Zip", ["*.zip"])]);
+                    if (string.IsNullOrEmpty(file)) return false;
+                    await Task.Run(() => Saves.Export(name, file));
+                    return true;
+                }
+            case "saves.exportPsu":
+                {
+                    var name = Str(a, "name");
+                    var file = await _window.ShowSaveFileAsync($"Export the GT4 save on {name} as a .psu", $"{Saves.Gt4Save}.psu",
+                        [("PS2 save", ["*.psu"])]);
+                    if (string.IsNullOrEmpty(file)) return false;
+                    Saves.ExportPsu(name, file);
+                    return true;
+                }
+            case "saves.open":
+                {
+                    var name = a?["name"]?.GetValue<string>();
+                    var dir = name is null ? Directory.CreateDirectory(Saves.Backups).FullName : Path.Combine(Saves.Root, name);
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    Platform.OpenFolder(dir);
+                    return null;
+                }
             case "restart":
                 System.Diagnostics.Process.Start(Environment.ProcessPath!);
                 _window.Invoke(_window.Close);
@@ -134,6 +196,11 @@ public sealed class Bridge
                 throw new ArgumentException($"Unknown command {cmd}.");
         }
     }
+
+    static string Str(JsonNode? a, string key) => a?[key]?.GetValue<string>() ?? throw new ArgumentException($"No {key}.");
+
+    static object SavesState() => new { cards = Saves.List(), backups = Saves.ListBackups(), running = Game.Running, folder = Saves.Root };
+    static object Named(string name) => new { name, state = SavesState() };
 
     object UpdateInfo()
     {
@@ -161,7 +228,7 @@ public sealed class Bridge
         var scales = Options.RenderScale.Select(x => new { value = x.Value, name = x.Name }).ToList();
         if (!Options.RenderScale.Any(x => x.Value == settings.RenderScale))
             scales.Add(new { value = settings.RenderScale, name = $"{settings.RenderScale:0.##}x (set in gt4.ini)" });
-        var mc = Path.Combine(Paths.MemoryCard, "port0");
+        var mc = Path.Combine(Paths.MemoryCard, Saves.ActiveName);
         return new
         {
             settings,
@@ -172,7 +239,8 @@ public sealed class Bridge
                 exe = File.Exists(Paths.Exe),
                 disc = File.Exists(settings.Disc),
                 discName = string.IsNullOrEmpty(settings.Disc) ? "" : Path.GetFileName(settings.Disc),
-                save = Directory.Exists(mc) && Directory.EnumerateDirectories(mc, "BASCUS-97328*").Any(),
+                save = File.Exists(Path.Combine(mc, Saves.Gt4Save, Saves.Gt4Save)),
+                card = Saves.ActiveName,
                 running = Game.Running,
             },
             options = new

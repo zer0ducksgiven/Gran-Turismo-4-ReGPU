@@ -67,6 +67,9 @@ struct Settings
     std::string uiFont = "TeX Gyre Adventor";
     ChaseCamSettings chase;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
+    // The memory card in port 1: a folder in memcard beside the exe (memory_card = its name, picked on
+    // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
+    std::string memoryCard;
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
     // aspect, centred (x, y, w, h).

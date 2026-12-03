@@ -68,6 +68,11 @@ What the port adds over the PS2:
   view, speed pull-back, camera shake, and a reset. They are saved in `gt4.ini` (`chase_*`, below). The
   page is drawn by the port over the game: GT4's pause menu is the game's own widget data and scripts,
   which a new page cannot be added to without new script bytecode.
+- Memory cards (launcher Saves tab, `memory_card` in `gt4.ini`): any number of cards, one folder each in
+  `memcard`, and the one played picked from a list. Back up, restore, duplicate, rename, delete (backed up
+  first), export as a zip, export the GT4 save as a `.psu`, and copy a GT4 save from card to card. Imports
+  PCSX2 memory cards (`.ps2` images and folder cards), `.psu` saves and the zips, so a save from PCSX2 or
+  a real PS2 carries on here.
 - Optional 360 Hz car physics (`GT4_PHYS_DIV=6`, experimental; see
   [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)).
 - Runs on Linux under Wine with VKD3D-Proton (tested in WSL2; `tools/wine`).
@@ -109,7 +114,8 @@ Known gaps:
   uploads is translated to native code (`tools/vu1_translate.py`).
 - **Sound:** the SPU2 is reimplemented natively and mixed through WASAPI.
 - **Launcher:** `launcher/` is the settings and update app (C#, .NET 10, Photino/WebView2): resolution,
-  display mode, image quality, the disc image, and updates from this repository's releases.
+  display mode, image quality, the disc image, memory cards and backups, and updates from this
+  repository's releases.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full design.
 
@@ -142,7 +148,8 @@ build\Release\gt4pc.exe --boot "path\to\SCUS-97328 (1.01).iso"
 ```
 
 Settings live in `gt4.ini` beside `gt4pc.exe` (the launcher edits it; see
-[gt4.ini.example](gt4.ini.example)). Saves go to `memcard\port0` beside it, in the PS2's own format.
+[gt4.ini.example](gt4.ini.example)). Saves go to `memcard\port0` beside it (or the card picked on the launcher's Saves tab), in the PS2's
+own format.
 Alt+Enter toggles borderless fullscreen.
 
 The chase camera's keys (its pause-menu page writes them; values outside the ranges are clamped):

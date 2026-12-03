@@ -71,6 +71,8 @@ public sealed class GameSettings
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
     public bool ChaseCamera { get; set; } = true;
     public string Disc { get; set; } = "";
+    /// <summary>The memory card played: a folder in memcard (memory_card; empty: port0). Picked on the Saves page.</summary>
+    public string MemoryCard { get; set; } = "";
 
     static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
 
@@ -97,6 +99,7 @@ public sealed class GameSettings
                 case "ui_font": s.UiFont = v; break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
                 case "disc": s.Disc = v; break;
+                case "memory_card": s.MemoryCard = v; break;
             }
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
         return s;
@@ -125,6 +128,7 @@ public sealed class GameSettings
             // (the game cuts a line at '#')
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("chase_camera", B(ChaseCamera)),
+            ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
 

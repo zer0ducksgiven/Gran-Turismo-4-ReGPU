@@ -154,6 +154,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
+        else if (key == "memory_card") s.memoryCard = value;
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")
         {

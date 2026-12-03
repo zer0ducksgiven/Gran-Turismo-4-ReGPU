@@ -1,6 +1,6 @@
 // The memory card service (mcman/mcserv on the IOP, libmc on the EE), natively, on server
 // 0x80000400. Port 0 slot 0 is a formatted 8 MB PS2 card kept as a host folder
-// (GT4_MEMCARD, default <exe dir>/memcard/port0); port 1 is empty. Packet layouts are libmc's
+// (GT4_MEMCARD, else <exe dir>/memcard/<memory_card in gt4.ini>, default port0); port 1 is empty. Packet layouts are libmc's
 // (src/game libstream unit_0057A128): a 0x30-byte block for fd calls and a 0x414-byte one,
 // {port, slot, a2, a3, pointer, path[1024]}, for path calls. Every call answers one int.
 #include <windows.h>
@@ -20,6 +20,7 @@
 #include "hal/iop.h"
 #include "hal/memory.h"
 #include "host/log.h"
+#include "host/settings.h"
 
 namespace fs = std::filesystem;
 
@@ -47,7 +48,15 @@ fs::path Root()
         if (GetEnvironmentVariableW(L"GT4_MEMCARD", buf, MAX_PATH))
             return fs::path(buf);
         GetModuleFileNameW(nullptr, buf, MAX_PATH);
-        return fs::path(buf).parent_path() / "memcard" / "port0";
+        // the card picked on the launcher's Saves page: a plain folder name in memcard
+        std::string name = GetSettings().memoryCard;
+        if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:*?\"<>|") != std::string::npos)
+            name = "port0";
+        const int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), int(name.size()), nullptr, 0);
+        std::wstring wide(size_t(n), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, name.c_str(), int(name.size()), wide.data(), n);
+        Log("memory card: memcard\\%s", name.c_str());
+        return fs::path(buf).parent_path() / "memcard" / wide;
     }();
     std::error_code ec;
     fs::create_directories(root, ec);

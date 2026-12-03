@@ -16,6 +16,7 @@
     </div>
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
+      <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="settings">Settings</button>
@@ -151,10 +152,10 @@
   <main class="page grid3 flow" id="page-settings" hidden>
     <section class="panel">
       <div class="panel-head"><h2>Memory card</h2></div>
-      <p class="hint">The game saves to a memory card folder beside gt4pc.exe, as on a PS2 card.</p>
+      <p class="hint">The game saves to a memory card folder beside gt4pc.exe, as on a PS2 card. Pick, back up and import cards on the Saves page.</p>
       <div class="kv" id="memcard"></div>
       <div class="buttons-col">
-        <button class="ghost" data-open="memcard" data-tip="Your GT4 save (BASCUS-97328GAMEDATA) is in port0. Copy the folder to back it up.">Open memory card folder</button>
+        <button class="ghost" data-open="memcard" data-tip="The memory cards, one folder each (port0 is the first). Your GT4 save is the BASCUS-97328GAMEDATA folder in a card.">Open memory cards folder</button>
       </div>
     </section>
 
@@ -166,6 +167,33 @@
         <button class="ghost" data-open="disc" data-tip="Where your disc image is.">Open disc image folder</button>
         <button class="ghost" id="open-log" data-tip="gt4.log, from the last time the game ran: send it with bug reports.">Open gt4.log</button>
       </div>
+    </section>
+  </main>
+
+  <!-- SAVES -->
+  <main class="page grid2" id="page-saves" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Memory cards</h2>
+        <button class="primary small" id="card-new" data-tip="Makes an empty memory card. Play it and GT4 asks to make a new save on it.">New</button>
+      </div>
+      <p class="hint">Each card keeps its own GT4 save: career, garage and settings. Pick one to play it.</p>
+      <div class="list" id="card-list"></div>
+      <div class="buttons-row">
+        <button class="ghost small" id="card-manage" data-tip="Back up, duplicate, rename or export the selected card, or copy its save to another card.">Manage…</button>
+        <button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up.">Import…</button>
+        <button class="ghost small" id="card-import-folder" data-tip="Adds a card from a PCSX2 folder memory card, or from one save's folder (BASCUS-97328GAMEDATA).">PCSX2 folder…</button>
+        <button class="ghost small" id="card-open" data-tip="Opens the selected card's folder. Its GT4 save is in BASCUS-97328GAMEDATA.">Open folder</button>
+        <button class="ghost small danger push" id="card-delete" data-tip="Deletes the selected card. It's backed up first, so you can restore it from the Backups list.">Delete</button>
+      </div>
+      <div class="status" id="card-status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2 id="card-title">Card</h2><span class="badge-on" id="card-active" hidden>Playing</span></div>
+      <div class="kv" id="card-info"></div>
+      <div class="panel-head sub"><h2>Backups</h2><button class="ghost small" id="card-backups-open" data-tip="Opens memcard\backups beside gt4pc.exe.">Open</button></div>
+      <div class="list" id="card-backups"></div>
     </section>
   </main>
 
@@ -193,10 +221,28 @@
     </section>
   </main>
 
+  <div class="modal" id="card-modal" hidden>
+    <div class="dialog card-dialog">
+      <div class="panel-head"><h2 id="card-modal-title">Card</h2><span class="badge-on" id="card-modal-active" hidden>Playing</span>
+        <button class="ghost small close" id="card-modal-close" aria-label="Close">✕</button></div>
+      <div class="buttons-col">
+        <button class="ghost" id="card-backup" data-tip="Saves a zip of this card in memcard\backups. Restore it from the Backups list whenever you like.">Back up now</button>
+        <button class="ghost" id="card-duplicate" data-tip="A full copy of the card under a new name: handy before trying something risky in the game.">Duplicate…</button>
+        <button class="ghost" id="card-rename" data-tip="Renames the card and its folder. The save on it keeps working.">Rename…</button>
+        <button class="ghost" id="card-export" data-tip="Saves a zip of this card wherever you like, to move it to another PC or share it.">Export zip…</button>
+        <button class="ghost" id="card-export-psu" data-tip="Saves the card's GT4 save as one .psu file, the format uLaunchELF uses on a real PS2 and mymc reads for PCSX2.">Export GT4 save (.psu)…</button>
+        <button class="ghost" id="card-copy" data-tip="Copies this card's GT4 save onto another card. The other card is backed up first when it has a save.">Copy GT4 save to…</button>
+      </div>
+      <div class="status" id="card-modal-status"></div>
+    </div>
+  </div>
+
   <div class="modal" id="confirm" hidden>
     <div class="dialog">
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
+      <input id="confirm-input" maxlength="32" spellcheck="false" hidden>
+      <select id="confirm-select" hidden></select>
       <div class="buttons">
         <button class="ghost" data-choice="no">Cancel</button>
         <button class="primary" data-choice="yes" id="confirm-yes">OK</button>

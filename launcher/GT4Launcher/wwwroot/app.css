@@ -191,3 +191,27 @@ select:focus, input:focus { border-color: var(--accent); }
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: #c6ccd5; border-radius: 8px; }
 [hidden] { display: none !important; }
+
+/* saves: the memory cards and their backups (as the FM2 launcher's profiles) */
+.ghost.danger { color: var(--bad); }
+.ghost.danger:hover:not(:disabled) { border-color: #e6a3a7; color: #b3141d; background: #fff6f6; }
+.buttons-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.buttons-row .push { margin-left: auto; }
+.list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+#page-saves .panel > .list:first-of-type { flex: 1; }
+#card-backups { flex: 1; }
+.item { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; transition: border-color .12s; }
+.item:hover { border-color: var(--line-2); }
+.item .main { flex: 1; min-width: 0; }
+.item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .meta { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .ghost.small { flex: none; }
+.item.pick { width: 100%; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.item.pick.on { border-color: var(--accent); background: #fff; box-shadow: 0 1px 4px rgba(29, 91, 214, .15); }
+.badge-on { font-size: 10.5px; font-weight: 600; color: var(--ok); border: 1px solid #9fd6b5; background: #eefaf2; border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; font-style: normal; letter-spacing: 0; text-transform: none; }
+.panel-head .badge-on { margin-left: 8px; margin-right: auto; }
+.panel-head.sub { margin-top: 10px; }
+.card-dialog { width: 400px; }
+.card-dialog .panel-head { justify-content: flex-start; }
+.card-dialog .close { margin-left: auto; }
+.dialog input, .dialog select { width: 100%; margin-top: 4px; }

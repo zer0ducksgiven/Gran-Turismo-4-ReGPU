@@ -27,3 +27,5 @@ chase_speed_fov = 8
 chase_speed_distance = 0.6
 chase_shake = 25
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
+# The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves tab picks it).
+memory_card = port0
