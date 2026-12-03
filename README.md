@@ -59,7 +59,7 @@ What the port adds over the PS2:
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.
 - Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
   pressure), keyboard driving, and a right-stick look camera in races.
-- Chase camera: an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
+- Ultracam (launcher Enhancements tab, `chase_camera` in `gt4.ini`): an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
   chase view in the change-view cycle (V / Tab / the controller's View button). It sits further back and
   higher than GT4's chase views, looks down more steeply, and swings out as the car turns, its heading
   lagging the car's on a damped spring (tuned after Forza Motorsport 2's follow camera). Its settings

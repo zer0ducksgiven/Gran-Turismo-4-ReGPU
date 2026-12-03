@@ -157,6 +157,7 @@ function render() {
   line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${set.frameInterpolation ? ", high frame rate races" : ""}`)
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
   line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
+  line("Ultracam", set.chaseCamera ? "On" : "Off")
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -174,7 +175,7 @@ function render() {
   fill($("renderScale"), o.renderScale, set.renderScale)
   fill($("maxFps"), o.fps.map((f) => ({ value: f, name: fpsName(f) })), o.fps.includes(set.maxFps) ? set.maxFps : 0)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).classList.toggle("on", !!set[k])
 
   // enhancements page
   const seg = $("uiUpscale")
@@ -265,7 +266,7 @@ $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("uiUpscale").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ uiUpscale: b.dataset.value }) }
 $("uiFont").onchange = (e) => change({ uiFont: e.target.value })
 $("font-pick").onclick = () => guarded(async () => { clearTimeout(saveTimer); await call("save", state.settings); state = await call("font.pick"); render() })
