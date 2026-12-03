@@ -43,7 +43,7 @@ template <> void Vec::insert(Vec::iterator, Vec::size_type, const V4 &) __asm__(
 struct Rng { char d[0x9D0]; };
 extern "C" void func_00579420(Rng *, s32);
 extern "C" f32 func_00579548(Rng *);
-extern "C" f32 func_005795A0(f32, f32); // MIPS: only f12/f13 are read; a0 (&r) is not an argument
+extern "C" f32 func_005795A0(Rng *, f32, f32); // MIPS: a0 (&r) passes through to func_00579548
 
 extern "C" void func_003323B0(Vec *arg0, unsigned int n) {
     arg0->resize(n);
@@ -54,8 +54,8 @@ extern "C" void func_003323B0(Vec *arg0, unsigned int n) {
         V4 *p = &(*arg0)[i];
         f32 x, y;
         do {
-            x = func_005795A0(-1.0f, 1.0f);
-            y = func_005795A0(-1.0f, 1.0f);
+            x = func_005795A0(&r, -1.0f, 1.0f);
+            y = func_005795A0(&r, -1.0f, 1.0f);
         } while (x * x + y * y > 1.0f);
         p->y = y;
         p->x = x;
