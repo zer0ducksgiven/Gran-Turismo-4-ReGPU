@@ -61,6 +61,16 @@ extern "C" void gt4_dbg(const char* fmt, ...)
     Log("dbg: %s", buf);
 }
 
+// The frames a menu page change darkens the old page before the new one zooms in: the page load
+// (mRootWindow__virtual_89) waits until they have gone by, as long as the PS2's disc load lasts, and the
+// page fades to about a seventh of its brightness as in PCSX2 (mCrossTransition__end). GT4_CROSS_DIM_FRAMES=n
+// changes it, 0 is the port's own load time.
+extern "C" int gt4port_cross_min_out_frames()
+{
+    static const int frames = getenv("GT4_CROSS_DIM_FRAMES") ? atoi(getenv("GT4_CROSS_DIM_FRAMES")) : 40;
+    return frames;
+}
+
 // GT4_DIRECT_RACE=course[,car[,race[,camera]]][;course...] (the test hook in the override of
 // func_0010B290: Arcade races straight from boot, one after another; a lone "1" is the default
 // race). Field `field` of race `entry` into out (n bytes; an empty field gets the default); 0 when
