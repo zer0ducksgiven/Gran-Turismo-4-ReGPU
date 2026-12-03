@@ -3321,8 +3321,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // The 8-bit index passes (GT4's colour curves: a target read as indices, written back
             // through a CLUT drawn into another, in 8x16 and 8x32 sprites): GS pixel i covers target
             // pixels [i, i+1) * scale, not from the middle of i, or above scale 1 each sprite would
-            // leave a column and row to its neighbour and read the wrong texel there.
-            const bool memAligned = mem && p0.type == 6 && (f.smode2 & 3) == 3 && ((p0.xyoffset >> 32) & 0xF) == 0;
+            // leave a column and row to its neighbour and read the wrong texel there. Field mode too
+            // (photo mode's develop): there the CLUT tiles came out half a line low, and the photo
+            // took black dots and lines on a 64 x 32 grid.
+            const bool memAligned = mem && p0.type == 6 && ((p0.xyoffset >> 32) & 0xF) == 0;
             // GT4_GPU_SECTIONS=2: every run timed, by its kind (as "line": textured, blend, shader blend,
             // own-target copy, 8-bit index, target texture, type << 6, DATE, Z test, self texture)
             if (static const bool runs = getenv("GT4_GPU_SECTIONS") && atoi(getenv("GT4_GPU_SECTIONS")) == 2; runs)
