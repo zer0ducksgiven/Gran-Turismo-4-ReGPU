@@ -618,9 +618,9 @@ long long game_57F360(float f)
 }
 
 /* 0x00579E00: decrypts [src, src + size) into dst (in place for replays) with a float keystream
- * seeded from key, then returns whether the checksum (func_00572C90) matches the key; the caller
- * (func_0044D278 for the license tests' demo inputs) ignores the answer. The stream needs the EE
- * FPU's own arithmetic bit for bit: there is no infinity (exponent 255 is an ordinary number,
+ * seeded from key, then returns whether the checksum (func_00572C90's CRC) matches the key: the
+ * license tests' demo inputs ignore the answer, a saved replay is "corrupted" without it. The
+ * stream needs the EE FPU's own arithmetic bit for bit: there is no infinity (exponent 255 is an ordinary number,
  * overflow saturates to 0x7FFFFFFF), mul.s is the exact product less a Booth-tree correction,
  * truncated, and div.s is 25 digits of SRT with no remainder fix, so it can land one ulp above
  * the truncated quotient. Models of both below follow the hardware description in PCSX2's
@@ -629,7 +629,6 @@ long long game_57F360(float f)
  * whole rest of the record: B-3 and B-5's demo record counts came out as 0x7F7F7F7F and loading
  * them wrote past the end of RAM.
  * Tables: 0x00655C90 (bytes), 0x00655888 (256 floats, all in [1, 2)). */
-int func_00572C90(void *p, int size);
 /* one radix-4 Booth partial product (digit k of b) of a, 32 bits wide, and its negate bit */
 static unsigned ee_booth(unsigned a, unsigned b, int k, unsigned *neg)
 {
@@ -710,24 +709,70 @@ static unsigned ee_div(unsigned x, unsigned y)
     if (e < 1) return sign;
     return sign | ((unsigned)e << 23) | (q & 0x7FFFFF);
 }
-int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key) __asm__("_func_00579E00");
-int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key)
+/* PCSX2's EE FPU on default settings (round to zero, divide rounded to nearest, overflow clamped
+ * to the largest finite float, denormals as zero): what a replay saved on PCSX2 was encrypted with.
+ * A PS2 cannot read such a file; the port takes it when the exact keystream's checksum fails. */
+static unsigned pcsx2_mul(unsigned x, unsigned y)
+{
+    const int ex = (x >> 23) & 0xFF, ey = (y >> 23) & 0xFF;
+    const unsigned sign = (x ^ y) & 0x80000000u;
+    if (!ex || !ey) return sign;
+    int e = ex + ey - 127;
+    unsigned m = (unsigned)(((unsigned long long)((x & 0x7FFFFF) | 0x800000) * ((y & 0x7FFFFF) | 0x800000)) >> 23);
+    if (m > 0xFFFFFF) m >>= 1, e++;
+    if (e > 254) return sign | 0x7F7FFFFF;
+    if (e < 1) return sign;
+    return sign | ((unsigned)e << 23) | (m & 0x7FFFFF);
+}
+static unsigned pcsx2_div(unsigned x, unsigned y)
+{
+    const int ex = (x >> 23) & 0xFF, ey = (y >> 23) & 0xFF;
+    const unsigned sign = (x ^ y) & 0x80000000u;
+    if (!ex) return sign;
+    if (!ey) return sign | 0x7F7FFFFF;
+    const unsigned long long mx = (x & 0x7FFFFF) | 0x800000, my = (y & 0x7FFFFF) | 0x800000;
+    int e = ex - ey + 127;
+    int sh = 23;
+    if (mx < my) sh = 24, e--;
+    const unsigned long long n = mx << sh;
+    unsigned long long q = n / my;
+    const unsigned long long r2 = (n - q * my) * 2;
+    if (r2 > my || (r2 == my && (q & 1))) q++;
+    if (q > 0xFFFFFF) q >>= 1, e++;
+    if (e > 254) return sign | 0x7F7FFFFF;
+    if (e < 1) return sign;
+    return sign | ((unsigned)e << 23) | ((unsigned)q & 0x7FFFFF);
+}
+/* one pass of the keystream: the checksum the decrypted bytes give (as the key holds it), the
+ * bytes written to dst only when write is set (src may be dst) */
+static unsigned rpl_crypt(unsigned char *dst, const unsigned char *src, int size, unsigned key, int pcsx2, int write)
 {
     const unsigned char *bytes = (const unsigned char *)0x00655C90;
     const unsigned *scale = (const unsigned *)0x00655888;
-    unsigned a = (key & 0xFFFFFF) | 0x3F000000;
+    const unsigned *crc_tab = (const unsigned *)0x00655358; /* func_00572C90's table */
+    unsigned a = (key & 0xFFFFFF) | 0x3F000000, crc = 0xFFFFFFFFu, first = 0;
     for (int i = 0; i < size; i++)
     {
         const unsigned c = src[i];
         const unsigned b = a >> 8, h = a >> 16;
-        dst[i] = (unsigned char)(c ^ b ^ a ^ h);
+        const unsigned p = (c ^ b ^ a ^ h) & 0xFF;
+        if (write) dst[i] = (unsigned char)p;
+        if (!i) first = p;
+        crc = crc_tab[(crc ^ p) & 0xFF] ^ (crc >> 8);
         const unsigned dv = ((unsigned)bytes[a & 0xFF] << 16) | ((unsigned)bytes[b & 0xFF] << 8) | bytes[h & 0xFF] | 0x3F000000;
-        a = ee_div(ee_mul(scale[c], a), dv);
+        a = pcsx2 ? pcsx2_div(pcsx2_mul(scale[c], a), dv) : ee_div(ee_mul(scale[c], a), dv);
     }
-    unsigned r = (unsigned)func_00572C90(dst, size);
+    unsigned r = ~crc;
     if (size)
-        r = (r & 0xFFFFFF) | ((unsigned)dst[0] << 24);
-    return r == key;
+        r = (r & 0xFFFFFF) | (first << 24);
+    return r;
+}
+int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key) __asm__("_func_00579E00");
+int game_579E00(unsigned char *dst, const unsigned char *src, int size, unsigned key)
+{
+    if (rpl_crypt(dst, src, size, key, 0, 0) != key && rpl_crypt(dst, src, size, key, 1, 0) == key)
+        return rpl_crypt(dst, src, size, key, 1, 1) == key;
+    return rpl_crypt(dst, src, size, key, 0, 1) == key;
 }
 
 /* 0x0049DA60: picks the unpacker for one item of a model's vertex stream (func_0049D328, when
