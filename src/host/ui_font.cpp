@@ -1,7 +1,7 @@
 #include "ui_font.h"
 
 #include <windows.h>
-#include <dwrite_2.h>
+#include <dwrite_3.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -110,6 +110,45 @@ bool OpenFont()
             }
             break;
         }
+    if (g_faces.empty())
+    {
+        // a family in the fonts folder beside the exe (the bundled TeX Gyre Adventor): its upright faces
+        for (const auto& e : std::filesystem::directory_iterator(ExeDir() / "fonts", ec))
+        {
+            const std::wstring ext = e.path().extension().wstring();
+            if (ext != L".otf" && ext != L".ttf" && ext != L".ttc" && ext != L".OTF" && ext != L".TTF")
+                continue;
+            ComPtr<IDWriteFontFile> file;
+            BOOL ok = FALSE;
+            DWRITE_FONT_FILE_TYPE ft;
+            DWRITE_FONT_FACE_TYPE type;
+            UINT32 faces = 0;
+            if (FAILED(g_dw->CreateFontFileReference(e.path().wstring().c_str(), nullptr, &file)) || FAILED(file->Analyze(&ok, &ft, &type, &faces)) || !ok)
+                continue;
+            IDWriteFontFile* files[] = { file.Get() };
+            for (UINT32 i = 0; i < faces; i++)
+            {
+                ComPtr<IDWriteFontFace> f;
+                ComPtr<IDWriteFontFace3> f3;
+                ComPtr<IDWriteLocalizedStrings> names;
+                if (FAILED(g_dw->CreateFontFace(type, 1, files, i, DWRITE_FONT_SIMULATIONS_NONE, &f)) || FAILED(f.As(&f3)) || FAILED(f3->GetFamilyNames(&names)) ||
+                    f3->GetStyle() != DWRITE_FONT_STYLE_NORMAL)
+                    continue;
+                bool match = false;
+                for (UINT32 n = 0; n < names->GetCount() && !match; n++)
+                {
+                    UINT32 len = 0;
+                    names->GetStringLength(n, &len);
+                    std::wstring v(len + 1, L'\0');
+                    names->GetString(n, v.data(), len + 1);
+                    v.resize(len);
+                    match = _wcsicmp(v.c_str(), name.c_str()) == 0;
+                }
+                if (match)
+                    g_faces.push_back(f), g_faceNames.push_back(Narrow(e.path().filename().wstring()));
+            }
+        }
+    }
     if (g_faces.empty())
     {
         // an installed family: its upright, normal-width faces (the weight is picked to match GT4's strokes)
@@ -223,18 +262,30 @@ Ink Measure(int w, int h, At&& at, float ox = 0, float oy = 0)
             col[x] = std::max(col[x], a), row[y] = std::max(row[y], a);
             sx += (x + 0.5) * a, sm += a;
         }
-    int l = 0, r = w - 1, tp = 0, b = h - 1;
-    while (l < w && col[l] < t) l++;
-    if (l == w)
+    // each side's edge where the ink would end if its soft fringe were solid: the coverage up to the
+    // first texel at least half covered, as a width (a blurred edge and a sharp one measure alike)
+    const auto edge = [t](const std::vector<float>& p, bool fromEnd) {
+        const int n = int(p.size());
+        float acc = 0;
+        for (int i = 0; i < n; i++)
+        {
+            const float v = p[fromEnd ? n - 1 - i : i];
+            acc += v;
+            if (v >= 0.5f)
+                return float(i + 1) - acc;
+        }
+        for (int i = 0; i < n; i++) // (faint all through: the first texel with ink)
+            if (p[fromEnd ? n - 1 - i : i] >= t)
+                return float(i);
+        return 0.0f;
+    };
+    if (std::none_of(col.begin(), col.end(), [t](float v) { return v >= t; }))
         return k;
-    while (col[r] < t) r--;
-    while (row[tp] < t) tp++;
-    while (row[b] < t) b--;
     k.any = true;
-    k.left = ox + l + (1.0f - col[l]);
-    k.right = ox + r + col[r];
-    k.top = oy + tp + (1.0f - row[tp]);
-    k.bottom = oy + b + row[b];
+    k.left = ox + edge(col, false);
+    k.right = ox + float(w) - edge(col, true);
+    k.top = oy + edge(row, false);
+    k.bottom = oy + float(h) - edge(row, true);
     k.cx = ox + float(sx / sm);
     k.mass = float(sm);
     return k;
@@ -383,8 +434,9 @@ std::shared_ptr<Raster> Build(const Table& t, const hal::GsTexture& tx, uint32_t
         // the same character? (a code GT4 uses for something else fails these)
         if (vh < oh * 0.7f - s || vh > oh * 1.4f + s || vw < ow * 0.55f - 1.5f * s || vw > ow * 1.8f + 1.5f * s)
             continue;
-        const float k = std::clamp(vw > 1 ? ow / vw : 1.0f, 0.85f, 1.15f);
-        const float dx = o.cx * s - k * vk.cx, dy = (base - float(c.yoff)) * s;
+        // the original's ink box across: its width (within 25%), its middle
+        const float k = std::clamp(vw > 1 ? ow / vw : 1.0f, 0.8f, 1.25f);
+        const float dx = (o.left + o.right) * 0.5f * s - k * (vk.left + vk.right) * 0.5f, dy = (base - float(c.yoff)) * s;
         if (std::fabs(vk.top + dy - o.top * s) > 0.35f * cap0 * s || std::fabs(vk.bottom + dy - o.bottom * s) > 0.35f * cap0 * s)
             continue;
         Cov f;

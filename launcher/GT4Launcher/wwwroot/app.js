@@ -189,8 +189,8 @@ function render() {
     : `Menus, fonts and the race HUD are drawn ${ui.scale}x larger, for a ${ui.name} display.`
   const fontFile = /\.(ttf|otf|ttc)$/i.test(set.uiFont || "")
   const fontName = fontFile ? set.uiFont.split(/[\\/]/).pop() : set.uiFont
-  fill($("uiFont"), [{ value: "", name: "The game's own lettering" }]
-    .concat(set.uiFont && !o.fonts.includes(set.uiFont) ? [{ value: set.uiFont, name: fontFile ? `File: ${fontName}` : set.uiFont }] : [])
+  fill($("uiFont"), [{ value: o.bundledFont, name: `${o.bundledFont} (comes with the port)` }, { value: "", name: "The game's own lettering" }]
+    .concat(set.uiFont && set.uiFont !== o.bundledFont && !o.fonts.includes(set.uiFont) ? [{ value: set.uiFont, name: fontFile ? `File: ${fontName}` : set.uiFont }] : [])
     .concat(o.fonts.map((f) => ({ value: f, name: f }))), set.uiFont || "")
   $("uiFont").disabled = ui.value === "off"
   $("font-pick").disabled = ui.value === "off"

@@ -182,7 +182,8 @@ public sealed class Bridge
                 fps = Options.Fps,
                 renderScale = scales,
                 uiUpscale = Options.UiUpscale.Select(x => new { value = x.Value, name = x.Name, scale = x.Scale }),
-                fonts = Options.InstalledFonts(),
+                fonts = Options.InstalledFonts().Where(f => f != Options.BundledFont),
+                bundledFont = Options.BundledFont,
             },
         };
     }

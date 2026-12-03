@@ -50,9 +50,10 @@ What the port adds over the PS2:
   unchanged. Pair it with an internal resolution of at least the same factor (`render_scale`).
 - PC font (with Sharp UI; Enhancements tab, `ui_font` in `gt4.ini`: an installed font family or a
   `.ttf`/`.otf` file): the game's text drawn from a vector font, each letter fitted to the cap height,
-  baseline and position of the PS2's, with the closest weight of the family. GT4's lettering is close to
-  ITC Avant Garde Gothic Demi, so a geometric font suits it. Characters the font draws too differently
-  keep the redrawn art.
+  baseline and ink box of the PS2's, with the closest weight of the family. GT4's lettering is close to
+  ITC Avant Garde Gothic Demi: the port comes with TeX Gyre Adventor, a free font in that style
+  (`assets/fonts`, GUST Font License), and uses it by default. Characters the font draws too
+  differently keep the redrawn art.
 - High frame rate: races are drawn at 120 fps and more between the game's 60 steps a second, and menus get
   in-between pictures too. The game itself still runs at its own speed.
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.
@@ -84,6 +85,8 @@ Known gaps:
   used.
 - [zlib](https://zlib.net/) (zlib licence), [Photino.NET](https://www.tryphotino.io/) (Apache 2.0) for
   the launcher.
+- [TeX Gyre Adventor](https://www.gust.org.pl/projects/e-foundry/tex-gyre) by the GUST e-foundry (GUST Font
+  License) for the PC font option.
 
 ## How it works
 
@@ -152,5 +155,6 @@ Any Wine with VKD3D-Proton and a Vulkan 1.3 driver should work the same way.
 ## Licence
 
 The port's own code: no licence chosen yet, all rights reserved. Sources from gt4-decomp keep their MIT licence;
-ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)); zlib under the zlib licence.
+ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)); zlib under the zlib licence;
+TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).
 Gran Turismo is a trademark of Sony Interactive Entertainment.

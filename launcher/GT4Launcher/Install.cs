@@ -66,7 +66,7 @@ public sealed class GameSettings
     /// <summary>Enhancements, sharp UI: off, 1080p or 1440p (src/host/settings.h, uiUpscale).</summary>
     public string UiUpscale { get; set; } = "off";
     /// <summary>Enhancements, PC font: an installed font family or a font file; empty: the game's own lettering (uiFont).</summary>
-    public string UiFont { get; set; } = "";
+    public string UiFont { get; set; } = Options.BundledFont;
     public string Disc { get; set; } = "";
 
     static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
@@ -221,6 +221,8 @@ public static class Options
         return names.ToArray();
     });
     public static string[] InstalledFonts() => fonts.Value;
+    /// <summary>The font that comes with the port (assets/fonts, in fonts beside gt4pc.exe): the default ui_font.</summary>
+    public const string BundledFont = "TeX Gyre Adventor";
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct DEVMODE
