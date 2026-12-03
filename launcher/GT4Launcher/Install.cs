@@ -65,6 +65,8 @@ public sealed class GameSettings
     public bool Deflicker { get; set; }
     /// <summary>Enhancements, sharp UI: off, 1080p or 1440p (src/host/settings.h, uiUpscale).</summary>
     public string UiUpscale { get; set; } = "off";
+    /// <summary>Enhancements, PC font: an installed font family or a font file; empty: the game's own lettering (uiFont).</summary>
+    public string UiFont { get; set; } = "";
     public string Disc { get; set; } = "";
 
     static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
@@ -89,6 +91,7 @@ public sealed class GameSettings
                 case "clarity": s.Clarity = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
                 case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
+                case "ui_font": s.UiFont = v; break;
                 case "disc": s.Disc = v; break;
             }
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
@@ -115,6 +118,8 @@ public sealed class GameSettings
             ("clarity", B(Clarity)),
             ("deflicker", B(Deflicker)),
             ("ui_upscale", Options.UiUpscaleOf(UiUpscale)),
+            // (the game cuts a line at '#')
+            ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
 
@@ -186,6 +191,36 @@ public static class Options
         "1440p" or "1440" or "4" => "1440p",
         _ => "off",
     };
+
+    // ui_font: the font families installed on this PC (Windows' font registrations, per machine and per user),
+    // their style words dropped ("Segoe UI Bold (TrueType)" is Segoe UI)
+    static readonly Lazy<string[]> fonts = new(() =>
+    {
+        var styles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "regular", "bold", "italic", "oblique", "light", "semilight", "semibold", "demibold", "demi", "black", "heavy", "medium",
+            "thin", "extralight", "ultralight", "extrabold", "ultrabold", "condensed", "semicondensed", "narrow", "book", "roman",
+        };
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+        {
+            using var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
+            if (k is null) continue;
+            foreach (var value in k.GetValueNames())
+            {
+                int paren = value.IndexOf(" (", StringComparison.Ordinal);
+                if (paren < 0 || !value.EndsWith("Type)", StringComparison.Ordinal)) continue; // TrueType and OpenType only
+                foreach (var face in value[..paren].Split(" & "))
+                {
+                    var words = face.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+                    while (words.Count > 1 && styles.Contains(words[^1])) words.RemoveAt(words.Count - 1);
+                    if (words.Count > 0 && !words[0].StartsWith('@')) names.Add(string.Join(' ', words));
+                }
+            }
+        }
+        return names.ToArray();
+    });
+    public static string[] InstalledFonts() => fonts.Value;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct DEVMODE

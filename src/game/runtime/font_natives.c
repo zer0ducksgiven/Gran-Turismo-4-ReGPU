@@ -11,6 +11,20 @@ extern int func_00490660(void *ctx, float advance);      /* advance pen; nonzero
 extern unsigned char *func_00491A80(void *font, int code); /* glyph record lookup */
 extern int func_00491AC0(void *font);                    /* proportional space width */
 extern void func_00491F98(void);                         /* re-apply current draw colour */
+extern char *PDISTD__global_font_manager;               /* +0x2C: the texture of the set in use */
+/* host (ui_font.cpp): the PC font option learns which atlas holds this font's glyphs */
+extern void gt4_ui_font_seen(const void *font, unsigned long long tex0);
+
+/* font +0x1C: its texture set (+0x18: 0x28-byte register sets, TEX0 first), placed in VRAM by the draw */
+static void ui_font_note(char *font)
+{
+    char *set = *(char **)(font + 0x1C), *regs;
+    if (!set || !PDISTD__global_font_manager)
+        return;
+    regs = *(char **)(set + 0x18);
+    if (regs)
+        gt4_ui_font_seen(font, *(unsigned long long *)(regs + *(int *)(PDISTD__global_font_manager + 0x2C) * 0x28));
+}
 
 #define U8(p, o) (*(unsigned char *)((char *)(p) + (o)))
 #define S8(p, o) (*(signed char *)((char *)(p) + (o)))
@@ -133,6 +147,7 @@ int game_492978(int ch, GlyphDrawFn draw, void *draw2, char *ctx)
             func_00491F98();
         }
         draw(font, u, v, u + w, v + h, x0, y0, x1, y1);
+        ui_font_note(font);
         prop = I32(ctx, 0x6C);
     }
 

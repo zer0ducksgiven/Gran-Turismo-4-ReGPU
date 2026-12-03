@@ -156,7 +156,7 @@ function render() {
   line("Internal resolution", (o.renderScale.find((r) => r.value === set.renderScale) || { name: set.renderScale + "x" }).name)
   line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${set.frameInterpolation ? ", high frame rate races" : ""}`)
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
-  line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}`)
+  line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -187,6 +187,15 @@ function render() {
   $("ui-note").textContent = ui.value === "off" ? "Off: the menus and HUD are drawn from the PS2's own art, as on the PS2."
     : low ? `The internal resolution (${set.renderScale}x) is below what ${ui.name} needs (${ui.scale}x): the sharper art is drawn smaller than it could be.`
     : `Menus, fonts and the race HUD are drawn ${ui.scale}x larger, for a ${ui.name} display.`
+  const fontFile = /\.(ttf|otf|ttc)$/i.test(set.uiFont || "")
+  const fontName = fontFile ? set.uiFont.split(/[\\/]/).pop() : set.uiFont
+  fill($("uiFont"), [{ value: "", name: "The game's own lettering" }]
+    .concat(set.uiFont && !o.fonts.includes(set.uiFont) ? [{ value: set.uiFont, name: fontFile ? `File: ${fontName}` : set.uiFont }] : [])
+    .concat(o.fonts.map((f) => ({ value: f, name: f }))), set.uiFont || "")
+  $("uiFont").disabled = ui.value === "off"
+  $("font-pick").disabled = ui.value === "off"
+  $("font-note").textContent = ui.value === "off" ? "Text font needs Sharp UI (1080p or 1440p)."
+    : set.uiFont ? `The game's text is drawn from ${fontName}.` : "Text is the PS2's lettering, redrawn larger."
   $("ui-match").hidden = !low
   $("ui-match").textContent = low ? `Match internal resolution (${ui.scale}x)` : "Match internal resolution"
 
@@ -258,6 +267,8 @@ $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("uiUpscale").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ uiUpscale: b.dataset.value }) }
+$("uiFont").onchange = (e) => change({ uiFont: e.target.value })
+$("font-pick").onclick = () => guarded(async () => { clearTimeout(saveTimer); await call("save", state.settings); state = await call("font.pick"); render() })
 $("ui-match").onclick = () => {
   const ui = state.options.uiUpscale.find((u) => u.value === state.settings.uiUpscale)
   if (ui) change({ renderScale: Math.max(state.settings.renderScale, ui.scale) })

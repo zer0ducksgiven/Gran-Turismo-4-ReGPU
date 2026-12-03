@@ -48,6 +48,11 @@ What the port adds over the PS2:
   fonts' and race HUD's 2D art is redrawn 3x (1080p) or 4x (1440p) on the GPU the first time it is drawn,
   from the textures the game reads off your own disc. Nothing is downloaded or saved, and the layout is
   unchanged. Pair it with an internal resolution of at least the same factor (`render_scale`).
+- PC font (with Sharp UI; Enhancements tab, `ui_font` in `gt4.ini`: an installed font family or a
+  `.ttf`/`.otf` file): the game's text drawn from a vector font, each letter fitted to the cap height,
+  baseline and position of the PS2's, with the closest weight of the family. GT4's lettering is close to
+  ITC Avant Garde Gothic Demi, so a geometric font suits it. Characters the font draws too differently
+  keep the redrawn art.
 - High frame rate: races are drawn at 120 fps and more between the game's 60 steps a second, and menus get
   in-between pictures too. The game itself still runs at its own speed.
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.

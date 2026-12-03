@@ -43,6 +43,9 @@ struct Settings
     // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from
     // the textures the game reads off the disc: 1 off, 3 for 1080p, 4 for 1440p
     uint32_t uiUpscale = 1;
+    // Enhancements, PC font (ui_font = an installed font family, or a .ttf/.otf file): with the sharp UI
+    // on, the game's text drawn from this font in place of the upscaled glyphs (ui_font.cpp). Empty: off.
+    std::string uiFont;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen

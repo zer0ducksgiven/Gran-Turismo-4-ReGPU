@@ -40,6 +40,7 @@
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -2367,7 +2368,7 @@ bool UiArt(const hal::GsPrim& p)
 // (baseSrv, as TextureFor made it): kept by tx's content hash like the others, so a glyph cache's every
 // snapshot gets its own. 0: none (too large). The draw's UVs and CLAMP stay in GS texels (TexelHi), so
 // nothing moves; only the texels are finer.
-UINT UpscaledFor(const hal::GsTexture& tx, UINT baseSrv, ID3D12GraphicsCommandList* list, UINT S)
+UINT UpscaledFor(const hal::GsTexture& tx, uint64_t tex0, UINT baseSrv, ID3D12GraphicsCommandList* list, UINT S)
 {
     const uint64_t key = (tx.hash ^ (0xC2B2AE3D27D4EB4Full * S)) | 1; // (a key of its own beside the decoded texture's)
     if (const auto it = g_r.textures.find(key); it != g_r.textures.end())
@@ -2408,6 +2409,28 @@ UINT UpscaledFor(const hal::GsTexture& tx, UINT baseSrv, ID3D12GraphicsCommandLi
     b.Transition.pResource = t.tex.Get();
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
     b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    // a glyph atlas the game drew text from, with a PC font (ui_font): its glyphs over the upscaled ones
+    uint64_t fontId = 0;
+    if (const std::vector<UiGlyphImage> glyphs = UiFontGlyphs(tex0, tx, S, fontId); !glyphs.empty())
+    {
+        b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        NoteBarrier(), list->ResourceBarrier(1, &b);
+        for (const UiGlyphImage& g : glyphs)
+        {
+            const UINT pitch = (g.w * 4 + 255) & ~255u;
+            uint8_t* p;
+            const auto [from, off] = RingAlloc(UINT64(pitch) * g.h, p);
+            for (uint32_t y = 0; y < g.h; y++)
+                memcpy(p + size_t(y) * pitch, &g.rgba[size_t(y) * g.w], g.w * 4);
+            D3D12_TEXTURE_COPY_LOCATION dst{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+            D3D12_TEXTURE_COPY_LOCATION src{ from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+            src.PlacedFootprint.Offset = off;
+            src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, g.w, g.h, 1, pitch };
+            g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, g.x, g.y, 0, &src, nullptr);
+        }
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+        b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    }
     NoteBarrier(), list->ResourceBarrier(1, &b);
     g_hitch.textures++, g_hitch.uploadKb += w * h * 4 / 1024;
     static unsigned told = 0;
@@ -3526,7 +3549,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
             float uiScale = 1.0f;
             if (const UINT up = UiUpscale(); up > 1 && srv && !mem && !fb && textured && p0.tex >= 0 && UiArt(p0))
-                if (const UINT hs = UpscaledFor(*f.textures[p0.tex], srv, list, up))
+                if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     srv = hs, uiScale = float(up);
             const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : 0;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);

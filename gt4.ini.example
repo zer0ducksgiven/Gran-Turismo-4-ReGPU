@@ -9,4 +9,6 @@ max_fps = 60
 render_scale = 1.0
 # sharp UI: off, 1080p (menus, fonts and HUD redrawn 3x) or 1440p (4x)
 ui_upscale = off
+# with ui_upscale on: the game's text from this font (an installed family, or a .ttf/.otf file); empty: off
+ui_font =
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso

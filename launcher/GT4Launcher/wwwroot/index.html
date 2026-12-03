@@ -116,6 +116,14 @@
       <div class="buttons-col">
         <button class="ghost" id="ui-match" hidden data-tip="Sets the internal resolution (Graphics page) to the one that suits this display.">Match internal resolution</button>
       </div>
+      <label class="field" data-tip="Draws the game's text from a font on this PC, as sharp as Windows' own text, fitted to where the PS2's lettering sat so nothing moves. GT4's lettering is close to Avant Garde Gothic: geometric fonts such as Century Gothic, Futura, Avenir or TeX Gyre Adventor match it best. Needs Sharp UI.">
+        <span>Text font</span>
+        <select id="uiFont"></select>
+      </label>
+      <p class="hint" id="font-note"></p>
+      <div class="buttons-col">
+        <button class="ghost" id="font-pick" data-tip="Use a .ttf or .otf font file of your own.">Choose font file…</button>
+      </div>
     </section>
     <section class="panel">
       <div class="panel-head"><h2>How it works</h2></div>
@@ -124,6 +132,8 @@
         sharp and gradients smooth; the layout and colours stay as they are.</p>
       <p class="hint">Nothing is downloaded or saved: no game files come with this port, and the larger art lives only
         in video memory while the game runs.</p>
+      <p class="hint">Text font draws each letter the game writes from the font you pick, at the size and place of the
+        PS2's letter. Characters the font draws too differently (and the HUD's own numerals) keep the redrawn art.</p>
     </section>
   </main>
 

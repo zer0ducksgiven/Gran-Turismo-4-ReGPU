@@ -65,7 +65,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 else()
     target_compile_options(gt4pc PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
 endif()
-target_link_libraries(gt4pc PRIVATE zlibstatic d3d12 dxgi d3dcompiler bcrypt winmm onecore)
+target_link_libraries(gt4pc PRIVATE zlibstatic d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore)
 # The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
 # (src/hal/memory.h); the default 0x00400000 would collide with it.
 target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /BASE:0x60000000 /MAP /SAFESEH:NO)

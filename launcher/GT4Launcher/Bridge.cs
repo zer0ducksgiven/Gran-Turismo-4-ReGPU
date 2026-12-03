@@ -74,6 +74,17 @@ public sealed class Bridge
                     s.Save();
                     return State();
                 }
+            case "font.pick":
+                {
+                    var files = await _window.ShowOpenFileAsync("Choose a font for the game's text", null, false,
+                        [("Fonts", ["*.ttf", "*.otf", "*.ttc"]), ("All files", ["*.*"])]);
+                    if (files is not { Length: > 0 }) return State();
+                    if (files[0].Contains('#')) throw new ArgumentException("The game can't read a path with # in it: move or rename the font.");
+                    var s = GameSettings.Load();
+                    s.UiFont = files[0];
+                    s.Save();
+                    return State();
+                }
             case "open":
                 {
                     var path = a?.GetValue<string>() switch
@@ -171,6 +182,7 @@ public sealed class Bridge
                 fps = Options.Fps,
                 renderScale = scales,
                 uiUpscale = Options.UiUpscale.Select(x => new { value = x.Value, name = x.Name, scale = x.Scale }),
+                fonts = Options.InstalledFonts(),
             },
         };
     }
