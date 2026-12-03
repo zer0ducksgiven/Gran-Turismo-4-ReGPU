@@ -13,6 +13,16 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 > An independent project, not affiliated with or endorsed by Sony Interactive Entertainment, Polyphony Digital
 > or the gt4-decomp project.
 
+## Screenshots
+
+Captured from the port on 3 Dec 2026 at render scale 3 (internal 1920x1344), AI driving.
+
+![Capri: Rings of Amalfi](docs/screenshots/capri.jpg)
+
+| Deep Forest Raceway | Grand Canyon (dirt) |
+|---|---|
+| ![Deep Forest Raceway](docs/screenshots/deep-forest.jpg) | ![Grand Canyon](docs/screenshots/grand-canyon.jpg) |
+
 ## Status
 
 Work in progress, playable. The parts of the game that haven't been played through yet will have bugs;
@@ -24,7 +34,8 @@ What works:
 - GT Mode: the world map, dealers and buying cars, tune shops, the garage, licences (demos play back
   bit-exact) and the Driving Park.
 - Arcade: single races, Time Trial, City, Dirt & Snow courses, two-lap races to the results screen and the
-  replay. Replay Theater.
+  replay. Replay Theater, and saving replays from GT Mode (replays saved on PCSX2 load too).
+- Photo mode: taking and developing photos.
 - Sound: a native SPU2 mixed through WASAPI, with the SPU's reverb on libsd's presets: menu effects and music,
   race engines, tyres and race music.
 - Saves in the PS2's own memory card format.
