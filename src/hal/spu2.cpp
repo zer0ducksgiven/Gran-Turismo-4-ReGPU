@@ -1,7 +1,8 @@
 // The SPU2's voices, natively (src/hal/spu2.h). Behaviour follows the PS1 SPU it extends (ADPCM
 // blocks and their loop flags, the ADSR and volume-sweep step rules), per core: 24 voices, key
-// on/off masks, ENDX, pitch modulation, noise. Reverb and the cores' routing are simplified: both
-// cores' dry and effect sends reach the output through their master volumes.
+// on/off masks, ENDX, pitch modulation, noise. Reverb is the SPU's own, on libsd's presets in each
+// core's work area of sound RAM. The cores' routing is simplified: both cores' dry and effect returns
+// reach the output through their master volumes.
 #include "hal/spu2.h"
 
 #include <cstdlib>
@@ -106,8 +107,12 @@ struct Core
     int effMode = 0;
     int16_t effDepthL = 0, effDepthR = 0;
     int effDelay = 0, effFeedback = 0;
-    std::vector<int32_t> effBuf; // simple stereo feedback delay standing in for the SPU2 reverb
-    uint32_t effPos = 0;
+    uint16_t rev[32]{};                  // the reverb registers, PS1 order (dAPF1 .. vRIN)
+    uint32_t revStart = 0, revEnd = 0;   // work area, halfword addresses (inclusive)
+    uint32_t revCur = 0;                 // buffer address, advanced every reverb step
+    bool revOn = false, revHalf = false; // revHalf: the first of the two 48 kHz frames per step is in
+    int32_t revInL = 0, revInR = 0;      // input of that first frame
+    int32_t revOutL = 0, revOutR = 0, revPrevL = 0, revPrevR = 0;
     // direct input (block transfer streams)
     std::vector<int16_t> input; // ring of stereo frames
     uint32_t inRead = 0, inCount = 0;
@@ -246,6 +251,61 @@ void StepNoise(Core& c)
         if (c.noiseTimer < 0)
             c.noiseTimer += 0x20000 >> shift;
     }
+}
+
+// libsd's sceSdSetEffectAttr presets (LIBSD.IRX on the disc), modes 0 off, room, studio A/B/C, hall,
+// space, echo, delay, pipe: the reverb registers in the PS1 SPU's order and units (8 bytes), and the
+// work area's size in the same units, ending at the core's EEA.
+const uint16_t kRevPreset[10][32] = {
+    { 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0001, 0x0001, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0001, 0x0001, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000 },
+    { 0x007D, 0x005B, 0x6D80, 0x54B8, 0xBED0, 0x0000, 0x0000, 0xBA80, 0x5800, 0x5300, 0x04D6, 0x0333, 0x03F0, 0x0227, 0x0374, 0x01EF, 0x0336, 0x01B7, 0x0335, 0x01B6, 0x0334, 0x01B5, 0x0334, 0x01B5, 0x0334, 0x01B5, 0x01B4, 0x0136, 0x00B8, 0x005C, 0x8000, 0x8000 },
+    { 0x0033, 0x0025, 0x70F0, 0x4FA8, 0xBCE0, 0x4410, 0xC0F0, 0x9C00, 0x5280, 0x4EC0, 0x03E4, 0x031B, 0x03A4, 0x02AF, 0x0372, 0x0266, 0x031C, 0x025D, 0x025C, 0x018E, 0x022F, 0x0135, 0x01D2, 0x00B7, 0x018F, 0x00B5, 0x00B4, 0x0080, 0x004C, 0x0026, 0x8000, 0x8000 },
+    { 0x00B1, 0x007F, 0x70F0, 0x4FA8, 0xBCE0, 0x4510, 0xBEF0, 0xB4C0, 0x5280, 0x4EC0, 0x0904, 0x076B, 0x0824, 0x065F, 0x07A2, 0x0616, 0x076C, 0x05ED, 0x05EC, 0x042E, 0x050F, 0x0305, 0x0462, 0x02B7, 0x042F, 0x0265, 0x0264, 0x01B2, 0x0100, 0x0080, 0x8000, 0x8000 },
+    { 0x00E3, 0x00A9, 0x6F60, 0x4FA8, 0xBCE0, 0x4510, 0xBEF0, 0xA680, 0x5680, 0x52C0, 0x0DFB, 0x0B58, 0x0D09, 0x0A3C, 0x0BD9, 0x0973, 0x0B59, 0x08DA, 0x08D9, 0x05E9, 0x07EC, 0x04B0, 0x06EF, 0x03D2, 0x05EA, 0x031D, 0x031C, 0x0238, 0x0154, 0x00AA, 0x8000, 0x8000 },
+    { 0x01A5, 0x0139, 0x6000, 0x5000, 0x4C00, 0xB800, 0xBC00, 0xC000, 0x6000, 0x5C00, 0x15BA, 0x11BB, 0x14C2, 0x10BD, 0x11BC, 0x0DC1, 0x11C0, 0x0DC3, 0x0DC0, 0x09C1, 0x0BC4, 0x07C1, 0x0A00, 0x06CD, 0x09C2, 0x05C1, 0x05C0, 0x041A, 0x0274, 0x013A, 0x8000, 0x8000 },
+    { 0x033D, 0x0231, 0x7E00, 0x5000, 0xB400, 0xB000, 0x4C00, 0xB000, 0x6000, 0x5400, 0x1ED6, 0x1A31, 0x1D14, 0x183B, 0x1BC2, 0x16B2, 0x1A32, 0x15EF, 0x15EE, 0x1055, 0x1334, 0x0F2D, 0x11F6, 0x0C5D, 0x1056, 0x0AE1, 0x0AE0, 0x07A2, 0x0464, 0x0232, 0x8000, 0x8000 },
+    { 0x0003, 0x0003, 0x7FFF, 0x7FFF, 0x0000, 0x0000, 0x0000, 0x8100, 0x0000, 0x0000, 0x1FFD, 0x0FFD, 0x1009, 0x0009, 0x0000, 0x0000, 0x1009, 0x0009, 0x1FFF, 0x1FFF, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1008, 0x1004, 0x0008, 0x0004, 0x8000, 0x8000 },
+    { 0x0003, 0x0003, 0x7FFF, 0x7FFF, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x1FFD, 0x0FFD, 0x1009, 0x0009, 0x0000, 0x0000, 0x1009, 0x0009, 0x1FFF, 0x1FFF, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1FFE, 0x1008, 0x1004, 0x0008, 0x0004, 0x8000, 0x8000 },
+    { 0x0017, 0x0013, 0x70F0, 0x4FA8, 0xBCE0, 0x4510, 0xBEF0, 0x8500, 0x5F80, 0x54C0, 0x0371, 0x02AF, 0x02E5, 0x01DF, 0x02B0, 0x01D7, 0x0358, 0x026A, 0x01D6, 0x011E, 0x012D, 0x00B1, 0x011F, 0x0059, 0x01A0, 0x00E3, 0x0058, 0x0040, 0x0028, 0x0014, 0x8000, 0x8000 },
+};
+const uint16_t kRevSize[10] = { 0x0002, 0x04D8, 0x03E8, 0x0908, 0x0DFC, 0x15BC, 0x1ED8, 0x3008, 0x3008, 0x0780 };
+enum { dAPF1, dAPF2, vIIR, vCOMB1, vCOMB2, vCOMB3, vCOMB4, vWALL, vAPF1, vAPF2, mLSAME, mRSAME, mLCOMB1, mRCOMB1, mLCOMB2, mRCOMB2,
+    dLSAME, dRSAME, mLDIFF, mRDIFF, mLCOMB3, mRCOMB3, mLCOMB4, mRCOMB4, dLDIFF, dRDIFF, mLAPF1, mRAPF1, mLAPF2, mRAPF2, vLIN, vRIN };
+
+// One reverb step (half the output rate) on the core's work area: the PS1 SPU's algorithm, which
+// the SPU2 keeps per core. Register addresses are 8-byte units from the buffer address; '-1' is the
+// halfword before.
+void ReverbStep(Core& c, int32_t inL, int32_t inR, int32_t& outL, int32_t& outR)
+{
+    const uint32_t size = c.revEnd - c.revStart + 1;
+    auto at = [&](uint32_t reg, int32_t adj) -> int16_t& {
+        const uint32_t off = (c.revCur - c.revStart + c.rev[reg] * 4u + uint32_t(adj) + size * 2) % size;
+        return *reinterpret_cast<int16_t*>(&g_ram[(c.revStart + off) * 2 & (kRamBytes - 1)]);
+    };
+    auto co = [&](uint32_t reg) { return int32_t(int16_t(c.rev[reg])); };
+    auto sat = [](int32_t v) { return int16_t(std::clamp(v, -0x8000, 0x7FFF)); };
+    auto mul = [](int32_t a, int32_t b) { return (a * b) >> 15; };
+    const int32_t lin = mul(inL, co(vLIN)), rin = mul(inR, co(vRIN)), wall = co(vWALL), iir = co(vIIR);
+    auto reflect = [&](uint32_t dst, uint32_t src, int32_t in) {
+        const int32_t prev = at(dst, -1);
+        at(dst, 0) = sat(mul(sat(in + mul(at(src, 0), wall) - prev), iir) + prev);
+    };
+    reflect(mLSAME, dLSAME, lin);
+    reflect(mRDIFF, dLDIFF, lin);
+    reflect(mRSAME, dRSAME, rin);
+    reflect(mLDIFF, dRDIFF, rin);
+    int32_t l = mul(co(vCOMB1), at(mLCOMB1, 0)) + mul(co(vCOMB2), at(mLCOMB2, 0)) + mul(co(vCOMB3), at(mLCOMB3, 0)) + mul(co(vCOMB4), at(mLCOMB4, 0));
+    int32_t r = mul(co(vCOMB1), at(mRCOMB1, 0)) + mul(co(vCOMB2), at(mRCOMB2, 0)) + mul(co(vCOMB3), at(mRCOMB3, 0)) + mul(co(vCOMB4), at(mRCOMB4, 0));
+    auto allpass = [&](int32_t v, uint32_t m, uint32_t d, uint32_t k) {
+        const int32_t back = at(m, -int32_t(c.rev[d]) * 4);
+        const int16_t w = sat(v - mul(co(k), back));
+        at(m, 0) = w;
+        return int32_t(sat(mul(w, co(k)) + back));
+    };
+    l = allpass(sat(l), mLAPF1, dAPF1, vAPF1), r = allpass(sat(r), mRAPF1, dAPF1, vAPF1);
+    l = allpass(l, mLAPF2, dAPF2, vAPF2), r = allpass(r, mRAPF2, dAPF2, vAPF2);
+    outL = l, outR = r;
+    c.revCur = c.revCur >= c.revEnd ? c.revStart : c.revCur + 1;
 }
 
 // one 48 kHz frame of a core: dry and effect-send sums
@@ -485,16 +545,27 @@ uint16_t GetCoreAttr(uint16_t entry)
     return (c.attr >> ((entry >> 1) & 7)) & 1;
 }
 
-void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback)
+void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear)
 {
     std::lock_guard lock(g_mutex);
     Core& c = g_cores[core & 1];
+    mode = std::clamp(mode, 0, 9);
     c.effMode = mode, c.effDepthL = depthL, c.effDepthR = depthR, c.effDelay = delay, c.effFeedback = feedback;
-    // a stereo delay of 40-120 ms by mode (the SPU2 presets: room .. hall, echo/delay use 'delay')
-    static const int kMs[10] = { 0, 40, 55, 70, 85, 100, 120, 110, 300, 200 };
-    const int ms = (mode == 8 || mode == 9) && delay ? std::clamp(delay * 4, 20, 500) : kMs[std::clamp(mode, 0, 9)];
-    c.effBuf.assign(size_t(48 * std::max(ms, 1)) * 2, 0);
-    c.effPos = 0;
+    // (echo and delay keep their presets' delay and feedback: GT4 only sets studio C so far)
+    memcpy(c.rev, kRevPreset[mode], sizeof c.rev);
+    c.revEnd = (c.eea & (kRamBytes - 1)) >> 1;
+    if (c.revEnd + 1 < kRevSize[mode] * 4u) // no work area yet
+    {
+        c.revOn = false;
+        return;
+    }
+    c.revStart = c.revEnd + 1 - kRevSize[mode] * 4u;
+    c.esa = c.revStart << 1;
+    if (c.revCur < c.revStart || c.revCur > c.revEnd)
+        c.revCur = c.revStart;
+    if (clear)
+        memset(&g_ram[c.revStart << 1], 0, (c.revEnd + 1 - c.revStart) * 2);
+    c.revOn = mode != 0;
 }
 
 void WriteRam(uint32_t addr, const void* src, uint32_t bytes)
@@ -586,14 +657,21 @@ void Mix(int16_t* out, uint32_t frames)
                 dryR += (c.input[c.inRead * 2 + 1] * c.avolR) >> 15;
                 c.inRead = (c.inRead + 1) % cap, c.inCount--;
             }
-            if ((c.attr & (1u << 1)) && !c.effBuf.empty()) // effect enabled
+            if ((c.attr & (1u << 1)) && c.revOn) // effect enabled
             {
-                const uint32_t n = uint32_t(c.effBuf.size() / 2);
-                int32_t& bl = c.effBuf[c.effPos * 2];
-                int32_t& br = c.effBuf[c.effPos * 2 + 1];
-                const int32_t el = bl, er = br;
-                bl = wetL + (el * 3 >> 3) + (er >> 3), br = wetR + (er * 3 >> 3) + (el >> 3);
-                c.effPos = (c.effPos + 1) % n;
+                // the reverb runs at 24 kHz: two frames' sends averaged in, its output eased across them
+                int32_t el, er;
+                if (!c.revHalf)
+                {
+                    c.revInL = wetL, c.revInR = wetR, c.revHalf = true;
+                    el = (c.revPrevL + c.revOutL) >> 1, er = (c.revPrevR + c.revOutR) >> 1;
+                }
+                else
+                {
+                    c.revPrevL = c.revOutL, c.revPrevR = c.revOutR, c.revHalf = false;
+                    ReverbStep(c, std::clamp((c.revInL + wetL) >> 1, -0x8000, 0x7FFF), std::clamp((c.revInR + wetR) >> 1, -0x8000, 0x7FFF), c.revOutL, c.revOutR);
+                    el = c.revPrevL, er = c.revPrevR;
+                }
                 const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
                 if (logVoices)
                     g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));

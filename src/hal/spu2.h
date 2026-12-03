@@ -31,8 +31,9 @@ void SetAddr(uint16_t entry, uint32_t byteAddr);
 uint32_t GetAddr(uint16_t entry);
 void SetCoreAttr(uint16_t entry, uint16_t value);
 uint16_t GetCoreAttr(uint16_t entry);
-// sceSdSetEffectAttr: reverb mode (0 off .. 9), depth and the echo/delay modes' delay and feedback
-void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback);
+// sceSdSetEffectAttr: reverb mode (0 off .. 9), depth and the echo/delay modes' delay and feedback;
+// clear zeroes the work area (which ends at the core's EEA, so set that first)
+void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear);
 
 // sound RAM (2 MB), byte addresses
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);

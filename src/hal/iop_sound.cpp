@@ -49,7 +49,7 @@ void ApplyCore(const uint8_t* b, uint16_t core)
     {
         SetCoreAttr(core | C_EFFECT_ENABLE, 0);
         SetAddr(core | A_EEA, At<uint32_t>(b, 0x1CC));
-        SetEffect(core, b[0x1C3], int16_t(At<uint16_t>(b, 0x1C4)), int16_t(At<uint16_t>(b, 0x1C6)), At<uint16_t>(b, 0x1C8), At<uint16_t>(b, 0x1CA));
+        SetEffect(core, b[0x1C3], int16_t(At<uint16_t>(b, 0x1C4)), int16_t(At<uint16_t>(b, 0x1C6)), At<uint16_t>(b, 0x1C8), At<uint16_t>(b, 0x1CA), b[0x1C2] != 0);
         SetCoreAttr(core | C_EFFECT_ENABLE, b[0x1C1]);
         static int logged;
         if (logged++ < 8)

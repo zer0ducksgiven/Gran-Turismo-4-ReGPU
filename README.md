@@ -25,7 +25,8 @@ What works:
   bit-exact) and the Driving Park.
 - Arcade: single races, Time Trial, City, Dirt & Snow courses, two-lap races to the results screen and the
   replay. Replay Theater.
-- Sound: a native SPU2 mixed through WASAPI; menu sound effects and the menu music play.
+- Sound: a native SPU2 mixed through WASAPI, with the SPU's reverb on libsd's presets: menu effects and music,
+  race engines, tyres and race music.
 - Saves in the PS2's own memory card format.
 
 What the port adds over the PS2:
@@ -43,10 +44,11 @@ What the port adds over the PS2:
 
 Known gaps:
 
-- Race sound (engines, tyres, race music) and SPU2 reverb are still missing or incomplete.
+- Sound levels and reverb have not been compared against PCSX2 recordings; the echo and delay reverb modes
+  ignore their delay and feedback settings (GT4 has only been seen using studio C).
 - Brightest highlights are a few levels darker than PCSX2; some blend modes are not yet GS-exact.
 - The pre-race fly-by can drop frames on slower CPUs; movies decode slowly.
-- Large parts of GT Mode (championships, endurance races, photo mode) are not yet tested.
+- Large parts of GT Mode (championships, endurance races) are not yet tested.
 
 ## Credits
 
