@@ -141,15 +141,21 @@ float4 FbTexel(int2 tc) {
     return tex.Load(int3(x * uint(m3.x), y * uint(m3.y), 0));
 }
 // A texel of a UI texture drawn s times larger (UpscaledFor; m6.x): tc in its texels, CLAMP applied
-// to the GS texel it lies in (clamps hold to the GS texels' outer edges, repeats keep the place within one)
+// to the GS texel it lies in (clamps hold to the GS texels' outer edges, repeats keep the place within one).
 uint WrapHi(int t, uint size, uint mode, uint a, uint b, uint s) {
     if (mode == 1) return uint(clamp(t, 0, int(size * s) - 1));
     if (mode == 2) return uint(clamp(t, int(a * s), int(b * s + s) - 1));
     int g = t >= 0 ? t / int(s) : -((-t + int(s) - 1) / int(s));
     return GsWrap(g, size, mode, a, b) * s + uint(t - g * int(s));
 }
+// A region clamp's (part of an atlas) edge texels come from the texture as decoded (t1): the upscale filter
+// reached past them into art the draw never shows (the grey row under a car maker's logo)
 float4 TexelHi(int2 tc, uint s) {
-    uint x = WrapHi(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y), s), y = WrapHi(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w), s);
+    const uint wms = uint(m3.z) & 3, wmt = uint(m3.z) >> 2;
+    uint x = WrapHi(tc.x, uint(m1.x), wms, uint(m4.x), uint(m4.y), s), y = WrapHi(tc.y, uint(m1.y), wmt, uint(m4.z), uint(m4.w), s);
+    const uint gx = x / s, gy = y / s;
+    if ((wms == 2 && (gx <= uint(m4.x) || gx >= uint(m4.y))) || (wmt == 2 && (gy <= uint(m4.z) || gy >= uint(m4.w))))
+        return pal.Load(int3(gx, gy, 0));
     return tex.Load(int3(x, y, 0));
 }
 )"
@@ -3548,10 +3554,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                      : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
             float uiScale = 1.0f;
+            UINT uiBase = 0; // (t1: the texture as decoded, for a region clamp's edge texels: TexelHi)
             if (const UINT up = UiUpscale(); up > 1 && srv && !mem && !fb && textured && p0.tex >= 0 && UiArt(p0))
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
-                    srv = hs, uiScale = float(up);
-            const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : 0;
+                    uiBase = srv, srv = hs, uiScale = float(up);
+            const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : uiBase;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
