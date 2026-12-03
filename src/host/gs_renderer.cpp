@@ -36,6 +36,7 @@
 #include "hal/gs_mem.h"
 #include "log.h"
 #include "boot_screen.h"
+#include "hal/chase_camera.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "presenter.h"
@@ -2125,6 +2126,59 @@ void DrawMouseToast(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
 }
 
+// The chase camera's page (over the game at the left, middle height, while open) and the chip that
+// offers it beside the race pause menu (hal/chase_camera.cpp; pictures from boot_screen.cpp)
+OverlayPicture g_chasePage, g_chaseChip;
+uint32_t g_chasePageVersion = 0;
+bool g_chasePageActive = false;
+void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
+{
+    const bool page = ChasePageOpen(), chip = !page && ChaseChipShown();
+    if (!page && !chip)
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    OverlayPicture& o = page ? g_chasePage : g_chaseChip;
+    if (page)
+    {
+        ChasePageRow rows[16];
+        int selected = 0;
+        uint32_t version = 0;
+        const int n = ChasePageRows(rows, 16, selected, version);
+        const bool active = ChaseActive();
+        if (!o.have || scale != o.scale || version != g_chasePageVersion || active != g_chasePageActive)
+        {
+            uint32_t w, h;
+            ChasePageCompose(scale, rows, n, selected, active, w, h, o.px);
+            if (!UploadOverlay(list, o, w, h))
+                return;
+            o.scale = scale, o.have = true, g_chasePageVersion = version, g_chasePageActive = active;
+        }
+    }
+    else if (!o.have || scale != o.scale)
+    {
+        uint32_t w, h;
+        ChaseChipCompose(scale, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true;
+    }
+    // the page at the picture's left, middle height (the game's pause menu stays in sight in the
+    // middle); the chip centred under the pause menu (GT4's is in the middle, its last button about
+    // 60 % down)
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    const UINT margin = UINT(40 * scale);
+    if (o.w + margin > pw || o.h + margin > ph)
+        return;
+    if (!o.told)
+        o.told = true, Log("gs renderer: chase camera %s shown", page ? "page" : "chip");
+    const UINT x = page ? UINT(px) + margin : UINT(px + (pw - o.w) / 2);
+    const UINT y = page ? UINT(py + (ph - o.h) / 2) : UINT(py + std::min<uint32_t>(ph * 69 / 100, ph - o.h - margin / 2));
+    CopyOverlay(list, o, bb, x, y);
+}
+
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
 {
     return a.aheadDone == b.aheadDone && a.aheadTotal == b.aheadTotal && a.drawMade == b.drawMade && a.drawMs == b.drawMs && a.lastKey == b.lastKey &&
@@ -3977,6 +4031,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     GrowTarget(list, *tt, UINT(x0) + UINT(srcW) + pad, UINT(y0) + UINT(srcH) + pad);
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
+                DrawChaseOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -4228,6 +4283,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     }
     DrawShaderPanel(list);
     DrawMouseToast(list);
+    DrawChaseOverlay(list);
     PresenterEndFrame();
     SeqCollect();
     if (!shadow)

@@ -285,20 +285,48 @@ extern "C" s32 gt4_look_hides_mirror(void);
 extern "C" f32 func_00344798(char *, f32);
 extern "C" f32 func_003447F8(char *, f32);
 extern "C" f32 func_00344828(char *, f32);
-static void look_view(char *cam, f32 t) {
+/* port: the chase camera (src/hal/chase_camera.cpp, a Forza-style third view after GT4's chase view):
+   with it on, the picture's view is replaced before the look turns it, and the projection's field of
+   view changed. It needs the car at the step (t less the high frame rate loop's part) as well as at
+   the picture's t, and the car's body angles (func_00344858/888/8B8: +0x66C/0x670/0x674, the last
+   the heading). */
+extern "C" void gt4_chase_view(f32 *m, s32 kind, const f32 *pivot0, const f32 *pivotT, const f32 *ang0, const f32 *angT, unsigned serial, f32 hfrT);
+extern "C" void gt4_chase_projection(f32 *p);
+extern "C" f32 func_00344858(char *, f32);
+extern "C" f32 func_00344888(char *, f32);
+extern "C" f32 func_003448B8(char *, f32);
+static char *look_car(char *cam) { /* the player's own camera's car (its Automobile), or 0 */
     char *peer = hfr_peer(cam);
     char *win = cam + 0x10 + I(cam, 0x9BC) * 0x19C;
-    s32 kind = 0;
-    f32 pivot[3];
     if (peer && peer == P(win, 0x148) && I(win, 0x134) == 9 && I(win, 0x138) != 2) {
         char *entryCar = P(peer, 0x18C);
-        char *a = entryCar ? P(entryCar, 0x18) : 0;
-        if (a) kind = 1, pivot[0] = func_00344798(a, t), pivot[1] = func_003447F8(a, t), pivot[2] = func_00344828(a, t);
+        return entryCar ? P(entryCar, 0x18) : 0;
+    }
+    return 0;
+}
+static void look_view(char *cam, f32 t) {
+    char *a = look_car(cam);
+    s32 kind = a ? 1 : 0;
+    f32 pivot[3], pivot0[3], ang[3], ang0[3];
+    const f32 t0 = t - gt4port_hfr_t;
+    if (a) {
+        pivot[0] = func_00344798(a, t), pivot[1] = func_003447F8(a, t), pivot[2] = func_00344828(a, t);
+        pivot0[0] = func_00344798(a, t0), pivot0[1] = func_003447F8(a, t0), pivot0[2] = func_00344828(a, t0);
+        ang[0] = func_00344858(a, t), ang[1] = func_00344888(a, t), ang[2] = func_003448B8(a, t);
+        ang0[0] = func_00344858(a, t0), ang0[1] = func_00344888(a, t0), ang0[2] = func_003448B8(a, t0);
     }
     f32 m[16];
     func_004A7550(m);
+    gt4_chase_view(m, kind, kind ? pivot0 : 0, kind ? pivot : 0, ang0, ang, gt4port_hfr_serial, gt4port_hfr_t);
     gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
     func_004A74B4(m);
+}
+static void chase_projection(char *cam) {
+    if (!look_car(cam)) return;
+    f32 p[16];
+    func_004A7550(p);
+    gt4_chase_projection(p);
+    func_004A74B4(p);
 }
 
 extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t, s32 car) {
@@ -324,6 +352,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     func_004A7454(self, buf, cur, aux);
     F(cam, 0xA08) = F(scene, 0x20);
     hfr_projection(cam, t, t - gt4port_hfr_t);
+    chase_projection(cam);
     func_004A7698(self + 0xE36C);
     func_00456918(one);
     RaceEntryCar__update(0);

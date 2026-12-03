@@ -431,6 +431,7 @@ extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 static bool RaceMenuActive() { return GetTickCount64() - g_raceMenuAt < 250; }
 bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive(); }
 bool PresenterRaceMenuClick() { return !RaceMenuActive() || !g_mouseMode || g_raceMenuOver; }
+bool PresenterRaceMenuUp() { return RaceMenuActive(); }
 
 // The race menus' navigator (src/game/override/race/unit_003EB740/func_003EBF40.cpp), every step
 // while one is up: the pointer in 640x480 menu space when the mouse is in use (mouse mode), and

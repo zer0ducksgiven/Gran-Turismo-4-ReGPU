@@ -533,6 +533,50 @@ struct Canvas
 const float kWhite[3] = { 255, 255, 255 }, kGrey[3] = { 168, 176, 190 }, kDim[3] = { 104, 112, 128 }, kRed[3] = { 226, 32, 44 };
 const float kOne[3] = { 1, 1, 1 };
 
+// A camera, drawn as a vector shape (signed distances, a pixel of antialiasing): a rounded body, the
+// viewfinder's hump on top, a lens ring and a small flash window. (x, y) its top left, size its width.
+float SdRoundBox(float px, float py, float cx, float cy, float hx, float hy, float r)
+{
+    const float qx = std::fabs(px - cx) - hx + r, qy = std::fabs(py - cy) - hy + r;
+    const float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
+    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - r;
+}
+void CameraIcon(Canvas& c, float x, float y, float size, const float rgb[3], float alpha)
+{
+    const float u = size; // shape units: the body 1.0 wide
+    const float bodyCx = x + 0.5f * u, bodyCy = y + 0.44f * u;
+    for (int py = std::max(0, int(y - 2)); py < std::min(int(c.h), int(y + 0.8f * u + 2)); py++)
+        for (int px = std::max(0, int(x - 2)); px < std::min(int(c.w), int(x + u + 2)); px++)
+        {
+            const float fx = px + 0.5f, fy = py + 0.5f;
+            // the body and the hump (a union)
+            float d = SdRoundBox(fx, fy, bodyCx, bodyCy, 0.5f * u, 0.3f * u, 0.09f * u);
+            d = std::min(d, SdRoundBox(fx, fy, x + 0.38f * u, y + 0.13f * u, 0.16f * u, 0.09f * u, 0.04f * u));
+            // the lens: a hole with a ring in it (ring = inside r 0.2, outside r 0.13)
+            const float lx = fx - (x + 0.5f * u), ly = fy - (bodyCy + 0.02f * u);
+            const float lr = std::sqrt(lx * lx + ly * ly);
+            d = std::max(d, -(lr - 0.235f * u));            // the gap round the lens
+            d = std::min(d, std::fabs(lr - 0.15f * u) - 0.045f * u); // the lens ring
+            d = std::min(d, lr - 0.05f * u);                // its glint
+            // the flash window: a hole at the top right
+            d = std::max(d, -SdRoundBox(fx, fy, x + 0.82f * u, y + 0.27f * u, 0.07f * u, 0.04f * u, 0.015f * u));
+            const float a = std::clamp(0.5f - d, 0.0f, 1.0f);
+            if (a > 0)
+                c.Blend(px, py, rgb[0], rgb[1], rgb[2], a * alpha);
+        }
+}
+
+void PanelFrame(Canvas& c, uint32_t w, uint32_t h, float s)
+{
+    const float bg[3] = { 9, 12, 20 }, edge[3] = { 70, 80, 100 };
+    c.Fill(0, 0, float(w), float(h), bg, 1.0f);
+    const float e = std::max(1.0f, std::floor(s));
+    c.Fill(0, 0, float(w), e, edge, 1.0f);
+    c.Fill(0, h - e, float(w), float(h), edge, 1.0f);
+    c.Fill(w - e, 0, float(w), float(h), edge, 1.0f);
+    c.Fill(0, 0, 4 * s, float(h), kRed, 1.0f);
+}
+
 // the parts that do not change while the screen is up, by size
 struct BootBase
 {
@@ -715,4 +759,64 @@ void BootScreenPreview(const char* dir)
     MouseToastCompose(1.333f, w, h, px);
     WritePng(d + "/mouse_toast.png", w, h, px);
     Log("boot screen preview written to %s", dir);
+}
+
+void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale;
+    w = uint32_t(std::lround(300 * s)), h = uint32_t(std::lround(52 * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    PanelFrame(c, w, h, s);
+    CameraIcon(c, 16 * s, 12 * s, 36 * s, kWhite, 1.0f);
+    c.Text("CHASE CAMERA", 64 * s, 7 * s, 16 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 1.5f * s);
+    c.Text("Settings: Tab / View (Select)", 64 * s, 28 * s, 12 * s, FW_NORMAL, 0, kGrey);
+}
+
+void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected, bool active, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale;
+    const float top = 66 * s, rowH = 34 * s, foot = 62 * s;
+    w = uint32_t(std::lround(560 * s)), h = uint32_t(std::lround(top + n * rowH + foot));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    PanelFrame(c, w, h, s);
+    CameraIcon(c, 18 * s, 15 * s, 40 * s, kWhite, 1.0f);
+    c.Text("CHASE CAMERA", 70 * s, 12 * s, 20 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 2 * s);
+    c.Text(active ? "IN VIEW" : "NOT THE VIEW NOW", w - 16 * s, 17 * s, 12 * s, FW_SEMIBOLD, 2, active ? kRed : kDim, 1.0f, 1 * s);
+    c.Text("Forza-style third-person view, after GT4's chase view", 70 * s, 38 * s, 12 * s, FW_NORMAL, 0, kGrey);
+    const float rule[3] = { 70, 80, 100 };
+    c.Fill(12 * s, top - 6 * s, w - 12 * s, top - 6 * s + std::max(1.0f, std::floor(s)), rule, 1.0f);
+    const float sel[3] = { 30, 38, 56 }, track[3] = { 44, 50, 64 };
+    const float barX = 250 * s, barW = 190 * s, barH = 6 * s;
+    for (int i = 0; i < n; i++)
+    {
+        const float y = top + i * rowH;
+        const bool on = i == selected;
+        if (on)
+        {
+            c.Fill(8 * s, y, w - 8 * s, y + rowH - 3 * s, sel, 1.0f);
+            c.Fill(8 * s, y, 11 * s, y + rowH - 3 * s, kRed, 1.0f);
+        }
+        const float ty = y + (rowH - 3 * s) / 2 - 9 * s;
+        if (rows[i].button)
+        {
+            c.Text(rows[i].label, w / 2.0f, ty, 15 * s, FW_SEMIBOLD, 1, on ? kWhite : kGrey, 1.0f, 1 * s);
+            continue;
+        }
+        c.Text(rows[i].label, 20 * s, ty, 15 * s, on ? FW_SEMIBOLD : FW_NORMAL, 0, on ? kWhite : kGrey);
+        if (rows[i].fill >= 0)
+        {
+            const float by = y + (rowH - 3 * s) / 2 - barH / 2;
+            c.Fill(barX, by, barX + barW, by + barH, track, 1.0f);
+            const float f = std::clamp(rows[i].fill, 0.0f, 1.0f);
+            c.Fill(barX, by, barX + barW * f, by + barH, on ? kRed : kGrey, 1.0f);
+            const float knob = barX + barW * f;
+            c.Fill(knob - 2 * s, by - 4 * s, knob + 2 * s, by + barH + 4 * s, kWhite, 1.0f);
+        }
+        c.Text(rows[i].value, w - 16 * s, ty, 15 * s, FW_SEMIBOLD, 2, on ? kWhite : kGrey);
+    }
+    const float fy = top + n * rowH + 6 * s;
+    c.Text("Up/Down choose   Left/Right change   F / Square default   Esc / Circle back", w / 2.0f, fy, 12 * s, FW_NORMAL, 1, kGrey);
+    c.Text("Pick the view while driving: V / Tab / View, one press after GT4's chase view", w / 2.0f, fy + 20 * s, 12 * s, FW_NORMAL, 1, kDim);
 }

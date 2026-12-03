@@ -3,13 +3,64 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cmath>
 #include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <windows.h>
 
 #include "log.h"
 
 namespace
 {
 Settings g_settings;
+std::filesystem::path g_iniPath; // the gt4.ini LoadSettings read (or would have)
+
+float ParseFloat(const std::string& v, float lo, float hi, float def)
+{
+    char* end = nullptr;
+    const double d = std::strtod(v.c_str(), &end);
+    return end == v.c_str() ? def : std::clamp(float(d), lo, hi);
+}
+
+// the chase camera's keys: name, field, range (as the in-race page has them)
+struct ChaseKey
+{
+    const char* name;
+    float ChaseCamSettings::*field;
+    float lo, hi;
+};
+const ChaseKey kChaseKeys[] = {
+    { "chase_fov", &ChaseCamSettings::fov, 35.0f, 95.0f },
+    { "chase_distance", &ChaseCamSettings::distance, 3.0f, 14.0f },
+    { "chase_height", &ChaseCamSettings::height, 0.5f, 6.0f },
+    { "chase_tilt", &ChaseCamSettings::tilt, -10.0f, 25.0f },
+    { "chase_swing", &ChaseCamSettings::swing, 0.0f, 100.0f },
+    { "chase_smoothing", &ChaseCamSettings::smoothing, 0.0f, 100.0f },
+    { "chase_look_ahead", &ChaseCamSettings::lookAhead, 0.0f, 10.0f },
+    { "chase_speed_fov", &ChaseCamSettings::speedFov, 0.0f, 25.0f },
+    { "chase_speed_distance", &ChaseCamSettings::speedDistance, -2.0f, 4.0f },
+    { "chase_shake", &ChaseCamSettings::shake, 0.0f, 100.0f },
+};
+
+// a float as gt4.ini has it: up to 2 decimals, no trailing zeros
+std::string FloatText(float v)
+{
+    long long c = std::llround(double(v) * 100.0);
+    std::string s = c < 0 ? "-" : "";
+    c = c < 0 ? -c : c;
+    s += std::to_string(c / 100);
+    if (c % 100)
+    {
+        s += '.';
+        s += char('0' + (c % 100) / 10);
+        if (c % 10)
+            s += char('0' + c % 10);
+    }
+    return s;
+}
 
 std::string Trim(std::string s)
 {
@@ -72,6 +123,7 @@ float Settings::ProjectionAspect(uint32_t outW, uint32_t outH) const
 
 void LoadSettings(const std::filesystem::path& ini)
 {
+    g_iniPath = ini;
     std::ifstream in(ini);
     if (!in)
     {
@@ -102,11 +154,24 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
+        else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
+        else if (key.rfind("chase_", 0) == 0)
+        {
+            bool known = false;
+            for (const ChaseKey& k : kChaseKeys)
+                if (key == k.name)
+                    s.chase.*k.field = ParseFloat(value, k.lo, k.hi, s.chase.*k.field), known = true;
+            if (!known)
+                Log("settings: unknown key '%s'", key.c_str());
+        }
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else
             Log("settings: unknown key '%s'", key.c_str());
     }
+    Log("settings: chase camera %s, fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
+        s.chase.inCycle ? "in the view cycle" : "off", s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
+        s.chase.speedDistance, s.chase.shake);
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
     Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f, ui upscale %ux, ui font '%s'", s.width, s.height, s.fullscreen ? " fullscreen" : "",
@@ -117,4 +182,111 @@ void LoadSettings(const std::filesystem::path& ini)
 extern "C" int gt4_look_camera(void)
 {
     return GetSettings().lookCamera ? 1 : 0;
+}
+
+// The chase camera's keys into gt4.ini: lines with those keys rewritten in place, missing ones added at
+// the end, everything else as it was (Win32 file I/O: no CRT stdio in host code)
+bool SaveChaseSettings()
+{
+    if (g_iniPath.empty())
+        return false;
+    std::string text;
+    if (HANDLE f = CreateFileW(g_iniPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); f != INVALID_HANDLE_VALUE)
+    {
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(f, &size) && size.QuadPart < (1 << 20))
+        {
+            text.resize(size_t(size.QuadPart));
+            DWORD got = 0;
+            if (!ReadFile(f, text.data(), DWORD(text.size()), &got, nullptr))
+                got = 0;
+            text.resize(got);
+        }
+        CloseHandle(f);
+    }
+    const ChaseCamSettings& c = g_settings.chase;
+    std::vector<std::pair<std::string, std::string>> want{ { "chase_camera", c.inCycle ? "true" : "false" } };
+    for (const ChaseKey& k : kChaseKeys)
+        want.emplace_back(k.name, FloatText(c.*k.field));
+    std::vector<bool> done(want.size(), false);
+    std::string out;
+    const bool crlf = text.find("\r\n") != std::string::npos || text.empty();
+    const char* nl = crlf ? "\r\n" : "\n";
+    size_t at = 0;
+    while (at < text.size())
+    {
+        size_t end = text.find('\n', at);
+        std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        at = end == std::string::npos ? text.size() : end + 1;
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        std::string body = line;
+        if (auto hash = body.find('#'); hash != std::string::npos)
+            body.resize(hash);
+        if (const auto eq = body.find('='); eq != std::string::npos)
+        {
+            std::string key = Trim(body.substr(0, eq));
+            std::transform(key.begin(), key.end(), key.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            for (size_t i = 0; i < want.size(); i++)
+                if (key == want[i].first)
+                {
+                    line = done[i] ? std::string() : want[i].first + " = " + want[i].second;
+                    done[i] = true;
+                    break;
+                }
+        }
+        out += line;
+        out += nl;
+    }
+    bool header = false;
+    for (size_t i = 0; i < want.size(); i++)
+        if (!done[i])
+        {
+            if (!header)
+                out += "# the chase camera (its page: the race pause menu, Select / Tab)", out += nl, header = true;
+            out += want[i].first + " = " + want[i].second + nl;
+        }
+    // through a temporary file, so a failed write leaves the old gt4.ini
+    std::filesystem::path tmp = g_iniPath;
+    tmp += L".tmp";
+    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        Log("settings: could not write %s (error %lu)", tmp.string().c_str(), GetLastError());
+        return false;
+    }
+    DWORD put = 0;
+    const bool ok = WriteFile(f, out.data(), DWORD(out.size()), &put, nullptr) && put == out.size();
+    CloseHandle(f);
+    if (!ok || !MoveFileExW(tmp.c_str(), g_iniPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        // a replace can be refused (error 5) while something else has gt4.ini open: written in place then
+        const DWORD err = GetLastError();
+        DeleteFileW(tmp.c_str());
+        bool inPlace = false;
+        if (ok)
+        {
+            HANDLE g = CreateFileW(g_iniPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (g != INVALID_HANDLE_VALUE)
+            {
+                DWORD n = 0;
+                inPlace = WriteFile(g, out.data(), DWORD(out.size()), &n, nullptr) && n == out.size();
+                CloseHandle(g);
+            }
+        }
+        if (!inPlace)
+        {
+            Log("settings: could not write %s (error %lu, then %lu)", g_iniPath.string().c_str(), err, GetLastError());
+            return false;
+        }
+        Log("settings: %s rewritten in place (its replace was refused: error %lu)", g_iniPath.string().c_str(), err);
+    }
+    Log("settings: chase camera saved to %s", g_iniPath.string().c_str());
+    return true;
+}
+
+// the game side asks (it cannot include the host headers): the chase camera's settings, read each picture
+extern "C" const ChaseCamSettings* gt4_chase_settings(void)
+{
+    return &GetSettings().chase;
 }

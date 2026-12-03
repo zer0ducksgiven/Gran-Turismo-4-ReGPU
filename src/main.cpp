@@ -1198,7 +1198,11 @@ int wmain(int argc, wchar_t** argv)
 #endif
     Log("memory: EE RAM at 0x%08X (mirrors at 0x%08X, 0x%08X), scratchpad at 0x%08X", hal::kRamFirst, hal::kUncachedMirror + hal::kRamFirst,
         hal::kUncachedAccelMirror + hal::kRamFirst, hal::kScratchpad);
-    LoadSettings(ExeDir() / "gt4.ini");
+    // GT4_INI=path: another gt4.ini (test runs: the in-race camera page saves into the one read)
+    if (const char* ini = getenv("GT4_INI"); ini && *ini)
+        LoadSettings(std::filesystem::path(ini));
+    else
+        LoadSettings(ExeDir() / "gt4.ini");
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini
         GetSettings().renderScale = std::clamp(float(atof(e)), 0.25f, 8.0f), Log("settings: render scale %.2f (GT4_RENDER_SCALE)", GetSettings().renderScale);
     if (const char* e = getenv("GT4_CLARITY")) // test runs: clarity and deflicker on or off (1/0)

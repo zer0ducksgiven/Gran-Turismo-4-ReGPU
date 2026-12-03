@@ -21,6 +21,7 @@
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
+#include "chase_camera.h"
 #include "host/log.h"
 #include "host/presenter.h"
 
@@ -519,6 +520,47 @@ extern "C" void gt4_pad_look(float* x, float* y)
     *y = float(int16_t(uint16_t(v >> 16))) / 32767.0f;
 }
 
+// The chase camera (chase_camera.cpp): Select while driving with GT4's chase view up turns it on (the
+// game does not see that press); Select in the race pause menu opens its settings page, which then
+// takes the pad (the game sees nothing pressed until every button is let go after it shuts).
+// True while the report is emptied.
+bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
+{
+    static bool selectHeld = false, swallowSelect = false, swallowAll = false;
+    const bool select = pressed & 1;
+    bool empty = false;
+    if (ChasePageOpen())
+    {
+        ChasePageInput(pressed, sticks[2], sticks[3]);
+        swallowAll = true, empty = true;
+    }
+    else if (swallowAll)
+    {
+        if (pressed)
+            empty = true;
+        else
+            swallowAll = false;
+    }
+    else
+    {
+        if (select && !selectHeld)
+        {
+            if (Driving())
+                swallowSelect = ChaseSelectPressed();
+            else if (PresenterRaceMenuUp())
+                ChasePageShow(), swallowAll = true, empty = true;
+        }
+        if (swallowSelect)
+            pressed &= uint16_t(~1u);
+    }
+    selectHeld = select;
+    if (!select)
+        swallowSelect = false;
+    if (empty)
+        pressed = 0, sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0x80;
+    return empty;
+}
+
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
 // the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
 void WriteReport(uint32_t socket)
@@ -542,7 +584,6 @@ void WriteReport(uint32_t socket)
         pressed |= pad.buttons;
         memcpy(sticks, pad.sticks, sizeof sticks);
     }
-    const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (steer)
         sticks[2] = steer < 0 ? 0x00 : 0xFF;
     const uint32_t pushes = Scripted() >> 16;
@@ -551,6 +592,9 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+    if (socket == 0 && ChaseInput(pressed, sticks))
+        pad.l2 = pad.r2 = 0;
+    const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
     {
         NoteLook(sticks[0], sticks[1]);

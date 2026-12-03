@@ -59,6 +59,15 @@ What the port adds over the PS2:
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.
 - Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
   pressure), keyboard driving, and a right-stick look camera in races.
+- Chase camera: an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
+  chase view in the change-view cycle (V / Tab / the controller's View button). It sits further back and
+  higher than GT4's chase views, looks down more steeply, and swings out as the car turns, its heading
+  lagging the car's on a damped spring (tuned after Forza Motorsport 2's follow camera). Its settings
+  page opens from the race pause menu (the camera chip under it: Tab / View) and changes the view live:
+  field of view, distance, height, tilt, turn rotation, rotation smoothing, look-ahead, speed field of
+  view, speed pull-back, camera shake, and a reset. They are saved in `gt4.ini` (`chase_*`, below). The
+  page is drawn by the port over the game: GT4's pause menu is the game's own widget data and scripts,
+  which a new page cannot be added to without new script bytecode.
 - Optional 360 Hz car physics (`GT4_PHYS_DIV=6`, experimental; see
   [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)).
 - Runs on Linux under Wine with VKD3D-Proton (tested in WSL2; `tools/wine`).
@@ -136,6 +145,22 @@ Settings live in `gt4.ini` beside `gt4pc.exe` (the launcher edits it; see
 [gt4.ini.example](gt4.ini.example)). Saves go to `memcard\port0` beside it, in the PS2's own format.
 Alt+Enter toggles borderless fullscreen.
 
+The chase camera's keys (its pause-menu page writes them; values outside the ranges are clamped):
+
+| Key | Default | Range | |
+|---|---|---|---|
+| `chase_camera` | `true` | | offered by change view (after GT4's chase view) |
+| `chase_fov` | 56 | 35 to 95 | vertical field of view, degrees (GT4's chase view: 48) |
+| `chase_distance` | 6.6 | 3 to 14 | metres behind the car |
+| `chase_height` | 2.3 | 0.5 to 6 | metres above it |
+| `chase_tilt` | 3 | -10 to 25 | degrees further down than looking at the car |
+| `chase_swing` | 60 | 0 to 100 | % of the heading lag shown: how far the camera swings out in turns |
+| `chase_smoothing` | 50 | 0 to 100 | % how slowly the heading follows the car's (0 stiff, 100 loose) |
+| `chase_look_ahead` | 1.5 | 0 to 10 | metres ahead of the car the camera aims |
+| `chase_speed_fov` | 8 | 0 to 25 | degrees wider at 250 km/h |
+| `chase_speed_distance` | 0.6 | -2 to 4 | metres further back at 250 km/h |
+| `chase_shake` | 25 | 0 to 100 | % high-speed shake |
+
 ### Controls
 
 | | Keyboard and mouse | Controller |
@@ -144,6 +169,7 @@ Alt+Enter toggles borderless fullscreen.
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Triggers (analogue), left stick |
 | Look around | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
+| Chase camera page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
 
 Any XInput controller works as a DualShock 2. F9 saves the last pictures shown (a capture aid).
 

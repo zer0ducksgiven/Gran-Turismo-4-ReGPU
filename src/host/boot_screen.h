@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "hal/chase_camera.h"
+
 // The full-window picture, w x h: title ("COMPILING SHADERS"), done of total, the time in seconds
 // since the screen came up (the leading block pulses). False when w or h is 0.
 bool BootScreenCompose(uint32_t w, uint32_t h, const char* title, uint32_t done, uint32_t total, const char* detail, double t, std::vector<uint8_t>& rgba);
@@ -31,3 +33,8 @@ void BootArtLoad();
 
 // GT4_BOOT_SCREEN_PREVIEW=dir: the art and a few composed pictures as PNGs (then the game goes on)
 void BootScreenPreview(const char* dir);
+
+// The chase camera's settings page (hal/chase_camera.cpp) and the chip beside the race pause menu
+// that opens it: their own sizes at this scale. The camera icon is drawn as a vector shape.
+void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected, bool active, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);

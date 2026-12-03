@@ -62,6 +62,8 @@ unsigned PresenterMouseButtons();
 bool PresenterGamePointerShown();
 // Whether a left click is Cross: always, except in a race menu with the pointer off its buttons.
 bool PresenterRaceMenuClick();
+// Whether a race menu (the pause menu, say) is up: its navigator ran in the last 250 ms.
+bool PresenterRaceMenuUp();
 // A key or pad button was pressed: the menu pointer follows the focus again (mouse mode ends).
 void PresenterKeyInput();
 // Whether to show the toast asking for a click to switch the menus to the mouse (it was moved while

@@ -1,0 +1,470 @@
+// The chase camera: a third-person race view in the manner of Forza Motorsport's, added after GT4's
+// own chase view in the change-view cycle. Compared with GT4's chase views it sits further back and
+// higher, looks down more steeply, and swings out as the car turns, its heading lagging the car's.
+//
+// The feel follows Forza Motorsport 2's follow camera, whose tuning ships with that game
+// (Media/Camera/CameraSettings.ini, FollowHighCam): the heading is a damped spring after the car's
+// (m_YRotSpringK 4.5, m_YRotSpringD 4.4: just over critical damping), the height another (K 30,
+// D 11.85), and the field of view widens with speed (53 degrees standing, 64 at speed).
+//
+// How it is drawn: GT4's own chase view stays the game's camera underneath (its culling, level of
+// detail and car drawing are a chase view's), and the race draw
+// (src/game/override/race/RaceBGMPS2_RacePS2Base/func_0033EAB8.cpp) hands each picture's view and
+// projection here; with the chase camera on they are replaced: the eye behind and above the car, at
+// the lagging heading, looking at a point just ahead of it. The look (look_camera.cpp: the right
+// stick) then turns that view as it does GT4's chase view. Steps are 1/60 s and the high frame rate
+// loop draws pictures between them (t back): the springs step once a step and pictures blend the
+// last two steps' states, as the game's own getters blend the cars.
+//
+// gt4.ini chase_* (host/settings.h ChaseCamSettings), set live on the page; GT4_CHASELOG=1 traces it.
+#include "chase_camera.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+
+#include "host/log.h"
+#include "host/presenter.h"
+#include "host/settings.h"
+
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kChaseFrom = 3.5;       // metres from the car: GT4's chase view beyond (look_camera.cpp's test)
+constexpr double kTopSpeed = 250 / 3.6;  // the speed the speed settings are given for (m/s)
+constexpr double kAimHeight = 0.6;       // the point looked at: this far over the car's position (m)
+constexpr double kMaxLag = 1.1;          // the heading never lags more than this (radians)
+constexpr int kSubsteps = 4;             // spring substeps a 1/60 s step
+
+double Wrap(double a) // to (-pi, pi]
+{
+    a = std::fmod(a + kPi, 2 * kPi);
+    if (a < 0)
+        a += 2 * kPi;
+    return a - kPi;
+}
+
+const bool g_trace = std::getenv("GT4_CHASELOG") != nullptr;
+
+std::atomic<bool> g_active{ false };
+std::atomic<int> g_class{ 0 };            // the player's camera last drawn: 0 the game's, 1 in-car, 2 chase
+std::atomic<ULONGLONG> g_classAt{ 0 };
+
+struct State
+{
+    bool have = false;
+    unsigned serial = 0;
+    double camYaw = 0, yawVel = 0;   // the heading's spring
+    double y = 0, yVel = 0;          // the height's (the car's position, smoothed)
+    double speed = 0;                // m/s, smoothed
+    double px = 0, py = 0, pz = 0;   // the car at the last step
+    double lag[2] = {}, ys[2] = {}, sp[2] = {}; // the last step's and this one's ([1])
+    double upSign = 1;               // the world's up along y (+1 or -1), as GT4's chase eye shows it
+    bool upKnown = false;
+    // the projection: its focal lengths scaled by this the next picture (0: as the game has it)
+    double fovScale = 0;
+} g_s;
+
+// The car's heading (radians) to a horizontal unit vector in GT4's world (x, z); yaw is the
+// Automobile's body angle at +0x674 (the one func_00344040 keeps in (-2 pi, 2 pi)). Checked against
+// the way the car moves: its direction of travel atan2(-dz, dx) is yaw + pi/2.
+void Heading(double yaw, double& hx, double& hz)
+{
+    hx = -std::sin(yaw), hz = -std::cos(yaw);
+}
+
+double Noise(double t, double seed) // smooth, about -1..1
+{
+    return 0.55 * std::sin(t * 7.3 + seed) + 0.3 * std::sin(t * 13.9 + seed * 2.1) + 0.15 * std::sin(t * 23.7 + seed * 3.7);
+}
+
+// The springs, one step on (gap steps since the last), toward the car's state at the step
+void Step(const State& in, State& s, const float* pivot, double yaw, unsigned gap)
+{
+    (void)in;
+    const ChaseCamSettings& c = GetSettings().chase;
+    // smoothing 0..100 %: the heading spring's stiffness from 50 down to 0.5 (FM2's 4.5 at about 52 %),
+    // damped a touch over critical as FM2's is (D / 2 sqrt K = 1.04)
+    const double k = 0.5 * std::pow(100.0, 1.0 - std::clamp(double(c.smoothing), 0.0, 100.0) / 100.0);
+    const double d = 2.07 * std::sqrt(k);
+    const double kh = 30, dh = 11.85;
+    const double h = 1.0 / (60.0 * kSubsteps);
+    const double py = pivot[1];
+    for (unsigned g = 0; g < gap * kSubsteps; g++)
+    {
+        const double e = Wrap(yaw - s.camYaw);
+        s.yawVel += (k * e - d * s.yawVel) * h;
+        s.camYaw = Wrap(s.camYaw + s.yawVel * h);
+        s.yVel += (kh * (py - s.y) - dh * s.yVel) * h;
+        s.y += s.yVel * h;
+    }
+    // never further behind than kMaxLag (a spin: the camera is dragged round)
+    const double e = Wrap(yaw - s.camYaw);
+    if (std::fabs(e) > kMaxLag)
+        s.camYaw = Wrap(yaw - std::copysign(kMaxLag, e)), s.yawVel = 0;
+    if (std::fabs(py - s.y) > 4)
+        s.y = py - std::copysign(4.0, py - s.y), s.yVel = 0;
+    const double dx = pivot[0] - s.px, dy = pivot[1] - s.py, dz = pivot[2] - s.pz;
+    const double v = std::sqrt(dx * dx + dy * dy + dz * dz) * 60.0 / gap;
+    s.speed += (std::min(v, 150.0) - s.speed) * (1 - std::exp(-4.0 * gap / 60.0));
+    s.px = pivot[0], s.py = pivot[1], s.pz = pivot[2];
+}
+
+void Fresh(State& s, const float* pivot, double yaw)
+{
+    s.camYaw = yaw, s.yawVel = 0;
+    s.y = pivot[1], s.yVel = 0;
+    s.speed = 0;
+    s.px = pivot[0], s.py = pivot[1], s.pz = pivot[2];
+    s.have = true;
+}
+
+void Cross(const double a[3], const double b[3], double o[3])
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
+double Dot(const double a[3], const double b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+bool Unit(double a[3])
+{
+    const double n = std::sqrt(Dot(a, a));
+    if (n < 1e-9)
+        return false;
+    for (int k = 0; k < 3; k++)
+        a[k] /= n;
+    return true;
+}
+}
+
+bool ChaseActive() { return g_active.load(std::memory_order_relaxed); }
+
+bool ChaseSelectPressed()
+{
+    if (g_active.load())
+    {
+        g_active = false;
+        Log("chase camera: off (change view: on to GT4's next view)");
+        return false;
+    }
+    const bool chaseShown = g_class.load() == 2 && GetTickCount64() - g_classAt.load() < 1000;
+    if (!chaseShown || !GetSettings().chase.inCycle)
+        return false;
+    g_active = true;
+    g_s.have = false;
+    Log("chase camera: on (after GT4's chase view)");
+    return true;
+}
+
+// m: the picture's view (world to camera, row vectors: p.x r0 + p.y r1 + p.z r2 + r3), changed in place.
+// kind 0: not the player's camera (left alone); 1: the player's, riding the car at pivotT (this
+// picture's time) / pivot0 (the step's), the car's body angles ang0/angT (pitch?, ?, heading).
+// serial: the step; hfrT: the picture's time before it (0..1).
+extern "C" void gt4_chase_view(float* m, int kind, const float* pivot0, const float* pivotT, const float* ang0, const float* angT, unsigned serial, float hfrT)
+{
+    State& s = g_s;
+    if (!kind || !pivot0 || !pivotT)
+    {
+        g_class = 0, g_classAt = GetTickCount64();
+        s.fovScale = 0;
+        return;
+    }
+    // GT4's eye: p.x r0 + p.y r1 + p.z r2 + r3 = 0, the rows orthogonal
+    double eye[3], len[3];
+    for (int r = 0; r < 3; r++)
+    {
+        double pr = 0, l = 0;
+        for (int k = 0; k < 3; k++)
+            pr -= double(m[12 + k]) * m[r * 4 + k], l += double(m[r * 4 + k]) * m[r * 4 + k];
+        if (l <= 0)
+            return;
+        eye[r] = pr / l;
+    }
+    double off[3] = { eye[0] - pivotT[0], eye[1] - pivotT[1], eye[2] - pivotT[2] };
+    const int cls = Dot(off, off) > kChaseFrom * kChaseFrom ? 2 : 1;
+    g_class = cls, g_classAt = GetTickCount64();
+    if (cls == 2 && !s.upKnown && std::fabs(off[1]) > 0.5)
+        s.upSign = off[1] > 0 ? 1 : -1, s.upKnown = true, Log("chase camera: the world's up is %+g y (GT4's chase eye %.2f m over the car)", s.upSign, std::fabs(off[1]));
+    if (cls == 1 && g_active.load())
+        g_active = false, Log("chase camera: off (an in-car view came up)");
+    if (g_trace && hfrT == 0 && serial % 60 == 0)
+    {
+        const double dx = pivot0[0] - s.px, dz = pivot0[2] - s.pz;
+        Log("chase: step %u class %d pivot %.2f %.2f %.2f ang %.3f %.3f %.3f move-dir %.3f eye-off %.2f %.2f %.2f view %.3f %.3f %.3f / %.3f %.3f %.3f / %.3f %.3f %.3f",
+            serial, cls, pivot0[0], pivot0[1], pivot0[2], ang0[0], ang0[1], ang0[2], std::atan2(-dz, dx), off[0], off[1], off[2], m[0], m[1], m[2], m[4], m[5],
+            m[6], m[8], m[9], m[10]);
+    }
+    if (!g_active.load() || cls != 2 || !GetSettings().chase.inCycle)
+    {
+        s.have = false;
+        s.fovScale = 0;
+        if (g_trace && hfrT == 0)
+            s.px = pivot0[0], s.py = pivot0[1], s.pz = pivot0[2];
+        return;
+    }
+    const ChaseCamSettings& c = GetSettings().chase;
+    const double yaw0 = ang0[2], yawT = angT[2];
+    // the springs: once a step (pictures come in time order; a new race or a replay's jump starts afresh)
+    if (!s.have || serial - s.serial >= 8u)
+    {
+        Fresh(s, pivot0, yaw0);
+        s.serial = serial;
+        s.lag[0] = s.lag[1] = 0, s.ys[0] = s.ys[1] = s.y, s.sp[0] = s.sp[1] = 0;
+    }
+    else if (serial != s.serial)
+    {
+        const unsigned gap = serial - s.serial;
+        Step(s, s, pivot0, yaw0, gap);
+        s.serial = serial;
+        s.lag[0] = s.lag[1], s.ys[0] = s.ys[1], s.sp[0] = s.sp[1];
+        s.lag[1] = Wrap(yaw0 - s.camYaw), s.ys[1] = s.y, s.sp[1] = s.speed;
+    }
+    const double w = std::clamp(double(hfrT), 0.0, 1.0);
+    const double lag = s.lag[1] * (1 - w) + s.lag[0] * w;
+    const double ys = s.ys[1] * (1 - w) + s.ys[0] * w;
+    const double speed = s.sp[1] * (1 - w) + s.sp[0] * w;
+    const double sp = std::clamp(speed / kTopSpeed, 0.0, 1.0);
+
+    // the heading shown: the car's, less the swing's share of the lag
+    const double yaw = yawT - std::clamp(double(c.swing), 0.0, 100.0) / 100.0 * lag;
+    double hx, hz, cx, cz;
+    Heading(yaw, hx, hz);
+    Heading(yawT, cx, cz);
+    const double up = s.upSign;
+    const double dist = std::max(1.0, double(c.distance) + double(c.speedDistance) * sp);
+    double e[3] = { pivotT[0] - hx * dist, ys + up * c.height, pivotT[2] - hz * dist };
+    double aim[3] = { pivotT[0] + cx * c.lookAhead, pivotT[1] + up * kAimHeight, pivotT[2] + cz * c.lookAhead };
+    // the shake: a little pitch and heading jitter and a bob, growing with the square of the speed
+    const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
+    const double time = (double(serial) - w) / 60.0;
+    e[1] += up * amp * 0.05 * Noise(time, 0.7);
+    double dir[3] = { aim[0] - e[0], aim[1] - e[1], aim[2] - e[2] };
+    if (!Unit(dir))
+        return;
+    // the tilt: further down by c.tilt (and the shake's pitch), the heading kept
+    double pitch = std::asin(std::clamp(dir[1] * up, -1.0, 1.0)) - double(c.tilt) * kPi / 180.0 + amp * 0.006 * Noise(time, 2.3);
+    pitch = std::clamp(pitch, -1.45, 1.45);
+    double flat = std::atan2(dir[2], dir[0]) + amp * 0.004 * Noise(time, 5.1);
+    dir[0] = std::cos(pitch) * std::cos(flat), dir[2] = std::cos(pitch) * std::sin(flat), dir[1] = up * std::sin(pitch);
+
+    // the camera's axes in GT4's form: its own matrix tells which way each axis runs and how long it is
+    double a[3][3]; // a[j]: camera axis j in the world (column j of the 3x3)
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            a[j][i] = m[i * 4 + j];
+    for (int j = 0; j < 3; j++)
+        len[j] = std::sqrt(Dot(a[j], a[j]));
+    if (len[0] <= 0 || len[1] <= 0 || len[2] <= 0)
+        return;
+    double look[3] = { -off[0], -off[1], -off[2] }; // GT4's camera looks (roughly) at the car
+    const double sF = Dot(a[2], look) > 0 ? 1 : -1;
+    const double worldUp[3] = { 0, up, 0 };
+    const double sU = Dot(a[1], worldUp) > 0 ? 1 : -1;
+    double x0[3];
+    Cross(a[1], a[2], x0);
+    const double sX = Dot(a[0], x0) > 0 ? 1 : -1;
+    double n2[3] = { sF * dir[0], sF * dir[1], sF * dir[2] };
+    double u[3] = { worldUp[0] - Dot(worldUp, dir) * dir[0], worldUp[1] - Dot(worldUp, dir) * dir[1], worldUp[2] - Dot(worldUp, dir) * dir[2] };
+    if (!Unit(u))
+        return;
+    double n1[3] = { sU * u[0], sU * u[1], sU * u[2] }, n0[3];
+    Cross(n1, n2, n0);
+    for (double& v : n0)
+        v *= sX;
+    const double* n[3] = { n0, n1, n2 };
+    for (int j = 0; j < 3; j++)
+    {
+        for (int i = 0; i < 3; i++)
+            m[i * 4 + j] = float(n[j][i] * len[j]);
+        m[12 + j] = float(-Dot(e, n[j]) * len[j]);
+    }
+    // the field of view: the projection's focal lengths scaled (gt4_chase_projection, the next picture)
+    const double fov = std::clamp(double(c.fov) + double(c.speedFov) * sp, 20.0, 120.0);
+    s.fovScale = fov;
+    if (g_trace && w == 0 && serial % 60 == 0)
+        Log("chase: on, yaw %.3f lag %.3f speed %.1f m/s eye %.2f %.2f %.2f fov %.1f", yaw, lag, speed, e[0], e[1], e[2], fov);
+}
+
+// The projection (as the camera set it, on the matrix stack's top: p's rows 0 and 1 carry the focal
+// lengths), its field of view changed to the chase camera's. GT4's chase view's own vertical field of
+// view is worked out from the projection itself (its height over its width is the screen's).
+extern "C" void gt4_chase_projection(float* p)
+{
+    const double fov = g_s.fovScale;
+    if (fov <= 0 || !g_active.load())
+        return;
+    // GL-style: p[5] = 1 / tan(vertical fov / 2), p[0] that over the aspect (GT4's chase view: 2.254,
+    // a 47.8 degree vertical field of view)
+    const double fy = std::fabs(double(p[5]));
+    if (fy <= 0)
+        return;
+    static bool told = false;
+    if (!told)
+        told = true, Log("chase camera: GT4's chase view's vertical field of view %.1f degrees (projection %.3f %.3f)", 2 * std::atan(1.0 / fy) * 180 / kPi, p[0], p[5]);
+    const double k = 1.0 / (fy * std::tan(fov * kPi / 360.0));
+    p[0] = float(p[0] * k), p[1] = float(p[1] * k);
+    p[4] = float(p[4] * k), p[5] = float(p[5] * k);
+}
+
+// ---- the settings page
+
+namespace
+{
+struct Row
+{
+    const char* label;
+    float ChaseCamSettings::*field; // null: the switch (inCycle) or the button
+    float lo, hi, step;
+    const char* unit;
+    int decimals;
+};
+const Row kRows[] = {
+    { "Chase camera in view cycle", nullptr, 0, 0, 0, "", 0 },
+    { "Field of view", &ChaseCamSettings::fov, 35, 95, 1, " deg", 0 },
+    { "Distance", &ChaseCamSettings::distance, 3, 14, 0.1f, " m", 1 },
+    { "Height", &ChaseCamSettings::height, 0.5f, 6, 0.1f, " m", 1 },
+    { "Tilt", &ChaseCamSettings::tilt, -10, 25, 0.5f, " deg", 1 },
+    { "Turn rotation", &ChaseCamSettings::swing, 0, 100, 5, " %", 0 },
+    { "Rotation smoothing", &ChaseCamSettings::smoothing, 0, 100, 5, " %", 0 },
+    { "Look ahead", &ChaseCamSettings::lookAhead, 0, 10, 0.25f, " m", 2 },
+    { "Speed field of view", &ChaseCamSettings::speedFov, 0, 25, 1, " deg", 0 },
+    { "Speed pull-back", &ChaseCamSettings::speedDistance, -2, 4, 0.1f, " m", 1 },
+    { "Camera shake", &ChaseCamSettings::shake, 0, 100, 5, " %", 0 },
+    { "Reset to defaults", nullptr, 0, 0, 0, "", 0 },
+};
+constexpr int kRowCount = int(sizeof kRows / sizeof kRows[0]);
+
+std::atomic<bool> g_open{ false };
+std::atomic<int> g_row{ 1 };
+std::atomic<uint32_t> g_version{ 1 };
+bool g_changed = false;
+uint16_t g_lastHeld = 0xFFFF; // (the press that opened the page counts as held)
+int g_repeatDir = 0;
+ULONGLONG g_repeatAt = 0;
+
+void Adjust(int row, int dir)
+{
+    ChaseCamSettings& c = GetSettings().chase;
+    const Row& r = kRows[row];
+    if (row == 0)
+        c.inCycle = !c.inCycle;
+    else if (r.field)
+    {
+        float& v = c.*r.field;
+        const float n = std::round((v + dir * r.step) / r.step) * r.step;
+        v = std::clamp(n, r.lo, r.hi);
+    }
+    else
+        return;
+    g_changed = true;
+    g_version++;
+}
+
+void Close()
+{
+    g_open = false;
+    g_version++;
+    if (g_changed)
+        SaveChaseSettings();
+    g_changed = false;
+    Log("chase camera: page closed");
+}
+}
+
+bool ChasePageOpen() { return g_open.load(std::memory_order_relaxed); }
+
+void ChasePageShow()
+{
+    if (g_open.exchange(true))
+        return;
+    g_lastHeld = 0xFFFF;
+    g_repeatDir = 0;
+    g_version++;
+    Log("chase camera: page opened");
+}
+
+void ChasePageInput(uint16_t held, uint8_t lx, uint8_t ly)
+{
+    // the left stick as the d-pad
+    if (ly < 0x30)
+        held |= 1u << 4;
+    if (ly > 0xD0)
+        held |= 1u << 6;
+    if (lx < 0x30)
+        held |= 1u << 7;
+    if (lx > 0xD0)
+        held |= 1u << 5;
+    const uint16_t pressed = uint16_t(held & ~g_lastHeld);
+    g_lastHeld = held;
+    const auto down = [&](int bit) { return (pressed >> bit) & 1; };
+    int row = g_row.load();
+    if (down(4))
+        row = (row + kRowCount - 1) % kRowCount, g_version++;
+    if (down(6))
+        row = (row + 1) % kRowCount, g_version++;
+    g_row = row;
+    // left / right: a step, then repeats while held
+    const int dir = ((held >> 5) & 1) - ((held >> 7) & 1);
+    const ULONGLONG now = GetTickCount64();
+    if (dir == 0)
+        g_repeatDir = 0;
+    else if (dir != g_repeatDir)
+        g_repeatDir = dir, g_repeatAt = now + 350, Adjust(row, dir);
+    else if (now >= g_repeatAt && row != 0)
+        g_repeatAt = now + 60, Adjust(row, dir);
+    // Cross: the switch or the reset; Square: this row back to its default
+    if (down(14))
+    {
+        if (row == 0)
+            Adjust(0, 1);
+        else if (row == kRowCount - 1)
+        {
+            GetSettings().chase = ChaseCamSettings{};
+            g_changed = true, g_version++;
+            Log("chase camera: settings reset to defaults");
+        }
+    }
+    if (down(15) && kRows[row].field)
+    {
+        GetSettings().chase.*kRows[row].field = ChaseCamSettings{}.*kRows[row].field;
+        g_changed = true, g_version++;
+    }
+    // Triangle, Circle, Select or Start: back to the pause menu
+    if (down(12) || down(13) || down(0) || down(3))
+        Close();
+}
+
+int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
+{
+    const ChaseCamSettings& c = GetSettings().chase;
+    selected = g_row.load();
+    version = g_version.load();
+    const int n = std::min(max, kRowCount);
+    for (int i = 0; i < n; i++)
+    {
+        const Row& r = kRows[i];
+        ChasePageRow& o = rows[i];
+        strncpy_s(o.label, r.label, _TRUNCATE);
+        o.value[0] = 0;
+        o.fill = -1;
+        o.button = i == kRowCount - 1;
+        if (i == 0)
+            strncpy_s(o.value, c.inCycle ? "On" : "Off", _TRUNCATE);
+        else if (r.field)
+        {
+            const float v = c.*r.field;
+            char* end = o.value + sizeof o.value - 8;
+            auto res = std::to_chars(o.value, end, double(v), std::chars_format::fixed, r.decimals);
+            *res.ptr = 0;
+            strncat_s(o.value, r.unit, _TRUNCATE);
+            o.fill = (v - r.lo) / (r.hi - r.lo);
+        }
+    }
+    return n;
+}
+
+bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp(); }

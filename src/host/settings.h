@@ -12,6 +12,23 @@ enum class AspectMode
     Classic // 4:3, the PS2's default picture
 };
 
+// The Forza-style chase camera (src/hal/chase_camera.cpp): a view of its own after GT4's chase view in
+// the change-view cycle, set on its in-race page (the race pause menu: Select / Tab). gt4.ini chase_*.
+struct ChaseCamSettings
+{
+    bool inCycle = true;        // chase_camera: offered by change view
+    float fov = 56.0f;          // chase_fov: vertical field of view (degrees)
+    float distance = 6.6f;      // chase_distance: behind the car (m)
+    float height = 2.3f;        // chase_height: above it (m)
+    float tilt = 3.0f;          // chase_tilt: extra downward pitch on top of looking at the car (degrees)
+    float swing = 60.0f;        // chase_swing: how far the camera swings out as the car turns (%)
+    float smoothing = 50.0f;    // chase_smoothing: how slowly it follows the car's heading (%)
+    float lookAhead = 1.5f;     // chase_look_ahead: aim this far in front of the car (m)
+    float speedFov = 8.0f;      // chase_speed_fov: wider by this at 250 km/h (degrees)
+    float speedDistance = 0.6f; // chase_speed_distance: further back by this at 250 km/h (m)
+    float shake = 25.0f;        // chase_shake: high-speed camera shake (%)
+};
+
 struct Settings
 {
     uint32_t width = 1920;   // windowed client size; fullscreen uses the display's size
@@ -47,6 +64,7 @@ struct Settings
     // .ttf/.otf file): with the sharp UI on, the game's text drawn from this font in place of the
     // upscaled glyphs (ui_font.cpp). Empty: off. TeX Gyre Adventor comes with the port.
     std::string uiFont = "TeX Gyre Adventor";
+    ChaseCamSettings chase;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
@@ -58,5 +76,7 @@ struct Settings
 
 Settings& GetSettings();
 void LoadSettings(const std::filesystem::path& ini);
+// Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
+bool SaveChaseSettings();
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
