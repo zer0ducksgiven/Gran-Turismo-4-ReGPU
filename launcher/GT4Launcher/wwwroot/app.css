@@ -94,6 +94,7 @@ option { background: #fff; color: var(--text); }
 select:hover:not(:disabled), input:hover { border-color: var(--line-2); }
 select:focus, input:focus { border-color: var(--accent); }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+.segmented.three { grid-template-columns: repeat(3, 1fr); }
 .segmented button { background: transparent; padding: 7px; color: var(--muted); }
 .segmented button.on { background: var(--silver); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 30, 50, .18); }
 .toggle-row { display: flex; align-items: center; gap: 12px; background: var(--panel-2); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }

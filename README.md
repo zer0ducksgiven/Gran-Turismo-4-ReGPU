@@ -44,6 +44,10 @@ What the port adds over the PS2:
 
 - Any resolution and aspect ratio, ultrawide included, and an internal resolution up to 4x the PS2's.
 - Clarity mode (full-resolution effects, filtered scaling) and an optional deflicker filter.
+- Sharp UI (launcher Enhancements tab, `ui_upscale = off | 1080p | 1440p` in `gt4.ini`): the menus',
+  fonts' and race HUD's 2D art is redrawn 3x (1080p) or 4x (1440p) on the GPU the first time it is drawn,
+  from the textures the game reads off your own disc. Nothing is downloaded or saved, and the layout is
+  unchanged. Pair it with an internal resolution of at least the same factor (`render_scale`).
 - High frame rate: races are drawn at 120 fps and more between the game's 60 steps a second, and menus get
   in-between pictures too. The game itself still runs at its own speed.
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.

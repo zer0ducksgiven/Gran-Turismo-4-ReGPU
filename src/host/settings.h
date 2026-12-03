@@ -39,6 +39,10 @@ struct Settings
     // round the car (src/game/override/race/RaceBGMPS2_RacePS2Base/func_0033EAB8.cpp); off for GT4's
     // right-stick throttle option
     bool lookCamera = true;
+    // Enhancements, sharp UI (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art
+    // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from
+    // the textures the game reads off the disc: 1 off, 3 for 1080p, 4 for 1440p
+    uint32_t uiUpscale = 1;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
@@ -50,3 +54,5 @@ struct Settings
 
 Settings& GetSettings();
 void LoadSettings(const std::filesystem::path& ini);
+// ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
+uint32_t ParseUiUpscale(std::string v);

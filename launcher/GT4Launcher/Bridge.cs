@@ -170,6 +170,7 @@ public sealed class Bridge
                 aspects = Options.Aspects.Select(x => new { value = x.Value, name = x.Name }),
                 fps = Options.Fps,
                 renderScale = scales,
+                uiUpscale = Options.UiUpscale.Select(x => new { value = x.Value, name = x.Name, scale = x.Scale }),
             },
         };
     }

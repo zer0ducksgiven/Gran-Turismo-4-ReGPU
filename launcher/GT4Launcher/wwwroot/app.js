@@ -107,7 +107,7 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "graphics", "settings", "updates"]
+const PAGES = ["play", "graphics", "enhancements", "settings", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
@@ -155,6 +155,8 @@ function render() {
   line("Aspect", (o.aspects.find((a) => a.value === set.aspect) || { name: "Fill the screen" }).name)
   line("Internal resolution", (o.renderScale.find((r) => r.value === set.renderScale) || { name: set.renderScale + "x" }).name)
   line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${set.frameInterpolation ? ", high frame rate races" : ""}`)
+  const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
+  line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}`)
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -173,6 +175,20 @@ function render() {
   fill($("maxFps"), o.fps.map((f) => ({ value: f, name: fpsName(f) })), o.fps.includes(set.maxFps) ? set.maxFps : 0)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker"]) $(k).classList.toggle("on", !!set[k])
+
+  // enhancements page
+  const seg = $("uiUpscale")
+  if (seg.children.length !== o.uiUpscale.length) {
+    seg.replaceChildren()
+    for (const u of o.uiUpscale) { const b = el("button", "", u.name); b.dataset.value = u.value; seg.append(b) }
+  }
+  for (const b of seg.children) b.classList.toggle("on", b.dataset.value === ui.value)
+  const low = ui.value !== "off" && set.renderScale < ui.scale
+  $("ui-note").textContent = ui.value === "off" ? "Off: the menus and HUD are drawn from the PS2's own art, as on the PS2."
+    : low ? `The internal resolution (${set.renderScale}x) is below what ${ui.name} needs (${ui.scale}x): the sharper art is drawn smaller than it could be.`
+    : `Menus, fonts and the race HUD are drawn ${ui.scale}x larger, for a ${ui.name} display.`
+  $("ui-match").hidden = !low
+  $("ui-match").textContent = low ? `Match internal resolution (${ui.scale}x)` : "Match internal resolution"
 
   // settings page
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) box.append(el("div", "k", k), el("div", "v", v)) }
@@ -241,6 +257,11 @@ $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+$("uiUpscale").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ uiUpscale: b.dataset.value }) }
+$("ui-match").onclick = () => {
+  const ui = state.options.uiUpscale.find((u) => u.value === state.settings.uiUpscale)
+  if (ui) change({ renderScale: Math.max(state.settings.renderScale, ui.scale) })
+}
 
 // ---- actions
 

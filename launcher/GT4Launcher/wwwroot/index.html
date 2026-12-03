@@ -17,6 +17,7 @@
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
       <button data-tab="graphics">Graphics</button>
+      <button data-tab="enhancements">Enhancements</button>
       <button data-tab="settings">Settings</button>
       <button data-tab="updates">Updates <span class="dot-badge" id="update-badge" hidden></span></button>
     </nav>
@@ -100,6 +101,29 @@
         <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub">Pictures between the game's steps</div></div>
         <button class="switch" id="frameInterpolation" role="switch"></button>
       </div>
+    </section>
+  </main>
+
+  <!-- ENHANCEMENTS -->
+  <main class="page grid2" id="page-enhancements" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Sharp UI</h2></div>
+      <div class="field" data-tip="Redraws the menus, fonts, buttons, icons and race HUD with sharp edges at the size your display shows them, instead of stretching the PS2's small art. Off draws them as the PS2 does.">
+        <span>Target display</span>
+        <div class="segmented three" id="uiUpscale"></div>
+      </div>
+      <p class="hint" id="ui-note"></p>
+      <div class="buttons-col">
+        <button class="ghost" id="ui-match" hidden data-tip="Sets the internal resolution (Graphics page) to the one that suits this display.">Match internal resolution</button>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>How it works</h2></div>
+      <p class="hint">Each piece of 2D art is redrawn 3 times (1080p) or 4 times (1440p) larger on your graphics card the
+        first time the game draws it, from the textures it reads off your own disc. Edges and lettering are kept
+        sharp and gradients smooth; the layout and colours stay as they are.</p>
+      <p class="hint">Nothing is downloaded or saved: no game files come with this port, and the larger art lives only
+        in video memory while the game runs.</p>
     </section>
   </main>
 

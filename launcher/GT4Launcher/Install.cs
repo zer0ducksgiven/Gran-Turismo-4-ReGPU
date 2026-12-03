@@ -63,6 +63,8 @@ public sealed class GameSettings
     public double RenderScale { get; set; } = 1;
     public bool Clarity { get; set; } = true;
     public bool Deflicker { get; set; }
+    /// <summary>Enhancements, sharp UI: off, 1080p or 1440p (src/host/settings.h, uiUpscale).</summary>
+    public string UiUpscale { get; set; } = "off";
     public string Disc { get; set; } = "";
 
     static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
@@ -86,6 +88,7 @@ public sealed class GameSettings
                     break;
                 case "clarity": s.Clarity = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
+                case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
                 case "disc": s.Disc = v; break;
             }
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
@@ -111,6 +114,7 @@ public sealed class GameSettings
             ("render_scale", Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
             ("deflicker", B(Deflicker)),
+            ("ui_upscale", Options.UiUpscaleOf(UiUpscale)),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
 
@@ -169,6 +173,19 @@ public static class Options
     // render_scale: the PS2's 640x448 picture times this, per axis.
     public static readonly (double Value, string Name)[] RenderScale =
         [(1, "1x (PS2, 640 × 448)"), (2, "2x (1280 × 896)"), (3, "3x (1920 × 1344)"), (4, "4x (2560 × 1792)"), (5, "5x (3200 × 2240)"), (6, "6x (3840 × 2688)")];
+
+    // ui_upscale: the display the menus' and HUD's art is redrawn for (3x and 4x the PS2's), and the internal
+    // resolution that suits it
+    public static readonly (string Value, string Name, double Scale)[] UiUpscale =
+        [("off", "Off", 1), ("1080p", "1080p", 3), ("1440p", "1440p", 4)];
+
+    /// <summary>A ui_upscale value as the launcher shows it (the game also takes 2-4: those map to the nearest).</summary>
+    public static string UiUpscaleOf(string v) => v.Trim().ToLowerInvariant() switch
+    {
+        "1080p" or "1080" or "2" or "3" => "1080p",
+        "1440p" or "1440" or "4" => "1440p",
+        _ => "off",
+    };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct DEVMODE

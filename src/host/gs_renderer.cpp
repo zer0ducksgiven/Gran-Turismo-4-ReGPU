@@ -50,6 +50,7 @@ constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
 constexpr UINT kSrvs = 4096; // shader-visible descriptors: targets and cached textures
 constexpr UINT kConsts = 40; // the shader's cbuffer C, in 32-bit values
+constexpr UINT kUpRtvs = 16;  // UpscaledFor's render target views
 
 struct Vertex
 {
@@ -138,6 +139,18 @@ float4 FbTexel(int2 tc) {
     uint x = GsWrap(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
     return tex.Load(int3(x * uint(m3.x), y * uint(m3.y), 0));
 }
+// A texel of a UI texture drawn s times larger (UpscaledFor; m6.x): tc in its texels, CLAMP applied
+// to the GS texel it lies in (clamps hold to the GS texels' outer edges, repeats keep the place within one)
+uint WrapHi(int t, uint size, uint mode, uint a, uint b, uint s) {
+    if (mode == 1) return uint(clamp(t, 0, int(size * s) - 1));
+    if (mode == 2) return uint(clamp(t, int(a * s), int(b * s + s) - 1));
+    int g = t >= 0 ? t / int(s) : -((-t + int(s) - 1) / int(s));
+    return GsWrap(g, size, mode, a, b) * s + uint(t - g * int(s));
+}
+float4 TexelHi(int2 tc, uint s) {
+    uint x = WrapHi(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y), s), y = WrapHi(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w), s);
+    return tex.Load(int3(x, y, 0));
+}
 )"
 R"(// One step of the GS's bilinear filter, on bytes: a + ((b - a) * w >> 4), w in 1/16ths (colours;
 // alpha, kept in its own scale, mixes as before)
@@ -181,6 +194,15 @@ float4 Sampled(float2 uv, float q) {
         return Lerp16(Lerp16(FbTexel(a), FbTexel(a + int2(1, 0)), w.x), Lerp16(FbTexel(a + int2(0, 1)), FbTexel(a + int2(1, 1)), w.x), w.y);
     }
     float2 size = m1.xy;
+    if (m6.x > 1.5 && m0.x < 0.5) { // a UI texture drawn m6.x times larger: the same UVs and filter, its finer texels
+        const uint s = uint(m6.x);
+        float2 hs = size * float(s);
+        if (!bilinear)
+            return TexelHi(int2(floor(uv * hs + 1.0 / 64.0)), s);
+        float2 fh = uv * hs - 0.5, ih = floor(fh), wh = fh - ih;
+        int2 b = int2(ih);
+        return lerp(lerp(TexelHi(b, s), TexelHi(b + int2(1, 0), s), wh.x), lerp(TexelHi(b + int2(0, 1), s), TexelHi(b + int2(1, 1), s), wh.x), wh.y);
+    }
     if (!bilinear)
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
     float2 f = uv * size - 0.5;
@@ -328,6 +350,59 @@ float4 blitps(P i) : SV_Target {
             acc += tex.SampleLevel(sampL, clamp(p + ((float2(x, y) + 0.5) / float2(n) - 0.5) * per, lo, hi) / dim, 0).rgb;
     return float4(acc / float(n.x * n.y), 1.0);
 }
+// UI upscale (UpscaledFor): a decoded texture (t0, m1.xy texels) drawn m0.x times larger, once. Mitchell-Netravali
+// over the 4 x 4 texels around (smooth, little ringing), held within the 2 x 2 the GS's bilinear reads. Where a
+// texel's 3 x 3 neighbourhood spans a wide range (a glyph's or a shape's edge) the edge is narrowed to about two
+// new pixels: one value drives it (alpha where alpha changes most, else luma), and every channel moves by the same
+// share of its own range, so colours stay together (channels snapped on their own left specks inside strokes).
+// The ranges are interpolated between texels, so outlines follow the art's curves rather than the texel grid;
+// gradients (narrow ranges) keep the smooth curve. Straight alpha, as the GS filters. m0.y: tint the result
+// (GT4_UI_UPSCALE_TINT, to see what is upscaled).
+float4 UpTexel(int2 p) { return tex.Load(int3(clamp(p, int2(0, 0), int2(m1.xy) - 1), 0)); }
+float Mitchell(float x) {
+    x = abs(x);
+    return x < 1.0 ? (7.0 * x * x * x - 12.0 * x * x + 16.0 / 3.0) / 6.0
+         : x < 2.0 ? (-7.0 / 3.0 * x * x * x + 12.0 * x * x - 20.0 * x + 32.0 / 3.0) / 6.0 : 0.0;
+}
+float4 MitchellW(float t) { return float4(Mitchell(t + 1.0), Mitchell(t), Mitchell(1.0 - t), Mitchell(2.0 - t)); }
+float Luma(float4 v) { return dot(v.rgb, float3(0.299, 0.587, 0.114)); }
+float4 upscaleps(float4 p : SV_Position) : SV_Target {
+    const float S = m0.x;
+    float2 f = p.xy / S - 0.5;
+    int2 i0 = int2(floor(f));
+    float2 t = f - float2(i0);
+    float4 q[4][4];
+    [unroll] for (int y = 0; y < 4; y++)
+        [unroll] for (int x = 0; x < 4; x++)
+            q[y][x] = UpTexel(i0 + int2(x - 1, y - 1));
+    float4 wx = MitchellW(t.x), wy = MitchellW(t.y);
+    float4 c = 0;
+    [unroll] for (int r = 0; r < 4; r++)
+        c += (q[r][0] * wx.x + q[r][1] * wx.y + q[r][2] * wx.z + q[r][3] * wx.w) * wy[r];
+    c = clamp(c, min(min(q[1][1], q[1][2]), min(q[2][1], q[2][2])), max(max(q[1][1], q[1][2]), max(q[2][1], q[2][2])));
+    float4 mn[2][2], mx[2][2];
+    [unroll] for (int cy = 0; cy < 2; cy++)
+        [unroll] for (int cx = 0; cx < 2; cx++) {
+            float4 a = q[cy][cx], b = q[cy][cx];
+            [unroll] for (int dy = 0; dy < 3; dy++)
+                [unroll] for (int dx = 0; dx < 3; dx++)
+                    a = min(a, q[cy + dy][cx + dx]), b = max(b, q[cy + dy][cx + dx]);
+            mn[cy][cx] = a, mx[cy][cx] = b;
+        }
+    float4 lo = lerp(lerp(mn[0][0], mn[0][1], t.x), lerp(mn[1][0], mn[1][1], t.x), t.y);
+    float4 hi = lerp(lerp(mx[0][0], mx[0][1], t.x), lerp(mx[1][0], mx[1][1], t.x), t.y);
+    float4 span = hi - lo;
+    const float sl = Luma(hi) - Luma(lo);
+    const bool byAlpha = span.a >= abs(sl);
+    const float ds = byAlpha ? span.a : abs(sl), dc = byAlpha ? c.a - lo.a : Luma(c) - Luma(lo);
+    const float u = saturate(dc / max(ds, 1e-4));
+    float ts = saturate((u - 0.5) * (S * 0.55) + 0.5);
+    ts = ts * ts * (3.0 - 2.0 * ts);
+    c = saturate(c + span * ((ts - u) * saturate((ds - 0.12) / 0.25)));
+    if (m0.y > 0.5)
+        c.rgb = lerp(c.rgb, float3(1.0, 0.0, 1.0), 0.4);
+    return c;
+}
 )";
 
 struct Target
@@ -390,6 +465,9 @@ struct Renderer
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
     ComPtr<ID3D12PipelineState> psoZCopy;     // a Z buffer read as a texture into the Z buffer at FBP
     ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
+    ComPtr<ID3D12PipelineState> psoUpscale;   // UpscaledFor: a UI texture drawn larger
+    ComPtr<ID3D12DescriptorHeap> upRtvHeap;   // (its passes' views: read when the pass is recorded, so a few are reused)
+    UINT upRtvNext = 0;
     std::map<uint32_t, ComPtr<ID3D12PipelineState>> pso; // by blend equation, ZTST, Z write, channel mask: made when first used
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     ComPtr<ID3DBlob> vsCode, psCode;
@@ -1181,9 +1259,9 @@ bool Init()
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
-    static const char* const kEntries[8][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
-                                                { "zcopyps", "ps_5_0" } };
-    constexpr int kCodes = 8;
+    static const char* const kEntries[9][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" } };
+    constexpr int kCodes = 9;
     ComPtr<ID3DBlob> codes[kCodes];
     BootScreen boot;
     boot.total = uint32_t(kCodes + PsoKeyCount());
@@ -1286,6 +1364,14 @@ bool Init()
             pk.PS = { pps->GetBufferPointer(), pps->GetBufferSize() };
             Check(g_r.device->CreateGraphicsPipelineState(&pk, IID_PPV_ARGS(&g_r.psoPick)), "readback pick PSO");
         }
+        if (auto ups = codes[8]) // UpscaledFor: over the whole new texture
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC ud = pd;
+            ud.InputLayout = {};
+            ud.VS = { dvs->GetBufferPointer(), dvs->GetBufferSize() };
+            ud.PS = { ups->GetBufferPointer(), ups->GetBufferSize() };
+            Check(g_r.device->CreateGraphicsPipelineState(&ud, IID_PPV_ARGS(&g_r.psoUpscale)), "UI upscale PSO");
+        }
     }
     g_texHeaps.spare = MakeTexHeap(); // (the first heap: made when the first texture comes, it takes this one)
     g_rtHeaps.heapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, g_rtHeaps.maxShift = 22, g_rtHeaps.what = "target";
@@ -1312,6 +1398,8 @@ bool Init()
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1024 }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
+    hd = { D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kUpRtvs };
+    g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.upRtvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvs, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 256 };
@@ -2245,6 +2333,89 @@ UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     return t.srv;
 }
 
+// Enhancements, sharp UI: gt4.ini ui_upscale, or GT4_UI_UPSCALE (off, 1080p, 1440p, 2-4) over it
+UINT UiUpscale()
+{
+    static const UINT s = [] {
+        uint32_t v = GetSettings().uiUpscale;
+        if (const char* e = getenv("GT4_UI_UPSCALE"))
+            v = ParseUiUpscale(e);
+        v = std::clamp<uint32_t>(v, 1, 4);
+        if (v > 1)
+            Log("gs renderer: UI art drawn %ux larger (ui_upscale)", v);
+        return UINT(v);
+    }();
+    return s;
+}
+
+// A run drawing 2D art (menus, fonts, the race HUD): a texture decoded from local memory, magnified with the
+// bilinear filter, at a fixed Q (UV, or STQ with Q 1: no perspective). 3D textures (Q varies), the colour
+// passes' tables (point sampled, or read through the 8-bit index path) and render targets stay as they are.
+bool UiArt(const hal::GsPrim& p)
+{
+    if (p.type < 3 || p.type > 6 || !((p.tex1 >> 5) & 1))
+        return false;
+    if ((p.prim >> 8) & 1)
+        return true;
+    for (int n = 0; n < p.count; n++)
+        if (p.v[n].q != 1.0f)
+            return false;
+    return true;
+}
+
+// The UI texture tx drawn S times larger, made the first time it is drawn (upscaleps) from its decoded copy
+// (baseSrv, as TextureFor made it): kept by tx's content hash like the others, so a glyph cache's every
+// snapshot gets its own. 0: none (too large). The draw's UVs and CLAMP stay in GS texels (TexelHi), so
+// nothing moves; only the texels are finer.
+UINT UpscaledFor(const hal::GsTexture& tx, UINT baseSrv, ID3D12GraphicsCommandList* list, UINT S)
+{
+    const uint64_t key = (tx.hash ^ (0xC2B2AE3D27D4EB4Full * S)) | 1; // (a key of its own beside the decoded texture's)
+    if (const auto it = g_r.textures.find(key); it != g_r.textures.end())
+    {
+        it->second.lastUse = g_r.number;
+        return it->second.srv;
+    }
+    const UINT w = tx.w * S, h = tx.h * S;
+    if (!g_r.psoUpscale || !baseSrv || w > 8192 || h > 8192)
+        return 0;
+    static const bool tint = getenv("GT4_UI_UPSCALE_TINT") != nullptr;
+    Texture& t = g_r.textures[key];
+    t.hash = key;
+    t.lastUse = g_r.number;
+    t.tex = PlacedTexture2D(g_rtHeaps, w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM);
+    g_texBytes += uint64_t(w) * h * 4 - t.bytes, t.bytes = w * h * 4;
+    if (!t.srv)
+        t.srv = AllocSrv();
+    MakeSrv(t.tex.Get(), t.srv);
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_r.upRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += SIZE_T(g_r.upRtvNext++ % kUpRtvs) * g_r.rtvStride;
+    g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, rtv);
+    list->DiscardResource(t.tex.Get(), nullptr); // (a placed target starts undefined: every texel is drawn)
+    list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    const D3D12_VIEWPORT vp{ 0, 0, float(w), float(h), 0, 1 };
+    const D3D12_RECT rect{ 0, 0, LONG(w), LONG(h) };
+    list->RSSetViewports(1, &vp);
+    list->RSSetScissorRects(1, &rect);
+    list->SetPipelineState(g_r.psoUpscale.Get());
+    list->SetGraphicsRootDescriptorTable(1, SrvGpu(baseSrv));
+    float c[kConsts] = {};
+    c[8] = float(S), c[9] = tint ? 1.0f : 0.0f; // m0
+    c[12] = float(tx.w), c[13] = float(tx.h);   // m1
+    list->SetGraphicsRoot32BitConstants(0, kConsts, c, 0);
+    g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(3, 1, 0, 0);
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = t.tex.Get();
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    NoteBarrier(), list->ResourceBarrier(1, &b);
+    g_hitch.textures++, g_hitch.uploadKb += w * h * 4 / 1024;
+    static unsigned told = 0;
+    if (told < 8)
+        told++, Log("gs renderer: UI texture %ux%u drawn %ux larger (%016llX)", tx.w, tx.h, S, (unsigned long long)tx.hash);
+    return t.srv;
+}
+
 // the colour bytes as floats (MakeVertex): tables of the same divisions. (Out here, not a static
 // in the function: MSVC checks a function's statics through thread-local storage at every call.)
 const struct ByteF
@@ -2381,7 +2552,8 @@ void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / k
 // 1 MB frames (one a frame) piled up to gigabytes of video memory.
 void TrimTextures()
 {
-    constexpr uint64_t kMax = 192ull << 20, kKeep = 128ull << 20;
+    // (upscaled UI textures are 9-16 times the size: more room with them on)
+    const uint64_t kMax = (UiUpscale() > 1 ? 576ull : 192ull) << 20, kKeep = (UiUpscale() > 1 ? 384ull : 128ull) << 20;
     if (g_texBytes <= kMax)
         return;
     static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
@@ -3349,8 +3521,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 AbTransition(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             if (mc)
                 Transition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), AbTransition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            const UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
-                           : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
+                     : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
+            float uiScale = 1.0f;
+            if (const UINT up = UiUpscale(); up > 1 && srv && !mem && !fb && textured && p0.tex >= 0 && UiArt(p0))
+                if (const UINT hs = UpscaledFor(*f.textures[p0.tex], srv, list, up))
+                    srv = hs, uiScale = float(up);
             const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : 0;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
@@ -3583,8 +3760,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               // m5: TEX1 MMAG linear, MMIN linear (LINEAR, LINEAR_MIPMAP_*: the base level filtered), LCM, K (signed 7.4)
                                               float((p0.tex1 >> 5) & 1), (((p0.tex1 >> 6) & 7) == 1 || ((p0.tex1 >> 6) & 7) >= 4) ? 1.0f : 0.0f,
                                               float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
-                                              // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM)
-                                              float(fb ? fb->w : kTargetW), float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
+                                              // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM). Else
+                                              // x: a UI texture's scale (UpscaledFor)
+                                              fb ? float(fb->w) : uiScale, float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
                                               GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : FloorBias(eq, p0.alpha) };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);

@@ -34,6 +34,18 @@ float AspectOf(AspectMode mode, float native)
 
 Settings& GetSettings() { return g_settings; }
 
+// ui_upscale: the display it is for (1080p: 3x the PS2's art, 1440p: 4x), or the factor itself (2-4)
+uint32_t ParseUiUpscale(std::string v)
+{
+    std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (v == "1080p" || v == "1080")
+        return 3;
+    if (v == "1440p" || v == "1440")
+        return 4;
+    const unsigned long n = std::strtoul(v.c_str(), nullptr, 10);
+    return n >= 2 && n <= 4 ? uint32_t(n) : 1;
+}
+
 void Settings::PictureRect(uint32_t outW, uint32_t outH, uint32_t& x, uint32_t& y, uint32_t& w, uint32_t& h) const
 {
     const float native = outH ? float(outW) / float(outH) : 1.0f;
@@ -87,6 +99,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "clarity") s.clarity = ParseBool(value);
         else if (key == "deflicker") s.deflicker = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
+        else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "disc") s.disc = value;
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
@@ -95,8 +108,8 @@ void LoadSettings(const std::filesystem::path& ini)
     }
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
-    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f", s.width, s.height, s.fullscreen ? " fullscreen" : "",
-        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.renderScale);
+    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f, ui upscale %ux", s.width, s.height, s.fullscreen ? " fullscreen" : "",
+        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.renderScale, s.uiUpscale);
 }
 
 // the race camera override asks (game code cannot include the host headers)
