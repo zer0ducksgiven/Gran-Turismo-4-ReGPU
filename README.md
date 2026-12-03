@@ -119,6 +119,34 @@ Known gaps:
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full design.
 
+## Installing
+
+Download `GT4-ReGPU-Setup-<version>.exe` from [Releases](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases)
+and run it. It installs per user (no administrator rights) and asks for your disc image, which must be
+exactly this one:
+
+| | |
+|---|---|
+| Game | Gran Turismo 4, USA (NTSC-U), version 1.01 |
+| Serial | SCUS-97328 |
+| Size | 5,314,478,080 bytes |
+| SHA-1 | `5b1dbf056f45f8023e8e4958e6d7deb31fc64a47` |
+| MD5 | `b179e241b9e696063a8c915f1bde78e1` |
+| CRC32 | `d1d25931` |
+
+The installer reads the whole image to check it (about a minute). Other versions and regions don't work:
+the port is compiled from this disc's code. Your image stays where it is; the port reads it while it runs.
+
+Needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
+installer downloads if it is missing.
+
+Updates: the launcher's Updates tab checks this repository's releases and installs the newest
+`GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and
+uninstalling leaves them too. Problems: the launcher's Report tab sends a bug report with your `gt4.log`
+(your Windows user and PC names are removed first).
+
+Releases are built with `installer\build-release.ps1` (Inno Setup 6): it stages the port's own files only.
+
 ## Building
 
 Needs Visual Studio 2022 Build Tools (C++ workload with the C++ Clang tools), CMake 3.25+, Ninja and

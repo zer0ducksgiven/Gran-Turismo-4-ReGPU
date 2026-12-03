@@ -124,13 +124,14 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "saves", "graphics", "enhancements", "settings", "updates"]
+const PAGES = ["play", "saves", "graphics", "enhancements", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
   if (b.dataset.tab === "saves") loadSaves()
+  else if (b.dataset.tab === "report") loadReport()
   else refresh()
 }
 
@@ -320,6 +321,36 @@ $("disc-pick").onclick = () => guarded(async () => {
 })
 for (const b of document.querySelectorAll("[data-open]")) b.onclick = () => guarded(() => call("open", b.dataset.open))
 $("open-log").onclick = () => guarded(() => call("log"))
+
+// ---- report a bug
+
+async function loadReport() {
+  const r = await call("report.preview")
+  const s = r.system
+  $("bug-system").textContent = "Also sent: the game version, " + [s.os, s.gpu, s.driver && "driver " + s.driver].filter(Boolean).join(", ") + "."
+  const log = r.log
+  // the end matters most (where it went wrong); the whole log (up to 4 MB) is sent
+  $("log-preview").textContent = log ? (log.length > 60000 ? "…\n" + log.slice(-60000) : log) : "No gt4.log yet: it's written when the game runs."
+  if (log) $("log-preview").scrollTop = $("log-preview").scrollHeight
+}
+$("bug-log").onclick = () => $("bug-log").classList.toggle("on")
+$("bug-send").onclick = () => guarded(async () => {
+  $("bug-send").disabled = true
+  $("bug-status").className = "status"
+  $("bug-status").textContent = "Sending…"
+  try {
+    const id = await call("report.send", { title: $("bug-title").value, description: $("bug-text").value, contact: $("bug-contact").value, withLog: $("bug-log").classList.contains("on") })
+    $("bug-title").value = $("bug-text").value = ""
+    $("bug-status").className = "status done"
+    $("bug-status").textContent = `Sent: report ${id}. Thanks!`
+    toast("Report sent. Thanks!", true)
+  } catch (e) {
+    $("bug-status").textContent = ""
+    throw e
+  } finally {
+    $("bug-send").disabled = false
+  }
+})
 
 async function checkUpdates(quiet) {
   try {

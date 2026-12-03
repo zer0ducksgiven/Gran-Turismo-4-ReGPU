@@ -20,6 +20,7 @@
       <button data-tab="graphics">Graphics</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="settings">Settings</button>
+      <button data-tab="report">Report</button>
       <button data-tab="updates">Updates <span class="dot-badge" id="update-badge" hidden></span></button>
     </nav>
     <div class="top-right"></div>
@@ -194,6 +195,30 @@
       <div class="kv" id="card-info"></div>
       <div class="panel-head sub"><h2>Backups</h2><button class="ghost small" id="card-backups-open" data-tip="Opens memcard\backups beside gt4pc.exe.">Open</button></div>
       <div class="list" id="card-backups"></div>
+    </section>
+  </main>
+
+  <!-- REPORT -->
+  <main class="page grid-report" id="page-report" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Report a bug</h2></div>
+      <p class="hint">Your Windows user and PC names are removed. Reports go to the developers' private GitHub repository.</p>
+      <label class="field"><span>What went wrong, in a few words</span><input id="bug-title" maxlength="120" spellcheck="true" placeholder="Black screen after the race loads"></label>
+      <label class="field"><span>What happened, and what you were doing</span><textarea id="bug-text" rows="8" maxlength="8000" spellcheck="true" placeholder="Steps to make it happen again help the most."></textarea></label>
+      <label class="field"><span>Contact, if you'd like a reply (optional)</span><input id="bug-contact" maxlength="64" spellcheck="false"></label>
+      <div class="toggle-row" data-tip="Adds gt4.log from your last session: your hardware, drivers, settings and what the game did. It's the most useful part of a report. Check what's in it on the right.">
+        <div><div class="toggle-title">Include gt4.log</div><div class="toggle-sub">From your last session</div></div>
+        <button class="switch on" id="bug-log" role="switch" aria-label="Include gt4.log"></button>
+      </div>
+      <div class="buttons-row">
+        <button class="primary" id="bug-send">Send report</button>
+      </div>
+      <div class="status" id="bug-status"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>What gets sent</h2></div>
+      <p class="hint" id="bug-system"></p>
+      <pre class="log-preview" id="log-preview">Loading…</pre>
     </section>
   </main>
 

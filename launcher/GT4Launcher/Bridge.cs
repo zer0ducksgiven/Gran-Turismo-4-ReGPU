@@ -106,6 +106,10 @@ public sealed class Bridge
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Paths.Log) { UseShellExecute = true });
                     return null;
                 }
+            case "report.preview": return new { log = Reports.LogPreview(), system = Reports.GetSystem() };
+            case "report.send":
+                return await Reports.SendBugAsync(Str(a, "title"), Str(a, "description"), a?["contact"]?.GetValue<string>() ?? "",
+                    a?["withLog"]?.GetValue<bool>() ?? false);
             case "url":
                 {
                     var url = a?.GetValue<string>() ?? "";

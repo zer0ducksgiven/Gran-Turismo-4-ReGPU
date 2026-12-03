@@ -1,0 +1,66 @@
+# Builds a release from the current build into installer\dist:
+#   GT4-ReGPU-Setup-<name>.exe  the installer (first installs)
+#   GT4-<version>-patch.zip     the update the launcher's Updates tab downloads and unpacks over an install
+#   SHA256SUMS.txt
+# Usage: installer\build-release.ps1 [-Name 0.1.0-beta]
+# The version is gt4pc.exe's (project(gt4pc VERSION ...) in CMakeLists.txt): raise it there for each release, rebuild,
+# then run this. The launcher updates when a release's version is newer than the installed gt4pc.exe's.
+# Nothing from the game goes in: the port's own files only (the installer asks for the user's disc image).
+param([string]$Name = "")
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$exe = Join-Path $root "build\Release\gt4pc.exe"
+if (-not (Test-Path $exe)) { throw "No build\Release\gt4pc.exe: build it first (build.cmd Release)." }
+$Version = (Get-Item $exe).VersionInfo.ProductVersion.Trim()
+if (-not $Name) { $Name = $Version }
+if (-not $Name.StartsWith($Version)) { throw "-Name $Name doesn't start with gt4pc.exe's version $Version." }
+
+$payload = Join-Path $PSScriptRoot "payload"
+$dist = Join-Path $PSScriptRoot "dist"
+Remove-Item -Recurse -Force $payload -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$payload\fonts", "$payload\docs", $dist | Out-Null
+
+Copy-Item $exe $payload
+Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
+Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example" "$payload\docs"
+
+# The launcher, self-contained (no .NET to install). A framework-dependent publish beside it says which of its files are
+# the launcher's own: only those go in the patch (the .NET runtime files stay as the installer put them).
+$proj = "$root\launcher\GT4Launcher\GT4Launcher.csproj"
+dotnet publish $proj -c Release -o "$payload\launcher" -p:SelfContained=true --nologo -v q
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (self-contained) failed with $LASTEXITCODE" }
+$fd = Join-Path $env:TEMP "gt4-launcher-fd"
+Remove-Item -Recurse -Force $fd -ErrorAction SilentlyContinue
+dotnet publish $proj -c Release -o $fd -p:SelfContained=false --nologo -v q
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (framework-dependent) failed with $LASTEXITCODE" }
+Get-ChildItem "$payload\launcher" -Recurse -Filter *.pdb | Remove-Item
+$own = Get-ChildItem $fd -Recurse -File | Where-Object Extension -ne ".pdb" | ForEach-Object { $_.FullName.Substring($fd.Length + 1) }
+Remove-Item -Recurse -Force $fd
+
+# The installer
+$iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+& $iscc /Q "/DAppVersion=$Version" "/DAppVersionName=$Name" (Join-Path $PSScriptRoot "gt4.iss")
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+$setup = Join-Path $dist "GT4-ReGPU-Setup-$Name.exe"
+
+# The patch: paths relative to the install folder (Updater.Apply unpacks it there)
+$patch = Join-Path $dist "GT4-$Version-patch.zip"
+Remove-Item $patch -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($patch, "Create")
+try {
+    $add = { param($file, $entry) [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, $entry.Replace('\', '/'), "Optimal") }
+    & $add "$payload\gt4pc.exe" "gt4pc.exe"
+    Get-ChildItem "$payload\fonts" -File | ForEach-Object { & $add $_.FullName "fonts/$($_.Name)" }
+    Get-ChildItem "$payload\docs" -File | ForEach-Object { & $add $_.FullName $_.Name }
+    foreach ($rel in $own) {
+        $file = Join-Path "$payload\launcher" $rel
+        if (Test-Path $file) { & $add $file "launcher/$rel" }
+    }
+}
+finally { $zip.Dispose() }
+
+$sums = foreach ($f in $setup, $patch) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $sums -Encoding ascii
+Write-Host "Built $Name (version $Version):"
+Get-ChildItem $setup, $patch | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

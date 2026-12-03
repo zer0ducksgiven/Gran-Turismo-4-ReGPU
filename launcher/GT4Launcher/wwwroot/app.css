@@ -66,6 +66,7 @@ button:disabled { opacity: .45; cursor: default; }
 .page { flex: 1; min-height: 0; padding: 14px 26px 26px; gap: 18px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-report { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 .grid-updates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); }
 .panel {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px;
@@ -80,7 +81,7 @@ h2 { margin: 0; font-size: 13px; letter-spacing: 1.4px; text-transform: uppercas
 /* fields */
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field > span { color: var(--muted); font-size: 12.5px; }
-select, input {
+select, input, textarea {
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   padding: 7px 10px; font: inherit; outline: none; user-select: text;
 }
@@ -91,8 +92,9 @@ select {
 }
 select:disabled { opacity: .55; }
 option { background: #fff; color: var(--text); }
-select:hover:not(:disabled), input:hover { border-color: var(--line-2); }
-select:focus, input:focus { border-color: var(--accent); }
+select:hover:not(:disabled), input:hover, textarea:hover { border-color: var(--line-2); }
+textarea { resize: vertical; line-height: 1.45; }
+select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
 .segmented.three { grid-template-columns: repeat(3, 1fr); }
 .segmented button { background: transparent; padding: 7px; color: var(--muted); }
@@ -215,3 +217,7 @@ select:focus, input:focus { border-color: var(--accent); }
 .card-dialog .panel-head { justify-content: flex-start; }
 .card-dialog .close { margin-left: auto; }
 .dialog input, .dialog select { width: 100%; margin-top: 4px; }
+
+/* report: the form and the log exactly as it would be sent */
+#page-report .panel:last-child { overflow: hidden; }
+.log-preview { flex: 1; min-height: 0; margin: 0; padding: 10px; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; font: 11.5px/1.45 Consolas, monospace; color: #3b4350; white-space: pre-wrap; word-break: break-all; user-select: text; }
