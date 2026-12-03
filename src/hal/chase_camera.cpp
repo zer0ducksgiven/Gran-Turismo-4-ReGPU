@@ -40,7 +40,8 @@ namespace
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kChaseFrom = 3.5;       // metres from the car: GT4's chase view beyond (look_camera.cpp's test)
 constexpr double kTopSpeed = 250 / 3.6;  // the speed the speed settings are given for (m/s)
-constexpr double kAimHeight = 0.6;       // the point looked at: this far over the car's position (m)
+constexpr double kAimHeight = 0.6;       // the point looked at: this far over the orbit point (m)
+constexpr double kAxle = 1.3;            // the orbit point's rear / front setting: this far behind / ahead of the car's middle (m)
 constexpr double kMaxLag = 1.1;          // the heading never lags more than this (radians)
 constexpr int kSubsteps = 4;             // spring substeps a 1/60 s step
 constexpr double kPitchRate = 10.0;      // the slope's ease (1/s)
@@ -245,8 +246,10 @@ extern "C" void gt4_chase_view(float* m, int kind, const float* pivot0, const fl
     double e[3], aim[3];
     for (int k = 0; k < 3; k++)
     {
-        e[k] = pivotT[k] - back[k] * dist + lift[k] * c.height;
-        aim[k] = pivotT[k] + ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
+        // the orbit point: the car's middle (its position), or about its rear or front axle
+        const double base = pivotT[k] + ahead[k] * kAxle * (std::clamp(c.orbit, 0, 2) - 1);
+        e[k] = base - back[k] * dist + lift[k] * c.height;
+        aim[k] = base + ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
     }
     // the shake: a little pitch and heading jitter and a bob, growing with the square of the speed
     const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
@@ -327,13 +330,14 @@ namespace
 struct Row
 {
     const char* label;
-    float ChaseCamSettings::*field; // null: the switch (inCycle) or the button
+    float ChaseCamSettings::*field; // null: the tick box (inCycle), the orbit point's choice or the button
     float lo, hi, step;
     const char* unit;
     int decimals;
 };
 const Row kRows[] = {
     { "Chase camera in view cycle", nullptr, 0, 0, 0, "", 0 },
+    { "Orbit point", nullptr, 0, 0, 0, "", 0 },
     { "Field of view", &ChaseCamSettings::fov, 35, 95, 1, " deg", 0 },
     { "Distance", &ChaseCamSettings::distance, 3, 14, 0.1f, " m", 1 },
     { "Height", &ChaseCamSettings::height, 0.5f, 6, 0.1f, " m", 1 },
@@ -347,9 +351,11 @@ const Row kRows[] = {
     { "Reset to defaults", nullptr, 0, 0, 0, "", 0 },
 };
 constexpr int kRowCount = int(sizeof kRows / sizeof kRows[0]);
+constexpr int kOrbitRow = 1;
+const char* const kOrbitNames[3] = { "Rear", "Middle", "Front" };
 
 std::atomic<bool> g_open{ false };
-std::atomic<int> g_row{ 1 };
+std::atomic<int> g_row{ 2 };
 std::atomic<uint32_t> g_version{ 1 };
 bool g_changed = false;
 uint16_t g_lastHeld = 0xFFFF; // (the press that opened the page counts as held)
@@ -362,6 +368,13 @@ void Adjust(int row, int dir)
     const Row& r = kRows[row];
     if (row == 0)
         c.inCycle = !c.inCycle;
+    else if (row == kOrbitRow)
+    {
+        const int n = std::clamp(c.orbit + dir, 0, 2);
+        if (n == c.orbit)
+            return;
+        c.orbit = n;
+    }
     else if (r.field)
     {
         float& v = c.*r.field;
@@ -424,13 +437,15 @@ void ChasePageInput(uint16_t held, uint8_t lx, uint8_t ly)
         g_repeatDir = 0;
     else if (dir != g_repeatDir)
         g_repeatDir = dir, g_repeatAt = now + 350, Adjust(row, dir);
-    else if (now >= g_repeatAt && row != 0)
+    else if (now >= g_repeatAt && row != 0 && row != kOrbitRow)
         g_repeatAt = now + 60, Adjust(row, dir);
     // Cross: the switch or the reset; Square: this row back to its default
     if (down(14))
     {
         if (row == 0)
             Adjust(0, 1);
+        else if (row == kOrbitRow)
+            Adjust(row, GetSettings().chase.orbit == 2 ? -2 : 1);
         else if (row == kRowCount - 1)
         {
             GetSettings().chase = ChaseCamSettings{};
@@ -443,6 +458,8 @@ void ChasePageInput(uint16_t held, uint8_t lx, uint8_t ly)
         GetSettings().chase.*kRows[row].field = ChaseCamSettings{}.*kRows[row].field;
         g_changed = true, g_version++;
     }
+    if (down(15) && row == kOrbitRow)
+        GetSettings().chase.orbit = ChaseCamSettings{}.orbit, g_changed = true, g_version++;
     // Triangle, Circle, Select or Start: back to the pause menu
     if (down(12) || down(13) || down(0) || down(3))
         Close();
@@ -462,6 +479,14 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
         o.value[0] = 0;
         o.fill = -1;
         o.button = i == kRowCount - 1;
+        o.check = i == 0, o.checked = c.inCycle;
+        o.choices = 0, o.choice = 0;
+        if (i == kOrbitRow)
+        {
+            o.choices = 3, o.choice = std::clamp(c.orbit, 0, 2);
+            for (int k = 0; k < 3; k++)
+                strncpy_s(o.names[k], kOrbitNames[k], _TRUNCATE);
+        }
         if (i == 0)
             strncpy_s(o.value, c.inCycle ? "On" : "Off", _TRUNCATE);
         else if (r.field)

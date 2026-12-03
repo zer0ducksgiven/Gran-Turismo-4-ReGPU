@@ -14,13 +14,15 @@ ui_upscale = off
 ui_font = TeX Gyre Adventor
 # the chase camera (an extra race view after GT4's chase view; its page: the race pause menu, Tab / View)
 chase_camera = true
+# the point the camera swings round: rear, middle or front
+chase_orbit = middle
 chase_fov = 56
-chase_distance = 6.6
-chase_height = 2.3
+chase_distance = 7
+chase_height = 2
 chase_tilt = 3
 chase_swing = 60
 chase_smoothing = 50
-chase_look_ahead = 1.5
+chase_look_ahead = 0
 chase_speed_fov = 8
 chase_speed_distance = 0.6
 chase_shake = 25

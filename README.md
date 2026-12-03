@@ -64,7 +64,7 @@ What the port adds over the PS2:
   higher than GT4's chase views, looks down more steeply, and swings out as the car turns, its heading
   lagging the car's on a damped spring (tuned after Forza Motorsport 2's follow camera). Its settings
   page opens from the race pause menu (the camera chip under it: Tab / View) and changes the view live:
-  field of view, distance, height, tilt, turn rotation, rotation smoothing, look-ahead, speed field of
+  orbit point (rear, middle or front), field of view, distance, height, tilt, turn rotation, rotation smoothing, look-ahead, speed field of
   view, speed pull-back, camera shake, and a reset. They are saved in `gt4.ini` (`chase_*`, below). The
   page is drawn by the port over the game: GT4's pause menu is the game's own widget data and scripts,
   which a new page cannot be added to without new script bytecode.
@@ -150,13 +150,14 @@ The chase camera's keys (its pause-menu page writes them; values outside the ran
 | Key | Default | Range | |
 |---|---|---|---|
 | `chase_camera` | `true` | | offered by change view (after GT4's chase view) |
+| `chase_orbit` | `middle` | `rear`, `middle`, `front` | the point the camera swings round: the car's middle, or about its rear or front axle |
 | `chase_fov` | 56 | 35 to 95 | vertical field of view, degrees (GT4's chase view: 48) |
-| `chase_distance` | 6.6 | 3 to 14 | metres behind the car |
-| `chase_height` | 2.3 | 0.5 to 6 | metres above it |
+| `chase_distance` | 7 | 3 to 14 | metres behind the car (GT4's chase view: about 5.9) |
+| `chase_height` | 2 | 0.5 to 6 | metres above it (GT4's chase view: about 1.6) |
 | `chase_tilt` | 3 | -10 to 25 | degrees further down than looking at the car |
 | `chase_swing` | 60 | 0 to 100 | % of the heading lag shown: how far the camera swings out in turns |
 | `chase_smoothing` | 50 | 0 to 100 | % how slowly the heading follows the car's (0 stiff, 100 loose) |
-| `chase_look_ahead` | 1.5 | 0 to 10 | metres ahead of the car the camera aims |
+| `chase_look_ahead` | 0 | 0 to 10 | metres ahead of the orbit point the camera aims |
 | `chase_speed_fov` | 8 | 0 to 25 | degrees wider at 250 km/h |
 | `chase_speed_distance` | 0.6 | -2 to 4 | metres further back at 250 km/h |
 | `chase_shake` | 25 | 0 to 100 | % high-speed shake |

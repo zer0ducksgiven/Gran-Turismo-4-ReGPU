@@ -155,6 +155,12 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
+        else if (key == "chase_orbit")
+        {
+            std::string v = value;
+            std::transform(v.begin(), v.end(), v.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            s.chase.orbit = v == "rear" || v == "0" ? 0 : v == "front" || v == "2" ? 2 : 1;
+        }
         else if (key.rfind("chase_", 0) == 0)
         {
             bool known = false;
@@ -169,8 +175,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else
             Log("settings: unknown key '%s'", key.c_str());
     }
-    Log("settings: chase camera %s, fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
-        s.chase.inCycle ? "in the view cycle" : "off", s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
+    Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
+        s.chase.inCycle ? "in the view cycle" : "off", s.chase.orbit, s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
         s.chase.speedDistance, s.chase.shake);
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
@@ -205,7 +211,9 @@ bool SaveChaseSettings()
         CloseHandle(f);
     }
     const ChaseCamSettings& c = g_settings.chase;
-    std::vector<std::pair<std::string, std::string>> want{ { "chase_camera", c.inCycle ? "true" : "false" } };
+    static const char* const kOrbit[3] = { "rear", "middle", "front" };
+    std::vector<std::pair<std::string, std::string>> want{ { "chase_camera", c.inCycle ? "true" : "false" },
+                                                           { "chase_orbit", kOrbit[std::clamp(c.orbit, 0, 2)] } };
     for (const ChaseKey& k : kChaseKeys)
         want.emplace_back(k.name, FloatText(c.*k.field));
     std::vector<bool> done(want.size(), false);

@@ -18,12 +18,13 @@ struct ChaseCamSettings
 {
     bool inCycle = true;        // chase_camera: offered by change view
     float fov = 56.0f;          // chase_fov: vertical field of view (degrees)
-    float distance = 6.6f;      // chase_distance: behind the car (m)
-    float height = 2.3f;        // chase_height: above it (m)
+    int orbit = 1;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle, 2 front axle
+    float distance = 7.0f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
+    float height = 2.0f;        // chase_height: above it (m; GT4's chase view: about 1.6)
     float tilt = 3.0f;          // chase_tilt: extra downward pitch on top of looking at the car (degrees)
     float swing = 60.0f;        // chase_swing: how far the camera swings out as the car turns (%)
     float smoothing = 50.0f;    // chase_smoothing: how slowly it follows the car's heading (%)
-    float lookAhead = 1.5f;     // chase_look_ahead: aim this far in front of the car (m)
+    float lookAhead = 0.0f;     // chase_look_ahead: aim this far in front of the orbit point (m)
     float speedFov = 8.0f;      // chase_speed_fov: wider by this at 250 km/h (degrees)
     float speedDistance = 0.6f; // chase_speed_distance: further back by this at 250 km/h (m)
     float shake = 25.0f;        // chase_shake: high-speed camera shake (%)

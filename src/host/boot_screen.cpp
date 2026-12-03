@@ -566,6 +566,42 @@ void CameraIcon(Canvas& c, float x, float y, float size, const float rgb[3], flo
         }
 }
 
+// A little tick box at (x, y), size across: an outline, and when checked a filled box with a tick
+// (two strokes, by distance to their segments)
+float SdSegment(float px, float py, float ax, float ay, float bx, float by)
+{
+    const float vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+    const float t = std::clamp((wx * vx + wy * vy) / (vx * vx + vy * vy), 0.0f, 1.0f);
+    const float dx = wx - vx * t, dy = wy - vy * t;
+    return std::sqrt(dx * dx + dy * dy);
+}
+void TickBox(Canvas& c, float x, float y, float size, bool checked, bool hot, float s)
+{
+    const float line = std::max(1.0f, std::floor(1.5f * s));
+    const float* edge = hot ? kWhite : kGrey;
+    if (checked)
+        c.Fill(x, y, x + size, y + size, kRed, 1.0f);
+    else
+    {
+        c.Fill(x, y, x + size, y + line, edge, 1.0f);
+        c.Fill(x, y + size - line, x + size, y + size, edge, 1.0f);
+        c.Fill(x, y, x + line, y + size, edge, 1.0f);
+        c.Fill(x + size - line, y, x + size, y + size, edge, 1.0f);
+        return;
+    }
+    const float half = std::max(1.0f, 1.1f * s);
+    for (int py = int(y); py < int(y + size); py++)
+        for (int px = int(x); px < int(x + size); px++)
+        {
+            const float fx = px + 0.5f, fy = py + 0.5f;
+            const float d = std::min(SdSegment(fx, fy, x + 0.22f * size, y + 0.52f * size, x + 0.42f * size, y + 0.72f * size),
+                                     SdSegment(fx, fy, x + 0.42f * size, y + 0.72f * size, x + 0.8f * size, y + 0.28f * size)) - half;
+            const float al = std::clamp(0.5f - d, 0.0f, 1.0f);
+            if (al > 0)
+                c.Blend(px, py, 255, 255, 255, al);
+        }
+}
+
 void PanelFrame(Canvas& c, uint32_t w, uint32_t h, float s)
 {
     const float bg[3] = { 9, 12, 20 }, edge[3] = { 70, 80, 100 };
@@ -805,6 +841,26 @@ void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected
             continue;
         }
         c.Text(rows[i].label, 20 * s, ty, 15 * s, on ? FW_SEMIBOLD : FW_NORMAL, 0, on ? kWhite : kGrey);
+        const float box = 15 * s, by = y + (rowH - 3 * s) / 2 - box / 2;
+        if (rows[i].check)
+        {
+            TickBox(c, w - 16 * s - box, by, box, rows[i].checked, on, s);
+            continue;
+        }
+        if (rows[i].choices > 0)
+        {
+            // the choices from the right: a tick box before each name
+            float rx = w - 16 * s;
+            for (int k = rows[i].choices - 1; k >= 0; k--)
+            {
+                const bool picked = k == rows[i].choice;
+                const int tw = c.Text(rows[i].names[k], rx, ty, 14 * s, picked ? FW_SEMIBOLD : FW_NORMAL, 2, picked ? kWhite : kGrey);
+                rx -= tw + 6 * s + box;
+                TickBox(c, rx, by, box, picked, on, s);
+                rx -= 16 * s;
+            }
+            continue;
+        }
         if (rows[i].fill >= 0)
         {
             const float by = y + (rowH - 3 * s) / 2 - barH / 2;
