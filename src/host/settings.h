@@ -17,17 +17,17 @@ enum class AspectMode
 struct ChaseCamSettings
 {
     bool inCycle = true;        // chase_camera: offered by change view
-    float fov = 56.0f;          // chase_fov: vertical field of view (degrees)
-    int orbit = 1;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle, 2 front axle
-    float distance = 7.0f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
-    float height = 2.0f;        // chase_height: above it (m; GT4's chase view: about 1.6)
-    float tilt = 3.0f;          // chase_tilt: extra downward pitch on top of looking at the car (degrees)
-    float swing = 60.0f;        // chase_swing: how far the camera swings out as the car turns (%)
-    float smoothing = 50.0f;    // chase_smoothing: how slowly it follows the car's heading (%)
-    float lookAhead = 0.0f;     // chase_look_ahead: aim this far in front of the orbit point (m)
-    float speedFov = 8.0f;      // chase_speed_fov: wider by this at 250 km/h (degrees)
-    float speedDistance = 0.6f; // chase_speed_distance: further back by this at 250 km/h (m)
-    float shake = 25.0f;        // chase_shake: high-speed camera shake (%)
+    float fov = 54.0f;          // chase_fov: vertical field of view (degrees)
+    int orbit = 0;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle, 2 front axle
+    float distance = 3.3f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
+    float height = 1.9f;        // chase_height: above it (m; GT4's chase view: about 1.6)
+    float tilt = -6.0f;         // chase_tilt: extra downward pitch on top of looking at the car (degrees)
+    float swing = 75.0f;        // chase_swing: how far the camera swings out as the car turns (%)
+    float smoothing = 10.0f;    // chase_smoothing: how slowly it follows the car's heading (%)
+    float lookAhead = 3.25f;    // chase_look_ahead: aim this far in front of the orbit point (m)
+    float speedFov = 12.0f;     // chase_speed_fov: wider by this at 250 km/h (degrees)
+    float speedDistance = 0.9f; // chase_speed_distance: further back by this at 250 km/h (m)
+    float shake = 65.0f;        // chase_shake: high-speed camera shake (%)
 };
 
 struct Settings

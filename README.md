@@ -60,8 +60,8 @@ What the port adds over the PS2:
 - Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
   pressure), keyboard driving, and a right-stick look camera in races.
 - Ultracam (launcher Enhancements tab, `chase_camera` in `gt4.ini`): an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
-  chase view in the change-view cycle (V / Tab / the controller's View button). It sits further back and
-  higher than GT4's chase views, looks down more steeply, and swings out as the car turns, its heading
+  chase view in the change-view cycle (V / Tab / the controller's View button). It sits closer
+  and a little higher than GT4's chase view, aims ahead of the car, and swings out as the car turns, its heading
   lagging the car's on a damped spring (tuned after Forza Motorsport 2's follow camera). Its settings
   page opens from the race pause menu (the camera chip under it: Tab / View) and changes the view live:
   orbit point (rear, middle or front), field of view, distance, height, tilt, turn rotation, rotation smoothing, look-ahead, speed field of
@@ -86,7 +86,6 @@ Known gaps:
 - Large parts of GT Mode (championships, endurance races) are not yet tested.
 - Some cars show a strange colour tint in GT Auto.
 - Sharp UI is unfinished; leave it off for now.
-- Ultracam's default view is all over the place; a better default set-up is being worked on.
 - Menu sound sometimes wobbles, mostly in Arcade mode.
 - Some very minor graphical glitches remain.
 
@@ -190,17 +189,17 @@ The chase camera's keys (its pause-menu page writes them; values outside the ran
 | Key | Default | Range | |
 |---|---|---|---|
 | `chase_camera` | `true` | | offered by change view (after GT4's chase view) |
-| `chase_orbit` | `middle` | `rear`, `middle`, `front` | the point the camera swings round: the car's middle, or about its rear or front axle |
-| `chase_fov` | 56 | 35 to 95 | vertical field of view, degrees (GT4's chase view: 48) |
-| `chase_distance` | 7 | 3 to 14 | metres behind the car (GT4's chase view: about 5.9) |
-| `chase_height` | 2 | 0.5 to 6 | metres above it (GT4's chase view: about 1.6) |
-| `chase_tilt` | 3 | -10 to 25 | degrees further down than looking at the car |
-| `chase_swing` | 60 | 0 to 100 | % of the heading lag shown: how far the camera swings out in turns |
-| `chase_smoothing` | 50 | 0 to 100 | % how slowly the heading follows the car's (0 stiff, 100 loose) |
-| `chase_look_ahead` | 0 | 0 to 10 | metres ahead of the orbit point the camera aims |
-| `chase_speed_fov` | 8 | 0 to 25 | degrees wider at 250 km/h |
-| `chase_speed_distance` | 0.6 | -2 to 4 | metres further back at 250 km/h |
-| `chase_shake` | 25 | 0 to 100 | % high-speed shake |
+| `chase_orbit` | `rear` | `rear`, `middle`, `front` | the point the camera swings round: the car's middle, or about its rear or front axle |
+| `chase_fov` | 54 | 35 to 95 | vertical field of view, degrees (GT4's chase view: 48) |
+| `chase_distance` | 3.3 | 3 to 14 | metres behind the car (GT4's chase view: about 5.9) |
+| `chase_height` | 1.9 | 0.5 to 6 | metres above it (GT4's chase view: about 1.6) |
+| `chase_tilt` | -6 | -10 to 25 | degrees further down than looking at the car |
+| `chase_swing` | 75 | 0 to 100 | % of the heading lag shown: how far the camera swings out in turns |
+| `chase_smoothing` | 10 | 0 to 100 | % how slowly the heading follows the car's (0 stiff, 100 loose) |
+| `chase_look_ahead` | 3.25 | 0 to 10 | metres ahead of the orbit point the camera aims |
+| `chase_speed_fov` | 12 | 0 to 25 | degrees wider at 250 km/h |
+| `chase_speed_distance` | 0.9 | -2 to 4 | metres further back at 250 km/h |
+| `chase_shake` | 65 | 0 to 100 | % high-speed shake |
 
 ### Controls
 

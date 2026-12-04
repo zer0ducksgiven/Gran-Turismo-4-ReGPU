@@ -15,17 +15,17 @@ ui_font = TeX Gyre Adventor
 # the chase camera (an extra race view after GT4's chase view; its page: the race pause menu, Tab / View)
 chase_camera = true
 # the point the camera swings round: rear, middle or front
-chase_orbit = middle
-chase_fov = 56
-chase_distance = 7
-chase_height = 2
-chase_tilt = 3
-chase_swing = 60
-chase_smoothing = 50
-chase_look_ahead = 0
-chase_speed_fov = 8
-chase_speed_distance = 0.6
-chase_shake = 25
+chase_orbit = rear
+chase_fov = 54
+chase_distance = 3.3
+chase_height = 1.9
+chase_tilt = -6
+chase_swing = 75
+chase_smoothing = 10
+chase_look_ahead = 3.25
+chase_speed_fov = 12
+chase_speed_distance = 0.9
+chase_shake = 65
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves tab picks it).
 memory_card = port0
