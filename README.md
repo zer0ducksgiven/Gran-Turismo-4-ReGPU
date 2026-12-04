@@ -84,6 +84,11 @@ Known gaps:
 - Brightest highlights are a few levels darker than PCSX2; some blend modes are not yet GS-exact.
 - The pre-race fly-by can drop frames on slower CPUs; movies decode slowly.
 - Large parts of GT Mode (championships, endurance races) are not yet tested.
+- Sharp UI is unfinished; leave it off for now.
+- Ultracam's default view is all over the place; a better default set-up is being worked on.
+- In the bonnet camera the induction sound plays all the time, even in cars without a turbo.
+- Menu sound sometimes wobbles, mostly in Arcade mode.
+- Some very minor graphical glitches remain.
 
 ## Credits
 
