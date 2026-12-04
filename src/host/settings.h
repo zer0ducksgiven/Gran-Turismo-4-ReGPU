@@ -7,7 +7,7 @@
 
 enum class AspectMode
 {
-    Native, // the window's own shape: 16:9, 21:9, 32:9 all draw edge to edge (ultrawide)
+    Native, // the window's own shape up to 16:9; wider (21:9, 32:9) is pillarboxed to 16:9 for now
     Wide,   // 16:9, pillarboxed on wider displays (the PS2's widescreen mode)
     Classic // 4:3, the PS2's default picture
 };

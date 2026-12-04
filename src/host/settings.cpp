@@ -78,7 +78,9 @@ float AspectOf(AspectMode mode, float native)
     {
     case AspectMode::Wide: return 16.0f / 9.0f;
     case AspectMode::Classic: return 4.0f / 3.0f;
-    default: return native;
+    // Native fills the window up to 16:9. Ultrawide (21:9, 32:9) is unfinished (HUD, menus and
+    // camera are not laid out for it), so wider windows get a centred 16:9 pillarbox for now.
+    default: return std::min(native, 16.0f / 9.0f);
     }
 }
 }

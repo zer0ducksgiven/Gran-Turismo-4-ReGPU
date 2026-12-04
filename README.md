@@ -42,7 +42,7 @@ What works:
 
 What the port adds over the PS2:
 
-- Any resolution and aspect ratio, ultrawide included, and an internal resolution up to 4x the PS2's.
+- Any resolution, and any aspect ratio up to 16:9 (ultrawide screens show a centred 16:9 picture for now), and an internal resolution up to 4x the PS2's.
 - Clarity mode (full-resolution effects, filtered scaling) and an optional deflicker filter.
 - Sharp UI (launcher Enhancements tab, `ui_upscale = off | 1080p | 1440p` in `gt4.ini`): the menus',
   fonts' and race HUD's 2D art is redrawn 3x (1080p) or 4x (1440p) on the GPU the first time it is drawn,
