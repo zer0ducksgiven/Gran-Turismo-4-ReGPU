@@ -84,7 +84,6 @@ Known gaps:
 - Brightest highlights are a few levels darker than PCSX2; some blend modes are not yet GS-exact.
 - The pre-race fly-by can drop frames on slower CPUs; movies decode slowly.
 - Large parts of GT Mode (championships, endurance races) are not yet tested.
-- Some cars show a strange colour tint in GT Auto.
 - Sharp UI is unfinished; leave it off for now.
 - Menu sound sometimes wobbles, mostly in Arcade mode.
 - Some very minor graphical glitches remain.
