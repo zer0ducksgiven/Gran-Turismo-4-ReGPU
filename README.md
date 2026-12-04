@@ -87,7 +87,6 @@ Known gaps:
 - Some cars show a strange colour tint in GT Auto.
 - Sharp UI is unfinished; leave it off for now.
 - Ultracam's default view is all over the place; a better default set-up is being worked on.
-- In the bonnet camera the induction sound plays all the time, even in cars without a turbo.
 - Menu sound sometimes wobbles, mostly in Arcade mode.
 - Some very minor graphical glitches remain.
 
