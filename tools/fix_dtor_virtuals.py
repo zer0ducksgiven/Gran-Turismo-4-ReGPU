@@ -79,7 +79,19 @@ def fix(text, syms, stats):
         for vm in VDTOR.finditer(text, s + 1, e):
             edits.append((vm.start(), vm.end(), ""))
         if n in roots:
-            edits.append((e, e, "    void *gt4_vptr; /* GT4 port: gcc 2.9 vtable pointer */\n"))
+            vp = "    void *gt4_vptr; /* GT4 port: gcc 2.9 vtable pointer */\n"
+            # `delete p` still runs the game's destructor (the table's first entry after the
+            # type's, gcc 2.9's in-charge flag 2: destroy; the native delete frees). Dropped, a
+            # delete only freed the object and left all it owned in the game heap: the voice
+            # streams' Speex decoders and the engine's shared objects, 0.9 MB a race, until the
+            # third race entry waited for memory for good. (Not where the file defines a
+            # destructor itself.)
+            if not any(re.search(r"\b" + c + r"\s*::\s*~\s*" + c + r"\s*\(", text) for c in virt):
+                vp += (f"    ~{n}() {{ const char *gt4_e = (const char *)gt4_vptr + 8; "
+                       "((void (*)(void *, int))*(void *const *)(gt4_e + 4))((char *)this + *(const short *)gt4_e, 2); }"
+                       " /* GT4 port: the game's virtual destructor */\n")
+                stats["dtor-dispatch"] = stats.get("dtor-dispatch", 0) + 1
+            edits.append((e, e, vp))
     externs = []
     for dm in DEFN.finditer(text):
         n = dm.group(1)

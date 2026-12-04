@@ -415,9 +415,20 @@ def fix_gcc2_virtuals(text, stats):
         if len(set(names)) != len(names):
             continue  # overloads
         new_body = "\npublic:" + "".join(kept).rstrip() + "\n    void *gt4_vptr; /* GT4 port: gcc 2.9 virtual table pointer */\n"
+        # The virtual destructor stays reachable: `delete p` (and a scope's end) runs the game's
+        # destructor through the table, with gcc 2.9's in-charge flag (2: destroy, the native
+        # delete frees). Without it a delete only freed the object, and everything its destructor
+        # releases stayed in the game heap (the voice streams' Speex decoders and the engine's
+        # shared objects: 0.9 MB a race, the third race entry waited for memory for good).
+        for k, (ret, meth, params) in enumerate(slots, 1):
+            if (meth.startswith("~") and meth[1:] == name) or (ret.strip() == "~" and meth == name):  # (VIRT reads `~X` as "~", "X")
+                new_body += (f"    ~{name}() {{ const char *gt4_e = (const char *)gt4_vptr + {8 * k}; "
+                             f"((void (*)(void *, int))*(void *const *)(gt4_e + 4))((char *)this + *(const short *)gt4_e, 2); }}"
+                             " /* GT4 port: the game's virtual destructor */\n")
+                stats["vdtor"] = stats.get("vdtor", 0) + 1
         out_text = out_text.replace(text[m.start():end + 1], text[m.start():start + 1] + new_body + "}", 1)
         for k, (ret, meth, params) in enumerate(slots, 1):
-            if meth.startswith("~"):
+            if meth.startswith("~") or ret.strip() == "~":
                 continue
             ptypes = "void *" + ("" if params in ("", "void") else ", " + params)
             # receivers may end in zero-argument calls (frames.back()->isCatch()); they are evaluated

@@ -31,6 +31,9 @@
 #include "host/audio.h"
 #include "host/presenter.h"
 #include "host/settings.h"
+#include <thread>
+extern "C" void gt4_heap_dump(const char* why); // src/host/heap_trace.cpp
+extern "C" void gt4_heap_summary();
 
 extern "C" void gt4_recomp_dump(); // src/hal/game.cpp (GT4_RECOMP_TRACE)
 
@@ -1235,9 +1238,25 @@ int wmain(int argc, wchar_t** argv)
                     Log("boot: %llu vsyncs, %u stub calls, %llu DMA transfers, %llu GS primitives, %llu GS uploads",
                         (unsigned long long)hal::VsyncCount(), hal::StubCalls(), (unsigned long long)hal::DmacTransfers(),
                         (unsigned long long)prims, (unsigned long long)uploads);
+                    // Hang watchdog: the VBLANK keeps counting but the game has drawn next to nothing for
+                    // two reports running (a menu or a race draws hundreds of thousands of primitives in
+                    // 5 s; a stuck load about 2000). The game threads and their stacks go to the log once
+                    // per stall, so a player's report says where it stopped. On its own thread: describing
+                    // takes the kernel's lock, which a stuck thread may hold.
+                    static uint64_t lastPrims = 0;
+                    static int quiet = 0;
+                    quiet = prims - lastPrims < 20000 && hal::GameSeconds() > 30 ? quiet + 1 : 0; // (past the boot's logos)
+                    lastPrims = prims;
+                    if (quiet == 2)
+                    {
+                        Log("boot: the game has drawn almost nothing for 10 s (stuck?): its threads follow");
+                        std::thread([] { gt4_heap_summary(); hal::KernelDescribe(); LogFlush(); }).detach();
+                    }
+                    gt4_heap_dump("5 s report");
                 }
                 if (hal::GameSeconds() >= stopAt)
                 {
+                    gt4_heap_summary();
                     hal::KernelDescribe();
                     Log("boot: stopping after GT4_RUN_SECONDS");
                     AudioStop(); // closes GT4_AUDIO_WAV
