@@ -4,14 +4,14 @@
 #include <string.h>
 
 /* 0x0057FB50: float -> double (__extendsfdf2). The float comes in f12, the double goes out in
- * v0 (all 64 bits). */
-long long sf_57FB50(float x) __asm__("_func_0057FB50");
-long long sf_57FB50(float x)
+ * v0 (all 64 bits). Returned as a double: the recompiled callers (tools/gen_recomp.py
+ * DP_DOUBLE_RET) read it from the x87 stack. As a long long they read whatever was left there,
+ * a NaN, so the race sound update (0x3B5E80) took every car for one with its boost on
+ * (func_00354EB0 != 0) and played the boost/induction loop in the in-car views. */
+double sf_57FB50(float x) __asm__("_func_0057FB50");
+double sf_57FB50(float x)
 {
-    double d = x;
-    long long r;
-    memcpy(&r, &d, 8);
-    return r;
+    return x;
 }
 
 /* 0x0057F6F8: compare two doubles (__cmpdf2 family): -1, 0 or 1, and 1 when either is a NaN
