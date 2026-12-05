@@ -1377,9 +1377,10 @@ extern "C" int gt4_trace_race(void)
 // The high frame rate loop (src/game/override/startup/unit_00101400/func_001016E8.cpp):
 // whether it is on (frame_interpolation in gt4.ini; GT4_HFR=0/1 for test runs), the VBLANK
 // count, a picture shown, the screen's limit, the clock and the GT4_PROF stats.
+extern "C" int gt4_race_free(void);
 extern "C" int gt4_hfr_on(void)
 {
-    static const int on = getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : GetSettings().frameInterpolation;
+    static const int on = (getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : GetSettings().frameInterpolation) && !gt4_race_free();
     return on;
 }
 extern "C" int gt4_hfr_fixed(void) // GT4_HFR_PICTURES (test runs): that many pictures every step
@@ -1477,6 +1478,80 @@ extern "C" void gt4_hfr_shown(int k, int n)
 }
 // how many pictures a step the screen can show (0: no limit, vsync off)
 extern "C" unsigned gt4_hfr_display_cap(void) { return PresenterPicturesPerFrame(); }
+
+// Uncapped races (physics above 60 Hz, src/hal/phys_trace.cpp; GT4_RACE_FREE=0/1 for test runs): the
+// race loop draws pictures one after another until the next VBLANK, each at the moment it will be
+// shown rather than at k/n of a step, so the frame rate is whatever the PC and the screen allow, not a
+// multiple of 60. frame_interpolation (gt4_hfr_on) is off then.
+extern "C" int gt4_phys_div_env(void);
+extern "C" int gt4_race_free(void)
+{
+    static const int on = getenv("GT4_RACE_FREE") ? atoi(getenv("GT4_RACE_FREE")) != 0 : gt4_phys_div_env() > 1;
+    return on;
+}
+namespace
+{
+double g_freeLead = 4e6;   // ns from a picture's start to it being shown (smoothed time between pictures)
+int64_t g_freeStart = 0;   // the last picture's start
+double g_freeCost = 3e6, g_freeDev = 1e6; // a later picture's EE time (ns), smoothed, and its spread
+int64_t SteadyNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}
+// a race picture starting now: how far back (t, 0..1 of a step) the world is drawn, so that when it is
+// shown it is as far through the step as the screen is past the step's VBLANK
+extern "C" float gt4_race_free_t(void)
+{
+    const int64_t now = SteadyNs();
+    const int64_t vb = std::chrono::duration_cast<std::chrono::nanoseconds>(hal::LastVblankTime().time_since_epoch()).count();
+    if (g_freeStart && now - g_freeStart < 20000000)
+        g_freeLead += (double(now - g_freeStart) - g_freeLead) * 0.1;
+    g_freeStart = now;
+    const double phase = (double(now - vb) + g_freeLead) / 16683350.0;
+    return float(1.0 - std::clamp(phase, 0.0, 1.0));
+}
+// before another picture of the step: wait while the renderer has not taken the last one (it would only
+// be merged away). 0: the next VBLANK has come (the loop steps again). A picture that would not be done
+// by the next VBLANK is not started: it would delay the next step past its own VBLANK (a missed one, a
+// catch-up step and a hitch). The loop then waits for that VBLANK here, so the next step's first
+// picture is timed from it.
+extern "C" int gt4_race_free_wait(unsigned vs)
+{
+    const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
+    const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + 2.0 * g_freeDev));
+    for (;;)
+    {
+        if (unsigned(hal::VsyncCount()) != vs)
+            return 0;
+        const auto now = std::chrono::steady_clock::now();
+        if (now + cost > next)
+        {
+            while (unsigned(hal::VsyncCount()) == vs)
+            {
+                if (next - std::chrono::steady_clock::now() > std::chrono::milliseconds(2))
+                    Sleep(1);
+                else
+                    SwitchToThread();
+            }
+            return 0;
+        }
+        if (!gt4_hfr_render_behind())
+            return 1;
+        YieldProcessor();
+        SwitchToThread();
+    }
+}
+// a picture done: the step's first after its flip, the others as soon as they are drawn
+extern "C" void gt4_race_free_shown(int first)
+{
+    const int64_t now = SteadyNs();
+    g_hfrRaceAt.store(now, std::memory_order_relaxed);
+    if (!first && g_freeStart && now - g_freeStart < 50000000)
+    {
+        const double c = double(now - g_freeStart);
+        g_freeDev += (std::fabs(c - g_freeCost) - g_freeDev) * 0.1;
+        g_freeCost += (c - g_freeCost) * 0.1;
+    }
+    hal::GsEndFrame(first ? hal::GsClose::Tick : hal::GsClose::Mid, 0);
+}
 extern "C" unsigned gt4_trace_frame(void)
 {
     return unsigned(*reinterpret_cast<volatile uint64_t*>(&g_frameNumber));

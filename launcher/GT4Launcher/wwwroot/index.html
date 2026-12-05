@@ -100,7 +100,7 @@
         <span>Max FPS</span>
         <select id="maxFps"></select>
       </label>
-      <label class="field" data-tip="How often the car physics steps in a race. 60 Hz is the PS2's own; 360 Hz steps six times a frame, as Forza does, for steadier handling at high frame rates. Costs CPU time. Replays play back at the rate they were recorded at.">
+      <label class="field" data-tip="How often the car physics steps in a race. 60 Hz is the PS2's own; 360 Hz steps six times a frame, as Forza does, for steadier handling at high frame rates. Above 60 Hz races also run uncapped (not tied to multiples of 60 fps), and High frame rate races is off. Costs CPU time. Replays play back at the rate they were recorded at.">
         <span>Physics rate</span>
         <select id="physicsHz"></select>
       </label>
@@ -108,8 +108,8 @@
         <div><div class="toggle-title">VSync</div><div class="toggle-sub">Sync frames to the display</div></div>
         <button class="switch" id="vsync" role="switch"></button>
       </div>
-      <div class="toggle-row" data-tip="In races, draws the world between the game's 60 steps a second as well, for 120 fps and smoother motion on a high refresh display. Costs GPU time.">
-        <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub">Pictures between the game's steps</div></div>
+      <div class="toggle-row" data-tip="In races, draws the world between the game's 60 steps a second as well, for 120 fps and smoother motion on a high refresh display. Costs GPU time. Not used with physics above 60 Hz: races then run uncapped, each picture drawn at its own moment.">
+        <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub" id="hfr-sub">Pictures between the game's steps</div></div>
         <button class="switch" id="frameInterpolation" role="switch"></button>
       </div>
     </section>

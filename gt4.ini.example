@@ -10,7 +10,8 @@ aspect = native
 ultrawide = true
 vsync = true
 max_fps = 60
-# car physics steps a second in races: 60 (the PS2) or a multiple, e.g. 360; replays play at the rate they were recorded at
+# car physics steps a second in races: 60 (the PS2) or a multiple, e.g. 360; replays play at the rate they were recorded at.
+# Above 60, races run uncapped (any frame rate, not a multiple of 60) and frame_interpolation is not used
 physics_hz = 60
 render_scale = 1.0
 # sharp UI: off, 1080p (menus, fonts and HUD redrawn 3x) or 1440p (4x)

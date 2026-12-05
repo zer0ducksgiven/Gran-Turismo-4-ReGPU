@@ -174,7 +174,8 @@ function render() {
   line("Display", set.fullscreen ? "Fullscreen" : `${res(set.resolution)} window`)
   line("Aspect", (o.aspects.find((a) => a.value === set.aspect) || { name: "Fill the screen" }).name)
   line("Internal resolution", (o.renderScale.find((r) => r.value === set.renderScale) || { name: set.renderScale + "x" }).name)
-  line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${set.frameInterpolation ? ", high frame rate races" : ""}`)
+  const free = set.physicsHz > 60 // races run uncapped then, and the high frame rate option is off (gt4_race_free)
+  line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${free ? ", uncapped races" : set.frameInterpolation ? ", high frame rate races" : ""}`)
   line("Physics", set.physicsHz === 60 ? "60 Hz (PS2)" : `${set.physicsHz} Hz`)
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
   line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
@@ -200,6 +201,9 @@ function render() {
   fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera", "ultrawide"]) $(k).classList.toggle("on", !!set[k])
+  $("frameInterpolation").disabled = free
+  if (free) $("frameInterpolation").classList.remove("on")
+  $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
 
   renderWheel()
 

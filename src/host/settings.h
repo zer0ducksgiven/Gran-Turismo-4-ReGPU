@@ -64,7 +64,8 @@ struct Settings
     bool frameInterpolation = true;
     // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
     // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
-    // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it.
+    // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
+    // races also run uncapped (gt4_race_free, src/hal/gs.cpp) and frame_interpolation is not used.
     uint32_t physicsHz = 60;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
