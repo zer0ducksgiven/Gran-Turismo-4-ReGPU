@@ -6,6 +6,8 @@ fullscreen = false
 aspect = native
 vsync = true
 max_fps = 60
+# car physics steps a second in races: 60 (the PS2) or a multiple, e.g. 360; replays recorded at 60 drift at others
+physics_hz = 60
 render_scale = 1.0
 # sharp UI: off, 1080p (menus, fonts and HUD redrawn 3x) or 1440p (4x)
 ui_upscale = off

@@ -174,6 +174,7 @@ function render() {
   line("Aspect", (o.aspects.find((a) => a.value === set.aspect) || { name: "Fill the screen" }).name)
   line("Internal resolution", (o.renderScale.find((r) => r.value === set.renderScale) || { name: set.renderScale + "x" }).name)
   line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${set.frameInterpolation ? ", high frame rate races" : ""}`)
+  line("Physics", set.physicsHz === 60 ? "60 Hz (PS2)" : `${set.physicsHz} Hz`)
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
   line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
   line("Ultracam", set.chaseCamera ? "On" : "Off")
@@ -193,6 +194,9 @@ function render() {
   fill($("aspect"), o.aspects, set.aspect)
   fill($("renderScale"), o.renderScale, set.renderScale)
   fill($("maxFps"), o.fps.map((f) => ({ value: f, name: fpsName(f) })), o.fps.includes(set.maxFps) ? set.maxFps : 0)
+  const hzName = (h) => h === 60 ? "60 Hz (PS2)" : h + " Hz"
+  const hz = o.physicsHz.includes(set.physicsHz) ? o.physicsHz : [...o.physicsHz, set.physicsHz].sort((x, y) => x - y) // a rate set by hand
+  fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).classList.toggle("on", !!set[k])
 
@@ -284,6 +288,7 @@ $("resolution").onchange = (e) => change({ resolution: e.target.value })
 $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
+$("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("uiUpscale").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ uiUpscale: b.dataset.value }) }

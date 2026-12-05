@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "host/log.h"
+#include "host/settings.h"
 
 namespace
 {
@@ -140,8 +141,9 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
     }
 }
 
-// GT4_PHYS_DIV=n: the race's car physics in n ticks a 60 Hz frame (func_0034DB30); 6 is 360 Hz.
-// Unset or 1: the PS2's one step a frame.
+// The race's car physics in n ticks a 60 Hz frame (func_0034DB30); 6 is 360 Hz. gt4.ini's physics_hz
+// (the launcher's Physics rate) sets it; GT4_PHYS_DIV=n overrides it for test runs. 1: the PS2's one
+// step a frame.
 extern "C" int gt4_phys_probe_forced(void);
 extern "C" int gt4_phys_div_env(void)
 {
@@ -152,7 +154,7 @@ extern "C" int gt4_phys_div_env(void)
     {
         char num[16];
         DWORD n = GetEnvironmentVariableA("GT4_PHYS_DIV", num, sizeof num);
-        div = n > 0 && n < sizeof num ? atoi(num) : 1;
+        div = n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().physicsHz / 60);
         if (div < 1)
             div = 1;
         if (div > 16)

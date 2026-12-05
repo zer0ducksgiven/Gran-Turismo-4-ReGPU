@@ -59,6 +59,8 @@ public sealed class GameSettings
     public bool Vsync { get; set; } = true;
     public int MaxFps { get; set; }
     public bool FrameInterpolation { get; set; } = true;
+    /// <summary>Race physics steps a second: 60 (the PS2's) or a multiple up to 960 (physics_hz, src/host/settings.h).</summary>
+    public int PhysicsHz { get; set; } = 60;
     public string Aspect { get; set; } = "native";
     public double RenderScale { get; set; } = 1;
     public bool Clarity { get; set; } = true;
@@ -89,6 +91,7 @@ public sealed class GameSettings
                 case "vsync": s.Vsync = Bool(v); break;
                 case "max_fps": s.MaxFps = int.TryParse(v, out var f) ? Math.Max(0, f) : 0; break;
                 case "frame_interpolation": s.FrameInterpolation = Bool(v); break;
+                case "physics_hz": s.PhysicsHz = Options.PhysicsHzOf(v); break;
                 case "aspect": s.Aspect = v is "16:9" or "4:3" ? v : "native"; break;
                 case "render_scale":
                     s.RenderScale = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ? Math.Clamp(r, 0.25, 8) : 1;
@@ -120,6 +123,7 @@ public sealed class GameSettings
             ("vsync", B(Vsync)),
             ("max_fps", Math.Clamp(MaxFps, 0, 1000).ToString(CultureInfo.InvariantCulture)),
             ("frame_interpolation", B(FrameInterpolation)),
+            ("physics_hz", Options.PhysicsHzOf(PhysicsHz.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
             ("render_scale", Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
@@ -182,6 +186,11 @@ public sealed class GameSettings
 public static class Options
 {
     public static readonly int[] Fps = [0, 60, 120, 144, 165, 240];
+    /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
+    public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
+    /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
+    public static int PhysicsHzOf(string v) =>
+        int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;
     public static readonly (string Value, string Name)[] Aspects =
         [("native", "Fill the screen (widescreen)"), ("16:9", "16:9"), ("4:3", "4:3 (as on the PS2)")];
     // render_scale: the PS2's 640x448 picture times this, per axis.

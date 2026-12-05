@@ -44,6 +44,10 @@ struct Settings
     // game's own render time parameter, as GT3 Revisited does) and at the step, half a frame apart. The simulation still steps 60 times a second; a missed
     // VBLANK gets a catch-up step, so race time keeps to real time.
     bool frameInterpolation = true;
+    // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
+    // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
+    // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it.
+    uint32_t physicsHz = 60;
     AspectMode aspect = AspectMode::Native;
     float renderScale = 1.0f; // internal resolution relative to the output (GS targets scale with it)
     // Clarity: GT4's full-screen passes (the field copy, the colour curves) read every sample of the
