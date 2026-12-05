@@ -3249,7 +3249,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
 // squeezed back by the same factor into the middle 16:9. Left as they are: the world's own buffers, the
 // passes that read a frame buffer back (the composite of the world into the shown buffer, the colour
 // passes' tiles), 3D drawn there (light flares: a perspective Q) and anything across the whole width (a
-// fade, a clear).
+// fade, a clear, a vignette: a primitive, or a VU1 batch as a whole).
 void UltrawideHud(hal::GsFrame& f)
 {
     float k = 1.0f;
@@ -3263,10 +3263,24 @@ void UltrawideHud(hal::GsFrame& f)
     if (w < 64 || w > 1024)
         w = 640;
     const float x0 = float((f.displayFb >> 32) & 0x7FF), c = x0 + w * 0.5f;
+    // a VU1 batch's extent as a whole: an overlay over the whole screen made of many pieces (the menus'
+    // and replays' vignette, a ring of triangles reaching past every edge) stays as wide as the window
+    static std::unordered_map<uint64_t, std::pair<float, float>> extent;
+    extent.clear();
+    for (const hal::GsPrim& p : f.prims)
+        if (p.batch && uint32_t(p.frame & 0x1FF) * 32 == fbp)
+        {
+            auto [it, fresh] = extent.try_emplace(p.batch, p.v[0].x, p.v[0].x);
+            for (int n = 0; n < p.count; n++)
+                it->second.first = std::min(it->second.first, p.v[n].x), it->second.second = std::max(it->second.second, p.v[n].x);
+        }
     for (hal::GsPrim& p : f.prims)
     {
         if (uint32_t(p.frame & 0x1FF) * 32 != fbp || p.fbTex >= 0 || p.Mem() || p.count < 1)
             continue;
+        if (p.batch)
+            if (const auto& e = extent[p.batch]; e.first <= x0 + 1 && e.second >= x0 + w - 1)
+                continue;
         // 2D: UV addressing, or Q 1 at every vertex (the world's light flares, drawn here after the
         // composite, carry their perspective Q even untextured)
         float lo = p.v[0].x, hi = p.v[0].x;
