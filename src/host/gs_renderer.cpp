@@ -654,7 +654,11 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
     ComPtr<ID3D12Resource> r;
     const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, clear, IID_PPV_ARGS(&r));
     if (FAILED(hr))
-        Fatal("gs renderer: no video memory for a %ux%u texture (%08X); a lower render_scale in gt4.ini may fit", w, h, unsigned(hr));
+    {
+        char what[64];
+        snprintf(what, sizeof what, "making a %ux%u texture", w, h);
+        PresenterGpuFailure(what, hr);
+    }
     return r;
 }
 
@@ -1428,6 +1432,7 @@ bool Init()
     g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
     g_r.ready = true;
     Log("gs renderer: up (render targets %ux%u GS pixels at scale %.2f)", kTargetW, kTargetH, GetSettings().renderScale);
+    PresenterLogVideoMemory();
     return true;
 }
 
@@ -1768,7 +1773,11 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv)
     cv.Format = DXGI_FORMAT_D32_FLOAT;
     const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, IID_PPV_ARGS(&d.tex));
     if (FAILED(hr))
-        Fatal("gs renderer: no video memory for a %llux%u Z buffer (%08X); a lower render_scale in gt4.ini may fit", (unsigned long long)rd.Width, rd.Height, unsigned(hr));
+    {
+        char what[64];
+        snprintf(what, sizeof what, "making a %llux%u Z buffer", (unsigned long long)rd.Width, rd.Height);
+        PresenterGpuFailure(what, hr);
+    }
     d.dsv = dsv != ~0u ? dsv : g_r.nextDsv++;
     D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
     dv.Format = DXGI_FORMAT_D32_FLOAT;

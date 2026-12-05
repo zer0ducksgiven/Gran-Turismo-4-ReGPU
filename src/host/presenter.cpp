@@ -84,10 +84,92 @@ void AddWheel(int axis, int delta)
         g_wheel[axis] += notches;
 }
 
+const char* RemovedReasonText(HRESULT r)
+{
+    switch (r)
+    {
+    case DXGI_ERROR_DEVICE_HUNG: return "hung: the GPU took too long on a command and Windows reset the driver";
+    case DXGI_ERROR_DEVICE_RESET: return "reset";
+    case DXGI_ERROR_DEVICE_REMOVED: return "removed (a driver crash or update, or the GPU dropped off the bus)";
+    case DXGI_ERROR_DRIVER_INTERNAL_ERROR: return "driver internal error";
+    case DXGI_ERROR_INVALID_CALL: return "invalid call (a GPU page fault or a bad command)";
+    default: return "unknown";
+    }
+}
+
+// What DRED kept: the GPU page fault's address and, with GT4_DRED=1 (auto-breadcrumbs), the
+// command lists the GPU had not finished.
+void LogDred()
+{
+    ComPtr<ID3D12DeviceRemovedExtendedData1> dred;
+    if (!g_p.device || FAILED(g_p.device.As(&dred)))
+        return;
+    D3D12_DRED_PAGE_FAULT_OUTPUT1 pf{};
+    if (SUCCEEDED(dred->GetPageFaultAllocationOutput1(&pf)) && pf.PageFaultVA)
+    {
+        int live = 0, freed = 0;
+        for (auto* n = pf.pHeadExistingAllocationNode; n; n = n->pNext)
+            live++;
+        for (auto* n = pf.pHeadRecentFreedAllocationNode; n; n = n->pNext)
+            freed++;
+        Log("presenter: GPU page fault at %016llX (%d live and %d recently freed allocations there)", (unsigned long long)pf.PageFaultVA, live, freed);
+    }
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 bc{};
+    if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput1(&bc)))
+    {
+        int shown = 0;
+        for (auto* n = bc.pHeadAutoBreadcrumbNode; n && shown < 8; n = n->pNext)
+        {
+            const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+            if (done >= n->BreadcrumbCount)
+                continue;
+            shown++;
+            Log("presenter: unfinished command list: %u of %u operations done, next op %d", done, n->BreadcrumbCount, n->pCommandHistory ? int(n->pCommandHistory[done]) : -1);
+        }
+    }
+}
+}
+
+// The video memory the system gives the game and what it uses (the local segment: the card's own)
+void PresenterLogVideoMemory()
+{
+    if (!g_p.factory || !g_p.device)
+        return;
+    ComPtr<IDXGIAdapter3> adapter;
+    if (FAILED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+        return;
+    DXGI_QUERY_VIDEO_MEMORY_INFO local{}, shared{};
+    adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local);
+    adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared);
+    Log("presenter: video memory %llu MB in use of a %llu MB budget (shared memory %llu of %llu MB)", (unsigned long long)(local.CurrentUsage >> 20),
+        (unsigned long long)(local.Budget >> 20), (unsigned long long)(shared.CurrentUsage >> 20), (unsigned long long)(shared.Budget >> 20));
+}
+
+// A D3D12 call failed: says whether the device was lost (and why) or memory ran out, then stops.
+// 887A0005 (device removed) used to read "no video memory": players at high render scales were
+// told to lower the scale when the driver had been reset under the game.
+void PresenterGpuFailure(const char* what, long hr)
+{
+    const HRESULT reason = g_p.device ? g_p.device->GetDeviceRemovedReason() : S_OK;
+    PresenterLogVideoMemory();
+    if (reason != S_OK || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG)
+    {
+        Log("presenter: the GPU device was lost while %s (%08lX): %08lX, %s", what, (unsigned long)hr, (unsigned long)reason, RemovedReasonText(reason));
+        LogDred();
+        Fatal("the graphics driver stopped responding (%08lX, %s). A lower render_scale or an updated graphics driver may help", (unsigned long)reason,
+              RemovedReasonText(reason));
+    }
+    if (hr == E_OUTOFMEMORY || hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
+        Fatal("no video memory while %s (%08lX); a lower render_scale in gt4.ini may fit", what, (unsigned long)hr);
+    Fatal("presenter: %s failed (%08lX)", what, (unsigned long)hr);
+}
+
+namespace
+{
 void Check(HRESULT hr, const char* what)
 {
     if (FAILED(hr))
-        Fatal("presenter: %s failed (%08lX)", what, hr);
+        PresenterGpuFailure(what, hr);
 }
 
 void WaitIdle()
@@ -305,6 +387,17 @@ bool PresenterInit()
     Check(CreateDXGIFactory2(0, IID_PPV_ARGS(&g_p.factory)), "CreateDXGIFactory2");
     // 12_0 where there is one; the renderer needs nothing above 11_0, which is all some D3D12
     // translations give (VKD3D-Proton on a software Vulkan device, under Wine)
+    // DRED: after a device loss the log gets the GPU page fault's address, and with GT4_DRED=1
+    // the unfinished command lists (auto-breadcrumbs cost a little on every command list)
+    {
+        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred))))
+        {
+            dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+            if (getenv("GT4_DRED"))
+                dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        }
+    }
     if (FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
     {
         Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
@@ -769,7 +862,9 @@ void PresenterEndFrame()
     const bool vsync = s.vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window);
     const auto presentT0 = std::chrono::steady_clock::now();
     NotePresentGap(presentT0);
-    g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    if (const HRESULT phr = g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET)
+        PresenterGpuFailure("presenting a picture", phr);
     struct Paced { std::chrono::steady_clock::time_point t0; ~Paced() { NotePaced(t0); } } paced{ presentT0 };
     if (!vsync && SimRefresh())
     {

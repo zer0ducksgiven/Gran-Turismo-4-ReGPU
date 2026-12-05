@@ -70,5 +70,10 @@ void PresenterKeyInput();
 // the controller or keyboard drives them).
 bool PresenterMouseToast();
 
+// A failed D3D12 call: logs a lost device's reason (and DRED's page fault) or the video memory in
+// use, then stops the game with a message that says which it was.
+[[noreturn]] void PresenterGpuFailure(const char* what, long hr);
+void PresenterLogVideoMemory();
+
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();

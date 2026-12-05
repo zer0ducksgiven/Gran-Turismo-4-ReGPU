@@ -300,9 +300,14 @@ public static class Game
         catch { return false; }
     }
 
-    public static void Launch()
+    /// <summary>
+    /// Starts the game. A start that fails, or a game that closes within a few seconds, comes back as an error the
+    /// page shows, and every launch is noted in launcher.log (sent with reports): a player whose game never opened
+    /// its own gt4.log (#10 in the reports: "Click play and nothing happens. No log") left nothing to go on.
+    /// </summary>
+    public static async Task Launch()
     {
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
@@ -314,6 +319,83 @@ public static class Game
         };
         psi.ArgumentList.Add("--boot");
         psi.ArgumentList.Add(disc);
-        Process.Start(psi)?.Dispose();
+        LauncherLog.Note($"launch: {Paths.Exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()})");
+        var started = DateTime.Now;
+        Process? p;
+        try { p = Process.Start(psi); }
+        catch (Exception ex)
+        {
+            LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
+            throw new InvalidOperationException($"Windows wouldn't start gt4pc.exe: {ex.Message} An antivirus that blocks the game can cause this.");
+        }
+        if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException("Windows didn't start gt4pc.exe."); }
+        using (p)
+        {
+            LauncherLog.Note($"launch: started, pid {p.Id}");
+            var exited = await Task.Run(() => p.WaitForExit(5000));
+            if (!exited) return;
+            var code = unchecked((uint)p.ExitCode);
+            var fatal = LastFatal(started);
+            LauncherLog.Note($"launch: the game closed after {(DateTime.Now - started).TotalSeconds:0.0} s, exit code 0x{code:X8}{(fatal is null ? "" : ", " + fatal)}");
+            throw new InvalidOperationException(fatal is not null ? $"The game stopped: {fatal}" : code switch
+            {
+                0xC0000135 => "The game couldn't start: a Windows component it needs is missing (exit code 0xC0000135).",
+                0xC000007B => "The game couldn't start: a damaged or wrong-architecture system file (exit code 0xC000007B).",
+                0xC0000005 => "The game crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
+                _ => $"The game closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
+            });
+        }
+    }
+
+    /// <summary>The FATAL line of a gt4.log written since <paramref name="since"/>, if any.</summary>
+    static string? LastFatal(DateTime since)
+    {
+        try
+        {
+            if (!File.Exists(Paths.Log) || File.GetLastWriteTime(Paths.Log) < since.AddSeconds(-2)) return null;
+            using var f = new FileStream(Paths.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(f);
+            string? line, fatal = null;
+            while ((line = r.ReadLine()) is not null)
+                if (line.Contains("FATAL: ")) fatal = line[(line.IndexOf("FATAL: ") + 7)..];
+            return fatal;
+        }
+        catch { return null; }
+    }
+}
+
+/// <summary>launcher.log beside gt4.log: what the launcher did to start the game (kept to the last 64 KB).</summary>
+public static class LauncherLog
+{
+    public static string File => Path.Combine(Paths.GameDir, "launcher.log");
+    static readonly object Gate = new();
+
+    public static void Note(string line)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                if (System.IO.File.Exists(File) && new FileInfo(File).Length > 64 * 1024)
+                {
+                    var keep = System.IO.File.ReadAllText(File);
+                    System.IO.File.WriteAllText(File, keep[(keep.Length / 2)..]);
+                }
+                System.IO.File.AppendAllText(File, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {line}{Environment.NewLine}");
+            }
+        }
+        catch { } // a log that can't be written must not stop the launch
+    }
+
+    /// <summary>The last few KB, for a report.</summary>
+    public static string? Tail(int bytes = 8192)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(File)) return null;
+            var text = System.IO.File.ReadAllText(File);
+            return text.Length > bytes ? text[^bytes..] : text;
+        }
+        catch { return null; }
     }
 }

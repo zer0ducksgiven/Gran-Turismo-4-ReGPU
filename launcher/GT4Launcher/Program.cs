@@ -24,7 +24,7 @@ internal static class Program
         // --play: start the game with the saved settings, without the window (shortcuts, tests)
         if (args.Contains("--play"))
         {
-            try { Game.Launch(); return 0; }
+            try { Game.Launch().GetAwaiter().GetResult(); return 0; }
             catch (Exception ex) { Platform.Error(Title, ex.Message); return 1; }
         }
         // one window: starting the launcher again brings the open one forward

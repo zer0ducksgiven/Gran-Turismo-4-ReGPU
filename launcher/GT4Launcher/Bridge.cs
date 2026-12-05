@@ -60,7 +60,7 @@ public sealed class Bridge
                 {
                     var s = a?["settings"]?.Deserialize<GameSettings>(Json);
                     if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
-                    Game.Launch();
+                    await Game.Launch();
                     return null;
                 }
             case "disc.pick":
