@@ -16,6 +16,13 @@ extern "C" unsigned gt4port_phys_serial; /* func_0034DB30: counts ticks */
 /* each wheel's state at the start of its last ticks: position, velocity, force over mass */
 struct WheelHistory { u8 *st; unsigned serial; int count, head; float pos[16], vel[16], acc[16]; };
 static WheelHistory g_wheel[64];
+/* a race starting (or its replay) starts every wheel afresh, as at the first race */
+extern "C" void gt4port_wheel_history_reset(void) throw() {
+    for (int i = 0; i < 64; i++) {
+        g_wheel[i].st = 0;
+        g_wheel[i].count = 0;
+    }
+}
 
 static WheelHistory *wheel_history(u8 *st)
 {

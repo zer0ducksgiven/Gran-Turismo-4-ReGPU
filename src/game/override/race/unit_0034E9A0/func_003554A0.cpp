@@ -39,6 +39,10 @@ static const float kHalve[16] = {0.5f, 0.292893219f, 0.206299474f, 0.159103585f,
 /* port: the fraction each car's two levels lost to the 16-bit truncation (physics ticks only) */
 struct Carry { void *car; float rest[2]; };
 static Carry g_carry[16];
+extern "C" void gt4port_carry_reset(void) throw() { /* a race (or its replay) starting */
+    for (int i = 0; i < 16; i++)
+        g_carry[i].car = 0;
+}
 static float *carry_for(void *car) {
     int free = -1;
     for (int i = 0; i < 16; i++) {

@@ -78,8 +78,15 @@ ticks), network races (n is forced to 1) and the solitary step `func_003F58B0` m
 
 ## Open
 
-- Recordings made at one n replay with drift at another (they are inputs re-simulated). Demos and
-  shipped ghosts were made at 60 Hz.
+- Replays play at the rate they were recorded at (they are inputs re-simulated, so another n
+  drifts). A live race notes its n in `gt4port_replay_div`; playback (RaceBase run mode >= 2) steps
+  at it. The instant replay re-runs the race with it; loaded replays and demos take it from a tag at
+  header +0xC8 ("GT4PCHZ", n, n ^ 0x5A17C0DE) that the replay savers write only when n > 1, else
+  60 Hz (PS2 replays, demos). `RaceBase__setRunMode` clears what the ticks carry outside the cars
+  (wheel history, gear-level carry) so a replay starts from its race's state. Checked: a 360 Hz
+  Tsukuba race and its instant replay match bit for bit; the title demo at 360 Hz matches 60 Hz.
+- Ghosts are still stepped once a frame (the solitary step), and their loaders ignore the tag, so a
+  ghost saved from a race above 60 Hz will drift. Shipped ghosts were made at 60 Hz.
 - `func_003F71C8` (crew animation) and other once-a-frame passes see the frame's step, as on the PS2.
 - Readers not yet found: `sub+0x5FA/0x5FB`, wheel `+0x90`, `+0xC0/0xC4`, car `+0x780/0x784`.
 - Rendering still blends the last 60 Hz frame (the snapshot is taken once a frame). Drawing between

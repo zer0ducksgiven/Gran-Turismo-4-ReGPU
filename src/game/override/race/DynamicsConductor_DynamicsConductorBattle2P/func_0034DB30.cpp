@@ -7,7 +7,8 @@
    once the last tick is done (with the frame's step, spd/60). The control stage (func_00349FD0)
    runs on the first tick with the frame's step; the throttle it leaves (sub+0x494, which the
    driver aids scale in place) is put back before each later tick's aids. n = 1 is the PS2's step
-   exactly. Network races and the solitary step keep n = 1. */
+   exactly. Network races and the solitary step keep n = 1, and playback runs at the rate the
+   replay was recorded at (gt4port_replay_div). */
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -81,7 +82,15 @@ int gt4port_phys_tick = 0;  /* the tick being run, 0..n-1 */
 int gt4port_phys_last = 1;  /* it is the frame's last */
 int gt4port_phys_half = 0;  /* func_00344530: 0 all, 1 its physics, 2 its frame part */
 unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its history on it) */
+/* Replays hold one control packet a 60 Hz frame and re-run the physics, so
+   they only replay true at the tick rate they were recorded at. Live races
+   note theirs here; the replay loaders below set it from the replay's tag
+   (no tag: a PS2 replay, 60 Hz). */
+int gt4port_replay_div = 1;
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
+void gt4port_replay_rate_load(const char *replay) throw();
+void gt4_phys_replay_log(int div) throw(); /* hal/phys_trace.cpp */
+void gt4port_replay_rate_save(char *replay) throw();
 void gt4_phys_tick_log(const void *car, int tick) throw(); /* hal/phys_trace.cpp: GT4_PHYS_TICKLOG */
 void func_003658A0(Entrant *);
 void func_00343ED0(Entrant *) throw();
@@ -162,6 +171,15 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     f32 throttle[8];
     f32 wheel[8][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
 
+    if (div < 1 || func_003C0E78(self->race))
+        div = 1;
+    /* run mode 2 and up is playback (RaceBase+0xCC8) */
+    if (self->race->course && (unsigned)self->race->course->xCC8 >= 2) {
+        div = gt4port_replay_div;
+        gt4_phys_replay_log(div);
+    } else {
+        gt4port_replay_div = div;
+    }
     if (solitary || div < 1 || func_003C0E78(self->race))
         div = 1;
 
@@ -408,4 +426,45 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
         func_0034C0E0(self);
         func_004146E8(self->grid);
     }
+}
+
+/* The rate tag sits in the replay header's +0xC8..+0x147, which
+   RaceBase__createReplayData zeroes and nothing fills. It is written only
+   for rates above 60 Hz, so a 60 Hz save stays byte-for-byte the PS2's. */
+struct ReplayRateTag {
+    char magic[8];
+    int div;
+    int check;
+};
+static const char replay_rate_magic[8] = {'G', 'T', '4', 'P', 'C', 'H', 'Z', 0};
+
+extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
+    const ReplayRateTag *t = (const ReplayRateTag *)(replay + 0xC8);
+    int div = 1;
+    int same = 1;
+    for (int i = 0; i < 8; i++)
+        same &= t->magic[i] == replay_rate_magic[i];
+    if (same && t->check == (t->div ^ 0x5A17C0DE) && t->div >= 1 && t->div <= 16)
+        div = t->div;
+    gt4port_replay_div = div;
+}
+
+extern "C" void gt4port_replay_rate_save(char *replay) throw() {
+    if (gt4port_replay_div <= 1)
+        return;
+    ReplayRateTag *t = (ReplayRateTag *)(replay + 0xC8);
+    for (int i = 0; i < 8; i++)
+        t->magic[i] = replay_rate_magic[i];
+    t->div = gt4port_replay_div;
+    t->check = gt4port_replay_div ^ 0x5A17C0DE;
+}
+
+/* What the ticks carry from frame to frame outside the cars (wheel history, the gear levels'
+   truncation carry) starts afresh with each race and each replay of it, so a replay re-runs
+   from the state its race started from. RaceBase__setRunMode (RaceBase::initialize) calls it. */
+extern "C" void gt4port_wheel_history_reset(void) throw();
+extern "C" void gt4port_carry_reset(void) throw();
+extern "C" void gt4port_phys_reset(void) throw() {
+    gt4port_wheel_history_reset();
+    gt4port_carry_reset();
 }

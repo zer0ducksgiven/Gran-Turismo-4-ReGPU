@@ -165,6 +165,16 @@ extern "C" int gt4_phys_div_env(void)
     return div;
 }
 
+// A replay's physics rate as func_0034DB30 picks it (the rate it was recorded at), logged when it changes.
+extern "C" void gt4_phys_replay_log(int div)
+{
+    static int last = 0;
+    if (div == last)
+        return;
+    last = div;
+    Log("physics: replay at %d Hz (its recorded rate)", div * 60);
+}
+
 // The physics step's cost on the game thread (RaceBase__updateRace around func_0034DB30), logged every
 // 600 frames as "physics: step mean/max us" whenever GT4_PHYS_DIV or GT4_PHYS_TRACE is set.
 extern "C" void gt4_phys_time(int end)
