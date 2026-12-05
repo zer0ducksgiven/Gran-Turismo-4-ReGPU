@@ -35,9 +35,7 @@ static inline int VKEY(float a) { int i; __builtin_memcpy(&i, &a, 4); return i >
 static inline float VMAXF(float a, float b) { return VKEY(a) > VKEY(b) ? a : b; }
 static inline float VMINF(float a, float b) { return VKEY(a) < VKEY(b) ? a : b; }
 extern char cp_001742F0[] __asm__("_func_001742F0");
-extern char cp_001C2000[] __asm__("_func_001C2000");
 extern char cp_003C9F18[] __asm__("_func_003C9F18");
-extern char cp_003E26D0[] __asm__("_func_003E26D0");
 extern char cp_0049CEA0[] __asm__("_func_0049CEA0");
 extern char cp_004D1C90[] __asm__("_func_004D1C90");
 extern char cp_004D2268[] __asm__("_func_004D2268");
@@ -199,7 +197,6 @@ extern char cp_00532FF8[] __asm__("_func_00532FF8");
 extern char cp_00533318[] __asm__("_func_00533318");
 extern char cp_005335E8[] __asm__("_func_005335E8");
 extern char cp_00536078[] __asm__("_func_00536078");
-extern char cp_005365F0[] __asm__("_func_005365F0");
 extern char cp_005366B8[] __asm__("_func_005366B8");
 extern char cp_00536758[] __asm__("_func_00536758");
 extern char cp_005368F8[] __asm__("_func_005368F8");
@@ -211,7 +208,6 @@ extern char cp_00549D98[] __asm__("_func_00549D98");
 extern char cp_0054A230[] __asm__("_func_0054A230");
 extern char cp_00558578[] __asm__("_func_00558578");
 extern char cp_005585A0[] __asm__("_func_005585A0");
-extern char cp_0055CF28[] __asm__("_func_0055CF28");
 extern char cp_00568030[] __asm__("_func_00568030");
 extern char cp_00575DA0[] __asm__("_func_00575DA0");
 extern char cp_00575DC8[] __asm__("_func_00575DC8");
@@ -236,8 +232,6 @@ extern char cp_00616588[] __asm__("_func_00616588");
 extern char cp_006168B8[] __asm__("_func_006168B8");
 extern char cp_00616970[] __asm__("_func_00616970");
 extern char cp_00616AE0[] __asm__("_func_00616AE0");
-float cff_00173708() __asm__("_func_00173708");
-float cff_00173710() __asm__("_func_00173710");
 float cff_00200EA8() __asm__("_func_00200EA8");
 float cff_00200EB8() __asm__("_func_00200EB8");
 float cff_00200EC8() __asm__("_func_00200EC8");
@@ -247,11 +241,7 @@ float cff_0021A7E8() __asm__("_func_0021A7E8");
 float cff_002317C8() __asm__("_func_002317C8");
 float cff_00238F78() __asm__("_func_00238F78");
 float cff_00238F90() __asm__("_func_00238F90");
-float cff_00239018() __asm__("_func_00239018");
-float cff_0025B2B0() __asm__("_func_0025B2B0");
-float cff_0025B310() __asm__("_func_0025B310");
 float cff_0025B370() __asm__("_func_0025B370");
-float cff_0025B3D0() __asm__("_func_0025B3D0");
 float cff_002B1F90() __asm__("_func_002B1F90");
 float cff_002B1FB8() __asm__("_func_002B1FB8");
 float cff_002B1FE0() __asm__("_func_002B1FE0");
@@ -280,11 +270,7 @@ float cff_00344828() __asm__("_func_00344828");
 float cff_00344858() __asm__("_func_00344858");
 float cff_00344888() __asm__("_func_00344888");
 float cff_003448B8() __asm__("_func_003448B8");
-float cff_00344AA8() __asm__("_func_00344AA8");
-float cff_00344B40() __asm__("_func_00344B40");
-float cff_00344C08() __asm__("_func_00344C08");
 float cff_00344C88() __asm__("_func_00344C88");
-float cff_00344CE8() __asm__("_func_00344CE8");
 float cff_00345138() __asm__("_func_00345138");
 float cff_00345168() __asm__("_func_00345168");
 float cff_00345198() __asm__("_func_00345198");
@@ -292,8 +278,6 @@ float cff_003451A8() __asm__("_func_003451A8");
 float cff_003451B0() __asm__("_func_003451B0");
 float cff_00348800() __asm__("_func_00348800");
 float cff_0034A760() __asm__("_func_0034A760");
-float cff_0034EC30() __asm__("_func_0034EC30");
-float cff_0034ECF0() __asm__("_func_0034ECF0");
 float cff_0034FA90() __asm__("_func_0034FA90");
 float cff_0034FBC0() __asm__("_func_0034FBC0");
 float cff_0034FED0() __asm__("_func_0034FED0");
@@ -304,51 +288,24 @@ float cff_00354E60() __asm__("_func_00354E60");
 float cff_00354E98() __asm__("_func_00354E98");
 float cff_00354EA8() __asm__("_func_00354EA8");
 float cff_00354EB0() __asm__("_func_00354EB0");
-float cff_00355410() __asm__("_func_00355410");
-float cff_003554A0() __asm__("_func_003554A0");
 float cff_00355950() __asm__("_func_00355950");
 float cff_00355D80() __asm__("_func_00355D80");
-float cff_00355E88() __asm__("_func_00355E88");
-float cff_00355F08() __asm__("_func_00355F08");
-float cff_003560F0() __asm__("_func_003560F0");
-float cff_00356168() __asm__("_func_00356168");
-float cff_003561D0() __asm__("_func_003561D0");
-float cff_00356300() __asm__("_func_00356300");
-float cff_00356BB8() __asm__("_func_00356BB8");
-float cff_00356E58() __asm__("_func_00356E58");
 float cff_00359568() __asm__("_func_00359568");
-float cff_0035A008() __asm__("_func_0035A008");
 float cff_0035A540() __asm__("_func_0035A540");
-float cff_0035A9D0() __asm__("_func_0035A9D0");
 float cff_0035D248() __asm__("_func_0035D248");
 float cff_00364BB0() __asm__("_func_00364BB0");
-float cff_00367FD8() __asm__("_func_00367FD8");
-float cff_00368040() __asm__("_func_00368040");
-float cff_00368088() __asm__("_func_00368088");
-float cff_003680C0() __asm__("_func_003680C0");
-float cff_003680F8() __asm__("_func_003680F8");
-float cff_00368128() __asm__("_func_00368128");
-float cff_003681E0() __asm__("_func_003681E0");
 float cff_00368518() __asm__("_func_00368518");
-float cff_003685A0() __asm__("_func_003685A0");
-float cff_00368628() __asm__("_func_00368628");
 float cff_0036A048() __asm__("_func_0036A048");
 float cff_0036A578() __asm__("_func_0036A578");
 float cff_0036A690() __asm__("_func_0036A690");
 float cff_0036CC40() __asm__("_func_0036CC40");
 float cff_0036CCD8() __asm__("_func_0036CCD8");
-float cff_0036D548() __asm__("_func_0036D548");
-float cff_0036D738() __asm__("_func_0036D738");
 float cff_0036EA50() __asm__("_func_0036EA50");
 float cff_0036EA98() __asm__("_func_0036EA98");
 float cff_0036EAD8() __asm__("_func_0036EAD8");
-float cff_0036EB58() __asm__("_func_0036EB58");
 float cff_0036EB98() __asm__("_func_0036EB98");
 float cff_0036EBE8() __asm__("_func_0036EBE8");
 float cff_0036EDB0() __asm__("_func_0036EDB0");
-float cff_0036F650() __asm__("_func_0036F650");
-float cff_0036F678() __asm__("_func_0036F678");
-float cff_0036F6A0() __asm__("_func_0036F6A0");
 float cff_0036F778() __asm__("_func_0036F778");
 float cff_0036F7D8() __asm__("_func_0036F7D8");
 float cff_0036F880() __asm__("_func_0036F880");
@@ -356,8 +313,6 @@ float cff_0036F980() __asm__("_func_0036F980");
 float cff_0037E908() __asm__("_func_0037E908");
 float cff_0037E9A8() __asm__("_func_0037E9A8");
 float cff_0037EA08() __asm__("_func_0037EA08");
-float cff_0037FEE0() __asm__("_func_0037FEE0");
-float cff_0037FF48() __asm__("_func_0037FF48");
 float cff_00381428() __asm__("_func_00381428");
 float cff_00383D08() __asm__("_func_00383D08");
 float cff_00384A20() __asm__("_func_00384A20");
@@ -433,7 +388,6 @@ float cff_0038E008() __asm__("_func_0038E008");
 float cff_0038E038() __asm__("_func_0038E038");
 float cff_0038E068() __asm__("_func_0038E068");
 float cff_0038E468() __asm__("_func_0038E468");
-float cff_00391AF0() __asm__("_func_00391AF0");
 float cff_00391CD8() __asm__("_func_00391CD8");
 float cff_00393CF0() __asm__("_func_00393CF0");
 float cff_00395400() __asm__("_func_00395400");
@@ -446,15 +400,11 @@ float cff_003B8460() __asm__("_func_003B8460");
 float cff_003C9050() __asm__("_func_003C9050");
 float cff_003C9A38() __asm__("_func_003C9A38");
 float cff_003CA038() __asm__("_func_003CA038");
-float cff_003D3618() __asm__("_func_003D3618");
-float cff_003D6D18() __asm__("_func_003D6D18");
 float cff_003DDBC8() __asm__("_func_003DDBC8");
 float cff_003E21A8() __asm__("_func_003E21A8");
 float cff_003E3ED0() __asm__("_func_003E3ED0");
 float cff_003E8CD8() __asm__("_func_003E8CD8");
-float cff_003F2110() __asm__("_func_003F2110");
 float cff_003F2798() __asm__("_func_003F2798");
-float cff_003F33A8() __asm__("_func_003F33A8");
 float cff_003F36B8() __asm__("_func_003F36B8");
 float cff_003F36C8() __asm__("_func_003F36C8");
 float cff_003F3708() __asm__("_func_003F3708");
@@ -463,7 +413,6 @@ float cff_003F3738() __asm__("_func_003F3738");
 float cff_003F3748() __asm__("_func_003F3748");
 float cff_003F3A68() __asm__("_func_003F3A68");
 float cff_003F76E8() __asm__("_func_003F76E8");
-float cff_003F7C90() __asm__("_func_003F7C90");
 float cff_003F7CA8() __asm__("_func_003F7CA8");
 float cff_003F7E20() __asm__("_func_003F7E20");
 float cff_003FA7B8() __asm__("_func_003FA7B8");
@@ -472,7 +421,6 @@ float cff_003FC8E8() __asm__("_func_003FC8E8");
 float cff_003FC948() __asm__("_func_003FC948");
 float cff_003FC9A0() __asm__("_func_003FC9A0");
 float cff_003FD260() __asm__("_func_003FD260");
-float cff_003FD3D8() __asm__("_func_003FD3D8");
 float cff_003FD7E0() __asm__("_func_003FD7E0");
 float cff_003FDD30() __asm__("_func_003FDD30");
 float cff_003FE358() __asm__("_func_003FE358");
@@ -500,16 +448,10 @@ float cff_0040CE90() __asm__("_func_0040CE90");
 float cff_0040CEA0() __asm__("_func_0040CEA0");
 float cff_0040CEB0() __asm__("_func_0040CEB0");
 float cff_0040D068() __asm__("_func_0040D068");
-float cff_0040F5C0() __asm__("_func_0040F5C0");
-float cff_0040F718() __asm__("_func_0040F718");
-float cff_0040F7C8() __asm__("_func_0040F7C8");
-float cff_00412BF0() __asm__("_func_00412BF0");
-float cff_00412C30() __asm__("_func_00412C30");
+float cff_0040F670() __asm__("_func_0040F670");
 float cff_004145C8() __asm__("_func_004145C8");
-float cff_00415A68() __asm__("_func_00415A68");
 float cff_00416EB0() __asm__("_func_00416EB0");
 float cff_0041B9D8() __asm__("_func_0041B9D8");
-float cff_00420F00() __asm__("_func_00420F00");
 float cff_00429740() __asm__("_func_00429740");
 float cff_0043DDB0() __asm__("_func_0043DDB0");
 float cff_0044DC30() __asm__("_func_0044DC30");
@@ -518,7 +460,6 @@ float cff_0044F8D0() __asm__("_func_0044F8D0");
 float cff_0044F8E0() __asm__("_func_0044F8E0");
 float cff_0044F8F0() __asm__("_func_0044F8F0");
 float cff_0044F900() __asm__("_func_0044F900");
-float cff_0044F910() __asm__("_func_0044F910");
 float cff_0044F920() __asm__("_func_0044F920");
 float cff_0044F930() __asm__("_func_0044F930");
 float cff_0044F940() __asm__("_func_0044F940");
@@ -545,8 +486,6 @@ float cff_00468BC8() __asm__("_func_00468BC8");
 float cff_00469490() __asm__("_func_00469490");
 float cff_0046A0B0() __asm__("_func_0046A0B0");
 float cff_00472940() __asm__("_func_00472940");
-float cff_00475DA8() __asm__("_func_00475DA8");
-float cff_00477460() __asm__("_func_00477460");
 float cff_004860E8() __asm__("_func_004860E8");
 float cff_004A5ED8() __asm__("_func_004A5ED8");
 float cff_004A5F00() __asm__("_func_004A5F00");
@@ -564,10 +503,8 @@ float cff_0057D380() __asm__("_func_0057D380");
 float cff_0057D488() __asm__("_func_0057D488");
 float cff_0057D6C0() __asm__("_func_0057D6C0");
 float cff_0057D738() __asm__("_func_0057D738");
-float cff_0057F480() __asm__("_func_0057F480");
 float cff_0059D2A0() __asm__("_func_0059D2A0");
 float cff_005F5010() __asm__("_func_005F5010");
-float cff_005FE3A0() __asm__("_func_005FE3A0");
 int cf_001012C8() __asm__("_func_001012C8");
 int cf_00101C50() __asm__("_func_00101C50");
 int cf_001024A8() __asm__("_func_001024A8");
@@ -623,17 +560,11 @@ int cf_00148030() __asm__("_func_00148030");
 int cf_0015F388() __asm__("_func_0015F388");
 int cf_0015F3E0() __asm__("_func_0015F3E0");
 int cf_0015F718() __asm__("_func_0015F718");
-int cf_00173708() __asm__("_func_00173708");
-int cf_00173710() __asm__("_func_00173710");
 int cf_001740F0() __asm__("_func_001740F0");
 int cf_00174148() __asm__("_func_00174148");
 int cf_00179280() __asm__("_func_00179280");
 int cf_001792D8() __asm__("_func_001792D8");
 int cf_0017C348() __asm__("_func_0017C348");
-int cf_0017D268() __asm__("_func_0017D268");
-int cf_0017D2C0() __asm__("_func_0017D2C0");
-int cf_0017FAD0() __asm__("_func_0017FAD0");
-int cf_0017FB28() __asm__("_func_0017FB28");
 int cf_001C7BF8() __asm__("_func_001C7BF8");
 int cf_001CB1D0() __asm__("_func_001CB1D0");
 int cf_001CBEB0() __asm__("_func_001CBEB0");
@@ -645,31 +576,14 @@ int cf_001CE9D0() __asm__("_func_001CE9D0");
 int cf_001CEEC0() __asm__("_func_001CEEC0");
 int cf_001D12D8() __asm__("_func_001D12D8");
 int cf_001D1340() __asm__("_func_001D1340");
-int cf_001D1440() __asm__("_func_001D1440");
 int cf_001D3978() __asm__("_func_001D3978");
 int cf_001D3A60() __asm__("_func_001D3A60");
 int cf_001D3AD0() __asm__("_func_001D3AD0");
-int cf_001D42E0() __asm__("_func_001D42E0");
-int cf_001D4500() __asm__("_func_001D4500");
 int cf_001D4BA0() __asm__("_func_001D4BA0");
 int cf_001DC5F8() __asm__("_func_001DC5F8");
-int cf_001DC650() __asm__("_func_001DC650");
 int cf_001DC8F0() __asm__("_func_001DC8F0");
-int cf_001DC9C8() __asm__("_func_001DC9C8");
-int cf_001F1368() __asm__("_func_001F1368");
 int cf_001F13C0() __asm__("_func_001F13C0");
-int cf_001F1578() __asm__("_func_001F1578");
 int cf_001F15A0() __asm__("_func_001F15A0");
-int cf_001F1600() __asm__("_func_001F1600");
-int cf_001F16A8() __asm__("_func_001F16A8");
-int cf_001F20C8() __asm__("_func_001F20C8");
-int cf_001F21D8() __asm__("_func_001F21D8");
-int cf_001F2248() __asm__("_func_001F2248");
-int cf_001F2358() __asm__("_func_001F2358");
-int cf_001F2748() __asm__("_func_001F2748");
-int cf_001F2958() __asm__("_func_001F2958");
-int cf_001F29A8() __asm__("_func_001F29A8");
-int cf_001F5BB8() __asm__("_func_001F5BB8");
 int cf_001FD418() __asm__("_func_001FD418");
 int cf_001FDC10() __asm__("_func_001FDC10");
 int cf_001FDC30() __asm__("_func_001FDC30");
@@ -685,27 +599,15 @@ int cf_00200EC8() __asm__("_func_00200EC8");
 int cf_00200ED8() __asm__("_func_00200ED8");
 int cf_00201FA0() __asm__("_func_00201FA0");
 int cf_00206868() __asm__("_func_00206868");
-int cf_00206B60() __asm__("_func_00206B60");
-int cf_00206D18() __asm__("_func_00206D18");
 int cf_00207378() __asm__("_func_00207378");
 int cf_002073D8() __asm__("_func_002073D8");
-int cf_00208020() __asm__("_func_00208020");
 int cf_00208F00() __asm__("_func_00208F00");
 int cf_0020A4C8() __asm__("_func_0020A4C8");
 int cf_0020C478() __asm__("_func_0020C478");
 int cf_0020D1B8() __asm__("_func_0020D1B8");
 int cf_0020D738() __asm__("_func_0020D738");
-int cf_0020E670() __asm__("_func_0020E670");
-int cf_0020E6F8() __asm__("_func_0020E6F8");
-int cf_0020EE38() __asm__("_func_0020EE38");
-int cf_0020EEA0() __asm__("_func_0020EEA0");
-int cf_0020FAD8() __asm__("_func_0020FAD8");
 int cf_0020FCE0() __asm__("_func_0020FCE0");
-int cf_0020FD38() __asm__("_func_0020FD38");
 int cf_00210768() __asm__("_func_00210768");
-int cf_00211408() __asm__("_func_00211408");
-int cf_002117A0() __asm__("_func_002117A0");
-int cf_00213158() __asm__("_func_00213158");
 int cf_00215298() __asm__("_func_00215298");
 int cf_002160F8() __asm__("_func_002160F8");
 int cf_00216E78() __asm__("_func_00216E78");
@@ -720,75 +622,36 @@ int cf_0021A850() __asm__("_func_0021A850");
 int cf_002286C0() __asm__("_func_002286C0");
 int cf_0022AC98() __asm__("_func_0022AC98");
 int cf_0022ACC8() __asm__("_func_0022ACC8");
-int cf_0022F000() __asm__("_func_0022F000");
-int cf_0022F080() __asm__("_func_0022F080");
-int cf_0022F0F8() __asm__("_func_0022F0F8");
-int cf_0022F178() __asm__("_func_0022F178");
-int cf_0022F3A8() __asm__("_func_0022F3A8");
-int cf_0022FBE0() __asm__("_func_0022FBE0");
-int cf_00230EC0() __asm__("_func_00230EC0");
 int cf_002314E8() __asm__("_func_002314E8");
 int cf_002317C8() __asm__("_func_002317C8");
 int cf_002319C0() __asm__("_func_002319C0");
 int cf_00231F60() __asm__("_func_00231F60");
 int cf_00232120() __asm__("_func_00232120");
-int cf_002321F0() __asm__("_func_002321F0");
-int cf_00233D28() __asm__("_func_00233D28");
-int cf_00233E08() __asm__("_func_00233E08");
 int cf_00235658() __asm__("_func_00235658");
-int cf_00235C00() __asm__("_func_00235C00");
 int cf_00236680() __asm__("_func_00236680");
 int cf_002366D8() __asm__("_func_002366D8");
 int cf_00238F78() __asm__("_func_00238F78");
 int cf_00238F80() __asm__("_func_00238F80");
 int cf_00238F90() __asm__("_func_00238F90");
 int cf_00238F98() __asm__("_func_00238F98");
-int cf_00239018() __asm__("_func_00239018");
-int cf_00239020() __asm__("_func_00239020");
 int cf_0023CA78() __asm__("_func_0023CA78");
 int cf_0023D230() __asm__("_func_0023D230");
 int cf_0023D630() __asm__("_func_0023D630");
-int cf_0023DDF0() __asm__("_func_0023DDF0");
-int cf_0023DE48() __asm__("_func_0023DE48");
-int cf_0023F8C8() __asm__("_func_0023F8C8");
-int cf_0023FAB8() __asm__("_func_0023FAB8");
-int cf_0023FB80() __asm__("_func_0023FB80");
 int cf_00240398() __asm__("_func_00240398");
 int cf_00241C90() __asm__("_func_00241C90");
 int cf_00243470() __asm__("_func_00243470");
 int cf_002434C8() __asm__("_func_002434C8");
 int cf_002450D0() __asm__("_func_002450D0");
 int cf_0024DB78() __asm__("_func_0024DB78");
-int cf_00250B98() __asm__("_func_00250B98");
 int cf_00250CE0() __asm__("_func_00250CE0");
-int cf_00250FC0() __asm__("_func_00250FC0");
-int cf_00251070() __asm__("_func_00251070");
-int cf_00251098() __asm__("_func_00251098");
-int cf_002512D0() __asm__("_func_002512D0");
-int cf_002512E8() __asm__("_func_002512E8");
-int cf_002517E0() __asm__("_func_002517E0");
-int cf_00251838() __asm__("_func_00251838");
-int cf_00251880() __asm__("_func_00251880");
-int cf_00251890() __asm__("_func_00251890");
-int cf_00251BD0() __asm__("_func_00251BD0");
-int cf_00251BD8() __asm__("_func_00251BD8");
-int cf_002531D8() __asm__("_func_002531D8");
-int cf_002550B8() __asm__("_func_002550B8");
-int cf_002556B0() __asm__("_func_002556B0");
-int cf_0025A7E0() __asm__("_func_0025A7E0");
-int cf_0025B2B0() __asm__("_func_0025B2B0");
-int cf_0025B310() __asm__("_func_0025B310");
 int cf_0025B370() __asm__("_func_0025B370");
-int cf_0025B3D0() __asm__("_func_0025B3D0");
 int cf_0025B498() __asm__("_func_0025B498");
 int cf_0025B538() __asm__("_func_0025B538");
 int cf_0025BAA0() __asm__("_func_0025BAA0");
 int cf_0025BF60() __asm__("_func_0025BF60");
 int cf_0025C1E8() __asm__("_func_0025C1E8");
 int cf_0025C2A0() __asm__("_func_0025C2A0");
-int cf_0025C2E8() __asm__("_func_0025C2E8");
 int cf_0025C300() __asm__("_func_0025C300");
-int cf_00261BC8() __asm__("_func_00261BC8");
 int cf_00262C78() __asm__("_func_00262C78");
 int cf_002638B0() __asm__("_func_002638B0");
 int cf_002638D0() __asm__("_func_002638D0");
@@ -803,17 +666,8 @@ int cf_00266398() __asm__("_func_00266398");
 int cf_002663C8() __asm__("_func_002663C8");
 int cf_002663F8() __asm__("_func_002663F8");
 int cf_002679B0() __asm__("_func_002679B0");
-int cf_00269940() __asm__("_func_00269940");
-int cf_0026A118() __asm__("_func_0026A118");
-int cf_0026B9A8() __asm__("_func_0026B9A8");
-int cf_0026BB40() __asm__("_func_0026BB40");
 int cf_00275830() __asm__("_func_00275830");
-int cf_0028B148() __asm__("_func_0028B148");
 int cf_0028EA70() __asm__("_func_0028EA70");
-int cf_002943E0() __asm__("_func_002943E0");
-int cf_002946B8() __asm__("_func_002946B8");
-int cf_00294F88() __asm__("_func_00294F88");
-int cf_00295260() __asm__("_func_00295260");
 int cf_0029E7F0() __asm__("_func_0029E7F0");
 int cf_0029E848() __asm__("_func_0029E848");
 int cf_0029F790() __asm__("_func_0029F790");
@@ -833,9 +687,6 @@ int cf_002A7A40() __asm__("_func_002A7A40");
 int cf_002A7AA0() __asm__("_func_002A7AA0");
 int cf_002A7B80() __asm__("_func_002A7B80");
 int cf_002A7BB8() __asm__("_func_002A7BB8");
-int cf_002A95E0() __asm__("_func_002A95E0");
-int cf_002AA7B0() __asm__("_func_002AA7B0");
-int cf_002AB508() __asm__("_func_002AB508");
 int cf_002B1F90() __asm__("_func_002B1F90");
 int cf_002B1FB8() __asm__("_func_002B1FB8");
 int cf_002B1FE0() __asm__("_func_002B1FE0");
@@ -859,22 +710,15 @@ int cf_002B5358() __asm__("_func_002B5358");
 int cf_002B53D8() __asm__("_func_002B53D8");
 int cf_002B5438() __asm__("_func_002B5438");
 int cf_002B5500() __asm__("_func_002B5500");
-int cf_002B5580() __asm__("_func_002B5580");
-int cf_002B5E70() __asm__("_func_002B5E70");
 int cf_002B8590() __asm__("_func_002B8590");
 int cf_002B85A0() __asm__("_func_002B85A0");
 int cf_002C2878() __asm__("_func_002C2878");
 int cf_002C28D0() __asm__("_func_002C28D0");
 int cf_002C3CF8() __asm__("_func_002C3CF8");
 int cf_002C5928() __asm__("_func_002C5928");
-int cf_002C6110() __asm__("_func_002C6110");
-int cf_002C6180() __asm__("_func_002C6180");
-int cf_002C61B8() __asm__("_func_002C61B8");
 int cf_002CDAC0() __asm__("_func_002CDAC0");
 int cf_002D4980() __asm__("_func_002D4980");
 int cf_002D4C88() __asm__("_func_002D4C88");
-int cf_002DBCA8() __asm__("_func_002DBCA8");
-int cf_002DBE50() __asm__("_func_002DBE50");
 int cf_002ED590() __asm__("_func_002ED590");
 int cf_002ED5A8() __asm__("_func_002ED5A8");
 int cf_002ED5C0() __asm__("_func_002ED5C0");
@@ -898,11 +742,8 @@ int cf_002F03C8() __asm__("_func_002F03C8");
 int cf_002F29D8() __asm__("_func_002F29D8");
 int cf_002F2A08() __asm__("_func_002F2A08");
 int cf_002F2A60() __asm__("_func_002F2A60");
-int cf_002F2AA8() __asm__("_func_002F2AA8");
-int cf_002F2BB0() __asm__("_func_002F2BB0");
 int cf_002F36A0() __asm__("_func_002F36A0");
 int cf_002F3A48() __asm__("_func_002F3A48");
-int cf_002F3A50() __asm__("_func_002F3A50");
 int cf_002F47F0() __asm__("_func_002F47F0");
 int cf_002F4848() __asm__("_func_002F4848");
 int cf_002F7B68() __asm__("_func_002F7B68");
@@ -914,24 +755,17 @@ int cf_002FA120() __asm__("_func_002FA120");
 int cf_002FC870() __asm__("_func_002FC870");
 int cf_002FE278() __asm__("_func_002FE278");
 int cf_00305FE0() __asm__("_func_00305FE0");
-int cf_00306638() __asm__("_func_00306638");
 int cf_003069F8() __asm__("_func_003069F8");
 int cf_00309348() __asm__("_func_00309348");
 int cf_00309360() __asm__("_func_00309360");
 int cf_00309378() __asm__("_func_00309378");
 int cf_0030A678() __asm__("_func_0030A678");
 int cf_0030A6B0() __asm__("_func_0030A6B0");
-int cf_0030A908() __asm__("_func_0030A908");
 int cf_0030AA08() __asm__("_func_0030AA08");
-int cf_0030ADA0() __asm__("_func_0030ADA0");
 int cf_0030B410() __asm__("_func_0030B410");
 int cf_0030B7C8() __asm__("_func_0030B7C8");
 int cf_0030BA08() __asm__("_func_0030BA08");
 int cf_0030BB18() __asm__("_func_0030BB18");
-int cf_0030C2C8() __asm__("_func_0030C2C8");
-int cf_0030C378() __asm__("_func_0030C378");
-int cf_0030C430() __asm__("_func_0030C430");
-int cf_0030C448() __asm__("_func_0030C448");
 int cf_0030D200() __asm__("_func_0030D200");
 int cf_0030D390() __asm__("_func_0030D390");
 int cf_0030D510() __asm__("_func_0030D510");
@@ -939,17 +773,12 @@ int cf_0030D608() __asm__("_func_0030D608");
 int cf_0030D8E0() __asm__("_func_0030D8E0");
 int cf_0030D928() __asm__("_func_0030D928");
 int cf_00312318() __asm__("_func_00312318");
-int cf_00312370() __asm__("_func_00312370");
 int cf_00314AD8() __asm__("_func_00314AD8");
 int cf_00314B20() __asm__("_func_00314B20");
-int cf_00314B88() __asm__("_func_00314B88");
 int cf_003166B8() __asm__("_func_003166B8");
-int cf_003166D8() __asm__("_func_003166D8");
 int cf_00318508() __asm__("_func_00318508");
 int cf_00318538() __asm__("_func_00318538");
-int cf_00318DA0() __asm__("_func_00318DA0");
 int cf_00321E38() __asm__("_func_00321E38");
-int cf_00321EC8() __asm__("_func_00321EC8");
 int cf_00322060() __asm__("_func_00322060");
 int cf_00323B48() __asm__("_func_00323B48");
 int cf_00323B60() __asm__("_func_00323B60");
@@ -965,14 +794,6 @@ int cf_003285A8() __asm__("_func_003285A8");
 int cf_003285F8() __asm__("_func_003285F8");
 int cf_00328660() __asm__("_func_00328660");
 int cf_003286B8() __asm__("_func_003286B8");
-int cf_00328738() __asm__("_func_00328738");
-int cf_00328A38() __asm__("_func_00328A38");
-int cf_0032B5C0() __asm__("_func_0032B5C0");
-int cf_0032B658() __asm__("_func_0032B658");
-int cf_0032B6D8() __asm__("_func_0032B6D8");
-int cf_0032B808() __asm__("_func_0032B808");
-int cf_0032B8C0() __asm__("_func_0032B8C0");
-int cf_003309F0() __asm__("_func_003309F0");
 int cf_00330AE8() __asm__("_func_00330AE8");
 int cf_003326E8() __asm__("_func_003326E8");
 int cf_00333550() __asm__("_func_00333550");
@@ -1005,7 +826,6 @@ int cf_00340550() __asm__("_func_00340550");
 int cf_00340738() __asm__("_func_00340738");
 int cf_003407D8() __asm__("_func_003407D8");
 int cf_00342EE0() __asm__("_func_00342EE0");
-int cf_00343420() __asm__("_func_00343420");
 int cf_00343490() __asm__("_func_00343490");
 int cf_003434C8() __asm__("_func_003434C8");
 int cf_00343B50() __asm__("_func_00343B50");
@@ -1032,11 +852,7 @@ int cf_00344828() __asm__("_func_00344828");
 int cf_00344858() __asm__("_func_00344858");
 int cf_00344888() __asm__("_func_00344888");
 int cf_003448B8() __asm__("_func_003448B8");
-int cf_00344AA8() __asm__("_func_00344AA8");
-int cf_00344B40() __asm__("_func_00344B40");
-int cf_00344C08() __asm__("_func_00344C08");
 int cf_00344C88() __asm__("_func_00344C88");
-int cf_00344CE8() __asm__("_func_00344CE8");
 int cf_00344FC0() __asm__("_func_00344FC0");
 int cf_00345138() __asm__("_func_00345138");
 int cf_00345168() __asm__("_func_00345168");
@@ -1046,16 +862,11 @@ int cf_003451B0() __asm__("_func_003451B0");
 int cf_003451D8() __asm__("_func_003451D8");
 int cf_00346498() __asm__("_func_00346498");
 int cf_00346510() __asm__("_func_00346510");
-int cf_003481D8() __asm__("_func_003481D8");
-int cf_00348368() __asm__("_func_00348368");
-int cf_00348428() __asm__("_func_00348428");
 int cf_003484D0() __asm__("_func_003484D0");
 int cf_00348800() __asm__("_func_00348800");
-int cf_00348850() __asm__("_func_00348850");
 int cf_00349F48() __asm__("_func_00349F48");
 int cf_00349F80() __asm__("_func_00349F80");
 int cf_0034A760() __asm__("_func_0034A760");
-int cf_0034ACA8() __asm__("_func_0034ACA8");
 int cf_0034C140() __asm__("_func_0034C140");
 int cf_0034C190() __asm__("_func_0034C190");
 int cf_0034C470() __asm__("_func_0034C470");
@@ -1066,10 +877,6 @@ int cf_0034CF30() __asm__("_func_0034CF30");
 int cf_0034D418() __asm__("_func_0034D418");
 int cf_0034DA70() __asm__("_func_0034DA70");
 int cf_0034DAA8() __asm__("_func_0034DAA8");
-int cf_0034EC30() __asm__("_func_0034EC30");
-int cf_0034ECF0() __asm__("_func_0034ECF0");
-int cf_0034ED48() __asm__("_func_0034ED48");
-int cf_0034EF30() __asm__("_func_0034EF30");
 int cf_0034F6A0() __asm__("_func_0034F6A0");
 int cf_0034FA90() __asm__("_func_0034FA90");
 int cf_0034FBC0() __asm__("_func_0034FBC0");
@@ -1079,11 +886,8 @@ int cf_00350530() __asm__("_func_00350530");
 int cf_00350C20() __asm__("_func_00350C20");
 int cf_00350CE8() __asm__("_func_00350CE8");
 int cf_00350F30() __asm__("_func_00350F30");
-int cf_00350FB8() __asm__("_func_00350FB8");
-int cf_00351178() __asm__("_func_00351178");
 int cf_00351358() __asm__("_func_00351358");
 int cf_00353EB8() __asm__("_func_00353EB8");
-int cf_00354CE8() __asm__("_func_00354CE8");
 int cf_00354E38() __asm__("_func_00354E38");
 int cf_00354E58() __asm__("_func_00354E58");
 int cf_00354E60() __asm__("_func_00354E60");
@@ -1091,37 +895,20 @@ int cf_00354E68() __asm__("_func_00354E68");
 int cf_00354E98() __asm__("_func_00354E98");
 int cf_00354EA8() __asm__("_func_00354EA8");
 int cf_00354EB0() __asm__("_func_00354EB0");
-int cf_00355410() __asm__("_func_00355410");
-int cf_003554A0() __asm__("_func_003554A0");
 int cf_003557E8() __asm__("_func_003557E8");
 int cf_00355950() __asm__("_func_00355950");
 int cf_00355D80() __asm__("_func_00355D80");
-int cf_00355E88() __asm__("_func_00355E88");
-int cf_00355F08() __asm__("_func_00355F08");
-int cf_003560F0() __asm__("_func_003560F0");
-int cf_00356168() __asm__("_func_00356168");
-int cf_003561D0() __asm__("_func_003561D0");
-int cf_00356300() __asm__("_func_00356300");
-int cf_00356BB8() __asm__("_func_00356BB8");
-int cf_00356E58() __asm__("_func_00356E58");
 int cf_003578B0() __asm__("_func_003578B0");
 int cf_00358418() __asm__("_func_00358418");
 int cf_00358440() __asm__("_func_00358440");
 int cf_00359238() __asm__("_func_00359238");
-int cf_003594E0() __asm__("_func_003594E0");
 int cf_00359510() __asm__("_func_00359510");
 int cf_00359538() __asm__("_func_00359538");
 int cf_00359568() __asm__("_func_00359568");
-int cf_00359A38() __asm__("_func_00359A38");
 int cf_00359C10() __asm__("_func_00359C10");
-int cf_00359F38() __asm__("_func_00359F38");
-int cf_00359F50() __asm__("_func_00359F50");
-int cf_0035A008() __asm__("_func_0035A008");
-int cf_0035A058() __asm__("_func_0035A058");
 int cf_0035A478() __asm__("_func_0035A478");
 int cf_0035A540() __asm__("_func_0035A540");
 int cf_0035A618() __asm__("_func_0035A618");
-int cf_0035A9D0() __asm__("_func_0035A9D0");
 int cf_0035BBD8() __asm__("_func_0035BBD8");
 int cf_0035BD10() __asm__("_func_0035BD10");
 int cf_0035BE38() __asm__("_func_0035BE38");
@@ -1154,14 +941,7 @@ int cf_003602F0() __asm__("_func_003602F0");
 int cf_003602F8() __asm__("_func_003602F8");
 int cf_00360320() __asm__("_func_00360320");
 int cf_00360458() __asm__("_func_00360458");
-int cf_00360468() __asm__("_func_00360468");
-int cf_00360780() __asm__("_func_00360780");
-int cf_00360A78() __asm__("_func_00360A78");
-int cf_00360B60() __asm__("_func_00360B60");
-int cf_00360DC8() __asm__("_func_00360DC8");
 int cf_00360F80() __asm__("_func_00360F80");
-int cf_00361570() __asm__("_func_00361570");
-int cf_00361798() __asm__("_func_00361798");
 int cf_00364760() __asm__("_func_00364760");
 int cf_003647A0() __asm__("_func_003647A0");
 int cf_00364868() __asm__("_func_00364868");
@@ -1172,21 +952,11 @@ int cf_00366BC8() __asm__("_func_00366BC8");
 int cf_00366CD8() __asm__("_func_00366CD8");
 int cf_003677F8() __asm__("_func_003677F8");
 int cf_00367D40() __asm__("_func_00367D40");
-int cf_00367FD8() __asm__("_func_00367FD8");
-int cf_00368040() __asm__("_func_00368040");
-int cf_00368088() __asm__("_func_00368088");
-int cf_003680C0() __asm__("_func_003680C0");
-int cf_003680F8() __asm__("_func_003680F8");
-int cf_00368128() __asm__("_func_00368128");
-int cf_003681E0() __asm__("_func_003681E0");
-int cf_00368398() __asm__("_func_00368398");
 int cf_003683A8() __asm__("_func_003683A8");
 int cf_00368420() __asm__("_func_00368420");
 int cf_00368498() __asm__("_func_00368498");
 int cf_003684E8() __asm__("_func_003684E8");
 int cf_00368518() __asm__("_func_00368518");
-int cf_003685A0() __asm__("_func_003685A0");
-int cf_00368628() __asm__("_func_00368628");
 int cf_00369DE8() __asm__("_func_00369DE8");
 int cf_0036A048() __asm__("_func_0036A048");
 int cf_0036A578() __asm__("_func_0036A578");
@@ -1196,25 +966,15 @@ int cf_0036AF30() __asm__("_func_0036AF30");
 int cf_0036C9F8() __asm__("_func_0036C9F8");
 int cf_0036CC40() __asm__("_func_0036CC40");
 int cf_0036CCD8() __asm__("_func_0036CCD8");
-int cf_0036CD98() __asm__("_func_0036CD98");
-int cf_0036D548() __asm__("_func_0036D548");
-int cf_0036D738() __asm__("_func_0036D738");
-int cf_0036D7A8() __asm__("_func_0036D7A8");
 int cf_0036E950() __asm__("_func_0036E950");
 int cf_0036E9D8() __asm__("_func_0036E9D8");
 int cf_0036EA50() __asm__("_func_0036EA50");
 int cf_0036EA98() __asm__("_func_0036EA98");
 int cf_0036EAD8() __asm__("_func_0036EAD8");
-int cf_0036EB58() __asm__("_func_0036EB58");
 int cf_0036EB98() __asm__("_func_0036EB98");
 int cf_0036EBE8() __asm__("_func_0036EBE8");
 int cf_0036EC60() __asm__("_func_0036EC60");
 int cf_0036EDB0() __asm__("_func_0036EDB0");
-int cf_0036F600() __asm__("_func_0036F600");
-int cf_0036F628() __asm__("_func_0036F628");
-int cf_0036F650() __asm__("_func_0036F650");
-int cf_0036F678() __asm__("_func_0036F678");
-int cf_0036F6A0() __asm__("_func_0036F6A0");
 int cf_0036F710() __asm__("_func_0036F710");
 int cf_0036F778() __asm__("_func_0036F778");
 int cf_0036F7D8() __asm__("_func_0036F7D8");
@@ -1245,13 +1005,6 @@ int cf_0037D5B0() __asm__("_func_0037D5B0");
 int cf_0037E908() __asm__("_func_0037E908");
 int cf_0037E9A8() __asm__("_func_0037E9A8");
 int cf_0037EA08() __asm__("_func_0037EA08");
-int cf_0037F4E0() __asm__("_func_0037F4E0");
-int cf_0037F640() __asm__("_func_0037F640");
-int cf_0037F7F0() __asm__("_func_0037F7F0");
-int cf_0037FA38() __asm__("_func_0037FA38");
-int cf_0037FEE0() __asm__("_func_0037FEE0");
-int cf_0037FF48() __asm__("_func_0037FF48");
-int cf_00380C50() __asm__("_func_00380C50");
 int cf_00381428() __asm__("_func_00381428");
 int cf_00383D08() __asm__("_func_00383D08");
 int cf_00384908() __asm__("_func_00384908");
@@ -1383,12 +1136,9 @@ int cf_00385E58() __asm__("_func_00385E58");
 int cf_00385E68() __asm__("_func_00385E68");
 int cf_00385E78() __asm__("_func_00385E78");
 int cf_00385EC8() __asm__("_func_00385EC8");
-int cf_00385ED0() __asm__("_func_00385ED0");
 int cf_00385EE0() __asm__("_func_00385EE0");
 int cf_00385EE8() __asm__("_func_00385EE8");
 int cf_00385F00() __asm__("_func_00385F00");
-int cf_00385F30() __asm__("_func_00385F30");
-int cf_00385F50() __asm__("_func_00385F50");
 int cf_00385F60() __asm__("_func_00385F60");
 int cf_00385F70() __asm__("_func_00385F70");
 int cf_00385F80() __asm__("_func_00385F80");
@@ -1525,7 +1275,6 @@ int cf_0038F240() __asm__("_func_0038F240");
 int cf_0038F5D0() __asm__("_func_0038F5D0");
 int cf_0038FE30() __asm__("_func_0038FE30");
 int cf_00391A60() __asm__("_func_00391A60");
-int cf_00391AF0() __asm__("_func_00391AF0");
 int cf_00391C28() __asm__("_func_00391C28");
 int cf_00391CA8() __asm__("_func_00391CA8");
 int cf_00391CD8() __asm__("_func_00391CD8");
@@ -1534,12 +1283,10 @@ int cf_00391D98() __asm__("_func_00391D98");
 int cf_00391DF0() __asm__("_func_00391DF0");
 int cf_00391E50() __asm__("_func_00391E50");
 int cf_00391E80() __asm__("_func_00391E80");
-int cf_00391EB0() __asm__("_func_00391EB0");
 int cf_003921A8() __asm__("_func_003921A8");
 int cf_003922B0() __asm__("_func_003922B0");
 int cf_003924D0() __asm__("_func_003924D0");
 int cf_00392640() __asm__("_func_00392640");
-int cf_00392EB8() __asm__("_func_00392EB8");
 int cf_00392FC8() __asm__("_func_00392FC8");
 int cf_00393428() __asm__("_func_00393428");
 int cf_003934A0() __asm__("_func_003934A0");
@@ -1551,16 +1298,11 @@ int cf_00394D48() __asm__("_func_00394D48");
 int cf_00394E70() __asm__("_func_00394E70");
 int cf_00394ED8() __asm__("_func_00394ED8");
 int cf_00395078() __asm__("_func_00395078");
-int cf_00395380() __asm__("_func_00395380");
 int cf_00395400() __asm__("_func_00395400");
 int cf_003955E8() __asm__("_func_003955E8");
 int cf_00395760() __asm__("_func_00395760");
 int cf_00395930() __asm__("_func_00395930");
-int cf_00395A38() __asm__("_func_00395A38");
 int cf_00396800() __asm__("_func_00396800");
-int cf_00397868() __asm__("_func_00397868");
-int cf_00397A40() __asm__("_func_00397A40");
-int cf_00397C30() __asm__("_func_00397C30");
 int cf_00397C38() __asm__("_func_00397C38");
 int cf_00397E38() __asm__("_func_00397E38");
 int cf_00397E70() __asm__("_func_00397E70");
@@ -1603,7 +1345,6 @@ int cf_003A3900() __asm__("_func_003A3900");
 int cf_003A3930() __asm__("_func_003A3930");
 int cf_003A39B0() __asm__("_func_003A39B0");
 int cf_003A3AE0() __asm__("_func_003A3AE0");
-int cf_003A3F10() __asm__("_func_003A3F10");
 int cf_003A4280() __asm__("_func_003A4280");
 int cf_003A4308() __asm__("_func_003A4308");
 int cf_003A4338() __asm__("_func_003A4338");
@@ -1620,22 +1361,14 @@ int cf_003A4E68() __asm__("_func_003A4E68");
 int cf_003A4F00() __asm__("_func_003A4F00");
 int cf_003A4FC8() __asm__("_func_003A4FC8");
 int cf_003A5288() __asm__("_func_003A5288");
-int cf_003A53F0() __asm__("_func_003A53F0");
-int cf_003A5760() __asm__("_func_003A5760");
 int cf_003A57A8() __asm__("_func_003A57A8");
 int cf_003A5998() __asm__("_func_003A5998");
 int cf_003A5CC8() __asm__("_func_003A5CC8");
-int cf_003A5F70() __asm__("_func_003A5F70");
 int cf_003A5FD8() __asm__("_func_003A5FD8");
 int cf_003A6368() __asm__("_func_003A6368");
 int cf_003A65C0() __asm__("_func_003A65C0");
 int cf_003A6638() __asm__("_func_003A6638");
 int cf_003A68C8() __asm__("_func_003A68C8");
-int cf_003A6B70() __asm__("_func_003A6B70");
-int cf_003A6CE0() __asm__("_func_003A6CE0");
-int cf_003A6FA8() __asm__("_func_003A6FA8");
-int cf_003A7268() __asm__("_func_003A7268");
-int cf_003A73F8() __asm__("_func_003A73F8");
 int cf_003A7538() __asm__("_func_003A7538");
 int cf_003A84F0() __asm__("_func_003A84F0");
 int cf_003A9608() __asm__("_func_003A9608");
@@ -1654,7 +1387,6 @@ int cf_003AAA38() __asm__("_func_003AAA38");
 int cf_003AAF40() __asm__("_func_003AAF40");
 int cf_003AAF70() __asm__("_func_003AAF70");
 int cf_003AB198() __asm__("_func_003AB198");
-int cf_003AB1F0() __asm__("_func_003AB1F0");
 int cf_003ABC10() __asm__("_func_003ABC10");
 int cf_003AC3E8() __asm__("_func_003AC3E8");
 int cf_003AC818() __asm__("_func_003AC818");
@@ -1709,18 +1441,14 @@ int cf_003B7EE8() __asm__("_func_003B7EE8");
 int cf_003B8460() __asm__("_func_003B8460");
 int cf_003B88C8() __asm__("_func_003B88C8");
 int cf_003BA938() __asm__("_func_003BA938");
-int cf_003BAD50() __asm__("_func_003BAD50");
 int cf_003BB440() __asm__("_func_003BB440");
 int cf_003BB538() __asm__("_func_003BB538");
 int cf_003BB560() __asm__("_func_003BB560");
 int cf_003BB840() __asm__("_func_003BB840");
 int cf_003BBB60() __asm__("_func_003BBB60");
 int cf_003BBBC0() __asm__("_func_003BBBC0");
-int cf_003BDA98() __asm__("_func_003BDA98");
-int cf_003BDAB0() __asm__("_func_003BDAB0");
 int cf_003BE318() __asm__("_func_003BE318");
 int cf_003BE3C8() __asm__("_func_003BE3C8");
-int cf_003BEB58() __asm__("_func_003BEB58");
 int cf_003BEBA0() __asm__("_func_003BEBA0");
 int cf_003BEC40() __asm__("_func_003BEC40");
 int cf_003BECB0() __asm__("_func_003BECB0");
@@ -1740,7 +1468,6 @@ int cf_003C4928() __asm__("_func_003C4928");
 int cf_003C49C8() __asm__("_func_003C49C8");
 int cf_003C6520() __asm__("_func_003C6520");
 int cf_003C65D0() __asm__("_func_003C65D0");
-int cf_003C65E8() __asm__("_func_003C65E8");
 int cf_003C8A38() __asm__("_func_003C8A38");
 int cf_003C9050() __asm__("_func_003C9050");
 int cf_003C9A38() __asm__("_func_003C9A38");
@@ -1798,8 +1525,6 @@ int cf_003D33C0() __asm__("_func_003D33C0");
 int cf_003D3490() __asm__("_func_003D3490");
 int cf_003D34A8() __asm__("_func_003D34A8");
 int cf_003D34D8() __asm__("_func_003D34D8");
-int cf_003D3618() __asm__("_func_003D3618");
-int cf_003D36D0() __asm__("_func_003D36D0");
 int cf_003D3E80() __asm__("_func_003D3E80");
 int cf_003D49D0() __asm__("_func_003D49D0");
 int cf_003D4A58() __asm__("_func_003D4A58");
@@ -1813,7 +1538,6 @@ int cf_003D5610() __asm__("_func_003D5610");
 int cf_003D5848() __asm__("_func_003D5848");
 int cf_003D58C0() __asm__("_func_003D58C0");
 int cf_003D5F88() __asm__("_func_003D5F88");
-int cf_003D6D18() __asm__("_func_003D6D18");
 int cf_003D80A8() __asm__("_func_003D80A8");
 int cf_003D8AB0() __asm__("_func_003D8AB0");
 int cf_003D8B48() __asm__("_func_003D8B48");
@@ -1821,21 +1545,13 @@ int cf_003DA0C0() __asm__("_func_003DA0C0");
 int cf_003DD7C8() __asm__("_func_003DD7C8");
 int cf_003DD7D8() __asm__("_func_003DD7D8");
 int cf_003DDBC8() __asm__("_func_003DDBC8");
-int cf_003DDD70() __asm__("_func_003DDD70");
 int cf_003DEC40() __asm__("_func_003DEC40");
 int cf_003DF050() __asm__("_func_003DF050");
-int cf_003DF7C8() __asm__("_func_003DF7C8");
 int cf_003DF970() __asm__("_func_003DF970");
-int cf_003DFA98() __asm__("_func_003DFA98");
-int cf_003DFBC8() __asm__("_func_003DFBC8");
-int cf_003DFC28() __asm__("_func_003DFC28");
 int cf_003DFC50() __asm__("_func_003DFC50");
-int cf_003E0158() __asm__("_func_003E0158");
-int cf_003E0718() __asm__("_func_003E0718");
 int cf_003E1780() __asm__("_func_003E1780");
 int cf_003E1880() __asm__("_func_003E1880");
 int cf_003E1A80() __asm__("_func_003E1A80");
-int cf_003E2100() __asm__("_func_003E2100");
 int cf_003E2140() __asm__("_func_003E2140");
 int cf_003E21A8() __asm__("_func_003E21A8");
 int cf_003E21D8() __asm__("_func_003E21D8");
@@ -1845,14 +1561,9 @@ int cf_003E24F0() __asm__("_func_003E24F0");
 int cf_003E2600() __asm__("_func_003E2600");
 int cf_003E29C8() __asm__("_func_003E29C8");
 int cf_003E29F8() __asm__("_func_003E29F8");
-int cf_003E3290() __asm__("_func_003E3290");
-int cf_003E3458() __asm__("_func_003E3458");
-int cf_003E3748() __asm__("_func_003E3748");
-int cf_003E3C48() __asm__("_func_003E3C48");
 int cf_003E3ED0() __asm__("_func_003E3ED0");
 int cf_003E43B8() __asm__("_func_003E43B8");
 int cf_003E4930() __asm__("_func_003E4930");
-int cf_003E5818() __asm__("_func_003E5818");
 int cf_003E5A30() __asm__("_func_003E5A30");
 int cf_003E6C60() __asm__("_func_003E6C60");
 int cf_003E7CC8() __asm__("_func_003E7CC8");
@@ -1867,15 +1578,12 @@ int cf_003E8DE0() __asm__("_func_003E8DE0");
 int cf_003E8E60() __asm__("_func_003E8E60");
 int cf_003E8F68() __asm__("_func_003E8F68");
 int cf_003E9018() __asm__("_func_003E9018");
-int cf_003EA068() __asm__("_func_003EA068");
 int cf_003EAC50() __asm__("_func_003EAC50");
 int cf_003EBC10() __asm__("_func_003EBC10");
 int cf_003EBC88() __asm__("_func_003EBC88");
 int cf_003EBCE8() __asm__("_func_003EBCE8");
-int cf_003EC900() __asm__("_func_003EC900");
 int cf_003ECE90() __asm__("_func_003ECE90");
 int cf_003ED928() __asm__("_func_003ED928");
-int cf_003ED9F0() __asm__("_func_003ED9F0");
 int cf_003EEFE0() __asm__("_func_003EEFE0");
 int cf_003EF1E8() __asm__("_func_003EF1E8");
 int cf_003EF298() __asm__("_func_003EF298");
@@ -1884,11 +1592,7 @@ int cf_003EFD08() __asm__("_func_003EFD08");
 int cf_003EFEA8() __asm__("_func_003EFEA8");
 int cf_003EFEE8() __asm__("_func_003EFEE8");
 int cf_003F19E0() __asm__("_func_003F19E0");
-int cf_003F1F88() __asm__("_func_003F1F88");
-int cf_003F1F98() __asm__("_func_003F1F98");
-int cf_003F2110() __asm__("_func_003F2110");
 int cf_003F2798() __asm__("_func_003F2798");
-int cf_003F33A8() __asm__("_func_003F33A8");
 int cf_003F33D8() __asm__("_func_003F33D8");
 int cf_003F3400() __asm__("_func_003F3400");
 int cf_003F36B8() __asm__("_func_003F36B8");
@@ -1900,12 +1604,8 @@ int cf_003F3748() __asm__("_func_003F3748");
 int cf_003F3758() __asm__("_func_003F3758");
 int cf_003F3A68() __asm__("_func_003F3A68");
 int cf_003F4EA0() __asm__("_func_003F4EA0");
-int cf_003F7158() __asm__("_func_003F7158");
-int cf_003F7168() __asm__("_func_003F7168");
-int cf_003F7170() __asm__("_func_003F7170");
 int cf_003F76E8() __asm__("_func_003F76E8");
 int cf_003F7C80() __asm__("_func_003F7C80");
-int cf_003F7C90() __asm__("_func_003F7C90");
 int cf_003F7CA8() __asm__("_func_003F7CA8");
 int cf_003F7E20() __asm__("_func_003F7E20");
 int cf_003F8980() __asm__("_func_003F8980");
@@ -1935,7 +1635,6 @@ int cf_003FC9A0() __asm__("_func_003FC9A0");
 int cf_003FCE70() __asm__("_func_003FCE70");
 int cf_003FCEA8() __asm__("_func_003FCEA8");
 int cf_003FD260() __asm__("_func_003FD260");
-int cf_003FD3D8() __asm__("_func_003FD3D8");
 int cf_003FD620() __asm__("_func_003FD620");
 int cf_003FD7E0() __asm__("_func_003FD7E0");
 int cf_003FDC50() __asm__("_func_003FDC50");
@@ -1969,24 +1668,18 @@ int cf_00406E98() __asm__("_func_00406E98");
 int cf_00407208() __asm__("_func_00407208");
 int cf_004072E0() __asm__("_func_004072E0");
 int cf_004072F0() __asm__("_func_004072F0");
-int cf_00407348() __asm__("_func_00407348");
 int cf_004076A0() __asm__("_func_004076A0");
 int cf_00407FE0() __asm__("_func_00407FE0");
 int cf_00408A28() __asm__("_func_00408A28");
-int cf_00408B08() __asm__("_func_00408B08");
 int cf_00409940() __asm__("_func_00409940");
 int cf_00409988() __asm__("_func_00409988");
 int cf_004099F0() __asm__("_func_004099F0");
 int cf_00409A48() __asm__("_func_00409A48");
-int cf_00409B48() __asm__("_func_00409B48");
 int cf_00409B68() __asm__("_func_00409B68");
 int cf_0040A1D0() __asm__("_func_0040A1D0");
 int cf_0040BFE8() __asm__("_func_0040BFE8");
 int cf_0040C130() __asm__("_func_0040C130");
-int cf_0040C4C0() __asm__("_func_0040C4C0");
-int cf_0040C538() __asm__("_func_0040C538");
 int cf_0040CC58() __asm__("_func_0040CC58");
-int cf_0040CCD8() __asm__("_func_0040CCD8");
 int cf_0040CD18() __asm__("_func_0040CD18");
 int cf_0040CD20() __asm__("_func_0040CD20");
 int cf_0040CD30() __asm__("_func_0040CD30");
@@ -2037,9 +1730,7 @@ int cf_0040DA48() __asm__("_func_0040DA48");
 int cf_0040DC08() __asm__("_func_0040DC08");
 int cf_0040DD38() __asm__("_func_0040DD38");
 int cf_0040DDC0() __asm__("_func_0040DDC0");
-int cf_0040F5C0() __asm__("_func_0040F5C0");
-int cf_0040F718() __asm__("_func_0040F718");
-int cf_0040F7C8() __asm__("_func_0040F7C8");
+int cf_0040F670() __asm__("_func_0040F670");
 int cf_00410630() __asm__("_func_00410630");
 int cf_00410880() __asm__("_func_00410880");
 int cf_00410B70() __asm__("_func_00410B70");
@@ -2049,16 +1740,11 @@ int cf_004113B8() __asm__("_func_004113B8");
 int cf_00411570() __asm__("_func_00411570");
 int cf_00411EB0() __asm__("_func_00411EB0");
 int cf_00411FB0() __asm__("_func_00411FB0");
-int cf_00412BF0() __asm__("_func_00412BF0");
-int cf_00412C30() __asm__("_func_00412C30");
 int cf_00412C78() __asm__("_func_00412C78");
 int cf_00413FC8() __asm__("_func_00413FC8");
 int cf_00414130() __asm__("_func_00414130");
 int cf_00414578() __asm__("_func_00414578");
 int cf_004145C8() __asm__("_func_004145C8");
-int cf_00414E78() __asm__("_func_00414E78");
-int cf_004150A0() __asm__("_func_004150A0");
-int cf_00415148() __asm__("_func_00415148");
 int cf_00415240() __asm__("_func_00415240");
 int cf_004152B0() __asm__("_func_004152B0");
 int cf_00415350() __asm__("_func_00415350");
@@ -2066,9 +1752,6 @@ int cf_00415410() __asm__("_func_00415410");
 int cf_00415470() __asm__("_func_00415470");
 int cf_004154E0() __asm__("_func_004154E0");
 int cf_00415608() __asm__("_func_00415608");
-int cf_00415828() __asm__("_func_00415828");
-int cf_00415978() __asm__("_func_00415978");
-int cf_00415A68() __asm__("_func_00415A68");
 int cf_00415CD8() __asm__("_func_00415CD8");
 int cf_00416298() __asm__("_func_00416298");
 int cf_00416390() __asm__("_func_00416390");
@@ -2089,14 +1772,8 @@ int cf_0041B9E0() __asm__("_func_0041B9E0");
 int cf_0041BAC0() __asm__("_func_0041BAC0");
 int cf_0041C458() __asm__("_func_0041C458");
 int cf_0041C6F8() __asm__("_func_0041C6F8");
-int cf_0041FA68() __asm__("_func_0041FA68");
-int cf_0041FB08() __asm__("_func_0041FB08");
-int cf_0041FB90() __asm__("_func_0041FB90");
-int cf_0041FC00() __asm__("_func_0041FC00");
-int cf_0041FEA0() __asm__("_func_0041FEA0");
 int cf_00420510() __asm__("_func_00420510");
 int cf_00420AA8() __asm__("_func_00420AA8");
-int cf_00420F00() __asm__("_func_00420F00");
 int cf_00420FC8() __asm__("_func_00420FC8");
 int cf_00421C58() __asm__("_func_00421C58");
 int cf_00421D30() __asm__("_func_00421D30");
@@ -2105,15 +1782,12 @@ int cf_00421D88() __asm__("_func_00421D88");
 int cf_00421DC0() __asm__("_func_00421DC0");
 int cf_00421DF8() __asm__("_func_00421DF8");
 int cf_00421E50() __asm__("_func_00421E50");
-int cf_00422380() __asm__("_func_00422380");
 int cf_004225E0() __asm__("_func_004225E0");
 int cf_00422A20() __asm__("_func_00422A20");
 int cf_004233C0() __asm__("_func_004233C0");
 int cf_00423450() __asm__("_func_00423450");
-int cf_00423988() __asm__("_func_00423988");
 int cf_00423AA0() __asm__("_func_00423AA0");
 int cf_00423BF8() __asm__("_func_00423BF8");
-int cf_00424140() __asm__("_func_00424140");
 int cf_00425348() __asm__("_func_00425348");
 int cf_00426A00() __asm__("_func_00426A00");
 int cf_00426A08() __asm__("_func_00426A08");
@@ -2122,7 +1796,6 @@ int cf_00426A88() __asm__("_func_00426A88");
 int cf_00426A90() __asm__("_func_00426A90");
 int cf_00426BC0() __asm__("_func_00426BC0");
 int cf_00426D50() __asm__("_func_00426D50");
-int cf_00427698() __asm__("_func_00427698");
 int cf_00427800() __asm__("_func_00427800");
 int cf_00427820() __asm__("_func_00427820");
 int cf_00427830() __asm__("_func_00427830");
@@ -2147,7 +1820,6 @@ int cf_00430750() __asm__("_func_00430750");
 int cf_004307A0() __asm__("_func_004307A0");
 int cf_00430A20() __asm__("_func_00430A20");
 int cf_00430A58() __asm__("_func_00430A58");
-int cf_00430C50() __asm__("_func_00430C50");
 int cf_00430D20() __asm__("_func_00430D20");
 int cf_00435388() __asm__("_func_00435388");
 int cf_004354F8() __asm__("_func_004354F8");
@@ -2163,7 +1835,6 @@ int cf_0043DC20() __asm__("_func_0043DC20");
 int cf_0043DDB0() __asm__("_func_0043DDB0");
 int cf_00441248() __asm__("_func_00441248");
 int cf_00441300() __asm__("_func_00441300");
-int cf_00443DC0() __asm__("_func_00443DC0");
 int cf_00443ED0() __asm__("_func_00443ED0");
 int cf_00443F40() __asm__("_func_00443F40");
 int cf_00444210() __asm__("_func_00444210");
@@ -2175,28 +1846,19 @@ int cf_00445DC0() __asm__("_func_00445DC0");
 int cf_00445DF0() __asm__("_func_00445DF0");
 int cf_004462E0() __asm__("_func_004462E0");
 int cf_00446320() __asm__("_func_00446320");
-int cf_00446F90() __asm__("_func_00446F90");
-int cf_00446FC8() __asm__("_func_00446FC8");
 int cf_00447238() __asm__("_func_00447238");
 int cf_00447280() __asm__("_func_00447280");
 int cf_00447550() __asm__("_func_00447550");
 int cf_00447598() __asm__("_func_00447598");
 int cf_004475A8() __asm__("_func_004475A8");
-int cf_00447730() __asm__("_func_00447730");
 int cf_00447C78() __asm__("_func_00447C78");
 int cf_00447CA0() __asm__("_func_00447CA0");
 int cf_00447F48() __asm__("_func_00447F48");
 int cf_00448820() __asm__("_func_00448820");
 int cf_00448968() __asm__("_func_00448968");
-int cf_00449070() __asm__("_func_00449070");
 int cf_00449298() __asm__("_func_00449298");
-int cf_004498E8() __asm__("_func_004498E8");
-int cf_00449C58() __asm__("_func_00449C58");
 int cf_00449E10() __asm__("_func_00449E10");
 int cf_0044A628() __asm__("_func_0044A628");
-int cf_0044B060() __asm__("_func_0044B060");
-int cf_0044C6C8() __asm__("_func_0044C6C8");
-int cf_0044C918() __asm__("_func_0044C918");
 int cf_0044CA98() __asm__("_func_0044CA98");
 int cf_0044CB10() __asm__("_func_0044CB10");
 int cf_0044CE00() __asm__("_func_0044CE00");
@@ -2216,7 +1878,6 @@ int cf_0044F8D0() __asm__("_func_0044F8D0");
 int cf_0044F8E0() __asm__("_func_0044F8E0");
 int cf_0044F8F0() __asm__("_func_0044F8F0");
 int cf_0044F900() __asm__("_func_0044F900");
-int cf_0044F910() __asm__("_func_0044F910");
 int cf_0044F920() __asm__("_func_0044F920");
 int cf_0044F930() __asm__("_func_0044F930");
 int cf_0044F940() __asm__("_func_0044F940");
@@ -2231,12 +1892,10 @@ int cf_0044FBE0() __asm__("_func_0044FBE0");
 int cf_0044FC60() __asm__("_func_0044FC60");
 int cf_0044FC70() __asm__("_func_0044FC70");
 int cf_0044FC88() __asm__("_func_0044FC88");
-int cf_00450310() __asm__("_func_00450310");
 int cf_00450FB0() __asm__("_func_00450FB0");
 int cf_004523E8() __asm__("_func_004523E8");
 int cf_00452408() __asm__("_func_00452408");
 int cf_00453A58() __asm__("_func_00453A58");
-int cf_00454410() __asm__("_func_00454410");
 int cf_004548A8() __asm__("_func_004548A8");
 int cf_00454970() __asm__("_func_00454970");
 int cf_00454B08() __asm__("_func_00454B08");
@@ -2250,11 +1909,8 @@ int cf_004568F0() __asm__("_func_004568F0");
 int cf_004574A0() __asm__("_func_004574A0");
 int cf_00457700() __asm__("_func_00457700");
 int cf_00457738() __asm__("_func_00457738");
-int cf_00457E78() __asm__("_func_00457E78");
 int cf_00457F60() __asm__("_func_00457F60");
-int cf_00458008() __asm__("_func_00458008");
 int cf_00459178() __asm__("_func_00459178");
-int cf_00459260() __asm__("_func_00459260");
 int cf_004595C8() __asm__("_func_004595C8");
 int cf_00459610() __asm__("_func_00459610");
 int cf_004596A8() __asm__("_func_004596A8");
@@ -2290,7 +1946,6 @@ int cf_00464C80() __asm__("_func_00464C80");
 int cf_00464E88() __asm__("_func_00464E88");
 int cf_00464ED8() __asm__("_func_00464ED8");
 int cf_00465078() __asm__("_func_00465078");
-int cf_00466B28() __asm__("_func_00466B28");
 int cf_00467470() __asm__("_func_00467470");
 int cf_004679C0() __asm__("_func_004679C0");
 int cf_00467BE8() __asm__("_func_00467BE8");
@@ -2325,52 +1980,6 @@ int cf_0046FFE8() __asm__("_func_0046FFE8");
 int cf_00470068() __asm__("_func_00470068");
 int cf_00472940() __asm__("_func_00472940");
 int cf_00475488() __asm__("_func_00475488");
-int cf_00475D98() __asm__("_func_00475D98");
-int cf_00475DA8() __asm__("_func_00475DA8");
-int cf_00476698() __asm__("_func_00476698");
-int cf_00476768() __asm__("_func_00476768");
-int cf_00476790() __asm__("_func_00476790");
-int cf_004768C0() __asm__("_func_004768C0");
-int cf_004769E0() __asm__("_func_004769E0");
-int cf_00476A08() __asm__("_func_00476A08");
-int cf_00476A38() __asm__("_func_00476A38");
-int cf_00476AE8() __asm__("_func_00476AE8");
-int cf_00476B30() __asm__("_func_00476B30");
-int cf_00476B78() __asm__("_func_00476B78");
-int cf_00476BC0() __asm__("_func_00476BC0");
-int cf_00476BE8() __asm__("_func_00476BE8");
-int cf_00476D40() __asm__("_func_00476D40");
-int cf_00477298() __asm__("_func_00477298");
-int cf_004772A8() __asm__("_func_004772A8");
-int cf_00477460() __asm__("_func_00477460");
-int cf_004774A8() __asm__("_func_004774A8");
-int cf_004774F8() __asm__("_func_004774F8");
-int cf_00477738() __asm__("_func_00477738");
-int cf_00477890() __asm__("_func_00477890");
-int cf_00477C40() __asm__("_func_00477C40");
-int cf_00477D98() __asm__("_func_00477D98");
-int cf_00477DE0() __asm__("_func_00477DE0");
-int cf_00477F28() __asm__("_func_00477F28");
-int cf_00478000() __asm__("_func_00478000");
-int cf_004780F8() __asm__("_func_004780F8");
-int cf_00478178() __asm__("_func_00478178");
-int cf_00478250() __asm__("_func_00478250");
-int cf_00478280() __asm__("_func_00478280");
-int cf_004782D0() __asm__("_func_004782D0");
-int cf_00478320() __asm__("_func_00478320");
-int cf_00478378() __asm__("_func_00478378");
-int cf_00478400() __asm__("_func_00478400");
-int cf_00478480() __asm__("_func_00478480");
-int cf_004784E0() __asm__("_func_004784E0");
-int cf_00478540() __asm__("_func_00478540");
-int cf_004785A0() __asm__("_func_004785A0");
-int cf_00478600() __asm__("_func_00478600");
-int cf_00478660() __asm__("_func_00478660");
-int cf_004786C0() __asm__("_func_004786C0");
-int cf_00478748() __asm__("_func_00478748");
-int cf_00478780() __asm__("_func_00478780");
-int cf_004787B8() __asm__("_func_004787B8");
-int cf_00478A18() __asm__("_func_00478A18");
 int cf_0047D280() __asm__("_func_0047D280");
 int cf_0047D410() __asm__("_func_0047D410");
 int cf_0047D968() __asm__("_func_0047D968");
@@ -2381,23 +1990,7 @@ int cf_0047FEC0() __asm__("_func_0047FEC0");
 int cf_00480100() __asm__("_func_00480100");
 int cf_004803B8() __asm__("_func_004803B8");
 int cf_004807E8() __asm__("_func_004807E8");
-int cf_004809D8() __asm__("_func_004809D8");
-int cf_00480F20() __asm__("_func_00480F20");
-int cf_00480F78() __asm__("_func_00480F78");
-int cf_00480FA0() __asm__("_func_00480FA0");
-int cf_00480FE8() __asm__("_func_00480FE8");
-int cf_00481190() __asm__("_func_00481190");
-int cf_00481230() __asm__("_func_00481230");
-int cf_00481280() __asm__("_func_00481280");
-int cf_00481410() __asm__("_func_00481410");
-int cf_00481698() __asm__("_func_00481698");
-int cf_004816C0() __asm__("_func_004816C0");
-int cf_00484308() __asm__("_func_00484308");
-int cf_00484530() __asm__("_func_00484530");
-int cf_00484748() __asm__("_func_00484748");
 int cf_00484B10() __asm__("_func_00484B10");
-int cf_00485368() __asm__("_func_00485368");
-int cf_00485498() __asm__("_func_00485498");
 int cf_004857C8() __asm__("_func_004857C8");
 int cf_004860E8() __asm__("_func_004860E8");
 int cf_00486B38() __asm__("_func_00486B38");
@@ -2430,8 +2023,6 @@ int cf_00490290() __asm__("_func_00490290");
 int cf_00490518() __asm__("_func_00490518");
 int cf_00490890() __asm__("_func_00490890");
 int cf_00490950() __asm__("_func_00490950");
-int cf_00494780() __asm__("_func_00494780");
-int cf_00494A28() __asm__("_func_00494A28");
 int cf_004961B8() __asm__("_func_004961B8");
 int cf_00496638() __asm__("_func_00496638");
 int cf_00498AE0() __asm__("_func_00498AE0");
@@ -2553,7 +2144,6 @@ int cf_004A7CE0() __asm__("_func_004A7CE0");
 int cf_004A7D90() __asm__("_func_004A7D90");
 int cf_004A8AD0() __asm__("_func_004A8AD0");
 int cf_004A8BB0() __asm__("_func_004A8BB0");
-int cf_004A8F78() __asm__("_func_004A8F78");
 int cf_004A8FB0() __asm__("_func_004A8FB0");
 int cf_004A9020() __asm__("_func_004A9020");
 int cf_004A9060() __asm__("_func_004A9060");
@@ -2564,15 +2154,10 @@ int cf_004A9170() __asm__("_func_004A9170");
 int cf_004A91B8() __asm__("_func_004A91B8");
 int cf_004A91D0() __asm__("_func_004A91D0");
 int cf_004A9228() __asm__("_func_004A9228");
-int cf_004A9470() __asm__("_func_004A9470");
 int cf_004AA0D0() __asm__("_func_004AA0D0");
 int cf_004AA168() __asm__("_func_004AA168");
 int cf_004AA1D8() __asm__("_func_004AA1D8");
 int cf_004AA4A0() __asm__("_func_004AA4A0");
-int cf_004AA558() __asm__("_func_004AA558");
-int cf_004AA6B8() __asm__("_func_004AA6B8");
-int cf_004AAAF0() __asm__("_func_004AAAF0");
-int cf_004AAD78() __asm__("_func_004AAD78");
 int cf_004AAFF0() __asm__("_func_004AAFF0");
 int cf_004AB030() __asm__("_func_004AB030");
 int cf_004AB040() __asm__("_func_004AB040");
@@ -2582,12 +2167,7 @@ int cf_004ABB88() __asm__("_func_004ABB88");
 int cf_004ABC90() __asm__("_func_004ABC90");
 int cf_004AC400() __asm__("_func_004AC400");
 int cf_004AE230() __asm__("_func_004AE230");
-int cf_004AFA20() __asm__("_func_004AFA20");
 int cf_004AFA78() __asm__("_func_004AFA78");
-int cf_004AFE28() __asm__("_func_004AFE28");
-int cf_004AFE60() __asm__("_func_004AFE60");
-int cf_004AFED8() __asm__("_func_004AFED8");
-int cf_004AFF60() __asm__("_func_004AFF60");
 int cf_004B4598() __asm__("_func_004B4598");
 int cf_004B4CA0() __asm__("_func_004B4CA0");
 int cf_004B6C70() __asm__("_func_004B6C70");
@@ -2616,28 +2196,18 @@ int cf_004B8198() __asm__("_func_004B8198");
 int cf_004B8270() __asm__("_func_004B8270");
 int cf_004B8440() __asm__("_func_004B8440");
 int cf_004B9820() __asm__("_func_004B9820");
-int cf_004BC740() __asm__("_func_004BC740");
-int cf_004BC758() __asm__("_func_004BC758");
 int cf_004BC818() __asm__("_func_004BC818");
 int cf_004BC868() __asm__("_func_004BC868");
-int cf_004BC8A0() __asm__("_func_004BC8A0");
 int cf_004BC978() __asm__("_func_004BC978");
-int cf_004BD038() __asm__("_func_004BD038");
 int cf_004BD378() __asm__("_func_004BD378");
 int cf_004BD8F0() __asm__("_func_004BD8F0");
-int cf_004BD9A8() __asm__("_func_004BD9A8");
 int cf_004BDAE8() __asm__("_func_004BDAE8");
-int cf_004C0508() __asm__("_func_004C0508");
-int cf_004C0668() __asm__("_func_004C0668");
 int cf_004C0D00() __asm__("_func_004C0D00");
 int cf_004C0D30() __asm__("_func_004C0D30");
 int cf_004C1118() __asm__("_func_004C1118");
 int cf_004C14A0() __asm__("_func_004C14A0");
 int cf_004C16C8() __asm__("_func_004C16C8");
-int cf_004C25E0() __asm__("_func_004C25E0");
 int cf_004C2758() __asm__("_func_004C2758");
-int cf_004C3160() __asm__("_func_004C3160");
-int cf_004C3480() __asm__("_func_004C3480");
 int cf_004C35E8() __asm__("_func_004C35E8");
 int cf_004C37B0() __asm__("_func_004C37B0");
 int cf_004C3850() __asm__("_func_004C3850");
@@ -2645,11 +2215,6 @@ int cf_004C3E98() __asm__("_func_004C3E98");
 int cf_004C4070() __asm__("_func_004C4070");
 int cf_004C4B98() __asm__("_func_004C4B98");
 int cf_004C4CB8() __asm__("_func_004C4CB8");
-int cf_004C5958() __asm__("_func_004C5958");
-int cf_004C5DC8() __asm__("_func_004C5DC8");
-int cf_004C6C30() __asm__("_func_004C6C30");
-int cf_004C6C90() __asm__("_func_004C6C90");
-int cf_004C6F00() __asm__("_func_004C6F00");
 int cf_004C7140() __asm__("_func_004C7140");
 int cf_004C7478() __asm__("_func_004C7478");
 int cf_004C80E0() __asm__("_func_004C80E0");
@@ -2661,14 +2226,10 @@ int cf_004C8BB0() __asm__("_func_004C8BB0");
 int cf_004C8C20() __asm__("_func_004C8C20");
 int cf_004C8C38() __asm__("_func_004C8C38");
 int cf_004C8D08() __asm__("_func_004C8D08");
-int cf_004C8DB8() __asm__("_func_004C8DB8");
-int cf_004C8E38() __asm__("_func_004C8E38");
 int cf_004C8ED0() __asm__("_func_004C8ED0");
 int cf_004C8F08() __asm__("_func_004C8F08");
-int cf_004C90F0() __asm__("_func_004C90F0");
 int cf_004C92D8() __asm__("_func_004C92D8");
 int cf_004C9330() __asm__("_func_004C9330");
-int cf_004C9410() __asm__("_func_004C9410");
 int cf_004C9428() __asm__("_func_004C9428");
 int cf_004C94A0() __asm__("_func_004C94A0");
 int cf_004C9580() __asm__("_func_004C9580");
@@ -2678,10 +2239,6 @@ int cf_004C9E00() __asm__("_func_004C9E00");
 int cf_004C9E68() __asm__("_func_004C9E68");
 int cf_004C9F10() __asm__("_func_004C9F10");
 int cf_004CA210() __asm__("_func_004CA210");
-int cf_004CA4D0() __asm__("_func_004CA4D0");
-int cf_004CA820() __asm__("_func_004CA820");
-int cf_004CA938() __asm__("_func_004CA938");
-int cf_004CB040() __asm__("_func_004CB040");
 int cf_004CDD30() __asm__("_func_004CDD30");
 int cf_004CE260() __asm__("_func_004CE260");
 int cf_004CEB08() __asm__("_func_004CEB08");
@@ -2783,7 +2340,6 @@ int cf_004E6768() __asm__("_func_004E6768");
 int cf_004E67F8() __asm__("_func_004E67F8");
 int cf_004E6988() __asm__("_func_004E6988");
 int cf_004E73B0() __asm__("_func_004E73B0");
-int cf_004ECC98() __asm__("_func_004ECC98");
 int cf_004ED050() __asm__("_func_004ED050");
 int cf_004ED1F8() __asm__("_func_004ED1F8");
 int cf_004ED3A8() __asm__("_func_004ED3A8");
@@ -2793,21 +2349,10 @@ int cf_004EFB58() __asm__("_func_004EFB58");
 int cf_004F0A20() __asm__("_func_004F0A20");
 int cf_004F0A90() __asm__("_func_004F0A90");
 int cf_004F0D48() __asm__("_func_004F0D48");
-int cf_004F2308() __asm__("_func_004F2308");
-int cf_004F23D8() __asm__("_func_004F23D8");
-int cf_004F45F8() __asm__("_func_004F45F8");
-int cf_004F48D8() __asm__("_func_004F48D8");
-int cf_004F48E8() __asm__("_func_004F48E8");
-int cf_004F4A40() __asm__("_func_004F4A40");
-int cf_004F4AF0() __asm__("_func_004F4AF0");
-int cf_004F4B00() __asm__("_func_004F4B00");
-int cf_004F4C70() __asm__("_func_004F4C70");
-int cf_004F4EB8() __asm__("_func_004F4EB8");
 int cf_004F5F28() __asm__("_func_004F5F28");
 int cf_004F6630() __asm__("_func_004F6630");
 int cf_004F6780() __asm__("_func_004F6780");
 int cf_004F68C8() __asm__("_func_004F68C8");
-int cf_004F6CF0() __asm__("_func_004F6CF0");
 int cf_004F83E8() __asm__("_func_004F83E8");
 int cf_004F8770() __asm__("_func_004F8770");
 int cf_004F87B0() __asm__("_func_004F87B0");
@@ -2831,13 +2376,7 @@ int cf_004FF318() __asm__("_func_004FF318");
 int cf_004FF4A0() __asm__("_func_004FF4A0");
 int cf_004FF8E8() __asm__("_func_004FF8E8");
 int cf_004FFBB8() __asm__("_func_004FFBB8");
-int cf_00501180() __asm__("_func_00501180");
-int cf_00501248() __asm__("_func_00501248");
-int cf_00501A58() __asm__("_func_00501A58");
 int cf_00501B20() __asm__("_func_00501B20");
-int cf_005041F8() __asm__("_func_005041F8");
-int cf_00504270() __asm__("_func_00504270");
-int cf_00504550() __asm__("_func_00504550");
 int cf_00505040() __asm__("_func_00505040");
 int cf_005051A8() __asm__("_func_005051A8");
 int cf_005054B0() __asm__("_func_005054B0");
@@ -2850,13 +2389,6 @@ int cf_005078A0() __asm__("_func_005078A0");
 int cf_005082B8() __asm__("_func_005082B8");
 int cf_00508488() __asm__("_func_00508488");
 int cf_00508618() __asm__("_func_00508618");
-int cf_0050A1C0() __asm__("_func_0050A1C0");
-int cf_0050A210() __asm__("_func_0050A210");
-int cf_0050A440() __asm__("_func_0050A440");
-int cf_0050A4E8() __asm__("_func_0050A4E8");
-int cf_0050A560() __asm__("_func_0050A560");
-int cf_0050A5A0() __asm__("_func_0050A5A0");
-int cf_0050A5D8() __asm__("_func_0050A5D8");
 int cf_0050A958() __asm__("_func_0050A958");
 int cf_0050A968() __asm__("_func_0050A968");
 int cf_0050B340() __asm__("_func_0050B340");
@@ -2919,51 +2451,20 @@ int cf_0050EB38() __asm__("_func_0050EB38");
 int cf_0050EBD8() __asm__("_func_0050EBD8");
 int cf_0050ECF0() __asm__("_func_0050ECF0");
 int cf_0050EF10() __asm__("_func_0050EF10");
-int cf_0050F488() __asm__("_func_0050F488");
-int cf_0050F5A0() __asm__("_func_0050F5A0");
-int cf_0050F5E8() __asm__("_func_0050F5E8");
-int cf_0050FB78() __asm__("_func_0050FB78");
-int cf_0050FC90() __asm__("_func_0050FC90");
-int cf_0050FCE8() __asm__("_func_0050FCE8");
-int cf_00515DD8() __asm__("_func_00515DD8");
 int cf_00515EE8() __asm__("_func_00515EE8");
 int cf_00515F98() __asm__("_func_00515F98");
-int cf_00515FC0() __asm__("_func_00515FC0");
-int cf_00516030() __asm__("_func_00516030");
-int cf_00516348() __asm__("_func_00516348");
-int cf_00516430() __asm__("_func_00516430");
-int cf_005173E8() __asm__("_func_005173E8");
 int cf_00518418() __asm__("_func_00518418");
 int cf_00518540() __asm__("_func_00518540");
-int cf_00519A20() __asm__("_func_00519A20");
 int cf_0051B8A8() __asm__("_func_0051B8A8");
-int cf_0051E020() __asm__("_func_0051E020");
-int cf_0051E158() __asm__("_func_0051E158");
-int cf_00520280() __asm__("_func_00520280");
-int cf_00522428() __asm__("_func_00522428");
-int cf_00523D48() __asm__("_func_00523D48");
-int cf_00525648() __asm__("_func_00525648");
-int cf_00526040() __asm__("_func_00526040");
-int cf_00527488() __asm__("_func_00527488");
-int cf_00527510() __asm__("_func_00527510");
-int cf_00528600() __asm__("_func_00528600");
 int cf_00528770() __asm__("_func_00528770");
 int cf_005288E8() __asm__("_func_005288E8");
 int cf_00528940() __asm__("_func_00528940");
 int cf_00528E38() __asm__("_func_00528E38");
-int cf_00529228() __asm__("_func_00529228");
-int cf_005292C0() __asm__("_func_005292C0");
-int cf_00529320() __asm__("_func_00529320");
-int cf_0052AA18() __asm__("_func_0052AA18");
-int cf_0052AA88() __asm__("_func_0052AA88");
-int cf_0052AB68() __asm__("_func_0052AB68");
-int cf_0052AD00() __asm__("_func_0052AD00");
 int cf_0052ADB8() __asm__("_func_0052ADB8");
 int cf_0052AE68() __asm__("_func_0052AE68");
 int cf_0052B488() __asm__("_func_0052B488");
 int cf_0052B6A0() __asm__("_func_0052B6A0");
 int cf_0052BAD0() __asm__("_func_0052BAD0");
-int cf_0052BDD8() __asm__("_func_0052BDD8");
 int cf_0052BFC0() __asm__("_func_0052BFC0");
 int cf_0052C300() __asm__("_func_0052C300");
 int cf_0052C3D8() __asm__("_func_0052C3D8");
@@ -2972,73 +2473,44 @@ int cf_0052C4A8() __asm__("_func_0052C4A8");
 int cf_0052C640() __asm__("_func_0052C640");
 int cf_0052C9B0() __asm__("_func_0052C9B0");
 int cf_0052CAE0() __asm__("_func_0052CAE0");
-int cf_0052CC10() __asm__("_func_0052CC10");
-int cf_0052CC90() __asm__("_func_0052CC90");
-int cf_0052CCD0() __asm__("_func_0052CCD0");
 int cf_0052CF60() __asm__("_func_0052CF60");
 int cf_0052D200() __asm__("_func_0052D200");
 int cf_0052D448() __asm__("_func_0052D448");
-int cf_0052D5A8() __asm__("_func_0052D5A8");
-int cf_0052D7E8() __asm__("_func_0052D7E8");
 int cf_0052DD60() __asm__("_func_0052DD60");
-int cf_0052DD98() __asm__("_func_0052DD98");
 int cf_0052E6D8() __asm__("_func_0052E6D8");
 int cf_0052F880() __asm__("_func_0052F880");
 int cf_0052FB78() __asm__("_func_0052FB78");
 int cf_0052FBD8() __asm__("_func_0052FBD8");
-int cf_00530F88() __asm__("_func_00530F88");
-int cf_00530F98() __asm__("_func_00530F98");
-int cf_00531040() __asm__("_func_00531040");
 int cf_00531218() __asm__("_func_00531218");
-int cf_005316D0() __asm__("_func_005316D0");
-int cf_005316F8() __asm__("_func_005316F8");
 int cf_00531738() __asm__("_func_00531738");
-int cf_00531CA8() __asm__("_func_00531CA8");
 int cf_00531F40() __asm__("_func_00531F40");
 int cf_00532588() __asm__("_func_00532588");
 int cf_00532D98() __asm__("_func_00532D98");
-int cf_00532EA0() __asm__("_func_00532EA0");
-int cf_005330A8() __asm__("_func_005330A8");
 int cf_005344F8() __asm__("_func_005344F8");
-int cf_00534990() __asm__("_func_00534990");
-int cf_00535298() __asm__("_func_00535298");
 int cf_00535780() __asm__("_func_00535780");
 int cf_00535B08() __asm__("_func_00535B08");
 int cf_00535B20() __asm__("_func_00535B20");
-int cf_00535B50() __asm__("_func_00535B50");
 int cf_00535BF0() __asm__("_func_00535BF0");
-int cf_00535CB0() __asm__("_func_00535CB0");
 int cf_00535DF0() __asm__("_func_00535DF0");
 int cf_00536308() __asm__("_func_00536308");
-int cf_00536568() __asm__("_func_00536568");
 int cf_00538068() __asm__("_func_00538068");
 int cf_005380D8() __asm__("_func_005380D8");
 int cf_00538418() __asm__("_func_00538418");
 int cf_00538530() __asm__("_func_00538530");
 int cf_00538760() __asm__("_func_00538760");
 int cf_00538BF8() __asm__("_func_00538BF8");
-int cf_00538EC8() __asm__("_func_00538EC8");
-int cf_00538EE8() __asm__("_func_00538EE8");
 int cf_00538F70() __asm__("_func_00538F70");
-int cf_00539068() __asm__("_func_00539068");
 int cf_00539528() __asm__("_func_00539528");
 int cf_0053A860() __asm__("_func_0053A860");
 int cf_0053A878() __asm__("_func_0053A878");
 int cf_0053A890() __asm__("_func_0053A890");
-int cf_0053A998() __asm__("_func_0053A998");
 int cf_0053B310() __asm__("_func_0053B310");
-int cf_0053B4E0() __asm__("_func_0053B4E0");
 int cf_0053B6E8() __asm__("_func_0053B6E8");
 int cf_0053BB70() __asm__("_func_0053BB70");
-int cf_0053BC28() __asm__("_func_0053BC28");
-int cf_0053BD78() __asm__("_func_0053BD78");
-int cf_0053C2F0() __asm__("_func_0053C2F0");
 int cf_0053EF68() __asm__("_func_0053EF68");
 int cf_0053EFA0() __asm__("_func_0053EFA0");
 int cf_00540BF8() __asm__("_func_00540BF8");
 int cf_00540EB0() __asm__("_func_00540EB0");
-int cf_00540F10() __asm__("_func_00540F10");
-int cf_00540F98() __asm__("_func_00540F98");
 int cf_005412E8() __asm__("_func_005412E8");
 int cf_00541D78() __asm__("_func_00541D78");
 int cf_00541DD8() __asm__("_func_00541DD8");
@@ -3048,17 +2520,8 @@ int cf_00547900() __asm__("_func_00547900");
 int cf_00547960() __asm__("_func_00547960");
 int cf_00549798() __asm__("_func_00549798");
 int cf_00549808() __asm__("_func_00549808");
-int cf_00549858() __asm__("_func_00549858");
 int cf_00549C40() __asm__("_func_00549C40");
-int cf_0054A370() __asm__("_func_0054A370");
-int cf_0054A8A8() __asm__("_func_0054A8A8");
-int cf_0054FB38() __asm__("_func_0054FB38");
-int cf_0054FE50() __asm__("_func_0054FE50");
-int cf_0054FE68() __asm__("_func_0054FE68");
 int cf_00550E60() __asm__("_func_00550E60");
-int cf_00552BB0() __asm__("_func_00552BB0");
-int cf_00552C30() __asm__("_func_00552C30");
-int cf_005534E0() __asm__("_func_005534E0");
 int cf_00554350() __asm__("_func_00554350");
 int cf_005543A0() __asm__("_func_005543A0");
 int cf_005543C0() __asm__("_func_005543C0");
@@ -3071,32 +2534,21 @@ int cf_005586E8() __asm__("_func_005586E8");
 int cf_00558960() __asm__("_func_00558960");
 int cf_00558DB0() __asm__("_func_00558DB0");
 int cf_00558E28() __asm__("_func_00558E28");
-int cf_00559330() __asm__("_func_00559330");
-int cf_005593F8() __asm__("_func_005593F8");
-int cf_00559470() __asm__("_func_00559470");
-int cf_00559808() __asm__("_func_00559808");
 int cf_005599D0() __asm__("_func_005599D0");
 int cf_00559A88() __asm__("_func_00559A88");
 int cf_0055A1F8() __asm__("_func_0055A1F8");
 int cf_0055A2B8() __asm__("_func_0055A2B8");
 int cf_0055A5F0() __asm__("_func_0055A5F0");
 int cf_0055A730() __asm__("_func_0055A730");
-int cf_0055A748() __asm__("_func_0055A748");
-int cf_0055A810() __asm__("_func_0055A810");
 int cf_0055A8B0() __asm__("_func_0055A8B0");
 int cf_0055ACF0() __asm__("_func_0055ACF0");
 int cf_0055B1E0() __asm__("_func_0055B1E0");
 int cf_0055C488() __asm__("_func_0055C488");
-int cf_0055C588() __asm__("_func_0055C588");
 int cf_0055C9A0() __asm__("_func_0055C9A0");
 int cf_0055CD18() __asm__("_func_0055CD18");
 int cf_0055CFE8() __asm__("_func_0055CFE8");
 int cf_0055D0B0() __asm__("_func_0055D0B0");
-int cf_0055D148() __asm__("_func_0055D148");
 int cf_0055D1C0() __asm__("_func_0055D1C0");
-int cf_0055D200() __asm__("_func_0055D200");
-int cf_0055D240() __asm__("_func_0055D240");
-int cf_0055D280() __asm__("_func_0055D280");
 int cf_0055D2C0() __asm__("_func_0055D2C0");
 int cf_0055D300() __asm__("_func_0055D300");
 int cf_0055D340() __asm__("_func_0055D340");
@@ -3113,11 +2565,8 @@ int cf_0055EFC8() __asm__("_func_0055EFC8");
 int cf_0055F150() __asm__("_func_0055F150");
 int cf_0055F198() __asm__("_func_0055F198");
 int cf_0055F1F0() __asm__("_func_0055F1F0");
-int cf_0055FB40() __asm__("_func_0055FB40");
 int cf_0055FBA8() __asm__("_func_0055FBA8");
-int cf_00561F68() __asm__("_func_00561F68");
 int cf_005621C0() __asm__("_func_005621C0");
-int cf_00562778() __asm__("_func_00562778");
 int cf_00563158() __asm__("_func_00563158");
 int cf_005636E8() __asm__("_func_005636E8");
 int cf_00563748() __asm__("_func_00563748");
@@ -3130,16 +2579,9 @@ int cf_00567EC0() __asm__("_func_00567EC0");
 int cf_005684E0() __asm__("_func_005684E0");
 int cf_0056DE38() __asm__("_func_0056DE38");
 int cf_0056E490() __asm__("_func_0056E490");
-int cf_0056F4D8() __asm__("_func_0056F4D8");
-int cf_0056F568() __asm__("_func_0056F568");
-int cf_00570128() __asm__("_func_00570128");
-int cf_00570250() __asm__("_func_00570250");
-int cf_00570410() __asm__("_func_00570410");
-int cf_00570BB0() __asm__("_func_00570BB0");
 int cf_00572930() __asm__("_func_00572930");
 int cf_00572C90() __asm__("_func_00572C90");
 int cf_00574D78() __asm__("_func_00574D78");
-int cf_00574DA8() __asm__("_func_00574DA8");
 int cf_00575098() __asm__("_func_00575098");
 int cf_00575DA0() __asm__("_func_00575DA0");
 int cf_00575DC8() __asm__("_func_00575DC8");
@@ -3147,7 +2589,6 @@ int cf_00575E60() __asm__("_func_00575E60");
 int cf_00576100() __asm__("_func_00576100");
 int cf_00576140() __asm__("_func_00576140");
 int cf_00576788() __asm__("_func_00576788");
-int cf_005767A8() __asm__("_func_005767A8");
 int cf_005767C0() __asm__("_func_005767C0");
 int cf_005767E0() __asm__("_func_005767E0");
 int cf_005769F0() __asm__("_func_005769F0");
@@ -3167,7 +2608,6 @@ int cf_005788B8() __asm__("_func_005788B8");
 int cf_00578968() __asm__("_func_00578968");
 int cf_00578B10() __asm__("_func_00578B10");
 int cf_00578B50() __asm__("_func_00578B50");
-int cf_00578CB0() __asm__("_func_00578CB0");
 int cf_00578CF0() __asm__("_func_00578CF0");
 int cf_005790B0() __asm__("_func_005790B0");
 int cf_005792E8() __asm__("_func_005792E8");
@@ -3180,12 +2620,6 @@ int cf_0057A090() __asm__("_func_0057A090");
 int cf_0057AB48() __asm__("_func_0057AB48");
 int cf_0057AB80() __asm__("_func_0057AB80");
 int cf_0057B1A8() __asm__("_func_0057B1A8");
-int cf_0057B850() __asm__("_func_0057B850");
-int cf_0057C718() __asm__("_func_0057C718");
-int cf_0057C808() __asm__("_func_0057C808");
-int cf_0057C8B0() __asm__("_func_0057C8B0");
-int cf_0057CB00() __asm__("_func_0057CB00");
-int cf_0057CB80() __asm__("_func_0057CB80");
 int cf_0057D008() __asm__("_func_0057D008");
 int cf_0057D118() __asm__("_func_0057D118");
 int cf_0057D1F0() __asm__("_func_0057D1F0");
@@ -3199,7 +2633,6 @@ int cf_0057D9C0() __asm__("_func_0057D9C0");
 int cf_0057DA20() __asm__("_func_0057DA20");
 int cf_0057F238() __asm__("_func_0057F238");
 int cf_0057F260() __asm__("_func_0057F260");
-int cf_0057F480() __asm__("_func_0057F480");
 int cf_0057F578() __asm__("_func_0057F578");
 int cf_0057F6F8() __asm__("_func_0057F6F8");
 int cf_0057F768() __asm__("_func_0057F768");
@@ -3208,7 +2641,6 @@ int cf_0057FA38() __asm__("_func_0057FA38");
 int cf_0057FA98() __asm__("_func_0057FA98");
 int cf_0057FB50() __asm__("_func_0057FB50");
 int cf_0057FB88() __asm__("_func_0057FB88");
-int cf_00583DF8() __asm__("_func_00583DF8");
 int cf_0058BCB0() __asm__("_func_0058BCB0");
 int cf_0058C740() __asm__("_func_0058C740");
 int cf_0058F2D0() __asm__("_func_0058F2D0");
@@ -3268,18 +2700,14 @@ int cf_005983B8() __asm__("_func_005983B8");
 int cf_00598480() __asm__("_func_00598480");
 int cf_005985C8() __asm__("_func_005985C8");
 int cf_00598740() __asm__("_func_00598740");
-int cf_00599788() __asm__("_func_00599788");
 int cf_0059AC68() __asm__("_func_0059AC68");
 int cf_0059AFE8() __asm__("_func_0059AFE8");
 int cf_0059B038() __asm__("_func_0059B038");
 int cf_0059B930() __asm__("_func_0059B930");
 int cf_0059BB00() __asm__("_func_0059BB00");
 int cf_0059BB88() __asm__("_func_0059BB88");
-int cf_0059C720() __asm__("_func_0059C720");
-int cf_0059CC60() __asm__("_func_0059CC60");
 int cf_0059D2A0() __asm__("_func_0059D2A0");
 int cf_005A2E68() __asm__("_func_005A2E68");
-int cf_005A2F88() __asm__("_func_005A2F88");
 int cf_005A3130() __asm__("_func_005A3130");
 int cf_005A3140() __asm__("_func_005A3140");
 int cf_005A32F0() __asm__("_func_005A32F0");
@@ -3294,8 +2722,6 @@ int cf_005A48D8() __asm__("_func_005A48D8");
 int cf_005A5DC8() __asm__("_func_005A5DC8");
 int cf_005A609C() __asm__("_func_005A609C");
 int cf_005A6AB0() __asm__("_func_005A6AB0");
-int cf_005A6DC8() __asm__("_func_005A6DC8");
-int cf_005A7170() __asm__("_func_005A7170");
 int cf_005A75D0() __asm__("_func_005A75D0");
 int cf_005A8340() __asm__("_func_005A8340");
 int cf_005AAB30() __asm__("_func_005AAB30");
@@ -3323,7 +2749,6 @@ int cf_005B2258() __asm__("_func_005B2258");
 int cf_005B2348() __asm__("_func_005B2348");
 int cf_005B27C8() __asm__("_func_005B27C8");
 int cf_005B27F8() __asm__("_func_005B27F8");
-int cf_005B28F0() __asm__("_func_005B28F0");
 int cf_005B6638() __asm__("_func_005B6638");
 int cf_005B6840() __asm__("_func_005B6840");
 int cf_005B68D0() __asm__("_func_005B68D0");
@@ -3369,7 +2794,6 @@ int cf_005C2560() __asm__("_func_005C2560");
 int cf_005C2630() __asm__("_func_005C2630");
 int cf_005C2A10() __asm__("_func_005C2A10");
 int cf_005C2A50() __asm__("_func_005C2A50");
-int cf_005C5028() __asm__("_func_005C5028");
 int cf_005C54F0() __asm__("_func_005C54F0");
 int cf_005C5690() __asm__("_func_005C5690");
 int cf_005C5790() __asm__("_func_005C5790");
@@ -3386,15 +2810,11 @@ int cf_005C6D40() __asm__("_func_005C6D40");
 int cf_005C6DA8() __asm__("_func_005C6DA8");
 int cf_005C6F48() __asm__("_func_005C6F48");
 int cf_005C6FC8() __asm__("_func_005C6FC8");
-int cf_005C7068() __asm__("_func_005C7068");
 int cf_005C9B50() __asm__("_func_005C9B50");
 int cf_005C9B90() __asm__("_func_005C9B90");
 int cf_005C9BD0() __asm__("_func_005C9BD0");
 int cf_005CAD00() __asm__("_func_005CAD00");
 int cf_005CB0E0() __asm__("_func_005CB0E0");
-int cf_005CB368() __asm__("_func_005CB368");
-int cf_005CB5A0() __asm__("_func_005CB5A0");
-int cf_005CD320() __asm__("_func_005CD320");
 int cf_005CDD18() __asm__("_func_005CDD18");
 int cf_005CDD50() __asm__("_func_005CDD50");
 int cf_005CDD80() __asm__("_func_005CDD80");
@@ -3420,10 +2840,6 @@ int cf_005D77D8() __asm__("_func_005D77D8");
 int cf_005D8210() __asm__("_func_005D8210");
 int cf_005D8260() __asm__("_func_005D8260");
 int cf_005D8300() __asm__("_func_005D8300");
-int cf_005D84B0() __asm__("_func_005D84B0");
-int cf_005DA9E8() __asm__("_func_005DA9E8");
-int cf_005DAE00() __asm__("_func_005DAE00");
-int cf_005DAF98() __asm__("_func_005DAF98");
 int cf_005DB330() __asm__("_func_005DB330");
 int cf_005DC030() __asm__("_func_005DC030");
 int cf_005DC3F8() __asm__("_func_005DC3F8");
@@ -3433,14 +2849,12 @@ int cf_005DEAC8() __asm__("_func_005DEAC8");
 int cf_005DEB18() __asm__("_func_005DEB18");
 int cf_005E7630() __asm__("_func_005E7630");
 int cf_005E7668() __asm__("_func_005E7668");
-int cf_005E7F28() __asm__("_func_005E7F28");
 int cf_005EB460() __asm__("_func_005EB460");
 int cf_005EC228() __asm__("_func_005EC228");
 int cf_005EC5E0() __asm__("_func_005EC5E0");
 int cf_005EEAF0() __asm__("_func_005EEAF0");
 int cf_005EEB70() __asm__("_func_005EEB70");
 int cf_005EFEA0() __asm__("_func_005EFEA0");
-int cf_005F0970() __asm__("_func_005F0970");
 int cf_005F1AE0() __asm__("_func_005F1AE0");
 int cf_005F2020() __asm__("_func_005F2020");
 int cf_005F2690() __asm__("_func_005F2690");
@@ -3449,4386 +2863,22 @@ int cf_005F5010() __asm__("_func_005F5010");
 int cf_005F5040() __asm__("_func_005F5040");
 int cf_005F5230() __asm__("_func_005F5230");
 int cf_005F5268() __asm__("_func_005F5268");
-int cf_005FBDD0() __asm__("_func_005FBDD0");
 int cf_005FD308() __asm__("_func_005FD308");
-int cf_005FE3A0() __asm__("_func_005FE3A0");
 int cf_006002F8() __asm__("_func_006002F8");
-int cf_00605A98() __asm__("_func_00605A98");
 int cf_00605EA8() __asm__("_func_00605EA8");
 int cf_00605F40() __asm__("_func_00605F40");
 int cf_00606020() __asm__("_func_00606020");
 int cf_00607A80() __asm__("_func_00607A80");
 int cf_006083D0() __asm__("_func_006083D0");
 int cf_00608D98() __asm__("_func_00608D98");
-int cf_00609DF8() __asm__("_func_00609DF8");
 int cf_0060A200() __asm__("_func_0060A200");
 int cf_0060A238() __asm__("_func_0060A238");
-int cf_0060C130() __asm__("_func_0060C130");
 int cf_0060D830() __asm__("_func_0060D830");
-int cf_0060D9A0() __asm__("_func_0060D9A0");
-int cf_0060DA68() __asm__("_func_0060DA68");
-int cf_0060DC18() __asm__("_func_0060DC18");
-int cf_0060DD00() __asm__("_func_0060DD00");
 int cf_0060E250() __asm__("_func_0060E250");
-int cf_006112C0() __asm__("_func_006112C0");
-
-/* RaceSoundStop (0x00393528) */
-int gr_00393528_631(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSoundStop");
-int gr_00393528_631(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSoundStop");
-    char fr[16] __attribute__((aligned(16)));
-L_00393528:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = ra;
-    v0 = cf_00463540(a0, a1, a2, a3, t0, t1, t2, t3);
-    ra = *(int *)(sp + 0);
-    return v0;
-    return v0;
-}
-
-/* func_00393D20 (0x00393D20) */
-int gr_00393D20_632(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00393D20");
-int gr_00393D20_632(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_00393D20");
-    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0, f25 = 0, f26 = 0, f27 = 0, f28 = 0, f29 = 0, f30 = 0;
-    int h_v0 = 0;
-    char fr[560] __attribute__((aligned(16)));
-L_00393D20:;
-    sp = (int)fr;
-    *(int *)(sp + 360) = a0;
-    a0 = -1;
-    *(int *)(sp + 384) = s0;
-    s0 = a1;
-    *(int *)(sp + 392) = s1;
-    s0 = (int)((unsigned)s0 << 2);
-    *(int *)(sp + 400) = s2;
-    *(int *)(sp + 408) = s3;
-    s3 = 0;
-    *(int *)(sp + 416) = s4;
-    *(int *)(sp + 424) = s5;
-    *(int *)(sp + 432) = s6;
-    s6 = t0;
-    *(int *)(sp + 440) = s7;
-    s7 = a2;
-    *(int *)(sp + 448) = fp;
-    fp = 7;
-    *(int *)(sp + 544) = f30;
-    *(int *)(sp + 536) = f29;
-    *(int *)(sp + 520) = f27;
-    *(int *)(sp + 512) = f26;
-    *(int *)(sp + 480) = f22;
-    *(int *)(sp + 472) = f21;
-    *(int *)(sp + 464) = f20;
-    *(int *)(sp + 364) = a3;
-    *(int *)(sp + 456) = ra;
-    *(int *)(sp + 528) = f28;
-    *(int *)(sp + 504) = f25;
-    *(int *)(sp + 496) = f24;
-    *(int *)(sp + 488) = f23;
-    *(int *)(sp + 368) = t1;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = *(int *)(sp + 360);
-    a0 = sp;
-    at = 0x3A830000;
-    at = at | 4718;
-    f20 = at;
-    v0 = *(int *)(v1 + 116); h_v0 = v0 >> 31;
-    f21 = 0;
-    v1 = *(int *)(v0 + 96);
-    at = 0x40E00000;
-    f22 = at;
-    v0 = *(int *)(v1 + 8); h_v0 = v0 >> 31;
-    s0 = s0 + v0;
-    s1 = *(int *)(s0 + 0);
-    s4 = *(int *)(s1 + 10368);
-    v0 = cf_00364760(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s2 = sp + 16;
-    s0 = s1 + 32;
-    a0 = s2;
-    v0 = cf_00343490(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = s0;
-    a0 = sp;
-    a2 = s2;
-    v0 = cf_00364868(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s5 = *(int *)(s1 + 24);
-    a0 = s0;
-    v0 = cf_00445D90(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s0;
-    f0 = v0;
-    f0 = FI((float)f0);
-    f27 = FI(FL(f0) * FL(f20));
-    v0 = cf_00445DC0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f0 = v0;
-    f0 = FI((float)f0);
-    a0 = s0;
-    f26 = FI(FL(f0) * FL(f20));
-    v0 = cf_00445DF0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f0 = v0;
-    f0 = FI((float)f0);
-    a0 = s5;
-    f30 = FI(FL(f0) * FL(f20));
-    f0 = FI(cff_003F36B8(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = s5;
-    f0 = FI(cff_003F36C8(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = s5;
-    a1 = 0;
-    f0 = FI(cff_00344C88(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = 0;
-    a0 = sp;
-    f12 = f21;
-    f13 = f21;
-    f20 = f0;
-    f0 = FI(cff_00364BB0(a0, a1, f12, f13, a2, a3, t0, t1));
-    a1 = 0;
-    v0 = sp + 48; h_v0 = v0 >> 31;
-    a2 = 128;
-    a3 = 128;
-    a0 = v0;
-    f29 = FI(FL(f20) - FL(f0));
-    v0 = cf_001052E0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = sp + 48;
-    a0 = v1;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f21;
-    at = 0x3F800000;
-    f15 = at;
-    f13 = f12;
-    f14 = f12;
-    v0 = cf_004A3040(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 6;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 5;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 8;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = fp - s3; h_v0 = v0 >> 31;
-L_00393EE8:;
-    at = 0x3F800000;
-    f15 = at;
-    f12 = v0;
-    f12 = FI((float)f12);
-    f12 = FI(FDIV(FL(f12), FL(f22)));
-    f13 = f12;
-    f14 = f12;
-    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    a1 = (int)((unsigned)s3 << 3);
-    a0 = 0;
-    a2 = 128;
-    a3 = a1 + 8;
-    s3 = s3 + 1;
-    v0 = cf_004A6140(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = s3 < 8; h_v0 = v0 >> 31;
-    { int c_ = v0 != 0; v0 = fp - s3; h_v0 = v0 >> 31; if (c_) goto L_00393EE8; }
-    v0 = sp + 48; h_v0 = v0 >> 31;
-    v1 = sp + 112;
-    a1 = v1;
-    a0 = v0;
-    v0 = cf_00105930(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 0;
-    v0 = *(int *)(sp + 364); h_v0 = v0 >> 31;
-    s3 = sp + 160;
-    a3 = (int)((unsigned)s6 << 1);
-    a0 = s3;
-    f24 = 0;
-    a2 = (int)((unsigned)v0 << 1);
-    v0 = cf_001052E0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = s3;
-    fp = sp + 224;
-    a2 = 49;
-    at = 0x3F800000;
-    f28 = at;
-    a0 = fp;
-    v0 = cf_00105338(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = fp;
-    v0 = cf_00105708(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f24;
-    f13 = f24;
-    f14 = f24;
-    f15 = f28;
-    v0 = cf_004A3040(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    f12 = f28;
-    v0 = cf_004A3088(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    s0 = *(int *)(sp + 168);
-    v0 = cf_00105818(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s1 = v0;
-    a0 = 0;
-    a3 = s1;
-    a1 = 0;
-    a2 = s0;
-    { long long r_ = ((long long (*)(int, int, int, int))cf_004A2D20)(a0, a1, a2, a3); v0 = (int)r_; h_v0 = (int)(r_ >> 32); }
-    v1 = *(int *)(sp + 368);
-    { int c_ = v1 == 0;  if (c_) goto L_00394100; }
-    f21 = s0;
-    f21 = FI((float)f21);
-    a0 = 1;
-    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = 0 - s0; h_v0 = v0 >> 31;
-    v1 = 0 - s1;
-    f12 = v0;
-    f12 = FI((float)f12);
-    at = 0x3F000000;
-    f15 = at;
-    f14 = v1;
-    f14 = FI((float)f14);
-    at = 0x41A00000;
-    f17 = at;
-    f20 = s1;
-    f20 = FI((float)f20);
-    f16 = f24;
-    f13 = FI(FL(f21) * FL(f15));
-    f12 = FI(FL(f12) * FL(f15));
-    f14 = FI(FL(f14) * FL(f15));
-    f15 = FI(FL(f20) * FL(f15));
-    v0 = cf_004A5A90(f12, f13, f14, f15, f16, f17, a0, a1); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f1 = FI(FDIV(FL(f21), FL(f20)));
-    f0 = FI(FDIV(FL(f27), FL(f26)));
-    fcc = FL(f0) < FL(f1);
-    { int c_ = !fcc;  if (c_) goto L_00394098; }
-    f1 = FI(FDIV(FL(f20), FL(f26)));
-    { int c_ = 0 == 0;  if (c_) goto L_003940A4; }
-L_00394098:;
-    f1 = FI(FDIV(FL(f21), FL(f27)));
-L_003940A4:;
-    at = 0x3F590000;
-    at = at | 39321;
-    f0 = at;
-    f12 = FI(FL(f1) * FL(f0));
-    at = 0x3F800000;
-    f14 = at;
-    f13 = f12;
-    v0 = cf_004A7890(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    at = 0x3F000000;
-    f13 = at;
-    f12 = 0;
-    f13 = FI(FL(f26) * FL(f13));
-    at = 0xC1200000;
-    f14 = at;
-    f13 = FI(FL(f29) - FL(f13));
-    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    at = 0x42B40000;
-    f12 = at;
-    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    { int c_ = 0 == 0; a0 = *(int *)(sp + 360); if (c_) goto L_003942E8; }
-L_00394100:;
-    f23 = s0;
-    f23 = FI((float)f23);
-    a0 = 1;
-    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    at = 0x3E200000;
-    at = at | 50330;
-    f12 = at;
-    f20 = s6;
-    f20 = FI((float)f20);
-    at = 0x3F000000;
-    f21 = at;
-    f0 = FI(cff_0057D380(f12, a0, a1, a2, a3, t0, t1, t2));
-    f15 = s1;
-    f15 = FI((float)f15);
-    v1 = 0 - s1;
-    v0 = 0 - s0; h_v0 = v0 >> 31;
-    f12 = v0;
-    f12 = FI((float)f12);
-    at = 0x3C230000;
-    at = at | 55050;
-    f16 = at;
-    f14 = v1;
-    f14 = FI((float)f14);
-    at = 0x431E0000;
-    f25 = at;
-    f22 = FI(FDIV(FL(f15), FL(f0)));
-    f13 = FI(FL(f23) * FL(f21));
-    f15 = FI(FL(f15) * FL(f21));
-    f12 = FI(FL(f12) * FL(f21));
-    f14 = FI(FL(f14) * FL(f21));
-    f17 = FI(FL(f22) + FL(f13));
-    f18 = f22;
-    v0 = cf_004A59B8(f12, f13, f14, f15, f16, f17, f18, a0); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    at = 0x41F00000;
-    f0 = at;
-    f14 = f22 ^ (int)0x80000000;
-    at = 0x3D000000;
-    f1 = at;
-    f12 = f24;
-    f20 = FI(FL(f20) * FL(f0));
-    f13 = f24;
-    f20 = FI(FL(f20) * FL(f1));
-    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    f12 = f20;
-    f13 = f20;
-    f23 = FI(FDIV(FL(f23), FL(f20)));
-    f14 = f20;
-    v0 = cf_004A7890(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    f13 = FI(FL(f26) * FL(f21));
-    f12 = f24;
-    f14 = f24;
-    f13 = FI(FL(f29) - FL(f13));
-    f23 = FI(FL(f23) * FL(f21));
-    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    f13 = FI(FL(f27) * FL(f21));
-    f3 = FI(FL(f30) * FL(f21));
-    f0 = FI(FL(f23) * FL(f23));
-    f2 = FI(FL(f13) * FL(f13));
-    f1 = FI(FL(f3) * FL(f3));
-    f4 = FI(FL(f1) + FL(f2));
-    f0 = FI(FL(f4) - FL(f0));
-    fcc = FL(f24) < FL(f0);
-    { int c_ = !fcc;  if (c_) goto L_003942CC; }
-    f1 = FI(FSQRT(FL(f0)));
-    f23 = FI(FL(f3) * FL(f23));
-    f1 = FI(FL(f13) * FL(f1));
-    f0 = FI(FL(f23) + FL(f1));
-    f12 = FI(FDIV(FL(f0), FL(f4)));
-    fcc = FL(f28) < FL(f12);
-    if (fcc) { f0 = FI(FL(f23) - FL(f1)); goto L_0039426C; }
-    goto L_00394254;
-L_00394254:;
-    at = 0xBF800000;
-    f0 = at;
-    fcc = FL(f12) < FL(f0);
-    { int c_ = !fcc;  if (c_) goto L_00394278; }
-    f0 = FI(FL(f23) - FL(f1));
-L_0039426C:;
-    f12 = FI(FDIV(FL(f0), FL(f4)));
-L_00394278:;
-    f0 = FI(cff_00393CF0(f12, a0, a1, a2, a3, t0, t1, t2));
-    at = 0x43B40000;
-    f1 = at;
-    at = 0x40C90000;
-    at = at | 4058;
-    f3 = at;
-    f0 = FI(FL(f0) * FL(f1));
-    at = 0x3F860000;
-    at = at | 26214;
-    f1 = at;
-    at = 0x43340000;
-    f2 = at;
-    f0 = FI(FDIV(FL(f0), FL(f3)));
-    f2 = FI(FL(f2) - FL(f0));
-    f2 = FI(FL(f2) * FL(f1));
-    fcc = FL(f25) < FL(f2);
-    if (fcc) { f25 = f2; goto L_003942CC; }
-    goto L_003942CC;
-L_003942CC:;
-    at = 0x40000000;
-    f12 = at;
-    v0 = cf_004A7988(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    f12 = f25;
-    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a0 = *(int *)(sp + 360);
-L_003942E8:;
-    s1 = (int)((unsigned)s6 << 1);
-    f20 = 0;
-    s6 = 7;
-    v0 = cf_00394A10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 5;
-    v0 = *(int *)(sp + 364); h_v0 = v0 >> 31;
-    f23 = f20;
-    at = 0x3F800000;
-    f22 = at;
-    f24 = s1;
-    f24 = FI((float)f24);
-    s2 = (int)((unsigned)v0 << 1);
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f20;
-    f13 = f22;
-    v0 = cf_004A40B0(f12, f13, a0, a1, a2, a3, t0, t1); h_v0 = v0 >> 31;
-    v0 = *(int *)(s4 + 8); h_v0 = v0 >> 31;
-    f25 = s2;
-    f25 = FI((float)f25);
-    v0 = v0 + 24; h_v0 = v0 >> 31;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s4 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    v0 = *(int *)(s4 + 8); h_v0 = v0 >> 31;
-    a1 = 0;
-    v0 = v0 + 64; h_v0 = v0 >> 31;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s4 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    v0 = *(int *)(s5 + 8); h_v0 = v0 >> 31;
-    v1 = *(int *)(v0 + 4);
-    s0 = *(int *)(v1 + 128);
-    f21 = *(int *)(s0 + 88);
-    *(int *)(s0 + 88) = f20;
-    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f20;
-    f13 = f29 ^ (int)0x80000000;
-    f14 = f20;
-    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004567D0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f20;
-    f13 = f20;
-    f14 = f20;
-    f15 = f22;
-    v0 = cf_004523E8(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    f12 = f22;
-    v0 = cf_00452408(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 5;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(s4 + 8); h_v0 = v0 >> 31;
-    f12 = f20;
-    a2 = 1;
-    v0 = v0 + 200; h_v0 = v0 >> 31;
-    a3 = 0;
-    a0 = *(short *)(v0 + 0);
-    a1 = 0;
-    v1 = *(int *)(v0 + 4);
-    a0 = s4 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); } h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004567D0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s6 = s6 + -1;
-    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    *(int *)(s0 + 88) = f21;
-    a0 = 0x80000000;
-    v0 = cf_004A3078(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    a1 = 255;
-    v0 = cf_004A6F10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    a2 = s2;
-    a3 = s1;
-    a1 = 0;
-    v0 = cf_004A6140(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    a1 = 0;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    a1 = 0;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 5;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A26F0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 7;
-    f12 = f20;
-    v0 = cf_004A2750(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 1;
-    a1 = 255;
-    v0 = cf_004A6F10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f21 = *(int *)(sp + 168);
-    f21 = FI((float)f21);
-    a0 = s3;
-    v0 = cf_00105818(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = *(int *)(sp + 176);
-    f15 = v0;
-    f15 = FI((float)f15);
-    a0 = *(int *)(sp + 184);
-    f13 = f20;
-    v0 = *(int *)(sp + 180); h_v0 = v0 >> 31;
-    f16 = v1;
-    f16 = FI((float)f16);
-    a1 = *(int *)(sp + 188);
-    v1 = v1 + a0;
-    f17 = v0;
-    f17 = FI((float)f17);
-    f14 = f21;
-    v0 = v0 + a1; h_v0 = v0 >> 31;
-    f18 = v1;
-    f18 = FI((float)f18);
-    f19 = v0;
-    f19 = FI((float)f19);
-    f12 = f20;
-    v0 = cf_004A6788(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004A26F0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0x00FF0000;
-    a0 = a0 | 65535;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0xFF000000;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0x80000000;
-    v0 = cf_004A3078(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = -1;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(s4 + 8); h_v0 = v0 >> 31;
-    v1 = sp + 112;
-    v0 = v0 + 168; h_v0 = v0 >> 31;
-    a1 = v1;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s4 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    v0 = *(int *)(s4 + 8); h_v0 = v0 >> 31;
-    f12 = f20;
-    a1 = 0;
-    v0 = v0 + 184; h_v0 = v0 >> 31;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s4 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); } h_v0 = v0 >> 31;
-    a0 = 0;
-    a1 = 255;
-    v0 = cf_004A6F10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    a1 = 0;
-    a2 = s2;
-    a3 = s1;
-    v0 = cf_004A6140(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 6;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 5;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 8;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f22;
-    f13 = f22;
-    f14 = f22;
-    f15 = f22;
-    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    a0 = 0xFF000000;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f22;
-    at = 0x40000000;
-    f15 = at;
-    f13 = f12;
-    f14 = f12;
-    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    v0 = cf_004A4910(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-L_00394638:;
-    f12 = f23;
-    f13 = f23;
-    f14 = f25;
-    f15 = f24;
-    f16 = f23;
-    f17 = f23;
-    f18 = f25;
-    f19 = f24;
-    v0 = cf_004A6668(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    if (s6 >= 0) { s6 = s6 + -1; goto L_00394638; }
-    goto L_00394664;
-L_00394664:;
-    at = 0x3F800000;
-    f12 = at;
-    f13 = f12;
-    f14 = f12;
-    f15 = f12;
-    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    at = 0x3F000000;
-    f12 = at;
-    a0 = 5;
-    v0 = cf_004A2858(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0xFF000000;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0;
-    a1 = 0;
-    a2 = s2;
-    a3 = s1;
-    v0 = cf_004A6140(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(sp + 368); h_v0 = v0 >> 31;
-    if (v0 == 0) { s4 = sp + 288; goto L_003946E0; }
-    goto L_003946CC;
-L_003946CC:;
-    a0 = -1;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    { int c_ = 0 == 0;  if (c_) goto L_00394900; }
-L_003946E0:;
-    a2 = 0;
-    a1 = s3;
-    a0 = s4;
-    v0 = cf_00105338(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s4;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f23;
-    f13 = f23;
-    f14 = f23;
-    at = 0x40C80000;
-    at = at | 62914;
-    f24 = at;
-    f15 = f23;
-    v0 = cf_004A3040(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
-    a0 = 1;
-    v0 = cf_004A3230(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    at = 0x3F480000;
-    at = at | 62914;
-    f22 = at;
-    a1 = 0;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    a1 = 0;
-    f20 = f23;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 4;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 6;
-    a1 = 64;
-    s0 = 0;
-    v0 = cf_004A28B8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-L_00394768:;
-    f21 = 0;
-L_00394770:;
-    { int c_ = s0 != 0; f12 = f21; if (c_) goto L_00394788; }
-    fcc = FL(f21) == FL(f20);
-    if (!fcc) { f21 = FI(FL(f21) + FL(f22)); goto L_003947EC; }
-    goto L_00394784;
-L_00394784:;
-    f12 = f21;
-L_00394788:;
-    a0 = sp + 352;
-    a1 = sp + 356;
-    v0 = cf_0057D8A0(a0, a1, f12, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    f1 = s0;
-    f1 = FI((float)f1);
-    f2 = *(int *)(sp + 352);
-    f14 = s2;
-    f14 = FI((float)f14);
-    f0 = *(int *)(sp + 356);
-    f15 = s1;
-    f15 = FI((float)f15);
-    f16 = f20;
-    f17 = f20;
-    f0 = FI(FL(f0) * FL(f1));
-    f2 = FI(FL(f2) * FL(f1));
-    f18 = f14;
-    f19 = f15;
-    f13 = f0;
-    *(int *)(sp + 356) = f0;
-    f12 = f2;
-    f15 = FI(FL(f15) + FL(f13));
-    f14 = FI(FL(f14) + FL(f12));
-    *(int *)(sp + 352) = f2;
-    v0 = cf_004A6668(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    f21 = FI(FL(f21) + FL(f22));
-L_003947EC:;
-    fcc = FL(f21) < FL(f24);
-    { int c_ = fcc;  if (c_) goto L_00394770; }
-    s0 = s0 + 2;
-    v0 = s0 < 4; h_v0 = v0 >> 31;
-    { int c_ = v0 != 0;  if (c_) goto L_00394768; }
-    at = 0x3F000000;
-    f21 = at;
-    a0 = 4;
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = -1;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    f22 = 0;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f14 = s2;
-    f14 = FI((float)f14);
-    f15 = s1;
-    f15 = FI((float)f15);
-    f16 = f21;
-    f17 = f21;
-    f12 = f22;
-    f13 = f22;
-    f24 = FI(FL(f14) + FL(f21));
-    f23 = FI(FL(f15) + FL(f21));
-    f18 = f24;
-    f19 = f23;
-    v0 = cf_004A6668(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    a0 = s7;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s4;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0xFF000000;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f20 = *(int *)(s7 + 8);
-    f20 = FI((float)f20);
-    a0 = s7;
-    v0 = cf_00105818(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = f22;
-    f15 = v0;
-    f15 = FI((float)f15);
-    f16 = f21;
-    f13 = f12;
-    f14 = f20;
-    f18 = f24;
-    f19 = f23;
-    f17 = f16;
-    v0 = cf_004A6668(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    a0 = 0x00FF0000;
-    a0 = a0 | 65535;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s4;
-    a1 = 2;
-    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-L_00394900:;
-    a0 = s3;
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s7;
-    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 3;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 2;
-    a1 = 1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f20 = *(int *)(s7 + 8);
-    f20 = FI((float)f20);
-    a0 = s7;
-    v0 = cf_00105818(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f12 = 0;
-    f18 = s2;
-    f18 = FI((float)f18);
-    at = 0x3F000000;
-    f16 = at;
-    f19 = s1;
-    f19 = FI((float)f19);
-    f14 = f20;
-    f15 = v0;
-    f15 = FI((float)f15);
-    f13 = f12;
-    f17 = f16;
-    f18 = FI(FL(f18) + FL(f16));
-    f19 = FI(FL(f19) + FL(f16));
-    v0 = cf_004A6668(f12, f13, f14, f15, f16, f17, f18, f19); h_v0 = v0 >> 31;
-    a0 = -1;
-    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = fp;
-    a1 = 2;
-    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3;
-    a1 = 2;
-    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 2;
-    v1 = sp + 48;
-    a0 = v1;
-    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 2;
-    a0 = sp;
-    v0 = cf_003647A0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s0 = *(int *)(sp + 384);
-    s1 = *(int *)(sp + 392);
-    s2 = *(int *)(sp + 400);
-    s3 = *(int *)(sp + 408);
-    s4 = *(int *)(sp + 416);
-    s5 = *(int *)(sp + 424);
-    s6 = *(int *)(sp + 432);
-    s7 = *(int *)(sp + 440);
-    fp = *(int *)(sp + 448);
-    ra = *(int *)(sp + 456);
-    f30 = *(int *)(sp + 544);
-    f29 = *(int *)(sp + 536);
-    f28 = *(int *)(sp + 528);
-    f27 = *(int *)(sp + 520);
-    f26 = *(int *)(sp + 512);
-    f25 = *(int *)(sp + 504);
-    f24 = *(int *)(sp + 496);
-    f23 = *(int *)(sp + 488);
-    f22 = *(int *)(sp + 480);
-    f21 = *(int *)(sp + 472);
-    f20 = *(int *)(sp + 464);
-    return v0;
-    return v0;
-}
-
-/* RaceCourse__structor_0 (0x00394C20) */
-int gr_00394C20_633(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceCourse__structor_0");
-int gr_00394C20_633(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceCourse__structor_0");
-    char fr[16] __attribute__((aligned(16)));
-L_00394C20:;
-    sp = (int)fr;
-    v0 = 0x00680000;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    v0 = v0 + -7720;
-    *(int *)(sp + 8) = ra;
-    *(int *)(s0 + 0) = 0;
-    a0 = s0 + 28;
-    *(int *)(s0 + 184) = v0;
-    *(int *)(s0 + 4) = 0;
-    *(int *)(s0 + 8) = 0;
-    *(int *)(s0 + 12) = 0;
-    *(int *)(s0 + 16) = 0;
-    *(int *)(s0 + 20) = 0;
-    *(int *)(s0 + 24) = 0;
-    v0 = cf_003D5848(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 140;
-    v0 = cf_004072E0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = s0 + 148;
-    *(int *)(v1 + 4) = s0;
-    v0 = 0x00680000;
-    v0 = v0 + -7696;
-    a0 = -1;
-    *(int *)(v1 + 0) = v0;
-    *(int *)(s0 + 176) = a0;
-    *(int *)(s0 + 172) = 0;
-    *(int *)(s0 + 180) = 0;
-    *(int *)(s0 + 156) = 0;
-    *(int *)(s0 + 160) = 0;
-    *(int *)(s0 + 164) = 0;
-    *(int *)(s0 + 168) = 0;
-    ra = *(int *)(sp + 8);
-    s0 = *(int *)(sp + 0);
-    return v0;
-    return v0;
-}
-
-/* RaceCourse__structor_1 (0x00394CB0) */
-int gr_00394CB0_634(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceCourse__structor_1");
-int gr_00394CB0_634(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceCourse__structor_1");
-    char fr[32] __attribute__((aligned(16)));
-L_00394CB0:;
-    sp = (int)fr;
-    v0 = 0x00680000;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    v0 = v0 + -7720;
-    *(int *)(sp + 8) = s1;
-    *(int *)(sp + 16) = ra;
-    s1 = a1;
-    *(int *)(s0 + 184) = v0;
-    s1 = s1 & 1;
-    v0 = cf_00394E70(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = s0 + 148;
-    v0 = 0x00680000;
-    a0 = v1;
-    v0 = v0 + -7696;
-    a1 = 0;
-    *(int *)(v1 + 0) = v0;
-    v0 = cf_004574A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 140;
-    a1 = 2;
-    v0 = cf_004072F0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 28;
-    a1 = 2;
-    v0 = cf_003D58C0(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = s1 == 0; a0 = s0; if (c_) goto L_00394D30; }
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    v0 = cf_005C1628(a0, a1, a2, a3, t0, t1, t2, t3);
-    return v0;
-L_00394D30:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    return v0;
-    return v0;
-}
-
-/* func_00395078 (0x00395078) */
-int gr_00395078_635(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00395078");
-int gr_00395078_635(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_00395078");
-    int h_v0 = 0, h_a1 = h_a1_in, h_s0 = 0;
-    char fr[336] __attribute__((aligned(16)));
-L_00395078:;
-    sp = (int)fr;
-    *(int *)(sp + 320) = s2;
-    s2 = a0;
-    a0 = sp;
-    *(int *)(sp + 304) = s0;
-    *(int *)(sp + 312) = s1;
-    s1 = s2 + 140;
-    *(int *)(sp + 328) = ra;
-    s0 = a1; h_s0 = h_a1;
-    v0 = cf_00446F90(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = s0; h_a1 = h_s0;
-    a0 = sp;
-    v0 = ((int (*)(int, long long))cf_00447238)(a0, (long long)(unsigned)a1 | ((long long)h_a1 << 32)); h_v0 = v0 >> 31;
-    a0 = sp;
-    v0 = cf_00447730(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s0 = sp + 176; h_s0 = s0 >> 31;
-    h_v0 = (int)((unsigned)v0 << 0); v0 = 0;
-    a1 = s0; h_a1 = h_s0;
-    a0 = (int)((unsigned)h_v0 >> 0);
-    v0 = cf_00397868(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 0x006A0000; h_a1 = a1 >> 31;
-    a0 = s0;
-    a1 = a1 + 832; h_a1 = a1 >> 31;
-    v0 = cf_005A5DC8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1;
-    a1 = s0; h_a1 = h_s0;
-    a2 = 0;
-    a3 = 0;
-    v0 = cf_00407348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = *(int *)(s1 + 0);
-    a0 = sp;
-    a1 = 2; h_a1 = a1 >> 31;
-    v0 = *(int *)(v1 + 4); h_v0 = v0 >> 31;
-    *(int *)(s2 + 156) = v0;
-    v0 = *(int *)(v1 + 8); h_v0 = v0 >> 31;
-    *(int *)(s2 + 160) = v0;
-    v0 = *(int *)(v1 + 12); h_v0 = v0 >> 31;
-    *(int *)(s2 + 164) = v0;
-    v0 = *(int *)(v1 + 16); h_v0 = v0 >> 31;
-    *(int *)(s2 + 168) = v0;
-    v0 = *(int *)(v1 + 20); h_v0 = v0 >> 31;
-    *(int *)(s2 + 172) = v0;
-    v0 = cf_00446FC8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s0 = *(int *)(sp + 304); h_s0 = s0 >> 31;
-    s1 = *(int *)(sp + 312);
-    s2 = *(int *)(sp + 320);
-    ra = *(int *)(sp + 328);
-    return v0;
-    return v0;
-}
-
-/* func_00396298 (0x00396298) */
-int gr_00396298_636(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00396298");
-int gr_00396298_636(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_00396298");
-    char fr[32] __attribute__((aligned(16)));
-L_00396298:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    *(int *)(sp + 8) = s1;
-    *(int *)(sp + 16) = ra;
-    v1 = *(int *)(s0 + 0);
-    *(int *)(s0 + 0) = s0;
-    v0 = *(int *)(s0 + 4);
-    { int c_ = v0 == 0; s1 = s0 - v1; if (c_) goto L_003962D4; }
-    v0 = s0 + 4;
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003962D4:;
-    v0 = *(int *)(s0 + 8);
-    { int c_ = v0 == 0; v0 = s0 + 8; if (c_) goto L_003962F0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003962F0:;
-    v0 = *(int *)(s0 + 12);
-    { int c_ = v0 == 0; v0 = s0 + 12; if (c_) goto L_0039630C; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039630C:;
-    v0 = *(int *)(s0 + 16);
-    { int c_ = v0 == 0; v0 = s0 + 16; if (c_) goto L_00396328; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396328:;
-    v0 = *(int *)(s0 + 28);
-    { int c_ = v0 == 0; v0 = s0 + 28; if (c_) goto L_00396344; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396344:;
-    v0 = *(int *)(s0 + 20);
-    { int c_ = v0 == 0; v0 = s0 + 20; if (c_) goto L_00396360; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396360:;
-    v0 = *(int *)(s0 + 24);
-    { int c_ = v0 == 0; v0 = s0 + 24; if (c_) goto L_0039637C; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039637C:;
-    v0 = *(int *)(s0 + 32);
-    { int c_ = v0 == 0; v0 = s0 + 32; if (c_) goto L_00396398; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396398:;
-    v0 = *(int *)(s0 + 36);
-    { int c_ = v0 == 0; v0 = s0 + 36; if (c_) goto L_003963B4; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003963B4:;
-    v0 = *(int *)(s0 + 40);
-    { int c_ = v0 == 0; v0 = s0 + 40; if (c_) goto L_003963D0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003963D0:;
-    v0 = *(int *)(s0 + 52);
-    { int c_ = v0 == 0; v0 = s0 + 52; if (c_) goto L_003963EC; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003963EC:;
-    v0 = *(int *)(s0 + 56);
-    { int c_ = v0 == 0; v0 = s0 + 56; if (c_) goto L_00396408; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396408:;
-    v0 = *(int *)(s0 + 68);
-    { int c_ = v0 == 0; v0 = s0 + 68; if (c_) goto L_00396424; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396424:;
-    v0 = *(int *)(s0 + 72);
-    { int c_ = v0 == 0; v0 = s0 + 72; if (c_) goto L_00396440; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396440:;
-    v0 = *(int *)(s0 + 76);
-    { int c_ = v0 == 0; v0 = s0 + 76; if (c_) goto L_0039645C; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039645C:;
-    v0 = *(int *)(s0 + 80);
-    { int c_ = v0 == 0; v0 = s0 + 80; if (c_) goto L_00396478; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00458008(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396478:;
-    v0 = *(int *)(s0 + 84);
-    { int c_ = v0 == 0; v0 = s0 + 84; if (c_) goto L_00396494; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396494:;
-    v0 = *(int *)(s0 + 88);
-    { int c_ = v0 == 0; v0 = s0 + 88; if (c_) goto L_003964B0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003964B0:;
-    v0 = *(int *)(s0 + 92);
-    { int c_ = v0 == 0; v0 = s0 + 92; if (c_) goto L_003964CC; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003964CC:;
-    v0 = *(int *)(s0 + 96);
-    { int c_ = v0 == 0; v0 = s0 + 96; if (c_) goto L_003964E8; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003964E8:;
-    v0 = *(int *)(s0 + 200);
-    { int c_ = v0 == 0; v0 = s0 + 200; if (c_) goto L_00396504; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396504:;
-    *(int *)(s0 + 112) = 0;
-    v0 = *(int *)(s0 + 116);
-    { int c_ = v0 == 0; v0 = s0 + 116; if (c_) goto L_00396524; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00397A40(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396524:;
-    v0 = *(int *)(s0 + 120);
-    { int c_ = v0 == 0; v0 = s0 + 120; if (c_) goto L_00396540; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00450310(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396540:;
-    v0 = s0 + 124;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + s1;
-    *(int *)(v0 + 0) = v1;
-    a0 = *(int *)(s0 + 128);
-    { int c_ = a0 == 0; v0 = s0 + 128; if (c_) goto L_00396568; }
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00397C30(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396568:;
-    v0 = *(int *)(s0 + 132);
-    { int c_ = v0 == 0; v0 = s0 + 132; if (c_) goto L_00396584; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003BEB58(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396584:;
-    v0 = *(int *)(s0 + 140);
-    { int c_ = v0 == 0; v0 = s0 + 140; if (c_) goto L_003965A0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00457E78(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003965A0:;
-    v0 = *(int *)(s0 + 188);
-    { int c_ = v0 == 0; v0 = s0 + 188; if (c_) goto L_003965BC; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003BAD50(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003965BC:;
-    v0 = *(int *)(s0 + 104);
-    { int c_ = v0 == 0; v0 = s0 + 104; if (c_) goto L_003965D8; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003965D8:;
-    v1 = s0 + 100;
-    v0 = *(int *)(v1 + 0);
-    { int c_ = v0 == 0; v0 = v0 + s1; if (c_) goto L_003965EC; }
-    *(int *)(v1 + 0) = v0;
-L_003965EC:;
-    v0 = *(int *)(s0 + 148);
-    { int c_ = v0 == 0; v0 = s0 + 148; if (c_) goto L_00396608; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00498AE0(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396608:;
-    v0 = *(int *)(s0 + 152);
-    { int c_ = v0 == 0; v0 = s0 + 152; if (c_) goto L_00396624; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396624:;
-    v0 = *(int *)(s0 + 156);
-    { int c_ = v0 == 0; v0 = s0 + 156; if (c_) goto L_00396640; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396640:;
-    v0 = *(int *)(s0 + 160);
-    { int c_ = v0 == 0; v0 = s0 + 160; if (c_) goto L_0039665C; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039665C:;
-    v0 = *(int *)(s0 + 164);
-    { int c_ = v0 == 0; v0 = s0 + 164; if (c_) goto L_00396678; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003DDD70(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396678:;
-    v0 = *(int *)(s0 + 168);
-    if (v0 == 0) { v0 = *(int *)(s0 + 172); goto L_003966A0; }
-    goto L_00396684;
-L_00396684:;
-    { int c_ = v0 == 0; v1 = s0 + 168; if (c_) goto L_00396694; }
-    v0 = v0 + s1;
-    *(int *)(v1 + 0) = v0;
-L_00396694:;
-    a0 = v0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s0 + 172);
-L_003966A0:;
-    { int c_ = v0 == 0; v0 = s0 + 172; if (c_) goto L_003966B8; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003966B8:;
-    v0 = *(int *)(s0 + 176);
-    { int c_ = v0 == 0; v0 = s0 + 176; if (c_) goto L_003966D4; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003DDD70(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003966D4:;
-    v0 = *(int *)(s0 + 180);
-    { int c_ = v0 == 0; v0 = s0 + 180; if (c_) goto L_003966F0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003DDD70(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003966F0:;
-    v0 = *(int *)(s0 + 184);
-    { int c_ = v0 == 0; v0 = s0 + 184; if (c_) goto L_0039670C; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003DDD70(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039670C:;
-    v0 = *(int *)(s0 + 192);
-    { int c_ = v0 == 0; v0 = s0 + 192; if (c_) goto L_00396728; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003DDD70(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396728:;
-    v0 = *(int *)(s0 + 196);
-    if (v0 == 0) { v0 = *(int *)(s0 + 204); goto L_00396750; }
-    goto L_00396734;
-L_00396734:;
-    { int c_ = v0 == 0; v1 = s0 + 196; if (c_) goto L_00396744; }
-    v0 = v0 + s1;
-    *(int *)(v1 + 0) = v0;
-L_00396744:;
-    a0 = v0;
-    v0 = cf_00498B28(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s0 + 204);
-L_00396750:;
-    { int c_ = v0 == 0; v0 = s0 + 204; if (c_) goto L_00396768; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003C65E8(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396768:;
-    v0 = *(int *)(s0 + 208);
-    { int c_ = v0 == 0; v0 = s0 + 208; if (c_) goto L_00396784; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00427698(a0, a1, a2, a3, t0, t1, t2, t3);
-L_00396784:;
-    v0 = *(int *)(s0 + 212);
-    { int c_ = v0 == 0; v0 = s0 + 212; if (c_) goto L_003967A0; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00427698(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003967A0:;
-    v0 = *(int *)(s0 + 216);
-    { int c_ = v0 == 0; v0 = s0 + 216; if (c_) goto L_003967BC; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_00454410(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003967BC:;
-    v0 = *(int *)(s0 + 220);
-    { int c_ = v0 == 0; v0 = s0 + 220; if (c_) goto L_003967D8; }
-    a0 = *(int *)(v0 + 0);
-    a0 = a0 + s1;
-    *(int *)(v0 + 0) = a0;
-    v0 = cf_003E5818(a0, a1, a2, a3, t0, t1, t2, t3);
-L_003967D8:;
-    s0 = *(int *)(sp + 0);
-    v0 = 0x00620000;
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    *(int *)(v0 + 5340) = 0;
-    return v0;
-    return v0;
-}
-
-/* RaceCourseSound__playUpdate (0x00398B70) */
-int gr_00398B70_637(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceCourseSound__playUpdate");
-int gr_00398B70_637(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceCourseSound__playUpdate");
-    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0;
-    char fr[384] __attribute__((aligned(16)));
-L_00398B70:;
-    sp = (int)fr;
-    *(int *)(sp + 272) = s2;
-    s2 = a1;
-    *(int *)(sp + 304) = s6;
-    *(int *)(sp + 256) = s0;
-    *(int *)(sp + 264) = s1;
-    *(int *)(sp + 280) = s3;
-    *(int *)(sp + 288) = s4;
-    *(int *)(sp + 296) = s5;
-    *(int *)(sp + 312) = s7;
-    *(int *)(sp + 320) = fp;
-    *(int *)(sp + 328) = ra;
-    *(int *)(sp + 368) = f24;
-    *(int *)(sp + 360) = f23;
-    *(int *)(sp + 352) = f22;
-    *(int *)(sp + 344) = f21;
-    *(int *)(sp + 336) = f20;
-    v0 = *(int *)(s2 + 128);
-    s1 = *(int *)(v0 + 4);
-    s3 = *(int *)(s1 + 140);
-    { int c_ = s3 == 0; s6 = a0; if (c_) goto L_003992B8; }
-    a2 = *(int *)(s2 + 132);
-    a1 = 0;
-    v1 = *(int *)(a2 + 100);
-    v1 = v1 + 208;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = v0;
-    v1 = *(int *)(s0 + 0);
-    v1 = v1 + 256;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    { int c_ = v0 != 0; a0 = s1; if (c_) goto L_00398C28; }
-    a0 = s6;
-    a1 = 0;
-    v0 = cf_00399300(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    v0 = cf_00398B58(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = 0 == 0; s0 = *(int *)(sp + 256); if (c_) goto L_003992BC; }
-L_00398C28:;
-    s1 = 0;
-    s7 = *(int *)(s0 + 2488);
-    v0 = cf_00396800(a0, a1, a2, a3, t0, t1, t2, t3);
-    *(int *)(sp + 240) = v0;
-    s4 = 0;
-    f23 = 0;
-    a0 = *(int *)(s2 + 96);
-    f24 = f23;
-    v0 = cf_003B6FD0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = sp;
-    v0 = cf_00457700(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = s7 <= 0; v0 = s7 < 2; if (c_) goto L_00398EB0; }
-    at = 0x3F800000;
-    f21 = at;
-    f20 = f23;
-    fp = sp + 64;
-    s5 = -1;
-    a1 = s4;
-L_00398C78:;
-    a0 = s0;
-    v0 = cf_00372080(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s0 + 0);
-    f12 = f20;
-    v0 = v0 + 32;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 257, &f0); }
-    f12 = f20;
-    *(int *)(sp + 64) = f0;
-    v0 = *(int *)(s0 + 0);
-    v0 = v0 + 40;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 257, &f0); }
-    f12 = f20;
-    *(int *)(sp + 68) = f0;
-    v0 = *(int *)(s0 + 0);
-    v0 = v0 + 48;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 257, &f0); }
-    *(int *)(sp + 72) = f0;
-    *(int *)(sp + 76) = f21;
-    v1 = *(int *)(s0 + 0);
-    v1 = v1 + 248;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    f0 = *(int *)(v0 + 0);
-    *(int *)(sp + 80) = f0;
-    f1 = *(int *)(v0 + 16);
-    *(int *)(sp + 84) = f1;
-    f0 = *(int *)(v0 + 32);
-    *(int *)(sp + 92) = f21;
-    *(int *)(sp + 88) = f0;
-    v1 = *(int *)(s0 + 0);
-    v1 = v1 + 256;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    { int c_ = v0 == 0; a1 = 1; if (c_) goto L_00398DB8; }
-    v0 = *(int *)(s0 + 0);
-    v0 = v0 + 224;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 256, &f0); }
-    a1 = 1;
-    f1 = *(int *)(sp + 64);
-    f1 = FI(FL(f1) - FL(f0));
-    *(int *)(sp + 96) = f1;
-    v0 = *(int *)(s0 + 0);
-    v0 = v0 + 232;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 256, &f0); }
-    a1 = 1;
-    f1 = *(int *)(sp + 68);
-    f1 = FI(FL(f1) - FL(f0));
-    *(int *)(sp + 100) = f1;
-    v0 = *(int *)(s0 + 0);
-    v0 = v0 + 240;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 256, &f0); }
-    f1 = *(int *)(sp + 72);
-    *(int *)(sp + 108) = f21;
-    f1 = FI(FL(f1) - FL(f0));
-    { int c_ = 0 == 0; *(int *)(sp + 104) = f1; if (c_) goto L_00398DC8; }
-L_00398DB8:;
-    *(int *)(sp + 96) = f20;
-    *(int *)(sp + 100) = f20;
-    *(int *)(sp + 104) = f20;
-    *(int *)(sp + 108) = f21;
-L_00398DC8:;
-    v0 = sp + 112;
-    a0 = s3;
-    a1 = v0;
-    v0 = sp + 80;
-    t0 = v0;
-    v0 = sp + 96;
-    t1 = v0;
-    a2 = s2;
-    a3 = fp;
-    v0 = cf_00457F60(a0, a1, a2, a3, t0, t1, t2, t3);
-    at = 0x40A00000;
-    f3 = at;
-    f1 = *(int *)(sp + 68);
-    v0 = sp + 176;
-    a0 = *(int *)(sp + 240);
-    a1 = v0;
-    f1 = FI(FL(f1) + FL(f3));
-    f2 = *(int *)(sp + 64);
-    f0 = *(int *)(sp + 72);
-    a2 = fp;
-    *(short *)(sp + 220) = s5;
-    *(int *)(sp + 224) = f2;
-    *(int *)(sp + 232) = f0;
-    *(short *)(sp + 222) = s5;
-    *(int *)(sp + 228) = f1;
-    v0 = cf_003E5A30(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(sp + 192);
-    a0 = 8;
-    if (!v0) v1 = 0;
-    v1 = v1 & 24;
-    { int c_ = v1 == a0; v0 = v1 < 9; if (c_) goto L_00398E70; }
-    { int c_ = v0 != 0; v0 = sp + 112; if (c_) goto L_00398E90; }
-    v0 = 16;
-    { int c_ = v1 == v0; v0 = 24; if (c_) goto L_00398E80; }
-    { int c_ = v1 != v0; v0 = sp + 112; if (c_) goto L_00398E90; }
-    { int c_ = 0 == 0; s1 = 1; if (c_) goto L_00398E90; }
-L_00398E70:;
-    at = 0x3F800000;
-    f24 = at;
-    { int c_ = 0 == 0; s1 = 2; if (c_) goto L_00398E8C; }
-L_00398E80:;
-    at = 0x3F800000;
-    f23 = at;
-    s1 = 1;
-L_00398E8C:;
-    v0 = sp + 112;
-L_00398E90:;
-    a0 = sp;
-    a1 = v0;
-    s4 = s4 + 1;
-    v0 = cf_00457738(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = s4 < s7;
-    { int c_ = v0 != 0; a1 = s4; if (c_) goto L_00398C78; }
-    v0 = s7 < 2;
-L_00398EB0:;
-    if (!v0) s1 = 0;
-    { int c_ = s1 == 0;  if (c_) goto L_00398ED8; }
-    f1 = s1;
-    f1 = FI((float)f1);
-    at = 0x3E800000;
-    f0 = at;
-    { int c_ = 0 == 0; f1 = FI(FL(f1) * FL(f0)); if (c_) goto L_00398EE0; }
-L_00398ED8:;
-    at = 0x3E000000;
-    f1 = at;
-L_00398EE0:;
-    f3 = *(int *)(s6 + 364);
-    f0 = 0;
-    f1 = FI(FL(f1) - FL(f3));
-    at = 0x3CE30000;
-    at = at | 36410;
-    f2 = at;
-    fcc = FL(f1) < FL(f0);
-    { int c_ = !fcc;  if (c_) goto L_00398F18; }
-    f0 = f2 ^ (int)0x80000000;
-    f1 = FI(FL(f1) > FL(f0) ? FL(f1) : FL(f0));
-    { int c_ = 0 == 0; f3 = FI(FL(f3) + FL(f1)); if (c_) goto L_00398F20; }
-L_00398F18:;
-    f1 = FI(FL(f1) < FL(f2) ? FL(f1) : FL(f2));
-    f3 = FI(FL(f3) + FL(f1));
-L_00398F20:;
-    at = 0x46FF0000;
-    at = at | 65024;
-    f0 = at;
-    a0 = 0x00650000;
-    a1 = 2;
-    a0 = a0 + 6344;
-    f0 = FI(FL(f3) * FL(f0));
-    *(int *)(s6 + 364) = f3;
-    f1 = CVTW(FL(f0));
-    s1 = f1;
-    a2 = s1;
-    a3 = a2;
-    v0 = cf_0055CD18(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(s3 + 20);
-    v0 = *(int *)(v1 + 0);
-    if (v0 == 0) { a0 = *(int *)(s3 + 24); goto L_00398F84; }
-    goto L_00398F64;
-L_00398F64:;
-    v0 = *(int *)(v1 + 4);
-    at = 0x3F800000;
-    f0 = at;
-    f1 = *(int *)(v0 + 60);
-    *(int *)(sp + 8) = f0;
-    *(int *)(sp + 4) = f1;
-    *(int *)(sp + 0) = f1;
-    a0 = *(int *)(s3 + 24);
-L_00398F84:;
-    v0 = *(int *)(a0 + 0);
-    { int c_ = v0 == 0;  if (c_) goto L_00398FAC; }
-    v0 = *(int *)(a0 + 4);
-    at = 0x3F800000;
-    f0 = at;
-    f1 = *(int *)(v0 + 60);
-    *(int *)(sp + 20) = f0;
-    *(int *)(sp + 16) = f1;
-    *(int *)(sp + 12) = f1;
-L_00398FAC:;
-    at = 0x3F800000;
-    f0 = at;
-    s5 = 0x7FFF0000;
-    at = 0xBF800000;
-    f22 = at;
-    s5 = s5 | 65534;
-    *(int *)(sp + 56) = f0;
-    f21 = f0;
-    *(int *)(sp + 44) = f0;
-    f0 = FI(cff_00391CD8(a0, a1, a2, a3, t0, t1, t2, t3));
-    v0 = 0x00620000;
-    s3 = s6 + 4;
-    f1 = *(int *)(v0 + 5088);
-    s1 = sp;
-    s2 = s6 + 36;
-    s4 = 4;
-    f20 = FI(FL(f1) * FL(f0));
-L_00398FF0:;
-    v0 = *(int *)(s2 + 0);
-    if (v0 == 0) { s4 = s4 + -1; goto L_003990D0; }
-    goto L_00398FFC;
-L_00398FFC:;
-    f0 = *(int *)(s1 + 0);
-    at = 0xBF800000;
-    f12 = at;
-    fcc = FL(f0) < FL(f22);
-    if (fcc) { f0 = *(int *)(s1 + 4); goto L_0039902C; }
-    goto L_00399014;
-L_00399014:;
-    fcc = FL(f21) < FL(f0);
-    at = 0x3F800000;
-    f12 = at;
-    if (!fcc) { f12 = f0; goto L_00399028; }
-    goto L_00399028;
-L_00399028:;
-    f0 = *(int *)(s1 + 4);
-L_0039902C:;
-    at = 0xBF800000;
-    f13 = at;
-    fcc = FL(f0) < FL(f22);
-    { int c_ = fcc; f12 = FI(FL(f12) * FL(f20)); if (c_) goto L_00399054; }
-    fcc = FL(f21) < FL(f0);
-    at = 0x3F800000;
-    f13 = at;
-    if (!fcc) { f13 = f0; goto L_00399054; }
-    goto L_00399054;
-L_00399054:;
-    f13 = FI(FL(f13) * FL(f20));
-    f1 = FI(FL(f12) > FL(f13) ? FL(f12) : FL(f13));
-    v0 = 1;
-    { int c_ = s7 == v0; f14 = *(int *)(s1 + 8); if (c_) goto L_00399078; }
-    f13 = f1;
-    at = 0x3F800000;
-    f14 = at;
-    f12 = f13;
-L_00399078:;
-    f0 = 0;
-    fcc = FL(f1) < FL(f0);
-    if (fcc) { f1 = f1 ^ (int)0x80000000; goto L_00399088; }
-    goto L_00399088;
-L_00399088:;
-    fcc = FL(f21) <= FL(f1);
-    a1 = 0x7FFF0000;
-    { int c_ = fcc; a1 = a1 | 65534; if (c_) goto L_003990BC; }
-    at = 0x4EFF0000;
-    at = at | 65535;
-    f0 = at;
-    a1 = s5;
-    f0 = FI(FL(f1) * FL(f0));
-    f1 = CVTW(FL(f0));
-    v1 = f1;
-    v0 = s5 < v1;
-    if (!v0) a1 = v1;
-L_003990BC:;
-    a0 = s3;
-    a2 = 0;
-    a3 = 64;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-    s4 = s4 + -1;
-L_003990D0:;
-    s3 = s3 + 36;
-    s1 = s1 + 12;
-    { int c_ = s4 >= 0; s2 = s2 + 36; if (c_) goto L_00398FF0; }
-    f24 = FI(FL(f24) * FL(f20));
-    f0 = 0;
-    f23 = FI(FL(f23) * FL(f20));
-    fcc = FL(f24) < FL(f0);
-    { int c_ = !fcc; f1 = f24; if (c_) goto L_003990FC; }
-    f1 = f24 ^ (int)0x80000000;
-L_003990FC:;
-    at = 0x3F800000;
-    f0 = at;
-    s2 = 0x7FFF0000;
-    fcc = FL(f0) <= FL(f1);
-    { int c_ = fcc; s2 = s2 | 65534; if (c_) goto L_00399140; }
-    at = 0x4EFF0000;
-    at = at | 65535;
-    f0 = at;
-    v0 = 0x7FFF0000;
-    v0 = v0 | 65534;
-    f0 = FI(FL(f1) * FL(f0));
-    s2 = v0;
-    f1 = CVTW(FL(f0));
-    v1 = f1;
-    v0 = v0 < v1;
-    if (!v0) s2 = v1;
-L_00399140:;
-    f0 = 0;
-    fcc = FL(f23) < FL(f0);
-    { int c_ = !fcc; f1 = f23; if (c_) goto L_00399154; }
-    f1 = f23 ^ (int)0x80000000;
-L_00399154:;
-    at = 0x3F800000;
-    f0 = at;
-    s1 = 0x7FFF0000;
-    fcc = FL(f0) <= FL(f1);
-    { int c_ = fcc; s1 = s1 | 65534; if (c_) goto L_00399198; }
-    at = 0x4EFF0000;
-    at = at | 65535;
-    f0 = at;
-    v0 = 0x7FFF0000;
-    v0 = v0 | 65534;
-    f0 = FI(FL(f1) * FL(f0));
-    s1 = v0;
-    f1 = CVTW(FL(f0));
-    v1 = f1;
-    v0 = v0 < v1;
-    if (!v0) s1 = v1;
-L_00399198:;
-    f20 = 0;
-    a0 = s6 + 184;
-    at = 0x3F800000;
-    f21 = at;
-    f12 = f24;
-    f13 = f20;
-    a1 = s2;
-    a2 = 0;
-    f14 = f21;
-    a3 = 64;
-    f22 = f20;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-    a0 = s6 + 220;
-    f13 = f24;
-    a1 = s2;
-    f12 = f20;
-    a2 = 0;
-    f14 = f21;
-    a3 = 64;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-    a0 = s6 + 256;
-    f12 = f20;
-    f13 = f23;
-    a1 = s1;
-    a2 = 0;
-    f14 = f21;
-    a3 = 64;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-    a0 = s6 + 292;
-    f12 = f23;
-    a1 = s1;
-    f13 = f20;
-    a2 = 0;
-    f14 = f21;
-    a3 = 64;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-    v1 = *(int *)(s0 + 0);
-    v1 = v1 + 304;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = v0 & 1;
-    if (v0 != 0) { f22 = f21; goto L_0039924C; }
-    goto L_0039924C;
-L_0039924C:;
-    fcc = FL(f22) < FL(f20);
-    { int c_ = !fcc; f1 = f22; if (c_) goto L_0039925C; }
-    f1 = f22 ^ (int)0x80000000;
-L_0039925C:;
-    fcc = FL(f21) <= FL(f1);
-    a1 = 0x7FFF0000;
-    { int c_ = fcc; a1 = a1 | 65534; if (c_) goto L_00399298; }
-    at = 0x4EFF0000;
-    at = at | 65535;
-    f0 = at;
-    v0 = 0x7FFF0000;
-    v0 = v0 | 65534;
-    f0 = FI(FL(f1) * FL(f0));
-    a1 = v0;
-    f1 = CVTW(FL(f0));
-    v1 = f1;
-    v0 = v0 < v1;
-    if (!v0) a1 = v1;
-L_00399298:;
-    f12 = f22;
-    at = 0x3F800000;
-    f14 = at;
-    a0 = s6 + 328;
-    f13 = f12;
-    a2 = 0;
-    a3 = 64;
-    v0 = cf_00462A88(a0, a1, a2, a3, f12, f13, f14, t0);
-L_003992B8:;
-    s0 = *(int *)(sp + 256);
-L_003992BC:;
-    s1 = *(int *)(sp + 264);
-    s2 = *(int *)(sp + 272);
-    s3 = *(int *)(sp + 280);
-    s4 = *(int *)(sp + 288);
-    s5 = *(int *)(sp + 296);
-    s6 = *(int *)(sp + 304);
-    s7 = *(int *)(sp + 312);
-    fp = *(int *)(sp + 320);
-    ra = *(int *)(sp + 328);
-    f24 = *(int *)(sp + 368);
-    f23 = *(int *)(sp + 360);
-    f22 = *(int *)(sp + 352);
-    f21 = *(int *)(sp + 344);
-    f20 = *(int *)(sp + 336);
-    return v0;
-    return v0;
-}
-
-/* func_0039A2F0 (0x0039A2F0) */
-int gr_0039A2F0_638(int a0, int a1, int a2, int f12_in, int f13_in, int f14_in, int f15_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0039A2F0");
-int gr_0039A2F0_638(int a0, int a1, int a2, int f12_in, int f13_in, int f14_in, int f15_in, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0039A2F0");
-    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0;
-    f12 = f12_in; f13 = f13_in; f14 = f14_in; f15 = f15_in;
-    char fr[96] __attribute__((aligned(16)));
-L_0039A2F0:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a2;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 40) = s5;
-    s5 = a1;
-    *(int *)(sp + 80) = f23;
-    f23 = f15;
-    *(int *)(sp + 72) = f22;
-    f22 = f14;
-    *(int *)(sp + 64) = f21;
-    f21 = f13;
-    *(int *)(sp + 56) = f20;
-    f20 = f12;
-    *(int *)(sp + 16) = s2;
-    *(int *)(sp + 24) = s3;
-    *(int *)(sp + 32) = s4;
-    *(int *)(sp + 48) = ra;
-    v0 = *(int *)(s1 + 104);
-    v0 = v0 < s0;
-    { int c_ = v0 != 0; a0 = s1 + 44; if (c_) goto L_0039A448; }
-    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = (int)((unsigned)s0 << 4);
-    v0 = v0 + 96;
-    a0 = 4;
-    v1 = s1 + v0;
-    a1 = 2;
-    a2 = v1;
-    s3 = *(int *)(v1 + 12);
-    a3 = a2;
-    s0 = *(int *)(a2 + 20);
-    v0 = a3;
-    s1 = *(int *)(a3 + 24);
-    s2 = *(int *)(v0 + 16);
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
-    s4 = s3 + s0;
-    a0 = 5;
-    a1 = 2;
-    s0 = s2 + s1;
-    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = 0;
-    a1 = s3;
-    a2 = s4 + -1;
-    v0 = cf_004A4810(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = 1;
-    a1 = s2;
-    a2 = s0 + -1;
-    v0 = cf_004A4810(a0, a1, a2, a3, t0, t1, t2, t3);
-    at = 0x3F800000;
-    f0 = at;
-    fcc = FL(f20) == FL(f0);
-    { int c_ = !fcc; a0 = 6; if (c_) goto L_0039A3E0; }
-    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = 0 == 0; f15 = f20; if (c_) goto L_0039A3EC; }
-L_0039A3E0:;
-    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3);
-    f15 = f20;
-L_0039A3EC:;
-    f20 = 0;
-    f12 = f21;
-    f13 = f22;
-    f14 = f23;
-    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3);
-    f21 = *(int *)(s5 + 24);
-    f21 = FI((float)f21);
-    a0 = s5;
-    v0 = cf_00105918(a0, a1, a2, a3, t0, t1, t2, t3);
-    f12 = f20;
-    f16 = s3;
-    f16 = FI((float)f16);
-    f13 = f12;
-    f15 = v0;
-    f15 = FI((float)f15);
-    f17 = s2;
-    f17 = FI((float)f17);
-    f18 = s4;
-    f18 = FI((float)f18);
-    f19 = s0;
-    f19 = FI((float)f19);
-    f14 = f21;
-    v0 = cf_004A6788(f12, f13, f14, f15, f16, f17, f18, f19);
-L_0039A448:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    s3 = *(int *)(sp + 24);
-    s4 = *(int *)(sp + 32);
-    s5 = *(int *)(sp + 40);
-    ra = *(int *)(sp + 48);
-    f23 = *(int *)(sp + 80);
-    f22 = *(int *)(sp + 72);
-    f21 = *(int *)(sp + 64);
-    f20 = *(int *)(sp + 56);
-    return v0;
-    return v0;
-}
-
-/* func_0039A7B0 (0x0039A7B0) */
-int gr_0039A7B0_639(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0039A7B0");
-int gr_0039A7B0_639(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0039A7B0");
-    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f12 = 0, f20 = 0;
-    char fr[32] __attribute__((aligned(16)));
-L_0039A7B0:;
-    sp = (int)fr;
-    f4 = *(int *)(a1 + 0);
-    *(int *)(sp + 0) = s0;
-    s0 = t0;
-    *(int *)(sp + 8) = s1;
-    s1 = t1;
-    *(int *)(sp + 16) = ra;
-    f3 = FI(FL(f4) * FL(f4));
-    *(int *)(sp + 24) = f20;
-    at = 0x3E800000;
-    f5 = at;
-    f1 = *(int *)(a1 + 8);
-    f0 = FI(FL(f1) * FL(f1));
-    f0 = FI(FL(f3) + FL(f0));
-    f2 = FI(FSQRT(FL(f0)));
-    fcc = FL(f2) < FL(f5);
-    { int c_ = !fcc; *(int *)(a2 + 0) = f2; if (c_) goto L_0039A810; }
-    f1 = FI(FL(f1) - FL(f5));
-    f1 = FI(FL(f1) + FL(f2));
-    f0 = FI(FL(f1) * FL(f1));
-    f0 = FI(FL(f3) + FL(f0));
-    f0 = FI(FSQRT(FL(f0)));
-    *(int *)(a2 + 0) = f0;
-L_0039A810:;
-    v0 = *(int *)(a0 + 32);
-    { int c_ = v0 == 0; f1 = *(int *)(a2 + 0); if (c_) goto L_0039A860; }
-    f0 = *(int *)(a0 + 40);
-    f2 = 0;
-    f1 = FI(FL(f1) - FL(f0));
-    fcc = FL(f2) < FL(f1);
-    if (!fcc) { f1 = f2; goto L_0039A834; }
-    goto L_0039A834;
-L_0039A834:;
-    f0 = *(int *)(a0 + 36);
-    at = 0x3F800000;
-    f2 = at;
-    f1 = FI(FL(f1) * FL(f0));
-    f1 = FI(FL(f1) + FL(f2));
-    f0 = FI(FDIV(FL(f2), FL(f1)));
-    { int c_ = 0 == 0;  if (c_) goto L_0039A874; }
-L_0039A860:;
-    at = 0x42000000;
-    f0 = at;
-    f0 = FI(FDIV(FL(f0), FL(f1)));
-L_0039A874:;
-    at = 0x3F800000;
-    f1 = at;
-    at = 0x3F800000;
-    f2 = at;
-    f1 = FI(FL(f1) * FL(f0));
-    at = 0x3F490000;
-    at = at | 4058;
-    f3 = at;
-    f5 = 0;
-    *(int *)(a3 + 0) = f1;
-    f0 = *(int *)(a2 + 0);
-    f0 = FI(FDIV(FL(f4), FL(f0)));
-    f0 = FI(FL(f0) + FL(f2));
-    f20 = FI(FL(f0) * FL(f3));
-    fcc = FL(f20) < FL(f5);
-    if (fcc) { f20 = f5; goto L_0039A8C0; }
-    goto L_0039A8C0;
-L_0039A8C0:;
-    at = 0x3FC90000;
-    at = at | 4058;
-    f0 = at;
-    fcc = FL(f0) <= FL(f20);
-    if (fcc) { f20 = f0; goto L_0039A8D8; }
-    goto L_0039A8D8;
-L_0039A8D8:;
-    f12 = f20;
-    f0 = FI(cff_0057D1F0(f12, a0, a1, a2, a3, t0, t1, t2));
-    f12 = f20;
-    *(int *)(s0 + 0) = f0;
-    f0 = FI(cff_0057D2B8(f12, a0, a1, a2, a3, t0, t1, t2));
-    *(int *)(s1 + 0) = f0;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    f20 = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceDisplay__structor_0 (0x0039A908) */
-int gr_0039A908_640(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplay__structor_0");
-int gr_0039A908_640(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDisplay__structor_0");
-    char fr[32] __attribute__((aligned(16)));
-L_0039A908:;
-    sp = (int)fr;
-    v0 = 0x00680000;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    v0 = v0 + -7560;
-    *(int *)(sp + 8) = s1;
-    *(int *)(sp + 16) = ra;
-    a0 = s0 + 184;
-    *(int *)(s0 + 0) = v0;
-    v0 = cf_003AE850(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 188;
-    v0 = cf_003A9758(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 216;
-    v0 = cf_00574D78(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 264;
-    v0 = cf_003A84F0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 3416;
-    v0 = cf_003A7538(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 4324;
-    v0 = cf_003A5CC8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 4360;
-    v0 = cf_003BEC40(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 4464;
-    v0 = cf_003A3900(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 4528;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 4864;
-    v0 = cf_003AB198(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5016;
-    v0 = cf_003A3AE0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5104;
-    v0 = cf_003A4600(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5176;
-    v0 = cf_003A4360(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5288;
-    v0 = cf_003A4360(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5400;
-    v0 = cf_003A4360(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5512;
-    v0 = cf_003A4360(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5624;
-    v0 = cf_003A4360(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5736;
-    v0 = cf_003A5288(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5764;
-    v0 = cf_003A5288(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5792;
-    v0 = cf_003A5288(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5820;
-    v0 = cf_003A5288(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5848;
-    v0 = cf_003A6368(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 5960;
-    v0 = cf_003A6368(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 6072;
-    v0 = cf_003DD7C8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 6076;
-    v0 = cf_003A4E68(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 8844;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 9180;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 9516;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 9852;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 10188;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 10524;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 10860;
-    v0 = cf_003A49A0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 11196;
-    v0 = cf_003AE5A8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 11540;
-    v0 = cf_003A65C0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 11640;
-    v0 = cf_003A5998(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 11680;
-    v0 = cf_003ADDA8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 14844;
-    v0 = cf_003A9D80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 15440;
-    v0 = cf_003AC3E8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 15920;
-    v0 = cf_003AC818(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 15968;
-    v0 = cf_003ACE18(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 16024;
-    v0 = cf_003AD4D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0 + 16108;
-    v0 = cf_003AE2D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    *(int *)(s0 + 4) = 0;
-    v1 = *(int *)(s0 + 68);
-    v0 = -256;
-    *(char *)(s0 + 48) = 0;
-    a0 = 0xFFFF0000;
-    v1 = v1 & v0;
-    v0 = 0xFF000000;
-    a0 = a0 | 255;
-    v0 = v0 | 65535;
-    v1 = v1 & a0;
-    a0 = -1;
-    t1 = *(unsigned char *)(s0 + 48);
-    v1 = v1 & v0;
-    t2 = *(unsigned char *)(s0 + 64);
-    a1 = -10;
-    a2 = 0x01000000;
-    a3 = 1;
-    t0 = 1;
-    *(int *)(s0 + 68) = v1;
-    *(int *)(s0 + 36) = a0;
-    v0 = 0x00620000;
-    *(int *)(s0 + 40) = a1;
-    s1 = v0 + 5392;
-    *(int *)(s0 + 48) = t1;
-    *(int *)(s0 + 56) = a2;
-    *(int *)(s0 + 60) = a3;
-    *(int *)(s0 + 64) = t2;
-    *(char *)(s0 + 72) = t0;
-    *(int *)(s0 + 8) = 0;
-    *(int *)(s0 + 12) = 0;
-    *(int *)(s0 + 16) = 0;
-    *(int *)(s0 + 20) = 0;
-    *(int *)(s0 + 24) = 0;
-    *(int *)(s0 + 28) = 0;
-    *(int *)(s0 + 32) = 0;
-    *(char *)(s0 + 44) = 0;
-    *(char *)(s0 + 45) = 0;
-    *(char *)(s0 + 46) = 0;
-    *(char *)(s0 + 47) = 0;
-    *(int *)(s0 + 52) = 0;
-    *(char *)(s0 + 71) = 0;
-    *(int *)(s0 + 76) = 0;
-    *(int *)(s0 + 80) = 0;
-    *(int *)(s0 + 84) = 0;
-    *(int *)(s0 + 88) = 0;
-    *(int *)(s0 + 100) = 0;
-    v1 = *(int *)(s1 + 0);
-    if (v1 != 0) { v1 = v1 + 1; goto L_0039AB4C; }
-    goto L_0039AB3C;
-L_0039AB3C:;
-    a0 = s0;
-    v0 = cf_0039B2B8(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(s1 + 0);
-    v1 = v1 + 1;
-L_0039AB4C:;
-    s0 = *(int *)(sp + 0);
-    *(int *)(s1 + 0) = v1;
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    return v0;
-    return v0;
-}
-
-/* RaceDisplay__initialize (0x0039B3E8) */
-int gr_0039B3E8_641(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplay__initialize");
-int gr_0039B3E8_641(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDisplay__initialize");
-    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f20 = 0;
-    int h_v0 = 0, h_v1 = 0, h_a0 = a0 >> 31, h_a1 = a1 >> 31, h_s0 = 0, h_s1 = 0, h_s2 = 0, h_s3 = 0, h_s4 = 0, h_s5 = 0, h_s6 = 0, h_s7 = 0, h_fp = 0;
-    char fr[144] __attribute__((aligned(16)));
-L_0039B3E8:;
-    sp = (int)fr;
-    *(int *)(sp + 96) = s6;
-    s6 = a0; h_s6 = h_a0;
-    *(int *)(sp + 48) = s0;
-    *(int *)(sp + 56) = s1;
-    *(int *)(sp + 64) = s2;
-    *(int *)(sp + 72) = s3;
-    *(int *)(sp + 80) = s4;
-    *(int *)(sp + 88) = s5;
-    *(int *)(sp + 104) = s7;
-    *(int *)(sp + 112) = fp;
-    *(int *)(sp + 120) = ra;
-    *(int *)(sp + 128) = f20;
-    fp = *(int *)(s6 + 4); h_fp = fp >> 31;
-    a1 = *(unsigned char *)(s6 + 65); h_a1 = a1 >> 31;
-    v0 = *(int *)(fp + 96); h_v0 = v0 >> 31;
-    v1 = *(int *)(v0 + 8); h_v1 = v1 >> 31;
-    a0 = *(int *)(v1 + 0); h_a0 = a0 >> 31;
-    v0 = *(int *)(a0 + 24); h_v0 = v0 >> 31;
-    v1 = *(int *)(v0 + 4); h_v1 = v1 >> 31;
-    { int c_ = a1 != 0; *(int *)(s6 + 16) = v1; if (c_) goto L_0039B47C; }
-    v0 = *(int *)(fp + 240); h_v0 = v0 >> 31;
-    if (v0 == 0) { v0 = *(int *)(s6 + 52); h_v0 = v0 >> 31; goto L_0039B480; }
-    goto L_0039B44C;
-L_0039B44C:;
-    v0 = *(int *)(s6 + 32); h_v0 = v0 >> 31;
-    v0 = v0 + -2; h_v0 = v0 >> 31;
-    v0 = (unsigned)v0 < (unsigned)2; h_v0 = v0 >> 31;
-    if (v0 == 0) { v0 = *(int *)(s6 + 52); h_v0 = v0 >> 31; goto L_0039B480; }
-    goto L_0039B460;
-L_0039B460:;
-    v0 = *(int *)(s6 + 0); h_v0 = v0 >> 31;
-    a1 = 4; h_a1 = a1 >> 31;
-    v0 = v0 + 64; h_v0 = v0 >> 31;
-    a0 = *(short *)(v0 + 0); h_a0 = a0 >> 31;
-    v1 = *(int *)(v0 + 4); h_v1 = v1 >> 31;
-    a0 = s6 + a0; h_a0 = a0 >> 31;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-L_0039B47C:;
-    v0 = *(int *)(s6 + 52); h_v0 = v0 >> 31;
-L_0039B480:;
-    s4 = -256; h_s4 = s4 >> 31;
-    a2 = -1;
-    v1 = -10; h_v1 = v1 >> 31;
-    v0 = v0 & s4; h_v0 = h_v0 & h_s4;
-    *(char *)(s6 + 48) = a2;
-    *(int *)(s6 + 52) = v0;
-    s0 = 0x00620000; h_s0 = s0 >> 31;
-    *(char *)(s6 + 44) = a2;
-    s0 = s0 + 12108; h_s0 = s0 >> 31;
-    *(int *)(s6 + 40) = v1;
-    a0 = 0xFFFF0000; h_a0 = a0 >> 31;
-    *(int *)(s6 + 20) = 0;
-    a0 = a0 | 255; h_a0 = h_a0;
-    *(int *)(s6 + 36) = 0;
-    s3 = 0x00FF0000; h_s3 = s3 >> 31;
-    *(char *)(s6 + 46) = 0;
-    a1 = 0xFF000000; h_a1 = a1 >> 31;
-    v0 = *(int *)(s6 + 68); h_v0 = v0 >> 31;
-    s3 = s3 | 65535; h_s3 = h_s3;
-    a3 = *(int *)(s0 + 0);
-    a1 = a1 | 65535; h_a1 = h_a1;
-    a2 = *(int *)(s6 + 48);
-    v0 = v0 & s4; h_v0 = h_v0 & h_s4;
-    v1 = 0x00040000; h_v1 = v1 >> 31;
-    v1 = v1 + a3; h_v1 = v1 >> 31;
-    v1 = *(unsigned char *)(v1 + -25100); h_v1 = v1 >> 31;
-    v0 = v0 & a0; h_v0 = h_v0 & h_a0;
-    a3 = *(int *)(s6 + 60);
-    v0 = v0 & a1; h_v0 = h_v0 & h_a1;
-    t0 = *(int *)(s6 + 64);
-    v1 = (int)((unsigned)v1 << 24); h_v1 = v1 >> 31;
-    a3 = a3 & a1;
-    a1 = 1; h_a1 = a1 >> 31;
-    a0 = 0x00010000; h_a0 = a0 >> 31;
-    a2 = a2 & s3;
-    t0 = t0 & s4;
-    a3 = a3 | a0;
-    t0 = t0 & s3;
-    t1 = 0x00620000;
-    t2 = 0x00620000;
-    t3 = 0x00620000;
-    *(int *)(s6 + 68) = v0;
-    v0 = s6 + 10860; h_v0 = v0 >> 31;
-    a2 = a2 | v1;
-    v1 = 0x01000000; h_v1 = v1 >> 31;
-    *(int *)(s6 + 60) = a3;
-    a0 = s6 + 188; h_a0 = a0 >> 31;
-    *(int *)(s6 + 64) = t0;
-    s1 = s6 + 9852; h_s1 = s1 >> 31;
-    *(int *)(s6 + 56) = v1;
-    s2 = s6 + 10188; h_s2 = s2 >> 31;
-    *(int *)(s6 + 48) = a2;
-    s5 = s6 + 11196; h_s5 = s5 >> 31;
-    *(char *)(s6 + 72) = a1;
-    s7 = s6 + 4360; h_s7 = s7 >> 31;
-    *(int *)(sp + 32) = v0;
-    *(char *)(s6 + 71) = 0;
-    *(char *)(t1 + 5396) = 0;
-    *(char *)(t2 + 5397) = 0;
-    *(char *)(t3 + 5398) = 0;
-    *(int *)(s6 + 104) = 0;
-    *(int *)(s6 + 76) = 0;
-    *(int *)(s6 + 80) = 0;
-    *(int *)(s6 + 108) = 0;
-    v0 = cf_003A99A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(s0 + 0); h_v0 = v0 >> 31;
-    a1 = 0; h_a1 = 0;
-    a2 = 0x00040000;
-    a2 = a2 + v0;
-    a2 = *(int *)(a2 + -25104);
-    a0 = s6; h_a0 = h_s6;
-    v0 = cf_003A2130(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6; h_a0 = h_s6;
-    a2 = 0;
-    a1 = 2; h_a1 = a1 >> 31;
-    v0 = cf_003A2130(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = -1; h_v1 = v1 >> 31;
-    *(int *)(s6 + 100) = v1;
-    v0 = *(int *)(s6 + 0); h_v0 = v0 >> 31;
-    v1 = *(int *)(s0 + 0); h_v1 = v1 >> 31;
-    v0 = v0 + 448; h_v0 = v0 >> 31;
-    a1 = 0x00040000; h_a1 = a1 >> 31;
-    a1 = a1 + v1; h_a1 = a1 >> 31;
-    a1 = *(int *)(a1 + -25104); h_a1 = a1 >> 31;
-    a0 = *(short *)(v0 + 0); h_a0 = a0 >> 31;
-    v1 = *(int *)(v0 + 4); h_v1 = v1 >> 31;
-    a1 = a1 & 1; h_a1 = a1 >> 31;
-    a0 = s6 + a0; h_a0 = a0 >> 31;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    a1 = *(int *)(s6 + 16); h_a1 = a1 >> 31;
-    v1 = 0x00010000; h_v1 = v1 >> 31;
-    v1 = v1 + a1; h_v1 = v1 >> 31;
-    v1 = *(int *)(v1 + 320); h_v1 = v1 >> 31;
-    v1 = v1 + 296; h_v1 = v1 >> 31;
-    a0 = *(short *)(v1 + 0); h_a0 = a0 >> 31;
-    v0 = *(int *)(v1 + 4); h_v0 = v0 >> 31;
-    a0 = a1 + a0; h_a0 = a0 >> 31;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    a0 = *(int *)(s6 + 16); h_a0 = a0 >> 31;
-    s0 = v0 < 10; h_s0 = s0 >> 31;
-    v0 = cf_0034C140(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = *(int *)(s6 + 56); h_v1 = v1 >> 31;
-    v0 = (unsigned)0 < (unsigned)v0; h_v0 = v0 >> 31;
-    a1 = *(int *)(s6 + 52); h_a1 = a1 >> 31;
-    s0 = s0 ^ 1; h_s0 = h_s0;
-    v1 = v1 & s4; h_v1 = h_v1 & h_s4;
-    s0 = s0 | v0; h_s0 = h_s0 | h_v0;
-    a1 = a1 & s3; h_a1 = h_a1 & h_s3;
-    v1 = v1 | s0; h_v1 = h_v1 | h_s0;
-    *(int *)(s6 + 52) = a1;
-    *(int *)(s6 + 56) = v1;
-    a0 = s6 + 9516; h_a0 = a0 >> 31;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s2; h_a0 = h_s2;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    a1 = 2; h_a1 = a1 >> 31;
-    a2 = 2;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s2; h_a0 = h_s2;
-    a1 = 2; h_a1 = a1 >> 31;
-    a2 = 2;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    a1 = 560; h_a1 = a1 >> 31;
-    a2 = 0;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s2; h_a0 = h_s2;
-    a1 = 560; h_a1 = a1 >> 31;
-    a2 = 0;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    a1 = 320; h_a1 = a1 >> 31;
-    a2 = 264;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s2; h_a0 = h_s2;
-    a1 = 320; h_a1 = a1 >> 31;
-    a2 = 304;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = *(int *)(s1 + 0); h_v1 = v1 >> 31;
-    a0 = *(int *)(sp + 32); h_a0 = a0 >> 31;
-    v1 = v1 & s4; h_v1 = h_v1 & h_s4;
-    v1 = v1 | 1; h_v1 = h_v1;
-    *(int *)(s1 + 0) = v1;
-    v0 = *(int *)(s2 + 0); h_v0 = v0 >> 31;
-    v0 = v0 & s4; h_v0 = h_v0 & h_s4;
-    v0 = v0 | 1; h_v0 = h_v0;
-    *(int *)(s2 + 0) = v0;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s5; h_a0 = h_s5;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0x006A0000; h_a0 = a0 >> 31;
-    a0 = a0 + 1120; h_a0 = a0 >> 31;
-    v0 = cf_003A1E10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6 + 4464; h_a0 = a0 >> 31;
-    *(int *)(s5 + 336) = v0;
-    v0 = cf_003A3930(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s7; h_a0 = h_s7;
-    a1 = fp; h_a1 = h_fp;
-    v0 = cf_003BECB0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(s6 + 28); h_v0 = v0 >> 31;
-    v0 = v0 + -8; h_v0 = v0 >> 31;
-    v0 = (unsigned)v0 < (unsigned)2; h_v0 = v0 >> 31;
-    { int c_ = v0 == 0;  if (c_) goto L_0039B72C; }
-    at = 0x3F400000;
-    f0 = at;
-    *(int *)(s7 + 56) = f0;
-    *(int *)(s7 + 52) = f0;
-L_0039B72C:;
-    f20 = 0;
-    a0 = s6 + 5052; h_a0 = a0 >> 31;
-    s3 = s6 + 5104; h_s3 = s3 >> 31;
-    s1 = 0x80C80000; h_s1 = s1 >> 31;
-    f12 = f20;
-    s0 = s6 + 5288; h_s0 = s0 >> 31;
-    v0 = cf_003A9850(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a1 = 0x006A0000; h_a1 = a1 >> 31;
-    a2 = 0;
-    a1 = a1 + 1136; h_a1 = a1 >> 31;
-    a0 = s6 + 8844; h_a0 = a0 >> 31;
-    s1 = s1 | 51400; h_s1 = h_s1;
-    v0 = cf_003A4D80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6 + 11540; h_a0 = a0 >> 31;
-    v0 = cf_003A68C8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s3; h_a0 = h_s3;
-    v0 = cf_003A4650(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 1; h_a1 = a1 >> 31;
-    *(int *)(s6 + 5280) = a1;
-    f12 = f20;
-    *(int *)(s0 + 24) = s1;
-    a0 = s6 + 5328; h_a0 = a0 >> 31;
-    s2 = s6 + 5400; h_s2 = s2 >> 31;
-    v0 = cf_003A9850(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    v0 = -1; h_v0 = v0 >> 31;
-    *(int *)(s0 + 108) = v0;
-    v0 = 0x00620000; h_v0 = v0 >> 31;
-    a0 = s2; h_a0 = h_s2;
-    s0 = s6 + 5624; h_s0 = s0 >> 31;
-    v1 = *(int *)(v0 + 6256); h_v1 = v1 >> 31;
-    a1 = *(int *)(v1 + 136); h_a1 = a1 >> 31;
-    v0 = cf_003A4308(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = -1; h_v1 = v1 >> 31;
-    v0 = s6 + 5512; h_v0 = v0 >> 31;
-    *(int *)(s2 + 108) = v1;
-    *(int *)(v0 + 108) = v1;
-    f12 = f20;
-    *(int *)(v0 + 24) = s1;
-    a0 = s6 + 5552; h_a0 = a0 >> 31;
-    v0 = cf_003A9850(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    a0 = 0x006A0000; h_a0 = a0 >> 31;
-    a0 = a0 + 1144; h_a0 = a0 >> 31;
-    v0 = cf_003A1E10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v1 = -8; h_v1 = v1 >> 31;
-    a0 = 7; h_a0 = a0 >> 31;
-    a1 = -1; h_a1 = a1 >> 31;
-    *(int *)(s0 + 32) = v0;
-    *(char *)(s0 + 68) = v1;
-    *(int *)(s0 + 108) = a1;
-    a1 = 0x006A0000; h_a1 = a1 >> 31;
-    *(char *)(s0 + 69) = a0;
-    a0 = s6 + 5736; h_a0 = a0 >> 31;
-    a1 = a1 + 1176; h_a1 = a1 >> 31;
-    v0 = cf_003AECB0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a1 = 0x006A0000; h_a1 = a1 >> 31;
-    a1 = a1 + 1192; h_a1 = a1 >> 31;
-    a0 = s6 + 5764; h_a0 = a0 >> 31;
-    v0 = cf_003AECB0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    f0 = *(int *)(fp + 2340);
-    a1 = *(int *)(s6 + 16); h_a1 = a1 >> 31;
-    *(int *)(s6 + 6072) = f0;
-    v1 = 0x00010000; h_v1 = v1 >> 31;
-    v1 = v1 + a1; h_v1 = v1 >> 31;
-    v1 = *(int *)(v1 + 320); h_v1 = v1 >> 31;
-    v1 = v1 + 296; h_v1 = v1 >> 31;
-    a0 = *(short *)(v1 + 0); h_a0 = a0 >> 31;
-    v0 = *(int *)(v1 + 4); h_v0 = v0 >> 31;
-    a0 = a1 + a0; h_a0 = a0 >> 31;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop(); h_v0 = v0 >> 31;
-    a1 = v0; h_a1 = h_v0;
-    v0 = a1 < 4; h_v0 = v0 >> 31;
-    { int c_ = v0 == 0; a0 = a1; h_a0 = h_a1; if (c_) goto L_0039B858; }
-    { int c_ = a1 != 0; v0 = s6 + 4864; h_v0 = v0 >> 31; if (c_) goto L_0039B860; }
-L_0039B858:;
-    a0 = 3; h_a0 = a0 >> 31;
-    v0 = s6 + 4864; h_v0 = v0 >> 31;
-L_0039B860:;
-    v1 = 999; h_v1 = v1 >> 31;
-    *(int *)(s3 + 32) = a0;
-    a0 = v0; h_a0 = h_v0;
-    *(int *)(v0 + 112) = v1;
-    v0 = cf_003AAF70(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = *(int *)(s6 + 16); h_a0 = a0 >> 31;
-    v0 = cf_0034C470(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    { int c_ = v0 == 0; a0 = 0x00010000; h_a0 = a0 >> 31; if (c_) goto L_0039B898; }
-    v0 = *(int *)(s6 + 56); h_v0 = v0 >> 31;
-    v1 = 0xFF000000; h_v1 = v1 >> 31;
-    { int c_ = 0 == 0; v1 = v1 | 65535; h_v1 = h_v1; if (c_) goto L_0039B8C4; }
-L_0039B898:;
-    h_a0 = *(int *)(fp + 124); a0 = *(int *)(fp + 120);
-    a1 = sp; h_a1 = (sp >> 31);
-    v0 = ((int (*)(long long, int))cf_00447F48)((long long)(unsigned)a0 | ((long long)h_a0 << 32), a1); h_v0 = v0 >> 31;
-    { int c_ = v0 == 0; a0 = 0; h_a0 = 0; if (c_) goto L_0039B8B4; }
-    v0 = *(unsigned char *)(sp + 18); h_v0 = v0 >> 31;
-    a0 = (unsigned)0 < (unsigned)v0; h_a0 = a0 >> 31;
-L_0039B8B4:;
-    v0 = *(int *)(s6 + 56); h_v0 = v0 >> 31;
-    v1 = 0xFF000000; h_v1 = v1 >> 31;
-    v1 = v1 | 65535; h_v1 = h_v1;
-    a0 = (int)((unsigned)a0 << 16); h_a0 = a0 >> 31;
-L_0039B8C4:;
-    v0 = v0 & v1; h_v0 = h_v0 & h_v1;
-    v0 = v0 | a0; h_v0 = h_v0 | h_a0;
-    *(int *)(s6 + 56) = v0;
-    f20 = 0;
-    a0 = s6; h_a0 = h_s6;
-    v0 = cf_0039BBE0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6; h_a0 = h_s6;
-    v0 = cf_003A09E8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6 + 6076; h_a0 = a0 >> 31;
-    f12 = f20;
-    v0 = cf_003A4F00(a0, f12, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
-    v0 = *(int *)(s6 + 32); h_v0 = v0 >> 31;
-    v0 = v0 + -2; h_v0 = v0 >> 31;
-    v0 = (unsigned)v0 < (unsigned)2; h_v0 = v0 >> 31;
-    { int c_ = v0 == 0; s3 = 0x006A0000; h_s3 = s3 >> 31; if (c_) goto L_0039B948; }
-    v0 = *(int *)(fp + 240); h_v0 = v0 >> 31;
-    { int c_ = v0 != 0; s1 = s6 + 9180; h_s1 = s1 >> 31; if (c_) goto L_0039B94C; }
-    v0 = *(unsigned char *)(s6 + 54); h_v0 = v0 >> 31;
-    if (v0 != 0) { s3 = s3 + 1216; h_s3 = s3 >> 31; goto L_0039B950; }
-    goto L_0039B91C;
-L_0039B91C:;
-    f12 = f20;
-    a1 = 0x006A0000; h_a1 = a1 >> 31;
-    a0 = *(int *)(sp + 32); h_a0 = a0 >> 31;
-    a1 = a1 + 1200; h_a1 = a1 >> 31;
-    f13 = f12;
-    v0 = cf_003A4CF0(a0, a1, f12, f13, a2, a3, t0, t1); h_v0 = v0 >> 31;
-    v0 = 0x80FF0000; h_v0 = v0 >> 31;
-    v1 = *(int *)(sp + 32); h_v1 = v1 >> 31;
-    v0 = v0 | 65535; h_v0 = h_v0;
-    *(int *)(v1 + 32) = v0;
-    s3 = 0x006A0000; h_s3 = s3 >> 31;
-L_0039B948:;
-    s1 = s6 + 9180; h_s1 = s1 >> 31;
-L_0039B94C:;
-    s3 = s3 + 1216; h_s3 = s3 >> 31;
-L_0039B950:;
-    at = 0x3F800000;
-    f20 = at;
-    s2 = 0x80C80000; h_s2 = s2 >> 31;
-    a1 = s3; h_a1 = h_s3;
-    a2 = 1;
-    a0 = s1; h_a0 = h_s1;
-    s2 = s2 | 51400; h_s2 = h_s2;
-    v0 = cf_003A4D80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    *(int *)(s1 + 32) = s2;
-    s0 = s6 + 10524; h_s0 = s0 >> 31;
-    *(int *)(s1 + 12) = f20;
-    a0 = s1; h_a0 = h_s1;
-    s1 = s6 + 4528; h_s1 = s1 >> 31;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s0; h_a0 = h_s0;
-    a1 = s3; h_a1 = h_s3;
-    a2 = 1;
-    v0 = cf_003A4D80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    *(int *)(s0 + 32) = s2;
-    *(int *)(s0 + 12) = f20;
-    a0 = s0; h_a0 = h_s0;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    v0 = cf_003A4DA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = *(int *)(s6 + 24); h_v0 = v0 >> 31;
-    { int c_ = v0 != 0; a1 = v0; h_a1 = h_v0; if (c_) goto L_0039B9C8; }
-    v0 = *(int *)(fp + 128); h_v0 = v0 >> 31;
-    v1 = *(int *)(v0 + 4); h_v1 = v1 >> 31;
-    a1 = *(int *)(v1 + 196); h_a1 = a1 >> 31;
-L_0039B9C8:;
-    v0 = 0x80FF0000; h_v0 = v0 >> 31;
-    *(int *)(s1 + 48) = a1;
-    v0 = v0 | 65535; h_v0 = h_v0;
-    a2 = 441;
-    *(int *)(s1 + 32) = v0;
-    a1 = 604; h_a1 = a1 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    a1 = 13; h_a1 = a1 >> 31;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    at = 0x3F800000;
-    f0 = at;
-    v1 = 0x00620000; h_v1 = v1 >> 31;
-    *(int *)(s1 + 12) = f0;
-    v0 = *(int *)(v1 + -31504); h_v0 = v0 >> 31;
-    { int c_ = v0 == 0;  if (c_) goto L_0039BA38; }
-    at = 0xC2D50000;
-    at = at | 21844;
-    f12 = at;
-    at = 0x443A0000;
-    at = at | 43690;
-    f13 = at;
-    { int c_ = 0 == 0;  if (c_) goto L_0039BA44; }
-L_0039BA38:;
-    f12 = 0;
-    at = 0x44200000;
-    f13 = at;
-L_0039BA44:;
-    at = 0x43F00000;
-    f14 = at;
-    f15 = 0;
-    a0 = s6; h_a0 = h_s6;
-    v0 = cf_0039BB38(a0, f12, f13, f14, f15, a1, a2, a3); h_v0 = v0 >> 31;
-    v1 = 640; h_v1 = v1 >> 31;
-    s0 = *(int *)(s6 + 12); h_s0 = s0 >> 31;
-    v0 = 448; h_v0 = v0 >> 31;
-    *(int *)(s6 + 176) = v1;
-    { int c_ = s0 == 0; *(int *)(s6 + 180) = v0; if (c_) goto L_0039BA94; }
-    a0 = 0x006A0000; h_a0 = a0 >> 31;
-    a0 = a0 + 1232; h_a0 = a0 >> 31;
-    v0 = cf_003A1E10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = 0x006A0000; h_a0 = a0 >> 31;
-    *(int *)(s0 + 4788) = v0;
-    a0 = a0 + 1248; h_a0 = a0 >> 31;
-    s0 = *(int *)(s6 + 12); h_s0 = s0 >> 31;
-    v0 = cf_003A1E10(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    *(int *)(s0 + 4792) = v0;
-L_0039BA94:;
-    s1 = s6 + 11680; h_s1 = s1 >> 31;
-    s0 = s6 + 16108; h_s0 = s0 >> 31;
-    a0 = s1; h_a0 = h_s1;
-    v0 = cf_003ADF00(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    v0 = 0x80A70000; h_v0 = v0 >> 31;
-    v0 = v0 | 42405; h_v0 = h_v0;
-    a0 = s1; h_a0 = h_s1;
-    *(int *)(s6 + 12108) = v0;
-    a1 = 1; h_a1 = a1 >> 31;
-    *(int *)(s6 + 11772) = v0;
-    v0 = cf_003AE2B8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    at = 0x3F800000;
-    f0 = at;
-    *(int *)(s0 + 24) = 0;
-    a0 = s0; h_a0 = h_s0;
-    *(int *)(s0 + 36) = f0;
-    a1 = 41; h_a1 = a1 >> 31;
-    *(int *)(s0 + 32) = f0;
-    a2 = 432;
-    *(int *)(s0 + 28) = 0;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s0; h_a0 = h_s0;
-    a1 = 0; h_a1 = 0;
-    a2 = 0;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = s6 + 16148; h_a0 = a0 >> 31;
-    v0 = cf_003A99A8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    s0 = *(int *)(sp + 48); h_s0 = s0 >> 31;
-    s1 = *(int *)(sp + 56); h_s1 = s1 >> 31;
-    s2 = *(int *)(sp + 64); h_s2 = s2 >> 31;
-    s3 = *(int *)(sp + 72); h_s3 = s3 >> 31;
-    s4 = *(int *)(sp + 80); h_s4 = s4 >> 31;
-    s5 = *(int *)(sp + 88); h_s5 = s5 >> 31;
-    s6 = *(int *)(sp + 96); h_s6 = s6 >> 31;
-    s7 = *(int *)(sp + 104); h_s7 = s7 >> 31;
-    fp = *(int *)(sp + 112); h_fp = fp >> 31;
-    ra = *(int *)(sp + 120);
-    f20 = *(int *)(sp + 128);
-    return v0;
-    return v0;
-}
-
-/* RaceDisplay__setProjectionMatrix (0x0039BB38) */
-int gr_0039BB38_642(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplay__setProjectionMatrix");
-int gr_0039BB38_642(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDisplay__setProjectionMatrix");
-    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f6 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0;
-    f12 = f12_in; f13 = f13_in; f14 = f14_in; f15 = f15_in;
-L_0039BB38:;
-    f5 = FI(FL(f12) - FL(f13));
-    at = 0x40000000;
-    f2 = at;
-    f6 = FI(FL(f14) - FL(f15));
-    at = 0xBF800000;
-    f3 = at;
-    f1 = FI(FL(f13) - FL(f12));
-    at = 0x3F800000;
-    f0 = at;
-    f4 = FI(FL(f15) - FL(f14));
-    a0 = a0 + 112;
-    f12 = FI(FL(f12) + FL(f13));
-    *(int *)(a0 + 60) = f0;
-    f14 = FI(FL(f14) + FL(f15));
-    *(int *)(a0 + 40) = f3;
-    f1 = FI(FDIV(FL(f2), FL(f1)));
-    *(int *)(a0 + 4) = 0;
-    *(int *)(a0 + 8) = 0;
-    *(int *)(a0 + 12) = 0;
-    *(int *)(a0 + 16) = 0;
-    *(int *)(a0 + 24) = 0;
-    *(int *)(a0 + 28) = 0;
-    f2 = FI(FDIV(FL(f2), FL(f4)));
-    *(int *)(a0 + 32) = 0;
-    *(int *)(a0 + 36) = 0;
-    *(int *)(a0 + 0) = f1;
-    *(int *)(a0 + 44) = 0;
-    *(int *)(a0 + 56) = 0;
-    f12 = FI(FDIV(FL(f12), FL(f5)));
-    *(int *)(a0 + 20) = f2;
-    f14 = FI(FDIV(FL(f14), FL(f6)));
-    *(int *)(a0 + 48) = f12;
-    *(int *)(a0 + 52) = f14;
-    return v0;
-    return v0;
-}
-
-/* RaceDisplay__virtual_30 (0x0039BEA8) */
-int gr_0039BEA8_643(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplay__virtual_30");
-int gr_0039BEA8_643(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDisplay__virtual_30");
-    char fr[16] __attribute__((aligned(16)));
-L_0039BEA8:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = ra;
-    v0 = cf_0039C318(a0, a1, a2, a3, t0, t1, t2, t3);
-    ra = *(int *)(sp + 0);
-    return v0;
-    return v0;
-}
-
-/* func_0039CD28 (0x0039CD28) */
-int gr_0039CD28_644(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0039CD28");
-int gr_0039CD28_644(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0039CD28");
-L_0039CD28:;
-    v0 = *(unsigned char *)(a0 + 67);
-    { int c_ = v0 != 0; v1 = 0; if (c_) goto L_0039CD58; }
-    { int c_ = 0 == 0; v1 = *(int *)(a0 + 96); if (c_) goto L_0039CD58; }
-    v0 = *(unsigned char *)(a0 + 67);
-    { int c_ = v0 != 0; v1 = 0; if (c_) goto L_0039CD58; }
-    v1 = *(int *)(a0 + 96);
-    v0 = -5;
-    v1 = v1 & v0;
-L_0039CD58:;
-    *(int *)(a0 + 88) = v1;
-    return v0;
-    return v0;
-}
-
-/* func_0039CD60 (0x0039CD60) */
-int gr_0039CD60_645(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0039CD60");
-int gr_0039CD60_645(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0039CD60");
-L_0039CD60:;
-    v0 = *(unsigned char *)(a0 + 67);
-    v0 = 128;
-    *(int *)(a0 + 88) = v0;
-    return v0;
-    return v0;
-}
-
-/* RaceDisplay__update (0x0039DBB8) */
-int gr_0039DBB8_646(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplay__update");
-int gr_0039DBB8_646(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDisplay__update");
-    int f0 = 0, f1 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0;
-    f12 = f12_in;
-    char fr[144] __attribute__((aligned(16)));
-L_0039DBB8:;
-    sp = (int)fr;
-    *(int *)(sp + 72) = s3;
-    s3 = a0;
-    *(int *)(sp + 136) = f21;
-    *(int *)(sp + 48) = s0;
-    *(int *)(sp + 56) = s1;
-    *(int *)(sp + 64) = s2;
-    *(int *)(sp + 80) = s4;
-    *(int *)(sp + 88) = s5;
-    *(int *)(sp + 96) = s6;
-    *(int *)(sp + 104) = s7;
-    *(int *)(sp + 112) = fp;
-    *(int *)(sp + 120) = ra;
-    *(int *)(sp + 128) = f20;
-    v0 = *(unsigned char *)(s3 + 62);
-    { int c_ = v0 != 0; f21 = f12; if (c_) goto L_0039DC20; }
-    v0 = *(int *)(s3 + 0);
-    v0 = v0 + 72;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    { int c_ = 0 == 0;  if (c_) goto L_0039DC34; }
-L_0039DC20:;
-    v0 = *(unsigned char *)(s3 + 63);
-    { int c_ = v0 == 0;  if (c_) goto L_0039DC34; }
-    v0 = cf_0039BBE0(a0, a1, a2, a3, t0, t1, t2, t3);
-L_0039DC34:;
-    a0 = s3;
-    v0 = cf_0039EC40(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(unsigned char *)(s3 + 64);
-    if (v0 != 0) { v0 = *(int *)(s3 + 12); goto L_0039DC68; }
-    goto L_0039DC48;
-L_0039DC48:;
-    v0 = *(int *)(s3 + 64);
-    v1 = -256;
-    a0 = s3;
-    v0 = v0 & v1;
-    v0 = v0 | 1;
-    *(int *)(s3 + 64) = v0;
-    v0 = cf_0039BD50(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s3 + 12);
-L_0039DC68:;
-    { int c_ = v0 == 0; fp = s3 + 188; if (c_) goto L_0039DD38; }
-    f0 = *(int *)(fp + 0);
-    *(int *)(v0 + 132) = f0;
-    a0 = *(int *)(s3 + 12);
-    v0 = *(int *)(a0 + 48);
-    { int c_ = v0 == 0; v1 = *(int *)(a0 + 40); if (c_) goto L_0039DD0C; }
-    v0 = 1;
-    { int c_ = v1 == v0; v0 = v1 < 2; if (c_) goto L_0039DD0C; }
-    { int c_ = v0 == 0; v0 = 2; if (c_) goto L_0039DCB0; }
-    { int c_ = v1 == 0; v0 = s3 + 11680; if (c_) goto L_0039DCC0; }
-    { int c_ = 0 == 0; *(int *)(sp + 32) = v0; if (c_) goto L_0039DD18; }
-L_0039DCB0:;
-    { int c_ = v1 == v0; v0 = s3 + 11680; if (c_) goto L_0039DCD8; }
-    { int c_ = 0 == 0; v1 = *(int *)(a0 + 40); if (c_) goto L_0039DD14; }
-L_0039DCC0:;
-    at = 0x3E800000;
-    f12 = at;
-    a0 = s3;
-    { int c_ = 0 == 0; a1 = 0; if (c_) goto L_0039DCE8; }
-L_0039DCD8:;
-    at = 0x3E800000;
-    f12 = at;
-    a0 = s3;
-    a1 = 1;
-L_0039DCE8:;
-    v0 = cf_0039CDA8(a0, a1, f12, a2, a3, t0, t1, t2);
-    v0 = *(int *)(s3 + 0);
-    v0 = v0 + 432;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = *(int *)(s3 + 12);
-L_0039DD0C:;
-    v0 = s3 + 11680;
-    v1 = *(int *)(a0 + 40);
-L_0039DD14:;
-    *(int *)(sp + 32) = v0;
-L_0039DD18:;
-    v0 = 1;
-    at = 0x3F800000;
-    f0 = at;
-    { int c_ = v1 == v0; a1 = *(int *)(sp + 32); if (c_) goto L_0039DD30; }
-    f0 = *(int *)(a0 + 132);
-L_0039DD30:;
-    { int c_ = 0 == 0; *(int *)(a1 + 12) = f0; if (c_) goto L_0039DD40; }
-L_0039DD38:;
-    v1 = s3 + 11680;
-    *(int *)(sp + 32) = v1;
-L_0039DD40:;
-    v0 = *(unsigned char *)(s3 + 68);
-    { int c_ = v0 == 0; v1 = -256; if (c_) goto L_0039DDC8; }
-    v0 = *(int *)(s3 + 68);
-    at = 0x3DCC0000;
-    at = at | 52428;
-    f12 = at;
-    a0 = s3 + 12076;
-    v0 = v0 & v1;
-    f20 = 0;
-    *(int *)(s3 + 68) = v0;
-    s0 = s3 + 11740;
-    v0 = cf_003A4F00(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s0;
-    a1 = *(int *)(s3 + 76);
-    f12 = f20;
-    f13 = f20;
-    v0 = cf_003A4CF0(a0, a1, f12, f13, a2, a3, t0, t1);
-    v0 = *(int *)(s3 + 76);
-    if (v0 != 0) { s5 = *(int *)(s3 + 4); goto L_0039DE48; }
-    goto L_0039DD94;
-L_0039DD94:;
-    a0 = *(int *)(s3 + 12);
-    if (a0 == 0) { s5 = *(int *)(s3 + 4); goto L_0039DE48; }
-    goto L_0039DDA0;
-L_0039DDA0:;
-    v0 = cf_003D8B48(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    f12 = f20;
-    a1 = v0;
-    f13 = f12;
-    v0 = cf_003A4CF0(a0, a1, f12, f13, a2, a3, t0, t1);
-    { int c_ = 0 == 0; s5 = *(int *)(s3 + 4); if (c_) goto L_0039DE48; }
-L_0039DDC8:;
-    v0 = *(int *)(s3 + 76);
-    if (v0 != 0) { s5 = *(int *)(s3 + 4); goto L_0039DE48; }
-    goto L_0039DDD4;
-L_0039DDD4:;
-    a0 = *(int *)(s3 + 12);
-    if (a0 == 0) { s5 = *(int *)(s3 + 4); goto L_0039DE48; }
-    goto L_0039DDE0;
-L_0039DDE0:;
-    v0 = *(unsigned char *)(a0 + 169);
-    { int c_ = v0 == 0; a1 = 1; if (c_) goto L_0039DE08; }
-    v1 = *(int *)(a0 + 168);
-    v0 = 0xFFFF0000;
-    v0 = v0 | 255;
-    v1 = v1 & v0;
-    { int c_ = 0 == 0; *(int *)(a0 + 168) = v1; if (c_) goto L_0039DE0C; }
-L_0039DE08:;
-    a1 = 0;
-L_0039DE0C:;
-    if (a1 == 0) { s5 = *(int *)(s3 + 4); goto L_0039DE48; }
-    goto L_0039DE14;
-L_0039DE14:;
-    at = 0x3DCC0000;
-    at = at | 52428;
-    f12 = at;
-    a0 = s3 + 12076;
-    v0 = cf_003A4F00(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = *(int *)(s3 + 12);
-    v0 = cf_003D8B48(a0, a1, a2, a3, t0, t1, t2, t3);
-    f12 = 0;
-    a1 = v0;
-    a0 = s3 + 11740;
-    f13 = f12;
-    v0 = cf_003A4CF0(a0, a1, f12, f13, a2, a3, t0, t1);
-    s5 = *(int *)(s3 + 4);
-L_0039DE48:;
-    a0 = s3;
-    s0 = *(signed char *)(s3 + 46);
-    a1 = s5;
-    a2 = s0;
-    v0 = cf_0039F200(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s5 + 2408);
-    a0 = s3;
-    a1 = s5;
-    *(int *)(s3 + 5508) = v0;
-    a2 = s0;
-    v0 = cf_0039F368(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    v0 = cf_003A1628(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = v0 == 0; a2 = s0; if (c_) goto L_0039DEC0; }
-    v0 = *(unsigned char *)(s3 + 71);
-    v1 = (int)((unsigned)v0 << 1);
-    *(char *)(s3 + 71) = v1;
-    v0 = *(unsigned char *)(s5 + 2326);
-    if (v0 <= 0) { v1 = *(unsigned char *)(s3 + 71); goto L_0039DEA8; }
-    goto L_0039DE9C;
-L_0039DE9C:;
-    v0 = v1 | 1;
-    *(char *)(s3 + 71) = v0;
-    v1 = *(unsigned char *)(s3 + 71);
-L_0039DEA8:;
-    v0 = 1;
-    { int c_ = v1 != v0; a2 = s0; if (c_) goto L_0039DEC0; }
-    a0 = s3;
-    v0 = cf_003A1330(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = s0;
-L_0039DEC0:;
-    a0 = s3;
-    a1 = s5;
-    s1 = 0;
-    v0 = cf_003A0308(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a2 = s0;
-    a1 = s5;
-    v0 = cf_003A04B0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a2 = s0;
-    a1 = s5;
-    v0 = cf_003A0600(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = s5;
-    s2 = s5 + 244;
-    v0 = cf_003A06B0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = s5;
-    v0 = cf_003A0900(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    v0 = cf_0039E9B0(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = *(unsigned char *)(s5 + 2310);
-    { int c_ = s0 == 0; a0 = s2; if (c_) goto L_0039DF6C; }
-    a1 = 10;
-L_0039DF28:;
-    a3 = s1;
-    a0 = s2;
-    a2 = sp;
-    v0 = cf_003B77E0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = s5;
-    { int c_ = v0 == 0; s1 = s1 + 1; if (c_) goto L_0039DF5C; }
-    v0 = *(int *)(s3 + 0);
-    v0 = v0 + 296;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-L_0039DF5C:;
-    v0 = s1 < s0;
-    { int c_ = v0 != 0; a1 = 10; if (c_) goto L_0039DF28; }
-    a0 = s2;
-L_0039DF6C:;
-    a1 = 9;
-    a2 = 0;
-    a3 = 0;
-    v0 = cf_003B7668(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = v0 == 0; a1 = s5; if (c_) goto L_0039DF9C; }
-    v0 = *(int *)(s3 + 0);
-    v0 = v0 + 304;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-L_0039DF9C:;
-    a0 = 0x00620000;
-    a1 = *(unsigned char *)(s3 + 51);
-    v0 = *(int *)(a0 + 12108);
-    v1 = 0x00040000;
-    v1 = v1 + v0;
-    v1 = *(int *)(v1 + -25100);
-    if (a1 == v1) { v1 = *(int *)(s5 + 96); goto L_0039DFC8; }
-    goto L_0039DFBC;
-L_0039DFBC:;
-    a0 = s3;
-    v0 = cf_0039BCA8(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(s5 + 96);
-L_0039DFC8:;
-    v0 = *(signed char *)(s3 + 46);
-    a0 = *(int *)(v1 + 8);
-    v0 = (int)((unsigned)v0 << 2);
-    v1 = *(int *)(s5 + 196);
-    v0 = v0 + a0;
-    s1 = *(int *)(v0 + 0);
-    { int c_ = v1 == 0; s4 = *(int *)(s1 + 24); if (c_) goto L_0039E000; }
-    f0 = *(int *)(s5 + 200);
-    f1 = CVTW(FL(f0));
-    v0 = f1;
-    v0 = v0 < 60;
-    if (v0 != 0) { s0 = s3 + 8844; goto L_0039E020; }
-    goto L_0039E000;
-L_0039E000:;
-    v0 = *(int *)(s3 + 0);
-    a1 = s4;
-    v0 = v0 + 216;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = s3 + 8844;
-L_0039E020:;
-    f12 = f21;
-    a0 = s0;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    f0 = *(int *)(fp + 0);
-    f12 = f21;
-    a1 = s5;
-    *(int *)(s0 + 12) = f0;
-    v0 = *(int *)(s3 + 0);
-    v0 = v0 + 208;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = s3 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    v0 = cf_00343B50(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3 + 4864;
-    a1 = v0;
-    v0 = cf_003AAF40(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = s1;
-    v0 = cf_0039ECD0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = fp;
-    f12 = f21;
-    f0 = FI(cff_003A9780(a0, f12, a1, a2, a3, t0, t1, t2));
-    a1 = *(int *)(s3 + 20);
-    { int c_ = a1 == 0; f12 = f21; if (c_) goto L_0039E768; }
-    v0 = *(int *)(a1 + 20);
-    s0 = s4 + 20;
-    v0 = v0 + 80;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    v0 = cf_00350F30(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = *(int *)(s3 + 20);
-    f12 = v0;
-    f12 = FI((float)f12);
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 120;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = 0x00620000;
-    f12 = *(int *)(s4 + 1736);
-    a0 = a0 + 17624;
-    f0 = FI(cff_00472940(a0, f12, a1, a2, a3, t0, t1, t2));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 104;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    f0 = FI(cff_003446B0(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 144;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a2 = *(int *)(s3 + 20);
-    a1 = *(unsigned char *)(s4 + 1572);
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 152;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a2 = *(int *)(s3 + 20);
-    a1 = *(signed char *)(s0 + 64);
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 192;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = s4;
-    v0 = cf_00343BE0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = *(int *)(s3 + 20);
-    a1 = v0;
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 160;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = s4;
-    v0 = cf_003F3758(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = *(int *)(s3 + 20);
-    a1 = (unsigned)0 < (unsigned)v0;
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 176;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = *(signed char *)(s0 + 65);
-    a2 = *(int *)(s3 + 20);
-    a1 = (unsigned)0 < (unsigned)a1;
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 200;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = s4;
-    f0 = FI(cff_003451B0(a0, a1, a2, a3, t0, t1, t2, t3));
-    at = 0x3DD00000;
-    at = at | 64199;
-    f12 = at;
-    a1 = *(int *)(s3 + 20);
-    f0 = f0 ^ (int)0x80000000;
-    v0 = *(int *)(a1 + 20);
-    f12 = FI(FL(f0) * FL(f12));
-    v0 = v0 + 216;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    s1 = *(int *)(s3 + 20);
-    a0 = s4;
-    f0 = FI(cff_00344698(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = s4;
-    *(int *)(s1 + 36) = f0;
-    s0 = *(int *)(s3 + 20);
-    f0 = FI(cff_003446A0(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = s4 + 1756;
-    *(int *)(s0 + 40) = f0;
-    v0 = cf_003434C8(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = 10;
-    if (v1) { lo = (int)((unsigned)v0 / (unsigned)v1); hi = (int)((unsigned)v0 % (unsigned)v1); }
-    if (v1 == 0) {  goto L_0039E250; }
-    goto L_0039E250;
-L_0039E250:;
-    a3 = *(int *)(s3 + 20);
-    a1 = 0x000F0000;
-    a1 = a1 | 16959;
-    v1 = *(int *)(a3 + 20);
-    v1 = v1 + 224;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = a3 + a0;
-    v0 = lo;
-    v1 = a1 < v0;
-    if (!v1) a1 = v0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = s4;
-    v0 = cf_00344658(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    v0 = cf_00344630(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = *(int *)(s3 + 20);
-    s0 = v0;
-    v0 = 0x006A0000;
-    s1 = (int)((unsigned)s0 << 2);
-    s2 = v0 + 1680;
-    v0 = s1 + s2;
-    a0 = s4;
-    v1 = *(int *)(v0 + 0);
-    *(char *)(a1 + 31) = v1;
-    v0 = cf_00344638(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = s0 < v0;
-    if (s0 == 0) { v0 = s1 + s2; goto L_0039E2D4; }
-    goto L_0039E2C4;
-L_0039E2C4:;
-    a0 = s4;
-    v0 = cf_00344638(a0, a1, a2, a3, t0, t1, t2, t3);
-    s1 = (int)((unsigned)v0 << 2);
-    v0 = s1 + s2;
-L_0039E2D4:;
-    a1 = *(int *)(s3 + 20);
-    v1 = *(int *)(v0 + 0);
-    a0 = s4;
-    s0 = 0x006A0000;
-    s6 = 3;
-    *(char *)(a1 + 30) = v1;
-    s0 = s0 + 1696;
-    s2 = *(int *)(s3 + 20);
-    v0 = cf_00344640(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = (int)((unsigned)v0 << 2);
-    a0 = s4;
-    v0 = v0 + s0;
-    v1 = *(int *)(v0 + 0);
-    *(char *)(s2 + 32) = v1;
-    s1 = *(int *)(s3 + 20);
-    v0 = cf_00354E68(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = 0;
-    a0 = s4;
-    if (v0) v1 = s6;
-    *(char *)(s1 + 33) = v1;
-    s2 = *(int *)(s3 + 20);
-    v0 = cf_00344658(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = (int)((unsigned)v0 << 2);
-    a0 = s4;
-    v0 = v0 + s0;
-    v1 = *(int *)(v0 + 0);
-    *(char *)(s2 + 34) = v1;
-    v0 = cf_003451D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = v0 == 0; s1 = 1; if (c_) goto L_0039E6A0; }
-    a0 = *(int *)(s3 + 20);
-    v1 = 0xFFFF0000;
-    v1 = v1 | 255;
-    v0 = *(int *)(a0 + 24);
-    v0 = v0 & v1;
-    v0 = v0 | 256;
-    *(int *)(a0 + 24) = v0;
-    a0 = *(int *)(s3 + 16);
-    a0 = a0 + 4;
-    v0 = cf_00367D40(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = *(int *)(s3 + 20);
-    s0 = v0;
-    v0 = *(int *)(a2 + 20);
-    a1 = s0;
-    v0 = v0 + 232;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    { int c_ = s0 == 0;  if (c_) goto L_0039E598; }
-    a0 = s4;
-    v0 = cf_00359538(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(unsigned char *)(v0 + 0);
-    { int c_ = v1 == s1; v0 = v1 < 2; if (c_) goto L_0039E530; }
-    if (v0 == 0) { v0 = 2; goto L_0039E3D0; }
-    goto L_0039E3BC;
-L_0039E3BC:;
-    if (v1 == 0) { s0 = 0; goto L_0039E3E8; }
-    goto L_0039E3C4;
-L_0039E3C4:;
-    { int c_ = 0 == 0;  if (c_) goto L_0039E598; }
-L_0039E3D0:;
-    { int c_ = v1 == v0; s0 = 0; if (c_) goto L_0039E450; }
-    if (v1 == s6) { s7 = sp + 4; goto L_0039E4C0; }
-    goto L_0039E3E0;
-L_0039E3E0:;
-    { int c_ = 0 == 0;  if (c_) goto L_0039E598; }
-L_0039E3E8:;
-    s7 = sp + 4;
-    s6 = sp + 5;
-    s2 = sp + 6;
-    a1 = s0;
-L_0039E3F8:;
-    a0 = s4;
-    a2 = s7;
-    a3 = s6;
-    t0 = s2;
-    v0 = cf_003446D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    t1 = *(int *)(s3 + 20);
-    a2 = *(unsigned char *)(sp + 4);
-    a1 = s0;
-    v0 = *(int *)(t1 + 20);
-    s0 = s0 + 1;
-    a3 = *(unsigned char *)(sp + 5);
-    v0 = v0 + 240;
-    t0 = *(unsigned char *)(sp + 6);
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = t1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 4;
-    { int c_ = v0 != 0; a1 = s0; if (c_) goto L_0039E3F8; }
-    { int c_ = 0 == 0;  if (c_) goto L_0039E598; }
-L_0039E450:;
-    s7 = sp + 4;
-    s6 = sp + 5;
-    s2 = sp + 6;
-    v0 = s0 < 2;
-L_0039E460:;
-    a1 = s0 + -1;
-    if (v0) a1 = 0;
-    a0 = s4;
-    a2 = s2;
-    a3 = s6;
-    t0 = s7;
-    v0 = cf_003446D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    t1 = *(int *)(s3 + 20);
-    a2 = *(unsigned char *)(sp + 6);
-    a1 = s0;
-    v0 = *(int *)(t1 + 20);
-    s0 = s0 + 1;
-    a3 = *(unsigned char *)(sp + 5);
-    v0 = v0 + 240;
-    t0 = *(unsigned char *)(sp + 4);
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = t1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 4;
-    { int c_ = v0 != 0; v0 = s0 < 2; if (c_) goto L_0039E460; }
-    { int c_ = 0 == 0;  if (c_) goto L_0039E598; }
-L_0039E4C0:;
-    s6 = sp + 5;
-    s2 = sp + 6;
-    s1 = 2;
-    v0 = s0 < 3;
-L_0039E4D0:;
-    a1 = s1;
-    if (v0) a1 = s0;
-    a0 = s4;
-    a2 = s2;
-    a3 = s6;
-    t0 = s7;
-    v0 = cf_003446D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    t1 = *(int *)(s3 + 20);
-    a2 = *(unsigned char *)(sp + 6);
-    a1 = s0;
-    v0 = *(int *)(t1 + 20);
-    s0 = s0 + 1;
-    a3 = *(unsigned char *)(sp + 5);
-    v0 = v0 + 240;
-    t0 = *(unsigned char *)(sp + 4);
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = t1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 4;
-    { int c_ = v0 != 0; v0 = s0 < 3; if (c_) goto L_0039E4D0; }
-    { int c_ = 0 == 0;  if (c_) goto L_0039E598; }
-L_0039E530:;
-    s0 = 0;
-    s7 = sp + 4;
-    s6 = sp + 5;
-    s2 = sp + 6;
-    a1 = s0 >> 1;
-L_0039E548:;
-    a0 = s4;
-    a2 = s2;
-    a3 = s6;
-    t0 = s7;
-    v0 = cf_003446D8(a0, a1, a2, a3, t0, t1, t2, t3);
-    t1 = *(int *)(s3 + 20);
-    a2 = *(unsigned char *)(sp + 6);
-    a1 = s0;
-    v0 = *(int *)(t1 + 20);
-    s0 = s0 + 1;
-    a3 = *(unsigned char *)(sp + 5);
-    v0 = v0 + 240;
-    t0 = *(unsigned char *)(sp + 4);
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = t1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 4;
-    { int c_ = v0 != 0; a1 = s0 >> 1; if (c_) goto L_0039E548; }
-L_0039E598:;
-    a0 = s4;
-    v0 = cf_00354E38(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = *(int *)(s3 + 20);
-    a0 = 0x00FF0000;
-    a1 = (int)((unsigned)v0 << 24);
-    v1 = *(int *)(a2 + 24);
-    a0 = a0 | 65535;
-    v1 = v1 & a0;
-    v1 = v1 | a1;
-    { int c_ = v0 == 0; *(int *)(a2 + 24) = v1; if (c_) goto L_0039E614; }
-    a0 = s4;
-    f0 = FI(cff_00354E60(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 248;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    f0 = FI(cff_00354E58(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 256;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-L_0039E614:;
-    a0 = s4;
-    f0 = FI(cff_00354E98(a0, a1, a2, a3, t0, t1, t2, t3));
-    f12 = f0;
-    f0 = 0;
-    fcc = FL(f0) < FL(f12);
-    { int c_ = fcc; a1 = 1; if (c_) goto L_0039E634; }
-    a1 = 0;
-L_0039E634:;
-    a0 = *(int *)(s3 + 20);
-    v1 = -256;
-    v0 = *(int *)(a0 + 28);
-    v0 = v0 & v1;
-    v0 = v0 | a1;
-    { int c_ = a1 == 0; *(int *)(a0 + 28) = v0; if (c_) goto L_0039E704; }
-    a1 = *(int *)(s3 + 20);
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 272;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    f0 = FI(cff_00354EA8(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 264;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    { int c_ = 0 == 0;  if (c_) goto L_0039E704; }
-L_0039E6A0:;
-    a0 = *(int *)(s3 + 20);
-    v1 = 0xFFFF0000;
-    v1 = v1 | 255;
-    a1 = 0;
-    v0 = *(int *)(a0 + 24);
-    v0 = v0 & v1;
-    *(int *)(a0 + 24) = v0;
-    a2 = *(int *)(s3 + 20);
-    v0 = *(int *)(a2 + 20);
-    v0 = v0 + 232;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a2 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = *(int *)(s3 + 20);
-    v1 = 0x00FF0000;
-    a1 = -256;
-    v0 = *(int *)(a0 + 24);
-    v1 = v1 | 65535;
-    v0 = v0 & v1;
-    *(int *)(a0 + 24) = v0;
-    v1 = *(int *)(s3 + 20);
-    v0 = *(int *)(v1 + 28);
-    v0 = v0 & a1;
-    *(int *)(v1 + 28) = v0;
-L_0039E704:;
-    a0 = s4;
-    v0 = cf_003684E8(a0, a1, a2, a3, t0, t1, t2, t3);
-    at = 0x3DCC0000;
-    at = at | 52428;
-    f0 = at;
-    a1 = *(int *)(s3 + 20);
-    f12 = v0;
-    f12 = FI((float)f12);
-    v0 = *(int *)(a1 + 20);
-    f12 = FI(FL(f12) * FL(f0));
-    v0 = v0 + 280;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    a0 = s4;
-    f0 = FI(cff_00368518(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = *(int *)(s3 + 20);
-    f12 = f0;
-    v0 = *(int *)(a1 + 20);
-    v0 = v0 + 288;
-    a0 = *(short *)(v0 + 0);
-    v1 = *(int *)(v0 + 4);
-    a0 = a1 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-L_0039E768:;
-    s0 = s3 + 6072;
-    f12 = *(int *)(s4 + 1736);
-    a0 = s0;
-    s1 = s3 + 11640;
-    v0 = cf_003DD7D8(a0, f12, a1, a2, a3, t0, t1, t2);
-    f1 = *(int *)(s5 + 2336);
-    a0 = s4;
-    s2 = -256;
-    *(int *)(s3 + 5952) = f1;
-    f0 = *(int *)(s0 + 0);
-    *(int *)(s3 + 6064) = f0;
-    v0 = cf_0035BEB0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(s1 + 0);
-    v0 = v0 ^ 1;
-    v0 = (unsigned)v0 < (unsigned)1;
-    v1 = v1 & s2;
-    v1 = v1 | v0;
-    { int c_ = v0 == 0; *(int *)(s1 + 0) = v1; if (c_) goto L_0039E7CC; }
-    a0 = s4;
-    f0 = FI(cff_00354E60(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = s4;
-    *(int *)(s1 + 32) = f0;
-    f0 = FI(cff_00354E58(a0, a1, a2, a3, t0, t1, t2, t3));
-    *(int *)(s1 + 36) = f0;
-L_0039E7CC:;
-    a0 = s4;
-    a1 = s3 + 72;
-    f0 = FI(cff_00344680(a0, a1, a2, a3, t0, t1, t2, t3));
-    f20 = 0;
-    f1 = f0;
-    fcc = FL(f1) == FL(f20);
-    { int c_ = fcc; a0 = 0x00010000; if (c_) goto L_0039E804; }
-    v0 = *(int *)(s3 + 68);
-    v1 = 0xFF000000;
-    v1 = v1 | 65535;
-    v0 = v0 & v1;
-    v0 = v0 | a0;
-    *(int *)(s3 + 68) = v0;
-L_0039E804:;
-    at = 0xC2B40000;
-    f0 = at;
-    v0 = s3 + 4324;
-    a0 = s4;
-    f0 = FI(FL(f1) * FL(f0));
-    *(int *)(v0 + 28) = f0;
-    f1 = *(int *)(fp + 0);
-    *(int *)(v0 + 12) = f1;
-    v0 = cf_003683A8(a0, a1, a2, a3, t0, t1, t2, t3);
-    { int c_ = v0 == 0; s0 = s3 + 15180; if (c_) goto L_0039E89C; }
-    a1 = sp + 16;
-    v0 = *(int *)(s0 + 36);
-    a0 = s4;
-    v0 = v0 & s2;
-    v0 = v0 | 1;
-    *(int *)(s0 + 36) = v0;
-    v0 = cf_00368420(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = *(signed char *)(sp + 16);
-    v0 = cf_003AA850(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = *(signed char *)(sp + 17);
-    v0 = cf_003AA8D0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = *(signed char *)(sp + 18);
-    v0 = cf_003AA9B8(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = *(signed char *)(sp + 19);
-    v0 = cf_003AAA38(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    v0 = cf_00368498(a0, a1, a2, a3, t0, t1, t2, t3);
-    at = 0x3E000000;
-    f1 = at;
-    f0 = v0;
-    f0 = FI((float)f0);
-    f0 = FI(FL(f0) * FL(f1));
-    *(int *)(s0 + 32) = f0;
-L_0039E89C:;
-    a0 = s3 + 9180;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 10524;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 4360;
-    f12 = f21;
-    v0 = cf_003BEE58(a0, f12, a1, a2, a3, t0, t1, t2);
-    fcc = FL(f20) < FL(f21);
-    if (!fcc) { a0 = *(int *)(sp + 32); goto L_0039E938; }
-    goto L_0039E8CC;
-L_0039E8CC:;
-    f12 = f21;
-    a0 = s3 + 11540;
-    v0 = cf_003A6638(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 4464;
-    v0 = cf_003A39B0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3 + 6076;
-    f12 = f21;
-    v0 = cf_003A4FC8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 9516;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 9852;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 10188;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 10860;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 11196;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 4528;
-    f12 = f21;
-    v0 = cf_003A4AA8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = *(int *)(sp + 32);
-L_0039E938:;
-    f12 = f21;
-    v0 = cf_003ADFD8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a0 = s3 + 16108;
-    f12 = f21;
-    f0 = FI(cff_003AE330(a0, f12, a1, a2, a3, t0, t1, t2));
-    v0 = *(int *)(s3 + 32);
-    v0 = (unsigned)v0 < (unsigned)2;
-    v0 = v0 ^ 1;
-    if (v0 == 0) { a0 = s3; goto L_0039E96C; }
-    goto L_0039E960;
-L_0039E960:;
-    a0 = s3;
-    v0 = cf_0039EE78(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-L_0039E96C:;
-    a1 = 1;
-    v0 = cf_0039F0C0(a0, a1, a2, a3, t0, t1, t2, t3);
-    *(char *)(s3 + 48) = v0;
-    s0 = *(int *)(sp + 48);
-    s1 = *(int *)(sp + 56);
-    s2 = *(int *)(sp + 64);
-    s3 = *(int *)(sp + 72);
-    s4 = *(int *)(sp + 80);
-    s5 = *(int *)(sp + 88);
-    s6 = *(int *)(sp + 96);
-    s7 = *(int *)(sp + 104);
-    fp = *(int *)(sp + 112);
-    ra = *(int *)(sp + 120);
-    f21 = *(int *)(sp + 136);
-    f20 = *(int *)(sp + 128);
-    return v0;
-    return v0;
-}
-
-/* func_0039ECD0 (0x0039ECD0) */
-int gr_0039ECD0_647(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0039ECD0");
-int gr_0039ECD0_647(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_0039ECD0");
-    int f0 = 0;
-    char fr[64] __attribute__((aligned(16)));
-L_0039ECD0:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a0;
-    *(int *)(sp + 8) = s1;
-    s1 = s0 + 5624;
-    *(int *)(sp + 16) = s2;
-    s2 = s0 + 5512;
-    *(int *)(sp + 24) = s3;
-    s3 = s0 + 188;
-    *(int *)(sp + 32) = s4;
-    s4 = s0 + 5288;
-    *(int *)(sp + 40) = s5;
-    s5 = s0 + 5104;
-    *(int *)(sp + 48) = s6;
-    s6 = a1;
-    *(int *)(sp + 56) = ra;
-    a0 = *(int *)(s6 + 24);
-    v0 = cf_003445F0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    *(int *)(s1 + 108) = v0;
-    f0 = *(int *)(s3 + 0);
-    *(int *)(s1 + 12) = f0;
-    f0 = FI(cff_003A4338(a0, a1, a2, a3, t0, t1, t2, t3));
-    a0 = *(int *)(s0 + 16);
-    v0 = cf_00358440(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = s0 + 5176;
-    *(int *)(v1 + 108) = v0;
-    a0 = v1;
-    f0 = *(int *)(s3 + 0);
-    *(int *)(v1 + 12) = f0;
-    f0 = FI(cff_003A4338(a0, a1, a2, a3, t0, t1, t2, t3));
-    v0 = *(unsigned char *)(s1 + 0);
-    { int c_ = v0 == 0; a1 = s6; if (c_) goto L_0039ED98; }
-    v0 = *(unsigned char *)(s5 + 0);
-    if (v0 != 0) { s2 = s0 + 5512; goto L_0039ED78; }
-    goto L_0039ED64;
-L_0039ED64:;
-    v0 = *(unsigned char *)(s2 + 0);
-    if (v0 == 0) { v1 = *(int *)(s0 + 0); goto L_0039EDA0; }
-    goto L_0039ED70;
-L_0039ED70:;
-    { int c_ = 0 == 0; v0 = *(unsigned char *)(s0 + 52); if (c_) goto L_0039ED7C; }
-L_0039ED78:;
-    v0 = *(unsigned char *)(s0 + 52);
-L_0039ED7C:;
-    a0 = -256;
-    v1 = *(int *)(s1 + 0);
-    v0 = v0 ^ 1;
-    v1 = v1 & a0;
-    v1 = v1 | v0;
-    { int c_ = 0 == 0; *(int *)(s1 + 0) = v1; if (c_) goto L_0039ED9C; }
-L_0039ED98:;
-    s5 = s0 + 5104;
-L_0039ED9C:;
-    v1 = *(int *)(s0 + 0);
-L_0039EDA0:;
-    v1 = v1 + 416;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a0 = s4;
-    *(int *)(s4 + 108) = v0;
-    f0 = *(int *)(s3 + 0);
-    *(int *)(s4 + 12) = f0;
-    f0 = FI(cff_003A4338(a0, a1, a2, a3, t0, t1, t2, t3));
-    v0 = *(int *)(s6 + 4572);
-    a0 = s2;
-    *(int *)(s2 + 108) = v0;
-    f0 = *(int *)(s3 + 0);
-    *(int *)(s2 + 12) = f0;
-    f0 = FI(cff_003A4338(a0, a1, a2, a3, t0, t1, t2, t3));
-    f0 = *(int *)(s3 + 0);
-    s0 = *(int *)(sp + 0);
-    *(int *)(s5 + 12) = f0;
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    s3 = *(int *)(sp + 24);
-    s4 = *(int *)(sp + 32);
-    s5 = *(int *)(sp + 40);
-    s6 = *(int *)(sp + 48);
-    ra = *(int *)(sp + 56);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__structor_1 (0x003A27C8) */
-int gr_003A27C8_648(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__structor_1");
-int gr_003A27C8_648(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__structor_1");
-    char fr[16] __attribute__((aligned(16)));
-L_003A27C8:;
-    v0 = 0x00680000;
-    sp = (int)fr;
-    v0 = v0 + -6760;
-    a1 = a1 & 1;
-    *(int *)(sp + 0) = ra;
-    { int c_ = a1 == 0; *(int *)(a0 + 0) = v0; if (c_) goto L_003A27F0; }
-    ra = *(int *)(sp + 0);
-    v0 = cf_005C1628(a0, a1, a2, a3, t0, t1, t2, t3);
-    return v0;
-L_003A27F0:;
-    ra = *(int *)(sp + 0);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setOrganization (0x003A2800) */
-int gr_003A2800_649(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setOrganization");
-int gr_003A2800_649(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setOrganization");
-    char fr[32] __attribute__((aligned(16)));
-L_003A2800:;
-    sp = (int)fr;
-    *(int *)(sp + 24) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 16) = s2;
-    s2 = a1;
-    v1 = *(int *)(s1 + 0);
-L_003A2828:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s2;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 40;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A2828; }
-    goto L_003A286C;
-L_003A286C:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    ra = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setRaceMode (0x003A2890) */
-int gr_003A2890_650(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setRaceMode");
-int gr_003A2890_650(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setRaceMode");
-    char fr[32] __attribute__((aligned(16)));
-L_003A2890:;
-    sp = (int)fr;
-    *(int *)(sp + 24) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 16) = s2;
-    s2 = a1;
-    v1 = *(int *)(s1 + 0);
-L_003A28B8:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s2;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 56;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A28B8; }
-    goto L_003A28FC;
-L_003A28FC:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    ra = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setRunMode (0x003A2918) */
-int gr_003A2918_651(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setRunMode");
-int gr_003A2918_651(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setRunMode");
-    char fr[32] __attribute__((aligned(16)));
-L_003A2918:;
-    sp = (int)fr;
-    *(int *)(sp + 24) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 16) = s2;
-    s2 = a1;
-    v1 = *(int *)(s1 + 0);
-L_003A2940:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s2;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 64;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A2940; }
-    goto L_003A2984;
-L_003A2984:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    ra = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__cleanup (0x003A2B28) */
-int gr_003A2B28_652(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__cleanup");
-int gr_003A2B28_652(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__cleanup");
-    char fr[32] __attribute__((aligned(16)));
-L_003A2B28:;
-    sp = (int)fr;
-    *(int *)(sp + 16) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    v1 = *(int *)(s1 + 0);
-L_003A2B48:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 8;
-    a0 = *(short *)(v1 + 0);
-    a1 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A2B48; }
-    goto L_003A2B88;
-L_003A2B88:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__update (0x003A2BA0) */
-int gr_003A2BA0_653(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__update");
-int gr_003A2BA0_653(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__update");
-    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0;
-    f12 = f12_in;
-    char fr[32] __attribute__((aligned(16)));
-L_003A2BA0:;
-    sp = (int)fr;
-    *(int *)(sp + 16) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 24) = f20;
-    f20 = f12;
-    v1 = *(int *)(s1 + 0);
-L_003A2BC8:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    f12 = f20;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 16;
-    a0 = *(short *)(v1 + 0);
-    a1 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(a1, ia_, fa_, 1, &f0); }
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A2BC8; }
-    goto L_003A2C0C;
-L_003A2C0C:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    ra = *(int *)(sp + 16);
-    f20 = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__render (0x003A2C28) */
-int gr_003A2C28_654(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__render");
-int gr_003A2C28_654(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__render");
-    char fr[32] __attribute__((aligned(16)));
-L_003A2C28:;
-    sp = (int)fr;
-    *(int *)(sp + 24) = ra;
-    *(int *)(sp + 0) = s0;
-    s0 = 0;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 16) = s2;
-    s2 = a1;
-    v1 = *(int *)(s1 + 0);
-L_003A2C50:;
-    a1 = s0;
-    s0 = s0 + 1;
-    v1 = v1 + 200;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s1 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s2;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 24;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v0 = s0 < 2;
-    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003A2C50; }
-    goto L_003A2C94;
-L_003A2C94:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    ra = *(int *)(sp + 24);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__renderCurrent (0x003A2CB0) */
-int gr_003A2CB0_655(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__renderCurrent");
-int gr_003A2CB0_655(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__renderCurrent");
-    char fr[16] __attribute__((aligned(16)));
-L_003A2CB0:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a1;
-    *(int *)(sp + 8) = ra;
-    v1 = *(int *)(a0 + 0);
-    a1 = *(int *)(a0 + 4);
-    v1 = v1 + 200;
-    a2 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a0 + a2;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s0;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 24;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setPlayerCarNumber (0x003A2D68) */
-int gr_003A2D68_656(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setPlayerCarNumber");
-int gr_003A2D68_656(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setPlayerCarNumber");
-    char fr[16] __attribute__((aligned(16)));
-L_003A2D68:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a1;
-    *(int *)(sp + 8) = ra;
-    v1 = *(int *)(a0 + 0);
-    a1 = *(int *)(a0 + 4);
-    v1 = v1 + 200;
-    a2 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a0 + a2;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s0;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 80;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setViewMode (0x003A2DC0) */
-int gr_003A2DC0_657(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setViewMode");
-int gr_003A2DC0_657(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setViewMode");
-    char fr[16] __attribute__((aligned(16)));
-L_003A2DC0:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a1;
-    *(int *)(sp + 8) = ra;
-    v1 = *(int *)(a0 + 0);
-    a1 = *(int *)(a0 + 4);
-    v1 = v1 + 200;
-    a2 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a0 + a2;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s0;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 96;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setDiveReplayMode (0x003A2E70) */
-int gr_003A2E70_658(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setDiveReplayMode");
-int gr_003A2E70_658(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setDiveReplayMode");
-    char fr[16] __attribute__((aligned(16)));
-L_003A2E70:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a1;
-    *(int *)(sp + 8) = ra;
-    v1 = *(int *)(a0 + 0);
-    a1 = *(int *)(a0 + 4);
-    v1 = v1 + 200;
-    a2 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a0 + a2;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s0;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 112;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
-    return v0;
-    return v0;
-}
-
-/* RaceSplitDisplayBase__setDisplayEnableInReplay (0x003A2EC8) */
-int gr_003A2EC8_659(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSplitDisplayBase__setDisplayEnableInReplay");
-int gr_003A2EC8_659(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSplitDisplayBase__setDisplayEnableInReplay");
-    char fr[16] __attribute__((aligned(16)));
-L_003A2EC8:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = a1;
-    *(int *)(sp + 8) = ra;
-    v1 = *(int *)(a0 + 0);
-    a1 = *(int *)(a0 + 4);
-    v1 = v1 + 200;
-    a2 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = a0 + a2;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    a1 = s0;
-    v1 = *(int *)(v0 + 0);
-    v1 = v1 + 120;
-    a0 = *(short *)(v1 + 0);
-    a2 = *(int *)(v1 + 4);
-    a0 = v0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))a2)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    s0 = *(int *)(sp + 0);
-    ra = *(int *)(sp + 8);
-    return v0;
-    return v0;
-}
-
-/* RaceDigitalSpeedmeter__render_main (0x003A3F98) */
-int gr_003A3F98_660(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDigitalSpeedmeter__render_main");
-int gr_003A3F98_660(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceDigitalSpeedmeter__render_main");
-    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f20 = 0, f21 = 0, f22 = 0;
-    char fr[64] __attribute__((aligned(16)));
-L_003A3F98:;
-    sp = (int)fr;
-    v0 = 0x00620000;
-    *(int *)(sp + 8) = s1;
-    s1 = a0;
-    *(int *)(sp + 16) = s2;
-    s2 = v0 + 14392;
-    a0 = s2;
-    a1 = s1 + 24;
-    *(int *)(sp + 48) = f22;
-    *(int *)(sp + 0) = s0;
-    *(int *)(sp + 24) = ra;
-    *(int *)(sp + 40) = f21;
-    *(int *)(sp + 32) = f20;
-    v0 = cf_0044D920(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = 2;
-    f22 = 0;
-    *(int *)(s2 + 4) = v0;
-    f0 = *(int *)(s1 + 40);
-    fcc = FL(f0) == FL(f22);
-    { int c_ = !fcc; a0 = s2; if (c_) goto L_003A4034; }
-    f0 = FI(cff_0044DC30(a0, a1, a2, a3, t0, t1, t2, t3));
-    a1 = 0x006A0000;
-    a1 = a1 + 5168;
-    a0 = s2;
-    f21 = f0;
-    f0 = FI(cff_0044DFC8(a0, a1, a2, a3, t0, t1, t2, t3));
-    f20 = FI(FDIV(FL(f0), FL(f21)));
-    v0 = *(short *)(s1 + 4);
-    a0 = *(unsigned char *)(s1 + 1);
-    f12 = v0;
-    f12 = FI((float)f12);
-    f13 = f20;
-    f0 = FI(cff_003AFD18(a0, f12, f13, a1, a2, a3, t0, t1));
-    f0 = FI(FL(f0) + FL(f20));
-    *(int *)(s1 + 40) = f0;
-L_003A4034:;
-    v0 = *(unsigned short *)(s1 + 48);
-    v0 = v0 + 1;
-    v1 = v0 & 1;
-    { int c_ = v1 == 0; *(short *)(s1 + 48) = v0; if (c_) goto L_003A4060; }
-    v0 = *(short *)(s1 + 50);
-    v1 = *(unsigned short *)(s1 + 52);
-    if (v0 < 0) { v0 = 0 - v0; goto L_003A4058; }
-    goto L_003A4058;
-L_003A4058:;
-    *(short *)(s1 + 54) = v1;
-    *(short *)(s1 + 52) = v0;
-L_003A4060:;
-    s0 = *(unsigned short *)(s1 + 54);
-    v1 = *(unsigned short *)(s1 + 52);
-    s0 = (int)((unsigned)s0 << 16);
-    f12 = *(int *)(s1 + 12);
-    v1 = (int)((unsigned)v1 << 16);
-    a0 = *(int *)(s1 + 44);
-    v0 = s0 < v1;
-    v0 = v0 ^ 0;
-    if (v0) s0 = v1;
-    v0 = cf_003AFEC8(a0, f12, a1, a2, a3, t0, t1, t2);
-    a1 = v0;
-    a0 = s2;
-    v0 = cf_0044DE80(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(short *)(s1 + 6);
-    f12 = *(int *)(s1 + 40);
-    f14 = f22;
-    f13 = v0;
-    f13 = FI((float)f13);
-    a0 = s2;
-    s0 = s0 >> 16;
-    v0 = cf_0044DDF8(a0, f12, f13, f14, a1, a2, a3, t0);
-    a1 = 0x006A0000;
-    a2 = s0;
-    a1 = a1 + 5176;
-    a0 = s2;
-    v0 = cf_0044E088(a0, a1, a2, a3, t0, t1, t2, t3);
-    *(int *)(s2 + 4) = 0;
-    a0 = s2;
-    v0 = cf_0044D988(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    ra = *(int *)(sp + 24);
-    f22 = *(int *)(sp + 48);
-    f21 = *(int *)(sp + 40);
-    f20 = *(int *)(sp + 32);
-    return v0;
-    return v0;
-}
 
 /* RaceTimeDisplay__structor_0 (0x003A4360) */
-int gr_003A4360_661(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTimeDisplay__structor_0");
-int gr_003A4360_661(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A4360_613(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTimeDisplay__structor_0");
+int gr_003A4360_613(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -7856,8 +2906,8 @@ L_003A4360:;
 }
 
 /* RaceLapTimesDisplay__structor_1 (0x003A4600) */
-int gr_003A4600_662(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLapTimesDisplay__structor_1");
-int gr_003A4600_662(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A4600_614(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLapTimesDisplay__structor_1");
+int gr_003A4600_614(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -7888,8 +2938,8 @@ L_003A4600:;
 }
 
 /* RaceMessageDisplay__show (0x003A4E00) */
-int gr_003A4E00_663(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMessageDisplay__show");
-int gr_003A4E00_663(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A4E00_615(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMessageDisplay__show");
+int gr_003A4E00_615(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -7919,8 +2969,8 @@ L_003A4E2C:;
 }
 
 /* RaceEventDisplay__clear (0x003A4F00) */
-int gr_003A4F00_664(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceEventDisplay__clear");
-int gr_003A4F00_664(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A4F00_616(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceEventDisplay__clear");
+int gr_003A4F00_616(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -7984,8 +3034,8 @@ L_003A4F9C:;
 }
 
 /* RaceEventDisplay__virtual_09 (0x003A4FC8) */
-int gr_003A4FC8_665(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceEventDisplay__virtual_09");
-int gr_003A4FC8_665(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A4FC8_617(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceEventDisplay__virtual_09");
+int gr_003A4FC8_617(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8036,8 +3086,8 @@ L_003A5020:;
 }
 
 /* RaceTexturePanel__structor_0 (0x003A5288) */
-int gr_003A5288_666(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTexturePanel__structor_0");
-int gr_003A5288_666(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A5288_618(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTexturePanel__structor_0");
+int gr_003A5288_618(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8062,8 +3112,8 @@ L_003A5288:;
 }
 
 /* RaceABMonitor__update (0x003A54F8) */
-int gr_003A54F8_667(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceABMonitor__update");
-int gr_003A54F8_667(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A54F8_619(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceABMonitor__update");
+int gr_003A54F8_619(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8158,8 +3208,8 @@ L_003A561C:;
 }
 
 /* RaceTireWearDisplay__structor_1 (0x003A5F70) */
-int gr_003A5F70_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTireWearDisplay__structor_1");
-int gr_003A5F70_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A5F70_620(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceTireWearDisplay__structor_1");
+int gr_003A5F70_620(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8191,8 +3241,8 @@ L_003A5FA8:;
 }
 
 /* RaceShiftTimingLampDisplay__virtual_10 (0x003A72F0) */
-int gr_003A72F0_669(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__virtual_10");
-int gr_003A72F0_669(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A72F0_621(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__virtual_10");
+int gr_003A72F0_621(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8223,8 +3273,8 @@ L_003A72F0:;
 }
 
 /* RaceShiftTimingLampDisplay__init_texset (0x003A7340) */
-int gr_003A7340_670(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__init_texset");
-int gr_003A7340_670(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A7340_622(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceShiftTimingLampDisplay__init_texset");
+int gr_003A7340_622(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8241,692 +3291,9 @@ L_003A7340:;
     return v0;
 }
 
-/* RaceSimplePanel__structor_1 (0x003A7538) */
-int gr_003A7538_671(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSimplePanel__structor_1");
-int gr_003A7538_671(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSimplePanel__structor_1");
-    char fr[112] __attribute__((aligned(16)));
-L_003A7538:;
-    sp = (int)fr;
-    *(int *)(sp + 32) = s0;
-    s0 = a0;
-    *(int *)(sp + 40) = s1;
-    s1 = s0 + 380;
-    *(int *)(sp + 48) = s2;
-    s2 = s0 + 128;
-    *(int *)(sp + 56) = s3;
-    s3 = s0 + 256;
-    *(int *)(sp + 64) = s4;
-    s4 = s0 + 656;
-    *(int *)(sp + 72) = s5;
-    s5 = s0 + 168;
-    *(int *)(sp + 80) = s6;
-    s6 = s0 + 72;
-    *(int *)(sp + 88) = s7;
-    s7 = s0 + 768;
-    *(int *)(sp + 96) = fp;
-    *(int *)(sp + 104) = ra;
-    fp = s0 + 700;
-    v0 = cf_003A73F8(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = 0x00680000;
-    a0 = s0 + 44;
-    v1 = v1 + -5296;
-    v0 = s0 + 208;
-    *(int *)(s0 + 20) = v1;
-    *(int *)(sp + 0) = v0;
-    v0 = cf_003A5288(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    v0 = cf_003A3F10(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    v0 = cf_003A5760(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    v0 = cf_003A5760(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = *(int *)(sp + 0);
-    v0 = cf_003A5F70(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = s0 + 292;
-    a0 = s3;
-    *(int *)(sp + 4) = v1;
-    v0 = cf_003EC900(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = *(int *)(sp + 4);
-    v0 = cf_003A6CE0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = s0 + 468;
-    a0 = s1;
-    *(int *)(sp + 8) = v0;
-    v0 = cf_003A6FA8(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = s0 + 528;
-    a0 = *(int *)(sp + 8);
-    *(int *)(sp + 12) = v1;
-    v0 = cf_003A7268(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = *(int *)(sp + 12);
-    v0 = cf_003A53F0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    v0 = cf_003AB1F0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = fp;
-    v0 = cf_003A6B70(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s7;
-    v0 = s0 + 836;
-    *(int *)(sp + 16) = v0;
-    v0 = cf_003A6B70(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = *(int *)(sp + 16);
-    v0 = cf_003A6B70(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 48;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    v1 = 0x80000000;
-    a1 = 1;
-    a2 = 1;
-    *(int *)(sp + 20) = v1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    v0 = *(int *)(sp + 20);
-    a1 = 0;
-    a2 = 1;
-    v0 = v0 | 200;
-    *(int *)(sp + 20) = v0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = 0x80000000;
-    v0 = v0 | 240;
-    a0 = *(int *)(sp + 0);
-    *(int *)(s5 + 28) = v0;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 1;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 1;
-    a0 = *(int *)(sp + 4);
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s1 + 0);
-    v1 = -256;
-    a0 = s1;
-    v0 = v0 & v1;
-    a1 = 1;
-    v0 = v0 | 1;
-    a2 = 0;
-    *(int *)(s1 + 0) = v0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 1;
-    a0 = *(int *)(sp + 8);
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0;
-    a0 = *(int *)(sp + 12);
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(s4 + 0);
-    v1 = -256;
-    a0 = s4;
-    v0 = v0 & v1;
-    a1 = 2;
-    v0 = v0 | 1;
-    a2 = 1;
-    *(int *)(s4 + 0) = v0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 2;
-    a0 = *(int *)(sp + 16);
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = fp;
-    v1 = *(int *)(sp + 20);
-    a1 = 2;
-    v0 = *(int *)(sp + 16);
-    a2 = 1;
-    *(int *)(v0 + 56) = v1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = 0x80E30000;
-    v0 = v0 | 47254;
-    a0 = s7;
-    *(int *)(fp + 56) = v0;
-    a1 = 2;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(sp + 20);
-    s1 = *(int *)(sp + 40);
-    *(int *)(s7 + 56) = v0;
-    v0 = -256;
-    s2 = *(int *)(sp + 48);
-    v1 = *(int *)(s0 + 904);
-    s3 = *(int *)(sp + 56);
-    v1 = v1 & v0;
-    *(int *)(s0 + 904) = v1;
-    s0 = *(int *)(sp + 32);
-    s4 = *(int *)(sp + 64);
-    s5 = *(int *)(sp + 72);
-    s6 = *(int *)(sp + 80);
-    s7 = *(int *)(sp + 88);
-    fp = *(int *)(sp + 96);
-    ra = *(int *)(sp + 104);
-    return v0;
-    return v0;
-}
-
-/* RaceSimplePanel__setLocation (0x003A7AB8) */
-int gr_003A7AB8_672(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSimplePanel__setLocation");
-int gr_003A7AB8_672(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSimplePanel__setLocation");
-    char fr[96] __attribute__((aligned(16)));
-L_003A7AB8:;
-    sp = (int)fr;
-    *(int *)(sp + 64) = s6;
-    *(int *)(sp + 72) = s7;
-    *(int *)(sp + 80) = fp;
-    *(int *)(sp + 16) = s0;
-    *(int *)(sp + 24) = s1;
-    *(int *)(sp + 32) = s2;
-    *(int *)(sp + 40) = s3;
-    *(int *)(sp + 48) = s4;
-    *(int *)(sp + 56) = s5;
-    *(int *)(sp + 88) = ra;
-    s6 = a0;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = *(short *)(s6 + 4);
-    a1 = *(short *)(s6 + 8);
-    a2 = *(unsigned char *)(s6 + 1);
-    v0 = cf_003AFD78(a0, a1, a2, a3, t0, t1, t2, t3);
-    *(int *)(sp + 0) = v0;
-    a0 = *(short *)(s6 + 6);
-    a1 = *(short *)(s6 + 10);
-    a2 = *(unsigned char *)(s6 + 2);
-    v0 = cf_003AFD78(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(unsigned short *)(s6 + 8);
-    a1 = *(short *)(s6 + 10);
-    v1 = (int)((unsigned)v1 << 16);
-    a2 = *(unsigned char *)(s6 + 904);
-    a0 = (int)((unsigned)v1 >> 31);
-    v1 = v1 >> 16;
-    a0 = v1 + a0;
-    fp = v0 + a1;
-    v0 = *(int *)(sp + 0);
-    a0 = a0 >> 1;
-    a0 = v0 + a0;
-    s7 = v0 + v1;
-    { int c_ = a2 == 0; *(int *)(sp + 4) = a0; if (c_) goto L_003A7E40; }
-    s0 = s6 + 44;
-    s2 = s7 + -26;
-    s3 = fp + -44;
-    a1 = s2;
-    a2 = s3;
-    a0 = s0;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 82;
-    a2 = 26;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    s1 = s6 + 72;
-    a1 = 1;
-    a2 = 0;
-    s0 = s6 + 256;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = s7 + -59;
-    a2 = fp + -26;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 1;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = s2;
-    s2 = s6 + 380;
-    a2 = fp;
-    s1 = s6 + 292;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 160;
-    a2 = 10;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 1;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a2 = s3;
-    s3 = s6 + 528;
-    a1 = s7 + -114;
-    s0 = s6 + 468;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 24;
-    a2 = 26;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 1;
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = s7 + -143;
-    a2 = fp + -45;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 44;
-    a2 = 32;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    v0 = *(int *)(sp + 0);
-    a1 = 1;
-    a2 = 0;
-    s1 = s6 + 208;
-    v0 = v0 + 80;
-    s4 = s6 + 128;
-    *(int *)(sp + 8) = v0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = s7 + -142;
-    a2 = fp + -28;
-    s2 = s6 + 168;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 8;
-    a2 = 8;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 1;
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a3 = s6 + 656;
-    v0 = *(int *)(a3 + 0);
-    v1 = -256;
-    a1 = *(int *)(sp + 0);
-    a2 = fp;
-    v0 = v0 & v1;
-    a0 = s3;
-    *(int *)(a3 + 0) = v0;
-    s0 = s6 + 700;
-    s5 = s6 + 768;
-    s6 = s6 + 836;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 22;
-    a2 = 66;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 32;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 40;
-    a2 = 68;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    a1 = *(int *)(sp + 8);
-    a2 = fp + -30;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = *(int *)(sp + 8);
-    a2 = fp + -42;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 0;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 92;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 2;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 120;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    a1 = 2;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 148;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    s0 = *(int *)(sp + 16);
-    a1 = 2;
-    s1 = *(int *)(sp + 24);
-    a2 = 1;
-    s2 = *(int *)(sp + 32);
-    s3 = *(int *)(sp + 40);
-    s4 = *(int *)(sp + 48);
-    s5 = *(int *)(sp + 56);
-    s6 = *(int *)(sp + 64);
-    s7 = *(int *)(sp + 72);
-    fp = *(int *)(sp + 80);
-    ra = *(int *)(sp + 88);
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    return v0;
-L_003A7E40:;
-    v0 = *(unsigned char *)(s6 + 24);
-    { int c_ = v0 != 0; s0 = s6 + 44; if (c_) goto L_003A8160; }
-    s4 = s7 + -26;
-    s5 = fp + -44;
-    a1 = s4;
-    a2 = s5;
-    a0 = s0;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 82;
-    a2 = 26;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    s2 = s6 + 72;
-    a1 = 13;
-    a2 = 0;
-    s1 = s6 + 128;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = s7 + -59;
-    a2 = fp + -26;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    v0 = *(int *)(sp + 0);
-    a1 = 13;
-    a2 = 1;
-    s0 = s6 + 168;
-    s2 = v0 + 107;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = s2;
-    a2 = fp + -30;
-    s3 = s6 + 380;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = s2;
-    s2 = s6 + 256;
-    a2 = fp + -42;
-    s1 = s6 + 208;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    s0 = s6 + 292;
-    a1 = v0 + 58;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 40;
-    a2 = 68;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = s4;
-    s4 = s6 + 528;
-    a2 = fp;
-    s1 = s6 + 468;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 160;
-    a2 = 10;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 13;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a2 = s5;
-    s5 = s6 + 836;
-    a1 = s7 + -114;
-    s2 = s6 + 656;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 24;
-    a2 = 26;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 13;
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = s7 + -143;
-    a2 = fp + -45;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 44;
-    a2 = 32;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s3;
-    a1 = 13;
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = s7 + -142;
-    a2 = fp + -28;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 8;
-    a2 = 8;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 13;
-    a2 = 0;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    s0 = s6 + 768;
-    s6 = s6 + 700;
-    a1 = v0 + 26;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    a1 = 22;
-    a2 = 66;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s4;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = *(int *)(sp + 4);
-    a2 = fp;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 214;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = 2;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 175;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s5;
-    a1 = 6;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 147;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 6;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    v0 = *(int *)(sp + 0);
-    a2 = fp;
-    a1 = v0 + 119;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    a1 = 24;
-    a2 = 24;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s6;
-    s0 = *(int *)(sp + 16);
-    a1 = 6;
-    s1 = *(int *)(sp + 24);
-    a2 = 1;
-    s2 = *(int *)(sp + 32);
-    s3 = *(int *)(sp + 40);
-    s4 = *(int *)(sp + 48);
-    s5 = *(int *)(sp + 56);
-    s6 = *(int *)(sp + 64);
-    s7 = *(int *)(sp + 72);
-    fp = *(int *)(sp + 80);
-    ra = *(int *)(sp + 88);
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    return v0;
-L_003A8160:;
-    a1 = s7 + -26;
-    a2 = fp;
-    a0 = s0;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 82;
-    a2 = 28;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    s2 = s6 + 72;
-    a1 = 13;
-    a2 = 1;
-    s1 = s6 + 128;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    a1 = s7 + -59;
-    a2 = fp + -8;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s2;
-    v0 = *(int *)(sp + 0);
-    a1 = 13;
-    a2 = 1;
-    s0 = s6 + 168;
-    s2 = v0 + 74;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = s2;
-    a2 = fp;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = s2;
-    a2 = fp + -12;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 86;
-    a2 = 11;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s0;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    a2 = fp;
-    v0 = *(int *)(sp + 0);
-    s1 = s6 + 208;
-    a0 = s1;
-    a1 = v0 + 26;
-    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 40;
-    a2 = 68;
-    v0 = cf_003AEC90(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = s1;
-    a1 = 4;
-    a2 = 1;
-    v0 = cf_003AECA0(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = *(int *)(sp + 16);
-    s1 = *(int *)(sp + 24);
-    s2 = *(int *)(sp + 32);
-    s3 = *(int *)(sp + 40);
-    s4 = *(int *)(sp + 48);
-    s5 = *(int *)(sp + 56);
-    s6 = *(int *)(sp + 64);
-    s7 = *(int *)(sp + 72);
-    fp = *(int *)(sp + 80);
-    ra = *(int *)(sp + 88);
-    return v0;
-    return v0;
-}
-
 /* Oscillator__update (0x003A9640) */
-int gr_003A9640_673(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Oscillator__update");
-int gr_003A9640_673(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A9640_623(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Oscillator__update");
+int gr_003A9640_623(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -8982,8 +3349,8 @@ L_003A96CC:;
 }
 
 /* AutomaticFader__update (0x003A9780) */
-float gr_003A9780_674(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__update");
-float gr_003A9780_674(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+float gr_003A9780_624(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__update");
+float gr_003A9780_624(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9051,8 +3418,8 @@ L_003A982C:;
 }
 
 /* AutomaticFader__fadein (0x003A9850) */
-int gr_003A9850_675(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__fadein");
-int gr_003A9850_675(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A9850_625(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__fadein");
+int gr_003A9850_625(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9081,8 +3448,8 @@ L_003A9884:;
 }
 
 /* AutomaticFader__fadeout (0x003A98A0) */
-int gr_003A98A0_676(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__fadeout");
-int gr_003A98A0_676(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A98A0_626(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__fadeout");
+int gr_003A98A0_626(int a0, int f12_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9108,8 +3475,8 @@ L_003A98D4:;
 }
 
 /* AutomaticFader__oneshot (0x003A98E8) */
-int gr_003A98E8_677(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__oneshot");
-int gr_003A98E8_677(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003A98E8_627(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_AutomaticFader__oneshot");
+int gr_003A98E8_627(int a0, int f12_in, int f13_in, int f14_in, int f15_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9161,8 +3528,8 @@ L_003A9988:;
 }
 
 /* RaceSimpleBarMeter__structor_0 (0x003AB3F8) */
-int gr_003AB3F8_678(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSimpleBarMeter__structor_0");
-int gr_003AB3F8_678(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003AB3F8_628(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSimpleBarMeter__structor_0");
+int gr_003AB3F8_628(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9193,163 +3560,9 @@ L_003AB3F8:;
     return v0;
 }
 
-/* RaceSimpleBarMeter__render_bar (0x003AB570) */
-int gr_003AB570_679(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSimpleBarMeter__render_bar");
-int gr_003AB570_679(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSimpleBarMeter__render_bar");
-    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0, f25 = 0;
-    f12 = f12_in; f13 = f13_in; f14 = f14_in; f15 = f15_in; f16 = f16_in; f17 = f17_in;
-    char fr[96] __attribute__((aligned(16)));
-L_003AB570:;
-    sp = (int)fr;
-    *(int *)(sp + 24) = s3;
-    s3 = a0;
-    a0 = 5;
-    *(int *)(sp + 0) = s0;
-    *(int *)(sp + 8) = s1;
-    *(int *)(sp + 16) = s2;
-    s2 = a1;
-    *(int *)(sp + 80) = f25;
-    f25 = f13;
-    *(int *)(sp + 72) = f24;
-    f24 = f12;
-    *(int *)(sp + 64) = f23;
-    f23 = f14;
-    *(int *)(sp + 56) = f22;
-    f22 = f15;
-    *(int *)(sp + 48) = f21;
-    f21 = f17;
-    *(int *)(sp + 40) = f20;
-    *(int *)(sp + 32) = ra;
-    f20 = f16;
-    v0 = cf_004A5B70(a0, a1, a2, a3, t0, t1, t2, t3);
-    a0 = 2;
-    s0 = v0;
-    v0 = cf_004A5B70(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(int *)(s3 + 32);
-    s1 = v0;
-    v0 = v1 & 2;
-    { int c_ = v0 != 0;  if (c_) goto L_003AB618; }
-    f1 = 0;
-    f3 = FI(FL(f20) > FL(f1) ? FL(f20) : FL(f1));
-    at = 0x3F800000;
-    f0 = at;
-    f20 = FI(FL(f3) < FL(f0) ? FL(f3) : FL(f0));
-    f2 = FI(FL(f21) > FL(f1) ? FL(f21) : FL(f1));
-    f21 = FI(FL(f2) < FL(f0) ? FL(f2) : FL(f0));
-    f0 = FI(FL(f20) < FL(f21) ? FL(f20) : FL(f21));
-    f4 = FI(FL(f20) > FL(f21) ? FL(f20) : FL(f21));
-    { int c_ = 0 == 0; f5 = f1; if (c_) goto L_003AB658; }
-L_003AB618:;
-    at = 0x3F000000;
-    f2 = at;
-    f3 = 0;
-    f1 = FI(FL(f20) * FL(f2));
-    at = 0x3F800000;
-    f4 = at;
-    f0 = FI(FL(f21) * FL(f2));
-    f5 = f2;
-    f1 = FI(FL(f1) + FL(f2));
-    f1 = FI(FL(f1) > FL(f3) ? FL(f1) : FL(f3));
-    f0 = FI(FL(f0) + FL(f2));
-    f0 = FI(FL(f0) > FL(f3) ? FL(f0) : FL(f3));
-    f20 = FI(FL(f1) < FL(f4) ? FL(f1) : FL(f4));
-    f21 = FI(FL(f0) < FL(f4) ? FL(f0) : FL(f4));
-    f0 = FI(FL(f20) < FL(f21) ? FL(f20) : FL(f21));
-    f4 = FI(FL(f20) > FL(f21) ? FL(f20) : FL(f21));
-L_003AB658:;
-    v1 = v1 & 1;
-    { int c_ = v1 == 0; v0 = 1; if (c_) goto L_003AB678; }
-    if (v1 == v0) { f1 = FI(FL(f23) * FL(f0)); goto L_003AB6D0; }
-    goto L_003AB66C;
-L_003AB66C:;
-    { int c_ = 0 == 0;  if (c_) goto L_003AB71C; }
-L_003AB678:;
-    f1 = FI(FL(f22) * FL(f0));
-    *(int *)(s0 + 0) = f24;
-    f0 = FI(FL(f25) + FL(f22));
-    f2 = FI(FL(f22) * FL(f5));
-    f4 = FI(FL(f22) * FL(f4));
-    f3 = FI(FL(f24) + FL(f23));
-    f1 = FI(FL(f0) - FL(f1));
-    f2 = FI(FL(f0) - FL(f2));
-    f0 = FI(FL(f0) - FL(f4));
-    *(int *)(s0 + 4) = f0;
-    *(int *)(s0 + 12) = f3;
-    *(int *)(s0 + 16) = f0;
-    *(int *)(s0 + 24) = f24;
-    *(int *)(s0 + 28) = f1;
-    *(int *)(s0 + 36) = f3;
-    *(int *)(s0 + 40) = f1;
-    *(int *)(s0 + 48) = f24;
-    *(int *)(s0 + 52) = f2;
-    *(int *)(s0 + 60) = f3;
-    { int c_ = 0 == 0; *(int *)(s0 + 64) = f2; if (c_) goto L_003AB71C; }
-L_003AB6D0:;
-    f2 = FI(FL(f23) * FL(f5));
-    f0 = FI(FL(f24) + FL(f23));
-    f4 = FI(FL(f23) * FL(f4));
-    f3 = FI(FL(f25) + FL(f22));
-    f1 = FI(FL(f0) - FL(f1));
-    f2 = FI(FL(f0) - FL(f2));
-    f0 = FI(FL(f0) - FL(f4));
-    *(int *)(s0 + 0) = f0;
-    *(int *)(s0 + 4) = f25;
-    *(int *)(s0 + 12) = f0;
-    *(int *)(s0 + 16) = f3;
-    *(int *)(s0 + 24) = f1;
-    *(int *)(s0 + 28) = f25;
-    *(int *)(s0 + 36) = f1;
-    *(int *)(s0 + 40) = f3;
-    *(int *)(s0 + 48) = f2;
-    *(int *)(s0 + 52) = f25;
-    *(int *)(s0 + 60) = f2;
-    *(int *)(s0 + 64) = f3;
-L_003AB71C:;
-    *(int *)(s0 + 8) = 0;
-    a0 = s2;
-    *(int *)(s0 + 20) = 0;
-    *(int *)(s0 + 32) = 0;
-    *(int *)(s0 + 44) = 0;
-    *(int *)(s0 + 56) = 0;
-    *(int *)(s0 + 68) = 0;
-    f12 = *(int *)(s3 + 12);
-    v0 = cf_003AFEC8(a0, f12, a1, a2, a3, t0, t1, t2);
-    *(int *)(s1 + 0) = 0;
-    s2 = v0;
-    *(int *)(s1 + 4) = 0;
-    *(int *)(s1 + 8) = s2;
-    a1 = s0;
-    *(int *)(s1 + 12) = s2;
-    a3 = s1;
-    *(int *)(s1 + 16) = s2;
-    a0 = 6;
-    *(int *)(s1 + 20) = s2;
-    a2 = 0;
-    t0 = 0;
-    t1 = 0;
-    v0 = cf_0049FD50(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    s3 = *(int *)(sp + 24);
-    ra = *(int *)(sp + 32);
-    f25 = *(int *)(sp + 80);
-    f24 = *(int *)(sp + 72);
-    f23 = *(int *)(sp + 64);
-    f22 = *(int *)(sp + 56);
-    f21 = *(int *)(sp + 48);
-    f20 = *(int *)(sp + 40);
-    return v0;
-    return v0;
-}
-
 /* RaceMTRMeter__render_main (0x003ABBF0) */
-int gr_003ABBF0_680(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMTRMeter__render_main");
-int gr_003ABBF0_680(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003ABBF0_629(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMTRMeter__render_main");
+int gr_003ABBF0_629(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9365,8 +3578,8 @@ L_003ABBF0:;
 }
 
 /* RaceDisplayUtil__fillRectangle (0x003AFAE0) */
-int gr_003AFAE0_681(int f12_in, int f13_in, int f14_in, int f15_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplayUtil__fillRectangle");
-int gr_003AFAE0_681(int f12_in, int f13_in, int f14_in, int f15_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003AFAE0_630(int f12_in, int f13_in, int f14_in, int f15_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplayUtil__fillRectangle");
+int gr_003AFAE0_630(int f12_in, int f13_in, int f14_in, int f15_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9416,8 +3629,8 @@ L_003AFAE0:;
 }
 
 /* RaceDisplayUtil__getScaledColor (0x003AFE18) */
-int gr_003AFE18_682(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplayUtil__getScaledColor");
-int gr_003AFE18_682(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003AFE18_631(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceDisplayUtil__getScaledColor");
+int gr_003AFE18_631(int a0, int f12_in, int f13_in, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9473,8 +3686,8 @@ L_003AFE18:;
 }
 
 /* func_003B04B0 (0x003B04B0) */
-int gr_003B04B0_683(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B04B0");
-int gr_003B04B0_683(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B04B0_632(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B04B0");
+int gr_003B04B0_632(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9490,8 +3703,8 @@ L_003B04B0:;
 }
 
 /* func_003B05B8 (0x003B05B8) */
-int gr_003B05B8_684(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B05B8");
-int gr_003B05B8_684(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B05B8_633(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B05B8");
+int gr_003B05B8_633(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9531,8 +3744,8 @@ L_003B05F0:;
 }
 
 /* func_003B0D18 (0x003B0D18) */
-int gr_003B0D18_685(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B0D18");
-int gr_003B0D18_685(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B0D18_634(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B0D18");
+int gr_003B0D18_634(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9651,8 +3864,8 @@ L_003B0EB0:;
 }
 
 /* func_003B1FA8 (0x003B1FA8) */
-int gr_003B1FA8_686(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B1FA8");
-int gr_003B1FA8_686(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B1FA8_635(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B1FA8");
+int gr_003B1FA8_635(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9803,8 +4016,8 @@ L_003B1FA8:;
 }
 
 /* func_003B2708 (0x003B2708) */
-int gr_003B2708_687(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int f12_in, int t3) __asm__("_func_003B2708");
-int gr_003B2708_687(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int f12_in, int t3)
+int gr_003B2708_636(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int f12_in, int t3) __asm__("_func_003B2708");
+int gr_003B2708_636(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int f12_in, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -9953,7 +4166,7 @@ L_003B2898:;
     a3 = s6;
     a1 = s5; h_a1 = h_s5;
     *(int *)(sp + 0) = f0;
-    v0 = cf_003B2508(a0, a1, a2, a3, f12, f13, f14, f15, f16, f17, f18, f19, *(int *)(sp + 0)); h_v0 = v0 >> 31;
+    v0 = cf_003B2508(a0, f12, f13, f14, f15, f16, f17, f18, f19, *(int *)(sp + 0), a1, a2, a3); h_v0 = v0 >> 31;
     v1 = *(int *)(sp + 1820); h_v1 = v1 >> 31;
     { int c_ = s3 == 0; s0 = *(int *)(v1 + 1680); h_s0 = s0 >> 31; if (c_) goto L_003B294C; }
     v1 = 3; h_v1 = v1 >> 31;
@@ -11413,8 +5626,8 @@ L_003B3FF0:;
 }
 
 /* func_003B4040 (0x003B4040) */
-int gr_003B4040_688(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int f18_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B4040");
-int gr_003B4040_688(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int f18_in, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B4040_637(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int f18_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B4040");
+int gr_003B4040_637(int a0, int a1, int f12_in, int f13_in, int f14_in, int f15_in, int f16_in, int f17_in, int f18_in, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -11490,7 +5703,7 @@ L_003B40E8:;
     a2 = 3;
     a3 = 0;
     *(int *)(sp + 0) = f0;
-    v0 = cf_003B2508(a0, a1, a2, a3, f12, f13, f14, f15, f16, f17, f18, f19, *(int *)(sp + 0)); h_v0 = v0 >> 31;
+    v0 = cf_003B2508(a0, f12, f13, f14, f15, f16, f17, f18, f19, *(int *)(sp + 0), a1, a2, a3); h_v0 = v0 >> 31;
     v1 = *(int *)(s7 + 1680);
     v0 = 3; h_v0 = v0 >> 31;
     { int c_ = v1 == v0; v0 = 0; h_v0 = 0; if (c_) goto L_003B4A4C; }
@@ -12088,8 +6301,8 @@ L_003B4A4C:;
 }
 
 /* func_003B5438 (0x003B5438) */
-int gr_003B5438_689(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B5438");
-int gr_003B5438_689(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B5438_638(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B5438");
+int gr_003B5438_638(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -12420,8 +6633,8 @@ L_003B5958:;
 }
 
 /* pglMatrixMode (0x003B5E80) */
-int gr_003B5E80_690(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_pglMatrixMode");
-int gr_003B5E80_690(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B5E80_639(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_pglMatrixMode");
+int gr_003B5E80_639(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13158,8 +7371,8 @@ L_003B6778:;
 }
 
 /* ErrorEventView__structor_1 (0x003B7090) */
-int gr_003B7090_691(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ErrorEventView__structor_1");
-int gr_003B7090_691(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B7090_640(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ErrorEventView__structor_1");
+int gr_003B7090_640(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13182,8 +7395,8 @@ L_003B70B8:;
 }
 
 /* ErrorEventView__update (0x003B70F0) */
-int gr_003B70F0_692(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ErrorEventView__update");
-int gr_003B70F0_692(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B70F0_641(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ErrorEventView__update");
+int gr_003B70F0_641(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13199,8 +7412,8 @@ L_003B70F0:;
 }
 
 /* func_003B7C98 (0x003B7C98) */
-int gr_003B7C98_693(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3) __asm__("_func_003B7C98");
-int gr_003B7C98_693(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3)
+int gr_003B7C98_642(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3) __asm__("_func_003B7C98");
+int gr_003B7C98_642(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13281,8 +7494,8 @@ L_003B7DCC:;
 }
 
 /* func_003B7DD8 (0x003B7DD8) */
-float gr_003B7DD8_694(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B7DD8");
-float gr_003B7DD8_694(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3)
+float gr_003B7DD8_643(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B7DD8");
+float gr_003B7DD8_643(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13353,8 +7566,8 @@ L_003B7EDC:;
 }
 
 /* func_003B8530 (0x003B8530) */
-int gr_003B8530_695(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B8530");
-int gr_003B8530_695(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B8530_644(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B8530");
+int gr_003B8530_644(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13554,8 +7767,8 @@ L_003B8820:;
 }
 
 /* func_003B8EA0 (0x003B8EA0) */
-int gr_003B8EA0_696(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B8EA0");
-int gr_003B8EA0_696(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B8EA0_645(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003B8EA0");
+int gr_003B8EA0_645(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13775,8 +7988,8 @@ L_003B91DC:;
 }
 
 /* RaceFreePractice__raceName (0x003B9258) */
-int gr_003B9258_697(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreePractice__raceName");
-int gr_003B9258_697(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B9258_646(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreePractice__raceName");
+int gr_003B9258_646(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13789,8 +8002,8 @@ L_003B9258:;
 }
 
 /* RaceFreeRun__raceName (0x003B9998) */
-int gr_003B9998_698(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreeRun__raceName");
-int gr_003B9998_698(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003B9998_647(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreeRun__raceName");
+int gr_003B9998_647(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13803,8 +8016,8 @@ L_003B9998:;
 }
 
 /* RaceFreeRun__cleanup (0x003BA000) */
-int gr_003BA000_699(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreeRun__cleanup");
-int gr_003BA000_699(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BA000_648(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceFreeRun__cleanup");
+int gr_003BA000_648(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13851,8 +8064,8 @@ L_003BA000:;
 }
 
 /* RaceInformation__setCourseCode (0x003BB4E8) */
-int gr_003BB4E8_700(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__setCourseCode");
-int gr_003BB4E8_700(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BB4E8_649(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__setCourseCode");
+int gr_003BB4E8_649(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13869,8 +8082,8 @@ L_003BB4E8:;
 }
 
 /* RaceInformation__defaultTimeLimit (0x003BB538) */
-int gr_003BB538_701(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__defaultTimeLimit");
-int gr_003BB538_701(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BB538_650(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__defaultTimeLimit");
+int gr_003BB538_650(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13886,8 +8099,8 @@ L_003BB538:;
 }
 
 /* RaceInformation__finishEntryCar (0x003BB578) */
-int gr_003BB578_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__finishEntryCar");
-int gr_003BB578_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BB578_651(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceInformation__finishEntryCar");
+int gr_003BB578_651(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13904,8 +8117,8 @@ L_003BB578:;
 }
 
 /* RaceLicense__raceName (0x003BBF18) */
-int gr_003BBF18_703(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLicense__raceName");
-int gr_003BBF18_703(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BBF18_652(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLicense__raceName");
+int gr_003BBF18_652(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13918,8 +8131,8 @@ L_003BBF18:;
 }
 
 /* RaceLicenseDisplay__set_automobile_message (0x003BD740) */
-int gr_003BD740_704(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLicenseDisplay__set_automobile_message");
-int gr_003BD740_704(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BD740_653(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceLicenseDisplay__set_automobile_message");
+int gr_003BD740_653(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13950,8 +8163,8 @@ L_003BD78C:;
 }
 
 /* RaceMachineTest__raceName (0x003BDCE8) */
-int gr_003BDCE8_705(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMachineTest__raceName");
-int gr_003BDCE8_705(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BDCE8_654(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMachineTest__raceName");
+int gr_003BDCE8_654(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13964,8 +8177,8 @@ L_003BDCE8:;
 }
 
 /* RaceMachineTest__cleanup (0x003BE0B0) */
-int gr_003BE0B0_706(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMachineTest__cleanup");
-int gr_003BE0B0_706(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BE0B0_655(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMachineTest__cleanup");
+int gr_003BE0B0_655(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13990,8 +8203,8 @@ L_003BE0B0:;
 }
 
 /* RaceRoundMeterBase__get_needle_vertex (0x003BE3A8) */
-int gr_003BE3A8_707(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceRoundMeterBase__get_needle_vertex");
-int gr_003BE3A8_707(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BE3A8_656(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceRoundMeterBase__get_needle_vertex");
+int gr_003BE3A8_656(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14004,8 +8217,8 @@ L_003BE3A8:;
 }
 
 /* RaceRoundMeterBase__get_needle_color (0x003BE3B8) */
-int gr_003BE3B8_708(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceRoundMeterBase__get_needle_color");
-int gr_003BE3B8_708(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BE3B8_657(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceRoundMeterBase__get_needle_color");
+int gr_003BE3B8_657(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14018,8 +8231,8 @@ L_003BE3B8:;
 }
 
 /* RaceMiniMap__structor_1 (0x003BEC40) */
-int gr_003BEC40_709(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMiniMap__structor_1");
-int gr_003BEC40_709(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BEC40_658(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMiniMap__structor_1");
+int gr_003BEC40_658(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14052,8 +8265,8 @@ L_003BEC78:;
 }
 
 /* RaceMission__raceName (0x003BF670) */
-int gr_003BF670_710(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__raceName");
-int gr_003BF670_710(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BF670_659(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__raceName");
+int gr_003BF670_659(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14066,8 +8279,8 @@ L_003BF670:;
 }
 
 /* RaceMission__initialize (0x003BF8E0) */
-int gr_003BF8E0_711(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__initialize");
-int gr_003BF8E0_711(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BF8E0_660(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__initialize");
+int gr_003BF8E0_660(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14123,8 +8336,8 @@ L_003BF970:;
 }
 
 /* RaceMission__raceStart (0x003BFA08) */
-int gr_003BFA08_712(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__raceStart");
-int gr_003BFA08_712(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BFA08_661(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMission__raceStart");
+int gr_003BFA08_661(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14140,8 +8353,8 @@ L_003BFA08:;
 }
 
 /* func_003BFB90 (0x003BFB90) */
-int gr_003BFB90_713(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003BFB90");
-int gr_003BFB90_713(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003BFB90_662(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003BFB90");
+int gr_003BFB90_662(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14190,8 +8403,8 @@ L_003BFB90:;
 }
 
 /* SparkParticle__Update (0x003C1430) */
-int gr_003C1430_714(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_SparkParticle__Update");
-int gr_003C1430_714(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C1430_663(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_SparkParticle__Update");
+int gr_003C1430_663(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14392,8 +8605,8 @@ L_003C1700:;
 }
 
 /* ThickLine2 (0x003C1788) */
-int gr_003C1788_715(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in) __asm__("_ThickLine2");
-int gr_003C1788_715(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in)
+int gr_003C1788_664(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in) __asm__("_ThickLine2");
+int gr_003C1788_664(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3, int f12_in)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14498,8 +8711,8 @@ L_003C18D8:;
 }
 
 /* RacePause__structor_0 (0x003C2D80) */
-int gr_003C2D80_716(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePause__structor_0");
-int gr_003C2D80_716(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C2D80_665(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePause__structor_0");
+int gr_003C2D80_665(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14532,8 +8745,8 @@ L_003C2D80:;
 }
 
 /* SimplePause__init (0x003C3A70) */
-int gr_003C3A70_717(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_SimplePause__init");
-int gr_003C3A70_717(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C3A70_666(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_SimplePause__init");
+int gr_003C3A70_666(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14549,8 +8762,8 @@ L_003C3A70:;
 }
 
 /* PhotoPause__update (0x003C4A48) */
-int gr_003C4A48_718(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PhotoPause__update");
-int gr_003C4A48_718(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C4A48_667(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PhotoPause__update");
+int gr_003C4A48_667(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14841,8 +9054,8 @@ L_003C4EA4:;
 }
 
 /* PauseBase__structor_0 (0x003C6520) */
-int gr_003C6520_719(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PauseBase__structor_0");
-int gr_003C6520_719(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C6520_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PauseBase__structor_0");
+int gr_003C6520_668(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14858,8 +9071,8 @@ L_003C6520:;
 }
 
 /* PauseBase__structor_1 (0x003C6538) */
-int gr_003C6538_720(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PauseBase__structor_1");
-int gr_003C6538_720(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C6538_669(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PauseBase__structor_1");
+int gr_003C6538_669(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14882,8 +9095,8 @@ L_003C6560:;
 }
 
 /* RacePhotoMode__virtual_67 (0x003C6C20) */
-int gr_003C6C20_721(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoMode__virtual_67");
-int gr_003C6C20_721(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C6C20_670(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoMode__virtual_67");
+int gr_003C6C20_670(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14896,8 +9109,8 @@ L_003C6C20:;
 }
 
 /* RacePhotoDevelop__virtual_67 (0x003C81A8) */
-int gr_003C81A8_722(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoDevelop__virtual_67");
-int gr_003C81A8_722(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C81A8_671(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoDevelop__virtual_67");
+int gr_003C81A8_671(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -14909,99 +9122,9 @@ L_003C81A8:;
     return v0;
 }
 
-/* func_003C8668 (0x003C8668) */
-int gr_003C8668_723(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003C8668");
-int gr_003C8668_723(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("func_003C8668");
-    char fr[64] __attribute__((aligned(16)));
-L_003C8668:;
-    sp = (int)fr;
-    *(int *)(sp + 16) = s2;
-    s2 = a0;
-    *(int *)(sp + 32) = s4;
-    *(int *)(sp + 0) = s0;
-    *(int *)(sp + 8) = s1;
-    *(int *)(sp + 24) = s3;
-    *(int *)(sp + 40) = s5;
-    *(int *)(sp + 48) = s6;
-    *(int *)(sp + 56) = ra;
-    a0 = *(int *)(s2 + 108);
-    v0 = *(int *)(a0 + 96);
-    v1 = *(int *)(v0 + 0);
-    { int c_ = v1 <= 0; s4 = 0; if (c_) goto L_003C877C; }
-    s1 = s2;
-    s6 = 0x005F0000;
-    s5 = 0x005F0000;
-L_003C86B0:;
-    a0 = *(int *)(a0 + 96);
-    v1 = (int)((unsigned)s4 << 2);
-    s0 = 0;
-    v0 = *(int *)(a0 + 8);
-    v1 = v1 + v0;
-    s3 = *(int *)(v1 + 0);
-    v1 = *(int *)(s3 + 10368);
-    { int c_ = v1 == 0; t1 = v1; if (c_) goto L_003C86F8; }
-    v0 = *(int *)(v1 + 8);
-    a1 = s6 + 28568;
-    a2 = 0;
-    t0 = s5 + 13888;
-    a3 = *(short *)(v0 + 0);
-    a0 = *(int *)(v0 + 4);
-    a3 = v1 + a3;
-    v0 = cf_005C0FC8(a0, a1, a2, a3, t0, t1, t2, t3);
-    s0 = v0;
-L_003C86F8:;
-    v0 = 740;
-    v1 = *(int *)(s0 + 8);
-    { long long m = (long long)s4 * (long long)v0; lo = (int)m; hi = (int)(m >> 32); } a0 = lo;
-    s4 = s4 + 1;
-    v1 = v1 + 128;
-    v0 = a0 + s2;
-    at = 0x00020000;
-    at = at | 13396;
-    v0 = at + v0;
-    *(int *)(s0 + 0) = v0;
-    a0 = *(short *)(v1 + 0);
-    v0 = *(int *)(v1 + 4);
-    a0 = s0 + a0;
-    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
-    v1 = 0x00020000;
-    v1 = v1 | 17840;
-    v1 = v1 + s1;
-    v0 = 0x00020000;
-    v0 = v0 | 39536;
-    v0 = v0 + s1;
-    *(int *)(s0 + 5732) = v0;
-    *(int *)(s0 + 5728) = v1;
-    v0 = 0x00030000;
-    v0 = v0 + s2;
-    v0 = *(int *)(v0 + -4304);
-    v0 = v0 ^ 1;
-    *(int *)(s3 + 10392) = v0;
-    a0 = *(int *)(s2 + 108);
-    v1 = *(int *)(a0 + 96);
-    v0 = *(int *)(v1 + 0);
-    v0 = s4 < v0;
-    { int c_ = v0 != 0; s1 = s1 + 3616; if (c_) goto L_003C86B0; }
-L_003C877C:;
-    s0 = *(int *)(sp + 0);
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    s3 = *(int *)(sp + 24);
-    s4 = *(int *)(sp + 32);
-    s5 = *(int *)(sp + 40);
-    s6 = *(int *)(sp + 48);
-    ra = *(int *)(sp + 56);
-    return v0;
-    return v0;
-}
-
 /* RacePhotoDevelop__virtual_06 (0x003C87A8) */
-int gr_003C87A8_724(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoDevelop__virtual_06");
-int gr_003C87A8_724(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003C87A8_672(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RacePhotoDevelop__virtual_06");
+int gr_003C87A8_672(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15035,8 +9158,8 @@ L_003C87F4:;
 }
 
 /* func_003C9298 (0x003C9298) */
-float gr_003C9298_725(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003C9298");
-float gr_003C9298_725(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+float gr_003C9298_673(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003C9298");
+float gr_003C9298_673(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15312,8 +9435,8 @@ L_003C9690:;
 }
 
 /* func_003CA000 (0x003CA000) */
-int gr_003CA000_726(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA000");
-int gr_003CA000_726(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA000_674(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA000");
+int gr_003CA000_674(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15326,8 +9449,8 @@ L_003CA000:;
 }
 
 /* func_003CA010 (0x003CA010) */
-int gr_003CA010_727(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA010");
-int gr_003CA010_727(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA010_675(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA010");
+int gr_003CA010_675(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15340,8 +9463,8 @@ L_003CA010:;
 }
 
 /* func_003CA020 (0x003CA020) */
-int gr_003CA020_728(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA020");
-int gr_003CA020_728(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA020_676(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA020");
+int gr_003CA020_676(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15354,8 +9477,8 @@ L_003CA020:;
 }
 
 /* func_003CA030 (0x003CA030) */
-int gr_003CA030_729(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA030");
-int gr_003CA030_729(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA030_677(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA030");
+int gr_003CA030_677(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15367,8 +9490,8 @@ L_003CA030:;
 }
 
 /* func_003CA158 (0x003CA158) */
-int gr_003CA158_730(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA158");
-int gr_003CA158_730(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA158_678(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA158");
+int gr_003CA158_678(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15382,8 +9505,8 @@ L_003CA158:;
 }
 
 /* func_003CA168 (0x003CA168) */
-int gr_003CA168_731(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA168");
-int gr_003CA168_731(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA168_679(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA168");
+int gr_003CA168_679(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15713,8 +9836,8 @@ L_003CA4CC:;
 }
 
 /* func_003CA698 (0x003CA698) */
-int gr_003CA698_732(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA698");
-int gr_003CA698_732(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CA698_680(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CA698");
+int gr_003CA698_680(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -15993,8 +10116,8 @@ L_003CAA54:;
 }
 
 /* func_003CAAC8 (0x003CAAC8) */
-int gr_003CAAC8_733(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CAAC8");
-int gr_003CAAC8_733(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CAAC8_681(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CAAC8");
+int gr_003CAAC8_681(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -16220,8 +10343,8 @@ L_003CAE70:;
 }
 
 /* func_003CCC28 (0x003CCC28) */
-int gr_003CCC28_734(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CCC28");
-int gr_003CCC28_734(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CCC28_682(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CCC28");
+int gr_003CCC28_682(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -16511,199 +10634,9 @@ L_003CD060:;
     return v0;
 }
 
-/* Pitmen__initCamera (0x003CD188) */
-int gr_003CD188_735(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3) __asm__("_Pitmen__initCamera");
-int gr_003CD188_735(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("Pitmen__initCamera");
-    int f0 = 0, f12 = 0, f20 = 0, f21 = 0, f22 = 0;
-    f12 = f12_in;
-    char fr[96] __attribute__((aligned(16)));
-L_003CD188:;
-    sp = (int)fr;
-    *(int *)(sp + 0) = s0;
-    s0 = t1;
-    *(int *)(sp + 8) = s1;
-    s1 = t0;
-    *(int *)(sp + 16) = s2;
-    s2 = a3;
-    *(int *)(sp + 24) = s3;
-    s0 = s0 ^ 0;
-    *(int *)(sp + 32) = s4;
-    s4 = a0;
-    *(int *)(sp + 40) = s5;
-    s5 = a2;
-    *(int *)(sp + 48) = s6;
-    s6 = a1;
-    *(int *)(sp + 64) = f20;
-    f20 = f12;
-    *(int *)(sp + 56) = ra;
-    *(int *)(sp + 80) = f22;
-    *(int *)(sp + 72) = f21;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    a1 = a1 + 12152;
-    v0 = cf_00429870(a0, a1, a2, a3, t0, t1, t2, t3);
-    s3 = v0;
-    v0 = 4;
-    if (s1) s2 = v0;
-    v0 = 5;
-    if (s0) s2 = v0;
-    v1 = s3 < 0;
-    v0 = (unsigned)s2 < (unsigned)5;
-    { int c_ = v0 == 0; if (v1) s3 = 0; if (c_) goto L_003CD300; }
-    v0 = (int)((unsigned)s2 << 2);
-    v1 = 0x006A0000;
-    v1 = v1 + v0;
-    v1 = *(int *)(v1 + 12352);
-    { unsigned j_ = v1; 
-      switch (j_) {
-      case 0x003CD228u: goto L_003CD228;
-      case 0x003CD268u: goto L_003CD268;
-      case 0x003CD280u: goto L_003CD280;
-      case 0x003CD2C0u: goto L_003CD2C0;
-      case 0x003CD2D8u: goto L_003CD2D8;
-      } }
-    return v0;
-L_003CD228:;
-    f0 = 0;
-    fcc = FL(f20) < FL(f0);
-    { int c_ = !fcc;  if (c_) goto L_003CD250; }
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12176; if (c_) goto L_003CD2EC; }
-L_003CD250:;
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12200; if (c_) goto L_003CD2EC; }
-L_003CD268:;
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12224; if (c_) goto L_003CD2EC; }
-L_003CD280:;
-    f0 = 0;
-    fcc = FL(f20) < FL(f0);
-    { int c_ = !fcc;  if (c_) goto L_003CD2A8; }
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12248; if (c_) goto L_003CD2EC; }
-L_003CD2A8:;
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12272; if (c_) goto L_003CD2EC; }
-L_003CD2C0:;
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    { int c_ = 0 == 0; a1 = a1 + 12296; if (c_) goto L_003CD2EC; }
-L_003CD2D8:;
-    a0 = s4;
-    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
-    a1 = 0x006A0000;
-    a0 = v0;
-    a1 = a1 + 12320;
-L_003CD2EC:;
-    v0 = cf_00429870(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = v0;
-    { int c_ = v1 >= 0; s1 = s4 + 12; if (c_) goto L_003CD308; }
-L_003CD300:;
-    v1 = s3;
-    s1 = s4 + 12;
-L_003CD308:;
-    s0 = (int)((unsigned)s6 << 2);
-    v0 = s0 + s1;
-    f22 = 0;
-    *(int *)(v0 + 192) = v1;
-    a0 = s5;
-    f12 = f22;
-    s3 = s4 + 4;
-    f0 = FI(cff_003448B8(a0, f12, a1, a2, a3, t0, t1, t2));
-    a0 = s5;
-    s0 = s0 + s3;
-    f12 = f22;
-    *(int *)(s0 + 320) = f0;
-    s2 = 0;
-    f0 = FI(cff_00344798(a0, f12, a1, a2, a3, t0, t1, t2));
-    a0 = s5;
-    f12 = f22;
-    f21 = f0;
-    f0 = FI(cff_003447F8(a0, f12, a1, a2, a3, t0, t1, t2));
-    a0 = s5;
-    f12 = f22;
-    f20 = f0;
-    f0 = FI(cff_00344828(a0, f12, a1, a2, a3, t0, t1, t2));
-    v0 = (int)((unsigned)s6 << 1);
-    s0 = v0 + s6;
-    a0 = s5;
-    v0 = (int)((unsigned)s0 << 2);
-    a1 = v0 + s1;
-    v1 = a1;
-    v0 = v1;
-    *(int *)(v1 + 336) = f21;
-    *(int *)(v0 + 340) = f20;
-    *(int *)(a1 + 344) = f0;
-    v0 = cf_00359538(a0, a1, a2, a3, t0, t1, t2, t3);
-    s1 = *(unsigned char *)(v0 + 1);
-    if (s1 == 0) { s0 = *(int *)(sp + 0); goto L_003CD400; }
-    goto L_003CD398;
-L_003CD398:;
-    v0 = (int)((unsigned)s0 << 4);
-    v0 = v0 + s3;
-    s0 = v0 + 424;
-L_003CD3A8:;
-    a1 = s2;
-    a0 = s5;
-    f12 = f22;
-    f0 = FI(cff_00344AA8(a0, a1, f12, a2, a3, t0, t1, t2));
-    a0 = s5;
-    a1 = s2;
-    f12 = f22;
-    f21 = f0;
-    f0 = FI(cff_00344B40(a0, a1, f12, a2, a3, t0, t1, t2));
-    a1 = s2;
-    s2 = s2 + 1;
-    a0 = s5;
-    f12 = f22;
-    f20 = f0;
-    f0 = FI(cff_00344C08(a0, a1, a2, a3, t0, t1, t2, t3));
-    v0 = s2 < s1;
-    *(int *)(s0 + 0) = f0;
-    *(int *)(s0 + -8) = f21;
-    *(int *)(s0 + -4) = f20;
-    { int c_ = v0 != 0; s0 = s0 + 12; if (c_) goto L_003CD3A8; }
-    s0 = *(int *)(sp + 0);
-L_003CD400:;
-    s1 = *(int *)(sp + 8);
-    s2 = *(int *)(sp + 16);
-    s3 = *(int *)(sp + 24);
-    s4 = *(int *)(sp + 32);
-    s5 = *(int *)(sp + 40);
-    s6 = *(int *)(sp + 48);
-    ra = *(int *)(sp + 56);
-    f22 = *(int *)(sp + 80);
-    f21 = *(int *)(sp + 72);
-    f20 = *(int *)(sp + 64);
-    return v0;
-    return v0;
-}
-
 /* func_003CE4A0 (0x003CE4A0) */
-int gr_003CE4A0_736(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CE4A0");
-int gr_003CE4A0_736(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CE4A0_683(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CE4A0");
+int gr_003CE4A0_683(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -17006,8 +10939,8 @@ L_003CE910:;
 }
 
 /* func_003CEB90 (0x003CEB90) */
-int gr_003CEB90_737(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CEB90");
-int gr_003CEB90_737(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CEB90_684(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CEB90");
+int gr_003CEB90_684(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -17401,8 +11334,8 @@ L_003CF144:;
 }
 
 /* Pitmen__clear_2 (0x003CF550) */
-int gr_003CF550_738(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Pitmen__clear_2");
-int gr_003CF550_738(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_003CF550_685(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Pitmen__clear_2");
+int gr_003CF550_685(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -17419,8 +11352,8 @@ L_003CF550:;
 }
 
 /* func_003CFA98 (0x003CFA98) */
-int gr_003CFA98_739(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CFA98");
-int gr_003CFA98_739(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3)
+int gr_003CFA98_686(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003CFA98");
+int gr_003CFA98_686(int a0, int a1, int a2, int f12_in, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -18010,6 +11943,2507 @@ L_003D038C:;
     f22 = *(int *)(sp + 208);
     f21 = *(int *)(sp + 200);
     f20 = *(int *)(sp + 192);
+    return v0;
+    return v0;
+}
+
+/* func_003D03E0 (0x003D03E0) */
+int gr_003D03E0_687(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003D03E0");
+int gr_003D03E0_687(int a0, int a1, int f12_in, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D03E0");
+    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f6 = 0, f7 = 0, f8 = 0, f9 = 0, f10 = 0, f11 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0;
+    f12 = f12_in;
+    char fr[256] __attribute__((aligned(16)));
+L_003D03E0:;
+    sp = (int)fr;
+    *(int *)(sp + 160) = s4;
+    s4 = a0;
+    *(int *)(sp + 224) = f22;
+    f22 = f12;
+    *(int *)(sp + 128) = s0;
+    *(int *)(sp + 136) = s1;
+    *(int *)(sp + 144) = s2;
+    *(int *)(sp + 152) = s3;
+    *(int *)(sp + 168) = s5;
+    *(int *)(sp + 176) = s6;
+    *(int *)(sp + 184) = s7;
+    *(int *)(sp + 192) = fp;
+    *(int *)(sp + 200) = ra;
+    *(int *)(sp + 240) = f24;
+    *(int *)(sp + 232) = f23;
+    *(int *)(sp + 216) = f21;
+    *(int *)(sp + 208) = f20;
+    *(int *)(sp + 96) = a1;
+    v0 = cf_003CC7B0(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (v0 == 0) { s0 = *(int *)(sp + 128); goto L_003D0B2C; }
+    goto L_003D0438;
+L_003D0438:;
+    a0 = *(int *)(sp + 96);
+    v0 = cf_0034C750(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (v0 == 0) { s0 = *(int *)(sp + 128); goto L_003D0B2C; }
+    goto L_003D0448;
+L_003D0448:;
+    a0 = *(int *)(sp + 96);
+    v1 = 0x00010000;
+    v1 = v1 + s4;
+    v1 = *(int *)(v1 + -27024);
+    v0 = 0x00010000;
+    v0 = v0 + s4;
+    v0 = *(int *)(v0 + -26928);
+    s7 = 0x00010000;
+    s7 = s7 + a0;
+    s7 = *(int *)(s7 + -1888);
+    v1 = v1 ^ 1;
+    v0 = v0 + 1;
+    at = 0x00010000;
+    at = at + s4;
+    *(int *)(at + -27024) = v1;
+    at = 0x00010000;
+    at = at + s4;
+    *(int *)(at + -26928) = v0;
+    { int c_ = s7 <= 0; s3 = 0; if (c_) goto L_003D0568; }
+    f21 = 0;
+    s1 = s4;
+L_003D04A0:;
+    a0 = *(int *)(sp + 96);
+    a1 = s3;
+    s3 = s3 + 1;
+    v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = f21;
+    s0 = v0;
+    a0 = s0;
+    f0 = FI(cff_003448B8(a0, f12, a1, a2, a3, t0, t1, t2));
+    v0 = sp + 4;
+    a0 = sp;
+    a1 = v0;
+    f12 = f0;
+    v0 = cf_0057D8A0(a0, a1, f12, a2, a3, t0, t1, t2);
+    a0 = s0;
+    f0 = *(int *)(sp + 0);
+    f12 = f21;
+    f1 = *(int *)(sp + 4);
+    f2 = f0 ^ (int)0x80000000;
+    *(int *)(s1 + 30992) = f0;
+    *(int *)(s1 + 31004) = f1;
+    *(int *)(s1 + 30988) = f1;
+    *(int *)(s1 + 31000) = f2;
+    f0 = FI(cff_00344798(a0, f12, a1, a2, a3, t0, t1, t2));
+    a0 = s0;
+    f12 = f21;
+    f20 = f0;
+    f0 = FI(cff_00344828(a0, f12, a1, a2, a3, t0, t1, t2));
+    *(int *)(s1 + 30996) = f20;
+    f5 = *(int *)(s1 + 30988);
+    v0 = s3 < s7;
+    f6 = *(int *)(s1 + 30992);
+    f2 = f5 ^ (int)0x80000000;
+    f3 = *(int *)(s1 + 31000);
+    f1 = f6 ^ (int)0x80000000;
+    f4 = *(int *)(s1 + 31004);
+    f7 = FI(FL(f3) * FL(f0));
+    *(int *)(s1 + 31008) = f0;
+    f0 = FI(FL(f4) * FL(f0));
+    *(int *)(s1 + 31012) = f5;
+    f2 = FI(FL(f2) * FL(f20));
+    *(int *)(s1 + 31016) = f3;
+    f1 = FI(FL(f1) * FL(f20));
+    *(int *)(s1 + 31024) = f6;
+    *(int *)(s1 + 31028) = f4;
+    f2 = FI(FL(f2) - FL(f7));
+    f1 = FI(FL(f1) - FL(f0));
+    *(int *)(s1 + 31020) = f2;
+    *(int *)(s1 + 31032) = f1;
+    { int c_ = v0 != 0; s1 = s1 + 160; if (c_) goto L_003D04A0; }
+L_003D0568:;
+    { int c_ = s7 <= 0; s3 = 0; if (c_) goto L_003D0628; }
+    s5 = 1;
+    s2 = 0 | 37520;
+    s2 = s2 + s4;
+    s0 = 0 | 38532;
+    s0 = s0 + s4;
+    s1 = 0 | 38556;
+    s1 = s1 + s4;
+L_003D0590:;
+    a0 = *(int *)(sp + 96);
+    a1 = s3;
+    v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = *(int *)(s0 + 0);
+    a0 = v0;
+    *(int *)(s1 + 0) = v1;
+    v0 = cf_003C9F38(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s4;
+    *(int *)(s0 + 0) = v0;
+    v1 = *(int *)(s1 + 0);
+    { int c_ = v0 == v1; a1 = s3; if (c_) goto L_003D05F0; }
+    v0 = cf_003D3040(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = *(int *)(s1 + 0);
+    v1 = *(int *)(s0 + 0);
+    v0 = v0 + 1;
+    if (v1 == v0) { v0 = *(int *)(s0 + 0); goto L_003D05F4; }
+    goto L_003D05DC;
+L_003D05DC:;
+    { int c_ = v1 == 0; a2 = *(int *)(sp + 96); if (c_) goto L_003D05F0; }
+    a1 = s3;
+    a0 = s4;
+    v0 = cf_003CD430(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D05F0:;
+    v0 = *(int *)(s0 + 0);
+L_003D05F4:;
+    { int c_ = v0 != s5;  if (c_) goto L_003D0608; }
+    { int c_ = 0 == 0; *(int *)(s2 + 0) = v0; if (c_) goto L_003D0610; }
+L_003D0608:;
+    if (v0 == 0) { *(int *)(s2 + 0) = 0; goto L_003D0610; }
+    goto L_003D0610;
+L_003D0610:;
+    s3 = s3 + 1;
+    s2 = s2 + 4;
+    v0 = s3 < s7;
+    s0 = s0 + 4;
+    { int c_ = v0 != 0; s1 = s1 + 4; if (c_) goto L_003D0590; }
+L_003D0628:;
+    s3 = 0;
+    a3 = 1;
+    a2 = 6;
+    a1 = s4 + 17252;
+L_003D0638:;
+    v1 = 0x00010000;
+    v1 = v1 + s4;
+    v1 = *(int *)(v1 + -27024);
+    v0 = s3 & 1;
+    s3 = s3 + 1;
+    { int c_ = v0 != v1; a0 = s3 < a2; if (c_) goto L_003D0658; }
+    *(int *)(a1 + 0) = a3;
+L_003D0658:;
+    { int c_ = a0 != 0; a1 = a1 + 2724; if (c_) goto L_003D0638; }
+    { int c_ = s7 <= 0; s3 = 0; if (c_) goto L_003D06A0; }
+    a2 = *(int *)(sp + 96);
+L_003D0670:;
+    a1 = s3;
+    a0 = s4;
+    v0 = cf_003D0D88(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s4;
+    a2 = *(int *)(sp + 96);
+    a1 = s3;
+    f12 = f22;
+    s3 = s3 + 1;
+    v0 = cf_003CFA98(a0, a1, a2, f12, a3, t0, t1, t2);
+    v0 = s3 < s7;
+    { int c_ = v0 != 0; a2 = *(int *)(sp + 96); if (c_) goto L_003D0670; }
+L_003D06A0:;
+    a0 = 1;
+    { int c_ = s7 <= 0; s3 = 0; if (c_) goto L_003D0718; }
+    v0 = 0x00010000;
+    v0 = v0 + s4;
+    { int c_ = 0 == 0; v0 = *(int *)(v0 + -26440); if (c_) goto L_003D0704; }
+L_003D06C0:;
+    at = 0x3F800000;
+    f12 = at;
+    a0 = 0 | 39144;
+    a0 = a0 + s4;
+    a2 = 64;
+    f13 = f12;
+    v0 = cf_003934A0(a0, a1, a2, f12, f13, a3, t0, t1);
+    { int c_ = 0 == 0; a1 = *(int *)(sp + 96); if (c_) goto L_003D0778; }
+L_003D06E8:;
+    v0 = (int)((unsigned)s3 << 3);
+    v1 = s3 < s7;
+    { int c_ = v1 == 0; v0 = v0 + s4; if (c_) goto L_003D0718; }
+    at = 0x00010000;
+    at = at + v0;
+    v0 = *(int *)(at + -26440);
+L_003D0704:;
+    if (v0 == 0) { s3 = s3 + 1; goto L_003D06E8; }
+    goto L_003D0714;
+L_003D0714:;
+    a0 = 0;
+L_003D0718:;
+    { int c_ = a0 == 0;  if (c_) goto L_003D0730; }
+    a0 = 0 | 39144;
+    a0 = a0 + s4;
+    a1 = 1;
+    v0 = cf_00393528(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D0730:;
+    { int c_ = s7 <= 0; s3 = 0; if (c_) goto L_003D0774; }
+    a3 = s4 + 8;
+    a2 = s4 + 12;
+    a1 = 0 | 39088;
+    v0 = a3 + a1;
+L_003D0748:;
+    v1 = a2 + a1;
+    a0 = *(int *)(v0 + 0);
+    v0 = *(int *)(v1 + 0);
+    { int c_ = a0 == v0; a1 = a1 + 8; if (c_) goto L_003D0764; }
+    if (a0 != 0) { a1 = 70; goto L_003D06C0; }
+    goto L_003D0764;
+L_003D0764:;
+    s3 = s3 + 1;
+    v0 = s3 < s7;
+    { int c_ = v0 != 0; v0 = a3 + a1; if (c_) goto L_003D0748; }
+L_003D0774:;
+    a1 = *(int *)(sp + 96);
+L_003D0778:;
+    a0 = s4;
+    f12 = f22;
+    s3 = 0;
+    v0 = cf_003CF570(a0, a1, f12, a2, a3, t0, t1, t2);
+    v0 = -1;
+    v1 = sp + 16;
+    at = 0x00010000;
+    at = at + s4;
+    *(int *)(at + -27016) = v0;
+    a0 = v1;
+    v0 = cf_003D34A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (s7 <= 0) { s0 = *(int *)(sp + 128); goto L_003D0B2C; }
+    goto L_003D07AC;
+L_003D07AC:;
+    s1 = s4;
+    a0 = 0 | 37108;
+    v0 = s1 + 180;
+    at = 0x3F000000;
+    f24 = at;
+    *(int *)(sp + 112) = s1;
+    *(int *)(sp + 104) = a0;
+    *(int *)(sp + 108) = 0;
+    *(int *)(sp + 116) = v0;
+L_003D07D0:;
+    v1 = *(int *)(sp + 116);
+    a1 = s3;
+    a0 = *(int *)(sp + 96);
+    s0 = *(int *)(v1 + 0);
+    v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
+    s2 = v0;
+    v0 = 8;
+    { int c_ = s0 != v0; v1 = *(int *)(sp + 104); if (c_) goto L_003D0AEC; }
+    f12 = 0;
+    a0 = s2;
+    f0 = FI(cff_003447F8(a0, f12, a1, a2, a3, t0, t1, t2));
+    at = 0x40000000;
+    f2 = at;
+    a0 = *(int *)(sp + 104);
+    v0 = s4 + a0;
+    f1 = *(int *)(v0 + 8);
+    f0 = FI(FL(f0) - FL(f1));
+    f0 = f0 & 0x7FFFFFFF;
+    fcc = FL(f2) < FL(f0);
+    { int c_ = fcc; v1 = *(int *)(sp + 104); if (c_) goto L_003D0AEC; }
+    f23 = 0;
+    a0 = s2;
+    f0 = FI(cff_003F3738(a0, a1, a2, a3, t0, t1, t2, t3));
+    a0 = s2;
+    v0 = *(int *)(sp + 112);
+    f20 = f0 ^ (int)0x80000000;
+    v1 = *(int *)(sp + 108);
+    *(int *)(sp + 100) = 0;
+    fp = v0 + 996;
+    s0 = s4 + v1;
+    f0 = FI(cff_003F3708(a0, a1, a2, a3, t0, t1, t2, t3));
+    a0 = s2;
+    f21 = f0 ^ (int)0x80000000;
+    f0 = FI(cff_003F3738(a0, a1, a2, a3, t0, t1, t2, t3));
+    a0 = s2;
+    f22 = FI(FL(f0) * FL(f24));
+    f0 = FI(cff_003F3720(a0, a1, a2, a3, t0, t1, t2, t3));
+    f20 = FI(FL(f20) * FL(f24));
+    s5 = sp + 48;
+    *(int *)(sp + 20) = f21;
+    s6 = sp + 52;
+    *(int *)(sp + 28) = f0;
+    s2 = s5;
+    *(int *)(sp + 24) = f22;
+    *(int *)(sp + 16) = f20;
+L_003D0890:;
+    *(int *)(sp + 64) = f23;
+    v0 = sp + 80;
+    *(int *)(sp + 68) = f23;
+    a0 = v0;
+    f0 = *(int *)(s0 + 1000);
+    *(int *)(s5 + 0) = f0;
+    f1 = *(int *)(s0 + 1008);
+    *(int *)(s6 + 0) = f1;
+    v0 = cf_003D3490(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = sp + 4;
+    f12 = *(int *)(s0 + 1012);
+    a0 = v1;
+    a1 = sp;
+    v0 = cf_0057D8A0(a0, a1, f12, a2, a3, t0, t1, t2);
+    a0 = *(int *)(sp + 100);
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; f0 = *(int *)(sp + 4); if (c_) goto L_003D08F8; }
+    at = 0x3E4C0000;
+    at = at | 52428;
+    f15 = at;
+    at = 0x3F990000;
+    at = at | 39321;
+    f4 = at;
+    { int c_ = 0 == 0; v0 = sp + 16; if (c_) goto L_003D0910; }
+L_003D08F8:;
+    at = 0x3E800000;
+    f15 = at;
+    at = 0x3F450000;
+    at = at | 7864;
+    f4 = at;
+    v0 = sp + 16;
+L_003D0910:;
+    f1 = *(int *)(sp + 0);
+    v1 = sp + 80;
+    f0 = f0 ^ (int)0x80000000;
+    f7 = *(int *)(s2 + 0);
+    f1 = f1 ^ (int)0x80000000;
+    f2 = *(int *)(sp + 52);
+    f5 = *(int *)(s1 + 30940);
+    a0 = v0;
+    f11 = *(int *)(s1 + 30944);
+    a1 = v1;
+    f0 = FI(FL(f4) * FL(f0));
+    f3 = *(int *)(s1 + 30952);
+    f1 = FI(FL(f4) * FL(f1));
+    f8 = *(int *)(s1 + 30956);
+    f13 = *(int *)(s1 + 30948);
+    f14 = *(int *)(s1 + 30960);
+    f7 = FI(FL(f7) + FL(f0));
+    *(int *)(sp + 64) = f0;
+    f2 = FI(FL(f2) + FL(f1));
+    *(int *)(sp + 68) = f1;
+    f6 = *(int *)(s1 + 31012);
+    f10 = *(int *)(s1 + 31016);
+    f4 = *(int *)(s1 + 31024);
+    f11 = FI(FL(f11) * FL(f2));
+    f9 = *(int *)(s1 + 31028);
+    f8 = FI(FL(f8) * FL(f2));
+    *(int *)(s2 + 0) = f7;
+    *(int *)(sp + 52) = f2;
+    f0 = *(int *)(s2 + 0);
+    f12 = *(int *)(s1 + 31020);
+    f1 = f0;
+    f5 = FI(FL(f5) * FL(f0));
+    f3 = FI(FL(f3) * FL(f1));
+    f7 = *(int *)(s1 + 31032);
+    *(int *)(sp + 80) = f15;
+    f5 = FI(FL(f5) + FL(f11));
+    f3 = FI(FL(f3) + FL(f8));
+    f5 = FI(FL(f5) + FL(f13));
+    f3 = FI(FL(f3) + FL(f14));
+    f1 = f5;
+    *(int *)(sp + 32) = f5;
+    f6 = FI(FL(f6) * FL(f1));
+    f0 = f1;
+    f10 = FI(FL(f10) * FL(f3));
+    f1 = f3;
+    f4 = FI(FL(f4) * FL(f0));
+    *(int *)(sp + 36) = f3;
+    f9 = FI(FL(f9) * FL(f1));
+    f6 = FI(FL(f6) + FL(f10));
+    f4 = FI(FL(f4) + FL(f9));
+    f6 = FI(FL(f6) + FL(f12));
+    f4 = FI(FL(f4) + FL(f7));
+    *(int *)(s2 + 0) = f6;
+    f0 = f6;
+    *(int *)(sp + 84) = f0;
+    *(int *)(sp + 52) = f4;
+    *(int *)(sp + 88) = f4;
+    v0 = cf_003D34D8(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; a0 = fp; if (c_) goto L_003D0ACC; }
+    f0 = *(int *)(s1 + 30988);
+    f1 = *(int *)(s1 + 30992);
+    f2 = *(int *)(sp + 84);
+    f3 = *(int *)(sp + 88);
+    f0 = FI(FL(f0) * FL(f2));
+    f2 = *(int *)(s1 + 31000);
+    f1 = FI(FL(f1) * FL(f3));
+    f3 = *(int *)(s1 + 30964);
+    f8 = *(int *)(s1 + 30996);
+    f5 = *(int *)(s1 + 31004);
+    f9 = *(int *)(s1 + 31008);
+    f0 = FI(FL(f0) + FL(f1));
+    f1 = *(int *)(sp + 84);
+    f6 = *(int *)(s1 + 30968);
+    f10 = *(int *)(s1 + 30972);
+    f2 = FI(FL(f2) * FL(f1));
+    f4 = *(int *)(s1 + 30976);
+    f0 = FI(FL(f0) + FL(f8));
+    f7 = *(int *)(s1 + 30980);
+    f11 = *(int *)(s1 + 30984);
+    *(int *)(sp + 32) = f0;
+    f0 = *(int *)(sp + 88);
+    f5 = FI(FL(f5) * FL(f0));
+    f0 = *(int *)(sp + 32);
+    f3 = FI(FL(f3) * FL(f0));
+    f2 = FI(FL(f2) + FL(f5));
+    f2 = FI(FL(f2) + FL(f9));
+    f6 = FI(FL(f6) * FL(f2));
+    *(int *)(sp + 36) = f2;
+    f3 = FI(FL(f3) + FL(f6));
+    f3 = FI(FL(f3) + FL(f10));
+    *(int *)(s5 + 0) = f3;
+    f0 = *(int *)(sp + 32);
+    f1 = *(int *)(sp + 36);
+    f4 = FI(FL(f4) * FL(f0));
+    f7 = FI(FL(f7) * FL(f1));
+    f4 = FI(FL(f4) + FL(f7));
+    f4 = FI(FL(f4) + FL(f11));
+    *(int *)(s6 + 0) = f4;
+    f0 = *(int *)(s5 + 0);
+    f1 = *(int *)(sp + 64);
+    f0 = FI(FL(f0) - FL(f1));
+    *(int *)(s5 + 0) = f0;
+    f0 = *(int *)(sp + 68);
+    f2 = *(int *)(s6 + 0);
+    f2 = FI(FL(f2) - FL(f0));
+    *(int *)(s6 + 0) = f2;
+    f0 = *(int *)(s5 + 0);
+    *(int *)(s0 + 1008) = f2;
+    *(int *)(s0 + 1000) = f0;
+    v0 = cf_003CAFE0(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D0ACC:;
+    a0 = *(int *)(sp + 100);
+    fp = fp + 376;
+    s0 = s0 + 376;
+    a0 = a0 + 1;
+    v0 = a0 < 5;
+    { int c_ = v0 != 0; *(int *)(sp + 100) = a0; if (c_) goto L_003D0890; }
+    v1 = *(int *)(sp + 104);
+L_003D0AEC:;
+    s3 = s3 + 1;
+    a0 = *(int *)(sp + 108);
+    v0 = s3 < s7;
+    v1 = v1 + 12;
+    s1 = s1 + 160;
+    a0 = a0 + 2256;
+    *(int *)(sp + 104) = v1;
+    *(int *)(sp + 108) = a0;
+    v1 = *(int *)(sp + 112);
+    a0 = *(int *)(sp + 116);
+    v1 = v1 + 2256;
+    a0 = a0 + 4;
+    *(int *)(sp + 112) = v1;
+    { int c_ = v0 != 0; *(int *)(sp + 116) = a0; if (c_) goto L_003D07D0; }
+    s0 = *(int *)(sp + 128);
+L_003D0B2C:;
+    s1 = *(int *)(sp + 136);
+    s2 = *(int *)(sp + 144);
+    s3 = *(int *)(sp + 152);
+    s4 = *(int *)(sp + 160);
+    s5 = *(int *)(sp + 168);
+    s6 = *(int *)(sp + 176);
+    s7 = *(int *)(sp + 184);
+    fp = *(int *)(sp + 192);
+    ra = *(int *)(sp + 200);
+    f24 = *(int *)(sp + 240);
+    f23 = *(int *)(sp + 232);
+    f22 = *(int *)(sp + 224);
+    f21 = *(int *)(sp + 216);
+    f20 = *(int *)(sp + 208);
+    return v0;
+    return v0;
+}
+
+/* func_003D1BE0 (0x003D1BE0) */
+int gr_003D1BE0_688(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003D1BE0");
+int gr_003D1BE0_688(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D1BE0");
+    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f6 = 0, f7 = 0, f8 = 0, f12 = 0, f13 = 0, f14 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0, f25 = 0;
+    char fr[688] __attribute__((aligned(16)));
+L_003D1BE0:;
+    sp = (int)fr;
+    *(int *)(sp + 568) = s1;
+    s1 = a2;
+    *(int *)(sp + 576) = s2;
+    s2 = a0;
+    *(int *)(sp + 560) = s0;
+    *(int *)(sp + 584) = s3;
+    *(int *)(sp + 592) = s4;
+    *(int *)(sp + 600) = s5;
+    *(int *)(sp + 608) = s6;
+    *(int *)(sp + 616) = s7;
+    *(int *)(sp + 624) = fp;
+    *(int *)(sp + 632) = ra;
+    *(int *)(sp + 680) = f25;
+    *(int *)(sp + 672) = f24;
+    *(int *)(sp + 664) = f23;
+    *(int *)(sp + 656) = f22;
+    *(int *)(sp + 648) = f21;
+    *(int *)(sp + 640) = f20;
+    *(int *)(sp + 496) = a1;
+    *(int *)(sp + 500) = a3;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; s0 = *(int *)(sp + 560); if (c_) goto L_003D2508; }
+    a0 = s2;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = *(unsigned short *)(v0 + 46);
+    v1 = v1 < 21;
+    { int c_ = v1 == 0; s0 = *(int *)(sp + 560); if (c_) goto L_003D2508; }
+    v1 = *(int *)(sp + 496);
+    a0 = s2;
+    v0 = 0x00010000;
+    v0 = v0 + s2;
+    v0 = *(int *)(v0 + -27020);
+    s0 = s2 + 4;
+    at = 0x00010000;
+    at = at + s2;
+    *(int *)(at + -27020) = v1;
+    a1 = (int)((unsigned)v1 << 2);
+    at = 0x00010000;
+    at = at + s2;
+    *(int *)(at + -27016) = v1;
+    v0 = v1 ^ v0;
+    v0 = (unsigned)0 < (unsigned)v0;
+    *(int *)(sp + 516) = a1;
+    *(int *)(sp + 504) = v0;
+    v0 = cf_003CC840(a0, a1, a2, a3, t0, t1, t2, t3);
+    a3 = *(int *)(sp + 496);
+    a1 = v0;
+    a0 = s0;
+    a2 = s1;
+    v0 = cf_003CC498(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s1;
+    a1 = *(int *)(sp + 496);
+    v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
+    f0 = 0;
+    a2 = *(int *)(sp + 516);
+    a0 = sp;
+    *(int *)(sp + 508) = v0;
+    v0 = 3;
+    s0 = a2 + s0;
+    v1 = sp + 224;
+    at = 0x00010000;
+    at = at + s0;
+    s0 = *(int *)(at + -27008);
+    *(int *)(sp + 512) = s0;
+L_003D1CF0:;
+    v0 = v0 + -1;
+    *(int *)(v1 + 0) = 0;
+    *(int *)(a0 + 192) = f0;
+    v1 = v1 + 4;
+    { int c_ = v0 >= 0; *(int *)(a0 + 208) = f0; if (c_) goto L_003D1CF0; }
+    v1 = *(int *)(sp + 516);
+    a3 = s2 + 12;
+    v0 = sp + 208;
+    a0 = s2 + 14536;
+    v1 = (int)((unsigned)v1 << 3);
+    at = 0x43340000;
+    f25 = at;
+    at = 0x40490000;
+    at = at | 3670;
+    f24 = at;
+    s7 = 0;
+    f21 = 0;
+    at = 0x3FC00000;
+    f23 = at;
+    *(int *)(sp + 528) = a3;
+    at = 0x40C70000;
+    at = at | 44564;
+    f22 = at;
+    *(int *)(sp + 532) = v0;
+    *(int *)(sp + 536) = v1;
+    *(int *)(sp + 540) = a0;
+    *(int *)(sp + 544) = s2;
+    *(int *)(sp + 548) = 0;
+L_003D1D68:;
+    a2 = *(int *)(sp + 508);
+    a0 = s2;
+    a3 = *(int *)(sp + 512);
+    a1 = s7;
+    v0 = *(int *)(sp + 544);
+    t0 = *(int *)(sp + 496);
+    s5 = v0 + 14532;
+    v0 = cf_003CF5C8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = (int)((unsigned)s7 << 2);
+    a3 = *(int *)(sp + 496);
+    a0 = 2256;
+    a2 = *(int *)(sp + 516);
+    v1 = a2 + a3;
+    { long long m = (long long)a3 * (long long)a0; lo = (int)m; hi = (int)(m >> 32); } a2 = lo;
+    v1 = (int)((unsigned)v1 << 5);
+    a3 = *(int *)(sp + 528);
+    v1 = s2 + v1;
+    v1 = v1 + 30876;
+    a1 = a1 + a3;
+    s6 = *(int *)(a1 + 240);
+    a0 = a2 + s2;
+    *(int *)(sp + 520) = v1;
+    v1 = *(int *)(sp + 548);
+    a0 = a0 + v1;
+    { int c_ = v0 < 0; s1 = a0 + 996; if (c_) goto L_003D2468; }
+    v0 = 2;
+    if (s6 == v0) { a3 = *(int *)(sp + 532); goto L_003D246C; }
+    goto L_003D1DDC;
+L_003D1DDC:;
+    v0 = *(int *)(s1 + 368);
+    { int c_ = v0 != 0; v1 = 0; if (c_) goto L_003D1DF4; }
+    v0 = *(int *)(s1 + 372);
+    { int c_ = v0 == 0;  if (c_) goto L_003D1DF8; }
+L_003D1DF4:;
+    v1 = 1;
+L_003D1DF8:;
+    { int c_ = v1 != 0; a3 = *(int *)(sp + 532); if (c_) goto L_003D246C; }
+    a1 = s2 + 8;
+    a0 = 0;
+    *(int *)(sp + 524) = a1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = 1;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    a2 = *(int *)(sp + 496);
+    a3 = *(int *)(sp + 524);
+    v0 = (int)((unsigned)a2 << 1);
+    v0 = v0 + a2;
+    v0 = (int)((unsigned)v0 << 2);
+    v1 = v0 + a3;
+    a0 = v1;
+    at = 0x00010000;
+    at = at + v1;
+    f14 = *(int *)(at + -28424);
+    v0 = a0;
+    at = 0x00010000;
+    at = at + a0;
+    f12 = *(int *)(at + -28432);
+    at = 0x00010000;
+    at = at + v0;
+    f13 = *(int *)(at + -28428);
+    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0);
+    v1 = *(int *)(sp + 516);
+    v0 = v1 + s2;
+    at = 0x00010000;
+    at = at + v0;
+    f12 = *(int *)(at + -28880);
+    f12 = FI(FL(f12) * FL(f25));
+    f12 = FI(FDIV(FL(f12), FL(f24)));
+    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2);
+    f12 = *(int *)(s1 + 4);
+    f13 = *(int *)(s1 + 8);
+    f14 = *(int *)(s1 + 12);
+    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0);
+    a0 = s6;
+    f0 = FI(cff_003CA038(a0, a1, a2, a3, t0, t1, t2, t3));
+    f12 = *(int *)(s1 + 16);
+    f12 = FI(FL(f12) + FL(f0));
+    f12 = FI(FL(f12) * FL(f25));
+    f12 = FI(FDIV(FL(f12), FL(f24)));
+    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2);
+    at = 0x3F700000;
+    at = at | 41943;
+    f12 = at;
+    f13 = f12;
+    f14 = f12;
+    v0 = cf_004A7890(f12, f13, f14, a0, a1, a2, a3, t0);
+    a1 = sp + 240;
+    a0 = a1;
+    v0 = cf_004A7550(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = *(int *)(sp + 288);
+    f13 = *(int *)(sp + 292);
+    f14 = *(int *)(sp + 296);
+    v0 = cf_003D0B70(f12, f13, f14, a0, a1, a2, a3, t0);
+    { int c_ = v0 == 0; a0 = *(int *)(sp + 540); if (c_) goto L_003D2468; }
+    a1 = s7;
+    fp = s6 < 3;
+    v0 = cf_003C9F00(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = fp != 0; s3 = *(int *)(sp + 540); if (c_) goto L_003D1F30; }
+    { int c_ = 0 == 0; *(int *)(s5 + 2720) = s0; if (c_) goto L_003D2028; }
+L_003D1F30:;
+    v0 = *(int *)(s5 + 2720);
+    { int c_ = v0 != 0; a2 = *(int *)(sp + 504); if (c_) goto L_003D1F44; }
+    { int c_ = a2 == 0; a1 = *(int *)(sp + 500); if (c_) goto L_003D202C; }
+L_003D1F44:;
+    *(int *)(s5 + 2720) = 0;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    s4 = sp + 304;
+    a0 = s4;
+    v0 = cf_00427820(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    s0 = v0;
+    v0 = cf_003CC808(a0, a1, a2, a3, t0, t1, t2, t3);
+    a2 = v0;
+    a0 = s4;
+    a1 = s0;
+    v0 = cf_00427830(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s7;
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; a3 = *(int *)(sp + 516); if (c_) goto L_003D1FB0; }
+    v0 = a3 + s7;
+    v0 = (int)((unsigned)v0 << 2);
+    v0 = v0 + s2;
+    at = 0x00010000;
+    at = at + v0;
+    { int c_ = 0 == 0; f20 = *(int *)(at + -28352); if (c_) goto L_003D1FB4; }
+L_003D1FB0:;
+    f20 = 0;
+L_003D1FB4:;
+    a0 = s7;
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; v1 = *(int *)(sp + 520); if (c_) goto L_003D1FF8; }
+    v0 = s7 & 1;
+    v0 = (int)((unsigned)v0 << 2);
+    v0 = v1 + v0;
+    v1 = *(int *)(v0 + 0);
+    { int c_ = v1 == 0; v0 = s7 < 2; if (c_) goto L_003D1FF8; }
+    { int c_ = v0 == 0; a2 = *(int *)(sp + 540); if (c_) goto L_003D1FF0; }
+    a0 = *(int *)(sp + 540);
+    { int c_ = 0 == 0; a1 = *(int *)(a0 + 5444); if (c_) goto L_003D1FFC; }
+L_003D1FF0:;
+    { int c_ = 0 == 0; a1 = *(int *)(a2 + -5452); if (c_) goto L_003D1FFC; }
+L_003D1FF8:;
+    a1 = *(int *)(s5 + 0);
+L_003D1FFC:;
+    a2 = 0x003D0000;
+    f12 = *(int *)(s1 + 0);
+    a3 = *(int *)(s3 + 1344);
+    a0 = s4;
+    a2 = a2 + -24808;
+    f13 = f20;
+    t0 = s3 + 2700;
+    t1 = 0;
+    v0 = cf_00428D48(a0, a1, (int)cp_003C9F18, a3, t0, t1, f12, f13);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D2028:;
+    a1 = *(int *)(sp + 500);
+L_003D202C:;
+    a0 = s1 + 28;
+    v0 = cf_0040A1D0(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = fp != 0;  if (c_) goto L_003D2110; }
+    a0 = s6;
+    v0 = cf_003C9FC8(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = v0;
+    { int c_ = s0 == 0;  if (c_) goto L_003D2420; }
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a3 = sp + 240;
+    a0 = a3;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    a0 = s2;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = s0;
+    a0 = v0;
+    a2 = 0;
+    v0 = cf_00455610(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s7;
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; a1 = sp + 320; if (c_) goto L_003D2420; }
+    a2 = sp + 324;
+    a3 = sp + 328;
+    a0 = s6;
+    v0 = cf_003CA0C8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = sp + 240;
+    a0 = v0;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    f12 = *(int *)(sp + 320);
+    f13 = *(int *)(sp + 324);
+    f14 = *(int *)(sp + 328);
+    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0);
+    a0 = sp + 336;
+    v0 = cf_004A7550(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = 1;
+    v1 = *(int *)(sp + 532);
+    a0 = sp;
+    f12 = *(int *)(sp + 384);
+    a1 = s7;
+    f13 = *(int *)(sp + 388);
+    a2 = 3;
+    f14 = *(int *)(sp + 392);
+    *(int *)(v1 + 16) = v0;
+    v0 = cf_003CA668(a0, a1, a2, f12, f13, f14, a3, t0);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = 0 == 0;  if (c_) goto L_003D2420; }
+L_003D2110:;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    at = 0x3F800000;
+    f20 = at;
+    f0 = *(int *)(sp + 240);
+    s1 = sp + 336;
+    f1 = *(int *)(sp + 256);
+    a2 = sp + 400;
+    f2 = *(int *)(sp + 260);
+    a1 = a2;
+    f3 = *(int *)(sp + 264);
+    f4 = *(int *)(sp + 272);
+    f5 = *(int *)(sp + 276);
+    a0 = *(int *)(sp + 500);
+    f8 = *(int *)(sp + 244);
+    f7 = *(int *)(sp + 248);
+    f6 = *(int *)(sp + 280);
+    *(int *)(s1 + 0) = f0;
+    *(int *)(sp + 340) = f1;
+    *(int *)(sp + 356) = f2;
+    *(int *)(sp + 372) = f3;
+    *(int *)(sp + 344) = f4;
+    *(int *)(sp + 360) = f5;
+    *(int *)(sp + 352) = f8;
+    *(int *)(sp + 368) = f7;
+    *(int *)(sp + 376) = f6;
+    *(int *)(sp + 384) = f21;
+    *(int *)(sp + 388) = f21;
+    *(int *)(sp + 392) = f21;
+    *(int *)(sp + 348) = f21;
+    *(int *)(sp + 364) = f21;
+    *(int *)(sp + 380) = f21;
+    *(int *)(sp + 396) = f20;
+    v0 = cf_00398758(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = sp + 416;
+    a3 = sp + 400;
+    a1 = s1;
+    a0 = s0;
+    a2 = a3;
+    *(int *)(sp + 412) = f21;
+    v0 = cf_0048D280(a0, a1, a2, a3, t0, t1, t2, t3);
+    f4 = *(int *)(s0 + 0);
+    v0 = sp + 424;
+    at = 0x40100000;
+    f2 = at;
+    f5 = *(int *)(v0 + 0);
+    f1 = FI(FL(f4) * FL(f4));
+    f0 = FI(FL(f5) * FL(f5));
+    f3 = FI(FL(f1) + FL(f0));
+    fcc = FL(f2) <= FL(f3);
+    if (!fcc) { v0 = sp + 240; goto L_003D2218; }
+    goto L_003D21E0;
+L_003D21E0:;
+    f0 = FI(FSQRT(FL(f3)));
+    f3 = FI(FDIV(FL(f20), FL(f0)));
+    f1 = FI(FL(f4) * FL(f3));
+    f1 = FI(FL(f1) * FL(f23));
+    *(int *)(s0 + 0) = f1;
+    f0 = *(int *)(v0 + 0);
+    f0 = FI(FL(f0) * FL(f3));
+    f0 = FI(FL(f0) * FL(f23));
+    *(int *)(v0 + 0) = f0;
+    f5 = f0;
+    f4 = *(int *)(s0 + 0);
+    v0 = sp + 240;
+L_003D2218:;
+    *(int *)(sp + 432) = f20;
+    a0 = v0;
+    *(int *)(sp + 448) = f4;
+    *(int *)(sp + 456) = f5;
+    s0 = s3 + 2700;
+    *(int *)(sp + 492) = f20;
+    *(int *)(sp + 464) = 0;
+    *(int *)(sp + 480) = 0;
+    *(int *)(sp + 436) = 0;
+    *(int *)(sp + 452) = 0;
+    *(int *)(sp + 468) = 0;
+    *(int *)(sp + 484) = 0;
+    *(int *)(sp + 440) = 0;
+    *(int *)(sp + 472) = f20;
+    *(int *)(sp + 488) = 0;
+    *(int *)(sp + 444) = 0;
+    *(int *)(sp + 460) = 0;
+    *(int *)(sp + 476) = 0;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    at = 0x3C230000;
+    at = at | 55050;
+    f12 = at;
+    v0 = cf_0049AB58(f12, a0, a1, a2, a3, t0, t1, t2);
+    a0 = 0;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = sp + 432;
+    a0 = v1;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    a0 = 0;
+    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_003CC920(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 0;
+    a2 = *(int *)(s3 + 1344);
+    a0 = v0;
+    a3 = s0;
+    v0 = cf_003D0BD0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = s6 < 0;  if (c_) goto L_003D2308; }
+    a0 = 0x00840000;
+    a0 = a0 + 22144;
+    { int c_ = 0 == 0; *(int *)(a0 + 4) = s6; if (c_) goto L_003D2354; }
+L_003D2308:;
+    at = 0x3F8C0000;
+    at = at | 52428;
+    f12 = at;
+    a0 = s0;
+    f0 = FI(cff_00455000(a0, f12, a1, a2, a3, t0, t1, t2));
+    at = 0x43D20000;
+    f1 = at;
+    at = 0x3F000000;
+    f2 = at;
+    f0 = FI(FDIV(FL(f0), FL(f1)));
+    fcc = FL(f0) < FL(f2);
+    { int c_ = fcc; v0 = 1; if (c_) goto L_003D2348; }
+    v0 = 0;
+L_003D2348:;
+    a1 = 0x00840000;
+    a1 = a1 + 22144;
+    *(int *)(a1 + 4) = v0;
+L_003D2354:;
+    a0 = s2;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0;
+    v1 = *(int *)(v0 + 124);
+    a2 = 0x00840000;
+    a2 = a2 + 22144;
+    *(int *)(v1 + 20) = a2;
+    v0 = cf_004567E0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_003CC8E8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = *(int *)(s3 + 2712);
+    a2 = *(int *)(s3 + 1344);
+    a0 = v0;
+    a3 = s0;
+    v0 = cf_003D0BD0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004567E0(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s7;
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0;  if (c_) goto L_003D2420; }
+    a0 = *(int *)(s3 + 2712);
+    v0 = cf_003C9F18(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = v0;
+    { int c_ = s0 == 0;  if (c_) goto L_003D2420; }
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    a3 = sp + 240;
+    a0 = a3;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    a0 = s0;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0);
+    a0 = s1;
+    v0 = cf_004A7550(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = 1;
+    v1 = *(int *)(sp + 532);
+    a0 = sp;
+    f12 = *(int *)(sp + 384);
+    a1 = s7;
+    f13 = *(int *)(sp + 388);
+    a2 = 3;
+    f14 = *(int *)(sp + 392);
+    *(int *)(v1 + 16) = v0;
+    v0 = cf_003CA668(a0, a1, a2, f12, f13, f14, a3, t0);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D2420:;
+    a0 = s7;
+    v0 = cf_003CC958(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 == 0; a0 = *(int *)(sp + 536); if (c_) goto L_003D2468; }
+    a1 = *(int *)(sp + 524);
+    a2 = *(int *)(sp + 532);
+    v1 = a0 + a1;
+    v0 = v1;
+    at = 0x00010000;
+    at = at + v1;
+    f1 = *(int *)(at + -26736);
+    at = 0x00010000;
+    at = at + v0;
+    f0 = *(int *)(at + -26928);
+    f1 = FI(FL(f1) * FL(f22));
+    f0 = FI(FL(f0) * FL(f22));
+    *(int *)(a2 + 0) = f1;
+    *(int *)(a2 + -16) = f0;
+L_003D2468:;
+    a3 = *(int *)(sp + 532);
+L_003D246C:;
+    s7 = s7 + 1;
+    v1 = *(int *)(sp + 536);
+    v0 = s7 < 6;
+    a0 = *(int *)(sp + 540);
+    a3 = a3 + 4;
+    a1 = *(int *)(sp + 544);
+    v1 = v1 + 8;
+    a2 = *(int *)(sp + 548);
+    a0 = a0 + 2724;
+    a1 = a1 + 2724;
+    *(int *)(sp + 532) = a3;
+    a2 = a2 + 376;
+    *(int *)(sp + 536) = v1;
+    *(int *)(sp + 540) = a0;
+    *(int *)(sp + 544) = a1;
+    { int c_ = v0 != 0; *(int *)(sp + 548) = a2; if (c_) goto L_003D1D68; }
+    v1 = *(int *)(sp + 496);
+    a0 = sp;
+    a3 = *(int *)(sp + 516);
+    v0 = a3 + v1;
+    v0 = (int)((unsigned)v0 << 5);
+    v0 = s2 + v0;
+    f13 = *(int *)(v0 + 30892);
+    a1 = v0 + 30912;
+    f12 = *(int *)(v0 + 30924);
+    v0 = cf_003CA698(a0, a1, a2, a3, t0, t1, t2, t3, f12, f13);
+    a0 = sp;
+    v0 = cf_003CAAC8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = *(int *)(sp + 516);
+    a1 = *(int *)(sp + 528);
+    v0 = a0 + a1;
+    v1 = *(int *)(v0 + 48);
+    if (v1 != 0) { s0 = *(int *)(sp + 560); goto L_003D2508; }
+    goto L_003D24F8;
+L_003D24F8:;
+    a1 = *(int *)(sp + 508);
+    a0 = s2;
+    v0 = cf_003D26C0(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = *(int *)(sp + 560);
+L_003D2508:;
+    s1 = *(int *)(sp + 568);
+    s2 = *(int *)(sp + 576);
+    s3 = *(int *)(sp + 584);
+    s4 = *(int *)(sp + 592);
+    s5 = *(int *)(sp + 600);
+    s6 = *(int *)(sp + 608);
+    s7 = *(int *)(sp + 616);
+    fp = *(int *)(sp + 624);
+    ra = *(int *)(sp + 632);
+    f25 = *(int *)(sp + 680);
+    f24 = *(int *)(sp + 672);
+    f23 = *(int *)(sp + 664);
+    f22 = *(int *)(sp + 656);
+    f21 = *(int *)(sp + 648);
+    f20 = *(int *)(sp + 640);
+    return v0;
+    return v0;
+}
+
+/* func_003D3618 (0x003D3618) */
+float gr_003D3618_689(int f12_in, int f13_in, int f14_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003D3618");
+float gr_003D3618_689(int f12_in, int f13_in, int f14_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D3618");
+    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f20 = 0, f21 = 0, f22 = 0;
+    f12 = f12_in; f13 = f13_in; f14 = f14_in;
+    char fr[32] __attribute__((aligned(16)));
+L_003D3618:;
+    sp = (int)fr;
+    *(int *)(sp + 8) = f20;
+    f20 = f14;
+    *(int *)(sp + 24) = f22;
+    f22 = FI(FL(f12) - FL(f20));
+    *(int *)(sp + 16) = f21;
+    f21 = f13;
+    *(int *)(sp + 0) = ra;
+    f12 = FI(FDIV(FL(f22), FL(f21)));
+    f0 = FI(cff_0057D738(f12, a0, a1, a2, a3, t0, t1, t2));
+    f21 = FI(FL(f21) * FL(f0));
+    ra = *(int *)(sp + 0);
+    f22 = FI(FL(f22) - FL(f21));
+    f21 = *(int *)(sp + 16);
+    f0 = FI(FL(f22) + FL(f20));
+    f22 = *(int *)(sp + 24);
+    f20 = *(int *)(sp + 8);
+    return FL(f0);
+    return FL(f0);
+}
+
+/* func_003D50C8 (0x003D50C8) */
+int gr_003D50C8_690(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3) __asm__("_func_003D50C8");
+int gr_003D50C8_690(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D50C8");
+    int f12 = 0, f20 = 0;
+    f12 = f12_in;
+    char fr[80] __attribute__((aligned(16)));
+L_003D50C8:;
+    sp = (int)fr;
+    *(int *)(sp + 8) = s1;
+    s1 = a3;
+    *(int *)(sp + 16) = s2;
+    s2 = a0;
+    *(int *)(sp + 24) = s3;
+    s3 = a2;
+    *(int *)(sp + 40) = s5;
+    s5 = t1;
+    *(int *)(sp + 48) = s6;
+    s6 = t0;
+    *(int *)(sp + 56) = s7;
+    s7 = a1;
+    *(int *)(sp + 72) = f20;
+    f20 = f12;
+    *(int *)(sp + 0) = s0;
+    *(int *)(sp + 32) = s4;
+    { int c_ = s1 == 0; *(int *)(sp + 64) = ra; if (c_) goto L_003D517C; }
+    v1 = *(int *)(s1 + 0);
+    { int c_ = v1 == 0; s0 = 0; if (c_) goto L_003D517C; }
+    s4 = (int)((unsigned)s3 << 2);
+L_003D5124:;
+    a0 = (int)((unsigned)s0 << 3);
+    v0 = s4 + s0;
+    a0 = a0 - s0;
+    v0 = (int)((unsigned)v0 << 2);
+    a0 = (int)((unsigned)a0 << 2);
+    v0 = v1 + v0;
+    a0 = a0 + s0;
+    s0 = s0 + 1;
+    a3 = *(int *)(v0 + 12);
+    a0 = (int)((unsigned)a0 << 2);
+    t3 = *(int *)(s2 + 796);
+    a0 = s2 + a0;
+    a1 = s7;
+    a2 = s3;
+    f12 = f20;
+    t0 = s1;
+    t1 = s6;
+    t2 = s5;
+    v0 = cf_003D3E80(a0, a1, a2, a3, t0, t1, t2, t3, f12);
+    v0 = s0 < 4;
+    if (v0 != 0) { v1 = *(int *)(s1 + 0); goto L_003D5124; }
+    goto L_003D517C;
+L_003D517C:;
+    s0 = *(int *)(sp + 0);
+    s1 = *(int *)(sp + 8);
+    s2 = *(int *)(sp + 16);
+    s3 = *(int *)(sp + 24);
+    s4 = *(int *)(sp + 32);
+    s5 = *(int *)(sp + 40);
+    s6 = *(int *)(sp + 48);
+    s7 = *(int *)(sp + 56);
+    ra = *(int *)(sp + 64);
+    f20 = *(int *)(sp + 72);
+    return v0;
+    return v0;
+}
+
+/* func_003D51B0 (0x003D51B0) */
+int gr_003D51B0_691(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int f13_in, int f14_in, int f15_in, int t2, int t3) __asm__("_func_003D51B0");
+int gr_003D51B0_691(int a0, int a1, int a2, int a3, int t0, int t1, int f12_in, int f13_in, int f14_in, int f15_in, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D51B0");
+    int f0 = 0, f1 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0;
+    f12 = f12_in; f13 = f13_in; f14 = f14_in; f15 = f15_in;
+    int h_v0 = 0, h_v1 = 0;
+    int q_v0[2] = {0, 0}, q_v1[2] = {0, 0};
+    char fr[160] __attribute__((aligned(16)));
+L_003D51B0:;
+    sp = (int)fr;
+    *(int *)(sp + 80) = s4;
+    s4 = a3;
+    *(int *)(sp + 48) = s0;
+    s0 = a1;
+    *(int *)(sp + 88) = s5;
+    s5 = a0;
+    *(int *)(sp + 96) = s6;
+    s6 = t1;
+    *(int *)(sp + 104) = s7;
+    s7 = t0;
+    *(int *)(sp + 112) = fp;
+    fp = a2;
+    *(int *)(sp + 152) = f23;
+    f23 = f15;
+    *(int *)(sp + 144) = f22;
+    f22 = f14;
+    *(int *)(sp + 136) = f21;
+    f21 = f13;
+    *(int *)(sp + 128) = f20;
+    f20 = f12;
+    *(int *)(sp + 56) = s1;
+    *(int *)(sp + 64) = s2;
+    *(int *)(sp + 72) = s3;
+    { int c_ = s4 == 0; *(int *)(sp + 120) = ra; if (c_) goto L_003D53A0; }
+    v0 = *(int *)(s4 + 0); h_v0 = v0 >> 31;
+    if (v0 == 0) { s0 = *(int *)(sp + 48); goto L_003D53A4; }
+    goto L_003D5224;
+L_003D5224:;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    f12 = f20;
+    f13 = f21;
+    f14 = f22;
+    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0); h_v0 = v0 >> 31;
+    at = 0x42650000;
+    at = at | 19619;
+    f12 = at;
+    f12 = FI(FL(f23) * FL(f12));
+    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2); h_v0 = v0 >> 31;
+    __builtin_memcpy(&v0, &vf[31][0], 4); __builtin_memcpy(&h_v0, &vf[31][1], 4); __builtin_memcpy(q_v0, &vf[31][2], 8);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
+    *(int *)(sp + 0) = v0; *(int *)(sp + 4) = h_v0;
+    *(int *)(sp + 8) = v1; *(int *)(sp + 12) = h_v1;
+    f0 = *(int *)(sp + 8);
+    f1 = 0;
+    f21 = f0 ^ (int)0x80000000;
+    fcc = FL(f21) == FL(f1);
+    { int c_ = fcc;  if (c_) goto L_003D5398; }
+    a0 = 1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    __builtin_memcpy(&v0, &vf[28][0], 4); __builtin_memcpy(&h_v0, &vf[28][1], 4); __builtin_memcpy(q_v0, &vf[28][2], 8);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
+    *(int *)(sp + 16) = v0; *(int *)(sp + 20) = h_v0;
+    *(int *)(sp + 24) = v1; *(int *)(sp + 28) = h_v1;
+    f20 = *(int *)(sp + 16);
+    a0 = 0;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    at = 0x3CCC0000;
+    at = at | 52428;
+    f0 = at;
+    f20 = FI(FDIV(FL(f20), FL(f21)));
+    f20 = f20 & 0x7FFFFFFF;
+    fcc = FL(f0) < FL(f20);
+    { int c_ = !fcc;  if (c_) goto L_003D5398; }
+    at = 0x3DCC0000;
+    at = at | 52428;
+    f21 = at;
+    s2 = (int)((unsigned)s0 << 4);
+    at = 0x3DA10000;
+    at = at | 51904;
+    f20 = at;
+    s1 = s5;
+    s3 = 3;
+L_003D5300:;
+    v0 = *(int *)(s1 + 44); h_v0 = v0 >> 31;
+    { int c_ = v0 == 0; s3 = s3 + -1; if (c_) goto L_003D538C; }
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    a0 = s1;
+    a1 = sp + 32;
+    a2 = sp + 36;
+    v0 = cf_003D4AA8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = *(int *)(s4 + 0); h_v0 = v0 >> 31;
+    f0 = *(int *)(sp + 32);
+    at = 0x3F800000;
+    f15 = at;
+    v0 = v0 + s2; h_v0 = v0 >> 31;
+    f0 = FI(FL(f0) * FL(f21));
+    s0 = *(int *)(v0 + 12);
+    f12 = f0;
+    *(int *)(sp + 32) = f0;
+    f13 = f12;
+    f14 = f12;
+    v0 = cf_004A60E0(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
+    f12 = f20;
+    f15 = 0;
+    f13 = f20;
+    f14 = f20;
+    v0 = cf_004A6100(f12, f13, f14, f15, a0, a1, a2, a3); h_v0 = v0 >> 31;
+    a0 = s1;
+    a1 = fp;
+    a2 = s0;
+    a3 = s7;
+    t0 = s6;
+    t1 = s5 + 464;
+    v0 = cf_003D49D0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+L_003D538C:;
+    s2 = s2 + 4;
+    { int c_ = s3 >= 0; s1 = s1 + 116; if (c_) goto L_003D5300; }
+L_003D5398:;
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+L_003D53A0:;
+    s0 = *(int *)(sp + 48);
+L_003D53A4:;
+    s1 = *(int *)(sp + 56);
+    s2 = *(int *)(sp + 64);
+    s3 = *(int *)(sp + 72);
+    s4 = *(int *)(sp + 80);
+    s5 = *(int *)(sp + 88);
+    s6 = *(int *)(sp + 96);
+    s7 = *(int *)(sp + 104);
+    fp = *(int *)(sp + 112);
+    ra = *(int *)(sp + 120);
+    f23 = *(int *)(sp + 152);
+    f22 = *(int *)(sp + 144);
+    f21 = *(int *)(sp + 136);
+    f20 = *(int *)(sp + 128);
+    return v0;
+    return v0;
+}
+
+/* PitmenTiny__clear (0x003D54A0) */
+int gr_003D54A0_692(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_PitmenTiny__clear");
+int gr_003D54A0_692(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("PitmenTiny__clear");
+    char fr[32] __attribute__((aligned(16)));
+L_003D54A0:;
+    sp = (int)fr;
+    v1 = -1;
+    *(int *)(sp + 16) = s2;
+    s2 = a0;
+    *(int *)(sp + 0) = s0;
+    v0 = s2 + 4804;
+    *(int *)(sp + 24) = ra;
+    *(int *)(sp + 8) = s1;
+    s1 = 1;
+L_003D54C8:;
+    s1 = s1 + -1;
+    *(int *)(v0 + 0) = v1;
+    { int c_ = s1 >= 0; v0 = v0 + -4; if (c_) goto L_003D54C8; }
+    s0 = s2;
+    s1 = 5;
+    a0 = s0;
+L_003D54F0:;
+    s0 = s0 + 800;
+    s1 = s1 + -1;
+    v0 = cf_003D4BF0(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = s1 >= 0; a0 = s0; if (c_) goto L_003D54F0; }
+    *(int *)(s2 + 4812) = 0;
+    *(int *)(s2 + 4808) = 0;
+    s0 = *(int *)(sp + 0);
+    s1 = *(int *)(sp + 8);
+    s2 = *(int *)(sp + 16);
+    ra = *(int *)(sp + 24);
+    return v0;
+    return v0;
+}
+
+/* func_003D5610 (0x003D5610) */
+int gr_003D5610_693(int a0, int a1, int a2, int a3, int f12_in, int t0, int t1, int t2, int t3) __asm__("_func_003D5610");
+int gr_003D5610_693(int a0, int a1, int a2, int a3, int f12_in, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003D5610");
+    int f12 = 0;
+    f12 = f12_in;
+    char fr[16] __attribute__((aligned(16)));
+L_003D5610:;
+    v0 = a1;
+    v1 = a0;
+    a0 = (int)((unsigned)v0 << 1);
+    sp = (int)fr;
+    a0 = a0 + v0;
+    *(int *)(sp + 0) = ra;
+    a0 = (int)((unsigned)a0 << 3);
+    t1 = a3;
+    a0 = a0 + v0;
+    a1 = *(int *)(v1 + 4816);
+    a3 = *(int *)(v1 + 4812);
+    a0 = (int)((unsigned)a0 << 5);
+    t0 = a2;
+    a2 = v0;
+    a0 = v1 + a0;
+    v0 = cf_003D50C8(a0, a1, a2, a3, t0, t1, f12, t2);
+    ra = *(int *)(sp + 0);
+    return v0;
+    return v0;
+}
+
+/* RaceNetRallyBattleInformation__virtual_03 (0x003D5B88) */
+int gr_003D5B88_694(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceNetRallyBattleInformation__virtual_03");
+int gr_003D5B88_694(int a0, int a1, int h_a1_in, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("RaceNetRallyBattleInformation__virtual_03");
+    int h_a1 = h_a1_in;
+    char fr[16] __attribute__((aligned(16)));
+L_003D5B88:;
+    sp = (int)fr;
+    *(int *)(sp + 0) = ra;
+    v0 = ((int (*)(int, long long))cf_00447238)(a0, (long long)(unsigned)a1 | ((long long)h_a1 << 32));
+    ra = *(int *)(sp + 0);
+    return v0;
+    return v0;
+}
+
+/* RaceSinglePlayer__raceName (0x003D5C80) */
+int gr_003D5C80_695(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceSinglePlayer__raceName");
+int gr_003D5C80_695(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("RaceSinglePlayer__raceName");
+L_003D5C80:;
+    v0 = 0x006A0000;
+    v0 = v0 + 12888;
+    return v0;
+    return v0;
+}
+
+/* RaceMonitor__renderCallback (0x003D7930) */
+int gr_003D7930_696(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_RaceMonitor__renderCallback");
+int gr_003D7930_696(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("RaceMonitor__renderCallback");
+    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0, f25 = 0, f26 = 0, f27 = 0, f28 = 0;
+    char fr[288] __attribute__((aligned(16)));
+L_003D7930:;
+    sp = (int)fr;
+    v0 = 0x006A0000;
+    *(int *)(sp + 160) = s0;
+    s0 = a2;
+    *(int *)(sp + 168) = s1;
+    *(int *)(sp + 176) = s2;
+    s2 = a3;
+    *(int *)(sp + 184) = s3;
+    s3 = a0;
+    *(int *)(sp + 192) = s4;
+    s1 = s2 + 16;
+    *(int *)(sp + 200) = s5;
+    a0 = v0 + 13056;
+    *(int *)(sp + 208) = ra;
+    *(int *)(sp + 280) = f28;
+    *(int *)(sp + 272) = f27;
+    *(int *)(sp + 264) = f26;
+    *(int *)(sp + 256) = f25;
+    *(int *)(sp + 248) = f24;
+    *(int *)(sp + 240) = f23;
+    *(int *)(sp + 232) = f22;
+    *(int *)(sp + 224) = f21;
+    *(int *)(sp + 216) = f20;
+    a1 = *(int *)(s1 + 0);
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 != 0; a0 = 0x006A0000; if (c_) goto L_003D7A20; }
+    v1 = *(int *)(s0 + 0);
+    v0 = *(int *)(v1 + -16);
+    a2 = v0 + -1;
+    { int c_ = a2 == v0; a0 = 0; if (c_) goto L_003D79B8; }
+    v0 = v1 + a2;
+    a0 = *(signed char *)(v0 + 0);
+L_003D79B8:;
+    v0 = (int)((unsigned)a0 << 2);
+    s0 = s3 + 4788;
+    v0 = v0 + s3;
+    a0 = s0;
+    a1 = *(int *)(v0 + 0);
+    a1 = (int)((unsigned)a1 << 4);
+    a1 = s3 + a1;
+    a1 = a1 + 4832;
+    v0 = cf_0042DC90(a0, a1, a2, a3, t0, t1, t2, t3);
+    f2 = *(int *)(s2 + 0);
+    f3 = *(int *)(s2 + 12);
+    a0 = s0;
+    f0 = *(int *)(s2 + 4);
+    f1 = *(int *)(s2 + 8);
+    *(int *)(s0 + 28) = f2;
+    *(int *)(s0 + 32) = f0;
+    *(int *)(s0 + 36) = f1;
+    *(int *)(s0 + 40) = f3;
+    v0 = cf_0042E160(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 6;
+    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = 0;
+    a0 = 68;
+    v0 = cf_004A2808(a0, f12, a1, a2, a3, t0, t1, t2);
+    { int c_ = 0 == 0; s0 = *(int *)(sp + 160); if (c_) goto L_003D8064; }
+L_003D7A20:;
+    a1 = *(int *)(s1 + 0);
+    a0 = a0 + 13064;
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (v0 != 0) { a0 = 0x006A0000; goto L_003D7B68; }
+    goto L_003D7A34;
+L_003D7A34:;
+    v1 = *(int *)(s0 + 0);
+    v0 = *(int *)(v1 + -16);
+    a2 = v0 + -1;
+    { int c_ = a2 == v0; a0 = 0; if (c_) goto L_003D7A50; }
+    v0 = v1 + a2;
+    a0 = *(signed char *)(v0 + 0);
+L_003D7A50:;
+    a1 = *(int *)(s3 + 16);
+    v0 = (int)((unsigned)a0 << 2);
+    v0 = v0 + s3;
+    s0 = 0;
+    v1 = 0x00010000;
+    v1 = v1 + a1;
+    v1 = *(int *)(v1 + 320);
+    s1 = *(int *)(v0 + 0);
+    v1 = v1 + 336;
+    a0 = *(short *)(v1 + 0);
+    v0 = *(int *)(v1 + 4);
+    a0 = a1 + a0;
+    v0 = ((int (*)(int, int, int, int, int, int, int, int))v0)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
+    f26 = *(int *)(s2 + 0);
+    f0 = *(int *)(s2 + 8);
+    s4 = v0;
+    f23 = *(int *)(s2 + 12);
+    f25 = FI(FL(f0) - FL(f26));
+    { int c_ = s4 <= 0; f22 = *(int *)(s2 + 4); if (c_) goto L_003D8060; }
+    f24 = s4;
+    f24 = FI((float)f24);
+    v0 = (int)((unsigned)s1 << 6);
+    v1 = s1 + s3;
+    v0 = s3 + v0;
+    at = 0x3F4C0000;
+    at = at | 52428;
+    f28 = at;
+    s2 = v1 + 220;
+    s1 = v0 + 280;
+    f27 = FI(FDIV(FL(f25), FL(f24)));
+L_003D7AD8:;
+    f0 = s0;
+    f0 = FI((float)f0);
+    a0 = *(int *)(s1 + 0);
+    s1 = s1 + 4;
+    f0 = FI(FL(f25) * FL(f0));
+    f0 = FI(FDIV(FL(f0), FL(f24)));
+    f20 = FI(FL(f26) + FL(f0));
+    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3);
+    f13 = f22;
+    f15 = f23;
+    f21 = FI(FL(f20) + FL(f27));
+    f12 = f20;
+    f14 = f21;
+    v0 = cf_003AFAE0(f12, f13, f14, f15, a0, a1, a2, a3);
+    a0 = 0x80C80000;
+    v0 = *(unsigned char *)(s2 + 0);
+    { int c_ = s0 != v0; a0 = a0 | 51400; if (c_) goto L_003D7B4C; }
+    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3);
+    f13 = FI(FL(f23) - FL(f22));
+    f12 = f20;
+    f14 = f21;
+    f15 = f23;
+    f13 = FI(FL(f13) * FL(f28));
+    f13 = FI(FL(f22) + FL(f13));
+    v0 = cf_003AFAE0(f12, f13, f14, f15, a0, a1, a2, a3);
+L_003D7B4C:;
+    s0 = s0 + 1;
+    v0 = s0 < s4;
+    { int c_ = v0 != 0;  if (c_) goto L_003D7AD8; }
+    { int c_ = 0 == 0; s0 = *(int *)(sp + 160); if (c_) goto L_003D8064; }
+L_003D7B68:;
+    a1 = *(int *)(s1 + 0);
+    a0 = a0 + 13072;
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (v0 != 0) { a0 = 0x006A0000; goto L_003D7BC8; }
+    goto L_003D7B7C;
+L_003D7B7C:;
+    v1 = *(int *)(s0 + 0);
+    v0 = *(int *)(v1 + -16);
+    a2 = v0 + -1;
+    { int c_ = a2 == v0; a0 = 0; if (c_) goto L_003D7B98; }
+    v0 = v1 + a2;
+    a0 = *(signed char *)(v0 + 0);
+L_003D7B98:;
+    v0 = (int)((unsigned)a0 << 2);
+    v1 = *(int *)(s3 + 20);
+    v0 = v0 + s3;
+    f15 = *(int *)(s2 + 12);
+    a0 = *(int *)(v0 + -88);
+    a1 = 1;
+    f12 = *(int *)(s2 + 0);
+    a0 = (int)((unsigned)a0 << 3);
+    f13 = *(int *)(s2 + 4);
+    f14 = *(int *)(s2 + 8);
+    { int c_ = 0 == 0; a0 = v1 + a0; if (c_) goto L_003D7C00; }
+L_003D7BC8:;
+    a1 = *(int *)(s1 + 0);
+    a0 = a0 + 13080;
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 != 0; a0 = 0x006A0000; if (c_) goto L_003D7C18; }
+    a0 = *(int *)(s3 + 100);
+    a1 = 0;
+    v0 = *(int *)(s3 + 20);
+    a0 = (int)((unsigned)a0 << 3);
+    f15 = *(int *)(s2 + 12);
+    f12 = *(int *)(s2 + 0);
+    a0 = v0 + a0;
+    f13 = *(int *)(s2 + 4);
+    f14 = *(int *)(s2 + 8);
+L_003D7C00:;
+    at = 0x3F800000;
+    f16 = at;
+    v0 = cf_00393790(a0, a1, f12, f13, f14, f15, f16, a2);
+    { int c_ = 0 == 0; s0 = *(int *)(sp + 160); if (c_) goto L_003D8064; }
+L_003D7C18:;
+    a1 = *(int *)(s1 + 0);
+    a0 = a0 + 13096;
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    if (v0 != 0) { a0 = 0x006A0000; goto L_003D7E98; }
+    goto L_003D7C2C;
+L_003D7C2C:;
+    a0 = 129;
+    v0 = cf_004A5418(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = sp;
+    a1 = sp + 4;
+    a2 = sp + 8;
+    a3 = sp + 12;
+    v0 = cf_004A7CA0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = sp + 16;
+    a1 = sp + 20;
+    a2 = sp + 24;
+    a3 = sp + 28;
+    v0 = cf_004A7CE0(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = sp + 32;
+    a0 = s0;
+    v0 = cf_00105250(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = *(int *)(sp + 0);
+    v0 = cf_001053F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    v0 = *(int *)(sp + 4);
+    a1 = *(int *)(sp + 8);
+    a2 = *(int *)(sp + 12);
+    *(int *)(sp + 36) = v0;
+    v0 = cf_00105460(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 0x00620000;
+    a1 = a1 + -31476;
+    a0 = s0;
+    v1 = *(int *)(a1 + 120);
+    v0 = (int)((unsigned)v1 << 4);
+    v0 = v0 - v1;
+    v0 = (int)((unsigned)v0 << 2);
+    v0 = v0 + a1;
+    a1 = *(int *)(v0 + 40);
+    v0 = cf_001054A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = *(int *)(sp + 16);
+    a2 = *(int *)(sp + 20);
+    a3 = *(int *)(sp + 24);
+    t0 = *(int *)(sp + 28);
+    v0 = cf_001054D8(a0, a1, a2, a3, t0, t1, t2, t3);
+    f1 = *(int *)(s2 + 8);
+    f2 = *(int *)(s2 + 4);
+    s1 = sp + 96;
+    f3 = *(int *)(s2 + 0);
+    a0 = s1;
+    f0 = *(int *)(s2 + 12);
+    f1 = FI(FL(f1) - FL(f3));
+    f0 = FI(FL(f0) - FL(f2));
+    f2 = CVTW(FL(f1));
+    a2 = f2;
+    f1 = CVTW(FL(f0));
+    a3 = f1;
+    a1 = 0;
+    v0 = cf_001052E0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s3 + 664;
+    a3 = *(int *)(s3 + 100);
+    a1 = s1;
+    a2 = *(int *)(s3 + 12);
+    v0 = cf_003BF268(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s1;
+    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0x80FF0000;
+    a0 = a0 | 65535;
+    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3);
+    v1 = *(int *)(sp + 112);
+    v0 = *(int *)(sp + 120);
+    a0 = v1 + v0;
+    { int c_ = a0 < 0; v0 = a0 + -1; if (c_) goto L_003D7D58; }
+    f0 = a0;
+    { int c_ = 0 == 0; f0 = FI((float)f0); if (c_) goto L_003D7D74; }
+L_003D7D58:;
+    v0 = a0 & 1;
+    v1 = (int)((unsigned)a0 >> 1);
+    v0 = v0 | v1;
+    f0 = v0;
+    f0 = FI((float)f0);
+    f0 = FI(FL(f0) + FL(f0));
+    v0 = a0 + -1;
+L_003D7D74:;
+    v0 = (__builtin_clz((unsigned)(v0 ^ (v0 >> 31)) | 1) - 1 + !(v0 ^ (v0 >> 31)));
+    v0 = v0 & 31;
+    v1 = 1;
+    v0 = v0 ^ 31;
+    v0 = (int)((unsigned)v1 << (v0 & 31));
+    { int c_ = v0 < 0; v1 = *(int *)(sp + 116); if (c_) goto L_003D7DA0; }
+    f18 = v0;
+    { int c_ = 0 == 0; f18 = FI((float)f18); if (c_) goto L_003D7DBC; }
+L_003D7DA0:;
+    v1 = (int)((unsigned)v0 >> 1);
+    v0 = v0 & 1;
+    v0 = v0 | v1;
+    f18 = v0;
+    f18 = FI((float)f18);
+    f18 = FI(FL(f18) + FL(f18));
+    v1 = *(int *)(sp + 116);
+L_003D7DBC:;
+    f18 = FI(FDIV(FL(f0), FL(f18)));
+    v0 = *(int *)(sp + 124);
+    a0 = v1 + v0;
+    { int c_ = a0 < 0; v0 = a0 + -1; if (c_) goto L_003D7DE8; }
+    f19 = a0;
+    { int c_ = 0 == 0; f19 = FI((float)f19); if (c_) goto L_003D7E04; }
+L_003D7DE8:;
+    v0 = a0 & 1;
+    v1 = (int)((unsigned)a0 >> 1);
+    v0 = v0 | v1;
+    f19 = v0;
+    f19 = FI((float)f19);
+    f19 = FI(FL(f19) + FL(f19));
+    v0 = a0 + -1;
+L_003D7E04:;
+    v0 = (__builtin_clz((unsigned)(v0 ^ (v0 >> 31)) | 1) - 1 + !(v0 ^ (v0 >> 31)));
+    v0 = v0 & 31;
+    v1 = 1;
+    v0 = v0 ^ 31;
+    v0 = (int)((unsigned)v1 << (v0 & 31));
+    { int c_ = v0 < 0; v1 = (int)((unsigned)v0 >> 1); if (c_) goto L_003D7E30; }
+    f0 = v0;
+    { int c_ = 0 == 0; f0 = FI((float)f0); if (c_) goto L_003D7E44; }
+L_003D7E30:;
+    v0 = v0 & 1;
+    v0 = v0 | v1;
+    f0 = v0;
+    f0 = FI((float)f0);
+    f0 = FI(FL(f0) + FL(f0));
+L_003D7E44:;
+    f19 = FI(FDIV(FL(f19), FL(f0)));
+    f15 = *(int *)(s2 + 12);
+    f16 = 0;
+    f12 = *(int *)(s2 + 0);
+    f13 = *(int *)(s2 + 4);
+    f17 = f16;
+    f14 = *(int *)(s2 + 8);
+    v0 = cf_003AF6E0(f12, f13, f14, f15, f16, f17, f18, f19);
+    v0 = cf_004A5688(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s1;
+    a1 = 2;
+    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = 2;
+    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = 0 == 0; s0 = *(int *)(sp + 160); if (c_) goto L_003D8064; }
+L_003D7E98:;
+    a1 = *(int *)(s1 + 0);
+    a0 = a0 + 13104;
+    v0 = cf_0057F238(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 != 0; s0 = *(int *)(sp + 160); if (c_) goto L_003D8064; }
+    a0 = 129;
+    v0 = cf_004A5418(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7C28(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = (int)((unsigned)v0 >> 24);
+    v1 = v0 & 255;
+    { int c_ = v1 < 0; v0 = v0 & 1; if (c_) goto L_003D7EE0; }
+    f4 = v1;
+    f4 = FI((float)f4);
+    { int c_ = 0 == 0; f1 = *(int *)(s2 + 4); if (c_) goto L_003D7EF8; }
+L_003D7EE0:;
+    v1 = (int)((unsigned)v1 >> 1);
+    v0 = v0 | v1;
+    f4 = v0;
+    f4 = FI((float)f4);
+    f4 = FI(FL(f4) + FL(f4));
+    f1 = *(int *)(s2 + 4);
+L_003D7EF8:;
+    s5 = s3 + 808;
+    f0 = *(int *)(s2 + 0);
+    a0 = s5;
+    at = 0x3C000000;
+    f20 = at;
+    f2 = CVTW(FL(f1));
+    s1 = f2;
+    f1 = CVTW(FL(f0));
+    s0 = f1;
+    s4 = s3 + 768;
+    f20 = FI(FL(f4) * FL(f20));
+    a2 = s1 + 10;
+    a1 = s0 + 12;
+    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
+    *(int *)(s5 + 12) = f20;
+    a0 = s3;
+    v0 = cf_003DA0C0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s3;
+    s2 = *(int *)(v0 + 24);
+    a1 = s5;
+    a2 = s2;
+    v0 = cf_003D80A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s4;
+    a1 = s0 + 60;
+    a2 = s1 + 44;
+    v0 = cf_003AEC80(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_00354E38(a0, a1, a2, a3, t0, t1, t2, t3);
+    { int c_ = v0 != 0;  if (c_) goto L_003D7F7C; }
+    at = 0x3E800000;
+    f0 = at;
+    f20 = FI(FL(f20) * FL(f0));
+L_003D7F7C:;
+    { int c_ = v0 == 0; *(int *)(s4 + 12) = f20; if (c_) goto L_003D7F9C; }
+    a0 = s2;
+    f0 = FI(cff_00354E60(a0, a1, a2, a3, t0, t1, t2, t3));
+    a0 = s2;
+    *(int *)(s4 + 32) = f0;
+    f0 = FI(cff_00354E58(a0, a1, a2, a3, t0, t1, t2, t3));
+    *(int *)(s4 + 36) = f0;
+L_003D7F9C:;
+    a0 = sp + 28;
+    a1 = sp + 24;
+    a2 = sp + 20;
+    a3 = sp + 16;
+    v0 = cf_004A7CA0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = sp + 12;
+    a1 = sp + 8;
+    a2 = sp + 4;
+    a3 = sp;
+    v0 = cf_004A7CE0(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = sp + 32;
+    a0 = s0;
+    v0 = cf_00105250(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = *(int *)(sp + 28);
+    v0 = cf_001053F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    v0 = *(int *)(sp + 24);
+    a1 = *(int *)(sp + 20);
+    a2 = *(int *)(sp + 16);
+    *(int *)(sp + 36) = v0;
+    v0 = cf_00105460(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 0x00620000;
+    a1 = a1 + -31476;
+    a0 = s0;
+    v1 = *(int *)(a1 + 120);
+    v0 = (int)((unsigned)v1 << 4);
+    v0 = v0 - v1;
+    v0 = (int)((unsigned)v0 << 2);
+    v0 = v0 + a1;
+    a1 = *(int *)(v0 + 40);
+    v0 = cf_001054A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = *(int *)(sp + 12);
+    a2 = *(int *)(sp + 8);
+    a3 = *(int *)(sp + 4);
+    t0 = *(int *)(sp + 0);
+    v0 = cf_001054D8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s5;
+    a1 = s0;
+    v0 = cf_003A5FD8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s4;
+    a1 = s0;
+    v0 = cf_003A57A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5688(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0;
+    a1 = 2;
+    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3);
+L_003D8060:;
+    s0 = *(int *)(sp + 160);
+L_003D8064:;
+    s1 = *(int *)(sp + 168);
+    s2 = *(int *)(sp + 176);
+    s3 = *(int *)(sp + 184);
+    s4 = *(int *)(sp + 192);
+    s5 = *(int *)(sp + 200);
+    ra = *(int *)(sp + 208);
+    f28 = *(int *)(sp + 280);
+    f27 = *(int *)(sp + 272);
+    f26 = *(int *)(sp + 264);
+    f25 = *(int *)(sp + 256);
+    f24 = *(int *)(sp + 248);
+    f23 = *(int *)(sp + 240);
+    f22 = *(int *)(sp + 232);
+    f21 = *(int *)(sp + 224);
+    f20 = *(int *)(sp + 216);
+    return v0;
+    return v0;
+}
+
+/* func_003DCA28 (0x003DCA28) */
+int gr_003DCA28_697(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003DCA28");
+int gr_003DCA28_697(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003DCA28");
+    char fr[16] __attribute__((aligned(16)));
+L_003DCA28:;
+    sp = (int)fr;
+    *(int *)(sp + 0) = s0;
+    s0 = a0;
+    *(int *)(sp + 8) = ra;
+    a0 = s0 + 16;
+    *(int *)(s0 + 0) = 0;
+    *(int *)(s0 + 4) = 0;
+    *(int *)(s0 + 8) = 0;
+    v0 = cf_004076A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    *(int *)(s0 + 216) = 0;
+    *(int *)(s0 + 256) = 0;
+    *(int *)(s0 + 220) = 0;
+    *(int *)(s0 + 224) = 0;
+    *(int *)(s0 + 228) = 0;
+    *(int *)(s0 + 232) = 0;
+    *(int *)(s0 + 236) = 0;
+    *(int *)(s0 + 252) = 0;
+    ra = *(int *)(sp + 8);
+    s0 = *(int *)(sp + 0);
+    return v0;
+    return v0;
+}
+
+/* Serialize__setOrganization (0x003DEC40) */
+int gr_003DEC40_698(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_Serialize__setOrganization");
+int gr_003DEC40_698(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("Serialize__setOrganization");
+L_003DEC40:;
+    v0 = 0x00620000;
+    *(int *)(v0 + 7348) = a0;
+    return v0;
+    return v0;
+}
+
+/* ResultArcade__getStrobeFilename (0x003DF940) */
+int gr_003DF940_699(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultArcade__getStrobeFilename");
+int gr_003DF940_699(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultArcade__getStrobeFilename");
+L_003DF940:;
+    v0 = 0x006A0000;
+    v0 = v0 + 14208;
+    return v0;
+    return v0;
+}
+
+/* ResultArcade__getStrobeActionCallback (0x003DF950) */
+int gr_003DF950_700(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultArcade__getStrobeActionCallback");
+int gr_003DF950_700(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultArcade__getStrobeActionCallback");
+L_003DF950:;
+    v0 = 0x003E0000;
+    v0 = v0 + -3184;
+    return v0;
+    return v0;
+}
+
+/* ResultArcade__getStrobeRenderCallback (0x003DF960) */
+int gr_003DF960_701(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultArcade__getStrobeRenderCallback");
+int gr_003DF960_701(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultArcade__getStrobeRenderCallback");
+L_003DF960:;
+    v0 = 0x003E0000;
+    v0 = v0 + -2048;
+    return v0;
+    return v0;
+}
+
+/* ResultArcade__setCarIconNumber (0x003DFC28) */
+int gr_003DFC28_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultArcade__setCarIconNumber");
+int gr_003DFC28_702(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultArcade__setCarIconNumber");
+L_003DFC28:;
+    v0 = (int)((unsigned)a1 << 1);
+    v0 = v0 + a1;
+    a1 = 1;
+    v0 = (int)((unsigned)v0 << 6);
+    v1 = v0 + a0;
+    v0 = v1;
+    *(int *)(v0 + 104) = a2;
+    *(int *)(v1 + 284) = a1;
+    return v0;
+    return v0;
+}
+
+/* func_003E0FF8 (0x003E0FF8) */
+int gr_003E0FF8_703(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003E0FF8");
+int gr_003E0FF8_703(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003E0FF8");
+    int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0;
+    char fr[256] __attribute__((aligned(16)));
+L_003E0FF8:;
+    sp = (int)fr;
+    a2 = 640;
+    *(int *)(sp + 152) = s1;
+    s1 = a0;
+    *(int *)(sp + 160) = s2;
+    s2 = a1;
+    a0 = sp;
+    a3 = 224;
+    a1 = 0;
+    *(int *)(sp + 144) = s0;
+    *(int *)(sp + 184) = s5;
+    s0 = 0x00620000;
+    *(int *)(sp + 168) = s3;
+    s0 = s0 + -31536;
+    *(int *)(sp + 176) = s4;
+    *(int *)(sp + 192) = s6;
+    *(int *)(sp + 200) = s7;
+    *(int *)(sp + 208) = fp;
+    *(int *)(sp + 216) = ra;
+    *(int *)(sp + 248) = f23;
+    *(int *)(sp + 240) = f22;
+    *(int *)(sp + 232) = f21;
+    *(int *)(sp + 224) = f20;
+    v0 = cf_001052E0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = sp;
+    v0 = cf_00105670(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 0;
+    s5 = sp + 64;
+    a2 = 640;
+    a3 = 224;
+    a0 = s5;
+    v0 = cf_001052E0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 9;
+    v0 = *(int *)(s0 + 28);
+    a0 = s5;
+    if (!v0) a1 = 0;
+    v0 = cf_001054A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s5;
+    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s0 + 308;
+    v0 = cf_00105708(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = -1;
+    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3);
+    at = 0x3F800000;
+    f12 = at;
+    v0 = cf_004A3088(f12, a0, a1, a2, a3, t0, t1, t2);
+    a0 = 4;
+    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = *(int *)(s0 + 32);
+    at = 0x3FF30000;
+    at = at | 53051;
+    f13 = at;
+    { int c_ = v0 != 0;  if (c_) goto L_003E1100; }
+    at = 0x3FB60000;
+    at = at | 56173;
+    f13 = at;
+L_003E1100:;
+    at = 0x42480000;
+    f12 = at;
+    v0 = s1 + 1412;
+    at = 0x3DCC0000;
+    at = at | 52428;
+    f14 = at;
+    s3 = 0;
+    at = 0x42C80000;
+    f15 = at;
+    fp = s1 + 1476;
+    *(int *)(sp + 136) = v0;
+    v0 = s1 + 1428;
+    *(int *)(sp + 128) = v0;
+    v0 = cf_0049AC00(f12, f13, f14, f15, a0, a1, a2, a3);
+    at = 0x3F800000;
+    f21 = at;
+    a0 = 0;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s1;
+    v0 = cf_003E1780(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = s1 + 1444;
+    at = 0x3F000000;
+    f23 = at;
+    s7 = s1 + 1460;
+    f22 = 0;
+    s6 = s1 + 1492;
+    *(int *)(sp + 132) = v0;
+    s4 = s5;
+L_003E1170:;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3);
+    at = 0x40000000;
+    f0 = at;
+    { int c_ = s3 <= 0; a0 = s1; if (c_) goto L_003E11A0; }
+    f12 = *(int *)(s1 + 1408);
+    f12 = FI(FDIV(FL(f12), FL(f0)));
+    v0 = cf_003E1A80(a0, f12, a1, a2, a3, t0, t1, t2);
+L_003E11A0:;
+    s0 = s3 + 1;
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = *(int *)(sp + 128);
+    f13 = *(int *)(v0 + 0);
+    v0 = *(int *)(sp + 132);
+    f14 = *(int *)(v0 + 0);
+    v0 = *(int *)(sp + 136);
+    f12 = *(int *)(v0 + 0);
+    v0 = cf_004A7844(f12, f13, f14, a0, a1, a2, a3, t0);
+    f12 = *(int *)(fp + 0);
+    v0 = cf_004A79B0(f12, a0, a1, a2, a3, t0, t1, t2);
+    f12 = *(int *)(s7 + 0);
+    v0 = cf_004A7988(f12, a0, a1, a2, a3, t0, t1, t2);
+    f12 = *(int *)(s6 + 0);
+    v0 = cf_004A79D8(f12, a0, a1, a2, a3, t0, t1, t2);
+    a0 = s4;
+    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_00105728(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 6;
+    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 5;
+    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 1;
+    v0 = cf_004A26F0(a0, a1, a2, a3, t0, t1, t2, t3);
+    at = 0x42C80000;
+    f12 = at;
+    v0 = cf_004A6E20(f12, a0, a1, a2, a3, t0, t1, t2);
+    a0 = 3;
+    a1 = 0;
+    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 2;
+    a1 = 0;
+    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = f21;
+    f14 = f21;
+    f15 = f21;
+    f13 = f21;
+    v0 = cf_004AA1D8(f12, f13, f14, f15, a0, a1, a2, a3);
+    a0 = 0;
+    v0 = cf_004A2A10(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = f23;
+    f13 = f23;
+    v0 = cf_004A2B10(f12, f13, a0, a1, a2, a3, t0, t1);
+    f20 = *(int *)(sp + 88);
+    f20 = FI((float)f20);
+    a0 = s4;
+    v0 = cf_00105918(a0, a1, a2, a3, t0, t1, t2, t3);
+    f15 = v0;
+    f15 = FI((float)f15);
+    v0 = *(int *)(s2 + 20);
+    a1 = *(int *)(s2 + 28);
+    f13 = f22;
+    v1 = *(int *)(s2 + 16);
+    f17 = v0;
+    f17 = FI((float)f17);
+    a0 = *(int *)(s2 + 24);
+    v0 = v0 + a1;
+    f16 = v1;
+    f16 = FI((float)f16);
+    f14 = f20;
+    v1 = v1 + a0;
+    f19 = v0;
+    f19 = FI((float)f19);
+    f18 = v1;
+    f18 = FI((float)f18);
+    f12 = f22;
+    v0 = cf_004A6788(f12, f13, f14, f15, f16, f17, f18, f19);
+    a0 = 3;
+    v0 = cf_004A26F0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = *(int *)(sp + 104);
+    v0 = cf_004A2A10(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 3;
+    a1 = s3;
+    s3 = s0;
+    f12 = f21;
+    v0 = cf_004A2C58(a0, a1, f12, a2, a3, t0, t1, t2);
+    a0 = s1;
+    v0 = cf_003E1880(a0, a1, a2, a3, t0, t1, t2, t3);
+    f12 = s0;
+    f12 = FI((float)f12);
+    f12 = FI(FDIV(FL(f21), FL(f12)));
+    a0 = 6;
+    v0 = cf_004A3998(a0, f12, a1, a2, a3, t0, t1, t2);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = s3 < 3;
+    { int c_ = v0 != 0;  if (c_) goto L_003E1170; }
+    a0 = 1;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0;
+    v0 = cf_004A5348(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 5;
+    v0 = cf_004AB040(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 6;
+    v0 = cf_004A1638(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0x00FF0000;
+    a0 = a0 | 65535;
+    v0 = cf_004A2980(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0;
+    v0 = cf_004A29A8(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 2;
+    a1 = 1;
+    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 3;
+    a1 = 1;
+    v0 = cf_004A4550(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0x80FF0000;
+    a0 = a0 | 65535;
+    v0 = cf_004AA168(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = s2;
+    v0 = cf_001056A0(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 0;
+    v0 = cf_004A2A10(a0, a1, a2, a3, t0, t1, t2, t3);
+    a0 = 5;
+    f12 = *(int *)(s1 + 1556);
+    v0 = cf_004A3998(a0, f12, a1, a2, a3, t0, t1, t2);
+    a0 = s5;
+    a1 = 2;
+    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3);
+    a1 = 2;
+    a0 = sp;
+    v0 = cf_00105280(a0, a1, a2, a3, t0, t1, t2, t3);
+    s0 = *(int *)(sp + 144);
+    s1 = *(int *)(sp + 152);
+    s2 = *(int *)(sp + 160);
+    s3 = *(int *)(sp + 168);
+    s4 = *(int *)(sp + 176);
+    s5 = *(int *)(sp + 184);
+    s6 = *(int *)(sp + 192);
+    s7 = *(int *)(sp + 200);
+    fp = *(int *)(sp + 208);
+    ra = *(int *)(sp + 216);
+    f23 = *(int *)(sp + 248);
+    f22 = *(int *)(sp + 240);
+    f21 = *(int *)(sp + 232);
+    f20 = *(int *)(sp + 224);
+    return v0;
+    return v0;
+}
+
+/* ResultLicense__getStrobeFilename (0x003E1BF8) */
+int gr_003E1BF8_704(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultLicense__getStrobeFilename");
+int gr_003E1BF8_704(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultLicense__getStrobeFilename");
+L_003E1BF8:;
+    v0 = 0x006A0000;
+    v0 = v0 + 14600;
+    return v0;
+    return v0;
+}
+
+/* ResultLicense__getStrobeActionCallback (0x003E1C08) */
+int gr_003E1C08_705(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultLicense__getStrobeActionCallback");
+int gr_003E1C08_705(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultLicense__getStrobeActionCallback");
+L_003E1C08:;
+    v0 = 0x003E0000;
+    v0 = v0 + 2600;
+    return v0;
+    return v0;
+}
+
+/* ResultLicense__getStrobeRenderCallback (0x003E1C18) */
+int gr_003E1C18_706(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_ResultLicense__getStrobeRenderCallback");
+int gr_003E1C18_706(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("ResultLicense__getStrobeRenderCallback");
+L_003E1C18:;
+    v0 = 0x003E0000;
+    v0 = v0 + 3608;
+    return v0;
+    return v0;
+}
+
+/* func_003E21D8 (0x003E21D8) */
+int gr_003E21D8_707(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003E21D8");
+int gr_003E21D8_707(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003E21D8");
+    int h_v0 = 0, h_v1 = 0;
+    int q_v0[2] = {0, 0}, q_v1[2] = {0, 0};
+L_003E21D8:;
+    v1 = *(int *)(a1 + 0); h_v1 = *(int *)(a1 + 4);
+    v0 = *(int *)(a1 + 8); h_v0 = v0 >> 31;
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v1, (unsigned)h_v1, (unsigned)q_v1[0], (unsigned)q_v1[1]}}, d_; d_.d[0] = b_.d[0]; d_.d[1] = a_.d[0]; v0 = (int)d_.w[0]; h_v0 = (int)d_.w[1]; q_v0[0] = (int)d_.w[2]; q_v0[1] = (int)d_.w[3]; }
+    __builtin_memcpy(&vf[1][0], &v0, 4); __builtin_memcpy(&vf[1][1], &h_v0, 4); __builtin_memcpy(&vf[1][2], q_v0, 8);
+    { float t[4]; t[0] = vf[20][0] * vf[1][0]; t[1] = vf[20][1] * vf[1][0]; t[2] = vf[20][2] * vf[1][0]; t[3] = vf[20][3] * vf[1][0]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[21][0] * vf[1][1]; t[1] = vacc[1] + vf[21][1] * vf[1][1]; t[2] = vacc[2] + vf[21][2] * vf[1][1]; t[3] = vacc[3] + vf[21][3] * vf[1][1]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[22][0] * vf[1][2]; t[1] = vacc[1] + vf[22][1] * vf[1][2]; t[2] = vacc[2] + vf[22][2] * vf[1][2]; t[3] = vacc[3] + vf[22][3] * vf[1][2]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    __builtin_memcpy(&v0, &vf[1][0], 4); __builtin_memcpy(&h_v0, &vf[1][1], 4); __builtin_memcpy(q_v0, &vf[1][2], 8);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
+    *(int *)(a0 + 0) = v0; *(int *)(a0 + 4) = h_v0;
+    *(int *)(a0 + 8) = v1;
+    return v0;
+    return v0;
+}
+
+/* func_003E2220 (0x003E2220) */
+int gr_003E2220_708(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003E2220");
+int gr_003E2220_708(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003E2220");
+    int h_v0 = 0, h_v1 = 0;
+    int q_v0[2] = {0, 0}, q_v1[2] = {0, 0};
+L_003E2220:;
+    v1 = *(int *)(a1 + 0); h_v1 = *(int *)(a1 + 4);
+    v0 = *(int *)(a1 + 8); h_v0 = v0 >> 31;
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v1, (unsigned)h_v1, (unsigned)q_v1[0], (unsigned)q_v1[1]}}, d_; d_.d[0] = b_.d[0]; d_.d[1] = a_.d[0]; v0 = (int)d_.w[0]; h_v0 = (int)d_.w[1]; q_v0[0] = (int)d_.w[2]; q_v0[1] = (int)d_.w[3]; }
+    __builtin_memcpy(&vf[1][0], &v0, 4); __builtin_memcpy(&vf[1][1], &h_v0, 4); __builtin_memcpy(&vf[1][2], q_v0, 8);
+    { float t[4]; t[0] = vf[24][0] * vf[1][0]; t[1] = vf[24][1] * vf[1][0]; t[2] = vf[24][2] * vf[1][0]; t[3] = vf[24][3] * vf[1][0]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[25][0] * vf[1][1]; t[1] = vacc[1] + vf[25][1] * vf[1][1]; t[2] = vacc[2] + vf[25][2] * vf[1][1]; t[3] = vacc[3] + vf[25][3] * vf[1][1]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[26][0] * vf[1][2]; t[1] = vacc[1] + vf[26][1] * vf[1][2]; t[2] = vacc[2] + vf[26][2] * vf[1][2]; t[3] = vacc[3] + vf[26][3] * vf[1][2]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    __builtin_memcpy(&v0, &vf[1][0], 4); __builtin_memcpy(&h_v0, &vf[1][1], 4); __builtin_memcpy(q_v0, &vf[1][2], 8);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
+    *(int *)(a0 + 0) = v0; *(int *)(a0 + 4) = h_v0;
+    *(int *)(a0 + 8) = v1;
+    return v0;
+    return v0;
+}
+
+/* func_003E2710 (0x003E2710) */
+int gr_003E2710_709(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_003E2710");
+int gr_003E2710_709(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+{
+    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
+    float acc = 0;
+    if (gt4_recomp_tracing) gt4_recomp_enter("func_003E2710");
+    int f0 = 0, f1 = 0, f2 = 0, f3 = 0, f4 = 0, f5 = 0, f12 = 0, f13 = 0, f14 = 0, f20 = 0;
+    int h_v0 = 0, h_v1 = 0;
+    int q_v0[2] = {0, 0}, q_v1[2] = {0, 0};
+    char fr[144] __attribute__((aligned(16)));
+L_003E2710:;
+    sp = (int)fr;
+    *(int *)(sp + 104) = s1;
+    s1 = a0;
+    *(int *)(sp + 112) = s2;
+    s2 = a1;
+    *(int *)(sp + 120) = s3;
+    *(int *)(sp + 136) = f20;
+    *(int *)(sp + 96) = s0;
+    *(int *)(sp + 128) = ra;
+    at = 0x3F800000;
+    f20 = at;
+    v0 = *(unsigned char *)(s2 + 0); h_v0 = v0 >> 31;
+    *(char *)(s1 + 68) = v0;
+    f0 = *(int *)(s2 + 8);
+    *(int *)(s1 + 16) = f0;
+    f1 = *(int *)(s2 + 12);
+    *(int *)(s1 + 20) = f1;
+    f0 = *(int *)(s2 + 16);
+    *(int *)(s1 + 24) = f0;
+    f1 = *(int *)(s2 + 20);
+    *(int *)(s1 + 4) = f1;
+    f0 = *(int *)(s2 + 24);
+    *(int *)(s1 + 8) = f0;
+    f1 = *(int *)(s2 + 28);
+    *(int *)(s1 + 28) = 0;
+    *(int *)(s1 + 12) = f1;
+    *(int *)(s1 + 32) = 0;
+    *(int *)(s1 + 36) = 0;
+    *(int *)(s1 + 40) = 0;
+    *(int *)(s1 + 44) = 0;
+    *(int *)(s1 + 48) = 0;
+    v0 = cf_003E29C8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = 2; h_v0 = v0 >> 31;
+    f0 = *(int *)(s1 + 20);
+    a3 = 0x006D0000;
+    a0 = *(unsigned char *)(s1 + 68);
+    a2 = -128;
+    f0 = FI(FL(f0) + FL(f20));
+    *(char *)(s1 + 90) = v0;
+    *(char *)(s1 + 88) = v0;
+    v1 = (int)((unsigned)a0 << 2); h_v1 = v1 >> 31;
+    *(char *)(s1 + 89) = v0;
+    v1 = v1 + a0; h_v1 = v1 >> 31;
+    *(char *)(s1 + 69) = 0;
+    a1 = -1;
+    v1 = (int)((unsigned)v1 << 5); h_v1 = v1 >> 31;
+    a0 = s1;
+    v0 = *(int *)(a3 + 24660); h_v0 = v0 >> 31;
+    *(int *)(s1 + 20) = f0;
+    *(int *)(s1 + 72) = a1;
+    v0 = v0 + v1; h_v0 = v0 >> 31;
+    *(char *)(s1 + 71) = a2;
+    s3 = v0 + 32;
+    *(char *)(s1 + 70) = a2;
+    v0 = cf_003E29F8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    f0 = *(int *)(s1 + 20);
+    f0 = FI(FL(f0) - FL(f20));
+    *(int *)(s1 + 20) = f0;
+    v0 = *(unsigned char *)(s3 + 2); h_v0 = v0 >> 31;
+    v0 = (int)((unsigned)v0 >> 1); h_v0 = v0 >> 31;
+    v0 = v0 & 1; h_v0 = v0 >> 31;
+    if (v0 != 0) { *(int *)(s1 + 84) = 0; goto L_003E2958; }
+    goto L_003E280C;
+L_003E280C:;
+    s0 = sp + 16;
+    a1 = sp;
+    v0 = 0x006A0000; h_v0 = v0 >> 31;
+    a2 = s1 + 52;
+    t1 = v0 + 14672;
+    v1 = *(int *)(t1 + 0); h_v1 = *(int *)(t1 + 4);
+    a3 = *(int *)(t1 + 8);
+    *(int *)(sp + 0) = v1; *(int *)(sp + 4) = h_v1;
+    *(int *)(sp + 8) = a3;
+    a0 = s0;
+    v0 = cf_003E2268(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004A53F8(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004A7454(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    a0 = s0;
+    v0 = cf_004A7698(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    a0 = s0;
+    f12 = *(int *)(s2 + 20);
+    f14 = *(int *)(s2 + 28);
+    f13 = *(int *)(s2 + 24);
+    v0 = cf_003E24F0(a0, f12, f13, f14, a1, a2, a3, t0); h_v0 = v0 >> 31;
+    a0 = s0;
+    v0 = cf_004A7698(a0, f12, f13, f14, a1, a2, a3, t0); h_v0 = v0 >> 31;
+    a0 = s0;
+    v0 = cf_004A7550(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = cf_004A5400(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    a0 = s1 + 4;
+    a1 = s0;
+    v0 = cf_003E2600(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    a0 = s1;
+    a1 = s0;
+    v0 = cf_003E4930(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    __builtin_memcpy(vf[20], ((char *)(sp + 16)), 16);
+    __builtin_memcpy(vf[21], ((char *)(sp + 32)), 16);
+    __builtin_memcpy(vf[22], ((char *)(sp + 48)), 16);
+    __builtin_memcpy(vf[23], ((char *)(sp + 64)), 16);
+    v1 = *(int *)(s1 + 16); h_v1 = *(int *)(s1 + 20);
+    v0 = *(int *)(s1 + 24); h_v0 = v0 >> 31;
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v1, (unsigned)h_v1, (unsigned)q_v1[0], (unsigned)q_v1[1]}}, d_; d_.d[0] = b_.d[0]; d_.d[1] = a_.d[0]; v0 = (int)d_.w[0]; h_v0 = (int)d_.w[1]; q_v0[0] = (int)d_.w[2]; q_v0[1] = (int)d_.w[3]; }
+    __builtin_memcpy(&vf[23][0], &v0, 4); __builtin_memcpy(&vf[23][1], &h_v0, 4); __builtin_memcpy(&vf[23][2], q_v0, 8);
+    v1 = *(int *)(s3 + 16); h_v1 = *(int *)(s3 + 20);
+    v0 = *(int *)(s3 + 24); h_v0 = *(int *)(s3 + 28);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v1, (unsigned)h_v1, (unsigned)q_v1[0], (unsigned)q_v1[1]}}, d_; d_.d[0] = b_.d[0]; d_.d[1] = a_.d[0]; v0 = (int)d_.w[0]; h_v0 = (int)d_.w[1]; q_v0[0] = (int)d_.w[2]; q_v0[1] = (int)d_.w[3]; }
+    __builtin_memcpy(&vf[1][0], &v0, 4); __builtin_memcpy(&vf[1][1], &h_v0, 4); __builtin_memcpy(&vf[1][2], q_v0, 8);
+    { float t[4]; t[0] = vf[20][0] * vf[1][0]; t[1] = vf[20][1] * vf[1][0]; t[2] = vf[20][2] * vf[1][0]; t[3] = vf[20][3] * vf[1][0]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[21][0] * vf[1][1]; t[1] = vacc[1] + vf[21][1] * vf[1][1]; t[2] = vacc[2] + vf[21][2] * vf[1][1]; t[3] = vacc[3] + vf[21][3] * vf[1][1]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[22][0] * vf[1][2]; t[1] = vacc[1] + vf[22][1] * vf[1][2]; t[2] = vacc[2] + vf[22][2] * vf[1][2]; t[3] = vacc[3] + vf[22][3] * vf[1][2]; vacc[0] = t[0]; vacc[1] = t[1]; vacc[2] = t[2]; vacc[3] = t[3]; }
+    { float t[4]; t[0] = vacc[0] + vf[23][0] * vf[1][3]; t[1] = vacc[1] + vf[23][1] * vf[1][3]; t[2] = vacc[2] + vf[23][2] * vf[1][3]; t[3] = vacc[3] + vf[23][3] * vf[1][3]; vf[1][0] = t[0]; vf[1][1] = t[1]; vf[1][2] = t[2]; vf[1][3] = t[3]; }
+    __builtin_memcpy(&v0, &vf[1][0], 4); __builtin_memcpy(&h_v0, &vf[1][1], 4); __builtin_memcpy(q_v0, &vf[1][2], 8);
+    { gt4_q a_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, b_ = {{(unsigned)v0, (unsigned)h_v0, (unsigned)q_v0[0], (unsigned)q_v0[1]}}, d_; d_.d[0] = a_.d[1]; d_.d[1] = b_.d[1]; v1 = (int)d_.w[0]; h_v1 = (int)d_.w[1]; q_v1[0] = (int)d_.w[2]; q_v1[1] = (int)d_.w[3]; }
+    *(int *)(sp + 80) = v0; *(int *)(sp + 84) = h_v0;
+    *(int *)(sp + 88) = v1;
+    f0 = *(int *)(sp + 80);
+    f2 = *(int *)(sp + 88);
+    f1 = *(int *)(s1 + 52);
+    f3 = *(int *)(s1 + 60);
+    f0 = FI(FL(f0) * FL(f1));
+    f1 = *(int *)(s1 + 20);
+    f2 = FI(FL(f2) * FL(f3));
+    f3 = *(int *)(sp + 84);
+    f4 = *(int *)(s1 + 64);
+    f5 = *(int *)(s1 + 56);
+    f0 = FI(FL(f0) + FL(f2));
+    f0 = FI(FL(f0) + FL(f4));
+    f0 = f0 ^ (int)0x80000000;
+    f0 = FI(FDIV(FL(f0), FL(f5)));
+    f0 = FI(FL(f0) - FL(f3));
+    f1 = FI(FL(f1) + FL(f0));
+    *(int *)(s1 + 20) = f1;
+    *(int *)(s1 + 84) = 0;
+L_003E2958:;
+    *(int *)(s1 + 76) = 0;
+    *(int *)(s1 + 80) = 0;
+    s0 = *(int *)(sp + 96);
+    s1 = *(int *)(sp + 104);
+    s2 = *(int *)(sp + 112);
+    s3 = *(int *)(sp + 120);
+    ra = *(int *)(sp + 128);
+    f20 = *(int *)(sp + 136);
     return v0;
     return v0;
 }

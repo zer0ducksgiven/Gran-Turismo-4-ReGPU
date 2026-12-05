@@ -1,0 +1,59 @@
+# Upstream sources tools/port_import.py leaves out (paths under the decomp's src/). Their functions stay
+# as they were before the pin moved (recompiled from the MIPS, or not linked): each new definition
+# disagrees with how callers here declare it, or calls something declared differently (float vs int
+# slots, 64-bit ids), which is harmless on the EE and wrong natively. Found by the tools/check_*.py
+# diff against the previous pin (2026-12-05, 6ac7a9a -> 07cc0dfc). Fix the callers, then drop a line.
+gamedata/unit_0015F6B0/MGame__get_suspended_racecode.cpp
+gamedata/unit_001742D0/MMemoryCardFile__loadInstance.cpp
+ui/mMusic/MMusic__playex.cpp
+race/RaceBase/RaceBase__initialize.cpp
+race/RaceDisplay/RaceDisplay__initialize.cpp
+race/RaceDisplay/RaceDisplay__update.cpp
+startup/unit_00101400/func_00121688.cpp
+gamedata/mRaceCourseMapFace_mRaceCourseMapFacePS2/func_00129010.cpp
+ui/unit_0026DB28/func_0026EE28.cpp
+race/RaceBGMPS2_RacePS2Base/func_0033E6E0.cpp
+race/RaceBGMPS2_RacePS2Base/func_00342B28.cpp
+race/unit_00347A00/func_003485D0.cpp
+race/DynamicsConductor_DynamicsConductorBattle2P/func_00349FD0.cpp
+race/unit_0034E9A0/func_003513F8.cpp
+race/unit_00374E90/func_00376638.cpp
+race/unit_00378778/func_0037D620.cpp
+race/unit_00378778/func_00382E30.cpp
+race/unit_00391970/func_00393D20.cpp
+race/unit_003B1C98/func_003B1FA8.cpp
+race/unit_003B1C98/func_003B2708.cpp
+race/ResultLicense/func_003E0FF8.cpp
+race/unit_003E20A8/func_003E2710.cpp
+race/unit_003E4DD0/func_003E8610.cpp
+race/unit_003F7150/func_004013E8.cpp
+race/unit_003F7150/func_00402320.cpp
+race/unit_00408DB8/func_0040DDC0.cpp
+race/unit_00408DB8/func_00411628.cpp
+race/unit_00415E90/func_00417110.cpp
+race/unit_00415E90/func_004173B0.cpp
+race/unit_00415E90/func_0041C6F8.cpp
+race/unit_00415E90/func_0041D140.cpp
+race/unit_00415E90/func_00423BF8.cpp
+race/unit_004271E8/func_00445B88.cpp
+race/unit_004271E8/func_00448B48.cpp
+engine/unit_00450248/func_00453A58.cpp
+engine/unit_00450248/func_00453BB0.cpp
+engine/unit_00463840/func_00465078.cpp
+engine/unit_00463840/func_00469918.cpp
+engine/unit_0046A050/func_00488980.cpp
+engine/unit_0046A050/func_00488B98.cpp
+engine/unit_0046A050/func_00488E28.cpp
+engine/unit_0046A050/func_0048C400.cpp
+network/unit_00494578/func_004A3620.cpp
+network/unit_00494578/func_004FB698.cpp
+libstream/unit_005547E8/func_005570E0.c
+libstream/unit_005547E8/func_005585C8.cpp
+ui/unit_0022BC20/mEnterEvent__structor_0.cpp
+ui/mInputTextFace/mInputTextFace__onKeyPress.cpp
+ui/mKeytopBox/mKeytopBox__on_activate.cpp
+ui/mListBox/mListBox__virtual_69.cpp
+ui/mMBox/mMBox__doRenderChildren.cpp
+libstream/unit_0057A128/func_005869A8.c
+libstream/unit_0057A128/func_005898C0.c
+race/unit_00378778/func_0037DC78.cpp

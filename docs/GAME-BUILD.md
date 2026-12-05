@@ -69,6 +69,27 @@ How each undefined symbol is resolved:
 The link check is a real `lld-link` of every game object into `gt4game_linkcheck.exe`. Its entry
 point only prints that the link resolved; it does not run game code. That starts in M2.
 
+## Moving the pin
+
+Done once so far (2026-12-05, `6ac7a9a` to `07cc0dfc`). The runtime's recompiled functions
+(`src/game/runtime/recomp_gen*.c`) win the link over decomp objects, so new upstream C only takes
+effect once its function leaves the recompiled set.
+
+1. Record a baseline physics trace (`tools/phys_run.ps1 -Out ... -Exe <copy of the current exe>`).
+2. Check out the new commit, update `decomp.lock`, then `port_import.py` and a full `port_build.py`.
+3. Delete objects under `build/game/obj` whose source upstream renamed or deleted (an import now
+   removes them with the source it drops, but objects older than that change stay).
+4. Run the `tools/check_*.py` checkers and `tools/proto_order_check.py` on the new import and on a
+   worktree of the old pin, and diff the outputs. Each new finding comes from a new definition
+   that disagrees with how callers declare it, or from new code calling something declared
+   differently. Either fix the caller (an override) or list the new source in
+   `src/game/decomp_hold.txt`, which keeps it out of the import.
+5. List the new functions that compile and are clean in `tools/recomp_to_decomp.txt`, then
+   `bash tools/rebuild.sh --recomp`. Compare the stub list and the link's unresolved symbols with
+   the old build's (upstream renames break the C names overrides use).
+6. Diff a new physics trace against the baseline (`tools/phys_trace.py diff`), then run
+   `tools/race_check.ps1`.
+
 ## Known issues (tracked in docs/ROADMAP.md)
 
 - **47 duplicate definitions**: some sources also define helpers they inlined. The link keeps the

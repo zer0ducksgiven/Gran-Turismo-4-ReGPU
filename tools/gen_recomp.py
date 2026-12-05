@@ -1633,6 +1633,11 @@ def candidates():
         for name in re.findall(r'^[A-Za-z_][\w\s\*]*?\b(func_[0-9A-F]{8}|\w+__\w+)\s*\([^;{]*\)\s*\{',
                                f.read_text(errors="replace"), re.M):
             native.add(name)
+    # functions the decomp has since been given C for (tools/recomp_to_decomp.txt): the link takes a
+    # recompiled copy over the decomp object, so a candidate left here would hide the new source
+    for line in (ROOT / "tools" / "recomp_to_decomp.txt").read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            native.add(line.split()[1])
     # the PS2 newlib's fwrite/fclose/close/... must not take over the host C runtime's names
     crt = set((ROOT / "tools" / "crt_names.txt").read_text().split())
     # a shadow copy may stand beside an override too (GT4GEN_SHADOW: the override keeps its label)

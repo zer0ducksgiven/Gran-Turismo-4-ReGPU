@@ -46,6 +46,15 @@ def pinned_commit():
     sys.exit(f"{LOCK}: no commit = line")
 
 
+def held_sources():
+    """Upstream sources not imported (src/game/decomp_hold.txt, paths under upstream src/): their
+    functions stay as they were before the pin moved, recompiled from the MIPS."""
+    hold = LOCK.with_name("decomp_hold.txt")
+    if not hold.exists():
+        return set()
+    return {line.split("#", 1)[0].strip() for line in hold.read_text().splitlines()} - {""}
+
+
 def upstream_commit():
     return subprocess.check_output(["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True).strip()
 
@@ -815,7 +824,9 @@ def main():
                 yield prefix + e.name, e
     overrides = {rel for rel, _ in walk(str(OVERRIDES))}
     have_out = {rel: e.path for rel, e in walk(str(src_out))}
-    listing = [(rel, e) for rel, e in walk(str(UPSTREAM / "src")) if rel.endswith((".c", ".cpp"))]
+    held = held_sources()
+    listing = [(rel, e) for rel, e in walk(str(UPSTREAM / "src"))
+               if rel.endswith((".c", ".cpp")) and (rel not in held or rel in overrides)]
     for rel, dirent in sorted(listing, key=lambda x: x[0]):
         path = Path(dirent.path)
         seen.add(rel)
@@ -860,10 +871,14 @@ def main():
             files[rel]["rewrites"] = stats
             for k, v in stats.items():
                 totals[k] = totals.get(k, 0) + v
-    # Generated files whose upstream source is gone.
+    # Generated files whose upstream source is gone (or held back), with their objects: the link
+    # takes every object under build/game/obj
     for rel, full in have_out.items():
         if rel not in seen:
             os.unlink(full)
+            obj = OUT / "obj" / (rel.rsplit(".", 1)[0] + ".o")
+            if obj.exists():
+                obj.unlink()
     manifest = {"upstream": "https://github.com/gustavocanepa/gt4-decomp", "commit": pin, "files": files}
     # the code the rewrites ran: this script, the decomp pin and every tools/ module now loaded
     # (a run that reused everything loaded few: keep what the last run recorded)

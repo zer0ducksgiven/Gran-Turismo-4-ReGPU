@@ -56,7 +56,7 @@ extern "C" void func_0044CB10(...);
 extern "C" void free(void *) throw();
 extern "C" void *func_00578CB0(s32);
 extern "C" Cfg *func_00578CF0(s32, s32);
-extern "C" void *GT4MC__FileGT4GameData__loadInstance(void *from, void *to, s32 require_public, void *address, void *sub, void *subptr);
+extern "C" void *__dynamic_cast_2(void *from, void *to, s32 require_public, void *address, void *sub, void *subptr);
 
 extern "C" s32 func_0010BBB0(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
     struct { Info v; char pad[384]; } info__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
@@ -81,7 +81,7 @@ extern "C" s32 func_0010BBB0(s32 arg0, s32 arg1, s32 arg2, s32 arg3) {
         VEntry *vt;
         if (func_003470A0(&cfg->f1AA4) == 1 && race != 0
             && (vt = (VEntry *)race->vtbl,
-                GT4MC__FileGT4GameData__loadInstance(vt->fn, RaceSolitaire__tf, 0, (char *)race + vt->delta, RacePS2Base__tf, race) != 0)) {
+                __dynamic_cast_2(vt->fn, RaceSolitaire__tf, 0, (char *)race + vt->delta, RacePS2Base__tf, race) != 0)) {
             VCALLR(race, 0x4F0, cfg);
         } else {
             VCALLR(race, 0x1C8, cfg);
