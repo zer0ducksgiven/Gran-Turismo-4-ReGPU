@@ -61,12 +61,13 @@ struct Settings
     // Races at twice the game's rate: each step the world is drawn twice, half a step back (the
     // game's own render time parameter, as GT3 Revisited does) and at the step, half a frame apart. The simulation still steps 60 times a second; a missed
     // VBLANK gets a catch-up step, so race time keeps to real time.
-    bool frameInterpolation = true;
+    // Off by default: races run uncapped with physics above 60 Hz (the default), which leaves it unused.
+    bool frameInterpolation = false;
     // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
     // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
     // races also run uncapped (gt4_race_free, src/hal/gs.cpp) and frame_interpolation is not used.
-    uint32_t physicsHz = 60;
+    uint32_t physicsHz = 360;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
     // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens

@@ -133,6 +133,7 @@ void LoadSettings(const std::filesystem::path& ini)
         return;
     }
     Settings& s = g_settings;
+    unsigned long version = 0; // settings_version (the launcher writes it)
     std::string line;
     while (std::getline(in, line))
     {
@@ -149,6 +150,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "vsync") s.vsync = ParseBool(value);
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
+        else if (key == "settings_version") version = std::strtoul(value.c_str(), nullptr, 10);
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
         else if (key == "render_scale") s.renderScale = std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
         else if (key == "clarity") s.clarity = ParseBool(value);
@@ -192,13 +194,22 @@ void LoadSettings(const std::filesystem::path& ini)
         else
             Log("settings: unknown key '%s'", key.c_str());
     }
+    // Before settings_version 2 the defaults were 60 Hz physics with frame interpolation, and the launcher
+    // wrote them out: such a file takes the new defaults (360 Hz, uncapped races). A version-2 file is
+    // as the player set it.
+    if (version < 2)
+    {
+        if (s.physicsHz == 60)
+            s.physicsHz = 360;
+        s.frameInterpolation = false;
+    }
     Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
         s.chase.inCycle ? "in the view cycle" : "off", s.chase.orbit, s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
         s.chase.speedDistance, s.chase.shake);
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
-    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, scale %.2f, ui upscale %ux, ui font '%s'", s.width, s.height, s.fullscreen ? " fullscreen" : "",
-        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.renderScale, s.uiUpscale, s.uiFont.c_str());
+    Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, physics %u Hz, scale %.2f, ui upscale %ux, ui font '%s'", s.width, s.height, s.fullscreen ? " fullscreen" : "",
+        s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.physicsHz, s.renderScale, s.uiUpscale, s.uiFont.c_str());
 }
 
 // the race camera override asks (game code cannot include the host headers)

@@ -54,7 +54,8 @@ What the port adds over the PS2:
   ITC Avant Garde Gothic Demi: the port comes with TeX Gyre Adventor, a free font in that style
   (`assets/fonts`, GUST Font License), and uses it by default. Characters the font draws too
   differently keep the redrawn art.
-- High frame rate: races are drawn at 120 fps and more between the game's 60 steps a second, and menus get
+- High frame rate: races run uncapped, as many pictures a second as the PC and screen allow (not tied to
+  multiples of 60), each drawn at its own moment between the game's 60 steps a second; menus get
   in-between pictures too. The game itself still runs at its own speed.
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.
 - Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
@@ -78,8 +79,9 @@ What the port adds over the PS2:
   first), export as a zip, export the GT4 save as a `.psu`, and copy a GT4 save from card to card. Imports
   PCSX2 memory cards (`.ps2` images and folder cards), `.psu` saves and the zips, so a save from PCSX2 or
   a real PS2 carries on here.
-- Optional 360 Hz car physics (`GT4_PHYS_DIV=6`, experimental; see
-  [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)).
+- 360 Hz car physics by default, with 60 Hz (the PS2's) in the launcher (see
+  [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)). At 60 Hz, the older fixed high frame rate mode
+  (120, 180, 240 fps...) is available as High frame rate races.
 - Runs on Linux under Wine with VKD3D-Proton (tested in WSL2; `tools/wine`).
 
 Known gaps:

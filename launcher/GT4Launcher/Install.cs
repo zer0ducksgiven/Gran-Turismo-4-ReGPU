@@ -59,9 +59,9 @@ public sealed class GameSettings
     public bool Fullscreen { get; set; }
     public bool Vsync { get; set; } = true;
     public int MaxFps { get; set; }
-    public bool FrameInterpolation { get; set; } = true;
+    public bool FrameInterpolation { get; set; }
     /// <summary>Race physics steps a second: 60 (the PS2's) or a multiple up to 960 (physics_hz, src/host/settings.h).</summary>
-    public int PhysicsHz { get; set; } = 60;
+    public int PhysicsHz { get; set; } = 360;
     public string Aspect { get; set; } = "native";
     public double RenderScale { get; set; } = 1;
     public bool Clarity { get; set; } = true;
@@ -101,9 +101,11 @@ public sealed class GameSettings
     {
         var s = new GameSettings();
         string w = "1920", h = "1080";
+        int version = 0;
         foreach (var (k, v) in Read())
             switch (k)
             {
+                case "settings_version": version = int.TryParse(v, out var sv) ? sv : 0; break;
                 case "width": w = v; break;
                 case "height": h = v; break;
                 case "fullscreen": s.Fullscreen = Bool(v); break;
@@ -135,6 +137,13 @@ public sealed class GameSettings
                 case "disc": s.Disc = v; break;
                 case "memory_card": s.MemoryCard = v; break;
             }
+        // before settings_version 2 the defaults were 60 Hz physics with high frame rate races (written out
+        // by the launcher): such a file takes the new defaults, 360 Hz and uncapped races (as the game does)
+        if (version < 2)
+        {
+            if (s.PhysicsHz == 60) s.PhysicsHz = 360;
+            s.FrameInterpolation = false;
+        }
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
         return s;
     }
@@ -148,6 +157,7 @@ public sealed class GameSettings
         var disc = Disc.Contains('#') || Disc.Any(char.IsControl) ? null : Disc.Trim();
         var values = new List<(string Key, string Value)>
         {
+            ("settings_version", "2"),
             ("width", w.ToString(CultureInfo.InvariantCulture)),
             ("height", h.ToString(CultureInfo.InvariantCulture)),
             ("fullscreen", B(Fullscreen)),
