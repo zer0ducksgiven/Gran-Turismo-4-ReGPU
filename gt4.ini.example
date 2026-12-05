@@ -28,6 +28,21 @@ chase_look_ahead = 3.25
 chase_speed_fov = 12
 chase_speed_distance = 0.9
 chase_shake = 65
+# a steering wheel, any make, seen by the game as a Logitech Driving Force Pro (the launcher's Wheel tab)
+wheel = auto
+# the rotation the wheel's own driver is set to (degrees)
+wheel_rotation = 900
+wheel_deadzone = 0
+wheel_steer = x
+# the pedals' axes (x y z rx ry rz s0 s1, '+'/'-' for the way pressed); empty: y, rz and s0
+wheel_throttle =
+wheel_brake =
+wheel_clutch =
+# force feedback (%): overall, GT4's road and tyre forces, damping, centring spring
+ffb_gain = 50
+ffb_constant = 100
+ffb_damper = 100
+ffb_spring = 100
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves tab picks it).
 memory_card = port0

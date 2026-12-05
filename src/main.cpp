@@ -31,6 +31,7 @@
 #include "host/audio.h"
 #include "host/presenter.h"
 #include "host/settings.h"
+#include "host/wheel.h"
 #include <thread>
 extern "C" void gt4_heap_dump(const char* why); // src/host/heap_trace.cpp
 extern "C" void gt4_heap_summary();
@@ -1288,6 +1289,9 @@ int wmain(int argc, wchar_t** argv)
             return 1;
 #endif
         }
+        // the launcher's Wheel page: the wheels DirectInput lists, and with a time the axis moved most in it
+        if (wcscmp(argv[i], L"--wheel-probe") == 0)
+            return WheelProbe(i + 1 < argc ? argv[i + 1] : L"wheels.json", i + 2 < argc ? _wtof(argv[i + 2]) : 0.0);
         if (wcscmp(argv[i], L"--check-disc") == 0)
         {
             std::filesystem::path disc = i + 1 < argc ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;

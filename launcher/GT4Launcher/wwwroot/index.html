@@ -19,6 +19,7 @@
       <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="enhancements">Enhancements</button>
+      <button data-tab="wheel">Wheel</button>
       <button data-tab="settings">Settings</button>
       <button data-tab="report">Report</button>
       <button data-tab="updates">Updates <span class="dot-badge" id="update-badge" hidden></span></button>
@@ -150,6 +151,62 @@
       <p class="hint">An extra third-person view after GT4's chase view: close behind the car, swinging round the
         car as it turns. Press change view once more from the chase view to reach it, and tune it from the race
         pause menu.</p>
+    </section>
+  </main>
+
+  <!-- WHEEL -->
+  <main class="page grid3" id="page-wheel" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Steering wheel</h2></div>
+      <label class="field" data-tip="The wheel the game drives with. Auto picks the first steering wheel Windows lists. Any wheel with a Windows driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
+        <span>Wheel</span>
+        <select id="wheel"></select>
+      </label>
+      <p class="hint" id="wheel-note"></p>
+      <div class="buttons-col">
+        <button class="ghost" id="wheel-scan" data-tip="Look again for wheels plugged in since this page opened.">Look for wheels</button>
+      </div>
+      <label class="field range-field" data-tip="Set this to the rotation your wheel's own software is set to (Logitech G Hub, Fanatec, Thrustmaster, Simagic and so on). GT4 steers as a 900° wheel; the port scales your wheel to match, so 900 in both is the most natural.">
+        <span>Wheel rotation <b id="wheelRotation-v"></b></span>
+        <input type="range" id="wheelRotation" min="180" max="1440" step="10">
+      </label>
+      <label class="field range-field" data-tip="A small dead zone around the centre, for a wheel that doesn't rest exactly straight.">
+        <span>Centre dead zone <b id="wheelDeadzone-v"></b></span>
+        <input type="range" id="wheelDeadzone" min="0" max="10" step="0.5">
+      </label>
+      <p class="hint">Plug the wheel in before you start the game. The game sees it as a Logitech Driving Force
+        Pro, so its buttons are those of that wheel in GT4's own controller settings.</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Pedals and axes</h2></div>
+      <p class="hint">Press Detect, then press that pedal all the way down (or turn the wheel to the right) within a
+        few seconds.</p>
+      <div class="axis-row"><label class="field"><span>Steering</span><select id="wheelSteer"></select></label><button class="ghost" data-detect="wheelSteer">Detect</button></div>
+      <div class="axis-row"><label class="field"><span>Accelerator</span><select id="wheelThrottle"></select></label><button class="ghost" data-detect="wheelThrottle">Detect</button></div>
+      <div class="axis-row"><label class="field"><span>Brake</span><select id="wheelBrake"></select></label><button class="ghost" data-detect="wheelBrake">Detect</button></div>
+      <div class="axis-row"><label class="field"><span>Clutch</span><select id="wheelClutch"></select></label><button class="ghost" data-detect="wheelClutch">Detect</button></div>
+      <p class="hint" id="detect-note"></p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Force feedback</h2></div>
+      <label class="field range-field" data-tip="The overall strength. Direct-drive wheels are far stronger than the Driving Force Pro GT4 was made for: start low and raise it.">
+        <span>Strength <b id="ffbGain-v"></b></span>
+        <input type="range" id="ffbGain" min="0" max="100" step="5">
+      </label>
+      <label class="field range-field" data-tip="GT4's road and tyre forces: the weight of the steering, the car's grip, bumps and kerbs.">
+        <span>Road and tyre forces <b id="ffbConstant-v"></b></span>
+        <input type="range" id="ffbConstant" min="0" max="200" step="5">
+      </label>
+      <label class="field range-field" data-tip="GT4's damping, which makes the wheel heavier to turn quickly.">
+        <span>Damping <b id="ffbDamper-v"></b></span>
+        <input type="range" id="ffbDamper" min="0" max="200" step="5">
+      </label>
+      <label class="field range-field" data-tip="The spring that centres the wheel in GT4's menus.">
+        <span>Centring spring <b id="ffbSpring-v"></b></span>
+        <input type="range" id="ffbSpring" min="0" max="200" step="5">
+      </label>
+      <p class="hint">Some wheels need their maker's software running for force feedback (Fanatec, Simagic and
+        Moza, for example).</p>
     </section>
   </main>
 

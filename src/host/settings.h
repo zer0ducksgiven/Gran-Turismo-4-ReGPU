@@ -30,6 +30,23 @@ struct ChaseCamSettings
     float shake = 65.0f;        // chase_shake: high-speed camera shake (%)
 };
 
+// A steering wheel, any brand, through DirectInput (src/host/wheel.cpp), handed to GT4 as a Logitech
+// Driving Force Pro (src/hal/iop_lgdev.cpp). gt4.ini wheel_* / ffb_*.
+struct WheelSettings
+{
+    std::string device = "auto"; // wheel: auto (the first wheel DirectInput lists), off, or part of its name
+    float rotation = 900.0f;     // wheel_rotation: the lock your wheel's driver is set to (degrees); GT4 drives 900
+    float deadzone = 0.0f;       // wheel_deadzone: % of the steering travel around the centre
+    // the pedals' axes: x y z rx ry rz s0 s1; '+' or '-' in front says which way is pressed, none: the
+    // way away from where the pedal rests when the game starts. Empty: the wheel maker's usual axis.
+    std::string throttle, brake, clutch;
+    std::string steer = "x";     // wheel_steer: the steering axis ('-' in front: turned the other way)
+    float gain = 50.0f;          // ffb_gain: overall force feedback strength (%)
+    float spring = 100.0f;       // ffb_spring: GT4's centring spring (%)
+    float damper = 100.0f;       // ffb_damper: GT4's damping (%)
+    float constant = 100.0f;     // ffb_constant: GT4's road and tyre forces (%)
+};
+
 struct Settings
 {
     uint32_t width = 1920;   // windowed client size; fullscreen uses the display's size
@@ -70,6 +87,7 @@ struct Settings
     // upscaled glyphs (ui_font.cpp). Empty: off. TeX Gyre Adventor comes with the port.
     std::string uiFont = "TeX Gyre Adventor";
     ChaseCamSettings chase;
+    WheelSettings wheel;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
     // The memory card in port 1: a folder in memcard beside the exe (memory_card = its name, picked on
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.

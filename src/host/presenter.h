@@ -57,6 +57,8 @@ ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 // last call (vertical: + up; horizontal: + right, Shift+wheel counts as horizontal), and the buttons
 // held over the window (bit 0 left, bit 1 right, bit 2 middle).
 int PresenterTakeWheel(bool horizontal);
+// the game window (an HWND), null before PresenterInit: the steering wheel needs it for force feedback
+void* PresenterWindow();
 unsigned PresenterMouseButtons();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();

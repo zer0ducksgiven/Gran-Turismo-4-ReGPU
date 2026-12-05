@@ -59,6 +59,11 @@ What the port adds over the PS2:
 - Shaders compiled and cached at first boot, so races don't hitch on new effects.
 - Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
   pressure), keyboard driving, and a right-stick look camera in races.
+- Steering wheels of any make (launcher Wheel tab, `wheel` and `ffb_*` in `gt4.ini`): Logitech, Thrustmaster,
+  Fanatec, Simagic, Moza, Simucube and others, through DirectInput, with force feedback. GT4 sees the wheel as
+  a Logitech Driving Force Pro, the wheel it was made for (900 degrees, separate pedals), and its own force
+  effects (road and tyre forces, damping, the centring spring) drive the wheel's motor. See
+  [docs/WHEELS.md](docs/WHEELS.md).
 - Ultracam (launcher Enhancements tab, `chase_camera` in `gt4.ini`): an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
   chase view in the change-view cycle (V / Tab / the controller's View button). It sits closer
   and a little higher than GT4's chase view, aims ahead of the car, and swings out as the car turns, its heading
@@ -200,6 +205,18 @@ The chase camera's keys (its pause-menu page writes them; values outside the ran
 | `chase_speed_distance` | 0.9 | -2 to 4 | metres further back at 250 km/h |
 | `chase_shake` | 65 | 0 to 100 | % high-speed shake |
 
+The steering wheel's keys (the launcher's Wheel tab writes them):
+
+| Key | Default | Range | |
+|---|---|---|---|
+| `wheel` | `auto` | `auto`, `off`, part of a name | the wheel: auto is the first steering wheel Windows lists |
+| `wheel_rotation` | 900 | 90 to 2520 | the rotation the wheel's own driver is set to, degrees (GT4 steers as a 900 degree wheel) |
+| `wheel_deadzone` | 0 | 0 to 20 | % of the steering travel around the centre |
+| `wheel_steer` | `x` | an axis | the steering axis; `-x` turns it round |
+| `wheel_throttle`, `wheel_brake`, `wheel_clutch` | `y`, `rz`, `s0` | an axis | the pedals: `x y z rx ry rz s0 s1`, with `+` or `-` in front for the way pressed (none: away from where the pedal rests at the start) |
+| `ffb_gain` | 50 | 0 to 100 | % overall force feedback strength |
+| `ffb_constant`, `ffb_damper`, `ffb_spring` | 100 | 0 to 200 | % of GT4's road and tyre forces, its damping and its centring spring |
+
 ### Controls
 
 | | Keyboard and mouse | Controller |
@@ -210,7 +227,8 @@ The chase camera's keys (its pause-menu page writes them; values outside the ran
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
 | Chase camera page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
 
-Any XInput controller works as a DualShock 2. F9 saves the last pictures shown (a capture aid).
+Any XInput controller works as a DualShock 2. A steering wheel drives as a Driving Force Pro: plug it in
+before starting the game, and set it up on the launcher's Wheel tab. F9 saves the last pictures shown (a capture aid).
 
 ### Linux
 

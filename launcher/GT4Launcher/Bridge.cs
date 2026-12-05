@@ -87,6 +87,8 @@ public sealed class Bridge
                     s.Save();
                     return State();
                 }
+            case "wheel.probe": // the wheels; with seconds, the axis moved in them
+                return await Wheels.Probe(Math.Clamp(a?["seconds"]?.GetValue<double>() ?? 0, 0, 10));
             case "open":
                 {
                     var path = a?.GetValue<string>() switch

@@ -221,3 +221,14 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 /* report: the form and the log exactly as it would be sent */
 #page-report .panel:last-child { overflow: hidden; }
 .log-preview { flex: 1; min-height: 0; margin: 0; padding: 10px; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; font: 11.5px/1.45 Consolas, monospace; color: #3b4350; white-space: pre-wrap; word-break: break-all; user-select: text; }
+
+/* wheel page */
+.range-field span { display: flex; justify-content: space-between; }
+.range-field b { color: var(--text); font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.axis-row { display: flex; gap: 8px; align-items: flex-end; }
+.axis-row { margin-bottom: 12px; }
+.axis-row .field { flex: 1; min-width: 0; margin-bottom: 0; }
+.axis-row select { width: 100%; min-width: 0; }
+.axis-row button { flex: none; margin-bottom: 1px; }
+#page-wheel .buttons-col { margin-bottom: 16px; }

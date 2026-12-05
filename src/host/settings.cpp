@@ -174,6 +174,17 @@ void LoadSettings(const std::filesystem::path& ini)
             if (!known)
                 Log("settings: unknown key '%s'", key.c_str());
         }
+        else if (key == "wheel") s.wheel.device = value;
+        else if (key == "wheel_rotation") s.wheel.rotation = ParseFloat(value, 90.0f, 2520.0f, s.wheel.rotation);
+        else if (key == "wheel_deadzone") s.wheel.deadzone = ParseFloat(value, 0.0f, 20.0f, s.wheel.deadzone);
+        else if (key == "wheel_steer") s.wheel.steer = value;
+        else if (key == "wheel_throttle") s.wheel.throttle = value;
+        else if (key == "wheel_brake") s.wheel.brake = value;
+        else if (key == "wheel_clutch") s.wheel.clutch = value;
+        else if (key == "ffb_gain") s.wheel.gain = ParseFloat(value, 0.0f, 100.0f, s.wheel.gain);
+        else if (key == "ffb_spring") s.wheel.spring = ParseFloat(value, 0.0f, 200.0f, s.wheel.spring);
+        else if (key == "ffb_damper") s.wheel.damper = ParseFloat(value, 0.0f, 200.0f, s.wheel.damper);
+        else if (key == "ffb_constant") s.wheel.constant = ParseFloat(value, 0.0f, 200.0f, s.wheel.constant);
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else

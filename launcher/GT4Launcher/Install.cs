@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace GT4Launcher;
 
@@ -72,11 +73,28 @@ public sealed class GameSettings
     /// <summary>Enhancements, Ultracam: the chase camera in the change-view cycle (chase_camera; its own settings,
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
     public bool ChaseCamera { get; set; } = true;
+    /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
+    /// (src/host/settings.h, WheelSettings).</summary>
+    public string Wheel { get; set; } = "auto";
+    public double WheelRotation { get; set; } = 900;
+    public double WheelDeadzone { get; set; }
+    public string WheelSteer { get; set; } = "x";
+    public string WheelThrottle { get; set; } = "";
+    public string WheelBrake { get; set; } = "";
+    public string WheelClutch { get; set; } = "";
+    public double FfbGain { get; set; } = 50;
+    public double FfbSpring { get; set; } = 100;
+    public double FfbDamper { get; set; } = 100;
+    public double FfbConstant { get; set; } = 100;
     public string Disc { get; set; } = "";
     /// <summary>The memory card played: a folder in memcard (memory_card; empty: port0). Picked on the Saves page.</summary>
     public string MemoryCard { get; set; } = "";
 
     static bool Bool(string v) => v is "1" or "true" or "yes" or "on";
+    static double Num(string v, double lo, double hi, double def) =>
+        double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Math.Clamp(d, lo, hi) : def;
+    static string Axis(string v) => Options.WheelAxes.Contains(v) ? v : "";
+    static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
     public static GameSettings Load()
     {
@@ -101,6 +119,17 @@ public sealed class GameSettings
                 case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
                 case "ui_font": s.UiFont = v; break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
+                case "wheel": s.Wheel = v; break;
+                case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
+                case "wheel_deadzone": s.WheelDeadzone = Num(v, 0, 20, 0); break;
+                case "wheel_steer": s.WheelSteer = v; break;
+                case "wheel_throttle": s.WheelThrottle = v; break;
+                case "wheel_brake": s.WheelBrake = v; break;
+                case "wheel_clutch": s.WheelClutch = v; break;
+                case "ffb_gain": s.FfbGain = Num(v, 0, 100, 50); break;
+                case "ffb_spring": s.FfbSpring = Num(v, 0, 200, 100); break;
+                case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
+                case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "disc": s.Disc = v; break;
                 case "memory_card": s.MemoryCard = v; break;
             }
@@ -132,6 +161,17 @@ public sealed class GameSettings
             // (the game cuts a line at '#')
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("chase_camera", B(ChaseCamera)),
+            ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
+            ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
+            ("wheel_deadzone", N(Math.Clamp(WheelDeadzone, 0, 20))),
+            ("wheel_steer", Axis(WheelSteer) is { Length: > 0 } st ? st : "x"),
+            ("wheel_throttle", Axis(WheelThrottle)),
+            ("wheel_brake", Axis(WheelBrake)),
+            ("wheel_clutch", Axis(WheelClutch)),
+            ("ffb_gain", N(Math.Clamp(FfbGain, 0, 100))),
+            ("ffb_spring", N(Math.Clamp(FfbSpring, 0, 200))),
+            ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
+            ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
@@ -242,6 +282,10 @@ public static class Options
     /// <summary>The font that comes with the port (assets/fonts, in fonts beside gt4pc.exe): the default ui_font.</summary>
     public const string BundledFont = "TeX Gyre Adventor";
 
+    /// <summary>A wheel axis as gt4.ini takes it: x y z rx ry rz s0 s1, '+' or '-' in front for the way pressed.</summary>
+    public static readonly HashSet<string> WheelAxes = new[] { "x", "y", "z", "rx", "ry", "rz", "s0", "s1" }
+        .SelectMany(a => new[] { a, "+" + a, "-" + a }).ToHashSet();
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct DEVMODE
     {
@@ -266,6 +310,30 @@ public static class Options
             if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720) set.Add((dm.dmPelsWidth, dm.dmPelsHeight));
         if (set.Count == 0) set.Add((1280, 720));
         return set.OrderBy(m => (long)m.Item1 * m.Item2).Select(m => $"{m.Item1}x{m.Item2}").ToList();
+    }
+}
+
+/// <summary>The Wheel page's questions to the game: gt4pc.exe --wheel-probe lists the wheels DirectInput sees and, given
+/// a time, which axis moved furthest in it (a pedal being pressed). Its log goes to a temporary folder so the player's
+/// gt4.log stays as it was.</summary>
+public static class Wheels
+{
+    public static async Task<JsonNode?> Probe(double seconds)
+    {
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
+        var dir = Path.Combine(Path.GetTempPath(), "gt4pc-wheel");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "wheels.json");
+        File.Delete(file);
+        var psi = new ProcessStartInfo(Paths.Exe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false, CreateNoWindow = true };
+        psi.ArgumentList.Add("--wheel-probe");
+        psi.ArgumentList.Add(file);
+        psi.ArgumentList.Add(seconds.ToString(CultureInfo.InvariantCulture));
+        psi.Environment["GT4_LOG_DIR"] = dir;
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 15));
+        await p.WaitForExitAsync(cts.Token);
+        return File.Exists(file) ? JsonNode.Parse(await File.ReadAllTextAsync(file)) : null;
     }
 }
 
