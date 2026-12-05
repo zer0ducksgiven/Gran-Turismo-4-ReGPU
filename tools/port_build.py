@@ -202,6 +202,34 @@ def ee_inline_args(target="i686-pc-windows-itanium"):
     return ["-Xclang", "-mlink-builtin-bitcode", "-Xclang", str(bc)] if bc else []
 
 
+EE_INLINE_DEF_RE = re.compile(r"^define linkonce_odr (.*?@(\"[^\"]+\"|[-\w.$]+)\(.*?) comdat(?:\(\$[-\w.$\"]+\))?( .*)?$", re.M)
+
+
+def ee_internal_inlines(text):
+    """Inline functions (members defined in their class, templates) leave the unoptimised IR as
+    linkonce_odr comdats, and the link keeps one copy per mangled name for every object. The decomp
+    files each declare their own small V, Q or Vec whose members share names but not meaning: the
+    2-D V::operator*= of func_0040DA48 scaled the 3-D vectors of func_00420510 too (the z of the
+    driver's arm axes stayed unscaled, the arms bent off the wheel), and which copy won changed with
+    the link order. Each object keeps its own as an internal function; comdat data (allocator free
+    lists, static members) stays shared, and so does a function another comdat member keys on."""
+    keyed = set(re.findall(r"^@[-\w.$\"]+ = [^\n]*\bcomdat\(\$([-\w.$\"]+)\)", text, re.M))
+
+    def one(m):
+        if m.group(2) in keyed:
+            return m.group(0)
+        return f"define internal {m.group(1).replace('dso_local ', '', 1)}{m.group(3) or ''}"
+
+    text = EE_INLINE_DEF_RE.sub(one, text)
+    used = set(re.findall(r"\bcomdat\(\$([-\w.$\"]+)\)", text))
+    for line in text.splitlines():
+        if re.search(r" comdat(?![(\w])", line):  # a bare comdat is named after its own global
+            m = re.match(r"@(\"[^\"]+\"|[-\w.$]+)", line) if line.startswith("@") else re.search(r"@(\"[^\"]+\"|[-\w.$]+)\(", line)
+            if m:
+                used.add(m.group(1))
+    return re.sub(r"^\$(\"[^\"]+\"|[-\w.$]+) = comdat any\n", lambda m: m.group(0) if m.group(1) in used else "", text, flags=re.M)
+
+
 def ee_rewrite(text):
     import ee_float  # tools/ee_float.py: constant expressions fold as the PS2's compiler did
     out, n, known = [], 0, {}
@@ -253,6 +281,7 @@ def ee_rewrite(text):
         out.append(line)
     text = "\n".join(out) + "\n"
     text = re.sub(r"^declare [^\n]*@llvm\.sqrt\.f32\([^\n]*\n", "", text, flags=re.M)
+    text = ee_internal_inlines(text)
     if EE_LEFT_RE.search(text):
         raise ValueError("vector or fused float arithmetic left: " + EE_LEFT_RE.search(text).group(0))
     decls = [f"declare i32 @{f}(i32, i32)" for f in EE_OPS.values()] + ["declare i32 @gt4_ee_cvtsw(i32)", "declare i32 @gt4_ee_cvtws(i32)", "declare i32 @gt4_ee_cmp(i32, i32)"]
