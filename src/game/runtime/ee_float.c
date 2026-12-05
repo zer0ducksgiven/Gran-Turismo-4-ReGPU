@@ -106,6 +106,9 @@ u32 gt4_ee_mul(u32 x, u32 y)
     return sign | ((u32)e << 23) | (m & 0x7FFFFFu);
 }
 
+/* GT4_EE_INLINE_ONLY: the bitcode tools/port_build.py links into each EE-exact source, so the short
+   operations inline there; div and sqrt (25-step loops) stay calls into this file's object */
+#ifndef GT4_EE_INLINE_ONLY
 /* SRT digit from the carry-save remainder: +1 at >= 1/4, -1 below -1/2, else 0 */
 static int ee_sel(u32 sum, u32 carry)
 {
@@ -167,6 +170,8 @@ u32 gt4_ee_sqrt(u32 x)
 /* rsqrt.s fd, fs, ft: fs / sqrt(|ft|) */
 u32 gt4_ee_rsqrt(u32 s, u32 t) { return gt4_ee_div(s, gt4_ee_sqrt(t & 0x7FFFFFFFu)); }
 
+#endif
+
 /* cvt.s.w: exact below 2^24; above, the EE truncates (round toward zero) */
 u32 gt4_ee_cvtsw(s32 v)
 {
@@ -179,6 +184,7 @@ u32 gt4_ee_cvtsw(s32 v)
     return sign | ((u32)(127 + top) << 23) | (m & 0x7FFFFFu);
 }
 
+#ifndef GT4_EE_INLINE_ONLY
 /* sqrtf in the EE-exact sources (the game's sqrtf is sqrt.s) */
 float gt4_ee_sqrtf(float x)
 {
@@ -187,6 +193,8 @@ float gt4_ee_sqrtf(float x)
     v.u = gt4_ee_sqrt(v.u);
     return v.f;
 }
+
+#endif
 
 /* c.eq.s / c.lt.s / c.le.s: exponent 0 is zero, and with no NaN every pattern is ordered, so the
    floats compare as sign-magnitude integers. A host fcmp would read 0x7FFFFFFF (an overflow's

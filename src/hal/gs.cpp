@@ -61,8 +61,10 @@ struct RbDrawn
     }
 };
 std::vector<RbDrawn> g_rbDrawn;
-uint64_t g_regs[0x100];
-uint64_t g_prim = 0;
+// The GS thread's own state on cache lines of its own (alignas): sharing a line with what the back
+// thread or the renderer writes (versions, counters, condition variables) stalled every Kick.
+alignas(64) uint64_t g_regs[0x100];
+alignas(64) uint64_t g_prim = 0;
 // the drawing attributes (IIP..CTXT): PRIM's own with PRMODECONT.AC set, else PRMODE's; the type is always PRIM's
 const bool g_prmodecontReset = (g_regs[0x1A] = 1, true); // PRMODECONT.AC is 1 after reset
 uint64_t Attr() { return (g_regs[0x1A] & 1) ? g_prim : ((g_prim & 7) | (g_regs[0x1B] & 0x7F8)); }
@@ -75,7 +77,7 @@ hal::GsVertex g_queue[3];
 int g_queued = 0;
 hal::GsFrame g_building, g_done;
 bool g_haveDone = false;
-std::atomic<unsigned> g_doneBehind{0}; // g_doneFrames while the renderer has not taken g_done, else 0 (gt4_hfr_render_behind)
+alignas(64) std::atomic<unsigned> g_doneBehind{0}; // g_doneFrames while the renderer has not taken g_done, else 0 (gt4_hfr_render_behind)
 unsigned g_doneFrames = 0; // frames g_done holds: more than one when the renderer fell behind
 uint64_t g_frameNumber = 0;
 uint64_t g_primCount = 0, g_uploadCount = 0;
@@ -143,7 +145,7 @@ struct PageDraw { uint64_t stamp; uint32_t fbp, fbw; };
 PageDraw g_pageDrawn[512];
 uint32_t g_pageDraws[512]; // draws into each page (ClutLoad's memo: a CLUT made of what was drawn)
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
-uint64_t g_buildSerial = 0; // identifies the frame being built
+alignas(64) uint64_t g_buildSerial = 0; // identifies the frame being built
 uint64_t g_clutVersion = 0, g_fbDrawnVersion = 0; // bumped on every CLUT load / g_fbDrawn change (Kick's memo)
 alignas(64) uint8_t g_mem[4u << 20];
 
@@ -411,7 +413,7 @@ struct BackQueue
     bool busy = false, started = false;
 } g_bq;
 constexpr size_t kChunk = 512u << 10, kBackLimit = 32u << 20;
-hal::Bytes g_out; // the front's chunk being filled
+alignas(64) hal::Bytes g_out; // the front's chunk being filled
 // a record of `bytes` payload (8-byte aligned), valid until the next one
 uint8_t* OutRecord(uint32_t type, uint32_t bytes)
 {
@@ -956,7 +958,7 @@ void GsImage(const uint8_t* data, uint32_t qwc)
     memcpy(r + sizeof h, data, size_t(qwc) * 16);
 }
 
-static std::atomic<uint64_t> g_frameTicks{ 0 };
+alignas(64) static std::atomic<uint64_t> g_frameTicks{ 0 };
 uint64_t g_lastPriv[4];
 uint64_t g_syncWant = 0, g_syncGot = 0;
 std::condition_variable g_syncCv;

@@ -211,7 +211,7 @@ def main():
                 ll.write_text(port_build.ee_rewrite(ll.read_text(errors="replace")))
             except ValueError as e:
                 return src, (1, str(e))
-            r = run([clang, "--target=i686-pc-windows-msvc", "-c", "-O2", "-w", "-x", "ir", str(ll), "-o", str(obj)])
+            r = run([clang, "--target=i686-pc-windows-msvc", "-c", "-O2", "-w", *port_build.ee_inline_args("i686-pc-windows-msvc"), "-x", "ir", str(ll), "-o", str(obj)])
             ll.unlink()
             return src, r
         return src, run([*args, str(src), "-o", str(obj)])

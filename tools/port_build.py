@@ -173,6 +173,35 @@ def ee_const(tok, known):
     return None
 
 
+def ee_inline_bitcode(target="i686-pc-windows-itanium"):
+    """src/game/runtime/ee_float.c's short operations (add, sub, mul, compares, conversions) as LLVM
+    bitcode, linked into each EE-exact source (-mlink-builtin-bitcode: only what it calls, made
+    internal) so they inline instead of being a call per float operation: most of the game thread's
+    time in races. The same integer code either way, so the same bits. div and sqrt stay calls.
+    GT4_EE_INLINE=0: plain calls (rebuild with --force). None when off."""
+    if os.environ.get("GT4_EE_INLINE") == "0":
+        return None
+    src = ROOT / "src" / "game" / "runtime" / "ee_float.c"
+    bc = GAME / f"ee_inline_{target.split('-')[2]}.bc"
+    if not bc.exists() or bc.stat().st_mtime < src.stat().st_mtime:
+        bc.parent.mkdir(parents=True, exist_ok=True)
+        tmp = bc.with_name(bc.name + f".{os.getpid()}.tmp")
+        r = subprocess.run([str(CLANG), f"--target={target}", "-c", "-emit-llvm", "-O2", "-g0", "-w", "-fwrapv", "-msse2", "-mfpmath=sse",
+                            "-DGT4_EE_INLINE_ONLY", "-x", "c", str(src), "-o", str(tmp)], capture_output=True, text=True, errors="replace")
+        if r.returncode:
+            sys.exit(f"ee_float.c bitcode: {r.stderr}")
+        os.replace(tmp, bc)
+    return bc
+
+
+EE_INLINE_ARGS, EE_INLINE_TIME = [], 0.0  # main() sets them (ee_inline_bitcode)
+
+
+def ee_inline_args(target="i686-pc-windows-itanium"):
+    bc = ee_inline_bitcode(target)
+    return ["-Xclang", "-mlink-builtin-bitcode", "-Xclang", str(bc)] if bc else []
+
+
 def ee_rewrite(text):
     import ee_float  # tools/ee_float.py: constant expressions fold as the PS2's compiler did
     out, n, known = [], 0, {}
@@ -249,7 +278,9 @@ def compile_one(src):
     obj = OBJ / (rel.rsplit(".", 1)[0] + ".o")
     ee = rel.startswith(EE_FLOAT_DIRS)
     mark = obj.with_suffix(".ee")
-    if obj.exists() and obj.stat().st_mtime >= src.stat().st_mtime and not ARGS.force and mark.exists() == ee:
+    # (an EE-exact object is also out of date when the inlined operations changed)
+    newer = max(src.stat().st_mtime, EE_INLINE_TIME) if ee else src.stat().st_mtime
+    if obj.exists() and obj.stat().st_mtime >= newer and not ARGS.force and mark.exists() == ee:
         return rel, None
     obj.parent.mkdir(parents=True, exist_ok=True)
     if mark.exists():
@@ -265,7 +296,7 @@ def compile_one(src):
         if r.returncode == 0:
             try:
                 ll.write_text(ee_rewrite(ll.read_text(errors="replace")))
-                r = subprocess.run([str(CLANG), "--target=i686-pc-windows-itanium", "-c", "-O2", "-w", "-x", "ir", str(ll), "-o", str(obj)],
+                r = subprocess.run([str(CLANG), "--target=i686-pc-windows-itanium", "-c", "-O2", "-w", *EE_INLINE_ARGS, "-x", "ir", str(ll), "-o", str(obj)],
                                    capture_output=True, text=True, errors="replace")
             except ValueError as e:
                 r = subprocess.CompletedProcess([], 1, "", f"{src}: error: {e}")
@@ -295,6 +326,9 @@ def main():
                    help="compile only what tools/port_import.py wrote since the last clean build (build/game/pending.txt) "
                         "and what failed before, without walking the 30000 sources")
     ARGS = p.parse_args()
+    global EE_INLINE_ARGS, EE_INLINE_TIME
+    EE_INLINE_ARGS = ee_inline_args()
+    EE_INLINE_TIME = ee_inline_bitcode().stat().st_mtime if EE_INLINE_ARGS else 0.0
     if not CLANG.exists():
         sys.exit(f"{CLANG} missing (README: Build)")
     triage_path = GAME / "triage.json"

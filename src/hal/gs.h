@@ -63,7 +63,7 @@ struct GsPrim
     // Kick sets every field: Fill skips the zeroing value-initialisation does first
     struct Fill {};
     GsPrim() = default;
-    explicit GsPrim(Fill) {}
+    __forceinline explicit GsPrim(Fill) {} // (a call when not inlined, its empty argument a stalled store)
 };
 struct GsFrame
 {
