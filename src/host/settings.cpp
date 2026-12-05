@@ -78,8 +78,8 @@ float AspectOf(AspectMode mode, float native)
     {
     case AspectMode::Wide: return 16.0f / 9.0f;
     case AspectMode::Classic: return 4.0f / 3.0f;
-    // Native fills the window up to 16:9. Ultrawide (21:9, 32:9) is unfinished (HUD, menus and
-    // camera are not laid out for it), so wider windows get a centred 16:9 pillarbox for now.
+    // Native fills the window up to 16:9: the HUD and menus are laid out for 16:9 at most, so this is
+    // their rectangle on a wider window too (races fill the rest: src/hal/ultrawide.cpp).
     default: return std::min(native, 16.0f / 9.0f);
     }
 }
@@ -185,6 +185,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ffb_spring") s.wheel.spring = ParseFloat(value, 0.0f, 200.0f, s.wheel.spring);
         else if (key == "ffb_damper") s.wheel.damper = ParseFloat(value, 0.0f, 200.0f, s.wheel.damper);
         else if (key == "ffb_constant") s.wheel.constant = ParseFloat(value, 0.0f, 200.0f, s.wheel.constant);
+        else if (key == "ultrawide")
+            s.ultrawide = ParseBool(value);
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else

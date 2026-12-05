@@ -321,6 +321,16 @@ static void look_view(char *cam, f32 t) {
     gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
     func_004A74B4(m);
 }
+/* port: ultrawide windows (src/hal/ultrawide.cpp): every race picture's projection widened to the
+   window's shape (GT4's widescreen option, D_006184F0, says what shape the game drew it for) */
+extern "C" void gt4_wide_projection(f32 *p, s32 gameWide);
+extern int D_006184F0;
+static void wide_projection(void) {
+    f32 p[16];
+    func_004A7550(p);
+    gt4_wide_projection(p, D_006184F0);
+    func_004A74B4(p);
+}
 static void chase_projection(char *cam) {
     if (!look_car(cam)) return;
     f32 p[16];
@@ -353,6 +363,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     F(cam, 0xA08) = F(scene, 0x20);
     hfr_projection(cam, t, t - gt4port_hfr_t);
     chase_projection(cam);
+    wide_projection();
     func_004A7698(self + 0xE36C);
     func_00456918(one);
     RaceEntryCar__update(0);

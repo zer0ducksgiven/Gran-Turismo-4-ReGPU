@@ -68,10 +68,14 @@
           <button data-full="1" data-tip="A borderless window over the whole display, without changing its mode.">Fullscreen</button>
         </div>
       </div>
-      <label class="field" data-tip="The picture's shape. Fill the screen draws edge to edge on any display (16:9, ultrawide); 4:3 is the PS2's own picture, with bars at the sides.">
+      <label class="field" data-tip="The picture's shape. Fill the screen draws edge to edge up to 16:9 (races go wider on an ultrawide display: Ultrawide races below); 4:3 is the PS2's own picture, with bars at the sides.">
         <span>Aspect ratio</span>
         <select id="aspect"></select>
       </label>
+      <div class="toggle-row" data-tip="On a display wider than 16:9 (21:9, 32:9), races fill the whole screen: you see more to the sides, and the HUD and race menus stay in the middle at 16:9. Menus and movies stay 16:9 with bars. Needs Fill the screen, and GT4's own widescreen option (Options, Screen) for a 16:9 HUD. Off: races are 16:9 with bars too.">
+        <div><div class="toggle-title">Ultrawide races</div><div class="toggle-sub">Wider view, 16:9 HUD</div></div>
+        <button class="switch" id="ultrawide" role="switch"></button>
+      </div>
     </section>
 
     <section class="panel">

@@ -37,6 +37,7 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/ultrawide.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "presenter.h"
@@ -542,6 +543,7 @@ struct Renderer
     ShadowDepth* shadowDepthAt[512] = {};
     ShadowTarget* snapTargetAt[512] = {};
     ShadowDepth* snapDepthAt[512] = {};
+    bool wide = false; // the frame shown is a widened race picture: it fills the window (UltrawideHud)
 } g_r;
 
 // k's place in an array of entries, or 512 for none: a target's key is FBP * 32 or a block address
@@ -1438,15 +1440,31 @@ bool Init()
 
 // gt4.ini / GT4_RENDER_SCALE are read once at start, before the renderer: worked out once (a float to
 // integer conversion on every vertex showed in profiles)
-UINT Scale()
+UINT BaseScale()
 {
     static const UINT s = std::max(1u, UINT(GetSettings().renderScale + 0.5f));
+    return s;
+}
+// Horizontally: on an ultrawide window a race's 640-pixel frame is stretched across the whole width
+// (src/hal/ultrawide.h), so the targets hold that many more columns per GS pixel (the window's shape over
+// 16:9, rounded) to stay as sharp as they are vertically.
+UINT Scale()
+{
+    static const UINT s = [] {
+        uint32_t ow, oh;
+        PresenterOutputSize(ow, oh);
+        const float k = UltrawideSqueeze(ow, oh);
+        const UINT x = std::max(BaseScale(), UINT(float(BaseScale()) / k + 0.5f));
+        if (x != BaseScale())
+            Log("gs renderer: ultrawide %ux%u: targets %u columns per GS pixel (scale %u)", ow, oh, x, BaseScale());
+        return x;
+    }();
     return s;
 }
 // Vertically the targets hold two rows per GS line. GT4 draws 224-line fields (interlaced field
 // mode), each a complete picture of the scene; drawn at twice the line count they are full
 // progressive frames, so nothing has to be woven from alternate fields.
-UINT ScaleY() { return Scale() * 2; }
+UINT ScaleY() { return BaseScale() * 2; }
 
 // Retired textures' resources are released on a thread of their own: thousands of them at once
 // took the renderer ~450 ms, which held the game past its VBLANKs.
@@ -3225,6 +3243,42 @@ void SyncReadbacksDone(const hal::GsFrame& f)
 
 
 void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t displayFb);
+
+// Ultrawide (src/hal/ultrawide.h): a race picture whose projection was widened is shown across the whole
+// window, so what is drawn over the world in the shown buffer (the HUD, the pause menu, messages) is
+// squeezed back by the same factor into the middle 16:9. Left as they are: the world's own buffers, the
+// passes that read a frame buffer back (the composite of the world into the shown buffer, the colour
+// passes' tiles), 3D drawn there (light flares: a perspective Q) and anything across the whole width (a
+// fade, a clear).
+void UltrawideHud(hal::GsFrame& f)
+{
+    float k = 1.0f;
+    g_r.wide = UltrawideFrame(k);
+    if (!g_r.wide)
+        return;
+    const uint32_t fbp = uint32_t(f.displayFb & 0x1FF) * 32;
+    const uint64_t display = f.display;
+    const uint32_t magh = uint32_t((display >> 23) & 0xF) + 1, dw = uint32_t((display >> 32) & 0xFFF) + 1;
+    float w = float(dw) / float(magh);
+    if (w < 64 || w > 1024)
+        w = 640;
+    const float x0 = float((f.displayFb >> 32) & 0x7FF), c = x0 + w * 0.5f;
+    for (hal::GsPrim& p : f.prims)
+    {
+        if (uint32_t(p.frame & 0x1FF) * 32 != fbp || p.fbTex >= 0 || p.Mem() || p.count < 1)
+            continue;
+        // 2D: UV addressing, or Q 1 at every vertex (the world's light flares, drawn here after the
+        // composite, carry their perspective Q even untextured)
+        float lo = p.v[0].x, hi = p.v[0].x;
+        bool perspective = false;
+        for (int n = 0; n < p.count; n++)
+            lo = std::min(lo, p.v[n].x), hi = std::max(hi, p.v[n].x), perspective = perspective || p.v[n].q != 1.0f;
+        if ((perspective && !((p.prim >> 8) & 1)) || (lo <= x0 + 1 && hi >= x0 + w - 1))
+            continue;
+        for (int n = 0; n < p.count; n++)
+            p.v[n].x = c + (p.v[n].x - c) * k;
+    }
+}
 void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
 void InBetweenPictures(hal::GsFrame& f, bool after);
@@ -3287,6 +3341,8 @@ void GsRendererFrame()
     hal::GsFrame f;
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
+    if (have)
+        UltrawideHud(f);
     static int64_t lastDone = 0; // (steady_clock ns: the renderer free again after its last frame)
     const bool wasIdle = have && f.vblankAt && int64_t(f.vblankAt) >= lastDone;
     struct Done { ~Done() { lastDone = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); } } done;
@@ -3695,11 +3751,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 static const long long vertsAlpha = getenv("GT4_PRIMLOG_ALPHA") ? strtoll(getenv("GT4_PRIMLOG_ALPHA"), nullptr, 16) : -1;
                 hit = hit && (vertsAlpha < 0 || (blend && (long long)p0.alpha == vertsAlpha));
                 if (hit && (x1 - x0) * (y1 - y0) >= minArea) {
-                Log("primlog: %4u prims type %d fbp %u fbw %u fpsm %X mask %08X zbp %u zpsm %X zmsk %u | tme %d tbp %u tbw %u psm %X tw %u th %u tex %d fb %d tcc %d tfx %d rgba %08X | abe %d alpha %llX test %llX | box %.0f,%.0f-%.0f,%.0f",
+                Log("primlog: %4u prims type %d fbp %u fbw %u fpsm %X mask %08X zbp %u zpsm %X zmsk %u | tme %d tbp %u tbw %u psm %X tw %u th %u tex %d fb %d tcc %d tfx %d rgba %08X | abe %d alpha %llX test %llX | box %.0f,%.0f-%.0f,%.0f | batch %llX scissor %llX",
                     unsigned(j - i), p0.type, unsigned(p0.frame & 0x1FF) * 32, unsigned((p0.frame >> 16) & 0x3F), unsigned((p0.frame >> 24) & 0x3F),
                     unsigned(p0.frame >> 32), unsigned(p0.zbuf & 0x1FF) * 32, unsigned((p0.zbuf >> 24) & 0xF), unsigned((p0.zbuf >> 32) & 1), int(textured), unsigned(p0.tex0 & 0x3FFF), unsigned((p0.tex0 >> 14) & 0x3F),
                     unsigned((p0.tex0 >> 20) & 0x3F), 1u << ((p0.tex0 >> 26) & 0xF), 1u << ((p0.tex0 >> 30) & 0xF), p0.tex, p0.fbTex, int((p0.tex0 >> 34) & 1), int(tfx), p0.v[0].rgba, int(blend),
-                    (unsigned long long)p0.alpha, (unsigned long long)p0.test, x0, y0, x1, y1);
+                    (unsigned long long)p0.alpha, (unsigned long long)p0.test, x0, y0, x1, y1, (unsigned long long)p0.batch, (unsigned long long)p0.scissor);
                 static const bool texPng = getenv("GT4_PRIMLOG_TEX") != nullptr; // GT4_PRIMLOG_TEX=1: also its texture as primtex_<frame>_<tex>.png
                 if (texPng && textured && p0.tex >= 0 && f.textures[p0.tex])
                 {
@@ -3925,6 +3981,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         uint32_t ow, oh, px, py, pw, ph;
         PresenterOutputSize(ow, oh);
         GetSettings().PictureRect(ow, oh, px, py, pw, ph);
+        if (g_r.wide) // (a widened race picture: the whole window, UltrawideHud)
+            px = 0, py = 0, pw = ow, ph = oh;
         // DISPLAY: DW/DH are in video clock units / lines; the frame buffer picture is magnified
         const uint32_t magh = uint32_t((display >> 23) & 0xF) + 1, magv = uint32_t((display >> 27) & 3) + 1;
         uint32_t dw = uint32_t((display >> 32) & 0xFFF) + 1, dh = uint32_t((display >> 44) & 0x7FF) + 1;

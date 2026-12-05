@@ -2,8 +2,12 @@
 width = 2560
 height = 1080
 fullscreen = false
-# native (fill the window up to 16:9; ultrawide is pillarboxed to 16:9 for now), 16:9, or 4:3
+# native (fill the window up to 16:9; wider, see ultrawide), 16:9, or 4:3
 aspect = native
+# on a window wider than 16:9 (21:9, 32:9) with aspect native: races fill it, the view widened, with the HUD
+# and race menus kept in the middle at 16:9 (GT4's own widescreen option gives the 16:9 HUD); menus and
+# movies stay 16:9 with bars. false: races are pillarboxed too
+ultrawide = true
 vsync = true
 max_fps = 60
 # car physics steps a second in races: 60 (the PS2) or a multiple, e.g. 360; replays play at the rate they were recorded at

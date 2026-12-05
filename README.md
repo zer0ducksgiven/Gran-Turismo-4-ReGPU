@@ -42,7 +42,7 @@ What works:
 
 What the port adds over the PS2:
 
-- Any resolution, and any aspect ratio up to 16:9 (ultrawide screens show a centred 16:9 picture for now), and an internal resolution up to 4x the PS2's.
+- Any resolution and aspect ratio, and an internal resolution up to 4x the PS2's. On ultrawide screens (21:9, 32:9) races fill the screen with a wider view, drawn as sharp as at 16:9, while the HUD, mirror and race menus stay in the middle at 16:9 (turn on GT4's own widescreen option for the 16:9 HUD). Menus and movies are 16:9 with bars.
 - Clarity mode (full-resolution effects, filtered scaling) and an optional deflicker filter.
 - Sharp UI (launcher Enhancements tab, `ui_upscale = off | 1080p | 1440p` in `gt4.ini`): the menus',
   fonts' and race HUD's 2D art is redrawn 3x (1080p) or 4x (1440p) on the GPU the first time it is drawn,
@@ -92,6 +92,8 @@ Known gaps:
 - Sharp UI is unfinished; leave it off for now.
 - Menu sound sometimes wobbles, mostly in Arcade mode.
 - Some very minor graphical glitches remain.
+- Ultrawide is new: checked at 21:9 and 32:9 in races, replays and the race pause menu; split screen and photo mode
+  stay 16:9.
 
 ## Credits
 

@@ -199,7 +199,7 @@ function render() {
   const hz = o.physicsHz.includes(set.physicsHz) ? o.physicsHz : [...o.physicsHz, set.physicsHz].sort((x, y) => x - y) // a rate set by hand
   fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera", "ultrawide"]) $(k).classList.toggle("on", !!set[k])
 
   renderWheel()
 
@@ -293,7 +293,7 @@ $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera", "ultrawide"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("uiUpscale").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ uiUpscale: b.dataset.value }) }
 $("uiFont").onchange = (e) => change({ uiFont: e.target.value })
 

@@ -7,7 +7,8 @@
 
 enum class AspectMode
 {
-    Native, // the window's own shape up to 16:9; wider (21:9, 32:9) is pillarboxed to 16:9 for now
+    Native, // the window's own shape: up to 16:9 the whole picture; wider (21:9, 32:9), races fill the
+            // window with the HUD kept 16:9 (ultrawide), other screens are pillarboxed to 16:9
     Wide,   // 16:9, pillarboxed on wider displays (the PS2's widescreen mode)
     Classic // 4:3, the PS2's default picture
 };
@@ -66,6 +67,9 @@ struct Settings
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it.
     uint32_t physicsHz = 60;
     AspectMode aspect = AspectMode::Native;
+    // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
+    // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens
+    bool ultrawide = true;
     float renderScale = 1.0f; // internal resolution relative to the output (GS targets scale with it)
     // Clarity: GT4's full-screen passes (the field copy, the colour curves) read every sample of the
     // upscaled targets instead of one per GS pixel, and the picture reaches the window filtered

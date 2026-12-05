@@ -65,6 +65,7 @@ public sealed class GameSettings
     public string Aspect { get; set; } = "native";
     public double RenderScale { get; set; } = 1;
     public bool Clarity { get; set; } = true;
+    public bool Ultrawide { get; set; } = true;
     public bool Deflicker { get; set; }
     /// <summary>Enhancements, sharp UI: off, 1080p or 1440p (src/host/settings.h, uiUpscale).</summary>
     public string UiUpscale { get; set; } = "off";
@@ -115,6 +116,7 @@ public sealed class GameSettings
                     s.RenderScale = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ? Math.Clamp(r, 0.25, 8) : 1;
                     break;
                 case "clarity": s.Clarity = Bool(v); break;
+                case "ultrawide": s.Ultrawide = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
                 case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
                 case "ui_font": s.UiFont = v; break;
@@ -156,6 +158,7 @@ public sealed class GameSettings
             ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
             ("render_scale", Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
+            ("ultrawide", B(Ultrawide)),
             ("deflicker", B(Deflicker)),
             ("ui_upscale", Options.UiUpscaleOf(UiUpscale)),
             // (the game cuts a line at '#')
