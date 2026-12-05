@@ -345,8 +345,15 @@ public static class Wheels
         psi.Environment["GT4_LOG_DIR"] = dir;
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 15));
-        await p.WaitForExitAsync(cts.Token);
-        return File.Exists(file) ? JsonNode.Parse(await File.ReadAllTextAsync(file)) : null;
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException)
+        {
+            // a probe that never ends (0.2.0's hung on exit, after writing its answer) would leave the launcher
+            // thinking the game runs: end it and its game process
+            try { p.Kill(entireProcessTree: true); } catch { }
+        }
+        try { return File.Exists(file) ? JsonNode.Parse(await File.ReadAllTextAsync(file)) : null; }
+        catch (IOException) { return null; }
     }
 }
 

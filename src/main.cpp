@@ -1290,8 +1290,16 @@ int wmain(int argc, wchar_t** argv)
 #endif
         }
         // the launcher's Wheel page: the wheels DirectInput lists, and with a time the axis moved most in it
+        // Not a return: the watchdog threads (WatchStart) and DirectInput's are still running, and a return's
+        // exit (static destructors, DLL detach) hung with one of them spinning a core. A stuck probe kept the
+        // launcher thinking the game was running, which disabled its update button.
         if (wcscmp(argv[i], L"--wheel-probe") == 0)
-            return WheelProbe(i + 1 < argc ? argv[i + 1] : L"wheels.json", i + 2 < argc ? _wtof(argv[i + 2]) : 0.0);
+        {
+            const int rc = WheelProbe(i + 1 < argc ? argv[i + 1] : L"wheels.json", i + 2 < argc ? _wtof(argv[i + 2]) : 0.0);
+            LogFlush();
+            TerminateProcess(GetCurrentProcess(), UINT(rc));
+            return rc;
+        }
         if (wcscmp(argv[i], L"--check-disc") == 0)
         {
             std::filesystem::path disc = i + 1 < argc ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;
