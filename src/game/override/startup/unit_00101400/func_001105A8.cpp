@@ -17,13 +17,16 @@ struct Course {
     Result result;
 };
 
-#define V1(n) virtual void n(s32);
-#define V10(n) V1(n##0) V1(n##1) V1(n##2) V1(n##3) V1(n##4) V1(n##5) V1(n##6) V1(n##7) V1(n##8) V1(n##9)
+/* GT4 port: the race is a PS2 (gcc 2.96) object: its virtual table pointer is at 0x64 and each
+   entry is {short delta, short index, fn}; getRank is the entry at 0x300. Called as a C++ virtual,
+   clang read the table pointer at offset 0, got 0 and crashed after a licence test that awarded a
+   trophy (the only path here). */
+struct VEntryR { short delta; short index; s32 (*fn)(void *, s32 *); };
 class RaceB {
 public:
     char pad0[0x64];
-    V10(a) V10(b) V10(c) V10(d) V10(e) V10(f) V10(g) V10(h) V10(i) V1(j0) V1(j1) V1(j2) V1(j3) V1(j4)
-    virtual s32 getRank(s32 *count);
+    char *vtbl;
+    s32 getRank(s32 *count) { VEntryR *e = (VEntryR *)(vtbl + 0x300); return e->fn((char *)this + e->delta, count); }
 };
 class Race : public RaceB {
 public:
