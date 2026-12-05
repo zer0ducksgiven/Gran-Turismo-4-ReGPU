@@ -76,6 +76,8 @@ bool PresenterMouseToast();
 // use, then stops the game with a message that says which it was.
 [[noreturn]] void PresenterGpuFailure(const char* what, long hr);
 void PresenterLogVideoMemory();
+// The video memory the OS gives this process (DXGI budget, local segment), bytes; 0 when unknown
+unsigned long long PresenterVideoMemoryBudget();
 
 ID3D12Device* RenderDevice();
 ID3D12CommandQueue* RenderQueue();

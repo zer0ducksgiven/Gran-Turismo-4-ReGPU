@@ -145,6 +145,19 @@ void PresenterLogVideoMemory()
         (unsigned long long)(local.Budget >> 20), (unsigned long long)(shared.CurrentUsage >> 20), (unsigned long long)(shared.Budget >> 20));
 }
 
+unsigned long long PresenterVideoMemoryBudget()
+{
+    if (!g_p.factory || !g_p.device)
+        return 0;
+    ComPtr<IDXGIAdapter3> adapter;
+    if (FAILED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+        return 0;
+    DXGI_QUERY_VIDEO_MEMORY_INFO local{};
+    if (FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)))
+        return 0;
+    return local.Budget;
+}
+
 // A D3D12 call failed: says whether the device was lost (and why) or memory ran out, then stops.
 // 887A0005 (device removed) used to read "no video memory": players at high render scales were
 // told to lower the scale when the driver had been reset under the game.

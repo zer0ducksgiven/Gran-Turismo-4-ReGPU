@@ -48,6 +48,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
+constexpr UINT kRtvs = 1024, kDsvs = 256; // render target and Z buffer views (two RTVs a target)
 constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame buffer target
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 3;
@@ -419,7 +420,7 @@ struct Target
     ComPtr<ID3D12Resource> tex;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_RENDER_TARGET;
     UINT rtv = 0, srv = 0;
-    uint64_t lastUse = 0;
+    uint64_t lastUse = 0; // the last frame that drew, read or showed it (TrimTargets)
     // The alpha bytes as written (0..255; tex holds alpha 0x80 as 1.0, so no more than that), a second
     // render target of every draw (the GS writes alpha unblended). What reads alpha as data uses
     // these: 8-bit views of the target's words (PSMT8, PSMT8H) and CLUTs drawn into it. GT4's
@@ -438,6 +439,7 @@ struct Depth
     ComPtr<ID3D12Resource> tex;
     UINT dsv = 0;
     UINT w = 0, h = 0; // GS pixels held, as Target
+    uint64_t lastUse = 0; // the last frame that drew or read it (TrimTargets)
 };
 
 // GT4_HITCH=ms: a picture that takes longer is logged with what it made (hitch hunting)
@@ -486,6 +488,7 @@ struct Renderer
     UINT rtvStride = 0, srvStride = 0;
     UINT nextRtv = 0, nextSrv = 1; // srv 0: a 1x1 white texture
     std::vector<UINT> freeSrv;     // slots of retired textures (AllocSrv)
+    std::vector<UINT> freeRtv, freeDsv; // slots of targets and Z buffers let go (TrimTargets)
     std::vector<UINT> deadSrv[kFrames]; // slots of grown targets' old views, free once the frame retires
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> abSink; // RT1 of draws that write no alpha (their target's alpha bytes may be read)
@@ -534,7 +537,7 @@ struct Renderer
     uint64_t heldGen = 0;
     std::map<uint32_t, ShadowTarget> snapTargets;
     std::map<uint32_t, ShadowDepth> snapDepths;
-    // the maps above are never erased from, so their entries are also kept here, by Slot's index
+    // the maps above are erased from only by TrimTargets (which clears these), so their entries are also kept here, by Slot's index
     // (targets: FBP * 32 or a block address on a page; Z buffers: ZBP): a draw looks up several,
     // and the trees cost 13 % of the thread
     Target* targetAt[512] = {};
@@ -545,6 +548,8 @@ struct Renderer
     ShadowDepth* snapDepthAt[512] = {};
     bool wide = false; // the frame shown is a widened race picture: it fills the window (UltrawideHud)
 } g_r;
+UINT AllocRtv();
+UINT AllocDsv();
 
 // k's place in an array of entries, or 512 for none: a target's key is FBP * 32 or a block address
 // (a page's start, k / 32), a Z buffer's its ZBP (k)
@@ -1410,13 +1415,13 @@ bool Init()
         g_act.aheadEnd = {}; // (all made before the game drew: nothing for the panel)
     }
 
-    D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1024 }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
+    D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvs }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kUpRtvs };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.upRtvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvs, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
-    hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 256 };
+    hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvs };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.dsvHeap));
     g_r.dsvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     g_r.rtvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -1430,7 +1435,7 @@ bool Init()
     MakeSrv(g_r.white.Get(), 0);
     const D3D12_CLEAR_VALUE zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
     g_r.abSink = Texture2D(kTargetW * Scale(), kTargetH * ScaleY(), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
-    g_r.abSinkRtv = g_r.nextRtv++;
+    g_r.abSinkRtv = AllocRtv();
     g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
     g_r.ready = true;
     Log("gs renderer: up (render targets %ux%u GS pixels at scale %.2f)", kTargetW, kTargetH, GetSettings().renderScale);
@@ -1527,6 +1532,34 @@ UINT AllocSrv()
     return srv;
 }
 
+// RTV and DSV slots: those of targets and Z buffers TrimTargets let go are used again (a view
+// is read when OMSetRenderTargets is recorded, so a slot is free at once). The heaps used to be
+// filled once over: at a high render scale with no trimming, a long session would run off the end.
+UINT AllocRtv()
+{
+    if (!g_r.freeRtv.empty())
+    {
+        const UINT i = g_r.freeRtv.back();
+        g_r.freeRtv.pop_back();
+        return i;
+    }
+    if (g_r.nextRtv >= kRtvs)
+        Fatal("gs renderer: out of render target views (%zu targets)", g_r.targets.size());
+    return g_r.nextRtv++;
+}
+UINT AllocDsv()
+{
+    if (!g_r.freeDsv.empty())
+    {
+        const UINT i = g_r.freeDsv.back();
+        g_r.freeDsv.pop_back();
+        return i;
+    }
+    if (g_r.nextDsv >= kDsvs)
+        Fatal("gs renderer: out of depth stencil views (%zu Z buffers)", g_r.depths.size());
+    return g_r.nextDsv++;
+}
+
 void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line);
 #define GpuMark(target) PresenterGpuMark(uint32_t(__LINE__) << 16 | (uint32_t(target) & 0xFFFF))
 #define Transition(list, t, to) TransitionAt(list, t, to, __LINE__) // (the caller's line: GT4_PROF barrier counts)
@@ -1551,14 +1584,56 @@ void GrowTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h)
     ResizeTarget(list, t, nw, nh, true);
 }
 
+// The video memory the targets, Z buffers and their in-between copies hold
+struct TargetBytes
+{
+    uint64_t t = 0, c = 0, z = 0;
+    uint64_t All() const { return t + c + z; }
+};
+TargetBytes CountTargetBytes()
+{
+    const uint64_t px = uint64_t(Scale()) * ScaleY();
+    TargetBytes b;
+    for (auto& [k, v] : g_r.targets)
+        b.t += uint64_t(v.w) * v.h * px * 5;
+    for (auto* m : { &g_r.snapTargets, &g_r.shadowTargets })
+        for (auto& [k, v] : *m)
+            if (v.t.tex)
+                b.c += uint64_t(v.t.w) * v.t.h * px * 5;
+    for (auto& [k, v] : g_r.depths)
+        b.z += uint64_t(v.w) * v.h * px * 4;
+    for (auto* m : { &g_r.snapDepths, &g_r.shadowDepths })
+        for (auto& [k, v] : *m)
+            if (v.d.tex)
+                b.z += uint64_t(v.d.w) * v.d.h * px * 4;
+    return b;
+}
+void LogTargetMemory(const char* why)
+{
+    const TargetBytes b = CountTargetBytes();
+    Log("gs renderer: %s: %zu targets %llu MB, in-between copies %zu %llu MB, Z buffers %zu+%zu+%zu %llu MB", why, g_r.targets.size(), (unsigned long long)(b.t >> 20),
+        g_r.snapTargets.size() + g_r.shadowTargets.size(), (unsigned long long)(b.c >> 20), g_r.depths.size(), g_r.snapDepths.size(), g_r.shadowDepths.size(),
+        (unsigned long long)(b.z >> 20));
+    PresenterLogVideoMemory();
+}
+// (every 8th new target or Z buffer, the first 64 times)
+void NoteNewTarget()
+{
+    static int made = 0;
+    if (++made % 8 == 0 && made <= 512)
+        LogTargetMemory("made");
+}
+
 // (a new one made to hold w x h GS pixels: the draw that makes it would grow it at once, a second
 // pair of resources)
 Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0, UINT h = 0)
 {
     if (Target* t = Find(g_r.targets, g_r.targetAt, fbp, true))
-        return *t;
+        return t->lastUse = g_r.number, *t;
     Log("gs renderer: new frame buffer target for FBP %u", fbp);
-    return g_r.targets.emplace(fbp, MakeTarget(list, std::max(64u, w + 1), std::max(32u, h + 1))).first->second;
+    NoteNewTarget();
+    Target& t = g_r.targets.emplace(fbp, MakeTarget(list, std::max(64u, w + 1), std::max(32u, h + 1))).first->second;
+    return t.lastUse = g_r.number, t;
 }
 
 // a target's colours and alpha bytes into another (made its size)
@@ -1608,6 +1683,8 @@ Target& TargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0, UIN
 // The target the display shows: in an in-between picture its copy when the picture drew it
 Target* ShownTarget(uint32_t fbp)
 {
+    if (Target* real = Find(g_r.targets, g_r.targetAt, fbp, true))
+        real->lastUse = g_r.number;
     if (g_r.heldGen && !g_r.shadow)
         if (Renderer::ShadowTarget* p = Find(g_r.snapTargets, g_r.snapTargetAt, fbp, true); p && p->gen == g_r.heldGen)
             return &p->t;
@@ -1622,8 +1699,8 @@ Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
     g_hitch.targets++;
     Target t;
-    t.rtv = g_r.nextRtv++;
-    t.abRtv = g_r.nextRtv++;
+    t.rtv = AllocRtv();
+    t.abRtv = AllocRtv();
     ResizeTarget(list, t, ExtentW(w ? w - 1 : 0), ExtentH(h ? h - 1 : 0), false);
     return t;
 }
@@ -1685,9 +1762,11 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv = ~0u)
 Depth& RealDepthFor(uint32_t zbp, ID3D12GraphicsCommandList* list, UINT w, UINT h)
 {
     if (Depth* d = Find(g_r.depths, g_r.depthAt, zbp, false))
-        return *d;
+        return d->lastUse = g_r.number, *d;
     Log("gs renderer: new Z buffer for ZBP %u", zbp);
-    return g_r.depths.emplace(zbp, MakeDepth(list, ExtentW(w), ExtentH(h))).first->second;
+    NoteNewTarget();
+    Depth& d = g_r.depths.emplace(zbp, MakeDepth(list, ExtentW(w), ExtentH(h))).first->second;
+    return d.lastUse = g_r.number, d;
 }
 
 void DepthBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to);
@@ -1796,7 +1875,7 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv)
         snprintf(what, sizeof what, "making a %llux%u Z buffer", (unsigned long long)rd.Width, rd.Height);
         PresenterGpuFailure(what, hr);
     }
-    d.dsv = dsv != ~0u ? dsv : g_r.nextDsv++;
+    d.dsv = dsv != ~0u ? dsv : AllocDsv();
     D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
@@ -2691,6 +2770,106 @@ void TrimTextures()
     ReleaseLater(std::move(dead));
 }
 
+// Targets and Z buffers are made for each FBP and ZBP the game draws at, and GT4 moves its buffers
+// about between menus, movies and races: kept for the session, the boot and menus alone made 131
+// of them, 8 GB at render scale 6 on a 3440x1440 screen, and a race on top went past the video
+// memory budget (Windows then pages them to system memory: a few frames a second, menus included,
+// until the game was restarted). When they hold more than a share of the budget, those no frame
+// has drawn, read or shown for a while are let go, the longest unused first, with their in-between
+// copies. A draw that later reads one let go sees black: a buffer unused for seconds is one GT4
+// has moved off (it draws a buffer again before showing or reading it).
+void TrimTargets()
+{
+    static uint64_t checked = 0;
+    if (g_r.number < checked + 30) // (twice a second at 60 pictures)
+        return;
+    checked = g_r.number;
+    static const uint64_t budget = [] {
+        const unsigned long long b = PresenterVideoMemoryBudget();
+        return b ? uint64_t(b) : 4ull << 30;
+    }();
+    // GT4_TARGET_MB: the share in MB (test runs)
+    static const uint64_t kMax = getenv("GT4_TARGET_MB") ? uint64_t(atoi(getenv("GT4_TARGET_MB"))) << 20 : budget / 2;
+    const uint64_t kKeep = kMax * 3 / 4;
+    const bool views = (g_r.nextRtv + 16 > kRtvs && g_r.freeRtv.size() < 16) || (g_r.nextDsv + 8 > kDsvs && g_r.freeDsv.size() < 8);
+    const TargetBytes b = CountTargetBytes();
+    if (b.All() <= kMax && !views)
+        return;
+    const uint64_t idle = 600; // pictures (2-10 s: in-between pictures count too; in-flight frames are far fewer)
+    const uint64_t px = uint64_t(Scale()) * ScaleY();
+    struct Old { uint64_t use; uint32_t key; bool z; };
+    static std::vector<Old> order;
+    order.clear();
+    for (const auto& [k, t] : g_r.targets)
+        if (t.lastUse + idle < g_r.number)
+            order.push_back({ t.lastUse, k, false });
+    for (const auto& [k, d] : g_r.depths)
+        if (d.lastUse + idle < g_r.number)
+            order.push_back({ d.lastUse, k, true });
+    std::sort(order.begin(), order.end(), [](const Old& x, const Old& y) { return x.use < y.use; });
+    const uint64_t before = b.All();
+    size_t gone = 0;
+    auto dropTarget = [&](Target& t) {
+        if (!t.tex)
+            return uint64_t(0);
+        const uint64_t n = uint64_t(t.w) * t.h * px * 5;
+        g_r.uploads[g_r.frame].push_back(std::move(t.tex)); // (released once the frame retires)
+        g_r.uploads[g_r.frame].push_back(std::move(t.ab));
+        g_r.deadSrv[g_r.frame].push_back(t.srv);
+        g_r.deadSrv[g_r.frame].push_back(t.abSrv);
+        g_r.freeRtv.push_back(t.rtv);
+        g_r.freeRtv.push_back(t.abRtv);
+        return n;
+    };
+    auto dropDepth = [&](Depth& d) {
+        if (!d.tex)
+            return uint64_t(0);
+        const uint64_t n = uint64_t(d.w) * d.h * px * 4;
+        g_r.uploads[g_r.frame].push_back(std::move(d.tex));
+        g_r.freeDsv.push_back(d.dsv);
+        return n;
+    };
+    uint64_t now = before;
+    for (const Old& o : order)
+    {
+        if (now <= kKeep && !(views && gone < 16))
+            break;
+        const uint32_t i = SlotIndex(o.key, !o.z);
+        if (!o.z)
+        {
+            auto it = g_r.targets.find(o.key);
+            now -= dropTarget(it->second);
+            g_r.targets.erase(it);
+            for (auto* m : { &g_r.snapTargets, &g_r.shadowTargets })
+                if (auto c = m->find(o.key); c != m->end())
+                    now -= dropTarget(c->second.t), m->erase(c);
+            if (i < 512)
+                g_r.targetAt[i] = nullptr, g_r.snapTargetAt[i] = nullptr, g_r.shadowTargetAt[i] = nullptr;
+        }
+        else
+        {
+            auto it = g_r.depths.find(o.key);
+            now -= dropDepth(it->second);
+            g_r.depths.erase(it);
+            for (auto* m : { &g_r.snapDepths, &g_r.shadowDepths })
+                if (auto c = m->find(o.key); c != m->end())
+                    now -= dropDepth(c->second.d), m->erase(c);
+            if (i < 512)
+                g_r.depthAt[i] = nullptr, g_r.snapDepthAt[i] = nullptr, g_r.shadowDepthAt[i] = nullptr;
+        }
+        gone++;
+    }
+    static int told = 0;
+    if (gone && told < 40)
+    {
+        told++;
+        char why[96];
+        snprintf(why, sizeof why, "%zu unused targets and Z buffers let go (%llu MB of %llu)", gone, (unsigned long long)((before - now) >> 20),
+            (unsigned long long)(before >> 20));
+        LogTargetMemory(why);
+    }
+}
+
 void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
 {
     struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; };
@@ -2913,7 +3092,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, bool sync)
                 if (!rb->picked)
                     continue;
                 if (!rb->pickedRtv)
-                    rb->pickedRtv = g_r.nextRtv++;
+                    rb->pickedRtv = AllocRtv();
                 g_r.device->CreateRenderTargetView(rb->picked.Get(), nullptr, Rtv(rb->pickedRtv));
             }
             Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -3512,6 +3691,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     g_r.number++;
     GpuMark(0);
     TrimTextures();
+    TrimTargets();
     PrepareTextures(f, list);
     FinishReadbacks();
     g_r.drawn.clear();
@@ -4040,7 +4220,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             {
                 const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
                 g_replay.tex = Texture2D(kReplayW * kReplayCols, kReplayH * (kReplaySlots / kReplayCols), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
-                g_replay.rtv = g_r.nextRtv++;
+                g_replay.rtv = AllocRtv();
                 g_r.device->CreateRenderTargetView(g_replay.tex.Get(), nullptr, Rtv(g_replay.rtv));
                 g_replay.meta.resize(kReplaySlots);
                 Log("gs renderer: GT4_REPLAY keeps the last %u pictures; F9 writes them", kReplaySlots);
