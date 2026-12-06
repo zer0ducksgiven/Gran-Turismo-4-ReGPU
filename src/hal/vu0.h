@@ -7,6 +7,13 @@
 namespace hal
 {
 void Vif0Data(const uint8_t* data, uint32_t qwc);
+void Vif0Words(const uint32_t* words, uint32_t count); // (a DMA tag's upper half with TTE)
+#if GT4_SPECII
+bool Vif0Stalled();  // at an i bit, waiting for FBRST.STC
+bool Vif0Pending();  // words received and not yet parsed
+void Vif0Resume();   // FBRST.STC
+unsigned Vif0Stops(); // i bits reached so far (each raises the VIF0 interrupt)
+#endif
 // Run the VU0 micro program at byte address `pc` to its end (E bit) on the shared VU0 state.
 void Vu0CallMs(uint32_t pc);
 // The VU0 register file: macro-mode code (recompiled COP2 instructions) and micro programs share

@@ -60,7 +60,7 @@ Hardware is reached only through the HAL, as in retail: GS/VIF/DMA, IOP/SIF, ker
 | A3 | Boundary | Hardware-touching functions census; bridges and reverse bridges generated; unresolved list = 0 |
 | A4 | Link | `gt4pc-specii.exe` links against the shared host and HAL. `LoadGame` takes an ELF and a section table, and `kRamFirst` and the data window come from the image. |
 | A5 | Boot | Title screen from the Spec II disc. Network, DNAS and LGAUD are stubbed. **Reached 2026-12-06.** |
-| A6 | GT Mode | Home, dealer, garage, event entry, race, save and reload, compared with the PCSX2 reference |
+| A6 | GT Mode | Home, dealer, garage, event entry, race, save and reload, compared with the PCSX2 reference. **Functional pass reached 2026-12-06** (section 7); the PCSX2 comparison is still to do. |
 
 ## 5. Ground rules (as in the plan)
 
@@ -68,7 +68,7 @@ Hardware is reached only through the HAL, as in retail: GS/VIF/DMA, IOP/SIF, ker
 - Retail stays untouched: new tools, a new `build/specii/` tree, a new CMake target. Shared HAL changes stay behind the build switch until both targets pass their checks.
 - Retail `race_check` is run on every change to shared code.
 
-## 6. Status (2026-12-06)
+## 6. Status (2026-12-06, title screen)
 
 A5 is reached. `gt4pc-specii.exe` boots the Spec II 1.10 disc through the logo, the intro movie, the memory-card checks, name entry and the "Welcome to Gran Turismo 4 Spec II" notice, and arrives at the spec-II title screen.
 
@@ -89,3 +89,31 @@ Pad route (saved data): Cross at 12, 20, 26, 34, 40 and 46 s; right at 55; Cross
 Open issues:
 - The pre-race loading screen flashes noise for about a second.
 - Syscalls 0x6B and 0x6F are not implemented (each is called once at boot).
+
+## 7. GT Mode (2026-12-06)
+
+Every A6 item works on a copy of a saved card. There is no PCSX2 side-by-side yet.
+- **Dealer:** Used Car Showroom, buying a Honda Civic 1500 3door CX '79, then the autosave.
+- **License Center:** B-1 runs to the finish line and gives the result and Retry.
+- **Event entry:** Beginner Events > Sunday Cup (Autumn Ring Mini Reverse) with the Civic.
+- **Race:** 2 laps, 6 cars, then results, replay, prize (6th place, Cr.300) and the event page. Back on the map, the day counter and credits have moved on, and the autosave writes the card.
+- **Reload:** booting from that card brings back Cr.6,951 and day 4. Home, the garage list and the manual Save from Home (OK, then confirmation) all work.
+
+Runtime pieces this needed:
+- **Spin loops (`E_SPIN`).** clang hoists the load out of a loop that polls a device register, which turns the loop into `jmp .`. One such loop was thread 20's IPU reset wait (0x519800 → 0x516E30), and it made about one boot in five hang. `tools/recomp_full.py` now emits `E_SPIN()` on every backward branch whose loop body has no stores (3542 loops). That is a compiler memory barrier plus `KernelPoll`, so the cooperative kernel can deliver VBLANK and alarms.
+- **VIF0 / DMA channel 0 (`E_SW_IO`).** Spec II's VU0 batch routine (0x0059A3A0, which has no retail twin) does three things:
+  - it kicks a channel-0 chain of UNPACKs with the i bit on each batch's last code;
+  - it waits for the VIF0 interrupt stall (STAT & 0xC00);
+  - it runs `vcallms` and then writes FBRST = STC.
+
+  So in functions that build a `0x1000xxxx` address, the translator wraps each `sw` in `E_SW_IO`. A store to the VIF0 registers or the channel-0 page calls `gt4_vif0_store`, which drives a resumable channel-0 tag walker (src/hal/dmac.cpp, `GT4_SPECII`) on the game's own thread:
+  - the walker stops at an i-bit code;
+  - `hal::Vif0Interrupt` sets STAT, CODE and FBRST and raises INTC 4;
+  - STC resumes the walk, and the end of the chain raises the channel-0 DMAC interrupt.
+
+  VIF0 also gained the generic UNPACK formats, TTE delivery of the tag's upper half, and a pending buffer, so MPG data split across REF blocks stays with its code.
+- **Autodrive.** `GT4_AUTODRIVE=1` gives the player's car to the B-spec driver, as in retail. It is a wrapper in `src/specii/rt/race.c` around 0x0020F8B0 (`getEachEntrantInfo_TypicalRace`), listed in `host_overrides.txt`.
+
+Pad routes, with `MC` set to a card holding the Civic save. Cross at 12 s skips the movie. With this save, Cross at about 28 s enters the License Center, which is where the map cursor resumes.
+- **Sunday Cup:** `12:cross,26:down,28:cross,31:triangle,35:right,38:cross,43:cross,48:cross`, then Cross every 4 s from 52 to 76 s. The race starts at about 95 s, and with `GT4_AUTODRIVE=1` it finishes at about 225 s. Cross at 230 and 236 s, Start at 250 s (leaves the replay), Cross at 262 s (prize OK), then Triangle to go back to the map.
+- **Home:** `12:cross,26:down,30:up,32:cross`. Garage is the default icon. Save is `right, down, down, down, cross`.

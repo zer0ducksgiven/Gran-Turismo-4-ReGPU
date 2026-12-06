@@ -83,6 +83,10 @@ typedef struct EeCtx {
 
 /* A jump to another translated function that ends the current one: a guaranteed tail call (same signature) */
 #define E_TAIL(fn)  do { __attribute__((musttail)) return fn(c); } while (0)
+/* The back edge of a loop that stores nothing (tools/recomp_full.py spin_loop): memory is read afresh
+   each time round, and pending interrupts run (rt/specii_rt.c), as on the EE where they preempt. */
+void gt4s_spin(EeCtx *c);
+#define E_SPIN()    do { __asm__ volatile("" ::: "memory"); gt4s_spin(c); } while (0)
 
 #define GP(n)   (c->gpr[n].d[0])
 #define GPH(n)  (c->gpr[n].d[1])
@@ -314,6 +318,10 @@ GT4S_INLINE void e_divu(uint64_t *hi, uint64_t *lo, uint32_t a, uint32_t b)
 #define E_SB(t, s, o)   (*(uint8_t *)E_PTR(E_EA(s, o)) = (uint8_t)GP(t))
 #define E_SH(t, s, o)   (*(uint16_t *)E_PTR(E_EA(s, o)) = (uint16_t)GP(t))
 #define E_SW(t, s, o)   (*(uint32_t *)E_PTR(E_EA(s, o)) = (uint32_t)GP(t))
+/* sw in a function that addresses the device registers: a store into VIF0's (0x10003800-0x10003BFF)
+   or to channel 0's CHCR is reported: VIF0 runs then (hal/dmac.cpp Ch0Service), as the hardware would */
+void gt4s_io_store(EeCtx *c, uint32_t addr);
+#define E_SW_IO(t, s, o) do { const uint32_t a_ = E_EA(s, o); E_SW(t, s, o);     if ((a_ & 0x1FFFFC00u) == 0x10003800u || (a_ & 0x1FFFFFF0u) == 0x10008000u) gt4s_io_store(c, a_ & 0x1FFFFFFFu); } while (0)
 #define E_SD(t, s, o)   (*(uint64_t *)E_PTR(E_EA(s, o)) = GP(t))
 
 /* lwl/lwr/swl/swr/ldl/ldr/sdl/sdr (little endian), as PCSX2 */

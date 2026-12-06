@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -133,10 +134,20 @@ void Deliver(int channel, const uint8_t* data, uint32_t qwc)
 
 void RunChannelLocked(int ch);
 std::atomic<bool> g_chBusy[10];
+#if GT4_SPECII
+void Ch0Service();
+#endif
 // One walker per channel: the DMA thread and a stalled channel's service loop both start
 // transfers, and two of them on one chain would interleave its packets.
 void RunChannel(int ch)
 {
+#if GT4_SPECII
+    if (ch == 0)
+    {
+        Ch0Service();
+        return;
+    }
+#endif
     if (g_chBusy[ch].exchange(true))
         return;
     if (Reg(kChannelBase[ch] + CHCR) & 0x100)
@@ -203,6 +214,10 @@ void RunChannelLocked(int ch)
             Reg(base + CHCR) = (Reg(base + CHCR) & 0xFFFF) | uint32_t(tag & 0xFFFF0000);
             if (tte && ch == 1)
                 hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
+#if GT4_SPECII
+            if (tte && ch == 0)
+                hal::Vif0Words(reinterpret_cast<const uint32_t*>(tagp + 8), 2);
+#endif
             bool end = false;
             const bool isRef = id == 0 || id == 3 || id == 4;
             if (ch == 1 && isRef)
@@ -399,3 +414,163 @@ extern "C" void gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
         hal::DmacIdle(spins);
     }
 }
+
+#if GT4_SPECII
+// Channel 0 (VIF0) in the Spec II build. Spec II's own VU0 code sends chains whose UNPACKs carry
+// the i bit: VIF0 stops at each, the game polls STAT, runs a VU0 program over the data and writes
+// FBRST.STC, then polls again for the next batch, and after the last starts the next chain at once.
+// On the hardware the chain runs to the next stop as fast as the EE can look, so here it runs on
+// whichever thread moves it: the game's own stores to CHCR and FBRST (src/specii E_SW_IO,
+// gt4_vif0_store), or this DMA thread for a start or resume it sees first. VIF0 only writes VU0
+// memory, so running it on the game's thread is safe; the lock keeps one walker.
+namespace
+{
+std::recursive_mutex g_ch0m;
+struct Ch0Walk
+{
+    bool active = false, done = false;
+    uint32_t tadr = 0, stack[2] = {};
+    int sp = 0;
+    bool tte = false, tie = false;
+} g_c0;
+
+bool g_c0Ended = false; // (raised once the lock is let go: RaiseDmac takes the kernel's)
+void Ch0Finish()
+{
+    constexpr uint32_t base = 0x10008000u;
+    Reg(base + TADR) = g_c0.tadr;
+    Reg(base + QWC) = 0;
+    Reg(base + CHCR) &= ~0x100u;
+    g_c0.active = false;
+    g_c0Ended = true;
+}
+
+// on to the next stop: an i bit, or the end of the chain
+void Ch0Step()
+{
+    constexpr uint32_t base = 0x10008000u;
+    if (hal::Vif0Stalled())
+        return;
+    for (int guard = 0; g_c0.active && !g_c0.done && guard < 1 << 16; guard++)
+    {
+        const uint8_t* tagp = Source(g_c0.tadr, false);
+        if (!tagp)
+        {
+            Log("dmac: channel 0 tag address %08X outside RAM, stopping", g_c0.tadr);
+            g_c0.done = true;
+            break;
+        }
+        uint64_t tag;
+        memcpy(&tag, tagp, 8);
+        const uint32_t qwc = uint32_t(tag & 0xFFFF), addr = uint32_t((tag >> 32) & 0x7FFFFFF0);
+        const int id = int((tag >> 28) & 7);
+        const bool irq = (tag >> 31) & 1, spr = (tag >> 63) & 1;
+        Reg(base + CHCR) = (Reg(base + CHCR) & 0xFFFF) | uint32_t(tag & 0xFFFF0000);
+        if (g_c0.tte)
+            hal::Vif0Words(reinterpret_cast<const uint32_t*>(tagp + 8), 2);
+        switch (id)
+        {
+        case 0: hal::Vif0Data(DataSource(addr, spr), qwc); g_c0.done = true; break;
+        case 1: hal::Vif0Data(tagp + 16, qwc); g_c0.tadr += 16 + qwc * 16; break;
+        case 2: hal::Vif0Data(tagp + 16, qwc); g_c0.tadr = addr; break;
+        case 3: case 4: hal::Vif0Data(DataSource(addr, spr), qwc); g_c0.tadr += 16; break;
+        case 5:
+            hal::Vif0Data(tagp + 16, qwc);
+            if (g_c0.sp < 2)
+                g_c0.stack[g_c0.sp++] = g_c0.tadr + 16 + qwc * 16;
+            g_c0.tadr = addr;
+            break;
+        case 6:
+            hal::Vif0Data(tagp + 16, qwc);
+            if (g_c0.sp > 0)
+                g_c0.tadr = g_c0.stack[--g_c0.sp];
+            else
+                g_c0.done = true;
+            break;
+        default: hal::Vif0Data(tagp + 16, qwc); g_c0.done = true; break;
+        }
+        if (irq && g_c0.tie)
+            g_c0.done = true;
+        if (hal::Vif0Stalled())
+            return;
+    }
+    if (g_c0.active && g_c0.done && !hal::Vif0Stalled())
+        Ch0Finish();
+}
+
+void Ch0Run();
+// Interrupts are raised after the lock is let go: the kernel's lock is taken there, and a handler
+// running under it may itself store to FBRST. The DMA thread only tries the lock (the game's
+// thread is moving channel 0 then).
+void Ch0Service(bool wait)
+{
+    std::unique_lock lock(g_ch0m, std::defer_lock);
+    if (wait)
+        lock.lock();
+    else if (!lock.try_lock())
+        return;
+    const unsigned stops = hal::Vif0Stops();
+    g_c0Ended = false;
+    Ch0Run();
+    const bool ended = g_c0Ended, stopped = hal::Vif0Stops() != stops;
+    lock.unlock();
+    if (stopped)
+        hal::RaiseIntc(hal::kIntcVif0);
+    if (ended)
+    {
+        hal::DmacStatusRaise(1u << 0);
+        g_transfers++;
+        hal::RaiseDmac(0);
+    }
+}
+void Ch0Service() { Ch0Service(false); }
+
+void Ch0Run()
+{
+    constexpr uint32_t base = 0x10008000u;
+    if (g_c0.active)
+    {
+        if (hal::Vif0Stalled() && (Reg(0x10003810u) & 8u))
+            hal::Vif0Resume();
+        Ch0Step();
+        return;
+    }
+    const uint32_t chcr = Reg(base + CHCR);
+    if (!(chcr & 0x100u))
+        return;
+    if (hal::Vif0Stalled() && (Reg(0x10003810u) & 8u))
+        hal::Vif0Resume(); // (a stop left from a transfer that ended at its i bit)
+    static const bool vif0Log = getenv("GT4_VIF0_LOG") != nullptr;
+    if (vif0Log)
+        Log("dmac: channel 0 chcr %08X madr %08X qwc %u tadr %08X", chcr, Reg(base + MADR), Reg(base + QWC) & 0xFFFF, Reg(base + TADR));
+    g_c0 = {};
+    g_c0.active = true;
+    const uint32_t qwc = Reg(base + QWC) & 0xFFFF;
+    if (((chcr >> 2) & 3) == 1) // chain
+    {
+        g_c0.tadr = Reg(base + TADR);
+        g_c0.sp = (chcr >> 4) & 3;
+        g_c0.tte = (chcr >> 6) & 1;
+        g_c0.tie = (chcr >> 7) & 1;
+        if (qwc)
+            hal::Vif0Data(Source(Reg(base + MADR), false), qwc);
+    }
+    else
+    {
+        hal::Vif0Data(DataSource(Reg(base + MADR), false), qwc);
+        Reg(base + MADR) += qwc * 16;
+        g_c0.tadr = Reg(base + TADR);
+        g_c0.done = true;
+    }
+    Reg(base + QWC) = 0;
+    Ch0Step();
+}
+}
+
+// The game stored to a VIF0 register or to channel 0's CHCR (src/specii E_SW_IO)
+extern "C" void gt4_vif0_store(uint32_t addr)
+{
+    if (addr == 0x10003810u || addr == 0x10008000u)
+        Ch0Service(true);
+}
+#endif

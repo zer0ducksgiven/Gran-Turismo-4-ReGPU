@@ -63,6 +63,7 @@ extern "C" uint64_t gt4s_bus_cycles(void)
     return uint64_t(double(now.QuadPart) * (147456000.0 / double(freq.QuadPart)));
 }
 extern "C" uint32_t gt4s_host_tid(void) { return GetCurrentThreadId(); }
+extern "C" void gt4_kernel_poll(void) { hal::KernelPoll(); }
 extern "C" void gt4s_fatal(const char* what, uint32_t a, uint32_t b) { Fatal("specii: %s (%08X %08X)", what, a, b); }
 
 // --- what host code expects of the game module (src/hal/game.cpp in the retail build) ---------------

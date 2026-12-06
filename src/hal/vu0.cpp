@@ -6,10 +6,14 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
+#include "hal/dmac.h"
+#include "hal/kernel.h"
 #include "hal/memory.h"
 #include "host/log.h"
 
@@ -62,6 +66,97 @@ void Unpack(uint32_t code, const uint32_t* p)
     }
 }
 
+#if GT4_SPECII
+// Every UNPACK form (Spec II's own VU0 code sends V3-32 with STMASK write protection and more):
+// mask, offset/difference modes, skipping and filling writes, as VIF1 does (vu1.cpp UnpackGeneric).
+// VIF0 has no double buffer, so FLG adds nothing.
+uint32_t Field0(const uint8_t* src, uint32_t vl, uint32_t idx, bool usn)
+{
+    switch (vl)
+    {
+    case 0: { uint32_t v; memcpy(&v, src + idx * 4, 4); return v; }
+    case 1: { uint16_t v; memcpy(&v, src + idx * 2, 2); return usn ? v : uint32_t(int32_t(int16_t(v))); }
+    default: { const uint8_t v = src[idx]; return usn ? v : uint32_t(int32_t(int8_t(v))); }
+    }
+}
+void UnpackAny(uint32_t code, const uint32_t* payload)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, num = (code >> 16 & 0xFF) ? (code >> 16 & 0xFF) : 256;
+    const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3;
+    const bool masked = cmd & 0x10, usn = code & 0x4000;
+    uint32_t addr = code & 0x3FF;
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(payload);
+    const uint32_t bytesPer = vn == 3 && vl == 3 ? 2 : (4u >> vl) * (vn + 1);
+    const uint32_t cl = g_v.cl, wl = g_v.wl ? g_v.wl : 1;
+    uint32_t cycle = 0, consumed = 0;
+    for (uint32_t n = 0; n < num; n++)
+    {
+        uint32_t v[4] = {};
+        const bool fill = wl > cl && cycle >= cl;
+        if (!fill)
+        {
+            const uint8_t* e = src + consumed++ * bytesPer;
+            if (vn == 3 && vl == 3)
+            {
+                uint16_t c;
+                memcpy(&c, e, 2);
+                v[0] = (c & 0x1F) << 3; v[1] = (c >> 5 & 0x1F) << 3; v[2] = (c >> 10 & 0x1F) << 3; v[3] = (c >> 15 & 1) << 7;
+            }
+            else
+            {
+                for (uint32_t j = 0; j <= vn; j++)
+                    v[j] = Field0(e, vl, j, usn);
+                if (vn == 0) v[1] = v[2] = v[3] = v[0];
+                else if (vn == 1) { v[2] = v[0]; v[3] = v[1]; }
+                else if (vn == 2) v[3] = 0;
+            }
+        }
+        uint32_t* dst = reinterpret_cast<uint32_t*>(Ptr(kVu0Data + (addr & 0xFF) * 16));
+        const uint32_t row = cycle < 3 ? cycle : 3;
+        for (uint32_t j = 0; j < 4; j++)
+        {
+            uint32_t m = masked ? (g_v.mask >> (row * 8 + j * 2) & 3) : 0;
+            if (fill && m == 0)
+                m = 1;
+            switch (m)
+            {
+            case 0:
+                if (g_v.mode == 1) dst[j] = v[j] + g_v.row[j];
+                else if (g_v.mode == 2) dst[j] = g_v.row[j] = v[j] + g_v.row[j];
+                else dst[j] = v[j];
+                break;
+            case 1: dst[j] = g_v.row[j]; break;
+            case 2: dst[j] = g_v.col[row]; break;
+            default: break;
+            }
+        }
+        addr++;
+        if (++cycle == wl)
+        {
+            if (cl > wl)
+                addr += cl - wl;
+            cycle = 0;
+        }
+    }
+}
+
+// A VIFcode with the i bit: VIF0 stops after it (STAT.VIS and INT, CODE = the VIFcode) and raises
+// the VIF0 interrupt; it goes on when the game writes FBRST.STC (Vif0Resume). Spec II's VU0
+// batches (0x0059A3A0) poll STAT for it, run a VU0 program over the data, then resume VIF0 for the
+// next batch. Parsing stops there; the words after it wait in g_vif0Pend (dmac.cpp Ch0Service).
+volatile uint32_t& Io0(uint32_t a) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(a)); }
+bool g_vif0Stalled = false;
+unsigned g_vif0Stops = 0;
+void Vif0Interrupt(uint32_t code)
+{
+    Io0(0x10003810u) = 0;   // FBRST
+    Io0(0x10003880u) = code; // CODE
+    Io0(0x10003800u) |= 0xC00u; // STAT: VIS, INT
+    g_vif0Stalled = true;
+    g_vif0Stops++; // (the caller raises the VIF0 interrupt once it has let go of channel 0)
+}
+#endif
+
 void DumpMicro()
 {
     // GT4_VU0_DUMP=path: write VU0 micro memory there after each upload (tools/vu1_translate.py
@@ -101,17 +196,38 @@ void Vu0CallMs(uint32_t pc)
     v.vf[0].f[3] = 1.0f;
 }
 
-void Vif0Data(const uint8_t* data, uint32_t qwc)
+#if GT4_SPECII
+// A command's payload may come in a later transfer than its VIFcode (an MPG in a DMA tag's upper
+// half, its code in the REF'd block): the words not yet parsed wait here.
+std::vector<uint32_t> g_vif0Pend;
+#endif
+
+void Vif0Words(const uint32_t* in, uint32_t count)
 {
-    const uint32_t* w = reinterpret_cast<const uint32_t*>(data);
-    const uint32_t n = qwc * 4;
+#if GT4_SPECII
+    static const bool g_vif0Log = getenv("GT4_VIF0_LOG") != nullptr;
+    if (g_vif0Pend.size() > 65536)
+    {
+        Log("vif0: %u words waiting on one command: dropped", unsigned(g_vif0Pend.size()));
+        g_vif0Pend.clear();
+    }
+    g_vif0Pend.insert(g_vif0Pend.end(), in, in + count);
+    if (g_vif0Stalled)
+        return;
+    const uint32_t* w = g_vif0Pend.data();
+    const uint32_t n = uint32_t(g_vif0Pend.size());
+    uint32_t done = 0;
+#else
+    const uint32_t* w = in;
+    const uint32_t n = count;
+#endif
     for (uint32_t i = 0; i < n;)
     {
         const uint32_t code = w[i++];
         const uint32_t cmd = code >> 24 & 0x7F, imm = code & 0xFFFF;
         const uint32_t len = PayloadWords(code);
         if (i + len > n)
-            break; // a command split across transfers: not seen from GT4
+            break; // a command split across transfers (retail GT4 does not; Spec II: kept for the next)
         const uint32_t* p = w + i;
         switch (cmd)
         {
@@ -133,7 +249,11 @@ void Vif0Data(const uint8_t* data, uint32_t qwc)
         }
         default:
             if (cmd >= 0x60)
+#if GT4_SPECII
+                UnpackAny(code, p);
+#else
                 Unpack(code, p);
+#endif
             else
             {
                 static uint32_t warned = 0;
@@ -145,9 +265,41 @@ void Vif0Data(const uint8_t* data, uint32_t qwc)
             }
         }
         i += len;
+#if GT4_SPECII
+        done = i;
+        if (g_vif0Log)
+            Log("vif0: %08X (%u words)", code, len);
+        if (code & 0x80000000u)
+        {
+            Vif0Interrupt(code);
+            break;
+        }
+#endif
     }
+#if GT4_SPECII
+    g_vif0Pend.erase(g_vif0Pend.begin(), g_vif0Pend.begin() + done);
+#endif
+}
+
+void Vif0Data(const uint8_t* data, uint32_t qwc) { Vif0Words(reinterpret_cast<const uint32_t*>(data), qwc * 4); }
+}
+
+#if GT4_SPECII
+namespace hal
+{
+bool Vif0Stalled() { return g_vif0Stalled; }
+bool Vif0Pending() { return !g_vif0Pend.empty(); }
+unsigned Vif0Stops() { return g_vif0Stops; }
+// FBRST.STC: clear the stall and parse on (to the next i bit, or the end of the words on hand)
+void Vif0Resume()
+{
+    Io0(0x10003800u) &= ~0xC00u;
+    Io0(0x10003810u) = 0;
+    g_vif0Stalled = false;
+    Vif0Words(nullptr, 0);
 }
 }
+#endif
 
 // The recompiled EE code (src/game/runtime/recomp_gen.c) reaches VU0 through these.
 extern "C" hal::Vu1* gt4_vu0 = &hal::Vu0();

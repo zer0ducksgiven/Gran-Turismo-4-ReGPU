@@ -282,3 +282,20 @@ void gt4s_describe_host(uint32_t tid)
         gt4_dbg("specii:     last syscalls:%s", line);
     }
 }
+
+/* E_SPIN: a thread polling memory or a device register. Interrupts run at kernel calls here, so a poll
+   without one would hold off the VBLANK and every other handler it may be waiting on. */
+extern void gt4_kernel_poll(void);
+void gt4s_spin(EeCtx *c)
+{
+    (void)c;
+    gt4_kernel_poll();
+}
+
+/* E_SW_IO: a store into VIF0's registers (hal/vu0.cpp acts on FBRST.STC) */
+extern void gt4_vif0_store(uint32_t addr);
+void gt4s_io_store(EeCtx *c, uint32_t addr)
+{
+    (void)c;
+    gt4_vif0_store(addr);
+}

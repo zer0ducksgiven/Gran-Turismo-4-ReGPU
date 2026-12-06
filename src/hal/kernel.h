@@ -6,7 +6,7 @@
 namespace hal
 {
 // INTC causes
-constexpr int kIntcGs = 0, kIntcSbus = 1, kIntcVblankStart = 2, kIntcVblankEnd = 3, kIntcVif1 = 5;
+constexpr int kIntcGs = 0, kIntcSbus = 1, kIntcVblankStart = 2, kIntcVblankEnd = 3, kIntcVif0 = 4, kIntcVif1 = 5;
 // The calling render thread gets a physical core to itself (rank 0 VU1, 1 GS back, 2 GS front): the
 // rank-th core from the last, its first logical processor for this thread, and both kept from the
 // process's other threads (CPU sets), so no busy thread of ours shares it through SMT (VU1 ran ~40%

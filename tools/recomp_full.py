@@ -253,6 +253,7 @@ class Stats:
         self.dyn_calls = 0
         self.direct_calls = 0
         self.tail_edges = 0
+        self.spin_loops = 0
         self.fallthrough_edges = 0
         self.mnemonics = Counter()
         self.entries_extra = 0
@@ -335,6 +336,8 @@ class Xlat:
             m, ty = LOADS[mn]
             return [f"{m}({rt}, {rs}, {simm});"] if rt else [f"E_LOAD0({ty}, {rs}, {simm});"]
         if mn in STORES:
+            if mn == "sw" and getattr(self, "hw_stores", False):
+                return [f"E_SW_IO({rt}, {rs}, {simm});"]
             return [f"{STORES[mn]}({rt}, {rs}, {simm});"]
         if mn in UNALIGNED:
             if mn in UNALIGNED_LOAD and not rt:
@@ -780,12 +783,28 @@ class Translator:
         """the statement that continues execution at tgt"""
         if tgt in fn.F:
             labels.add(tgt)
+            if tgt <= pc and self.spin_loop(tgt, pc):
+                self.st.spin_loops += 1
+                return f"{{ E_SPIN(); goto L_{tgt:08X}; }}"
             return f"goto L_{tgt:08X};"
         if tgt in self.entries:
             self.st.tail_edges += 1
             return f"E_TAIL(f_{tgt:08X});"
         self.st.bad_targets.append((pc, tgt, "jump"))
         return f"{{ gt4s_bad_jump(c, 0x{pc:08X}, 0x{tgt:08X}); return; }}"
+
+    STORES = {"sb", "sh", "sw", "sd", "sq", "swl", "swr", "sdl", "sdr", "swc1", "sdc1", "sqc2"}
+
+    def spin_loop(self, tgt, pc):
+        """A backward branch at pc to tgt whose body stores nothing: a poll of a device register or of a
+        flag an interrupt handler or another thread sets. Its loads must be redone every time round (clang
+        otherwise hoists them and makes `jmp .` of the loop), and interrupts must get their chance to run
+        (here they run only at a thread's kernel calls)."""
+        for a in range(tgt, pc + 8, 4):
+            w = self.p.w(a)
+            if w and mnemonic(w) in self.STORES:
+                return False
+        return True
 
     def call_stmt(self, pc, tgt):
         if tgt in SETJMP_ADDRS and tgt in self.entries:
@@ -880,6 +899,10 @@ class Translator:
     def function_text(self, fn):
         """C source (list of lines) of one function and its entry stubs; leaves the flags in self.x.flags"""
         self.x.flags = set()
+        # a function that makes a 0x1000xxxx base may store to the device registers: its sw go through
+        # E_SW_IO, which tells the runtime of a write that the hardware acts on at once (VIF0 FBRST)
+        self.x.hw_stores = any((self.p.w(a) >> 16) in (0x3C00 | r for r in range(32)) and (self.p.w(a) & 0xFFFF) == 0x1000
+                               and (self.p.w(a) >> 26) == 0x0F for a in fn.F if self.p.w(a))
         extra = sorted(self.extra.get(fn.start, ()))
         labels = set(fn.labels) | set(extra)
         units = []
@@ -1003,6 +1026,7 @@ def write_report(tr, outdir, files, flags, t_translate):
     L.append(f"direct calls f_X(c)          : {st.direct_calls}")
     L.append(f"calls through gt4s_call      : {st.dyn_calls} (jalr and calls to addresses without an entry)")
     L.append(f"tail edges (E_TAIL)          : {st.tail_edges} jumps + {st.fallthrough_edges} fall-through")
+    L.append(f"spin loops (E_SPIN)          : {st.spin_loops}")
     L.append(f"jump tables used             : {st.tables_used} ({st.table_entries} distinct targets)")
     L.append(f"jr through register, run-time dispatch (gt4s_jump): {len(st.unresolved_jr)} at {' '.join('%08X' % a for a in sorted(st.unresolved_jr))}")
     L.append(f"jr of a copy of $ra (returns): {len(st.ra_copy_jr)} at {' '.join('%08X' % a for a in sorted(st.ra_copy_jr))}")

@@ -32,3 +32,6 @@
 
 # longjmp: the guest restore, then a host unwind to the setjmp call site (rt/sdk.c, SETJMP_ADDRS)
 005D6EF0  # longjmp(buf, value)
+
+# Race debug switches (rt/race.c)
+0020F8B0  # getEachEntrantInfo_TypicalRace: GT4_AUTODRIVE
