@@ -63,6 +63,32 @@ fs::path Root()
     return root;
 }
 
+// The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file
+// takes its size in whole clusters, each directory a cluster per two entries ("." and ".." too);
+// the root's first cluster is part of the empty card. (The game shows this as "KB free".)
+int32_t FreeClusters()
+{
+    std::error_code ec;
+    int64_t used = 0;
+    const auto dirClusters = [](int64_t entries) { return (entries + 2 + 1) / 2; };
+    int64_t rootEntries = 0;
+    for (const auto& e : fs::directory_iterator(Root(), ec))
+    {
+        rootEntries++;
+        if (e.is_directory(ec))
+        {
+            int64_t n = 0;
+            for (const auto& f : fs::directory_iterator(e.path(), ec))
+                n++, used += f.is_regular_file(ec) ? (int64_t(f.file_size(ec)) + 1023) / 1024 : 0;
+            used += dirClusters(n);
+        }
+        else
+            used += (int64_t(e.file_size(ec)) + 1023) / 1024;
+    }
+    used += dirClusters(rootEntries) - 1;
+    return int32_t(std::max<int64_t>(0, 8000 - used));
+}
+
 // a card path (absolute, or relative to the current directory) as a normalised card path
 std::string CardPath(const char* name)
 {
@@ -373,7 +399,7 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
         {
             uint32_t* out = reinterpret_cast<uint32_t*>(hal::Ptr(scratch));
             out[0] = port == 0 ? 2 : 0;    // type: 2 = PS2 card
-            out[1] = port == 0 ? 8000 : 0; // free clusters
+            out[1] = port == 0 ? FreeClusters() : 0; // free clusters
             out[36] = port == 0 ? 1 : 0;   // formatted
         }
         // -1 the first time (a new formatted card was inserted), then 0 (same card); -10 for

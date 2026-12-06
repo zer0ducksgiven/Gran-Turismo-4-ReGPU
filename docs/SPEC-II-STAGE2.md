@@ -149,3 +149,6 @@ Fixed:
 - **License Analyzer graph.** It showed stale pictures in every other 64-pixel column and had no grid lines. There were two causes:
   - The graph buffer (frame 6720, 640x256) is cleared by 64-wide sprites on every other page column, with the Z buffer at 6752, one page into the frame. On the GS their Z24 = 0 writes clear the columns in between. `ZInFrameWrites` (gs.cpp, `GT4_SPECII`) adds those Z writes as colour sprites, page by page. It covers sprites with Z written, ZTST ALWAYS, and Z 1..FBW pages into the frame.
   - The renderer did not draw lines (PRIM 1 and 2) at all. They are now quads one GS pixel wide across the major axis. Retail race_check still passes.
+- **Memory card free space.** Photo Lab showed 7998KB free where PCSX2 shows 6436KB. The card's GetInfo always answered 8000 free clusters. `iop_mc.cpp` now counts the card folder: files in whole 1 KB clusters, directories at a cluster per two entries. This is shared code, so retail saves see it too.
+
+Also the same as PCSX2: Diary, Photo Lab, the Early 90s Used Car Showroom and its car page, Spec II's Power and Speed page, the Jukebox library, and the Event Synthesizer's "International B License required" error.
