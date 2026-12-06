@@ -57,3 +57,6 @@ ui/mMBox/mMBox__doRenderChildren.cpp
 libstream/unit_0057A128/func_005869A8.c
 libstream/unit_0057A128/func_005898C0.c
 race/unit_00378778/func_0037DC78.cpp
+# Its member structs (bool visible : 8 over char arrays) are 1-byte aligned natively, so every member
+# after the first sits at the wrong offset and the tachometer's table is never set (race HUD crash).
+race/RaceSimplePanel/RaceSimplePanel__structor_1.cpp

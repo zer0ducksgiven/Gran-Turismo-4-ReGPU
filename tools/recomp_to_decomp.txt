@@ -49,7 +49,6 @@
 00392640 func_00392640
 00395078 func_00395078
 00396298 func_00396298
-003A7538 RaceSimplePanel__structor_1
 003A7AB8 RaceSimplePanel__setLocation
 003AB570 RaceSimpleBarMeter__render_bar
 003C8668 func_003C8668
