@@ -488,6 +488,9 @@ int CreateThreadK(const ThreadParam* p)
 DWORD WINAPI ThreadMain(void* param)
 {
     gt4_fpe_thread_init();
+    // room for the crash handler's log after a stack overflow (else a second fault ends the process unlogged)
+    ULONG guarantee = 64 * 1024;
+    SetThreadStackGuarantee(&guarantee);
     const int id = int(uintptr_t(param));
     Thread* t;
     {

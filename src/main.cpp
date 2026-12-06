@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "disc/core_gt4.h"
 #include "disc/iso9660.h"
@@ -1069,6 +1070,8 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
             DWORD(info->ExceptionRecord->ExceptionInformation[1]));
     Log("crash: eax %08lX ebx %08lX ecx %08lX edx %08lX esi %08lX edi %08lX ebp %08lX esp %08lX", c->Eax, c->Ebx, c->Ecx, c->Edx,
         c->Esi, c->Edi, c->Ebp, c->Esp);
+    // the dumps below read through the registers and the stack and can fault again: keep these lines
+    LogFlush();
     // Game memory around each register that points into EE RAM.
     {
         const DWORD regs[] = { c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp };
@@ -1143,6 +1146,23 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         }
     }
     Log("crash: stack%s", trace.c_str());
+    if (code == EXCEPTION_STACK_OVERFLOW)
+    {
+        // what recursed: the code addresses nearest the stack base (the outermost frames) and their count
+        const DWORD* base = reinterpret_cast<const DWORD*>(uintptr_t(reinterpret_cast<const DWORD*>(NtCurrentTeb())[1]));
+        std::vector<DWORD> all;
+        for (const DWORD* p = sp; p < base; p++)
+            if (*p >= 0x60001000 && *p < 0x64000000)
+                all.push_back(*p);
+        std::string outer;
+        for (size_t i = all.size() > 64 ? all.size() - 64 : 0; i < all.size(); i++)
+        {
+            char buf[16];
+            snprintf(buf, sizeof(buf), " %08lX", all[i]);
+            outer += buf;
+        }
+        Log("crash: %zu code addresses on the stack; outermost%s", all.size(), outer.c_str());
+    }
     LogFlush();
     ExitProcess(0xDEAD);
 }

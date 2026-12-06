@@ -537,6 +537,53 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
 
 // The back thread's part of a drawing kick: the primitive into the frame being built, its texture
 // as local memory holds it now, the pages it draws into
+void BackPrim(const hal::GsPrim& src);
+#if GT4_SPECII
+// A sprite whose Z buffer starts a few pages into its own frame buffer writes its Z into the frame
+// buffer's pages that far on (GS memory is one): Spec II's license Analyzer clears its 640x256 graph
+// buffer (frame 6720, Z 6752) with 64-wide sprites on every other page column, and their Z24 = 0
+// clears the columns between. The renderer keeps Z apart, so those writes go in as colour sprites
+// (the Z value as RGB(A); Z24 leaves alpha), page by page, where the sprite's own colour is not.
+void ZInFrameWrites(const hal::GsPrim& src)
+{
+    const uint32_t fbp = uint32_t(src.frame & 0x1FF), fbw = uint32_t((src.frame >> 16) & 0x3F), zp = uint32_t(src.zbuf & 0x1FF);
+    const uint32_t zpsm = uint32_t((src.zbuf >> 24) & 0xF), fpsm = uint32_t((src.frame >> 24) & 0x3F);
+    if (src.type != 6 || ((src.zbuf >> 32) & 1) || fbw < 2 || zp <= fbp || zp - fbp >= fbw || (zpsm != 0 && zpsm != 1) ||
+        (fpsm != 0 && fpsm != 1) || (src.test & 0x70000) != 0x30000) // ZTE on, ZTST ALWAYS: Z written whatever was there
+        return;
+    const uint32_t d = zp - fbp;
+    // (pixel x covers [x - 0.5, x + 0.5): GT4's sprites run from -0.5, pages from 64 n - 0.5)
+    const float sx0 = float(src.scissor & 0x7FF) - 0.5f, sx1 = float((src.scissor >> 16) & 0x7FF) + 0.5f;
+    const float sy0 = float((src.scissor >> 32) & 0x7FF) - 0.5f, sy1 = float((src.scissor >> 48) & 0x7FF) + 0.5f;
+    const float x0 = std::max(std::min(src.v[0].x, src.v[1].x), sx0), x1 = std::min(std::max(src.v[0].x, src.v[1].x), sx1);
+    const float y0 = std::max(std::min(src.v[0].y, src.v[1].y), sy0), y1 = std::min(std::max(src.v[0].y, src.v[1].y), sy1);
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    const uint32_t z = src.v[1].z;
+    hal::GsPrim q;
+    CopyFixed<sizeof q>(&q, &src);
+    q.prim &= ~((1u << 4) | (1u << 5) | (1u << 6) | (1u << 7)); // no texture, fog, blending or antialiasing
+    q.zbuf |= 1ull << 32;                                        // (the Z buffer itself: no write)
+    q.test = 0x30000;
+    q.scissor = 0x07FF000007FF0000ull; // (the rectangles are exact; one scissor serves a run of them)
+    q.frame = (q.frame & 0xFFFFFFFFull) | (zpsm == 1 ? 0xFF000000ull << 32 : 0);
+    q.tex = q.fbTex = -1, q.memIdxFbp = q.memClutFbp = -1, q.memIdx = q.memPal = -1;
+    q.v[0].rgba = q.v[1].rgba = zpsm == 1 ? (z & 0xFFFFFF) | 0x80000000u : z;
+    for (uint32_t py = uint32_t(int32_t(y0 + 0.5f)) / 32; float(py * 32) - 0.5f < y1; py++)
+        for (uint32_t px = uint32_t(int32_t(x0 + 0.5f)) / 64; float(px * 64) - 0.5f < x1 && px < fbw; px++)
+        {
+            const uint32_t t = py * fbw + px + d, tx = t % fbw, ty = t / fbw;
+            const float dx = float(tx * 64) - float(px * 64), dy = float(ty * 32) - float(py * 32);
+            const float cx0 = std::max(x0, float(px * 64) - 0.5f) + dx, cx1 = std::min(x1, float(px * 64 + 64) - 0.5f) + dx;
+            const float cy0 = std::max(y0, float(py * 32) - 0.5f) + dy, cy1 = std::min(y1, float(py * 32 + 32) - 0.5f) + dy;
+            if (cx0 >= cx1 || cy0 >= cy1 || (cx0 < x1 && cx1 > x0 && cy0 < y1 && cy1 > y0)) // its own colour is there
+                continue;
+            q.v[0].x = cx0, q.v[0].y = cy0, q.v[1].x = cx1, q.v[1].y = cy1;
+            BackPrim(q);
+        }
+}
+#endif
+
 void BackPrim(const hal::GsPrim& src)
 {
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
@@ -666,6 +713,9 @@ void BackPrim(const hal::GsPrim& src)
     }
     MarkDrawnPages(p);
     g_primCount++;
+#if GT4_SPECII
+    ZInFrameWrites(src);
+#endif
 }
 
 // PSMCT32 local memory addressing (GS manual: page 64x32 pixels, blocks of 8x8 in a fixed order,

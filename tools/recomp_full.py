@@ -893,6 +893,15 @@ class Translator:
                 lines.append(f"default: gt4s_bad_jump(c, 0x{a:08X}, t_); return; }}")
                 return lines + ["}"], None
             self.st.unresolved_jr.append(a)
+            # a jump to one of this function's own mid-function entries (a label address kept in data:
+            # the Adhoc interpreter's computed gotos at 0x00505A40) stays a local goto; through
+            # gt4s_jump it re-enters the function as a host call per jump and overflows the host stack
+            own = sorted(self.extra.get(fn.start, ()))
+            if own:
+                lines = [f"{{ uint32_t t_ = G32({fl.rs});"] + slot + ["switch (t_) {"]
+                lines += [f"case 0x{t:08X}u: goto L_{t:08X};" for t in own]
+                lines.append("default: gt4s_jump(c, t_); return; }")
+                return lines + ["}"], None
             return [f"{{ uint32_t t_ = G32({fl.rs});"] + slot + ["gt4s_jump(c, t_);", "return;", "}"], None
         raise AssertionError(k)
 

@@ -138,3 +138,14 @@ Fixed: **the start-of-race camera cut** (Sunday Cup, race clock 0'01.98). PCSX2 
 - **Alpha bytes read from the wrong target.** The same 448-line clear left buffer 2240's pages recorded as drawn by buffer 0, so the crossfade's PSMT8H read of 2240 took buffer 0's alpha, and the old picture lost its green. `GpuPage` now finds PSMT8H indices in the last draw that wrote a page's alpha bytes (`g_pageAlphaDrawn`, `GT4_SPECII`).
 
 Minor differences remain. The port's capture sits about 2 px lower, and the red minimap dot blinks in a different phase.
+
+### Second round (2026-12-06): GT Auto, dealers, License Center, Home
+
+Same as PCSX2: GT Auto (menu, Car Wash with the wash animation and its workers, Paint Booth's "no other colours" error, Wheel Shop categories, brands and the wheel picker), the Italian Showroom, the Alfa Romeo dealer (its backdrop photos are a slideshow), New Cars, the colour picker, the Tune Shop and its "cannot be tuned here" error, the License Center, the B license list, the B-1 page and the B-1 test itself, and Home, Game Status, Options and Race Settings.
+
+Fixed:
+- **Car wash crash.** The port died with an access violation and no log about 7 s into a wash. It was a host stack overflow. The Adhoc interpreter `hThread::execute0` (0x00505A40) dispatches with computed gotos into label addresses it stores in the object. The translator sent each such `jr` through `gt4s_jump`, which re-entered the function through its entry switch as a new host call, one per script instruction. `tools/recomp_full.py` now makes a `jr` to one of the function's own mid-function entries a local `goto` (a `switch` over those entries, `gt4s_jump` for anything else).
+  - The crash handler said nothing because it overflowed the stack again. Guest threads now get `SetThreadStackGuarantee(64 KB)`, the handler flushes its first lines at once, and after a stack overflow it logs the outermost code addresses (what recursed).
+- **License Analyzer graph.** It showed stale pictures in every other 64-pixel column and had no grid lines. There were two causes:
+  - The graph buffer (frame 6720, 640x256) is cleared by 64-wide sprites on every other page column, with the Z buffer at 6752, one page into the frame. On the GS their Z24 = 0 writes clear the columns in between. `ZInFrameWrites` (gs.cpp, `GT4_SPECII`) adds those Z writes as colour sprites, page by page. It covers sprites with Z written, ZTST ALWAYS, and Z 1..FBW pages into the frame.
+  - The renderer did not draw lines (PRIM 1 and 2) at all. They are now quads one GS pixel wide across the major axis. Retail race_check still passes.

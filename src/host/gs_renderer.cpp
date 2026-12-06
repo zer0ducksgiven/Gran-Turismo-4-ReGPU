@@ -6,7 +6,7 @@
 // shows (DISPFB2.FBP) is then drawn into the window's picture rectangle. Covered so far:
 // triangles, strips, fans and sprites; flat and Gouraud colour; PSMCT32/24 textures decoded from
 // the GS local memory (modulate/decal); alpha blending (Cs-Cd)*As+Cd; the alpha test with its
-// failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, lines and points.
+// failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, points.
 #include <set>
 #include <string>
 #include "gs_renderer.h"
@@ -2984,6 +2984,39 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
         vb[0] = ab[0], vb[1] = c1, vb[2] = ab[1];
         vb[3] = ab[0], vb[4] = ab[1], vb[5] = c2;
     }
+    else if (p.type == 1 || p.type == 2) // line: a quad one pixel across its major axis (the GS steps
+    {                                    // the major axis a pixel at a time, one pixel thick); Spec II's
+                                         // license Analyzer draws its grid and graphs with lines
+        const hal::GsVertex& a = p.v[0];
+        const hal::GsVertex& b = p.v[1];
+        const bool xMajor = std::fabs(b.x - a.x) >= std::fabs(b.y - a.y);
+        const float ox = xMajor ? 0.0f : 0.5f, oy = xMajor ? 0.5f : 0.0f;
+        hal::GsVertex q[4] = { a, a, b, b };
+        q[0].x -= ox, q[0].y -= oy, q[1].x += ox, q[1].y += oy;
+        q[2].x -= ox, q[2].y -= oy, q[3].x += ox, q[3].y += oy;
+        const int order[6] = { 0, 1, 2, 1, 3, 2 };
+        for (int k = 0; k < 6; k++)
+        {
+            const hal::GsVertex& v = q[order[k]];
+            const hal::GsVertex& c = gouraud ? v : last;
+            float u = 0.0f, t = 0.0f, w = 1.0f, tx = 0.0f;
+            if (textured)
+            {
+                if (fst)
+                    u = v.s / float(tw), t = v.t / float(th);
+                else
+                    u = v.s, t = v.t, w = v.q != 0 ? v.q : 1.0f;
+                tx = 1.0f;
+            }
+            const ByteF& bf = g_byteF;
+            Vertex* o = vb + k;
+            _mm_storeu_ps(&o->x, _mm_setr_ps((v.x + 0.5f) * r.s, (v.y + 0.5f + dyp) * r.sy, U32ToFloat(v.z) * iz, 1.0f));
+            _mm_storeu_ps(&o->r, _mm_setr_ps(bf.c[c.rgba & 0xFF], bf.c[(c.rgba >> 8) & 0xFF], bf.c[(c.rgba >> 16) & 0xFF], bf.a[c.rgba >> 24]));
+            _mm_storeu_ps(&o->u, _mm_setr_ps(u * su, t * sv, w, tx));
+            o->fog = fge ? float(v.fog) / 255.0f : -1.0f;
+        }
+        return;
+    }
     else
         for (int k = 0; k < 3; k++)
         {
@@ -3908,7 +3941,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
                     break;
                 // (its vertices built below, once all runs are recorded)
-                const UINT n = p.type == 6 ? 6 : p.type >= 3 && p.type <= 5 ? 3 : 0;
+                // (a line, PRIM 1 or 2: a quad one GS pixel wide, as two triangles)
+                const UINT n = p.type == 6 ? 6 : p.type >= 3 && p.type <= 5 ? 3 : (p.type == 1 || p.type == 2) && p.count >= 2 ? 6 : 0;
                 if (n)
                     g_vertexJobs.push_back({ uint32_t(j), used, run }), used += n;
             }
