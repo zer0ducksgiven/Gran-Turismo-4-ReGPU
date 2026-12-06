@@ -20,6 +20,7 @@ namespace
 constexpr uint32_t kRamBytes = 2u << 20;
 std::mutex g_mutex;
 void (*g_music)(int16_t*, uint32_t);
+void (*g_movieAudio)(int16_t*, uint32_t);
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -635,12 +636,16 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
-    static std::vector<int16_t> music;
+    static std::vector<int16_t> music, movie;
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
+    if (g_movieAudio)
+        movie.resize(size_t(frames) * 2), g_movieAudio(movie.data(), frames);
     for (uint32_t f = 0; f < frames; f++)
     {
         int32_t L = g_music ? music[f * 2] : 0, R = g_music ? music[f * 2 + 1] : 0;
+        if (g_movieAudio)
+            L += movie[f * 2], R += movie[f * 2 + 1];
         for (uint32_t ci = 0; ci < 2; ci++)
         {
             Core& c = g_cores[ci];
@@ -691,4 +696,9 @@ void hal::spu2::SetMusic(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
     g_music = pull;
+}
+void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_movieAudio = pull;
 }

@@ -518,7 +518,7 @@ int Strp(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
 // {flags, sector, sectorCount, name}; command 2 {buffer, size} fills the buffer with 0x1400-byte
 // chunks, each holding one video PES packet's body as a record {len, skip, pesLen, 0} + data,
 // which the EE's feeder (func_0054F420) turns back into a PES packet. The module demultiplexes the
-// MPEG program stream; audio packets are skipped for now.
+// MPEG program stream; the soundtrack is played here (MovieAudio below), never sent to the EE.
 struct Movie
 {
     std::vector<uint8_t> data;
@@ -587,6 +587,153 @@ bool NextVideo(const uint8_t*& body, uint32_t& len)
     return false;
 }
 
+// The movie's soundtrack (Sony PSS): private stream 1 packets whose payload is FF A1, a big-endian
+// track number, then that track's bytes. Each track is "SShd" {size 0x18, type, rate, channels,
+// interleave, loop start, loop end} + "SSbd" {size} + ADPCM (type 0x10) in interleave-sized blocks
+// per channel. GT4's movies carry two 48 kHz stereo tracks, front and rear (four-channel sound for
+// Pro Logic II); stereo output mixes them as (2 front + rear) / 3, which keeps the peaks unclipped.
+// Playback starts with the first chunk the EE asks for and holds while it stops asking (a skipped
+// movie), so a later open or the end silences it.
+struct MovieAudio
+{
+    std::mutex mutex;
+    std::vector<int16_t> pcm; // interleaved stereo, 48 kHz
+    size_t pos = 0;           // frames played
+    bool started = false, loop = false;
+    uint64_t lastFeed = 0; // GetTickCount64 of the EE's latest chunk request
+} g_movieAudio;
+
+// No chunk request for this long: the EE stopped the movie. It asks in bursts about 0.9 s apart.
+constexpr uint64_t kMovieStallMs = 1500;
+
+// The tracks' bytes, by track number, from the program stream's private stream 1 packets.
+std::vector<std::vector<uint8_t>> MovieTracks(const std::vector<uint8_t>& d)
+{
+    std::vector<std::vector<uint8_t>> tracks;
+    size_t pos = 0;
+    while (pos + 6 <= d.size())
+    {
+        const uint8_t* p = d.data() + pos;
+        if (p[0] != 0 || p[1] != 0 || p[2] != 1)
+        {
+            pos++;
+            continue;
+        }
+        const uint8_t id = p[3];
+        if (id == 0xB9)
+            break;
+        if (id == 0xBA)
+        {
+            pos += (p[4] & 0xC0) == 0x40 ? 14 + (pos + 13 < d.size() ? (p[13] & 7) : 0) : 12;
+            continue;
+        }
+        if (id < 0xBB)
+        {
+            pos += 4;
+            continue;
+        }
+        const uint32_t n = uint32_t(p[4]) << 8 | p[5];
+        if (id == 0xBD && pos + 6 + n <= d.size())
+        {
+            bool mpeg2;
+            const uint32_t h = PesHeaderLen(p + 6, n, mpeg2);
+            const uint8_t* pay = p + 6 + h;
+            if (h + 4 <= n && pay[0] == 0xFF && pay[1] == 0xA1)
+            {
+                const uint32_t t = uint32_t(pay[2]) << 8 | pay[3];
+                if (t >= 1 && t <= 8)
+                {
+                    if (tracks.size() < t)
+                        tracks.resize(t);
+                    tracks[t - 1].insert(tracks[t - 1].end(), pay + 4, p + 6 + n);
+                }
+            }
+        }
+        pos += 6 + n;
+    }
+    return tracks;
+}
+
+// One track as interleaved stereo 16-bit frames, or nothing when it isn't 48 kHz stereo ADPCM.
+std::vector<int16_t> DecodeMovieTrack(const std::vector<uint8_t>& t)
+{
+    std::vector<int16_t> out;
+    auto u32 = [&](size_t o) { uint32_t v; memcpy(&v, t.data() + o, 4); return v; };
+    if (t.size() < 40 || memcmp(t.data(), "SShd", 4) || memcmp(t.data() + 32, "SSbd", 4))
+        return out;
+    const uint32_t type = u32(8), rate = u32(12), channels = u32(16), il = u32(20);
+    const size_t bytes = std::min<size_t>(u32(36), t.size() - 40);
+    if (type != 0x10 || rate != 48000 || channels != 2 || !il || il % 16)
+    {
+        Log("mpg: soundtrack type %X, %u Hz, %u channels, interleave %X not played", type, rate, channels, il);
+        return out;
+    }
+    const uint8_t* d = t.data() + 40;
+    const size_t blocks = bytes / (il * 2);
+    out.resize(blocks * (il / 16) * 28 * 2);
+    int32_t h[2][2] = {};
+    int16_t s[28];
+    size_t f = 0;
+    for (size_t b = 0; b < blocks; b++, f += (il / 16) * 28)
+        for (uint32_t c = 0; c < 2; c++)
+            for (uint32_t k = 0; k < il / 16; k++)
+            {
+                hal::spu2::DecodeAdpcmBlock(d + (b * 2 + c) * il + k * 16, h[c][0], h[c][1], s);
+                for (uint32_t i = 0; i < 28; i++)
+                    out[(f + k * 28 + i) * 2 + c] = s[i];
+            }
+    return out;
+}
+
+void MovieAudioOpen(const std::vector<uint8_t>& data, bool loop)
+{
+    const auto tracks = MovieTracks(data);
+    std::vector<int16_t> pcm = tracks.empty() ? std::vector<int16_t>() : DecodeMovieTrack(tracks[0]);
+    if (tracks.size() >= 2 && !pcm.empty())
+    {
+        const std::vector<int16_t> rear = DecodeMovieTrack(tracks[1]);
+        const size_t n = std::min(pcm.size(), rear.size());
+        for (size_t i = 0; i < n; i++)
+            pcm[i] = int16_t(std::clamp((2 * int32_t(pcm[i]) + rear[i]) / 3, -0x8000, 0x7FFF));
+    }
+    if (!tracks.empty())
+        Log("mpg: soundtrack %u track(s), %.1f s", unsigned(tracks.size()), pcm.size() / 2 / 48000.0);
+    std::lock_guard lock(g_movieAudio.mutex);
+    g_movieAudio.pcm = std::move(pcm);
+    g_movieAudio.pos = 0;
+    g_movieAudio.started = false;
+    g_movieAudio.loop = loop;
+}
+
+void MovieAudioFeed()
+{
+    std::lock_guard lock(g_movieAudio.mutex);
+    g_movieAudio.started = true;
+    g_movieAudio.lastFeed = GetTickCount64();
+}
+
+void MovieAudioPull(int16_t* out, uint32_t frames)
+{
+    memset(out, 0, size_t(frames) * 4);
+    auto& m = g_movieAudio;
+    std::lock_guard lock(m.mutex);
+    const size_t total = m.pcm.size() / 2;
+    if (!m.started || !total || GetTickCount64() - m.lastFeed > kMovieStallMs)
+        return;
+    for (uint32_t f = 0; f < frames; f++)
+    {
+        if (m.pos >= total)
+        {
+            if (!m.loop)
+                return;
+            m.pos = 0;
+        }
+        out[f * 2] = m.pcm[m.pos * 2];
+        out[f * 2 + 1] = m.pcm[m.pos * 2 + 1];
+        m.pos++;
+    }
+}
+
 int Mpg1(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
 {
     const uint32_t* s = static_cast<const uint32_t*>(send);
@@ -607,10 +754,12 @@ int Mpg1(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
             g_movie.data.clear();
         if (const char* cut = getenv("GT4_MOVIE_CUT"); cut && !g_movie.loop) // test runs: end a one-shot movie after N MB
             g_movie.data.resize(std::min(g_movie.data.size(), size_t(atoi(cut)) << 20));
+        MovieAudioOpen(g_movie.data, g_movie.loop);
         return 0;
     }
     if (fno == 2)
     {
+        MovieAudioFeed();
         uint8_t* buf = Ee(s[0]);
         for (uint32_t off = 0; off + 0x1400 <= s[1]; off += 0x1400)
         {
@@ -674,6 +823,7 @@ namespace hal
 void PdiInit()
 {
     RegisterRpcServer(0x4D504731, Mpg1);
+    hal::spu2::SetMovieAudio(MovieAudioPull);
     RegisterRpcServer(0x046D046D, LgDevRpc); // src/hal/iop_lgdev.cpp, the steering wheel
     RegisterRpcServer(0x50434456, Pdi);
     RegisterRpcServer(0x50636476, PdiEvents);

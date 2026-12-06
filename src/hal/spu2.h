@@ -4,6 +4,7 @@
 // sound driver's RPC servers (src/hal/iop_sound.cpp) call these on the game's behalf, and the host's
 // audio thread (src/host/audio.cpp) pulls the mix.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 
 namespace hal::spu2
@@ -48,4 +49,26 @@ uint32_t InputQueued(int core);
 // A source mixed after the cores at unity gain: the BGM stream server's music (src/hal/iop_bgm.cpp),
 // pulled in n 48 kHz stereo frames on the audio thread.
 void SetMusic(void (*pull)(int16_t* out, uint32_t frames));
+// The movie player's soundtrack (src/hal/iop_cdvd.cpp), mixed the same way as the music.
+void SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames));
+
+// One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
+inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)
+{
+    static const int32_t k0[5] = { 0, 60, 115, 98, 122 }, k1[5] = { 0, 0, -52, -55, -60 };
+    int32_t shift = b[0] & 15, filter = b[0] >> 4;
+    if (shift > 12)
+        shift = 9;
+    if (filter > 4)
+        filter = 0;
+    for (uint32_t i = 0; i < 28; i++)
+    {
+        const int32_t nib = (b[2 + i / 2] >> ((i & 1) * 4)) & 15;
+        int32_t s = int32_t(int16_t(uint16_t(nib << 12))) >> shift;
+        s += (s1 * k0[filter] + s2 * k1[filter]) >> 6;
+        s = std::clamp(s, -0x8000, 0x7FFF);
+        out[i] = int16_t(s);
+        s2 = s1, s1 = s;
+    }
+}
 }

@@ -35,24 +35,9 @@ struct Adpcm
     int32_t s1 = 0, s2 = 0;
 };
 
-// One 16-byte SPU2 ADPCM block: 28 samples.
 void DecodeBlock(const uint8_t* b, Adpcm& h, int16_t* out)
 {
-    static const int32_t k0[5] = { 0, 60, 115, 98, 122 }, k1[5] = { 0, 0, -52, -55, -60 };
-    int32_t shift = b[0] & 15, filter = b[0] >> 4;
-    if (shift > 12)
-        shift = 9;
-    if (filter > 4)
-        filter = 0;
-    for (uint32_t i = 0; i < 28; i++)
-    {
-        const int32_t nib = (b[2 + i / 2] >> ((i & 1) * 4)) & 15;
-        int32_t s = int32_t(int16_t(uint16_t(nib << 12))) >> shift;
-        s += (h.s1 * k0[filter] + h.s2 * k1[filter]) >> 6;
-        s = std::clamp(s, -0x8000, 0x7FFF);
-        out[i] = int16_t(s);
-        h.s2 = h.s1, h.s1 = s;
-    }
+    hal::spu2::DecodeAdpcmBlock(b, h.s1, h.s2, out);
 }
 
 struct Bgm
