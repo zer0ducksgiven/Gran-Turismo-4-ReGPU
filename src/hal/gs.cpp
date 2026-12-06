@@ -143,6 +143,12 @@ uint64_t g_fbDrawn[512];
 // page since makes local memory current again): its FBP in blocks and FBW
 struct PageDraw { uint64_t stamp; uint32_t fbp, fbw; };
 PageDraw g_pageDrawn[512];
+#if GT4_SPECII
+// The last draw that wrote each page's alpha bytes (for PSMT8H reads). Spec II clears its two
+// 640x224 buffers at 0 and 2240 with one 24-bit 640x448 sprite into the first, so the pages of the
+// second were last drawn by buffer 0 while the camera-cut snapshot's alpha bytes live in 2240's own.
+PageDraw g_pageAlphaDrawn[512];
+#endif
 uint32_t g_pageDraws[512]; // draws into each page (ClutLoad's memo: a CLUT made of what was drawn)
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
 alignas(64) uint64_t g_buildSerial = 0; // identifies the frame being built
@@ -192,9 +198,14 @@ int PrimVertices(int type)
 
 // A page a frame buffer draw wrote with no upload into it since: local memory does not hold
 // what is there (the renderer's target does)
-bool GpuPage(uint32_t page, uint32_t& fbp, uint32_t& fbw)
+bool GpuPage(uint32_t page, uint32_t& fbp, uint32_t& fbw, bool alphaBytes = false)
 {
+#if GT4_SPECII
+    const PageDraw& d = alphaBytes && g_pageAlphaDrawn[page & 511].stamp > g_pageTouched[page & 511] ? g_pageAlphaDrawn[page & 511] : g_pageDrawn[page & 511];
+#else
+    (void)alphaBytes;
     const PageDraw& d = g_pageDrawn[page & 511];
+#endif
     if (!d.stamp || d.stamp <= g_pageTouched[page & 511])
         return false;
     fbp = d.fbp, fbw = d.fbw;
@@ -266,8 +277,17 @@ void MarkDrawnPages(const hal::GsPrim& p)
     if (fbw >= 2)
     {
         g_baseFbw[(fbp / 32) & 511] = uint8_t(fbw);
-        if (!((p.zbuf >> 32) & 1)) // a Z buffer written: as wide as the frame
-            g_baseFbw[p.zbuf & 0x1FF] = uint8_t(fbw);
+        // a Z buffer written: as wide as the frame. (Spec II clears two 640x224 buffers with one
+        // 640x448 sprite, its Z buffer one page into the frame buffer: not a buffer of its own, or
+        // the camera-cut snapshot's page draws took page 1 for their buffer's start)
+        const uint32_t zp = uint32_t(p.zbuf & 0x1FF);
+#if GT4_SPECII
+        const bool zInFrame = zp > fbp / 32 && zp - fbp / 32 < fbw;
+#else
+        const bool zInFrame = false;
+#endif
+        if (!((p.zbuf >> 32) & 1) && !zInFrame)
+            g_baseFbw[zp] = uint8_t(fbw);
     }
     // (all >= 0 here, within the scissor: through int, as float to unsigned is a library call)
     const uint32_t py0 = uint32_t(int32_t(y0)) / 32, py1 = uint32_t(int32_t(y1)) / 32, px0 = uint32_t(int32_t(x0)) / 64, px1 = uint32_t(int32_t(x1)) / 64;
@@ -278,6 +298,14 @@ void MarkDrawnPages(const hal::GsPrim& p)
             g_pageDraws[(fbp / 32 + py * pw + px) & 511]++;
             if (d.stamp != stamp || d.fbp != fbp || d.fbw != fbw)
                 d = { stamp, fbp, fbw }, g_fbDrawnVersion++;
+#if GT4_SPECII
+            if (fpsm == 0 && (uint32_t(p.frame >> 32) >> 24) != 0xFF)
+            {
+                PageDraw& a = g_pageAlphaDrawn[(fbp / 32 + py * pw + px) & 511];
+                if (a.stamp != stamp || a.fbp != fbp || a.fbw != fbw)
+                    a = { stamp, fbp, fbw }, g_fbDrawnVersion++;
+            }
+#endif
         }
 }
 
@@ -311,13 +339,13 @@ bool MemTexture(hal::GsPrim& p)
     const uint32_t x0 = u0 > 0.0f ? std::min(tw - 1, uint32_t(u0)) : 0, x1 = u1 > 1.0f ? std::min(tw - 1, uint32_t(std::ceil(u1)) - 1) : tw - 1;
     const uint32_t y0 = v0 > 0.0f ? std::min(th - 1, uint32_t(v0)) : 0, y1 = v1 > 1.0f ? std::min(th - 1, uint32_t(std::ceil(v1)) - 1) : th - 1;
     for (uint32_t pg = PageOf(psm, tbp, tbw, x0, y0); !idxGpu && pg <= PageOf(psm, tbp, tbw, x1, y1); pg++)
-        idxGpu = GpuPage(pg, ifbp, ifbw);
+        idxGpu = GpuPage(pg, ifbp, ifbw, psm == 0x1B);
     if (idxGpu) // the first page decides; then every block the texture reads must be in that target
         for (uint32_t y = y0 & ~15u; idxGpu && y <= y1; y += 16)
             for (uint32_t x = x0 & ~15u; idxGpu && x <= x1; x += 16)
             {
                 uint32_t f, w;
-                idxGpu = GpuPage(PageOf(psm, tbp, tbw, x, y), f, w) && f == ifbp;
+                idxGpu = GpuPage(PageOf(psm, tbp, tbw, x, y), f, w, psm == 0x1B) && f == ifbp;
             }
     for (uint32_t pg = cbp / 32; !clutGpu && pg <= (cbp + 3) / 32; pg++)
         clutGpu = GpuPage(pg, cfbp, cfbw);
@@ -1539,6 +1567,9 @@ extern "C" int gt4_race_free_wait(unsigned vs)
         SwitchToThread();
     }
 }
+// a race step with no high frame rate loop of ours (the Spec II build's race runs the game's own
+// loop): the renderer keeps its menu in-between pictures out of the race, as for retail's loop
+extern "C" void gt4_race_step_mark(void) { g_hfrRaceAt.store(SteadyNs(), std::memory_order_relaxed); }
 // a picture done: the step's first after its flip, the others as soon as they are drawn
 extern "C" void gt4_race_free_shown(int first)
 {

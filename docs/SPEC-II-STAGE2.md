@@ -60,7 +60,7 @@ Hardware is reached only through the HAL, as in retail: GS/VIF/DMA, IOP/SIF, ker
 | A3 | Boundary | Hardware-touching functions census; bridges and reverse bridges generated; unresolved list = 0 |
 | A4 | Link | `gt4pc-specii.exe` links against the shared host and HAL. `LoadGame` takes an ELF and a section table, and `kRamFirst` and the data window come from the image. |
 | A5 | Boot | Title screen from the Spec II disc. Network, DNAS and LGAUD are stubbed. **Reached 2026-12-06.** |
-| A6 | GT Mode | Home, dealer, garage, event entry, race, save and reload, compared with the PCSX2 reference. **Functional pass reached 2026-12-06** (section 7); the PCSX2 comparison is still to do. |
+| A6 | GT Mode | Home, dealer, garage, event entry, race, save and reload, compared with the PCSX2 reference. **Functional pass reached 2026-12-06** (section 7); compared with PCSX2 (section 8). |
 
 ## 5. Ground rules (as in the plan)
 
@@ -87,12 +87,12 @@ A race starts too. Arcade Single Race works through course and car selection, dr
 Pad route (saved data): Cross at 12, 20, 26, 34, 40 and 46 s; right at 55; Cross at 59, 65, 71, 77 and 92; throttle from about 100 s. `tools/specii_dump.sh` symbolises the watchdog's thread dump.
 
 Open issues:
-- The pre-race loading screen flashes noise for about a second.
+- The pre-race loading screen flashed noise for about a second. Not seen since the GT Mode fixes (section 7): dense captures of both loads on the Arcade route and of the GT Mode load show none.
 - Syscalls 0x6B and 0x6F are not implemented (each is called once at boot).
 
 ## 7. GT Mode (2026-12-06)
 
-Every A6 item works on a copy of a saved card. There is no PCSX2 side-by-side yet.
+Every A6 item works on a copy of a saved card. Section 8 has the PCSX2 side-by-side.
 - **Dealer:** Used Car Showroom, buying a Honda Civic 1500 3door CX '79, then the autosave.
 - **License Center:** B-1 runs to the finish line and gives the result and Retry.
 - **Event entry:** Beginner Events > Sunday Cup (Autumn Ring Mini Reverse) with the Civic.
@@ -117,3 +117,24 @@ Runtime pieces this needed:
 Pad routes, with `MC` set to a card holding the Civic save. Cross at 12 s skips the movie. With this save, Cross at about 28 s enters the License Center, which is where the map cursor resumes.
 - **Sunday Cup:** `12:cross,26:down,28:cross,31:triangle,35:right,38:cross,43:cross,48:cross`, then Cross every 4 s from 52 to 76 s. The race starts at about 95 s, and with `GT4_AUTODRIVE=1` it finishes at about 225 s. Cross at 230 and 236 s, Start at 250 s (leaves the replay), Cross at 262 s (prize OK), then Triangle to go back to the map.
 - **Home:** `12:cross,26:down,30:up,32:cross`. Garage is the default icon. Save is `right, down, down, down, cross`.
+
+## 8. PCSX2 comparison (2026-12-06)
+
+The reference is the portable PCSX2 in `build/pcsx2_ref`, driven over PINE (`tools/pcsx2_pine.py`) with a folder copy of the same card.
+- **Pad:** Spec II's pad buffer is at `0x0089B0C0`; `GT4_PAD_BUF=0089B0C0` points `tools/pcsx2_drive.py` there.
+- **Folder memcards:** these need a `_pcsx2_superblock` file, the first 8448 bytes of a formatted `.ps2` card. Without it the game finds no save.
+- **Autodrive:** in PCSX2, `w32 0x20F920 24020001` replaces the `jal` to `IsBSpecRace` with `li v0,1`.
+- **Shots:** load a state, wait a set delay, then take the shot, all over one PINE connection. At NominalScalar 0.1 the states carry no screenshot.
+
+Same as PCSX2:
+- Map, Home, Garage, the Beginner Events list, the regulations dialog, the Sunday Cup page and the pre-race list.
+- The race: scenery, HUD, gear and speed at matched race clocks, and the first split.
+- The player's finish time: 2'02.977 on both.
+- Results, the prize (Cr.300) and the GT-logo loading screen.
+
+Fixed: **the start-of-race camera cut** (Sunday Cup, race clock 0'01.98). PCSX2 holds the grandstand picture and crossfades into the cockpit by about 0'02.37. The port showed a red frame, then a cockpit fading up from dark with a magenta block top left. There were three causes:
+- **Renderer in-between pictures in the race.** The renderer keeps them out of races by the race loop's `gt4_hfr_shown` stamps. Spec II runs the game's own loop, so `rt/race.c` wraps `RaceBase::updateRace` (0x0026CF58) and calls `gt4_race_step_mark` once a step. That also gives Spec II races `GT4_VIDEO` capture.
+- **Snapshot pages into a phantom buffer.** The snapshot is retail's: FBW 0 page draws that copy the picture's R, G and B into the alpha bytes of buffers 0, 2240 and 4480. Spec II clears two buffers with one 640x448 sprite whose Z buffer sits one page into the frame (frame 0 / Z 32, frame 2240 / Z 2272). That Z buffer marked page 1 as the start of a 640-wide buffer, so `PageIntoBuffer` drew pages 1-69 into a target at fbp 32. Only page 0 landed, and that page was the magenta block. A Z buffer inside its own frame buffer's first row of pages no longer counts as a buffer (`GT4_SPECII`).
+- **Alpha bytes read from the wrong target.** The same 448-line clear left buffer 2240's pages recorded as drawn by buffer 0, so the crossfade's PSMT8H read of 2240 took buffer 0's alpha, and the old picture lost its green. `GpuPage` now finds PSMT8H indices in the last draw that wrote a page's alpha bytes (`g_pageAlphaDrawn`, `GT4_SPECII`).
+
+Minor differences remain. The port's capture sits about 2 px lower, and the red minimap dot blinks in a different phase.

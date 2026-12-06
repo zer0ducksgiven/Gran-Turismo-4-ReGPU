@@ -40,7 +40,9 @@ PCSX2 = os.path.join(PCSX2_DIR, "pcsx2-qt.exe")
 SSTATES = os.path.join(PCSX2_DIR, "sstates")
 NAMES = ["select", "l3", "r3", "start", "up", "right", "down", "left",
          "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"]
-PAD_BUF = 0x0086F980  # socket 0's two DMA slots
+# socket 0's two DMA slots (the port logs "pad: socket 0 (buffer ...)"); GT4_PAD_BUF for other builds
+# (Spec II 1.10: 0089B0C0)
+PAD_BUF = int(os.environ.get("GT4_PAD_BUF", "0086F980"), 16)
 # pressure bytes after the buttons and sticks (+0x22): right left up down triangle circle cross square l1 r1 l2 r2;
 # GT4 reads cross/square pressure as throttle/brake, so a held button needs full pressure too
 PRESSURE = ["right", "left", "up", "down", "triangle", "circle", "cross", "square", "l1", "r1", "l2", "r2"]

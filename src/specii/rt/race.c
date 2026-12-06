@@ -18,3 +18,14 @@ void f_0020F8B0(EeCtx *c)
     if (autodrive && *(uint32_t *)E_PTR(kind) == 0)
         *(uint32_t *)E_PTR(kind) = 1;
 }
+
+/* 0x0026CF58 RaceBase::updateRace (retail 0x00389B08), once a race step. Retail's race loop override
+   tells the renderer a race is on; Spec II runs the game's own loop, so without this the renderer's
+   menu in-between pictures blended across the race's camera cuts (a red frame at the start). */
+extern void gt4_race_step_mark(void);
+void f_0026CF58_t(EeCtx *c);
+void f_0026CF58(EeCtx *c)
+{
+    gt4_race_step_mark();
+    f_0026CF58_t(c);
+}

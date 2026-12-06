@@ -35,3 +35,4 @@
 
 # Race debug switches (rt/race.c)
 0020F8B0  # getEachEntrantInfo_TypicalRace: GT4_AUTODRIVE
+0026CF58  # RaceBase::updateRace: marks race steps (no menu in-betweens)
