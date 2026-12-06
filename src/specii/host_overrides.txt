@@ -1,0 +1,34 @@
+# Spec II functions whose f_XXXXXXXX the host supplies (src/specii/rt/*.c); the translation stays as
+# f_XXXXXXXX_t. tools/recomp_full.py reads this list.
+#
+# The Spec II hook's code-writing helpers (build/specii/hook_dis.txt). Translated code never runs from
+# RAM and the code range is not mapped, so a write below kRamFirst is recorded, not performed
+# (rt/hook_patch.c); writes into data go through.
+0068A794  # write a jal to a0: target a1
+0068A7E4  # write word a1 to a0
+0068A814  # write float f13 to a0
+0068A84C  # write a j to a0: target a1
+0068A8DC  # write halfword a1 to a0
+0068A918  # write word a1 to a0
+
+# SIF RPC: the IOP is native (rt/sif.c)
+005DD570  # sceSifInitRpc
+005DD0F8  # sceSifAddCmdHandler
+005DD4C0  # (retail no-op stub 0x005B0F78)
+005DDD18  # sceSifBindRpc
+005DDEF8  # sceSifCallRpc
+005BC478  # raw SIF command init (retail 0x00590978)
+
+# SDK routines on hardware the port does not model (rt/sdk.c)
+005E4958  # GetSystemTime
+005E49A8  # GetSystemTime (interrupts off)
+005DB580  # TTY write (DECI2)
+005BDB78  # sceCdInit
+00512318  # disc sector read for the ISO 9660 reader
+005DB0D8  # DelayThread
+
+# IOP modules are never loaded: the IOP is native (rt/iop_modules.c)
+005242A0  # load an IOP module (dir, name, suffix, argsize, args)
+
+# longjmp: the guest restore, then a host unwind to the setjmp call site (rt/sdk.c, SETJMP_ADDRS)
+005D6EF0  # longjmp(buf, value)

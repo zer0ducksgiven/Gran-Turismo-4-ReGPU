@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include <utility>
 #include "memory.h"
 
@@ -24,6 +25,12 @@ constexpr View kViews[] = {
     { kRamFirst, kRamFirst, kViewSize },
     { kUncachedMirror + kRamFirst, kRamFirst, kViewSize },
     { kUncachedAccelMirror + kRamFirst, kRamFirst, kViewSize },
+#if GT4_SPECII
+    // The Spec II build runs the game's own MIPS translated, which also reaches RAM through the
+    // kernel segments KSEG0 (0x80000000, cached) and KSEG1 (0xA0000000, uncached).
+    { 0x80000000u + kRamFirst, kRamFirst, kViewSize },
+    { 0xA0000000u + kRamFirst, kRamFirst, kViewSize },
+#endif
 };
 
 void LogOccupant(HANDLE process, uint32_t address, uint32_t size)
@@ -140,7 +147,32 @@ int RunWithGuestMemory()
     // Hardware register windows as plain memory: EE registers (timers, DMAC, INTC, VIF/GIF
     // FIFOs), VU micro/data memory, GS privileged registers. The native device thread
     // (src/hal/devices.cpp) acts on what the game writes there, as the hardware runs beside the CPU.
+#if GT4_SPECII
+    // Spec II: each window is a section seen at its address and through KSEG1 (0xA0000000 + address),
+    // where the game's translated library code also writes registers.
     for (const auto& [address, size] : kWindows)
+    {
+        if (!ok)
+            break;
+        HANDLE window = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
+        for (const uint32_t at : { address, 0xA0000000u + address })
+        {
+            const View v{ at, 0, size };
+            if (!window || MapViewInto(window, pi.hProcess, v, wine) != Ptr(at))
+            {
+                Log("memory: cannot map the register window at 0x%08X (%lu)", at, GetLastError());
+                LogOccupant(pi.hProcess, at, size);
+                ok = false;
+                break;
+            }
+        }
+        if (window)
+            CloseHandle(window);
+    }
+    for (const auto& [address, size] : std::initializer_list<std::pair<uint32_t, uint32_t>>{})
+#else
+    for (const auto& [address, size] : kWindows)
+#endif
     {
         if (ok && VirtualAllocEx(pi.hProcess, Ptr(address), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(address))
         {

@@ -638,7 +638,12 @@ int Main(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     if (send)
         memcpy(req, send, ssize < sizeof req ? ssize : sizeof req);
     const uint32_t* in = send ? req : nullptr;
-    Answer(0x80001300, fno, recv, rsize, fno == 0x80001363 ? 0x310u : 1u);
+#if GT4_SPECII
+    constexpr uint32_t kPadVersion = 0x320u; // the Online beta's library (Spec II) wants (version >> 4) == 0x32
+#else
+    constexpr uint32_t kPadVersion = 0x310u;
+#endif
+    Answer(0x80001300, fno, recv, rsize, fno == 0x80001363 ? kPadVersion : 1u);
     if (fno == 0x80001304 && in && ssize >= 8)
     {
         g_connTable = in[1];

@@ -244,6 +244,20 @@ void Reschedule(int self)
 // --- interrupts ------------------------------------------------------------------------------
 using HandlerFn = int(__cdecl*)(int, uint32_t, uint32_t);
 using AlarmFn = void(__cdecl*)(int, uint16_t, uint32_t);
+#if GT4_SPECII
+// The Spec II build (src/specii): game code is translated with the EE's registers in a context, and
+// code pointers stay PS2 addresses, so the kernel calls them through the runtime (rt/specii_rt.c).
+extern "C" uint32_t gt4s_host_call(uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3);
+extern "C" void gt4s_thread_entry(uint32_t fn, uint32_t arg, uint32_t stackTop, uint32_t gp);
+extern "C" void gt4s_describe_host(uint32_t tid); // the game code's own view of the thread, for KernelDescribe
+#define GT4_CALL_HANDLER(f, a, b, c) gt4s_host_call(f, uint32_t(a), uint32_t(b), uint32_t(c), 0)
+#define GT4_CALL_ALARM(f, a, b, c) gt4s_host_call(f, uint32_t(a), uint32_t(b), uint32_t(c), 0)
+#define GT4_CALL_SIF(f, a) gt4s_host_call(f, uint32_t(a), 0, 0, 0)
+#else
+#define GT4_CALL_HANDLER(f, a, b, c) reinterpret_cast<HandlerFn>(uintptr_t(f))(a, b, c)
+#define GT4_CALL_ALARM(f, a, b, c) reinterpret_cast<AlarmFn>(uintptr_t(f))(a, b, c)
+#define GT4_CALL_SIF(f, a) reinterpret_cast<void (*)(uint32_t)>(uintptr_t(f))(a)
+#endif
 
 void RunHandlers(uint32_t causes)
 {
@@ -263,7 +277,7 @@ void RunHandlers(uint32_t causes)
         for (const Handler& h : list)
             if (h.cause == cause && h.enabled)
             {
-                reinterpret_cast<HandlerFn>(uintptr_t(h.func))(cause, h.arg, 0);
+                GT4_CALL_HANDLER(h.func, cause, h.arg, 0);
             }
     }
     g_inHandler = was;
@@ -284,7 +298,7 @@ void RunDmacHandlers(uint32_t channels)
         for (const Handler& h : list)
             if (h.cause == ch && h.enabled)
             {
-                reinterpret_cast<HandlerFn>(uintptr_t(h.func))(ch, h.arg, 0);
+                GT4_CALL_HANDLER(h.func, ch, h.arg, 0);
             }
     }
     g_inHandler = was;
@@ -298,7 +312,7 @@ void RunSifCallbacks()
     {
         const auto list = std::exchange(g_sifDone, {});
         for (const auto& [fn, arg] : list)
-            reinterpret_cast<void (*)(uint32_t)>(uintptr_t(fn))(arg);
+            GT4_CALL_SIF(fn, arg);
     }
     g_inHandler = was;
 }
@@ -314,7 +328,7 @@ void RunAlarms()
             g_alarms.erase(g_alarms.begin() + i);
             const bool was = g_inHandler;
             g_inHandler = true;
-            reinterpret_cast<AlarmFn>(uintptr_t(a.func))(a.id, a.time, a.arg);
+            GT4_CALL_ALARM(a.func, a.id, a.time, a.arg);
             g_inHandler = was;
             i = 0;
         }
@@ -443,6 +457,9 @@ DWORD WINAPI TimerThread(void*)
 // code wrote as a constant, which the function table translates.
 uint32_t NativeCode(uint32_t f)
 {
+#if GT4_SPECII
+    return f;
+#endif
     if (f >= 0x00100000 && f < 0x00620000)
         if (void* n = hal::NativeFunction(f))
             return uint32_t(uintptr_t(n));
@@ -478,8 +495,12 @@ DWORD WINAPI ThreadMain(void* param)
         t = &g_threads[id];
     }
     WaitForSingleObject(t->event, INFINITE);
+#if GT4_SPECII
+    gt4s_thread_entry(t->func, t->arg, t->stack + uint32_t(t->stackSize), t->gp);
+#else
     using Entry = void(__cdecl*)(uint32_t);
     reinterpret_cast<Entry>(uintptr_t(t->func))(t->arg);
+#endif
     // returning from the entry is ExitThread
     KLock lock;
     t->status = kDormant;
@@ -1251,6 +1272,9 @@ void KernelDescribe()
             Log("kernel:     %s", line);
         }
         ResumeThread(t.host);
+#if GT4_SPECII
+        gt4s_describe_host(GetThreadId(t.host));
+#endif
     }
 }
 }
