@@ -164,6 +164,14 @@ void gt4s_syscall(EeCtx *c, uint32_t code)
         r = (int)(stack == 0xFFFFFFFFu ? 0x02000000u - 0x40u : stack + size);
         break;
     }
+    /* the SDK's alarms (libkernl's alarm patch): crt0 copies a kernel routine to 0x80076000 (0x5A) and
+       installs it as syscall 0xFC (0x5B); 0xFC/0xFD then take SetAlarm's and ReleaseAlarm's arguments */
+    case 0xFC:
+        r = gt4_syscall(0x18, (int)G32(4), (int)G32(5), (int)G32(6), (int)G32(7));
+        break;
+    case 0xFD:
+        r = gt4_syscall(0x19, (int)G32(4), (int)G32(5), (int)G32(6), (int)G32(7));
+        break;
     default:
         r = gt4_syscall(n, (int)G32(4), (int)G32(5), (int)G32(6), (int)G32(7));
         break;

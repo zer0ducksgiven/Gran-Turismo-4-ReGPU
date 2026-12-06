@@ -82,6 +82,10 @@ Runtime pieces this needed (all in `src/specii/rt/`, or in HAL code behind `GT4_
 - Mid-function entries from code constants.
 - Host-unwinding setjmp/longjmp: `SETJMP_ADDRS` in `tools/recomp_full.py`, and the longjmp override in `rt/sdk.c`.
 
+A race starts too. Arcade Single Race works through course and car selection, driving options and the pre-race entry list, onto the Nürburgring Nordschleife with the full HUD; the car drives. The fix was the SDK's alarms: Spec II's crt0 installs a kernel routine as syscall 0xFC (through 0x5A/0x5B), and 0xFC/0xFD take SetAlarm's and ReleaseAlarm's arguments. The runtime maps them to the kernel's 0x18/0x19. Without that, the IPU image decoder (retail 0x0054C8F0) never got its timeout alarm, and every load that decodes a picture spun forever.
+
+Pad route (saved data): Cross at 12, 20, 26, 34, 40 and 46 s; right at 55; Cross at 59, 65, 71, 77 and 92; throttle from about 100 s. `tools/specii_dump.sh` symbolises the watchdog's thread dump.
+
 Open issues:
-- Starting a race (Arcade, Single Race) hangs in the load: the main thread waits in `startProject` and nothing draws.
-- An idle title goes black after about 40 s, probably the attract demo hitting the same hang.
+- The pre-race loading screen flashes noise for about a second.
+- Syscalls 0x6B and 0x6F are not implemented (each is called once at boot).
