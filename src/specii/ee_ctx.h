@@ -15,7 +15,8 @@
  *    non-IEEE single precision bit for bit (no NaN/Inf, truncation, saturation), unless
  *    GT4S_FPU_FAST is defined (then host floats with the EE's saturation of x/0).
  *  - VU0 macro mode (COP2) works on c->vf; VCALLMS goes to gt4s_vcallms().
- *  - Code is never executed from RAM: stores to the code range do nothing to the translation.
+ *  - Code is never executed from RAM.  Each function starts with E_DIRTY: if its code in memory is not
+ *    what it was translated from, rt/interp.c interprets it instead (see gt4s_fn_range).
  *
  * Runtime hooks the host must provide are declared at the end (gt4s_*); src/specii/specii_rt_stub.c
  * is a minimal implementation used to check that the generated code links.
@@ -104,6 +105,21 @@ typedef struct gt4s_fn_entry { uint32_t addr; gt4s_fn fn; } gt4s_fn_entry;
 extern const gt4s_fn_entry gt4s_functable[];
 extern const uint32_t gt4s_functable_count;
 gt4s_fn gt4s_find(uint32_t addr);   /* the translation at exactly this address, or 0 */
+
+/* functable.c: per translated function (in address order) the code it was translated from: the range
+   its instructions span and a hash of the words there.  A function whose words in memory hash otherwise
+   (the disc differs from the image the build used, or code was rewritten at run time) is dirty: its
+   translation hands over to the interpreter (rt/interp.c) on entry.  flags bit 0: a host override. */
+typedef struct gt4s_fn_range { uint32_t start, lo, hi, hash, flags; } gt4s_fn_range;
+extern const gt4s_fn_range gt4s_fnrange[];
+extern const uint32_t gt4s_fnrange_count;
+extern const uint32_t gt4s_code_hi;        /* end of the translated code */
+extern const uint32_t gt4s_setjmp_addr;    /* setjmp (recomp_full.py SETJMP_ADDRS) */
+extern uint8_t gt4s_dirty[];
+/* Interpret the guest code at pc as a function (returns when it jumps to the ra it was entered with) */
+void gt4s_interp(EeCtx *c, uint32_t pc);
+/* the prologue of every translated function: hand over when the function's code changed */
+#define E_DIRTY(idx, addr) do { if (__builtin_expect(gt4s_dirty[idx], 0)) { gt4s_interp(c, addr); return; } } while (0)
 
 /* Dispatch to the translation of the guest function or entry at `target` (functable.c).  An address
    without a translation goes to gt4s_call_miss. */

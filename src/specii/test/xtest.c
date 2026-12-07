@@ -82,6 +82,15 @@ uint32_t gt4s_mfc0(EeCtx *c, uint32_t r) { (void)c; (void)r; bail(2); return 0; 
 void gt4s_mtc0(EeCtx *c, uint32_t r, uint32_t v) { (void)c; (void)r; (void)v; bail(2); }
 void gt4s_cop0(EeCtx *c, uint32_t pc, uint32_t w) { (void)c; (void)pc; (void)w; bail(2); }
 void gt4s_vcallms(EeCtx *c, uint32_t a) { (void)c; (void)a; bail(2); }
+/* what rt/interp.c (linked in: the translations' E_DIRTY prologues call it) needs */
+void gt4_dbg(const char *fmt, ...) { (void)fmt; }
+void gt4s_fatal(const char *what, uint32_t a, uint32_t b) { (void)what; (void)a; (void)b; bail(2); }
+int gt4s_rt_callback(EeCtx *c, uint32_t t) { (void)c; (void)t; return 0; }
+void gt4s_spin(EeCtx *c) { (void)c; }
+void gt4s_io_store(EeCtx *c, uint32_t a) { (void)c; (void)a; }
+void **gt4s_sj_buf(uint32_t b) { static void *buf[5]; (void)b; return buf; }
+extern void gt4s_code_put(uint32_t addr, const void *src, uint32_t bytes);
+static int g_interp;   /* argument 'i': every function is marked dirty, so the cases run in rt/interp.c */
 
 /* Watchdog: a case that loops forever is redirected to bail(4) by moving the main thread's Rip. */
 static DWORD g_main_tid;
@@ -155,7 +164,7 @@ void xtest_main(void)
     char p1[260], p2[260], p3[260];
     const char *cl = GetCommandLineA();
     char skip[260];
-    cl = arg(cl, skip); cl = arg(cl, p1); cl = arg(cl, p2); cl = arg(cl, p3); { char t[8]; arg(cl, t); g_trace = t[0] == 't'; }
+    cl = arg(cl, skip); cl = arg(cl, p1); cl = arg(cl, p2); cl = arg(cl, p3); { char t[8]; arg(cl, t); for (int q = 0; t[q]; q++) { g_trace |= t[q] == 't'; g_interp |= t[q] == 'i'; } }
     DWORD isz, csz;
     /* guest memory at its own addresses, with write watch; first, before anything else takes low addresses */
     uint8_t *mem = VirtualAlloc((void *)(uintptr_t)MEM_BASE, MEM_END - MEM_BASE, 0x3000 | 0x200000, 4);
@@ -173,6 +182,11 @@ void xtest_main(void)
     uint8_t *init = VirtualAlloc(0, MEM_END - MEM_BASE, 0x3000, 4);
     memcpy(init, image + MEM_BASE, MEM_END - MEM_BASE);
     memcpy(mem, init, MEM_END - MEM_BASE);
+    if (g_interp) {
+        gt4s_code_put(0x100000u, (const void *)(uintptr_t)0x100000u, 0x500000u);
+        for (uint32_t f = 0; f < gt4s_fnrange_count; f++)
+            gt4s_dirty[f] = 1;
+    }
     AddVectoredExceptionHandler(1, (void *)veh);
     g_main_tid = GetCurrentThreadId();
     CreateThread(0, 0, watchdog, 0, 0, 0);

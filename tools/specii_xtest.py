@@ -5,7 +5,10 @@ A reference MIPS interpreter written here from the R5900 manual (independent of 
 src/specii/ee_ctx.h) and the translated C run the same random calls of real functions of the Spec II
 image; final registers, HI/LO, FPU registers and every byte written to memory must match.
 
-    py -3 tools/specii_xtest.py [--cases N] [--seed S] [--funcs ADDR ...] [--keep]
+    py -3 tools/specii_xtest.py [--cases N] [--seed S] [--funcs ADDR ...] [--keep] [--interp]
+
+--interp runs every case in the run-time interpreter (src/specii/rt/interp.c: all functions marked
+dirty) instead of the translated code, against the same reference.
 
 Steps
   1. builds build/specii/xtest/xtest.exe: src/specii/test/xtest.c + the generated objects, compiled for
@@ -505,13 +508,16 @@ def random_state(rng, funcaddr):
     return gpr, f, rng.getrandbits(64), rng.getrandbits(64)
 
 
+GEN = os.path.join(BUILD, "gen")
+
+
 def build_harness(log):
     out = os.path.join(BUILD, "xtest")
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, "xtest.exe")
     srcs = [os.path.join(ROOT, "src", "specii", "test", "xtest.c"), os.path.join(ROOT, "src", "specii", "ee_fpu.c"),
-            os.path.join(BUILD, "gen", "functable.c")] + sorted(
-        os.path.join(BUILD, "gen", f) for f in os.listdir(os.path.join(BUILD, "gen")) if f.startswith("recomp_") and f.endswith(".c"))
+            os.path.join(ROOT, "src", "specii", "rt", "interp.c"), os.path.join(GEN, "functable.c")] + sorted(
+        os.path.join(GEN, f) for f in os.listdir(GEN) if f.startswith("recomp_") and f.endswith(".c"))
     objdir = os.path.join(out, "obj")
     os.makedirs(objdir, exist_ok=True)
     from concurrent.futures import ThreadPoolExecutor
@@ -553,7 +559,13 @@ def main():
     ap.add_argument("--funcs", nargs="*", help="only these function addresses")
     ap.add_argument("--coverage", action="store_true")
     ap.add_argument("--max-show", type=int, default=12)
+    ap.add_argument("--interp", action="store_true", help="run the cases in rt/interp.c, not the translation")
+    ap.add_argument("--gen", default=None, help="the translation to test (default build/specii/gen; it must be made "
+                    "without host overrides: recomp_full.py --host-overrides none --out DIR)")
     args = ap.parse_args()
+    global GEN
+    if args.gen:
+        GEN = args.gen
     log = print
     image = open(os.path.join(BUILD, "image.bin"), "rb").read()
     import csv
@@ -602,7 +614,7 @@ def main():
         fh.write(struct.pack("<I", len(cases)))
         for addr, seed, gpr, f, hi, lo in cases:
             fh.write(CASE.pack(addr, seed, *gpr, *f, hi, lo))
-    r = subprocess.run([exe, os.path.join(BUILD, "image.bin"), cpath, rpath], capture_output=True, text=True, timeout=1200)
+    r = subprocess.run([exe, os.path.join(BUILD, "image.bin"), cpath, rpath] + (["i"] if args.interp else []), capture_output=True, text=True, timeout=1200)
     if r.returncode:
         log(f"xtest.exe exited {r.returncode}: {r.stdout[-500:]} {r.stderr[-500:]}")
         return 2

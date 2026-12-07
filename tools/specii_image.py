@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-r"""Spec II image builder (milestone A1, step 1).  Build time only.
+r"""Spec II hook analysis (milestone A1, step 1).  Build time only.
+
+gt4pc-specii.exe is no longer translated from this tool's output: it is built from the GT4 Online beta's
+own image (tools/recomp_full.py), and Spec II's changes are interpreted at run time.  This tool remains for
+analysing the hook; its patched image goes to build/specii/specii_image.bin, not the build's image.bin.
 
 Flattens D:/GT4_specii/specii/SCUS_974.36 (PT_LOADs, later segment wins, bss zeroed) into
-build/specii/image.bin (32 MB, address == offset), then runs the Spec II start-up hook installer
+build/specii/specii_image.bin (32 MB, address == offset), then runs the Spec II start-up hook installer
 (0x68A480; crt0's jal at 0x1001E8 reaches it through 0x68A768) in a small offline MIPS evaluator.
 Every store is recorded.  Stores that land in game code (0x100000-0x65FBBC) or in the hook module's own
-code are APPLIED to image.bin; stores that land in data stay run-time behaviour (the translated hook
+code are APPLIED to specii_image.bin; stores that land in data stay run-time behaviour (the translated hook
 code performs them) and are only listed.
 
-Outputs (build/specii/):  image.bin  hook_patches.txt  hook_trace.txt (taint / external-call report)
+Outputs (build/specii/):  specii_image.bin  hook_patches.txt  hook_trace.txt (taint / external-call report)
 Usage: py -3 tools/specii_image.py [--run-orig]     (--run-orig: also execute func_5E3AA8 instead of skipping it)
 
 The evaluator follows the real concrete execution.  Taint tracking marks every value that came from
@@ -324,7 +328,7 @@ def main():
     lines.append("# evaluator status: %s; %d instructions executed; %d stores recorded" % (status, cpu.steps, len(cpu.stores)))
     lines.append("# columns: call-site of the helper in the installer  addr  size  old  new  | disasm before | disasm after | taint")
     lines.append("")
-    lines.append("== CODE-RANGE writes (applied to image.bin): %d ==" % len(code_w))
+    lines.append("== CODE-RANGE writes (applied to specii_image.bin): %d ==" % len(code_w))
     out = bytearray(orig)
     for pc, addr, size, val, old, taint, cs in code_w:
         before = ""
@@ -358,7 +362,7 @@ def main():
     for a, (pc, k) in sorted(cpu.reads_ext.items()):
         lines.append("%08X  at pc %08X  %s" % (a, pc, k))
     open(BUILD + "/hook_patches.txt", "w").write("\n".join(lines) + "\n")
-    open(BUILD + "/image.bin", "wb").write(out)
+    open(BUILD + "/specii_image.bin", "wb").write(out)
     executed = set(cs[-1] for pc, addr, size, val, old, taint, cs in cpu.stores if cs)
     inv = write_inventory(orig, bytes(out), executed)
     print("static helper call sites: %d (code-constant %d at %d distinct addresses, data %d, dynamic %d)" % inv)

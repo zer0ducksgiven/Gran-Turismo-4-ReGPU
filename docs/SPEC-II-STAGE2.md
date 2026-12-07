@@ -17,9 +17,9 @@ For Spec II, about half the code has no retail C. So the bring-up build does it 
 - Every function in the Spec II image becomes C with a **context ABI**: `void f_XXXXXXXX(EeCtx* c)`.
   - `EeCtx` holds the full R5900 state: 128-bit GPRs, HI/LO and HI1/LO1, SA, FPRs, FCR31, ACC, VU0 `vf`/`vi`/Q/ACC.
   - A call is `f_X(c)`. Arguments and results stay in the registers where the EE put them, so no signatures exist between game functions. Every MIPS-to-C ABI bug class above disappears.
-- This is ahead-of-time translation, like the existing `tools/gen_recomp.py` and the VU1-to-C translation. Nothing is interpreted at run time, so the project's no-emulation rule holds.
+- This is ahead-of-time translation, like the existing `tools/gen_recomp.py` and the VU1-to-C translation. The one exception is code the exe must not carry: Spec II's own code runs in a small interpreter at run time (section 9).
 - Memory stays as it is: guest address == host address (`src/hal/memory.*`). Loads and stores are plain pointer accesses, just as in decomp C today.
-- Code is not executed from RAM. A store into the code range does nothing, so code patches must be applied before translation (section 3).
+- Code is not executed from RAM. A function whose code in memory differs from what it was translated from is interpreted instead (section 9).
 
 **Phase B: swap in C where it pays.**
 - Functions whose MIPS is identical to retail (34% of bytes) can switch to decomp C, function by function or unit by unit, behind a C-ABI bridge.
@@ -43,13 +43,11 @@ Hardware is reached only through the HAL, as in retail: GS/VIF/DMA, IOP/SIF, ker
 
 ## 3. The Spec II image
 
-- **Source:** `SCUS_974.36` from the user's patched disc. Its program headers are flattened with `tools/core_beta_unpack.py`.
+- **Source:** `SCUS_974.36` from the user's patched disc. It is the GT4 Online beta's game (the beta's `CORE.GT4`, unpacked) with one changed code word (crt0's call of the hook) and the hook module at 0x68A480-0x68D14C, laid over unused beta data.
 - **The start-up hook (0x68A480).**
-  - At boot it writes about 55 words and rewrites 5 `jal`s in game code, then installs about 55 new functions.
-  - A build tool runs the hook's installer offline with a tiny MIPS evaluator (build time only), records every write into the code range, and applies them to the image before translation.
-  - Writes into data still happen at run time, because the hook's own code is translated like any other.
-  - The plain beta is the same build without the hook.
-- **Redistribution:** the translated hook is Spec II's own code. Whether it may ship inside our executable is the open question for TheAdmiester. Otherwise the Spec II build is generated on the user's machine from their disc (SPEC-II-SPIKE section 6).
+  - At boot it rewrites 18 code words (5 `jal`s, nops, a `jr ra`, a branch and some float code), then registers its own functions and Adhoc natives. Settings can rewrite more words later.
+  - `tools/specii_image.py` evaluates the installer offline (analysis only: `build/specii/hook_patches.txt`, `hook_runtime_patches.txt`).
+- **What the exe is built from (2026-12-07):** the beta's own image, not Spec II's. `build/specii/image.bin` is the beta's `ram.bin` (`tools/core_beta_unpack.py` on its `CORE.GT4`), and the exe holds none of Spec II's code. Spec II's changes run from the player's disc at run time (section 9). Before this, the hook was translated into the exe with its start-up patches applied.
 
 ## 4. Milestones for Phase A
 
@@ -152,3 +150,37 @@ Fixed:
 - **Memory card free space.** Photo Lab showed 7998KB free where PCSX2 shows 6436KB. The card's GetInfo always answered 8000 free clusters. `iop_mc.cpp` now counts the card folder: files in whole 1 KB clusters, directories at a cluster per two entries. This is shared code, so retail saves see it too.
 
 Also the same as PCSX2: Diary, Photo Lab, the Early 90s Used Car Showroom and its car page, Spec II's Power and Speed page, the Jukebox library, and the Event Synthesizer's "International B License required" error.
+
+## 9. The clean build: Spec II's code is interpreted (2026-12-07)
+
+`gt4pc-specii.exe` is translated from the GT4 Online beta's own game (Sony's code, as retail's is), so it contains nothing of Spec II. Spec II's own code comes from the player's disc and runs in an interpreter. That is crt0's changed call, the hook module and every function the hook rewrites.
+
+Build:
+- `build/specii/image.bin` = the beta's `ram.bin` (`py -3 tools/core_beta_unpack.py <beta CORE.GT4> <dir>`, then copy `ram.bin`).
+- `py -3 tools/specii_funcs.py` finds the functions (code range 0x100000-0x65FBBC only). Then `bash build/specii/loop.sh` as before.
+- The function list matches the Spec II-era one except 0x20B590. Spec II turns its second word into `jr ra`; the beta's whole function is now translated.
+
+How it works:
+- **Hashes.** `tools/recomp_full.py` writes, per function, the range `[lo, hi)` its translated instructions span (flow items and delay slots) and an FNV-1a hash of the image's words there (`gt4s_fnrange` in `functable.c`).
+- **Shadow and scan.** The loader (`specii_game.cpp`) puts the disc's code below `kRamFirst` into a shadow buffer (`gt4s_code_put`), since nothing is mapped there. It then hashes every function against what was loaded (`gt4s_code_scan`). A mismatch makes the function dirty. On the 1.10 disc that is crt0 only (0x100008).
+- **Hand-over.** Every translated function and entry stub starts with `E_DIRTY(idx, addr)`. A dirty one hands over to `gt4s_interp(c, addr)` (`src/specii/rt/interp.c`).
+- **Interpreter.** It uses the same E_* macros as the translation, so the instruction meanings live in one header.
+  - Loads, stores and instruction fetch below 0x600000 go to the shadow.
+  - A store into the code range re-hashes the functions that contain it. That is how the hook's start-up patches make their 10 functions dirty at boot: 0x5225B0, 0x23F3E0, 0x121650, 0x14D560, 0x131D40, 0x240008, 0x20B590, 0x20B718, 0x212CD8 and 0x27E420. A later toggle can make a function clean again. Every change is logged as `specii: interpreting ...` or `specii: translation back for ...`.
+- **Calls and returns.**
+  - Calls from interpreted code go to translations when there are some (`jal` into main runs the game translated).
+  - A `jr` to the return address the interpreted function was entered with ends it.
+  - A `j`/`jr` to another translated function becomes a call of that translation, which returns where the interpreted function would.
+  - setjmp calls take the host buffer in the interpreter's own frame, as the translation does.
+- **No translation.** `gt4s_call_miss` and `gt4s_bad_jump` interpret any RAM address with no translation, such as the hook module and its natives.
+- **Profile.** The interpreter logs `specii: interpreted N M instructions; most from ...` every 20M instructions. A 40 s boot interprets under 20M.
+
+Checks:
+- `py -3 tools/specii_xtest.py --gen build/specii/gen_plain --interp` runs the differential test's cases in the interpreter, with every function marked dirty, against the Python reference CPU. Make `gen_plain` with `recomp_full.py --host-overrides none --out build/specii/gen_plain`.
+  - 3000 cases: 0 mismatches.
+  - The same cases on the translation: 0 mismatches.
+  - The hook itself uses only integer, load/store (`ld`/`sd`/`ldl`/`ldr`), a few FPU and branch instructions.
+
+Differences from the old build:
+- The hook's run-time toggles now take effect. The old build recorded them (`rt/hook_patch.c`, removed) but never applied them.
+- A function that becomes dirty while it is running on some thread finishes that call translated. The next call is interpreted.

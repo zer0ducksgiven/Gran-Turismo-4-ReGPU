@@ -1,6 +1,8 @@
 // The Spec II build's game loader and start-up (gt4pc-specii.exe; docs/SPEC-II-STAGE2.md). It stands
-// in for src/hal/game.cpp: the game is Spec II's SCUS_974.36, an ELF, translated whole by
-// tools/recomp_full.py into gt4specii_gen.lib with the EE's registers in a context (src/specii/ee_ctx.h).
+// in for src/hal/game.cpp: the game is Spec II's SCUS_974.36, an ELF, read from the player's disc. The
+// exe holds a translation of the GT4 Online beta's own code (tools/recomp_full.py, gt4specii_gen.lib,
+// the EE's registers in a context: src/specii/ee_ctx.h); what Spec II changes in that code, and its
+// start-up hook, run in the interpreter (rt/interp.c).
 // Code pointers in its data stay PS2 addresses (no relocation): the runtime (rt/specii_rt.c) calls
 // them through the translated function table.
 #include "hal/game.h"
@@ -24,6 +26,8 @@
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp
 extern "C" void gt4s_boot(void);                   // rt/specii_rt.c
+extern "C" void gt4s_code_put(uint32_t addr, const void* src, uint32_t bytes); // rt/interp.c
+extern "C" uint32_t gt4s_code_scan(void);
 
 // --- what the runtime (rt/*.c) asks of the host ----------------------------------------------------
 namespace
@@ -122,9 +126,10 @@ struct ElfPhdr
 #pragma pack(pop)
 }
 
-// Spec II's SCUS_974.36 (the whole game, an ELF) at its addresses. Code below kRamFirst is the
-// translation's; everything from there on (the code segment's tail: VU microcode, .ctors; the data;
-// the hook module) is placed, and .bss is zeroed.
+// Spec II's SCUS_974.36 (the whole game, an ELF) at its addresses. Code below kRamFirst (not mapped)
+// goes to the interpreter's shadow of it; everything from there on (the code segment's tail: VU
+// microcode, .ctors; the data; the hook module) is placed, and .bss is zeroed. Then the translated
+// functions are checked against the code as loaded.
 bool LoadGame(const std::filesystem::path& disc)
 {
     IsoImage iso;
@@ -156,13 +161,15 @@ bool LoadGame(const std::filesystem::path& disc)
         if (p.type != 1 || !p.memsz) // PT_LOAD
             continue;
         const uint32_t end = p.vaddr + p.memsz;
-        if (end <= kRamFirst)
-            continue;
-        if (end > kRamSize || p.offset + p.filesz > elf.size())
+        if (end > kRamSize || p.offset + p.filesz > elf.size() || p.filesz > p.memsz)
         {
             Log("specii: segment 0x%08X+0x%X does not fit", p.vaddr, p.memsz);
             return false;
         }
+        if (p.vaddr < kRamFirst)
+            gt4s_code_put(p.vaddr, elf.data() + p.offset, std::min(p.filesz, kRamFirst - p.vaddr));
+        if (end <= kRamFirst)
+            continue;
         const uint32_t from = std::max(p.vaddr, kRamFirst);
         const uint32_t fileEnd = p.vaddr + p.filesz;
         if (from < fileEnd)
@@ -182,6 +189,7 @@ bool LoadGame(const std::filesystem::path& disc)
         Log("specii: the image's $gp word is %08X, not the 0x0073C1F0 the build was translated for",
             *reinterpret_cast<const uint32_t*>(Ptr(0x0065FBB8)));
     Log("specii: game image 0x%08X-0x%08X loaded", first, last);
+    gt4s_code_scan();
     CdvdInit(disc.c_str());
     PadInit();
     PdiInit();

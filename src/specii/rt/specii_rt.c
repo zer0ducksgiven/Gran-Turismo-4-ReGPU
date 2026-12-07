@@ -118,9 +118,13 @@ void gt4s_boot(void)
 /* ------------------------------------------------------------------------------------------- hooks */
 extern int gt4s_rt_callback(EeCtx *c, uint32_t target); /* rt/sdk.c */
 
+extern int gt4s_interp_miss(EeCtx *c, uint32_t target); /* rt/interp.c */
+
 void gt4s_call_miss(EeCtx *c, uint32_t target)
 {
     if (gt4s_rt_callback(c, target))
+        return;
+    if (gt4s_interp_miss(c, target)) /* code the translation does not have (Spec II's hook, its natives) */
         return;
     static uint32_t seen[64];
     static int n;
@@ -137,7 +141,8 @@ void gt4s_call_miss(EeCtx *c, uint32_t target)
 
 void gt4s_bad_jump(EeCtx *c, uint32_t pc, uint32_t target)
 {
-    (void)c;
+    if (gt4s_interp_miss(c, target))
+        return;
     gt4s_fatal("jump through a register to an address with no translation", pc, target);
 }
 

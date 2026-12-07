@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-r"""Whole-program MIPS (R5900) -> C translator for the Spec II image (milestone A2, build time only).
+r"""Whole-program MIPS (R5900) -> C translator for gt4pc-specii.exe (milestone A2, build time only).
 
-Every function of the flattened Spec II image becomes `void f_XXXXXXXX(EeCtx *restrict c)`: the guest
+The image is the GT4 Online beta's own game (its CORE.GT4 unpacked by tools/core_beta_unpack.py), not
+Spec II: the exe holds nothing of the mod.  Spec II's game is that code plus a start-up hook that
+rewrites some code words; those functions, and the hook itself, are interpreted at run time from the
+player's disc (src/specii/rt/interp.c, "Code that differs" below).
+
+Every function of the flattened image becomes `void f_XXXXXXXX(EeCtx *restrict c)`: the guest
 registers live in the context struct of src/specii/ee_ctx.h, a call is `f_X(c)`, there are no per-function
 C signatures.  The semantics of each instruction are the E_* macros of ee_ctx.h; this tool only decodes,
 finds the control flow and prints macro calls, so the instruction meanings are reviewable in one C header.
 (tools/gen_recomp.py is the retail twin: per-function C signatures, integer/FPU subset.  Its delay-slot
 and branch-likely rules, MMI semantics and VU0 macro semantics are reused here.)
 
-Inputs  (build/specii/, from tools/specii_image.py and tools/specii_funcs.py)
-    image.bin         patched flat 32 MB image, address == offset
+Inputs  (build/specii/, from tools/core_beta_unpack.py and tools/specii_funcs.py)
+    image.bin         the beta's flat 32 MB image (ram.bin), address == offset
     functions.csv     addr,size,name
     jumptables.json   recovered `jr` tables ("tables") and unresolved `jr` ("unresolved")
-    hook_runtime_patches.txt   (optional) code words the hook rewrites at run time (see "Self-modifying sites")
 Outputs (build/specii/gen/)
     recomp_NNN.c      ~1.5 MB each: the translated functions, in address order
-    functable.c       sorted (guest address -> function) table, gt4s_call / gt4s_jump dispatcher
+    functable.c       sorted (guest address -> function) table, gt4s_call / gt4s_jump dispatcher, and the
+                      per-function code ranges and hashes (gt4s_fnrange)
     report.txt        counts: functions, instructions, unhandled opcodes, jump tables, unresolved jumps
     flags.csv         per function: hardware-touching flags (syscall, cop0, cache, sync.p, vcallms, hw base, ...)
 
@@ -38,11 +43,11 @@ Translation scheme
     * Anything without semantics here becomes gt4s_unhandled(c, pc, word), counted per opcode.
     * Memory is not special-cased: guest address == host address.
 
-Self-modifying sites: the hook module rewrites some code words at run time.  With the image's words as
-the base state, every word the hook can write at a site is known (hook_runtime_patches.txt).  The
-translator emits such a site as a switch on the word currently in guest memory over the known variants
-(single-word, control-flow-preserving sites), so the translated code follows the toggles with no
-help from the hook.  Sites that change the branch/delay-slot structure are reported (see report.txt).
+Code that differs: every function records the range [lo, hi) its instructions span and a hash of the
+image's words there (gt4s_fnrange).  The runtime hashes the same range of the code loaded from the
+disc, and again after interpreted code stores into it; a function that no longer matches is dirty and
+its translation starts with E_DIRTY, a hand-over to the interpreter.  Calls and jumps to addresses
+with no translation (code the image does not have) are interpreted as well.
 """
 import argparse
 import bisect
@@ -67,9 +72,9 @@ CLANG = os.path.join(ROOT, "tools", "llvm", "bin", "clang.exe")
 INCDIR = os.path.join(ROOT, "src", "specii")
 
 # data ranges scanned for code pointers (EH landing pads); code ranges come from functions.csv
-DATA_RANGES = [(0x65D5E0, 0x68A480), (0x68CDC8, 0x68D14C), (0x68D14C, 0x7341FC)]
-CODE_LO, CODE_HI = 0x100000, 0x68D14C
-CODE_RANGES = [(0x100000, 0x65FBBC), (0x68A480, 0x68CDC8)]
+DATA_RANGES = [(0x65D5E0, 0x7341FC)]
+CODE_LO, CODE_HI = 0x100000, 0x65FBBC
+CODE_RANGES = [(0x100000, 0x65FBBC)]
 # setjmp in the image (retail 0x005A58D8). A call to it also takes a host __builtin_setjmp on a buffer
 # keyed by the guest jmp_buf, so the host override of longjmp (rt/sdk.c) unwinds the host stack to the
 # call site too: the translated longjmp alone only restores the registers and returns to its caller.
@@ -257,8 +262,6 @@ class Stats:
         self.fallthrough_edges = 0
         self.mnemonics = Counter()
         self.entries_extra = 0
-        self.patch_sites = 0
-        self.patch_notes = []
 
 
 class Xlat:
@@ -559,35 +562,6 @@ class Xlat:
         return None
 
 
-# ---------------------------------------------------------------------------------------- self-modifying sites
-def load_patch_sites(prog, path):
-    """Code words the hook rewrites at run time, from hook_runtime_patches.txt: {addr: set(words)}.  The
-    image's own word is always a variant.  `half` writes replace the low 16 bits of the word."""
-    sites = defaultdict(set)
-    if not os.path.exists(path):
-        return {}
-    for line in open(path):
-        if line.startswith("#") or not line.strip():
-            continue
-        cols = line.split("|")[0].split()
-        if len(cols) < 6:
-            continue
-        callsite, helper, target, value, kind, executed = cols[:6]
-        if kind != "code" or target == "dyn" or value == "dyn" or executed == "yes":
-            continue
-        t, v = int(target, 16), int(value, 16)
-        base = prog.w(t)
-        if helper.startswith("half"):
-            sites[t].add((base & 0xFFFF0000) | (v & 0xFFFF))
-        elif helper.startswith("nop"):
-            sites[t].add(0)
-        elif helper in ("word", "j+nop") or helper.startswith("j"):
-            sites[t].add(v)
-        else:
-            sites[t].add(v)
-    return {a: ws | {prog.w(a)} for a, ws in sites.items()}
-
-
 # ---------------------------------------------------------------------------------------- function analysis
 class Fn:
     """One function: its range, entry points and the result of the flood."""
@@ -614,6 +588,7 @@ class Translator:
         self.entries = set(prog.starts)        # callable names f_XXXXXXXX
         self.extra = defaultdict(set)          # function start -> mid-function entry addresses
         self.host = set()                      # starts whose f_X the host supplies (the translation is f_X_t)
+        self.index = {s: i for i, s in enumerate(prog.starts)}   # function -> gt4s_fnrange / gt4s_dirty index
 
     # ---- pass 1: flood ------------------------------------------------------------------------------
     def flood(self, fn, roots=None):
@@ -905,6 +880,15 @@ class Translator:
             return [f"{{ uint32_t t_ = G32({fl.rs});"] + slot + ["gt4s_jump(c, t_);", "return;", "}"], None
         raise AssertionError(k)
 
+    def code_range(self, fn):
+        """[lo, hi) of the words fn's translation was made from: its flow items and their delay slots"""
+        lo, hi = fn.start, fn.start + 4
+        for a in fn.F:
+            k = classify(a, self.p.w(a)).kind
+            lo = min(lo, a)
+            hi = max(hi, a + (4 if k in ("seq", "end") else 8))
+        return lo, min(hi, CODE_HI)
+
     def function_text(self, fn):
         """C source (list of lines) of one function and its entry stubs; leaves the flags in self.x.flags"""
         self.x.flags = set()
@@ -939,7 +923,13 @@ class Translator:
             if i in tails:
                 text.append("  " + tails[i])
         own = f"f_{fn.start:08X}" + ("_t" if fn.start in self.host else "")
+        idx = self.index[fn.start]
         out = [f"void {own}(EeCtx *restrict c)", "{"]
+        if extra:   # (an entry stub checks first, so c->entry is set only when the code is unchanged)
+            out += [f"  if (__builtin_expect(gt4s_dirty[{idx}], 0)) {{ const uint32_t e_ = c->entry ? c->entry : 0x{fn.start:08X}u;",
+                    "    c->entry = 0; gt4s_interp(c, e_); return; }"]
+        else:
+            out.append(f"  E_DIRTY({idx}, 0x{fn.start:08X}u);")
         if extra:
             out += ["  if (c->entry) {", "    uint32_t e_ = c->entry;", "    c->entry = 0;", "    switch (e_) {"]
             out += [f"    case 0x{t:08X}u: goto L_{t:08X};" for t in extra]
@@ -947,7 +937,7 @@ class Translator:
         out += text
         out.append("}")
         for t in extra:
-            out.append(f"void f_{t:08X}(EeCtx *restrict c) {{ c->entry = 0x{t:08X}u; E_TAIL({own}); }}")
+            out.append(f"void f_{t:08X}(EeCtx *restrict c) {{ E_DIRTY({idx}, 0x{t:08X}u); c->entry = 0x{t:08X}u; E_TAIL({own}); }}")
             self.st.stubs += 1
         self.st.functions += 1
         return out
@@ -990,6 +980,16 @@ def write_chunks(tr, outdir, chunk_bytes, log):
     return files, flags
 
 
+def code_hash(prog, lo, hi):
+    """FNV-1a over the 16-bit halves of the words in [lo, hi): rt/interp.c range_hash"""
+    h = 0x811C9DC5
+    for a in range(lo, hi, 4):
+        w = prog.w(a)
+        h = ((h ^ (w & 0xFFFF)) * 0x01000193) & M32
+        h = ((h ^ (w >> 16)) * 0x01000193) & M32
+    return h
+
+
 def write_functable(tr, outdir):
     addrs = sorted(tr.entries)
     name = os.path.join(outdir, "functable.c")
@@ -1001,6 +1001,16 @@ def write_functable(tr, outdir):
         f.write("".join("{0x%08Xu, f_%08X},\n" % (a, a) for a in addrs))
         f.write("};\n")
         f.write(f"const uint32_t gt4s_functable_count = {len(addrs)};\n")
+        f.write("\n/* per function (gt4s_dirty index): start, code range, hash of the image's words there, flags */\n")
+        f.write("const gt4s_fn_range gt4s_fnrange[] = {\n")
+        for s in tr.p.starts:
+            lo, hi = tr.code_range(tr.fns[s])
+            f.write("{0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu, %d},\n" % (s, lo, hi, code_hash(tr.p, lo, hi), int(s in tr.host)))
+        f.write("};\n")
+        f.write(f"const uint32_t gt4s_fnrange_count = {len(tr.p.starts)};\n")
+        f.write(f"uint8_t gt4s_dirty[{len(tr.p.starts)}];\n")
+        f.write(f"const uint32_t gt4s_code_hi = 0x{CODE_HI:08X}u;\n")
+        f.write("const uint32_t gt4s_setjmp_addr = 0x%08Xu;\n" % min(SETJMP_ADDRS))
         f.write(r"""
 /* the translation of the function or entry at guest address `a`, or 0 */
 gt4s_fn gt4s_find(uint32_t a)
@@ -1055,8 +1065,6 @@ def write_report(tr, outdir, files, flags, t_translate):
     L.append("hardware-touching functions (flags.csv): " + ", ".join(f"{k} {v}" for k, v in sorted(census.items())))
     L.append("mnemonics translated (count of instruction words): %d distinct" % len(st.mnemonics))
     L.append("    " + ", ".join(f"{k} {v}" for k, v in st.mnemonics.most_common()))
-    for n in st.patch_notes:
-        L.append("note: " + n)
     path = os.path.join(outdir, "report.txt")
     open(path, "w").write("\n".join(L) + "\n")
     with open(os.path.join(outdir, "flags.csv"), "w") as f:

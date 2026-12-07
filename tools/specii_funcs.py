@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 r"""Function discovery + jump-table recovery for a flattened EE image (milestone A1, steps 2-4).
-Build time only.  Default target: build/specii/image.bin (Spec II).  --retail runs the same code on the retail
+Build time only.  Default target: build/specii/image.bin, the GT4 Online beta's game (ram.bin from
+tools/core_beta_unpack.py on the beta's CORE.GT4): gt4pc-specii.exe is translated from it, and Spec II's
+changes to it are interpreted at run time (tools/recomp_full.py).  --retail runs the same code on the retail
 image and scores it against third_party/gt4-decomp/build/functions.csv (validation of the heuristics).
 
 Outputs (build/specii/):  functions.csv (addr,size,name)  jumptables.json  coverage.txt  functions_notes.txt
@@ -41,8 +43,8 @@ def mk_target(name):
     T.name = name
     if name == "specii":
         T.path = BUILD + "/image.bin"
-        T.code = [(0x100000, 0x65FBBC), (0x68A480, 0x68CDC8)]
-        T.data = [(0x65D5E0, 0x68A480), (0x68CDC8, 0x68D14C), (0x68D14C, 0x7341FC)]
+        T.code = [(0x100000, 0x65FBBC)]
+        T.data = [(0x65D5E0, 0x7341FC)]
         T.entry = 0x100008
         T.out = BUILD
     else:
