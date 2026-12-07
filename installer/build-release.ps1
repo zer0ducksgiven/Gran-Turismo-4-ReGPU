@@ -1,6 +1,7 @@
 # Builds a release from the current build into installer\dist:
 #   GT4-ReGPU-Setup-<name>.exe  the installer (first installs)
 #   GT4-<version>-patch.zip     the update the launcher's Updates tab downloads and unpacks over an install
+#   GT4-SpecII-<version>.zip   gt4pc-specii.exe, which the launcher's Spec II tab downloads
 #   SHA256SUMS.txt
 # Usage: installer\build-release.ps1 [-Name 0.1.0-beta]
 # The version is gt4pc.exe's (project(gt4pc VERSION ...) in CMakeLists.txt): raise it there for each release, rebuild,
@@ -60,7 +61,19 @@ try {
 }
 finally { $zip.Dispose() }
 
-$sums = foreach ($f in $setup, $patch) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+# Spec II's game: gt4pc-specii.exe alone (the launcher's Spec II tab downloads it; the player's own disc supplies
+# Spec II's code). Built with build\specii\build_specii.cmd; it must carry the same version.
+$specExe = Join-Path $root "build\Release\gt4pc-specii.exe"
+if (-not (Test-Path $specExe)) { throw "No build\Release\gt4pc-specii.exe: build it first (build\specii\build_specii.cmd)." }
+$specVersion = (Get-Item $specExe).VersionInfo.ProductVersion.Trim()
+if ($specVersion -ne $Version) { throw "gt4pc-specii.exe is version $specVersion, gt4pc.exe ${Version}: rebuild it." }
+$spec = Join-Path $dist "GT4-SpecII-$Version.zip"
+Remove-Item $spec -ErrorAction SilentlyContinue
+$zip = [System.IO.Compression.ZipFile]::Open($spec, "Create")
+try { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $specExe, "gt4pc-specii.exe", "Optimal") }
+finally { $zip.Dispose() }
+
+$sums = foreach ($f in $setup, $patch, $spec) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
 Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $sums -Encoding ascii
 Write-Host "Built $Name (version $Version):"
-Get-ChildItem $setup, $patch | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+Get-ChildItem $setup, $patch, $spec | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
