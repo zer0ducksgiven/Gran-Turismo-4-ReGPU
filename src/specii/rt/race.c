@@ -24,10 +24,12 @@ void f_0020F8B0(EeCtx *c)
    menu in-between pictures blended across the race's camera cuts (a red frame at the start). */
 extern void gt4_race_step_mark(void);
 extern void gt4_pad_race_step(int mode);
+extern void gt4s_camera_step(void);
 void f_0026CF58_t(EeCtx *c);
 void f_0026CF58(EeCtx *c)
 {
     gt4_race_step_mark();
+    gt4s_camera_step(); /* rt/camera.c: Ultracam's springs step once a step */
     /* the PC driving keys (hal/iop_pad.cpp), as retail's updateRace override: the race's mode while
        it runs, -1 while it stands still. Beta offsets: retail 0xCC8 / 0xD48 are 0xD8C / 0xE0C here. */
     {

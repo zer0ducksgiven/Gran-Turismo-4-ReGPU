@@ -216,3 +216,38 @@ All on the Civic card (`specii_run/mc_car`):
 - **Peugeot's New Cars (from the map, France, Peugeot, by mouse clicks):** hovering over a car in the strip selects it.
 
 `GT4_MOUSE_LOG=1` logs the cursor and each hover, and `GT4_MOUSE_LOG_FRAMES=1` logs the root window's pointer state every frame.
+
+**The arrow's tilt.** In mouse mode the arrow is held at the PS2's resting tilt of -22.5 degrees, as retail does (`ui_rootwindow.c`). Spec II's root window draws the angle from +0x6F4 (retail sz + 8, 0x70C). The glide that would ease the arrow to that angle is skipped in mouse mode, so without this the arrow pointed straight up. PCSX2's arrow on the Spec II map (state slot 5) leans like this.
+
+## 11. Ultracam and the look camera (2026-12-07)
+
+Retail hands each race picture's projection and view to `hal/chase_camera.cpp` and `hal/look_camera.cpp` from its race-draw override (`func_0033EAB8`). The beta's race draw, 0x001EB0F8, is translated as it is. So `rt/camera.c` wraps the two camera virtuals that the draw calls:
+- 0x002378E8, the projection (retail 0x00373490);
+- 0x002379A0, the view (retail 0x00373548).
+
+These virtuals are also called from other draws. The wrappers act only for the return addresses inside the race draw: 0x1EB1F4 for the projection and 0x1EB234 for the view.
+
+**Matrix stack.** The top of the matrix stack is VU0 vf28..vf31. The wrappers read and write it directly; the beta's own setter also marks the scratchpad byte 0x70002000. A `Call()` into the game would not work here, because it restores the whole context and so would undo the write.
+
+**Beta offsets [retail]:**
+- Camera manager: window index +0xA4C [0x9BC]. The windows start at +0x10 and are 0x1B4 apart [0x19C].
+- Camera window:
+  - override mode +0x14C [0x134];
+  - replay/TV +0x150 [0x138];
+  - cams[0] +0x160 [0x148].
+- The camera's entry car is at +0x190 [0x18C]. Its Automobile is at entry car +0x18.
+- Automobile getters, 0x00205218..0x00205338: blend factor t + [+0x574].
+  - Position: current/previous x 0x910/0x8F4, y 0x914/0x8F8, z 0x918/0x8FC.
+  - Body angles: current 0x928/0x92C/0x930, previous 0x68C/0x690/0x694. The last of each is the heading.
+- Spec II has no in-between pictures. The springs step once per race step (`gt4s_camera_step` from the 0x26CF58 wrapper).
+
+**Spec II's view cycle.** Spec II changes the view cycle with its own hook (the ring at 0x68D020: ids 0, 1, 6, 7, 0x12, 0x14). Its chase view is 6.2 m behind the car, so it still counts as a chase view (class 2). Select on it turns Ultracam on, and the next Select turns Ultracam off and moves on to Spec II's next view.
+
+**Tests** (Sunday Cup, `GT4_AUTODRIVE=1`, `GT4_CHASELOG=1`): Select at 104, 110, 116, 122 and 128 s steps through:
+1. the gauge view;
+2. Spec II's chase view;
+3. Ultracam;
+4. the hood view;
+5. Spec II's second hood view.
+
+A push of the right stick (`rx-`/`rx+`) swings the look round the car in both the chase view and Ultracam. `GT4_CHASELOG` logs the camera, its window and its car once a second as `specii camera:`.

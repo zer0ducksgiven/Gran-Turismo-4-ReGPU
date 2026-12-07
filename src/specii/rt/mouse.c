@@ -34,7 +34,7 @@ extern void gt4_race_menu_over(int over);
 
 enum {
     kShown = 0x1D40, kFree = 0x1D48, kGlide = 0x1D38, kCursorModel = 0x1CF0, kBounds = 0x6F8,
-    kCursorX = 0x1D1C, kCursorY = 0x1D28,
+    kCursorX = 0x1D1C, kCursorY = 0x1D28, kCursorAngle = 0x6F4,
     kParent = 0x3C, kNext = 0x44, kFirstChild = 0xBC, kFlags = 0xAC,
 };
 #define kSelectBoxKeys  0x00445300u /* mSelectBox::onKeyPress [0x002DAD18] */
@@ -208,6 +208,13 @@ void f_003A8888(EeCtx *c)
         frames = gt4_envflag("GT4_MOUSE_LOG_FRAMES");
     R32(win + kShown) = 1;
     R32(win + kFree) = 1;
+    /* the arrow keeps the tilt it rests at on the PS2 (-22.5 degrees, as the focus glide leaves it on
+       the menus); the game only eases to the glide's angle (+0x1D2C) at the end of the glide that mouse
+       mode skips, and some pages aim it at 0, upright. The drawn angle is +0x6F4 [sz + 8, 0x70C]. */
+    {
+        const float tz = -22.5f, dz = tz - RF(win + kCursorAngle);
+        RF(win + kCursorAngle) = (dz < 1.0f && dz > -1.0f) ? tz : RF(win + kCursorAngle) + dz * 0.25f;
+    }
     f_003A8888_t(c);
     if (frames)
         gt4_dbg("mouse: frame win %08X shown %u free %u glide %u cursor %.1f,%.1f shown at %.1f,%.1f grab %08X under %08X",

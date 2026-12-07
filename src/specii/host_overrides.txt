@@ -35,3 +35,5 @@
 001FDB58  # the race menus' navigator (retail 0x003EBF40)
 0043ED10  # a scroll window follows its focus (retail 0x002D3610)
 003AA4F0  # a widget's draw after the hit test (retail 0x002318C0): select box rows
+002378E8  # the race camera's projection (retail 0x00373490): Ultracam (rt/camera.c)
+002379A0  # the race camera's view (retail 0x00373548): Ultracam and the look
