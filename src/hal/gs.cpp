@@ -582,6 +582,37 @@ void ZInFrameWrites(const hal::GsPrim& src)
             BackPrim(q);
         }
 }
+
+// The other way round: a plain colour sprite into the pages of the Z buffer the scene last tested
+// against writes those depths (the colour as Z). Spec II's races clear Z buffer 2240 after the
+// backdrop that way, 64-wide sprites into frame 2240 (Z 2272, so ZInFrameWrites above gives the
+// columns between): the renderer's Z buffer kept the mountains' depths, and the scenery behind
+// them failed GEQUAL there (Deep Forest's bridge in B-4, the hillside showing through in strips).
+void FrameIntoDepth(const hal::GsPrim& src)
+{
+    static uint64_t sceneFrame, sceneZbuf; // the last triangle draw that tested and wrote Z
+    const uint32_t fbp = uint32_t(src.frame & 0x1FF), fpsm = uint32_t((src.frame >> 24) & 0x3F);
+    if (src.type >= 3 && src.type <= 5)
+    {
+        if ((src.test & 0x10000) && !((src.zbuf >> 32) & 1) && uint32_t(src.zbuf & 0x1FF) != fbp)
+            sceneFrame = src.frame, sceneZbuf = src.zbuf;
+        return;
+    }
+    const uint32_t zbp = uint32_t(sceneZbuf & 0x1FF), zpsm = uint32_t((sceneZbuf >> 24) & 0xF);
+    if (src.type != 6 || !sceneZbuf || fbp != zbp || uint32_t(sceneFrame & 0x1FF) == zbp || ((src.prim >> 4) & 1) || ((src.prim >> 6) & 1) ||
+        (fpsm != 0 && fpsm != 1) || (zpsm != 0 && zpsm != 1) || (uint32_t(src.frame >> 32) & 0xFFFFFF) == 0xFFFFFF || src.count < 2)
+        return;
+    hal::GsPrim q;
+    CopyFixed<sizeof q>(&q, &src);
+    q.prim &= ~((1u << 3) | (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7));
+    q.frame = (sceneFrame & 0xFFFFFFFFull) | (0xFFFFFFFFull << 32); // (no colour)
+    q.zbuf = sceneZbuf & ~(1ull << 32);
+    q.test = 0x30000; // ZTE, ALWAYS
+    q.tex = q.fbTex = -1, q.memIdxFbp = q.memClutFbp = -1, q.memIdx = q.memPal = -1;
+    const uint32_t z = zpsm == 1 ? src.v[1].rgba & 0xFFFFFF : src.v[1].rgba;
+    q.v[0].z = q.v[1].z = z;
+    BackPrim(q);
+}
 #endif
 
 void BackPrim(const hal::GsPrim& src)
@@ -714,6 +745,7 @@ void BackPrim(const hal::GsPrim& src)
     MarkDrawnPages(p);
     g_primCount++;
 #if GT4_SPECII
+    FrameIntoDepth(src);
     ZInFrameWrites(src);
 #endif
 }

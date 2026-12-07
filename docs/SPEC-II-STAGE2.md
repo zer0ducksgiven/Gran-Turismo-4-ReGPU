@@ -251,3 +251,7 @@ These virtuals are also called from other draws. The wrappers act only for the r
 5. Spec II's second hood view.
 
 A push of the right stick (`rx-`/`rx+`) swings the look round the car in both the chase view and Ultracam. `GT4_CHASELOG` logs the camera, its window and its car once a second as `specii camera:`.
+
+## 12. Scenery through the bridge in B-4 (2026-12-07)
+
+License B-4 (Nissan Silvia Q's S14, Deep Forest) showed a dark green strip, the backdrop's hillside, across the bridge past the start; PCSX2 has none. After the backdrop, Spec II clears the race's Z buffer (2240) by drawing colour 0 into its pages in 64-wide sprites (frame 2240, Z 2272). The renderer keeps Z buffers as their own resources, so the clear only reached a colour target, the Z buffer kept the hillside's depths, and the bridge failed GEQUAL behind them. `FrameIntoDepth` (src/hal/gs.cpp, `GT4_SPECII`) now also writes the depths of a plain colour sprite drawn into the pages of the Z buffer the scene last tested against, the colour as Z; with `ZInFrameWrites` that covers both halves of the clear. B-4 matches PCSX2 at the start and the gantry, and the Sunday Cup is unchanged.
