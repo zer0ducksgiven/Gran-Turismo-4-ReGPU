@@ -164,6 +164,56 @@ bool ScriptedKey(int vk)
     return false;
 }
 
+// GT4_INPUT also takes time:@X/Y (the mouse moves to X, Y: fractions of the window's client area) and
+// time:@click / time:@rclick (a left / right click of 0.1 s there), posted to the game window as its
+// Windows mouse messages, so scripted runs drive the mouse as a real one does (hidden windows too).
+void ScriptedMouse()
+{
+    struct Event { double at; UINT msg; float x, y; };
+    static std::vector<Event> events = [] {
+        std::vector<Event> v;
+        const char* e = getenv("GT4_INPUT");
+        for (const char* c = e ? e : ""; *c;)
+        {
+            const double at = atof(c);
+            const char* colon = strchr(c, ':');
+            if (!colon)
+                break;
+            const char* end = strchr(colon, ',');
+            const std::string item(colon + 1, end ? end : colon + strlen(colon));
+            c = end ? end + 1 : "";
+            if (item.empty() || item[0] != '@')
+                continue;
+            if (item == "@click" || item == "@rclick")
+            {
+                const bool left = item == "@click";
+                v.push_back({ at, UINT(left ? WM_LBUTTONDOWN : WM_RBUTTONDOWN), -1, -1 });
+                v.push_back({ at + 0.1, UINT(left ? WM_LBUTTONUP : WM_RBUTTONUP), -1, -1 });
+            }
+            else if (const size_t slash = item.find('/'); slash != std::string::npos)
+                v.push_back({ at, UINT(WM_MOUSEMOVE), float(atof(item.c_str() + 1)), float(atof(item.c_str() + slash + 1)) });
+        }
+        std::stable_sort(v.begin(), v.end(), [](const Event& a, const Event& b) { return a.at < b.at; });
+        return v;
+    }();
+    static size_t next = 0;
+    static LPARAM at = 0;
+    const HWND window = HWND(PresenterWindow());
+    for (; next < events.size() && window && ScriptNow() >= events[next].at; next++)
+    {
+        const Event& ev = events[next];
+        if (ev.msg == WM_MOUSEMOVE)
+        {
+            RECT r{};
+            GetClientRect(window, &r);
+            at = MAKELPARAM(int(ev.x * float(r.right) + 0.5f), int(ev.y * float(r.bottom) + 0.5f));
+        }
+        const WPARAM held = ev.msg == WM_LBUTTONDOWN ? MK_LBUTTON : ev.msg == WM_RBUTTONDOWN ? MK_RBUTTON : 0;
+        PostMessageW(window, ev.msg, held, at);
+        Log("pad: scripted mouse %s at %.2f s", ev.msg == WM_MOUSEMOVE ? "move" : (held ? "press" : "release"), ScriptNow());
+    }
+}
+
 // GT4_INPUT also takes time:text=CHARS: types the characters one per 0.15 s from that time, as
 // key events with the character as the key id (as a USB keyboard's would be)
 extern "C" int gt4_scripted_char()
@@ -340,6 +390,7 @@ bool Focused()
 // The buttons pressed (bits as the report's, set = pressed) and the keyboard's steering (-1, 0, 1).
 uint16_t KeyboardButtons(int& steer)
 {
+    ScriptedMouse();
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     const bool driving = Driving();
     const Key* map = driving ? kDrivingKeys : kMenuKeys;

@@ -184,3 +184,35 @@ Checks:
 Differences from the old build:
 - The hook's run-time toggles now take effect. The old build recorded them (`rt/hook_patch.c`, removed) but never applied them.
 - A function that becomes dirty while it is running on some thread finishes that call translated. The next call is interpreted.
+
+## 10. Keyboard and mouse (2026-12-07)
+
+Retail's PC controls hang on hooks in retail's game code, so the Spec II build had none of them. They are now wrappers around the beta's own functions, all listed in `host_overrides.txt`.
+
+**Driving keys.** The keyboard switches from menu keys to driving keys (W accelerate, S brake, A/D steer and so on) only while the race reports its steps through `gt4_pad_race_step`. Retail's `RaceBase::updateRace` override makes that call. In Spec II it is the wrapper of 0x0026CF58 in `rt/race.c`. The beta's race keeps the mode at +0xD8C and the paused flag at +0xE0C, where retail has +0xCC8 and +0xD48.
+
+**Mouse.** The hooks are in `rt/mouse.c`, with each beta address and offset next to the retail one it replaces:
+
+| Beta | Retail | What it does for the mouse |
+|---|---|---|
+| 0x0051DB70 | 0x005534E0 | The USB mouse report: the left button while the UI shows its pointer |
+| 0x003C8248 | 0x00252A50 | Places the cursor where the mouse is; hovering moves the focus; Cross taps on plain widgets |
+| 0x003A8888 | 0x0022FFD0 | Shows the pointer and lets it hit-test on every page with a cursor model, while the mouse is in use |
+| 0x003A98D8 | 0x00230CF8 | Stops the cursor gliding back to the focus |
+| 0x001FDB58 | 0x003EBF40 | Race pause menus: the button under the pointer takes the focus |
+| 0x0043ED10 | 0x002D3610 | The GT Mode map scrolls at the screen's edges |
+| 0x003AA4F0 | 0x002318C0 | Select boxes (a dealer's car strip, lists): hovering any row picks it; the wheel steps a horizontal box |
+
+Two of the beta's differences matter here:
+- **Pointer flags.** The beta's pointer-shown flag is +0x1D40, not +0x1D48. Its +0x1D48 is a "free pointer" page flag, the reverse of retail's lock. On pages without that flag the pointer follows the focus, and the hit test and cursor placement are off. The wrappers set both flags while the mouse is in use.
+- **Clicks.** The beta's pointer code turns a left-button press into a Return key at once. A page that Return opens then takes the release, which left the old window grabbing the widget. So a widget with no button handler of its own gets a Cross tap on release, as in retail. Only buttons get the UI's own mouse press, and a grab still left a frame after a release is cleared.
+
+**Tests.** `GT4_INPUT` now also takes `t:@X/Y` (move the mouse to X, Y as fractions of the window) and `t:@click` / `t:@rclick`. These are posted to the window as Windows mouse messages, so hidden runs drive the mouse too. The code is in `hal/iop_pad.cpp`, shared with retail.
+
+All on the Civic card (`specii_run/mc_car`):
+- **License Center:** hovering changes the icon and its description, and clicking A License gives the game's "must pass B License first". The dialog's OK closes it, clicking B License opens its tests, hovering over a test changes its info, and a right click goes back.
+- **GT Mode map:** it scrolls at the right and top edges.
+- **Race pause menu:** Esc pauses it, and hovering moves the highlight.
+- **Peugeot's New Cars (from the map, France, Peugeot, by mouse clicks):** hovering over a car in the strip selects it.
+
+`GT4_MOUSE_LOG=1` logs the cursor and each hover, and `GT4_MOUSE_LOG_FRAMES=1` logs the root window's pointer state every frame.

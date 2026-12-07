@@ -23,9 +23,16 @@ void f_0020F8B0(EeCtx *c)
    tells the renderer a race is on; Spec II runs the game's own loop, so without this the renderer's
    menu in-between pictures blended across the race's camera cuts (a red frame at the start). */
 extern void gt4_race_step_mark(void);
+extern void gt4_pad_race_step(int mode);
 void f_0026CF58_t(EeCtx *c);
 void f_0026CF58(EeCtx *c)
 {
     gt4_race_step_mark();
+    /* the PC driving keys (hal/iop_pad.cpp), as retail's updateRace override: the race's mode while
+       it runs, -1 while it stands still. Beta offsets: retail 0xCC8 / 0xD48 are 0xD8C / 0xE0C here. */
+    {
+        const uint32_t self = G32(4);
+        gt4_pad_race_step(*(int32_t *)E_PTR(self + 0xE0C) == 0 ? *(int32_t *)E_PTR(self + 0xD8C) : -1);
+    }
     f_0026CF58_t(c);
 }

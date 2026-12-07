@@ -26,3 +26,12 @@
 # Race debug switches (rt/race.c)
 0020F8B0  # getEachEntrantInfo_TypicalRace: GT4_AUTODRIVE
 0026CF58  # RaceBase::updateRace: marks race steps (no menu in-betweens)
+
+# The PC mouse in the UI (rt/mouse.c): retail's mouse hooks on the beta's functions
+0051DB70  # the USB mouse's report (retail 0x005534E0)
+003C8248  # a window's pointer input (retail 0x00252A50)
+003A8888  # the root window's frame (retail 0x0022FFD0)
+003A98D8  # the cursor glides to the focus (retail 0x00230CF8)
+001FDB58  # the race menus' navigator (retail 0x003EBF40)
+0043ED10  # a scroll window follows its focus (retail 0x002D3610)
+003AA4F0  # a widget's draw after the hit test (retail 0x002318C0): select box rows
