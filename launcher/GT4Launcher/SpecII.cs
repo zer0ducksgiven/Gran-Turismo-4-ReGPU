@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.IO.Compression;
 using System.Security.Cryptography;
 
@@ -9,6 +10,8 @@ namespace GT4Launcher;
 /// specii folder beside gt4pc.exe, so its gt4.ini, gt4.log, memory card and shader cache stay apart from the retail
 /// game's. It runs the player's own Spec II 1.10 disc image (the beta disc patched with Spec II's own patcher),
 /// checked here by size and MD5 once and remembered in specii\disc.txt; the image is only ever read.
+/// The exe is set up by Play itself (EnsureExeAsync): copied from a gt4pc-specii.exe shipped beside gt4pc.exe, else
+/// downloaded from the latest release's GT4-SpecII-x.y.z.zip.
 /// Graphics, enhancements and wheel settings are the retail game's: they're copied into specii\gt4.ini at each start.
 /// </summary>
 public static class SpecII
@@ -20,6 +23,17 @@ public static class SpecII
     public static string Log => Path.Combine(Dir, "gt4.log");
     public static string MemoryCard => Path.Combine(Dir, "memcard");
     static string DiscFile => Path.Combine(Dir, "disc.txt");
+    /// <summary>A gt4pc-specii.exe that came with the install (beside gt4pc.exe; a development tree's build\Release).</summary>
+    static string Bundled => Path.Combine(Paths.GameDir, ExeName);
+
+    /// <summary>The bundled exe is there and isn't the one in the specii folder (none yet, or an older copy).</summary>
+    static bool BundledNewer()
+    {
+        var b = new FileInfo(Bundled);
+        if (!b.Exists) return false;
+        var e = new FileInfo(Exe);
+        return !e.Exists || e.Length != b.Length || e.LastWriteTimeUtc != b.LastWriteTimeUtc;
+    }
 
     // Spec II 1.10 (docs/SPEC-II-SPIKE.md): the beta disc patched with "Gran Turismo 4 Spec II (1.10 Full).xdelta"
     public const long DiscBytes = 3683418112;
@@ -64,11 +78,17 @@ public static class SpecII
         var disc = Disc;
         var named = DiscNamed();
         var version = ExeVersion();
+        bool exe = File.Exists(Exe), bundled = File.Exists(Bundled), download = latest?.SpecIIUrl is not null;
+        // what Play does about the exe: ready (run it), copy (from beside gt4pc.exe), download, or none (no way to get it)
+        var game = BundledNewer() ? "copy"
+            : !bundled && download && (!exe || version is null || Updater.IsNewer(latest!.Version, version)) ? "download"
+            : exe ? "ready" : "none";
         return new
         {
             folder = Dir,
-            exe = File.Exists(Exe),
+            exe,
             exeVersion = version,
+            game,
             disc = disc is not null,
             discName = named is null ? "" : Path.GetFileName(named),
             // named but no longer the checked file: moved, deleted or changed since
@@ -77,13 +97,11 @@ public static class SpecII
             running = Game.Running,
             // GitHub was asked (else offline, or the startup check hasn't answered yet)
             releaseKnown = latest is not null,
-            download = latest?.SpecIIUrl is not null,
             downloadBytes = latest?.SpecIIBytes ?? 0,
-            downloadVersion = latest?.SpecIIUrl is not null ? latest.Version : null,
-            // the release's build is newer than the one installed (or none is)
-            update = latest?.SpecIIUrl is not null && (!File.Exists(Exe) || version is null || Updater.IsNewer(latest.Version, version)),
+            downloadVersion = download ? latest!.Version : null,
             discBytes = DiscBytes,
             discMd5 = DiscMd5,
+            make = MakeState(),
         };
     }
 
@@ -99,33 +117,204 @@ public static class SpecII
             throw new ArgumentException($"This isn't the Spec II 1.10 disc image: it is {size:N0} bytes, and the patched image is {DiscBytes:N0} bytes.");
         var md5 = Md5Of(path, progress);
         if (md5 == BetaMd5)
-            throw new ArgumentException("This is the GT4 Online beta disc without Spec II. Patch it with Spec II 1.10's own patcher (from the Spec II site), then choose the patched image.");
+        {
+            // the unpatched beta: it's what Make Spec II disc image takes
+            _beta = Path.GetFullPath(path);
+            throw new ArgumentException("This is the GT4 Online beta disc without Spec II. It's now set as the beta disc image: add the Spec II download and press Make Spec II disc image.");
+        }
         if (md5 != DiscMd5)
-            throw new ArgumentException($"This image is the right size but its contents differ from Spec II 1.10 (MD5 {md5}, expected {DiscMd5}). Patch a clean beta image again with Spec II 1.10's patcher.");
+            throw new ArgumentException($"This image is the right size but its contents differ from Spec II 1.10 (MD5 {md5}, expected {DiscMd5}). Make it again from the beta disc image and the Spec II download.");
+        Remember(path);
+    }
+
+    static void Remember(string path)
+    {
         var f = new FileInfo(path);
         Directory.CreateDirectory(Dir);
         File.WriteAllLines(DiscFile, [f.FullName, f.Length.ToString(), f.LastWriteTimeUtc.Ticks.ToString()]);
     }
 
-    static string Md5Of(string path, Action<double, string> progress)
+    // ---- making the disc image: the player's beta disc image and Spec II download, patched here (VcDiff.cs)
+
+    /// <summary>The Spec II patches this port runs: the MD5 of the .xdelta, its version, and the image it makes.
+    /// gt4pc-specii.exe is built from that version's game, so another version needs a new build (and a line here).</summary>
+    static readonly (string PatchMd5, string Version, long Bytes, string DiscMd5)[] Patches =
+        [("beccd78d9adbb73e73fe08be26a3e33f", "1.10", DiscBytes, DiscMd5)];
+
+    static string? _beta;                       // the checked beta disc image, this session
+    static (string File, string? Entry)? _mod;  // the checked Spec II patch: an .xdelta, or one in the Spec II zip
+    static CancellationTokenSource? _making;
+
+    /// <summary>Where the made image goes: beside the beta image.</summary>
+    static string MadePath(string beta) => Path.Combine(Path.GetDirectoryName(beta)!, "Gran Turismo 4 Spec II 1.10.iso");
+
+    public static JsonObject MakeState() => new()
+    {
+        ["beta"] = _beta is null ? null : Path.GetFileName(_beta),
+        ["mod"] = _mod is null ? null : Path.GetFileName(_mod.Value.File),
+        ["output"] = _beta is null ? null : MadePath(_beta),
+        ["making"] = _making is not null,
+    };
+
+    /// <summary>Checks the GT4 Online Public Beta image (size and MD5, as Spec II's own instructions ask).</summary>
+    public static void SetBeta(string path, Action<double, string> progress)
+    {
+        if (path.Contains('#')) throw new ArgumentException("The game can't read a path with # in it: move or rename the image.");
+        if (!Game.IsDiscImage(path)) throw new ArgumentException($"{Path.GetFileName(path)} isn't a PS2 DVD image (an .iso of the disc).");
+        var size = new FileInfo(path).Length;
+        if (size == RetailBytes) throw new ArgumentException("That's the retail Gran Turismo 4 disc. Spec II is made from the GT4 Online Public Beta disc (SCUS-97436).");
+        if (size == DiscBytes) throw new ArgumentException("This looks like a disc image that's already patched: choose it under Spec II disc image instead.");
+        if (size != BetaBytes) throw new ArgumentException($"This isn't the GT4 Online Public Beta disc image (SCUS-97436): it is {size:N0} bytes, and that image is {BetaBytes:N0} bytes.");
+        var md5 = Md5Of(path, progress, "Checking the beta disc image");
+        if (md5 != BetaMd5)
+            throw new ArgumentException($"This image is the right size but isn't the plain GT4 Online Public Beta (MD5 {md5}, expected {BetaMd5}). Pre-modded builds, such as the DNAS bypass one, don't patch: use a clean image of the disc.");
+        _beta = Path.GetFullPath(path);
+    }
+
+    /// <summary>Checks the Spec II download: its zip (the .xdelta inside is used) or the .xdelta itself.</summary>
+    public static string SetMod(string path, Action<double, string> progress)
+    {
+        var found = new List<(string? Entry, string Md5)>();
+        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(path);
+            var patches = zip.Entries.Where(e => e.Name.EndsWith(".xdelta", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (patches.Count == 0) throw new ArgumentException($"{Path.GetFileName(path)} has no .xdelta patch in it: choose the Spec II download.");
+            foreach (var e in patches)
+            {
+                using var s = e.Open();
+                found.Add((e.FullName, Md5Of(s, e.Length, progress, "Checking the Spec II download")));
+            }
+        }
+        else
+        {
+            using var s = File.OpenRead(path);
+            var head = new byte[4];
+            if (s.Read(head) != 4 || head[0] != 0xD6 || head[1] != 0xC3 || head[2] != 0xC4)
+                throw new ArgumentException($"{Path.GetFileName(path)} isn't the Spec II download (a .zip) or its .xdelta patch.");
+            s.Position = 0;
+            found.Add((null, Md5Of(s, s.Length, progress, "Checking the Spec II patch")));
+        }
+        foreach (var (entry, md5) in found)
+            if (Patches.FirstOrDefault(p => p.PatchMd5 == md5) is { Version: not null } known)
+            {
+                _mod = (Path.GetFullPath(path), entry);
+                return known.Version;
+            }
+        throw new ArgumentException("This Spec II patch isn't one this port runs. The port is built for Spec II 1.10 (the Full patch, made from the beta disc); "
+            + "an upgrade patch, or another version, needs a port build of its own.");
+    }
+
+    public static void CancelMake() => _making?.Cancel();
+
+    /// <summary>Patches the beta image with the Spec II patch into a new image beside it, checks the result's MD5 as it's
+    /// written, and remembers it as the disc image. The player's files are only read.</summary>
+    public static void MakeDisc(Action<double, string> progress)
+    {
+        var beta = _beta ?? throw new InvalidOperationException("Choose the GT4 Online Public Beta disc image first.");
+        var mod = _mod ?? throw new InvalidOperationException("Choose the Spec II download first.");
+        if (!File.Exists(beta)) throw new InvalidOperationException("The beta disc image isn't there any more: choose it again.");
+        if (!File.Exists(mod.File)) throw new InvalidOperationException("The Spec II download isn't there any more: choose it again.");
+        var output = MadePath(beta);
+        if (File.Exists(output))
+        {
+            // made before (or by Spec II's own patcher, with this name): used if it checks out, never overwritten
+            if (new FileInfo(output).Length == DiscBytes && Md5Of(output, progress, "Checking the image made before") == DiscMd5) { Remember(output); return; }
+            throw new InvalidOperationException($"There's already a file called {Path.GetFileName(output)} beside the beta image, and it isn't Spec II 1.10. Move or rename it, then try again.");
+        }
+        var drive = new DriveInfo(Path.GetPathRoot(output)!);
+        if (drive.AvailableFreeSpace < DiscBytes + (64 << 20))
+            throw new InvalidOperationException($"Making the Spec II image needs {DiscBytes / 1e9:0.0} GB free on {drive.Name.TrimEnd(Path.DirectorySeparatorChar)}, beside the beta image; {drive.AvailableFreeSpace / 1e9:0.0} GB is free.");
+
+        var part = output + ".part";
+        using var cancel = new CancellationTokenSource();
+        _making = cancel;
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+            long written = 0;
+            using (var outFile = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            {
+                outFile.SetLength(DiscBytes);
+                System.IO.Compression.ZipArchive? zip = null;
+                try
+                {
+                    Stream patch;
+                    long patchBytes;
+                    if (mod.Entry is null) { var fs = File.OpenRead(mod.File); patch = fs; patchBytes = fs.Length; }
+                    else
+                    {
+                        zip = System.IO.Compression.ZipFile.OpenRead(mod.File);
+                        var e = zip.GetEntry(mod.Entry) ?? throw new InvalidOperationException("The Spec II download changed: choose it again.");
+                        patch = e.Open(); patchBytes = e.Length;
+                    }
+                    using (patch)
+                        VcDiff.Apply(patch, patchBytes, beta, (b, n) =>
+                        {
+                            if (written + n > DiscBytes) throw new InvalidDataException("The patch makes a bigger image than Spec II 1.10.");
+                            outFile.Write(b, 0, n);
+                            hash.AppendData(b, 0, n);
+                            written += n;
+                        }, f => progress(f, $"Making the Spec II disc image: {(int)(f * 100)}%"), cancel.Token);
+                }
+                finally { zip?.Dispose(); }
+            }
+            var md5 = Convert.ToHexStringLower(hash.GetHashAndReset());
+            if (written != DiscBytes || md5 != DiscMd5)
+                throw new InvalidDataException($"The made image isn't Spec II 1.10 (MD5 {md5}, expected {DiscMd5}). Check the beta disc image and the Spec II download, and try again.");
+            File.Move(part, output);
+            Remember(output);
+        }
+        catch (OperationCanceledException) { throw new OperationCanceledException("Stopped: nothing was kept."); }
+        finally
+        {
+            _making = null;
+            try { if (File.Exists(part)) File.Delete(part); } catch { }
+        }
+    }
+
+    static string Md5Of(string path, Action<double, string> progress, string label = "Checking the disc image")
     {
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+        return Md5Of(f, f.Length, progress, label);
+    }
+
+    static string Md5Of(Stream f, long total, Action<double, string> progress, string label)
+    {
         using var h = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var buffer = new byte[4 << 20];
-        long done = 0, total = f.Length;
+        long done = 0;
         int n, told = -1;
         while ((n = f.Read(buffer, 0, buffer.Length)) > 0)
         {
             h.AppendData(buffer, 0, n);
             done += n;
-            int pct = (int)(done * 100 / total);
-            if (pct != told) { told = pct; progress((double)done / total, $"Checking the disc image: {pct}%"); }
+            int pct = total > 0 ? (int)Math.Min(100, done * 100 / total) : 0;
+            if (pct != told) { told = pct; progress(pct / 100.0, $"{label}: {pct}%"); }
         }
         return Convert.ToHexStringLower(h.GetHashAndReset());
     }
 
-    /// <summary>A gt4pc-specii.exe the player has (a build of their own, or one sent to testers), copied in.</summary>
-    public static void InstallExe(string file)
+    /// <summary>Before Play: the exe copied from beside gt4pc.exe, or downloaded from the latest release, when that's
+    /// newer than the one in the specii folder (or there's none). A failed update leaves the installed one to run.</summary>
+    public static async Task EnsureExeAsync(Updater.Release? latest, Action<double, string> progress)
+    {
+        if (BundledNewer()) { progress(1, "Setting up Spec II"); await Task.Run(() => InstallExe(Bundled)); return; }
+        if (File.Exists(Bundled)) return;
+        var version = ExeVersion();
+        if (latest?.SpecIIUrl is not null && (!File.Exists(Exe) || version is null || Updater.IsNewer(latest.Version, version)))
+        {
+            try { await DownloadAsync(latest, progress); }
+            catch when (File.Exists(Exe)) { LauncherLog.Note("specii: update failed; playing the installed exe"); }
+        }
+        if (!File.Exists(Exe))
+            throw new InvalidOperationException(latest is null
+                ? "Couldn't reach GitHub to get Spec II's game: check your connection and try again."
+                : "Spec II's game isn't in a release yet.");
+    }
+
+    /// <summary>A gt4pc-specii.exe copied into the specii folder (its time kept: BundledNewer compares it).</summary>
+    static void InstallExe(string file)
     {
         if (Game.Running) throw new InvalidOperationException("Close the game first.");
         // a program (MZ) that boots SCUS_974.36, Spec II's game (src/specii/specii_game.cpp): not gt4pc.exe picked by mistake
@@ -137,14 +326,14 @@ public static class SpecII
         {
             // the bytes checked above, through a temporary file: a failed write leaves the installed exe as it was
             var temp = Exe + ".new";
-            try { File.WriteAllBytes(temp, bytes); File.Move(temp, Exe, true); }
+            try { File.WriteAllBytes(temp, bytes); File.SetLastWriteTimeUtc(temp, File.GetLastWriteTimeUtc(file)); File.Move(temp, Exe, true); }
             catch { try { File.Delete(temp); } catch { } throw; }
         }
         CopyFonts();
     }
 
     /// <summary>The release's GT4-SpecII-x.y.z.zip: its gt4pc-specii.exe unpacked into the specii folder.</summary>
-    public static async Task DownloadAsync(Updater.Release release, Action<double, string> progress)
+    static async Task DownloadAsync(Updater.Release release, Action<double, string> progress)
     {
         if (release.SpecIIUrl is null) throw new InvalidOperationException("The latest release has no Spec II download yet.");
         if (Game.Running) throw new InvalidOperationException("Close the game first: its files are about to be replaced.");
@@ -185,7 +374,7 @@ public static class SpecII
     /// kept), then gt4pc-specii.exe --boot the checked disc.</summary>
     public static async Task Launch()
     {
-        if (!File.Exists(Exe)) throw new InvalidOperationException($"{ExeName} isn't installed yet (Spec II page, Game).");
+        if (!File.Exists(Exe)) throw new InvalidOperationException($"{ExeName} isn't installed yet.");
         if (Game.Running) throw new InvalidOperationException("The game is already running.");
         var disc = Disc ?? throw new InvalidOperationException(DiscNamed() is null
             ? "Choose your Spec II disc image first."

@@ -213,24 +213,34 @@ public sealed class Bridge
                     await Task.Run(() => SpecII.SetDisc(files[0], (p, text) => Push("specii", new { p, text })));
                     return SpecII.State(_latest);
                 }
-            case "specii.exe":
+            case "specii.beta":
                 {
-                    var files = await _window.ShowOpenFileAsync($"Choose {SpecII.ExeName}", null, false,
-                        [("gt4pc-specii.exe", [SpecII.ExeName]), ("Programs", ["*.exe"])]);
+                    var files = await _window.ShowOpenFileAsync("Choose your GT4 Online Public Beta disc image", null, false,
+                        [("PS2 disc images", ["*.iso"]), ("All files", ["*.*"])]);
                     if (files is not { Length: > 0 }) return SpecII.State(_latest);
-                    await Task.Run(() => SpecII.InstallExe(files[0]));
+                    await Task.Run(() => SpecII.SetBeta(files[0], (p, text) => Push("specii", new { p, text })));
                     return SpecII.State(_latest);
                 }
-            case "specii.download":
+            case "specii.mod":
                 {
-                    _latest ??= await Updater.LatestAsync();
-                    await SpecII.DownloadAsync(_latest, (p, text) => Push("specii", new { p, text }));
+                    var files = await _window.ShowOpenFileAsync("Choose the Spec II download", null, false,
+                        [("Spec II download", ["*.zip", "*.xdelta"]), ("All files", ["*.*"])]);
+                    if (files is not { Length: > 0 }) return SpecII.State(_latest);
+                    await Task.Run(() => SpecII.SetMod(files[0], (p, text) => Push("specii", new { p, text })));
                     return SpecII.State(_latest);
                 }
+            case "specii.make":
+                await Task.Run(() => SpecII.MakeDisc((p, text) => Push("specii", new { p, text })));
+                return SpecII.State(_latest);
+            case "specii.stop":
+                SpecII.CancelMake();
+                return null;
             case "specii.launch":
                 {
                     var s = a?["settings"]?.Deserialize<GameSettings>(Json);
                     if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
+                    if (_latest is null) try { _latest = await Updater.LatestAsync(); } catch { } // offline: the installed exe, if any
+                    await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
                     await SpecII.Launch();
                     return null;
                 }

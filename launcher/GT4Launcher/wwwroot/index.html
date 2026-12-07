@@ -16,8 +16,8 @@
     </div>
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
-      <button data-tab="saves">Saves</button>
       <button data-tab="specii">Spec II</button>
+      <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="wheel">Wheel</button>
@@ -58,24 +58,36 @@
   <main class="page grid2" id="page-specii" hidden>
     <section class="panel hero">
       <div class="panel-head"><h2>Spec II</h2></div>
-      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. The port runs it from your own patched disc image: nothing from the beta or from Spec II comes with the port.</p>
-      <div class="field" data-tip="The GT4 Online Public Beta disc (SCUS-97436) patched with Spec II 1.10 by Spec II's own patcher, as an .iso. The whole image is read once to check it; it's never changed.">
-        <span>Spec II 1.10 disc image</span>
+      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
+      <div id="sp-make" style="margin-bottom: 18px">
+        <div class="field" data-tip="Your GT4 Online Public Beta disc (NTSC-U, SCUS-97436) as an .iso: the plain disc, not a pre-modded build. It's read to check it and to make the Spec II image; it's never changed.">
+          <span>1. GT4 Online Public Beta disc image</span>
+          <div class="file-row">
+            <div class="file-name" id="sp-beta-name">None picked</div>
+            <button class="ghost small" id="sp-beta-pick">Choose…</button>
+          </div>
+        </div>
+        <div class="field" data-tip="The Spec II 1.10 download from the Spec II site: the .zip as it comes (or the .xdelta patch inside it).">
+          <span>2. Spec II 1.10 download (.zip)</span>
+          <div class="file-row">
+            <div class="file-name" id="sp-mod-name">None picked</div>
+            <button class="ghost small" id="sp-mod-pick">Choose…</button>
+          </div>
+        </div>
+        <div class="buttons-col">
+          <button class="primary" id="sp-make-go" data-tip="Patches the beta disc image with Spec II into a new disc image beside it, and checks the result.">Make Spec II disc image</button>
+          <button class="ghost" id="sp-stop" hidden>Stop</button>
+        </div>
+        <div class="hint" id="sp-make-note"></div>
+      </div>
+      <div class="field" data-tip="The Spec II 1.10 disc image the game runs: the one made here, or one you patched with Spec II's own patcher. It's checked once and never changed.">
+        <span>Spec II disc image</span>
         <div class="file-row">
-          <div class="file-name" id="sp-disc-name">None picked</div>
-          <button class="ghost small" id="sp-disc-pick">Choose…</button>
+          <div class="file-name" id="sp-disc-name">Not made yet</div>
+          <button class="ghost small" id="sp-disc-pick" data-tip="Already patched the beta with Spec II 1.10? Choose that image.">Choose…</button>
         </div>
       </div>
       <div class="hint" id="sp-disc-note"></div>
-      <div class="field" data-tip="gt4pc-specii.exe: the port's build for Spec II, in the specii folder beside gt4pc.exe, with its own settings file, log and memory card.">
-        <span>Spec II game</span>
-        <div class="file-row">
-          <div class="file-name" id="sp-exe-name">Not installed</div>
-          <button class="ghost small" id="sp-download" hidden>Download</button>
-          <button class="ghost small" id="sp-exe-pick" data-tip="Use a gt4pc-specii.exe you already have.">Choose file…</button>
-        </div>
-      </div>
-      <div class="hint" id="sp-exe-note"></div>
       <div class="progress" id="sp-progress"><div class="bar"></div></div>
       <div class="status" id="sp-progress-text"></div>
     </section>
@@ -85,7 +97,7 @@
       <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, apart from your GT4 save.</p>
       <div class="checklist" id="sp-checklist"></div>
       <div class="launch-box">
-        <button class="launch" id="sp-launch" data-tip="Saves these settings and starts Spec II.">Play Spec II</button>
+        <button class="launch" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button>
         <div class="status" id="sp-status"></div>
       </div>
       <div class="buttons-col">

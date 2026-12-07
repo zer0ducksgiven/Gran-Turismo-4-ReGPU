@@ -125,7 +125,7 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "saves", "specii", "graphics", "enhancements", "wheel", "settings", "report", "updates"]
+const PAGES = ["play", "specii", "saves", "graphics", "enhancements", "wheel", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
@@ -610,6 +610,7 @@ $("card-delete").onclick = async () => {
 
 let spec = null
 let specBusy = false // a disc check or download running: the page's buttons wait for it
+let specMaking = false // a Spec II disc image being made: Stop shows
 async function loadSpecII() {
   await guarded(async () => { spec = await call("specii.state"); state = await call("state"); render(); renderSpecII() })
 }
@@ -617,24 +618,34 @@ function renderSpecII() {
   const p = spec
   if (!p) return
   const running = p.running || (state && state.checks.running)
-  $("sp-disc-name").textContent = p.discName || "None picked"
+  const mk = p.make || {}
+  $("sp-disc-name").textContent = p.discName || "Not made yet"
   $("sp-disc-name").classList.toggle("missing", !p.disc)
-  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: choose it again."
-    : p.disc ? "Checked: Spec II 1.10." : `The patched image is ${p.discBytes.toLocaleString()} bytes, MD5 ${p.discMd5}.`
-  $("sp-exe-name").textContent = p.exe ? "gt4pc-specii.exe" + (p.exeVersion ? " " + p.exeVersion : "") : "Not installed"
-  $("sp-exe-name").classList.toggle("missing", !p.exe)
-  $("sp-download").hidden = !p.update
-  $("sp-download").textContent = (p.exe ? "Update" : "Download") + (p.downloadBytes ? ` (${size(p.downloadBytes)})` : "")
-  $("sp-exe-note").textContent = p.exe ? "" : p.download ? `Download it from the ${p.downloadVersion} release on GitHub.`
-    : !p.releaseKnown ? "Couldn't ask GitHub for the latest release (offline?): this page tries again every minute. If you have gt4pc-specii.exe, choose it."
-    : "The Spec II game isn't in a release yet. If you have gt4pc-specii.exe, choose it."
-  for (const b of ["sp-disc-pick", "sp-download", "sp-exe-pick"]) $(b).disabled = specBusy || running
+  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: make it again, or choose it again."
+    : p.disc ? "Checked: Spec II 1.10." : "Already patched the beta with Spec II 1.10 yourself? Choose that image instead."
+  // making it: shown until there's a checked image (and while one is being made)
+  $("sp-make").hidden = p.disc && !mk.making
+  $("sp-beta-name").textContent = mk.beta || "None picked"
+  $("sp-beta-name").classList.toggle("missing", !mk.beta)
+  $("sp-mod-name").textContent = mk.mod || "None picked"
+  $("sp-mod-name").classList.toggle("missing", !mk.mod)
+  $("sp-make-note").textContent = mk.output ? `Makes ${mk.output} (${size(p.discBytes)}), beside the beta disc image.`
+    : "The new image goes beside the beta disc image and needs about 3.7 GB free there."
+  for (const b of ["sp-disc-pick", "sp-beta-pick", "sp-mod-pick"]) $(b).disabled = specBusy || running
+  $("sp-make-go").disabled = specBusy || running || !mk.beta || !mk.mod
+  $("sp-stop").hidden = !(mk.making || specMaking)
   const cl = $("sp-checklist")
   cl.replaceChildren()
   const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
-  item(p.exe, p.exe ? "gt4pc-specii.exe installed" : "Install gt4pc-specii.exe")
   item(p.disc, p.disc ? `Disc image: ${p.discName}` : "Choose your Spec II 1.10 disc image")
-  $("sp-launch").disabled = !p.exe || !p.disc || running || specBusy
+  // the game itself: Play sets it up (game: ready, copy, download or none)
+  const canPlay = p.game !== "none"
+  item(canPlay, p.game === "ready" ? "Spec II's game is set up"
+    : p.game === "copy" ? "Spec II's game is set up when you press Play"
+    : p.game === "download" ? `Spec II's game downloads when you press Play${p.downloadBytes ? ` (${size(p.downloadBytes)})` : ""}`
+    : !p.releaseKnown ? "Couldn't reach GitHub for Spec II's game: check your connection (tried again every minute)"
+    : "Spec II's game isn't in a release yet")
+  $("sp-launch").disabled = !canPlay || !p.disc || running || specBusy
   $("sp-launch").textContent = running ? "Running" : "Play Spec II"
   // "Spec II started." stays while it runs; a launch error stays until the next try
   if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
@@ -646,18 +657,20 @@ function onSpecIIProgress(d) {
 }
 async function specTask(cmd, done) {
   specBusy = true
+  specMaking = cmd === "specii.make"
   $("sp-status").textContent = ""
   $("sp-status").className = "status"
   renderSpecII()
   $("sp-progress").querySelector(".bar").style.width = "0%"
   $("sp-progress-text").className = "status"
   $("sp-progress-text").textContent = ""
-  if (cmd !== "specii.exe") $("sp-progress").classList.add("on")
+  $("sp-progress").classList.add("on")
   try {
     const before = spec || {}
     spec = await call(cmd)
-    const changed = cmd === "specii.disc" ? spec.disc && (!before.disc || before.discName !== spec.discName)
-      : spec.exe && (spec.exeVersion !== before.exeVersion || !before.exe)
+    const changed = cmd === "specii.beta" ? spec.make.beta && spec.make.beta !== (before.make || {}).beta
+      : cmd === "specii.mod" ? spec.make.mod && spec.make.mod !== (before.make || {}).mod
+      : spec.disc && (!before.disc || before.discName !== spec.discName)
     $("sp-progress-text").className = "status done"
     $("sp-progress-text").textContent = changed ? done : ""
   } catch (e) {
@@ -665,29 +678,41 @@ async function specTask(cmd, done) {
     $("sp-progress-text").textContent = e.message
   } finally {
     specBusy = false
+    specMaking = false
     $("sp-progress").classList.remove("on")
     renderSpecII()
   }
 }
 $("sp-disc-pick").onclick = () => specTask("specii.disc", "Disc image checked: Spec II 1.10.")
-$("sp-exe-pick").onclick = () => specTask("specii.exe", "gt4pc-specii.exe installed.")
-$("sp-download").onclick = () => specTask("specii.download", "gt4pc-specii.exe installed.")
+$("sp-beta-pick").onclick = () => specTask("specii.beta", "Beta disc image checked.")
+$("sp-mod-pick").onclick = () => specTask("specii.mod", "Spec II 1.10 download checked.")
+$("sp-make-go").onclick = () => specTask("specii.make", "Spec II disc image made and checked.")
+$("sp-stop").onclick = () => guarded(() => call("specii.stop"))
 $("sp-log").onclick = () => guarded(() => call("specii.log"))
 $("sp-launch").onclick = () => guarded(async () => {
   const status = $("sp-status")
-  $("sp-launch").disabled = true
+  specBusy = true // the game may download first: progress shows on the left, under the disc image
+  renderSpecII()
   status.className = "status"
   status.textContent = "Starting…"
+  $("sp-progress-text").textContent = ""
+  $("sp-progress").querySelector(".bar").style.width = "0%"
+  if (spec && spec.game === "download") $("sp-progress").classList.add("on")
   try {
     clearTimeout(saveTimer)
     await call("specii.launch", { settings: state.settings })
     status.className = "status done"
     status.textContent = "Spec II started."
+    if (spec) spec.running = true // until the next state says otherwise (a game that closed early shows then)
     setTimeout(loadSpecII, 2500)
   } catch (e) {
     status.className = "status error"
     status.textContent = e.message
-    $("sp-launch").disabled = false
+  } finally {
+    specBusy = false
+    $("sp-progress").classList.remove("on")
+    $("sp-progress-text").textContent = ""
+    renderSpecII()
   }
 })
 
