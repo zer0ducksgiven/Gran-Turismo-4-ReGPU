@@ -211,14 +211,17 @@ void f_003A8888(EeCtx *c)
     /* the arrow keeps the tilt it rests at on the PS2 (-22.5 degrees, as the focus glide leaves it on
        the menus); the game only eases to the glide's angle (+0x1D2C) at the end of the glide that mouse
        mode skips, and some pages aim it at 0, upright. The drawn angle is +0x6F4 [sz + 8, 0x70C]. */
+    /* and no glide runs: a glide started elsewhere (on coming back into GT Mode from the main menu
+       it stays on, aimed at 0) would ease the arrow towards upright again in the frame below */
+    R32(win + kGlide) = 0;
     {
         const float tz = -22.5f, dz = tz - RF(win + kCursorAngle);
         RF(win + kCursorAngle) = (dz < 1.0f && dz > -1.0f) ? tz : RF(win + kCursorAngle) + dz * 0.25f;
     }
     f_003A8888_t(c);
     if (frames)
-        gt4_dbg("mouse: frame win %08X shown %u free %u glide %u cursor %.1f,%.1f shown at %.1f,%.1f grab %08X under %08X",
-                win, shown, freed, R32(win + kGlide), RF(win + kCursorX), RF(win + kCursorY), RF(win + 0x6EC), RF(win + 0x6F0),
+        gt4_dbg("mouse: frame win %08X shown %u free %u glide %u angle %.2f target %.2f cursor %.1f,%.1f shown at %.1f,%.1f grab %08X under %08X",
+                win, shown, freed, R32(win + kGlide), RF(win + kCursorAngle), RF(win + 0x1D2C), RF(win + kCursorX), RF(win + kCursorY), RF(win + 0x6EC), RF(win + 0x6F0),
                 CALL(c, 0x003A7A98u, win, 0, 0, 0, 0, 0), CALL(c, 0x003A7C88u, win, 0, 0, 0, 0, 0));
     /* back as the page had them, unless the page set them meanwhile */
     if (R32(win + kShown) == 1)

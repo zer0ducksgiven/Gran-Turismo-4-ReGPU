@@ -266,4 +266,6 @@ The movie now decodes 30 pictures a second, every second (counted from the CSC c
 
 **The window title** is `GT4 Spec II PC` in the Spec II exe (`GT4_WINDOW_TITLE`, src/host/presenter.cpp).
 
-**The arrow** measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
+**The arrow after the main menu.** Quitting GT Mode (Triangle, Yes) and coming back left a cursor glide on (+0x1D38) aimed at 0, so each frame the game eased the arrow from the -22.5 degrees rt/mouse.c sets towards upright (drawn at -13.2). In mouse mode the root window's frame wrapper (0x3A8888) now clears the glide too. `GT4_MOUSE_LOG_FRAMES` logs the angle (+0x6F4) and the glide's target (+0x1D2C).
+
+The arrow measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
