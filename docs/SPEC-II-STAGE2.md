@@ -266,4 +266,4 @@ The movie now decodes 30 pictures a second, every second (counted from the CSC c
 
 **The window title** is `GT4 Spec II PC` in the Spec II exe (`GT4_WINDOW_TITLE`, src/host/presenter.cpp).
 
-**Hidden mouse tests.** `GT4_MOUSE_AT=secs,u,v` hands the menus to the mouse that many seconds after the menus first ask, with the pointer at (u, v) of the picture, as a click there would. A scripted pad press after it hands them back. The arrow measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
+**The arrow** measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
