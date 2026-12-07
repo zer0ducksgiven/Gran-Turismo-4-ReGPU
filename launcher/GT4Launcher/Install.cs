@@ -97,12 +97,13 @@ public sealed class GameSettings
     static string Axis(string v) => Options.WheelAxes.Contains(v) ? v : "";
     static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
-    public static GameSettings Load()
+    /// <summary>gt4.ini, or another game's (Spec II's, beside gt4pc-specii.exe).</summary>
+    public static GameSettings Load(string? file = null)
     {
         var s = new GameSettings();
         string w = "1920", h = "1080";
         int version = 0;
-        foreach (var (k, v) in Read())
+        foreach (var (k, v) in Read(file ?? Paths.SettingsFile))
             switch (k)
             {
                 case "settings_version": version = int.TryParse(v, out var sv) ? sv : 0; break;
@@ -148,8 +149,9 @@ public sealed class GameSettings
         return s;
     }
 
-    public void Save()
+    public void Save(string? file = null)
     {
+        file ??= Paths.SettingsFile;
         var parts = Resolution.Split('x');
         int w = parts.Length == 2 && int.TryParse(parts[0], out var pw) ? Math.Clamp(pw, 320, 16384) : 1920;
         int h = parts.Length == 2 && int.TryParse(parts[1], out var ph) ? Math.Clamp(ph, 240, 16384) : 1080;
@@ -189,7 +191,7 @@ public sealed class GameSettings
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
 
-        var lines = File.Exists(Paths.SettingsFile) ? File.ReadAllLines(Paths.SettingsFile).ToList()
+        var lines = File.Exists(file) ? File.ReadAllLines(file).ToList()
             : ["# Gran Turismo 4 (gt4pc) settings; the launcher edits this file.", ""];
         var written = new HashSet<string>();
         for (int i = 0; i < lines.Count; i++)
@@ -203,7 +205,7 @@ public sealed class GameSettings
         }
         foreach (var (k, v) in values)
             if (!written.Contains(k)) lines.Add($"{k} = {v}");
-        File.WriteAllText(Paths.SettingsFile, string.Join("\n", lines).TrimEnd('\n') + "\n");
+        File.WriteAllText(file, string.Join("\n", lines).TrimEnd('\n') + "\n");
     }
 
     static string B(bool b) => b ? "true" : "false";
@@ -218,11 +220,11 @@ public sealed class GameSettings
         return eq <= 0 ? null : line[..eq].Trim().ToLowerInvariant();
     }
 
-    static List<KeyValuePair<string, string>> Read()
+    static List<KeyValuePair<string, string>> Read(string file)
     {
         var list = new List<KeyValuePair<string, string>>();
-        if (!File.Exists(Paths.SettingsFile)) return list;
-        foreach (var raw in File.ReadAllLines(Paths.SettingsFile))
+        if (!File.Exists(file)) return list;
+        foreach (var raw in File.ReadAllLines(file))
         {
             var key = KeyOf(raw);
             if (key is null) continue;
@@ -361,12 +363,18 @@ public static class Wheels
 /// are beside it).</summary>
 public static class Game
 {
-    public static bool Running => Process.GetProcesses().Any(p =>
+    /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
+    public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
+    /// <summary>The retail game runs: its memory cards (Saves.cs) are in use. Spec II has its own.</summary>
+    public static bool RetailRunning => RunningIn(Paths.GameDir);
+
+    static bool RunningIn(params string[] dirs) => Process.GetProcesses().Any(p =>
     {
         try
         {
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
-            return string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), Paths.GameDir, StringComparison.OrdinalIgnoreCase);
+            var dir = Path.GetDirectoryName(p.MainModule?.FileName);
+            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase));
         }
         catch { return true; } // can't look inside: assume it is ours
         finally { p.Dispose(); }
@@ -399,49 +407,57 @@ public static class Game
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
-        var psi = new ProcessStartInfo(Paths.Exe)
+        await Start(Paths.Exe, disc, Paths.Log);
+    }
+
+    /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card
+    /// are beside it): gt4pc.exe, or Spec II's gt4pc-specii.exe (SpecII.Launch).</summary>
+    public static async Task Start(string exe, string disc, string log, string game = "The game")
+    {
+        var name = Path.GetFileName(exe);
+        var psi = new ProcessStartInfo(exe)
         {
-            WorkingDirectory = Paths.GameDir,
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
             UseShellExecute = false,
             CreateNoWindow = true, // gt4pc is a console program: its log goes to gt4.log, so no console window
         };
         psi.ArgumentList.Add("--boot");
         psi.ArgumentList.Add(disc);
-        LauncherLog.Note($"launch: {Paths.Exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()})");
+        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()})");
         var started = DateTime.Now;
         Process? p;
         try { p = Process.Start(psi); }
         catch (Exception ex)
         {
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
-            throw new InvalidOperationException($"Windows wouldn't start gt4pc.exe: {ex.Message} An antivirus that blocks the game can cause this.");
+            throw new InvalidOperationException($"Windows wouldn't start {name}: {ex.Message} An antivirus that blocks the game can cause this.");
         }
-        if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException("Windows didn't start gt4pc.exe."); }
+        if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"Windows didn't start {name}."); }
         using (p)
         {
             LauncherLog.Note($"launch: started, pid {p.Id}");
             var exited = await Task.Run(() => p.WaitForExit(5000));
             if (!exited) return;
             var code = unchecked((uint)p.ExitCode);
-            var fatal = LastFatal(started);
+            var fatal = LastFatal(log, started);
             LauncherLog.Note($"launch: the game closed after {(DateTime.Now - started).TotalSeconds:0.0} s, exit code 0x{code:X8}{(fatal is null ? "" : ", " + fatal)}");
-            throw new InvalidOperationException(fatal is not null ? $"The game stopped: {fatal}" : code switch
+            throw new InvalidOperationException(fatal is not null ? $"{game} stopped: {fatal}" : code switch
             {
-                0xC0000135 => "The game couldn't start: a Windows component it needs is missing (exit code 0xC0000135).",
-                0xC000007B => "The game couldn't start: a damaged or wrong-architecture system file (exit code 0xC000007B).",
-                0xC0000005 => "The game crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
-                _ => $"The game closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
+                0xC0000135 => $"{game} couldn't start: a Windows component it needs is missing (exit code 0xC0000135).",
+                0xC000007B => $"{game} couldn't start: a damaged or wrong-architecture system file (exit code 0xC000007B).",
+                0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
+                _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
             });
         }
     }
 
     /// <summary>The FATAL line of a gt4.log written since <paramref name="since"/>, if any.</summary>
-    static string? LastFatal(DateTime since)
+    static string? LastFatal(string log, DateTime since)
     {
         try
         {
-            if (!File.Exists(Paths.Log) || File.GetLastWriteTime(Paths.Log) < since.AddSeconds(-2)) return null;
-            using var f = new FileStream(Paths.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (!File.Exists(log) || File.GetLastWriteTime(log) < since.AddSeconds(-2)) return null;
+            using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var r = new StreamReader(f);
             string? line, fatal = null;
             while ((line = r.ReadLine()) is not null)

@@ -109,7 +109,7 @@ public static class Saves
 
     static void NotRunning()
     {
-        if (Game.Running) throw new InvalidOperationException("Close the game first: it has the memory card open.");
+        if (Game.RetailRunning) throw new InvalidOperationException("Close the game first: it has the memory card open.");
     }
 
     public static void SetActive(string name)

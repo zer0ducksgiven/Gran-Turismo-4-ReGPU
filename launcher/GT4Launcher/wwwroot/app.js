@@ -14,6 +14,7 @@ const pending = new Map()
 if (host) host.addEventListener("message", (e) => {
   const m = e.data
   if (m.event === "progress") return onProgress(m.data)
+  if (m.event === "specii") return onSpecIIProgress(m.data)
   const p = pending.get(m.id)
   if (!p) return
   pending.delete(m.id)
@@ -124,13 +125,14 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "saves", "graphics", "enhancements", "wheel", "settings", "report", "updates"]
+const PAGES = ["play", "saves", "specii", "graphics", "enhancements", "wheel", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
   if (b.dataset.tab === "saves") loadSaves()
+  else if (b.dataset.tab === "specii") loadSpecII()
   else if (b.dataset.tab === "report") loadReport()
   else if (b.dataset.tab === "wheel") { refresh(); loadWheels() }
   else refresh()
@@ -604,6 +606,91 @@ $("card-delete").onclick = async () => {
   await savesCall("saves.delete", { name: cardSel }, "Deleted (a backup was kept).")
 }
 
+// ---- Spec II: its own exe and disc image (SpecII.cs)
+
+let spec = null
+let specBusy = false // a disc check or download running: the page's buttons wait for it
+async function loadSpecII() {
+  await guarded(async () => { spec = await call("specii.state"); state = await call("state"); render(); renderSpecII() })
+}
+function renderSpecII() {
+  const p = spec
+  if (!p) return
+  const running = p.running || (state && state.checks.running)
+  $("sp-disc-name").textContent = p.discName || "None picked"
+  $("sp-disc-name").classList.toggle("missing", !p.disc)
+  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: choose it again."
+    : p.disc ? "Checked: Spec II 1.10." : `The patched image is ${p.discBytes.toLocaleString()} bytes, MD5 ${p.discMd5}.`
+  $("sp-exe-name").textContent = p.exe ? "gt4pc-specii.exe" + (p.exeVersion ? " " + p.exeVersion : "") : "Not installed"
+  $("sp-exe-name").classList.toggle("missing", !p.exe)
+  $("sp-download").hidden = !p.update
+  $("sp-download").textContent = (p.exe ? "Update" : "Download") + (p.downloadBytes ? ` (${size(p.downloadBytes)})` : "")
+  $("sp-exe-note").textContent = p.exe ? "" : p.download ? `Download it from the ${p.downloadVersion} release on GitHub.`
+    : !p.releaseKnown ? "Couldn't ask GitHub for the latest release (offline?): this page tries again every minute. If you have gt4pc-specii.exe, choose it."
+    : "The Spec II game isn't in a release yet. If you have gt4pc-specii.exe, choose it."
+  for (const b of ["sp-disc-pick", "sp-download", "sp-exe-pick"]) $(b).disabled = specBusy || running
+  const cl = $("sp-checklist")
+  cl.replaceChildren()
+  const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
+  item(p.exe, p.exe ? "gt4pc-specii.exe installed" : "Install gt4pc-specii.exe")
+  item(p.disc, p.disc ? `Disc image: ${p.discName}` : "Choose your Spec II 1.10 disc image")
+  $("sp-launch").disabled = !p.exe || !p.disc || running || specBusy
+  $("sp-launch").textContent = running ? "Running" : "Play Spec II"
+  // "Spec II started." stays while it runs; a launch error stays until the next try
+  if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
+  $("sp-log").disabled = !p.log
+}
+function onSpecIIProgress(d) {
+  $("sp-progress").querySelector(".bar").style.width = Math.round(d.p * 100) + "%"
+  $("sp-progress-text").textContent = d.text
+}
+async function specTask(cmd, done) {
+  specBusy = true
+  $("sp-status").textContent = ""
+  $("sp-status").className = "status"
+  renderSpecII()
+  $("sp-progress").querySelector(".bar").style.width = "0%"
+  $("sp-progress-text").className = "status"
+  $("sp-progress-text").textContent = ""
+  if (cmd !== "specii.exe") $("sp-progress").classList.add("on")
+  try {
+    const before = spec || {}
+    spec = await call(cmd)
+    const changed = cmd === "specii.disc" ? spec.disc && (!before.disc || before.discName !== spec.discName)
+      : spec.exe && (spec.exeVersion !== before.exeVersion || !before.exe)
+    $("sp-progress-text").className = "status done"
+    $("sp-progress-text").textContent = changed ? done : ""
+  } catch (e) {
+    $("sp-progress-text").className = "status error"
+    $("sp-progress-text").textContent = e.message
+  } finally {
+    specBusy = false
+    $("sp-progress").classList.remove("on")
+    renderSpecII()
+  }
+}
+$("sp-disc-pick").onclick = () => specTask("specii.disc", "Disc image checked: Spec II 1.10.")
+$("sp-exe-pick").onclick = () => specTask("specii.exe", "gt4pc-specii.exe installed.")
+$("sp-download").onclick = () => specTask("specii.download", "gt4pc-specii.exe installed.")
+$("sp-log").onclick = () => guarded(() => call("specii.log"))
+$("sp-launch").onclick = () => guarded(async () => {
+  const status = $("sp-status")
+  $("sp-launch").disabled = true
+  status.className = "status"
+  status.textContent = "Starting…"
+  try {
+    clearTimeout(saveTimer)
+    await call("specii.launch", { settings: state.settings })
+    status.className = "status done"
+    status.textContent = "Spec II started."
+    setTimeout(loadSpecII, 2500)
+  } catch (e) {
+    status.className = "status error"
+    status.textContent = e.message
+    $("sp-launch").disabled = false
+  }
+})
+
 // ---- the header cube: GT4's menu chime (read from the user's disc, DiscSound.cs), then the About box
 
 let chime = null // { disc, audio }: per picked disc ("" lets the host find one in the install)
@@ -632,5 +719,5 @@ if (startTab) startTab.click()
 refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
   if (document.hidden || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
-  if (!$("page-saves").hidden) loadSaves(); else refresh()
+  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden) { if (!specBusy) loadSpecII() } else refresh()
 }, 5000)

@@ -17,6 +17,7 @@
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
       <button data-tab="saves">Saves</button>
+      <button data-tab="specii">Spec II</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="wheel">Wheel</button>
@@ -49,6 +50,47 @@
       <div class="launch-box">
         <button class="launch" id="launch" data-tip="Saves these settings and starts the game.">Play</button>
         <div class="status" id="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SPEC II: the fan mod of the GT4 Online beta, its own exe in the specii folder (SpecII.cs) -->
+  <main class="page grid2" id="page-specii" hidden>
+    <section class="panel hero">
+      <div class="panel-head"><h2>Spec II</h2></div>
+      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. The port runs it from your own patched disc image: nothing from the beta or from Spec II comes with the port.</p>
+      <div class="field" data-tip="The GT4 Online Public Beta disc (SCUS-97436) patched with Spec II 1.10 by Spec II's own patcher, as an .iso. The whole image is read once to check it; it's never changed.">
+        <span>Spec II 1.10 disc image</span>
+        <div class="file-row">
+          <div class="file-name" id="sp-disc-name">None picked</div>
+          <button class="ghost small" id="sp-disc-pick">Choose…</button>
+        </div>
+      </div>
+      <div class="hint" id="sp-disc-note"></div>
+      <div class="field" data-tip="gt4pc-specii.exe: the port's build for Spec II, in the specii folder beside gt4pc.exe, with its own settings file, log and memory card.">
+        <span>Spec II game</span>
+        <div class="file-row">
+          <div class="file-name" id="sp-exe-name">Not installed</div>
+          <button class="ghost small" id="sp-download" hidden>Download</button>
+          <button class="ghost small" id="sp-exe-pick" data-tip="Use a gt4pc-specii.exe you already have.">Choose file…</button>
+        </div>
+      </div>
+      <div class="hint" id="sp-exe-note"></div>
+      <div class="progress" id="sp-progress"><div class="bar"></div></div>
+      <div class="status" id="sp-progress-text"></div>
+    </section>
+
+    <section class="panel launch-panel">
+      <div class="panel-head"><h2>Ready</h2></div>
+      <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, apart from your GT4 save.</p>
+      <div class="checklist" id="sp-checklist"></div>
+      <div class="launch-box">
+        <button class="launch" id="sp-launch" data-tip="Saves these settings and starts Spec II.">Play Spec II</button>
+        <div class="status" id="sp-status"></div>
+      </div>
+      <div class="buttons-col">
+        <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini, gt4.log and memory card (memcard).">Open Spec II folder</button>
+        <button class="ghost" id="sp-log" data-tip="Spec II's gt4.log, from the last time it ran: send it with bug reports about Spec II.">Open Spec II gt4.log</button>
       </div>
     </section>
   </main>

@@ -75,8 +75,12 @@ public static class Reports
         // launcher.log's tail goes after the game's log (or alone when the game never wrote one)
         var launcher = LauncherLog.Tail();
         var tail = launcher is null ? "" : "\n---- launcher.log ----\n" + launcher;
-        if (!File.Exists(Paths.Log)) return launcher is null ? null : Redact(tail.TrimStart('\n'));
-        using var f = new FileStream(Paths.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // the gt4.log of the game played last: the retail game's, or Spec II's (specii\gt4.log)
+        var log = Paths.Log;
+        if (File.Exists(SpecII.Log) && (!File.Exists(log) || File.GetLastWriteTimeUtc(SpecII.Log) > File.GetLastWriteTimeUtc(log))) log = SpecII.Log;
+        if (!File.Exists(log)) return launcher is null ? null : Redact(tail.TrimStart('\n'));
+        if (log == SpecII.Log) tail = "\n---- (Spec II's gt4.log) ----" + tail;
+        using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (f.Length > MaxLogBytes - tail.Length) f.Seek(-(MaxLogBytes - tail.Length), SeekOrigin.End);
         using var r = new StreamReader(f, Encoding.UTF8);
         return Redact(r.ReadToEnd() + tail);

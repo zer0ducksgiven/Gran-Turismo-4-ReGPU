@@ -13,6 +13,7 @@ public sealed class Bridge
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly PhotinoWindow _window;
     Updater.Release? _latest;
+    DateTime _lastAsked; // the Spec II page's own release lookups
 
     public Bridge(PhotinoWindow window)
     {
@@ -96,6 +97,7 @@ public sealed class Bridge
                         "install" => Paths.Root,
                         "game" => Paths.GameDir,
                         "memcard" => Directory.CreateDirectory(Paths.MemoryCard).FullName,
+                        "specii" => Directory.CreateDirectory(SpecII.Dir).FullName,
                         "disc" => Path.GetDirectoryName(GameSettings.Load().Disc) is { Length: > 0 } d && Directory.Exists(d) ? d : throw new ArgumentException("No disc image picked."),
                         _ => throw new ArgumentException("Unknown folder."),
                     };
@@ -194,6 +196,50 @@ public sealed class Bridge
                     Platform.OpenFolder(dir);
                     return null;
                 }
+            // ---- Spec II page (SpecII.cs)
+            case "specii.state":
+                // the startup update check failed (offline) or hasn't answered: ask again, at most once a minute
+                if (_latest is null && DateTime.UtcNow - _lastAsked > TimeSpan.FromMinutes(1))
+                {
+                    _lastAsked = DateTime.UtcNow;
+                    try { _latest = await Updater.LatestAsync(); } catch { }
+                }
+                return SpecII.State(_latest);
+            case "specii.disc":
+                {
+                    var files = await _window.ShowOpenFileAsync("Choose your Spec II 1.10 disc image", null, false,
+                        [("PS2 disc images", ["*.iso"]), ("All files", ["*.*"])]);
+                    if (files is not { Length: > 0 }) return SpecII.State(_latest);
+                    await Task.Run(() => SpecII.SetDisc(files[0], (p, text) => Push("specii", new { p, text })));
+                    return SpecII.State(_latest);
+                }
+            case "specii.exe":
+                {
+                    var files = await _window.ShowOpenFileAsync($"Choose {SpecII.ExeName}", null, false,
+                        [("gt4pc-specii.exe", [SpecII.ExeName]), ("Programs", ["*.exe"])]);
+                    if (files is not { Length: > 0 }) return SpecII.State(_latest);
+                    await Task.Run(() => SpecII.InstallExe(files[0]));
+                    return SpecII.State(_latest);
+                }
+            case "specii.download":
+                {
+                    _latest ??= await Updater.LatestAsync();
+                    await SpecII.DownloadAsync(_latest, (p, text) => Push("specii", new { p, text }));
+                    return SpecII.State(_latest);
+                }
+            case "specii.launch":
+                {
+                    var s = a?["settings"]?.Deserialize<GameSettings>(Json);
+                    if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
+                    await SpecII.Launch();
+                    return null;
+                }
+            case "specii.log":
+                {
+                    if (!File.Exists(SpecII.Log)) throw new InvalidOperationException("No Spec II gt4.log yet: it's written when Spec II runs.");
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SpecII.Log) { UseShellExecute = true });
+                    return null;
+                }
             case "restart":
                 System.Diagnostics.Process.Start(Environment.ProcessPath!);
                 _window.Invoke(_window.Close);
@@ -205,7 +251,7 @@ public sealed class Bridge
 
     static string Str(JsonNode? a, string key) => a?[key]?.GetValue<string>() ?? throw new ArgumentException($"No {key}.");
 
-    static object SavesState() => new { cards = Saves.List(), backups = Saves.ListBackups(), running = Game.Running, folder = Saves.Root };
+    static object SavesState() => new { cards = Saves.List(), backups = Saves.ListBackups(), running = Game.RetailRunning, folder = Saves.Root };
     static object Named(string name) => new { name, state = SavesState() };
 
     object UpdateInfo()

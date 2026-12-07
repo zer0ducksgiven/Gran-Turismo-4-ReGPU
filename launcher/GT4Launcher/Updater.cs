@@ -13,7 +13,9 @@ namespace GT4Launcher;
 public static class Updater
 {
     public const string Repo = "zer0ducksgiven/Gran-Turismo-4-ReGPU";
-    public sealed record Release(string Version, string Name, string Notes, string Page, string? PatchUrl, long PatchBytes, DateTime Published);
+    /// <summary>A release; SpecIIUrl: its GT4-SpecII-x.y.z.zip (gt4pc-specii.exe), when the release has one (SpecII.cs).</summary>
+    public sealed record Release(string Version, string Name, string Notes, string Page, string? PatchUrl, long PatchBytes, DateTime Published,
+        string? SpecIIUrl = null, long SpecIIBytes = 0);
 
     static readonly HttpClient Http = MakeClient();
 
@@ -47,8 +49,8 @@ public static class Updater
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var r = doc.RootElement;
         string tag = r.GetProperty("tag_name").GetString() ?? "";
-        string? url = null;
-        long bytes = 0;
+        string? url = null, specii = null;
+        long bytes = 0, speciiBytes = 0;
         foreach (var a in r.GetProperty("assets").EnumerateArray())
         {
             var name = a.GetProperty("name").GetString() ?? "";
@@ -57,10 +59,16 @@ public static class Updater
                 url = a.GetProperty("browser_download_url").GetString();
                 bytes = a.GetProperty("size").GetInt64();
             }
+            else if (name.StartsWith("GT4-SpecII-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                specii = a.GetProperty("browser_download_url").GetString();
+                speciiBytes = a.GetProperty("size").GetInt64();
+            }
         }
         return new Release(tag.TrimStart('v', 'V'), r.GetProperty("name").GetString() ?? tag, r.GetProperty("body").GetString() ?? "",
             r.GetProperty("html_url").GetString() ?? $"https://github.com/{Repo}/releases", url, bytes,
-            r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String ? p.GetDateTime() : DateTime.MinValue);
+            r.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String ? p.GetDateTime() : DateTime.MinValue,
+            specii, speciiBytes);
     }
 
     public static bool IsNewer(string latest, string installed) =>
@@ -80,10 +88,20 @@ public static class Updater
         if (release.PatchUrl is null) throw new InvalidOperationException("This release has no patch zip. Use the installer from the release page.");
         if (Game.Running) throw new InvalidOperationException("Close the game first: its files are about to be replaced.");
         var zipPath = Path.Combine(Path.GetTempPath(), $"GT4-{release.Version}-patch.zip");
-        using (var response = await Http.GetAsync(release.PatchUrl, HttpCompletionOption.ResponseHeadersRead))
+        await DownloadAsync(release.PatchUrl, release.PatchBytes, zipPath, progress);
+        progress(1, "Installing");
+        var applied = Apply(zipPath);
+        File.WriteAllText(Path.Combine(Paths.Root, "version.txt"), release.Version);
+        return applied;
+    }
+
+    /// <summary>A download to a file. progress: 0..1 and "Downloading x of y MB".</summary>
+    public static async Task DownloadAsync(string url, long expectedBytes, string zipPath, Action<double, string> progress)
+    {
+        using (var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
         {
             response.EnsureSuccessStatusCode();
-            long total = response.Content.Headers.ContentLength ?? release.PatchBytes;
+            long total = response.Content.Headers.ContentLength ?? expectedBytes;
             await using var input = await response.Content.ReadAsStreamAsync();
             await using var output = File.Create(zipPath);
             var buffer = new byte[1 << 16];
@@ -96,10 +114,6 @@ public static class Updater
                 if (total > 0) progress(Math.Min(1, (double)done / total), $"Downloading {done / 1048576.0:0.0} of {total / 1048576.0:0.0} MB");
             }
         }
-        progress(1, "Installing");
-        var applied = Apply(zipPath);
-        File.WriteAllText(Path.Combine(Paths.Root, "version.txt"), release.Version);
-        return applied;
     }
 
     public static Applied Apply(string zipPath, bool deleteZip = true)
