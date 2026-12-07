@@ -337,8 +337,29 @@ GT4S_INLINE void e_divu(uint64_t *hi, uint64_t *lo, uint32_t a, uint32_t b)
 /* sw in a function that addresses the device registers: a store into VIF0's (0x10003800-0x10003BFF)
    or to channel 0's CHCR is reported: VIF0 runs then (hal/dmac.cpp Ch0Service), as the hardware would */
 void gt4s_io_store(EeCtx *c, uint32_t addr);
-#define E_SW_IO(t, s, o) do { const uint32_t a_ = E_EA(s, o); E_SW(t, s, o);     if ((a_ & 0x1FFFFC00u) == 0x10003800u || (a_ & 0x1FFFFFF0u) == 0x10008000u) gt4s_io_store(c, a_ & 0x1FFFFFFFu); } while (0)
 #define E_SD(t, s, o)   (*(uint64_t *)E_PTR(E_EA(s, o)) = GP(t))
+
+/* Loads and stores in a function that addresses the device registers (a lui 0x1000 base). The IPU's
+   pages (its registers, its FIFOs, the DMA channel page of channels 3 and 4, the DMAC control page)
+   go to hal/ipu.cpp directly: the pages are no-access, and the trap behind them costs an exception per
+   access, which held the movies to a picture every second or so. Anything else is plain memory. */
+uint32_t gt4_ipu_rd(uint32_t address);
+void gt4_ipu_wr(uint32_t address, uint32_t value);
+uint64_t gt4_ipu_rd64(uint32_t address);
+void gt4_ipu_wr128(uint32_t address, const void *qword);
+GT4S_INLINE int e_ipu_page(uint32_t a)
+{
+    const uint32_t p = a & 0xFFFFF000u;
+    return p == 0x10002000u || p == 0x10007000u || p == 0x1000B000u || p == 0x1000E000u;
+}
+#define E_LW_IO(t, s, o)  do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) GP(t) = SX(gt4_ipu_rd(a_)); else E_LW(t, s, o); } while (0)
+#define E_LWU_IO(t, s, o) do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) GP(t) = gt4_ipu_rd(a_); else E_LWU(t, s, o); } while (0)
+#define E_LD_IO(t, s, o)  do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) GP(t) = gt4_ipu_rd64(a_); else E_LD(t, s, o); } while (0)
+#define E_LOAD0_IO(ty, s, o) do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) (void)gt4_ipu_rd(a_); else E_LOAD0(ty, s, o); } while (0)
+/* a store into VIF0's registers (0x10003800-0x10003BFF) or to channel 0's CHCR is also reported: VIF0
+   runs then (hal/dmac.cpp Ch0Service), as the hardware would */
+#define E_SW_IO(t, s, o) do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) { gt4_ipu_wr(a_, (uint32_t)GP(t)); break; } E_SW(t, s, o);                               if ((a_ & 0x1FFFFC00u) == 0x10003800u || (a_ & 0x1FFFFFF0u) == 0x10008000u) gt4s_io_store(c, a_ & 0x1FFFFFFFu); } while (0)
+#define E_SD_IO(t, s, o) do { const uint32_t a_ = E_EA(s, o); if (e_ipu_page(a_)) { gt4_ipu_wr(a_, (uint32_t)GP(t)); gt4_ipu_wr(a_ + 4, (uint32_t)(GP(t) >> 32)); }                               else E_SD(t, s, o); } while (0)
 
 /* lwl/lwr/swl/swr/ldl/ldr/sdl/sdr (little endian), as PCSX2 */
 GT4S_INLINE uint64_t e_lwl(uint64_t old, uint32_t a)
@@ -403,6 +424,8 @@ GT4S_INLINE void e_sdr(uint64_t v, uint32_t a)
 #endif
 #define E_LQ(t, s, o)  do { ee_q q_; __builtin_memcpy(&q_, E_PTR(E_QA(s, o)), 16); c->gpr[t] = q_; } while (0)
 #define E_SQ(t, s, o)  do { ee_q q_ = c->gpr[t]; __builtin_memcpy(E_PTR(E_QA(s, o)), &q_, 16); } while (0)
+#define E_LQ_IO(t, s, o) do { const uint32_t a_ = E_QA(s, o); if (e_ipu_page(a_)) { uint32_t w_[4]; for (int i_ = 0; i_ < 4; i_++) w_[i_] = gt4_ipu_rd(a_ + 4 * i_);                               __builtin_memcpy(&c->gpr[t], w_, 16); } else E_LQ(t, s, o); } while (0)
+#define E_SQ_IO(t, s, o) do { const uint32_t a_ = E_QA(s, o); if (e_ipu_page(a_)) { ee_q q_ = c->gpr[t]; gt4_ipu_wr128(a_, &q_); } else E_SQ(t, s, o); } while (0)
 #define E_LQC2(ft, s, o) do { vu_vec q_; __builtin_memcpy(&q_, E_PTR(E_QA(s, o)), 16); c->vf[ft] = q_; } while (0)
 #define E_SQC2(ft, s, o) do { vu_vec q_ = c->vf[ft]; __builtin_memcpy(E_PTR(E_QA(s, o)), &q_, 16); } while (0)
 

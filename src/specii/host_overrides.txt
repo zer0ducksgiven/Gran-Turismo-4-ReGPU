@@ -37,3 +37,6 @@
 003AA4F0  # a widget's draw after the hit test (retail 0x002318C0): select box rows
 002378E8  # the race camera's projection (retail 0x00373490): Ultracam (rt/camera.c)
 002379A0  # the race camera's view (retail 0x00373548): Ultracam and the look
+
+# The movies (rt/movie.c): retail's libstream overrides
+0053A300  # next_start_code (retail 0x00563868): the host steps to the start code

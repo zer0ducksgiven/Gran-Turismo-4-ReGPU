@@ -335,21 +335,24 @@ class Xlat:
             return [f"E_MTSAB({rs}, {imm});"]
         if mn == "mtsah":
             return [f"E_MTSAH({rs}, {imm});"]
+        hw = getattr(self, "hw_stores", False)
         if mn in LOADS:
             m, ty = LOADS[mn]
+            if hw and mn in ("lw", "lwu", "ld"):  # the IPU's pages go to hal/ipu.cpp directly (ee_ctx.h)
+                return [f"{m}_IO({rt}, {rs}, {simm});"] if rt else [f"E_LOAD0_IO({ty}, {rs}, {simm});"]
             return [f"{m}({rt}, {rs}, {simm});"] if rt else [f"E_LOAD0({ty}, {rs}, {simm});"]
         if mn in STORES:
-            if mn == "sw" and getattr(self, "hw_stores", False):
-                return [f"E_SW_IO({rt}, {rs}, {simm});"]
+            if mn in ("sw", "sd") and hw:
+                return [f"{STORES[mn]}_IO({rt}, {rs}, {simm});"]
             return [f"{STORES[mn]}({rt}, {rs}, {simm});"]
         if mn in UNALIGNED:
             if mn in UNALIGNED_LOAD and not rt:
                 return []
             return [f"{UNALIGNED[mn]}({rt}, {rs}, {simm});"]
         if mn == "lq":
-            return [f"E_LQ({rt}, {rs}, {simm});"] if rt else []
+            return [f"E_LQ{'_IO' if hw else ''}({rt}, {rs}, {simm});"] if rt else []
         if mn == "sq":
-            return [f"E_SQ({rt}, {rs}, {simm});"]
+            return [f"E_SQ{'_IO' if hw else ''}({rt}, {rs}, {simm});"]
         if mn == "lqc2":
             self.flags.add("vu0")
             return [f"E_LQC2({rt}, {rs}, {simm});"] if rt else []
@@ -892,10 +895,11 @@ class Translator:
     def function_text(self, fn):
         """C source (list of lines) of one function and its entry stubs; leaves the flags in self.x.flags"""
         self.x.flags = set()
-        # a function that makes a 0x1000xxxx base may store to the device registers: its sw go through
-        # E_SW_IO, which tells the runtime of a write that the hardware acts on at once (VIF0 FBRST)
+        # a function that makes a 0x1000xxxx base (delay slots included) addresses the device registers:
+        # its loads and stores go through the *_IO macros (ee_ctx.h): the IPU's pages to hal/ipu.cpp
+        # directly, and a sw the hardware acts on at once (VIF0 FBRST) reported to the runtime
         self.x.hw_stores = any((self.p.w(a) >> 16) in (0x3C00 | r for r in range(32)) and (self.p.w(a) & 0xFFFF) == 0x1000
-                               and (self.p.w(a) >> 26) == 0x0F for a in fn.F if self.p.w(a))
+                               and (self.p.w(a) >> 26) == 0x0F for a in set(fn.F) | set(fn.slots) if self.p.w(a))
         extra = sorted(self.extra.get(fn.start, ()))
         labels = set(fn.labels) | set(extra)
         units = []

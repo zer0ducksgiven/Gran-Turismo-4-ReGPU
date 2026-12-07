@@ -16,6 +16,12 @@
 #include "precise_sleep.h"
 #include "settings.h"
 
+#if GT4_SPECII
+#define GT4_WINDOW_TITLE L"GT4 Spec II PC"
+#else
+#define GT4_WINDOW_TITLE L"GT4 PC"
+#endif
+
 using Microsoft::WRL::ComPtr;
 
 namespace
@@ -269,7 +275,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_APP + 1: // PresenterEndFrame's FPS count (posted, since presenting runs on another thread)
     {
         wchar_t title[64];
-        swprintf(title, 64, L"GT4 PC - %u fps", unsigned(wp));
+        swprintf(title, 64, GT4_WINDOW_TITLE L" - %u fps", unsigned(wp));
         SetWindowTextW(hwnd, title);
         return 0;
     }
@@ -383,7 +389,7 @@ bool PresenterInit()
     RECT r{ 0, 0, LONG(s.width), LONG(s.height) };
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForSystem());
     // GT4_HIDDEN=1: render and screenshot as usual, but never show the window (scripted runs)
-    g_p.window = CreateWindowExW(0, wc.lpszClassName, L"GT4 PC", WS_OVERLAPPEDWINDOW | (getenv("GT4_HIDDEN") ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
+    g_p.window = CreateWindowExW(0, wc.lpszClassName, GT4_WINDOW_TITLE, WS_OVERLAPPEDWINDOW | (getenv("GT4_HIDDEN") ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
         r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_p.window)
         Fatal("presenter: CreateWindow failed (%lu)", GetLastError());
@@ -529,7 +535,41 @@ void PresenterKeyInput()
     }
 }
 bool PresenterMouseToast() { return !g_mouseMode && GetTickCount64() < g_toastUntil; }
-extern "C" int gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
+// GT4_MOUSE_AT=secs,u,v (debug): that many seconds after the menus first ask, the mouse takes over
+// with the pointer at (u, v) of the picture, as a click there would, for hidden runs.
+static void FakeMouse()
+{
+    static int state = -1; // -1 unread, 0 off/done, 1 waiting
+    static float at, u, v;
+    static ULONGLONG start;
+    if (state == 0)
+        return;
+    if (state < 0)
+    {
+        const char* e = getenv("GT4_MOUSE_AT");
+        char* q = nullptr;
+        state = 0;
+        if (e && (at = strtof(e, &q), q != e && *q == ',') && (u = strtof(q + 1, &q), *q == ',') && (v = strtof(q + 1, &q), true))
+            state = 1;
+        start = GetTickCount64();
+        return;
+    }
+    if (float(GetTickCount64() - start) < at * 1000.0f || !g_p.width || !g_p.height)
+        return;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    const uint32_t x = px + uint32_t(u * float(pw)), y = py + uint32_t(v * float(ph));
+    g_mouseXY = (y << 16) | (x & 0xFFFF);
+    g_mouseMode = true;
+    g_mouseMoves++;
+    state = 0;
+    Log("presenter: GT4_MOUSE_AT hands the menus to the mouse");
+}
+extern "C" int gt4_mouse_mode()
+{
+    FakeMouse();
+    return g_mouseMode ? 1 : 0;
+}
 // The pointer shows on every screen while the mouse is in use (from a confirming click until a key is pressed).
 extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 

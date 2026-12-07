@@ -255,3 +255,15 @@ A push of the right stick (`rx-`/`rx+`) swings the look round the car in both th
 ## 12. Scenery through the bridge in B-4 (2026-12-07)
 
 License B-4 (Nissan Silvia Q's S14, Deep Forest) showed a dark green strip, the backdrop's hillside, across the bridge past the start; PCSX2 has none. After the backdrop, Spec II clears the race's Z buffer (2240) by drawing colour 0 into its pages in 64-wide sprites (frame 2240, Z 2272). The renderer keeps Z buffers as their own resources, so the clear only reached a colour target, the Z buffer kept the hillside's depths, and the bridge failed GEQUAL behind them. `FrameIntoDepth` (src/hal/gs.cpp, `GT4_SPECII`) now also writes the depths of a plain colour sprite drawn into the pages of the Z buffer the scene last tested against, the colour as Z; with `ZInFrameWrites` that covers both halves of the clear. B-4 matches PCSX2 at the start and the gantry, and the Sunday Cup is unchanged.
+
+## 13. The intro movie, the window title (2026-12-07)
+
+**The intro movie** opened (`mpg: open`) but showed black, then grey, at about a picture a second. Two costs, both retail's solved ones:
+- **Every IPU access was an exception.** The IPU's pages (0x10002000, the FIFOs at 0x10007000, the channel page 0x1000B000, the DMAC control page 0x1000E000) are no-access, and `src/hal/ipu.cpp` emulates each faulting instruction. Retail's libmpeg calls `gt4_ipu_rd`/`gt4_ipu_wr` instead (tools/fix_ipu_access.py); Spec II's is translated beta code. `tools/recomp_full.py` now emits `E_LW_IO`, `E_LWU_IO`, `E_LD_IO`, `E_LOAD0_IO`, `E_SW_IO`, `E_SD_IO`, `E_LQ_IO` and `E_SQ_IO` (`src/specii/ee_ctx.h`) in every function that makes a 0x1000xxxx base, counting a `lui` in a delay slot (libmpeg's command wrappers, 0x5400F0 and 0x539C98, have theirs there). Those go to `hal/ipu.cpp` directly for the four pages, as plain memory elsewhere.
+- **Skipping a picture stepped through it a byte at a time**, two IPU commands per byte. `rt/movie.c` wraps next_start_code (0x0053A300, retail 0x00563868) as retail's override does: byte-align, then `gt4_ipu_seek_start_code` steps on the IPU core, and the game's loop finishes only when the data on hand runs out.
+
+The movie now decodes 30 pictures a second, every second (counted from the CSC commands, 9-29 s), from the Polyphony Digital logo into the credits. License B-4 is unchanged.
+
+**The window title** is `GT4 Spec II PC` in the Spec II exe (`GT4_WINDOW_TITLE`, src/host/presenter.cpp).
+
+**Hidden mouse tests.** `GT4_MOUSE_AT=secs,u,v` hands the menus to the mouse that many seconds after the menus first ask, with the pointer at (u, v) of the picture, as a click there would. A scripted pad press after it hands them back. The arrow measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
