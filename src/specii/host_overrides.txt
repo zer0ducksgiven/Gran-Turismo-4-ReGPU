@@ -75,3 +75,6 @@
 0028AA20  # saveReplayInputs [003D5F30]
 001B7C28  # RaceSplitBattleBase::saveReplayInputs [003303F0]
 0026ACD0  # RaceBase::setRunMode: clears the ticks' carry [00387CF0]
+00312620  # the race display is normal: read as normal on PC (rt/video.c)
+00312630  # set the race display: 480p/1080i read as normal on PC (rt/video.c)
+00312780  # set the normal display [00436740] (rt/video.c)
