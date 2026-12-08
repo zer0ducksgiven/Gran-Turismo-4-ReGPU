@@ -149,15 +149,12 @@ void **gt4s_sj_buf(uint32_t guest_buf);
 /* ---------------------------------------------------------------------------------------------- FPU */
 
 #ifndef GT4S_FPU_FAST
-/* ee_fpu.c: the EE's multiply, add, divide and square root on raw bits. */
-uint32_t gt4s_fadd(uint32_t a, uint32_t b);
-uint32_t gt4s_fsub(uint32_t a, uint32_t b);
-uint32_t gt4s_fmul(uint32_t a, uint32_t b);
+/* ee_fpu_inline.h: the EE's add, subtract, multiply and conversions on raw bits, inlined; ee_fpu.c:
+   its divide and square root. */
+#include "ee_fpu_inline.h"
 uint32_t gt4s_fdiv(uint32_t a, uint32_t b);
 uint32_t gt4s_fsqrt(uint32_t a);
 uint32_t gt4s_frsqrt(uint32_t s, uint32_t t);
-uint32_t gt4s_cvtsw(int32_t v);
-int32_t gt4s_cvtws(uint32_t a);
 #else
 GT4S_INLINE float gt4s_bf(uint32_t x) { union { uint32_t u; float f; } v; v.u = x; return v.f; }
 GT4S_INLINE uint32_t gt4s_fb(float x) { union { uint32_t u; float f; } v; v.f = x; return v.u; }

@@ -40,3 +40,8 @@
 
 # The movies (rt/movie.c): retail's libstream overrides
 0053A300  # next_start_code (retail 0x00563868): the host steps to the start code
+
+# Uncapped races (rt/hfr.c): retail's high frame rate race loop on the beta's
+00100F18  # the frame loop (retail 0x001016E8)
+0059EAF0  # the VBLANK wait (retail 0x004A22C0): skipped for a later picture's flip
+001EB0F8  # the race draw (retail 0x0033EAB8): t moved back for the pictures between steps

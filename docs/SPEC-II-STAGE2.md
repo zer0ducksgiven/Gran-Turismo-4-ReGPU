@@ -269,3 +269,26 @@ The movie now decodes 30 pictures a second, every second (counted from the CSC c
 **The arrow after the main menu.** Quitting GT Mode (Triangle, Yes) and coming back left a cursor glide on (+0x1D38) aimed at 0, so each frame the game eased the arrow from the -22.5 degrees rt/mouse.c sets towards upright (drawn at -13.2). In mouse mode the root window's frame wrapper (0x3A8888) now clears the glide too. `GT4_MOUSE_LOG_FRAMES` logs the angle (+0x6F4) and the glide's target (+0x1D2C).
 
 The arrow measured about 35 degrees left of vertical in both PCSX2 (GT Mode map, Home) and the port in mouse mode (map, License Center, B license list).
+
+## 14. Uncapped races (2026-12-08)
+
+Spec II's races were locked at 60 pictures a second whatever the frame rate cap said: the beta's own frame loop (0x00100F18) waits for every VBLANK. `rt/hfr.c` replaces it with a port of retail's race loop (`func_001016E8`):
+- one simulation step a VBLANK (update list 0x0065FD28), then the step's first picture (render list 0x0065FD68) and its flip (0x00353BC8);
+- in a race, more pictures until the next VBLANK: n a step with frame interpolation, or one after another (`gt4_race_free`, physics above 60 Hz or `GT4_RACE_FREE=1`), each drawn at the t the screen will be at when it is shown;
+- the race draw (0x001EB0F8) adds the loop's t to its own, as retail's does. The flip's VBLANK wait (0x0059EAF0) is skipped for the in-between pictures.
+
+`rt/race.c` counts the running steps (updateRace, 0x0026CF58) for the loop. `rt/camera.c` blends the race camera between two steps as retail's `hfr_projection`/`hfr_view` do: the rig at t when it reproduces the step's own view, otherwise the previous and current views, never across a cut.
+
+Two details:
+- **The camera to track** is the manager's active one, from its getter 0x00237B58 (window +0x144), not cams[0]: the TV, replay and intro directors switch it while cams[0] stays.
+- **The lateness counter.** The beta's flip counts frames since a late one (0x6657BC, late flag 0x6657B8) from its VBLANK wait, and race drawing reads it (0x00353E78, under 4 = recently late). A later picture's flip waits for nothing and would count as on time, switching that mode inside a step, so `LaterPicture` puts both words back.
+
+**The EE's float ops are inlined** (`src/specii/ee_fpu_inline.h`): as calls, add/sub/mul/conversions were 45% of a race step's EE time. They are still bit for bit. The multiply's slow path, the Booth tree, is skipped when the second operand's low 16 mantissa bits are clear. That was checked for every first operand against each of the 256 such second operands: no result changes. It is not symmetric: with the first operand's low bits clear, results do change.
+
+**Picture timing** (src/hal/gs.cpp, retail too). Each picture's t was timed from its start plus the smoothed time between starts. But the VIF/VU1/GS pipeline closes the pictures evenly, about 3 ms apart in a Sunday Cup, however unevenly the EE starts them. Spec II's longer step left a third of a step of motion between a step's last picture and the next step's first. `gt4_race_free_t` now predicts each picture's close: the pictures ahead of it close a smoothed close interval apart after the last close, and a picture into an idle pipeline closes its smoothed idle latency after its start. `gt4_race_free_wait` also keeps at most 3 pictures in the pipeline (`GT4_FREE_AHEAD`); an unlimited queue held 7, 15 ms of latency. `GT4_FREE_START=1` brings back the old timing, and `GT4_FREE_LOG=1` logs starts, predicted closes and actual closes.
+
+**Measured** with `GT4_SHOT_SEQ`, as the mean change from one shown picture to the next:
+- Spec II Sunday Cup: was 4 to 18 (a full step's jump after each step), now 13.5 to 15.7.
+- Retail Tsukuba: was 4.5/7.4 alternating, now about 6, with a few clamped pictures at pipeline stalls.
+
+Throughput is unchanged: Spec II about 230 pictures a second, retail about 300. Both are VU1-bound, and no VBLANK is missed.

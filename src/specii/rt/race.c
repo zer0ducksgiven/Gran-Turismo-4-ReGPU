@@ -25,6 +25,8 @@ void f_0020F8B0(EeCtx *c)
 extern void gt4_race_step_mark(void);
 extern void gt4_pad_race_step(int mode);
 extern void gt4s_camera_step(void);
+extern int gt4s_hfr_steps;        /* rt/hfr.c */
+extern unsigned gt4s_hfr_serial;
 void f_0026CF58_t(EeCtx *c);
 void f_0026CF58(EeCtx *c)
 {
@@ -34,7 +36,12 @@ void f_0026CF58(EeCtx *c)
        it runs, -1 while it stands still. Beta offsets: retail 0xCC8 / 0xD48 are 0xD8C / 0xE0C here. */
     {
         const uint32_t self = G32(4);
-        gt4_pad_race_step(*(int32_t *)E_PTR(self + 0xE0C) == 0 ? *(int32_t *)E_PTR(self + 0xD8C) : -1);
+        const int running = *(int32_t *)E_PTR(self + 0xE0C) == 0;
+        gt4_pad_race_step(running ? *(int32_t *)E_PTR(self + 0xD8C) : -1);
+        /* the race steps (rt/hfr.c draws in between only then; a paused race has nothing between two
+           steps), as retail's updateRace override counts them */
+        if (running)
+            gt4s_hfr_steps++, gt4s_hfr_serial++;
     }
     f_0026CF58_t(c);
 }
