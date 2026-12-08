@@ -540,6 +540,24 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
 // as local memory holds it now, the pages it draws into
 void BackPrim(const hal::GsPrim& src);
 #if GT4_SPECII
+// FrameIntoDepth's depth sprites wait here while the game's colour sprites into the Z buffer's pages go on:
+// Spec II clears Z buffer 2240 (and 7232) in 64x32 strips, and each strip's depth sprite on the scene's
+// frame straight after it had the renderer switch targets twice a strip (some 100 switches a picture, each
+// a pass change and barriers: 1.5 ms of GPU a picture at scale 6, the race 13% slower than retail's). They
+// write other resources than the strips, so they go in as one run when the strips end.
+std::vector<hal::GsPrim> g_zPend;
+uint64_t g_zPendFrame = 0, g_zPendZbuf = 0;
+bool g_zPendHook = false; // (ZInFrameWrites' own sprites, made inside a strip's BackPrim)
+void FlushZPend()
+{
+    if (g_zPend.empty())
+        return;
+    static std::vector<hal::GsPrim> run;
+    run.swap(g_zPend);
+    for (const hal::GsPrim& q : run)
+        BackPrim(q);
+    run.clear();
+}
 // A sprite whose Z buffer starts a few pages into its own frame buffer writes its Z into the frame
 // buffer's pages that far on (GS memory is one): Spec II's license Analyzer clears its 640x256 graph
 // buffer (frame 6720, Z 6752) with 64-wide sprites on every other page column, and their Z24 = 0
@@ -612,12 +630,25 @@ void FrameIntoDepth(const hal::GsPrim& src)
     q.tex = q.fbTex = -1, q.memIdxFbp = q.memClutFbp = -1, q.memIdx = q.memPal = -1;
     const uint32_t z = zpsm == 1 ? src.v[1].rgba & 0xFFFFFF : src.v[1].rgba;
     q.v[0].z = q.v[1].z = z;
-    BackPrim(q);
+    static const bool now = getenv("GT4_ZPEND") && atoi(getenv("GT4_ZPEND")) == 0; // GT4_ZPEND=0: each straight after its strip (as before)
+    if (now)
+    {
+        BackPrim(q);
+        return;
+    }
+    if (g_zPend.empty())
+        g_zPendFrame = src.frame, g_zPendZbuf = src.zbuf;
+    g_zPend.push_back(q);
 }
 #endif
 
 void BackPrim(const hal::GsPrim& src)
 {
+#if GT4_SPECII
+    // (another of the strips keeps the run going; anything else draws after the waiting depth sprites)
+    if (!g_zPend.empty() && !g_zPendHook && !(src.type == 6 && src.frame == g_zPendFrame && src.zbuf == g_zPendZbuf && !((src.prim >> 4) & 1)))
+        FlushZPend();
+#endif
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
     CopyFixed<sizeof p>(&p, &src);
     PageIntoBuffer(p);
@@ -747,7 +778,9 @@ void BackPrim(const hal::GsPrim& src)
     g_primCount++;
 #if GT4_SPECII
     FrameIntoDepth(src);
+    g_zPendHook = true;
     ZInFrameWrites(src);
+    g_zPendHook = false;
 #endif
 }
 
@@ -1154,6 +1187,10 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         memcpy(&bytes, p + 4, 4);
         const uint8_t* d = p + 8;
         p = d + ((size_t(bytes) + 7) & ~size_t(7));
+#if GT4_SPECII
+        if (type != kBkPrim)
+            FlushZPend(); // (uploads, CLUT loads, closes: after the waiting depth sprites)
+#endif
         switch (type)
         {
         case kBkPrim: BackPrim(*reinterpret_cast<const GsPrim*>(d)); break;
@@ -1548,28 +1585,28 @@ extern "C" unsigned gt4_hfr_now_us(void)
 {
     return unsigned(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
-// GT4_PROF (or GT4_HFR_STATS alone, without the sampler's load): the loop's pictures a step and its
-// VBLANK wait, every 300 steps
+// The loop's pictures a step, its VBLANK wait and the render threads' loads: every 300 steps under
+// GT4_PROF (or GT4_HFR_STATS alone, without the sampler's load), else every 600 (10 s of race: a player's
+// gt4.log then says what held the frame rate, the GPU or the EE and VU1)
 extern "C" void gt4_hfr_load_parts(uint64_t us[5]);
 extern "C" void gt4_hfr_stats(int pictures, unsigned slackUs, int missed, unsigned loadUs, int steps)
 {
     static const bool prof = getenv("GT4_PROF") != nullptr || getenv("GT4_HFR_STATS") != nullptr;
+    static const unsigned every = prof ? 300u : 600u;
     static unsigned n = 0, n2 = 0, nMax = 0, misses = 0, low = 0, stepped = 0;
     static uint64_t slack = 0, costs = 0, fromVs = 0;
-    if (!prof)
-        return;
     if (n == 0)
         fromVs = hal::VsyncCount() - 1;
     n++, n2 += unsigned(pictures), nMax = std::max(nMax, unsigned(pictures)), slack += slackUs, misses += unsigned(missed), low += slackUs < 3000, costs += loadUs, stepped += unsigned(steps);
-    if (n == 300)
+    if (n == every)
     {
         static uint64_t lastParts[5];
         uint64_t parts[5];
         gt4_hfr_load_parts(parts);
         Log("hfr: %.2f pictures a step (%.0f a second, at most %u), %u VBLANKs missed, %u simulation steps in %llu VBLANKs, VBLANK wait %.2f ms on average (%u under 3 ms), busiest render thread %.2f ms a step (VU1 %.2f, GS %.2f, GS back %.2f, GPU %.2f), %.0f shown a second",
-            n2 / 300.0, n2 / 300.0 * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / 300.0 / 1000.0, low, costs / 300.0 / 1000.0,
-            (parts[0] - lastParts[0]) / 300.0 / 1000.0, (parts[1] - lastParts[1]) / 300.0 / 1000.0, (parts[2] - lastParts[2]) / 300.0 / 1000.0,
-            (parts[3] - lastParts[3]) / 300.0 / 1000.0, (parts[4] - lastParts[4]) * 59.94 / 300.0);
+            n2 / double(n), n2 / double(n) * 59.94, nMax, misses, stepped, (unsigned long long)(hal::VsyncCount() - fromVs), slack / double(n) / 1000.0, low, costs / double(n) / 1000.0,
+            (parts[0] - lastParts[0]) / double(n) / 1000.0, (parts[1] - lastParts[1]) / double(n) / 1000.0, (parts[2] - lastParts[2]) / double(n) / 1000.0,
+            (parts[3] - lastParts[3]) / double(n) / 1000.0, (parts[4] - lastParts[4]) * 59.94 / double(n));
         memcpy(lastParts, parts, sizeof parts);
         n = n2 = nMax = misses = low = stepped = 0, slack = costs = 0;
     }
