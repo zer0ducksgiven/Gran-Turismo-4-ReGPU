@@ -152,6 +152,8 @@ function fill(select, items, value) {
   select.value = String(value)
   if (select.selectedIndex < 0 && select.options.length) select.selectedIndex = select.options.length - 1
 }
+// Sharp UI (the Enhancements page's redrawn menus and PC font) is hidden from the launcher for now
+const SHARP_UI = false
 const fpsName = (f) => f ? f + " fps" : "Unlimited"
 const res = (r) => r.replace("x", " × ")
 
@@ -182,7 +184,7 @@ function render() {
   line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${free ? ", uncapped races" : set.frameInterpolation ? ", high frame rate races" : ""}`)
   line("Physics", set.physicsHz === 60 ? "60 Hz (PS2)" : `${set.physicsHz} Hz`)
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
-  line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
+  if (SHARP_UI) line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
   line("Ultracam", set.chaseCamera ? "On" : "Off")
 
   const cl = $("checklist")

@@ -171,7 +171,8 @@
 
   <!-- ENHANCEMENTS -->
   <main class="page grid2" id="page-enhancements" hidden>
-    <section class="panel">
+    <!-- Sharp UI is hidden for now (app.js SHARP_UI): its panels stay here so the page code keeps working -->
+    <section class="panel" hidden>
       <div class="panel-head"><h2>Sharp UI</h2></div>
       <div class="field" data-tip="Redraws the menus, fonts, buttons, icons and race HUD with sharp edges at the size your display shows them, instead of stretching the PS2's small art. Off draws them as the PS2 does.">
         <span>Target display</span>
@@ -190,7 +191,7 @@
         <button class="ghost" id="font-pick" data-tip="Use a .ttf or .otf font file of your own.">Choose font file…</button>
       </div>
     </section>
-    <section class="panel">
+    <section class="panel" hidden>
       <div class="panel-head"><h2>How it works</h2></div>
       <p class="hint">Each piece of 2D art is redrawn 3 times (1080p) or 4 times (1440p) larger on your graphics card the
         first time the game draws it, from the textures it reads off your own disc. Edges and lettering are kept
