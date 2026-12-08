@@ -79,6 +79,7 @@ hal::GsFrame g_building, g_done;
 bool g_haveDone = false;
 alignas(64) std::atomic<unsigned> g_doneBehind{0}; // g_doneFrames while the renderer has not taken g_done, else 0 (gt4_hfr_render_behind)
 unsigned g_doneFrames = 0; // frames g_done holds: more than one when the renderer fell behind
+alignas(64) std::atomic<int> g_rendering{0}; // the renderer has taken a frame and not finished it (GsTakeFrame to GsRecycle)
 uint64_t g_frameNumber = 0;
 uint64_t g_primCount = 0, g_uploadCount = 0;
 // Decoded textures kept across uploads and frames. An entry stays valid until an upload touches
@@ -1440,6 +1441,7 @@ bool GsWaitFrame(unsigned ms)
 
 void GsRecycle(GsFrame& done)
 {
+    g_rendering.store(0, std::memory_order_relaxed);
     if (done.prims.capacity() == 0)
         return;
     done.prims.clear();
@@ -1462,6 +1464,7 @@ bool GsTakeFrame(GsFrame& out)
     out = std::move(g_done);
     g_haveDone = false;
     g_doneBehind.store(0, std::memory_order_relaxed);
+    g_rendering.store(1, std::memory_order_relaxed);
     g_lastTake = std::chrono::steady_clock::now();
     g_frameTaken.notify_all();
     return true;
@@ -1705,6 +1708,27 @@ static int64_t FreeAhead()
     const uint64_t q = g_freeQueued.load(std::memory_order_relaxed), c = g_freeClosed.load(std::memory_order_relaxed);
     return q > c ? int64_t(q - c) : 0;
 }
+// Pictures between the EE and the screen: queued in the pipeline, closed and not taken, the one the renderer
+// is recording and those the GPU has not finished. With the GPU the limit (a high render scale) the
+// renderer sits in its wait for a back buffer while the pipeline's pictures close into one frame: each
+// shown frame then carried every picture of up to four (all drawn), and a race that held 60 fps capped
+// showed 27 uncapped (scale 6). A new picture waits until fewer than GT4_FREE_PIPE (default 4) are on
+// their way, or GT4_FREE_PIPE_GPU (3) while the renderer waits for the GPU: at scale 6, 77 and 95 fps; at
+// scale 1 (the EE and VU1 the limit) 3 always gave up 9% (242 against 266 a second) and 4 nothing.
+unsigned PresenterGpuPending(); // (src/host/presenter.cpp)
+bool PresenterGpuBound();
+static const int64_t kFreePipeMax = getenv("GT4_FREE_PIPE") ? atoi(getenv("GT4_FREE_PIPE")) : 4;
+static const int64_t kFreePipeGpu = getenv("GT4_FREE_PIPE_GPU") ? atoi(getenv("GT4_FREE_PIPE_GPU")) : 3;
+static int64_t FreeOnTheWay()
+{
+    return FreeAhead() + int64_t(g_doneBehind.load(std::memory_order_relaxed)) + g_rendering.load(std::memory_order_relaxed) + int64_t(PresenterGpuPending());
+}
+static bool FreePipeRoom()
+{
+    if (kFreePipeMax <= 0)
+        return true;
+    return FreeOnTheWay() < (PresenterGpuBound() ? std::min(kFreePipeGpu, kFreePipeMax) : kFreePipeMax);
+}
 extern "C" int gt4_race_free_wait(unsigned vs)
 {
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
@@ -1725,7 +1749,7 @@ extern "C" int gt4_race_free_wait(unsigned vs)
             }
             return 0;
         }
-        if (!gt4_hfr_render_behind() && (kFreeAheadMax <= 0 || FreeAhead() < kFreeAheadMax))
+        if (!gt4_hfr_render_behind() && (kFreeAheadMax <= 0 || FreeAhead() < kFreeAheadMax) && FreePipeRoom())
             return 1;
         YieldProcessor();
         SwitchToThread();

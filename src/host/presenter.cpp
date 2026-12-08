@@ -618,6 +618,8 @@ static unsigned g_gpuN = 0;
 static double g_lastGpuMs = 0;
 // every picture's GPU time and count so far (PresenterGpuBusy: the high frame rate loop's load)
 static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
+static std::atomic<uint64_t> g_signalled{ 0 }; // the last present's fence value (PresenterGpuPending)
+static std::atomic<bool> g_gpuWaited{ false };  // the last frame's back buffer was still the GPU's (PresenterGpuBound)
 
 // GT4_GPU_SECTIONS=1 (with GT4_PROF): timestamps at PresenterGpuMark(tag) calls, the time to the
 // next mark summed by tag and logged with the gpu line (PresenterGpuSectionsLog)
@@ -789,6 +791,17 @@ bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& 
 }
 
 double PresenterLastGpuMs() { return g_lastGpuMs; }
+// whether the renderer had to wait for the GPU to free a back buffer at its last frame (the GPU the limit)
+bool PresenterGpuBound() { return g_gpuWaited.load(std::memory_order_relaxed); }
+// pictures presented that the GPU has not finished (any thread: the uncapped race loop's limit)
+unsigned PresenterGpuPending()
+{
+    const uint64_t s = g_signalled.load(std::memory_order_acquire);
+    if (!s || !g_p.fence)
+        return 0;
+    const uint64_t done = g_p.fence->GetCompletedValue();
+    return s > done ? unsigned(std::min<uint64_t>(s - done, 16)) : 0u;
+}
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
 {
     us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);
@@ -803,7 +816,9 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
     }
     const UINT index = g_p.swapChain->GetCurrentBackBufferIndex();
     g_frameIndex = index;
-    if (g_p.fence->GetCompletedValue() < g_p.fenceValues[index])
+    const bool waits = g_p.fence->GetCompletedValue() < g_p.fenceValues[index];
+    g_gpuWaited.store(waits, std::memory_order_relaxed);
+    if (waits)
     {
         const auto t0 = std::chrono::steady_clock::now();
         g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
@@ -909,6 +924,7 @@ void PresenterEndFrame()
     }
     g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
     g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
+    g_signalled.store(g_p.fenceValues[g_frameIndex], std::memory_order_release);
 
     // FPS in the title bar, once a second
     {
@@ -920,6 +936,9 @@ void PresenterEndFrame()
         {
             const double secs = std::chrono::duration<double>(now - since).count();
             PostMessageW(g_p.window, WM_APP + 1, WPARAM(frames / secs + 0.5), 0);
+            static const bool fpsLog = getenv("GT4_FPS_LOG") != nullptr; // test runs: the title's count in gt4.log
+            if (fpsLog)
+                Log("fps: %.1f", frames / secs);
             frames = 0;
             since = now;
         }
