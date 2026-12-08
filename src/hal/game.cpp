@@ -12,6 +12,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
+#include "host/settings.h"
 
 #include <windows.h>
 
@@ -522,6 +523,17 @@ extern "C" void gt4_tty(const char* s, int len)
 extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
 {
     Log("tty: %s %016llX", what, v);
+}
+
+// The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
+// option), GT4_GRID_CARS for test runs. 6 is the game's own.
+extern "C" int gt4_grid_cars_host(void)
+{
+    char num[16];
+    DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
+    if (n > 0 && n < sizeof num)
+        return atoi(num);
+    return int(GetSettings().gridCars);
 }
 
 // Debug switches for game code (overrides have no getenv): nonzero when the variable is set to

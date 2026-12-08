@@ -1883,12 +1883,58 @@ def one_pass(stubs, want, quiet):
               f"    if (gt4_recomp_tracing) gt4_recomp_enter(\"{name}\");"]
         if used_f:
             fn.append("    int " + ", ".join(f"f{f} = 0" for f in sorted(used_f)) + ";")
+        lines = apply_patches(name, lines)
         fn += [ln.replace("return RET;", f"return {rv_};") for ln in lines]
         fn.append(f"    return {rv_};")
         fn.append("}")
         out.append(f"/* {'shadow ' if shadow else ''}{name} (0x{addr_s}) */\n" + "\n".join(fn))
         okay.add(name)
     return out, skipped, decls, okay
+
+
+_PATCHES = None
+
+
+def load_patches():
+    """src/game/recomp_patches.txt: line replacements in chosen recompiled functions. An entry is
+    "@ NAME" (or "@ NAME xN": exactly N matches), then the lines to find ("- " + the line as generated,
+    consecutive, compared without leading spaces) and their replacement ("+ " lines). Every match in
+    the function is replaced; an entry that matches nothing (or not N times) stops the generator."""
+    global _PATCHES
+    if _PATCHES is not None:
+        return _PATCHES
+    _PATCHES = {}
+    f = ROOT / "src" / "game" / "recomp_patches.txt"
+    if not f.exists():
+        return _PATCHES
+    cur = None
+    for raw in f.read_text(encoding="utf-8").splitlines():
+        if raw.startswith("@ "):
+            parts = raw[2:].split()
+            cur = {"find": [], "repl": [], "n": int(parts[1][1:]) if len(parts) > 1 else None, "used": 0}
+            _PATCHES.setdefault(parts[0], []).append(cur)
+        elif raw.startswith("- ") and cur is not None:
+            cur["find"].append(raw[2:].strip())
+        elif raw.startswith("+ ") and cur is not None:
+            cur["repl"].append(raw[2:])
+    return _PATCHES
+
+
+def apply_patches(name, lines):
+    for e in load_patches().get(name, []):
+        k, out, i, n = len(e["find"]), [], 0, 0
+        while i < len(lines):
+            if [ln.strip() for ln in lines[i:i + k]] == e["find"]:
+                out += ["    " + r for r in e["repl"]]
+                i += k
+                n += 1
+            else:
+                out.append(lines[i])
+                i += 1
+        if n == 0 or (e["n"] is not None and n != e["n"]):
+            sys.exit(f"recomp_patches.txt: {name}: {e['find'][0]!r}... matched {n} times")
+        lines = out
+    return lines
 
 
 def rcx_table():

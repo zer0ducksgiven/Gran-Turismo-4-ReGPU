@@ -4,6 +4,7 @@
  * projects the move since the saved position onto the car's two body axes (+0xC and +0x18) and,
  * if that sideways/forward displacement exceeds the threshold of D_006202C8, activates the entry
  * with a scaled push (capped at the limit); then copies the saved state back into the car. */
+#include "grid_ext.h"
 typedef unsigned char u8;
 typedef int s32;
 typedef float f32;
@@ -57,12 +58,13 @@ extern "C" Car *func_0034C190(Self *, s32);
 extern "C" int gt4port_phys_div, gt4port_phys_tick, gt4port_phys_last; /* func_0034DB30 */
 /* port: with the physics in ticks each tick moves a car 1/n as far, so the shove (the camera's
    bump, func_0037A458 via func_0034A8B0) is judged once a frame on the frame's summed move */
-static f32 g_move[16][2];
+static f32 g_move[GT4_GRID_MAX][2]; /* GT4 port: grid > 6 cars: was [16] */
 
 extern "C" void func_003F4C18(Self *self) {
     for (s32 i = 0; i < self->count; i++) {
-        Saved *sv = &self->saved[i];
-        Push *pp = &self->push[i];
+        /* GT4 port: grid > 6 cars: saved item i (see func_003F4B20) and push[i] past the game's six are overflow storage */
+        Saved *sv = (Saved *)((char *)gt4_grid_slot(self, 0xDA78, 0x4F0, i) + 0x454);
+        Push *pp = (Push *)gt4_grid_slot(self, 0xCAB8, 0x30, i);
         Car *car = func_0034C190(self, i);
         Body *body = &car->body;
         if (D_006202B0.enabled) {
@@ -77,7 +79,7 @@ extern "C" void func_003F4C18(Self *self) {
                     a += body->axisA[j] * delta[j];
                     b += body->axisB[j] * delta[j];
                 }
-                if (gt4port_phys_div > 1 && i < 16) {
+                if (gt4port_phys_div > 1 && i < GT4_GRID_MAX) {
                     if (gt4port_phys_tick == 0) g_move[i][0] = g_move[i][1] = 0.0f;
                     a = g_move[i][0] += a;
                     b = g_move[i][1] += b;

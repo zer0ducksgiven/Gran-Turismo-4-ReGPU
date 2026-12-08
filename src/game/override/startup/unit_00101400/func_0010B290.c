@@ -1,3 +1,4 @@
+#include "grid_ext.h"
 /* A stack object: constructor (func_00109A78), one call, destructor with in-charge flag 2. */
 struct Obj { char data[0xB0]; };
 
@@ -139,7 +140,9 @@ static int direct_race(void)
     { int i; const unsigned char *src = kBlock;
       const char *base = (course[0] == 'r' && course[1] == '_') ? course + 2 : course; /* reverse layouts */
       for (i = 0; i < (int)(sizeof kDirt / sizeof kDirt[0]); i++) if (str_eq(base, kDirt[i])) src = kDirtBlock;
-      for (i = 0; i < (int)sizeof kBlock; i++) b[0xC4 + i] = (char)src[i]; }
+      for (i = 0; i < (int)sizeof kBlock; i++) b[0xC4 + i] = (char)src[i];
+      /* GT4 port: grid > 6 cars: the car count is the grid option's (not for the 2-car dirt block) */
+      if (gt4_grid_on() && src == kBlock) *(int *)(b + 0xC4) = gt4_grid_cars(); }
     func_004307D0((long long *)(b + 0xD8), car);
     *(int *)(b + 0x39DA4) = to_int(cam);
     func_0042FBB0(b + 0x3A368, "single_race");

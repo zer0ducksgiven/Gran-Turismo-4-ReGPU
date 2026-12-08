@@ -9,6 +9,7 @@
    driver aids scale in place) is put back before each later tick's aids. n = 1 is the PS2's step
    exactly. Network races and the solitary step keep n = 1, and playback runs at the rate the
    replay was recorded at (gt4port_replay_div). */
+#include "grid_ext.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -136,6 +137,10 @@ void func_003F7EA8(Entrant *);
 void func_004146E8(char *);
 }
 
+/* GT4 port: grid > 6 cars: countdown[] and order[] past the game's six slots live in overflow storage */
+#define COUNTDOWN(c, i) (*(int *)gt4_grid_slot((c), 0xCBFC, 4, (i)))
+#define ORDER(c, i) (*(int *)gt4_grid_slot((c), 0xF8A4, 4, (i)))
+
 #define F_SUB(e, o) (*(f32 *)((char *)(e) + 0x104 + (o)))
 
 /* every car's step for n ticks a frame (n = 1: the PS2's spd/60) */
@@ -168,8 +173,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     int steps = 1;
     int k;
     int div = gt4_phys_div_env();
-    f32 throttle[8];
-    f32 wheel[8][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
+    f32 throttle[GT4_GRID_MAX]; /* GT4 port: grid > 6 cars: was [8] */
+    f32 wheel[GT4_GRID_MAX][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
 
     if (div < 1 || func_003C0E78(self->race))
         div = 1;
@@ -235,8 +240,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 Info *info = &func_0034C190(self, i)->info;
                 if (counting) {
                     info->active = 1;
-                } else if (self->countdown[i] != 0) {
-                    if (--self->countdown[i] == 0)
+                } else if (COUNTDOWN(self, i) != 0) {
+                    if (--COUNTDOWN(self, i) == 0)
                         func_0035DF80(self->race, 4, info->player, 0);
                     else
                         info->active = 1;
@@ -364,7 +369,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 int last = -1;
                 int leader = -1;
                 for (i = 0; i < self->count; i++) {
-                    int idx = self->order[i];
+                    int idx = ORDER(self, i);
                     if (func_0034C190(self, idx)->info.state != 2) {
                         if (leader == -1)
                             leader = idx;
@@ -384,23 +389,23 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 case 2: {
                     int rank = func_0034C190(self, leader)->info.rank;
                     for (i = 0; i < rank - 1; i++)
-                        pair(self, &func_0034C190(self, self->order[i + 1])->info,
-                             &func_0034C190(self, self->order[i])->info, 1.0f);
+                        pair(self, &func_0034C190(self, ORDER(self, i + 1))->info,
+                             &func_0034C190(self, ORDER(self, i))->info, 1.0f);
                     for (i = rank; i < self->count; i++)
-                        pair(self, &func_0034C190(self, self->order[i - 1])->info,
-                             &func_0034C190(self, self->order[i])->info, 1.0f);
+                        pair(self, &func_0034C190(self, ORDER(self, i - 1))->info,
+                             &func_0034C190(self, ORDER(self, i))->info, 1.0f);
                     break;
                 }
                 case 0: {
                     int base = func_0034C190(self, leader)->info.rank - 1;
                     f32 f = 1.0f;
                     for (i = base; i > 0; i--)
-                        f = pair(self, &func_0034C190(self, self->order[i])->info,
-                                 &func_0034C190(self, self->order[i - 1])->info, f);
+                        f = pair(self, &func_0034C190(self, ORDER(self, i))->info,
+                                 &func_0034C190(self, ORDER(self, i - 1))->info, f);
                     f = 1.0f;
                     for (i = base; i < self->count - 1; i++)
-                        f = pair(self, &func_0034C190(self, self->order[i])->info,
-                                 &func_0034C190(self, self->order[i + 1])->info, f);
+                        f = pair(self, &func_0034C190(self, ORDER(self, i))->info,
+                                 &func_0034C190(self, ORDER(self, i + 1))->info, f);
                     break;
                 }
                 }

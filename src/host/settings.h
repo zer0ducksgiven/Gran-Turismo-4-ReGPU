@@ -68,6 +68,9 @@ struct Settings
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
     // races also run uncapped (gt4_race_free, src/hal/gs.cpp) and frame_interpolation is not used.
     uint32_t physicsHz = 360;
+    // grid_cars = 6..32: the most cars a race holds (the launcher's Fun stuff option; GT4_GRID_CARS overrides it).
+    // 6 is GT4's own grid; more needs the port's grid extension (src/game/include/grid_ext.h).
+    uint32_t gridCars = 6;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
     // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens

@@ -127,6 +127,19 @@ static inline I128 vhi(I128 v) {
     return r;
 }
 
+#include "grid_ext.h"
+/* GT4 port: grid > 6 cars: per-car arrays 6.. live in overflow storage (identical addresses for i < 6) */
+#define GRID_EVA(c, i) ((Event *)gt4_cslot((c), 0xF910, sizeof(Event), (i)))
+#define GRID_EVB(c, i) ((Event *)gt4_cslot((c), 0xF8F8, sizeof(Event), (i)))
+#define GRID_CARDATA(c, i) ((CarData *)gt4_cslot((c), 0x98, 0x1100, (i)))
+#define GRID_TIMER(c, i) (*(int *)gt4_cslot((c), 0xCBFC, 4, (i)))
+#define GRID_DELAY(c, i) (*(s16 *)gt4_cslot((c), 0xF878, 2, (i)))
+#define GRID_F86C(c, i) (*(s16 *)gt4_cslot((c), 0xF86C, 2, (i)))
+#define GRID_F866(c, i) (*(u8 *)gt4_cslot((c), 0xF866, 1, (i)))
+
+/* GT4 port: grid > 6 cars: with the grid off every index stays on the game's inline array */
+static inline void *gt4_cslot(Conductor *c, unsigned off, unsigned stride, int i) { return (i < 6 || !gt4_grid_on()) ? (void *)((char *)c + off + (unsigned)i * stride) : gt4_grid_slot((void *)c, off, stride, i); }
+
 extern char D_0069F648[];
 
 extern "C" {
@@ -187,7 +200,7 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
             self->xF887 = 20;
         int n = self->xF858 + 1;
         for (i = 0; i < n; i++) {
-            if (self->delay[i] || self->xF86C[i] || self->xF866[i])
+            if (GRID_DELAY(self, i) || GRID_F86C(self, i) || GRID_F866(self, i))
                 self->xF886 = 0;
         }
         {
@@ -232,9 +245,9 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
         I128 p;
         int start;
 
-        func_005A48D8(&self->evA[i], 0, sizeof(Event));
-        func_005A48D8(&self->evB[i], 0, sizeof(Event));
-        func_00343AB8(car, self, owner, &self->carData[i]);
+        func_005A48D8(GRID_EVA(self, i), 0, sizeof(Event));
+        func_005A48D8(GRID_EVB(self, i), 0, sizeof(Event));
+        func_00343AB8(car, self, owner, GRID_CARDATA(self, i));
         {
             VEntry *e = ventry(self, 0xE8);
             ((void (*)(char *, int, int *, int *, int *, int *))e->fn)((char *)self + e->delta, i, &grid, &arg4,
@@ -257,9 +270,9 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
         }
         func_00363B10(car, cfg, -1, pos.x, pos.y, pos.z, rot.z, control, arg4, arg5, i, mode2, distance, speed,
                       entry->settings);
-        self->timer[i] = 0;
+        GRID_TIMER(self, i) = 0;
         if (speed == 0)
-            self->timer[i] = self->delay[i] * 60;
+            GRID_TIMER(self, i) = GRID_DELAY(self, i) * 60;
         func_003F2560(car);
         {
             CarState *st = car->state;

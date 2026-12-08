@@ -1,4 +1,5 @@
 #include "types.h"
+#include "grid_ext.h"
 void *memcpy(void *, const void *, unsigned int);
 
 s32 func_004470E8(void *, s64);                            /* extern */
@@ -25,7 +26,8 @@ void func_003BB478(struct func_003BB478_arg0 *arg0, s64 arg1) {
     arg0->unk110 = arg1;
     func_004470E8(arg0, arg1);
     temp_v1 = arg0->unk3E;
-    if (arg0->unk118 >= (s32) temp_v1) {
+    /* GT4 port: grid > 6 cars: a raised count is not clamped to the race row's entry max */
+    if (arg0->unk118 >= (s32) temp_v1 && !(gt4_grid_on() && arg0->unk118 > GT4_GRID_GAME)) {
         arg0->unk118 = (s32) temp_v1;
     }
     arg0->unk128 = (s32) arg0->unk89;

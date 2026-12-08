@@ -151,3 +151,5 @@
 006111F0 func_006111F0
 006113C8 func_006113C8
 006114C8 func_006114C8
+00388E38 RaceBase__createReplayData
+003658D8 DynamicsConductor__GetStandings

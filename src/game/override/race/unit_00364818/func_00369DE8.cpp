@@ -4,6 +4,7 @@
  * times the step squared) is 0.05 mm at 960 Hz against 12 mm at 60 Hz, so the course mesh's slope
  * breaks and the rounding of x (a difference of heights near 150 m) lifted wheels for single ticks:
  * 2 % of the time at 360 Hz, 8 % at 960 Hz, against 0.5 % at 60 Hz. */
+#include "grid_ext.h"
 typedef unsigned char u8;
 
 #define F(b, o) (*(float *)((b) + (o)))
@@ -15,10 +16,10 @@ extern "C" unsigned gt4port_phys_serial; /* func_0034DB30: counts ticks */
 
 /* each wheel's state at the start of its last ticks: position, velocity, force over mass */
 struct WheelHistory { u8 *st; unsigned serial; int count, head; float pos[16], vel[16], acc[16]; };
-static WheelHistory g_wheel[64];
+static WheelHistory g_wheel[GT4_GRID_MAX * 4]; /* GT4 port: grid > 6 cars: was [64] */
 /* a race starting (or its replay) starts every wheel afresh, as at the first race */
 extern "C" void gt4port_wheel_history_reset(void) throw() {
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < GT4_GRID_MAX * 4; i++) {
         g_wheel[i].st = 0;
         g_wheel[i].count = 0;
     }
@@ -27,7 +28,7 @@ extern "C" void gt4port_wheel_history_reset(void) throw() {
 static WheelHistory *wheel_history(u8 *st)
 {
     int i, free = -1;
-    for (i = 0; i < 64; i++) {
+    for (i = 0; i < GT4_GRID_MAX * 4; i++) {
         if (g_wheel[i].st == st)
             return &g_wheel[i];
         if (free < 0 && (g_wheel[i].st == 0 || g_wheel[i].serial + 600 < gt4port_phys_serial))

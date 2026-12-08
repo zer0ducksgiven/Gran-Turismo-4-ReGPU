@@ -28,6 +28,16 @@ constexpr uint32_t kVuMemory = 0x11000000;     // VU0/VU1 micro and data memory
 constexpr uint32_t kGsPrivileged = 0x12000000; // PMODE ... CSR, IMR, SIGLBLID
 constexpr uint32_t kScratchpadSize = 16u << 10;
 
+// Guest main RAM's size: kRamSize, more with the bigger grid option (memory.cpp)
+uint32_t GuestRamSize();
+// A main RAM address as the DMAC (and IPU) reach it: the mirror bits off and, as on the PS2, wrapped
+// at 32 MB, except where the guest RAM is bigger: the heap then runs past 32 MB, and textures and
+// packets placed there are read where they are.
+inline uint32_t RamPhys(uint32_t address)
+{
+    address &= 0x0FFFFFFFu;
+    return address < GuestRamSize() ? address : address & (kRamSize - 1);
+}
 // True in the game process, where the launcher mapped everything above (memory.cpp says why it
 // takes a relaunch).
 bool GuestMemoryMapped();

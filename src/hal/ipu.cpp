@@ -131,7 +131,7 @@ uint8_t* Mem(uint32_t address)
 {
     if ((address & 0x70000000) == 0x70000000 || (address & 0x80000000))
         return hal::Ptr(hal::kScratchpad + (address & 0x3FF0));
-    return hal::Ptr(address & 0x01FFFFF0);
+    return hal::Ptr(hal::RamPhys(address) & ~15u);
 }
 
 // --- channel 4 (toIPU), stepped a qword at a time as the input FIFO has room ---

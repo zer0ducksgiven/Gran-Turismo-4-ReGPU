@@ -12,6 +12,7 @@ struct Info {
     Sub *sub;
 };
 
+#include "grid_ext.h"
 extern char RaceInformation__random[];
 
 extern "C" s32 SPEC_DATABASE__RaceSpec__getEnemyCount(void *);
@@ -25,6 +26,8 @@ static inline s32 *next(s32 *p) { return p + 1; }
 
 extern "C" void RaceInformation__randomEnemyPickup(void *spec, Info *info, s32 *enemies, s32 count) {
     s32 n = SPEC_DATABASE__RaceSpec__getEnemyCount(spec);
+    /* GT4 port: grid > 6 cars: no enemy list (failed load gives n <= 0) -> keep the entries as they are */
+    if (n <= 0 && gt4_grid_on()) return;
     if (count > 0) {
         s32 *used = (s32 *)__builtin_alloca(n * 4);
         s32 remaining = n;

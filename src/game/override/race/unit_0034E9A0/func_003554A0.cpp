@@ -37,19 +37,20 @@ extern "C" int gt4port_phys_div; /* func_0034DB30 */
 static const float kHalve[16] = {0.5f, 0.292893219f, 0.206299474f, 0.159103585f, 0.129449437f, 0.109101282f, 0.0942763357f, 0.0829959568f, 0.0741252877f, 0.0669670085f, 0.0610690893f, 0.0561256873f, 0.0519224857f, 0.048304847f, 0.0451583961f, 0.0423967193f};
 
 /* port: the fraction each car's two levels lost to the 16-bit truncation (physics ticks only) */
+#include "grid_ext.h"
 struct Carry { void *car; float rest[2]; };
-static Carry g_carry[16];
+static Carry g_carry[GT4_GRID_MAX]; /* GT4 port: grid > 6 cars: was [16] */
 extern "C" void gt4port_carry_reset(void) throw() { /* a race (or its replay) starting */
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < GT4_GRID_MAX; i++)
         g_carry[i].car = 0;
 }
 static float *carry_for(void *car) {
     int free = -1;
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < GT4_GRID_MAX; i++) {
         if (g_carry[i].car == car) return g_carry[i].rest;
         if (free < 0 && g_carry[i].car == 0) free = i;
     }
-    if (free < 0) free = (int)(((unsigned)(unsigned long)car >> 4) & 15);
+    if (free < 0) free = (int)(((unsigned)(unsigned long)car >> 4) % GT4_GRID_MAX);
     g_carry[free].car = car;
     g_carry[free].rest[0] = g_carry[free].rest[1] = 0.0f;
     return g_carry[free].rest;

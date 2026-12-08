@@ -1,4 +1,5 @@
 #include "types.h"
+#include "grid_ext.h"
 struct Q { char pad[0x3E]; u8 b3e; };
 struct G { char pad[4]; char x4[0xC0]; s32 c4; };
 struct Base {
@@ -22,6 +23,10 @@ extern "C" void func_00118540(Obj *self) {
     func_003BB440((s32)self, (s32)D_0068D898);
     *(s32 *)((char *)self + 0xB0) = 0;
     s32 n = D_00622F4C->c4;
+    s32 gt4_row = !gt4_grid_on() ? 0 : ((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e;
+    if (gt4_grid_on() && n >= GT4_GRID_GAME && gt4_row >= GT4_GRID_GAME) { /* GT4 port: grid > 6 cars: a full 6-car race gets the grid option's count, no row clamp */
+        n = gt4_grid_cars();
+    } else
     if (((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e < n) {
         n = ((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e;
     }

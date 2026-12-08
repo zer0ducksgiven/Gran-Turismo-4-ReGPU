@@ -58,11 +58,12 @@ extern "C" void gt4_heap_note(int op, uint32_t ptr, uint32_t size)
 // The game heap (EE 0x008744D0: first block, end; blocks {prev, next, -1, -1 when in use}) in a
 // line: what the hang watchdog adds, so a stall waiting for memory (func_00578CF0's
 // allocate-and-wait) shows as such in a player's log. Read as it is, without its lock.
+extern "C" unsigned gt4_guest_ram_top(void); // hal/memory.cpp
 extern "C" void gt4_heap_summary()
 {
     const uint32_t* h = reinterpret_cast<const uint32_t*>(uintptr_t(0x008744D0));
     const uint32_t lo = h[0], hi = h[1];
-    if (lo < 0x00100000 || hi > 0x02000000 || lo >= hi)
+    if (lo < 0x00100000 || hi > gt4_guest_ram_top() || lo >= hi)
         return;
     uint64_t used = 0, freeBytes = 0;
     uint32_t largest = 0, blocks = 0;

@@ -1455,7 +1455,6 @@ int cf_003BB440() __asm__("_func_003BB440");
 int cf_003BB538() __asm__("_func_003BB538");
 int cf_003BB560() __asm__("_func_003BB560");
 int cf_003BB840() __asm__("_func_003BB840");
-int cf_003BBB60() __asm__("_func_003BBB60");
 int cf_003BBBC0() __asm__("_func_003BBBC0");
 int cf_003BE318() __asm__("_func_003BE318");
 int cf_003BE3C8() __asm__("_func_003BE3C8");
@@ -11975,8 +11974,7 @@ L_00349FD0:;
     v1 = *(int *)(s2 + 4);
     v0 = (int)((unsigned)v0 << 2);
     v1 = v1 + v0;
-    s0 = 0 | 63760;
-    s0 = s0 + v1;
+    { extern void *gt4_grid_slot(void *, unsigned, unsigned, int); s0 = (int)gt4_grid_slot((void *)*(int *)(s2 + 4), 0xF910, 4, *(unsigned char *)(s1 + 1088)); }
     a0 = s3;
     v0 = cf_003557E8(a0, a1, a2, a3, t0, t1, t2, t3);
     a0 = sp + 48;
@@ -12007,8 +12005,7 @@ L_0034A06C:;
     v1 = *(int *)(s2 + 4);
     v0 = (int)((unsigned)v0 << 2);
     v1 = v1 + v0;
-    s0 = 0 | 63736;
-    s0 = s0 + v1;
+    { extern void *gt4_grid_slot(void *, unsigned, unsigned, int); s0 = (int)gt4_grid_slot((void *)*(int *)(s2 + 4), 0xF8F8, 4, *(unsigned char *)(s1 + 1088)); }
     v0 = *(unsigned char *)(s0 + 0);
     if (v0 == 0) { v0 = 6; goto L_0034A0B8; }
     goto L_0034A0A0;
@@ -13104,26 +13101,9 @@ L_00365780:;
     return v0;
 }
 
-/* DynamicsConductor__GetStandings (0x003658D8) */
-int gr_003658D8_530(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_DynamicsConductor__GetStandings");
-int gr_003658D8_530(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
-{
-    int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
-    float acc = 0;
-    if (gt4_recomp_tracing) gt4_recomp_enter("DynamicsConductor__GetStandings");
-L_003658D8:;
-    a1 = (int)((unsigned)a1 << 2);
-    a1 = a1 + a0;
-    v0 = 0x00010000;
-    v0 = v0 + a1;
-    v0 = *(int *)(v0 + -1884);
-    return v0;
-    return v0;
-}
-
 /* func_00366D68 (0x00366D68) */
-int gr_00366D68_531(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00366D68");
-int gr_00366D68_531(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_00366D68_530(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00366D68");
+int gr_00366D68_530(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13364,8 +13344,8 @@ L_00366FF4:;
 }
 
 /* func_00368548 (0x00368548) */
-float gr_00368548_532(int f12_in, int f13_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00368548");
-float gr_00368548_532(int f12_in, int f13_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+float gr_00368548_531(int f12_in, int f13_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_00368548");
+float gr_00368548_531(int f12_in, int f13_in, int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
@@ -13397,8 +13377,8 @@ L_00368574:;
 }
 
 /* func_0036A758 (0x0036A758) */
-int gr_0036A758_533(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0036A758");
-int gr_0036A758_533(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_0036A758_532(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_func_0036A758");
+int gr_0036A758_532(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;

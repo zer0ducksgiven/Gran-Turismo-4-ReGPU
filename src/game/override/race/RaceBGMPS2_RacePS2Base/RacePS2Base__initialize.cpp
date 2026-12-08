@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 typedef int s32; typedef unsigned int u32; typedef short s16; typedef signed char s8; typedef float f32;
+#include "grid_ext.h"
 #define M2C_FIELD(p,t,o) (*(t)((char *)(p)+(o)))
 extern "C" {
 void func_00102438(...); void func_0033D080(char *); void func_0033DD18(char *); void RaceBase__initialize(char *, int); void RaceCourse__update(s32);
@@ -64,7 +65,10 @@ extern "C" void RacePS2Base__initialize(char *arg0, int gt4_p1 = 0) {
     M2C_FIELD(temp_a1_3, s32 *, 0x7C) = (s32) M2C_FIELD(M2C_FIELD(M2C_FIELD(M2C_FIELD(arg0, char **, 0x6C), char **, 0x80), char **, 4), s32 *, 0x98);
     M2C_FIELD(temp_a1_3, s32 *, 0x80) = (s32) M2C_FIELD(M2C_FIELD(M2C_FIELD(M2C_FIELD(arg0, char **, 0x6C), char **, 0x80), char **, 4), s32 *, 0x94);
     M2C_FIELD(temp_a1_3, s32 *, 0x88) = (s32) M2C_FIELD(M2C_FIELD(M2C_FIELD(M2C_FIELD(arg0, char **, 0x6C), char **, 0x80), char **, 4), s32 *, 0xA0);
+{ /* GT4 port: grid > 6 cars: the pit crew keeps tables of 6, so it sets up the first six */
+    void *gt4_con = M2C_FIELD(arg0, void **, 0x70); int gt4_n = gt4_grid_hide(gt4_con);
     func_003CEB90(arg0 + 0x3628, func_00395C68(M2C_FIELD(M2C_FIELD(arg0, char **, 0x6C), char **, 0x80)), M2C_FIELD(arg0, s32 *, 0x70), M2C_FIELD(M2C_FIELD(arg0, char **, 0x6C), char **, 0x80));
+    gt4_grid_show(gt4_con, gt4_n); }
     func_003B70C8(arg0 + 0xCF68);
     func_0044E500();
     temp_v0 = (VEntry *)(M2C_FIELD(arg0, char **, 0x64) + 0x338);

@@ -1,4 +1,9 @@
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <initializer_list>
+#include <string>
+#include <vector>
 #include <utility>
 #include "memory.h"
 
@@ -20,18 +25,81 @@ struct View
 {
     uint32_t address, offset, size;
 };
-constexpr uint32_t kViewSize = kRamSize - kRamFirst;
-constexpr View kViews[] = {
-    { kRamFirst, kRamFirst, kViewSize },
-    { kUncachedMirror + kRamFirst, kRamFirst, kViewSize },
-    { kUncachedAccelMirror + kRamFirst, kRamFirst, kViewSize },
+// Main RAM is the PS2's 32 MB, or more for the bigger race grid option ("Fun stuff", gt4.ini
+// grid_cars / GT4_GRID_CARS): past eight cars each extra car's models need about 1.4 MB of game heap
+// the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
+// (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
+// game process through GT4_GUEST_RAM_MB.
+uint32_t GridCarsEarly()
+{
+    char buf[32];
+    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
+        return strtoul(buf, nullptr, 10);
+    wchar_t path[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
+    {
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        if (wchar_t* slash = wcsrchr(path, L'\\'))
+            wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"gt4.ini");
+    }
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return 6;
+    char text[16384];
+    DWORD got = 0;
+    ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
+    CloseHandle(f);
+    text[got] = 0;
+    for (char* line = strtok(text, "\r\n"); line; line = strtok(nullptr, "\r\n"))
+    {
+        while (*line == ' ' || *line == '\t')
+            line++;
+        if (!strncmp(line, "grid_cars", 9))
+            if (const char* eq = strchr(line, '='))
+                return strtoul(eq + 1, nullptr, 10);
+    }
+    return 6;
+}
+
+uint32_t g_ramSize = 0;
+}
+
+uint32_t GuestRamSize()
+{
+    if (g_ramSize)
+        return g_ramSize;
+    char buf[16];
+    uint32_t mb = 32;
+    if (GetEnvironmentVariableA("GT4_GUEST_PROCESS", buf, sizeof(buf)))
+    {
+        if (GetEnvironmentVariableA("GT4_GUEST_RAM_MB", buf, sizeof(buf)))
+            mb = strtoul(buf, nullptr, 10);
+    }
+    else if (const uint32_t cars = GridCarsEarly(); cars > 8)
+        mb = 32 + ((std::min(cars, 32u) - 8) * 2 + 15) / 16 * 16; // 2 MB a car past eight, in 16 MB steps
+    if (mb < 32 || mb > 128)
+        mb = 32;
+    return g_ramSize = mb << 20;
+}
+
+namespace
+{
+std::vector<View> Views()
+{
+    const uint32_t size = GuestRamSize() - kRamFirst;
+    std::vector<View> v = {
+        { kRamFirst, kRamFirst, size },
+        { kUncachedMirror + kRamFirst, kRamFirst, size },
+        { kUncachedAccelMirror + kRamFirst, kRamFirst, size },
 #if GT4_SPECII
-    // The Spec II build runs the game's own MIPS translated, which also reaches RAM through the
-    // kernel segments KSEG0 (0x80000000, cached) and KSEG1 (0xA0000000, uncached).
-    { 0x80000000u + kRamFirst, kRamFirst, kViewSize },
-    { 0xA0000000u + kRamFirst, kRamFirst, kViewSize },
+        // The Spec II build runs the game's own MIPS translated, which also reaches RAM through the
+        // kernel segments KSEG0 (0x80000000, cached) and KSEG1 (0xA0000000, uncached).
+        { 0x80000000u + kRamFirst, kRamFirst, size },
+        { 0xA0000000u + kRamFirst, kRamFirst, size },
 #endif
-};
+    };
+    return v;
+}
 
 void LogOccupant(HANDLE process, uint32_t address, uint32_t size)
 {
@@ -87,7 +155,7 @@ bool GuestMemoryMapped()
     if (!GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0))
         return false;
     MEMORY_BASIC_INFORMATION mbi{};
-    for (const View& v : kViews)
+    for (const View& v : Views())
         if (!VirtualQuery(Ptr(v.address), &mbi, sizeof(mbi)) || mbi.Type != MEM_MAPPED || mbi.AllocationBase != Ptr(v.address) ||
             mbi.RegionSize < v.size || mbi.Protect != PAGE_READWRITE)
         {
@@ -109,7 +177,7 @@ bool GuestMemoryMapped()
 int RunWithGuestMemory()
 {
     const bool wine = UnderWine();
-    HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kRamSize, nullptr);
+    HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, GuestRamSize(), nullptr);
     if (!ram)
     {
         Log("memory: CreateFileMapping failed (%lu)", GetLastError());
@@ -120,6 +188,7 @@ int RunWithGuestMemory()
     STARTUPINFOW si{ sizeof(si) };
     PROCESS_INFORMATION pi{};
     SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", L"1"); // inherited by the child only
+    SetEnvironmentVariableW(L"GT4_GUEST_RAM_MB", std::to_wstring(GuestRamSize() >> 20).c_str());
     const BOOL started = CreateProcessW(exe, GetCommandLineW(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
     SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr);
     if (!started)
@@ -128,7 +197,7 @@ int RunWithGuestMemory()
         return 3;
     }
     bool ok = true;
-    for (const View& v : kViews)
+    for (const View& v : Views())
     {
         void* p = MapViewInto(ram, pi.hProcess, v, wine);
         if (p != reinterpret_cast<void*>(uintptr_t(v.address)))
@@ -198,4 +267,10 @@ int RunWithGuestMemory()
     CloseHandle(pi.hProcess);
     return int(code);
 }
+}
+
+// game code (src/game/override/libstream/unit_005676B0/func_00575C78.cpp): the end of guest RAM
+extern "C" unsigned gt4_guest_ram_top(void)
+{
+    return hal::GuestRamSize();
 }

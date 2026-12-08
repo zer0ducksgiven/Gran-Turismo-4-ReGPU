@@ -36,7 +36,7 @@ const uint8_t* Source(uint32_t address, bool spr)
 {
     if (spr || (address & 0x70000000) == 0x70000000)
         return reinterpret_cast<const uint8_t*>(uintptr_t(hal::kScratchpad + (address & 0x3FF0)));
-    address &= 0x01FFFFF0;
+    address = hal::RamPhys(address) & ~15u;
     if (address < hal::kRamFirst)
         return nullptr; // the code region: never a DMA source in this build
     return reinterpret_cast<const uint8_t*>(uintptr_t(address));
@@ -172,7 +172,7 @@ void RunChannelLocked(int ch)
         {
             hal::GsReadback(dst, qwc);
             const uint32_t seq = g_rbSeq.load(std::memory_order_relaxed);
-            g_rbDone[seq & 15] = { Reg(base + MADR) & 0x01FFFFF0u, (Reg(base + MADR) & 0x01FFFFF0u) + qwc * 16 };
+            g_rbDone[seq & 15] = { hal::RamPhys(Reg(base + MADR)) & ~15u, (hal::RamPhys(Reg(base + MADR)) & ~15u) + qwc * 16 };
             g_rbSeq.store(seq + 1, std::memory_order_release);
         }
         Reg(base + MADR) += qwc * 16;
@@ -367,7 +367,7 @@ extern "C" uint32_t gt4_dmac_readback_seq()
 }
 extern "C" void gt4_dmac_wait_readback(uint32_t since, uint32_t addr)
 {
-    addr &= 0x01FFFFFFu;
+    addr = hal::RamPhys(addr);
     const ULONGLONG start = GetTickCount64();
     for (unsigned spins = 0;;)
     {
