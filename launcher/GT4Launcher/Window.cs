@@ -10,8 +10,15 @@ public static class Web
 {
     public const string Base = "https://launcher.gt4/";
 
+    /// <summary>Sizes are in page pixels. The launcher is per-monitor DPI aware, so Photino takes screen pixels:
+    /// at 125% a 1440-wide window left the page 1150 wide and cropped the tabs. Scaled by the primary
+    /// monitor's DPI and kept inside its work area.</summary>
     public static PhotinoWindow Create(string title, string page, int width, int height, int minWidth, int minHeight)
     {
+        var (scale, workW, workH) = Screen();
+        int Px(int v) => (int)Math.Ceiling(v * scale);
+        width = Math.Min(Px(width), workW); height = Math.Min(Px(height), workH);
+        minWidth = Math.Min(Px(minWidth), width); minHeight = Math.Min(Px(minHeight), height);
         var icon = Path.Combine(AppContext.BaseDirectory, "gt4.ico");
         var w = new PhotinoWindow()
             .SetTitle(title)
@@ -28,6 +35,26 @@ public static class Web
         w.Load(new Uri(Base + page));
         return w;
     }
+
+    static (double Scale, int WorkW, int WorkH) Screen()
+    {
+        try
+        {
+            var mon = MonitorFromPoint(default, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+            var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(mon, ref info)) return (1, int.MaxValue, int.MaxValue);
+            double scale = GetDpiForMonitor(mon, 0, out uint dpi, out _) == 0 && dpi >= 96 ? dpi / 96.0 : 1;
+            return (scale, info.Work.R - info.Work.L, info.Work.B - info.Work.T);
+        }
+        catch { return (1, int.MaxValue, int.MaxValue); }
+    }
+
+    struct Pt { public int X, Y; }
+    struct Rect { public int L, T, R, B; }
+    struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Pt pt, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MonitorInfo info);
+    [System.Runtime.InteropServices.DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
 
     // Only the launcher's host: anything else gets nothing.
     static Stream? Serve(object sender, string scheme, string url, out string contentType)

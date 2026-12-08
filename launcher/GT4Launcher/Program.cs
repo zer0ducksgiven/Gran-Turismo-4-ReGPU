@@ -43,7 +43,7 @@ internal static class Program
         Photino.NET.PhotinoWindow window;
         // GT4_LAUNCHER_TAB=graphics: open on that tab (screenshots, tests)
         var tab = Environment.GetEnvironmentVariable("GT4_LAUNCHER_TAB");
-        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab)), 1440, 900, 1000, 680); }
+        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab)), 1190, 720, 800, 544); }
         catch (Exception ex)
         {
             Platform.Error(Title,
