@@ -1132,6 +1132,7 @@ void GsBatch(uint64_t key)
 }
 
 void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt);
+extern "C" void gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t)
 void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt)
 {
     g_batchSeen.clear();
@@ -1305,6 +1306,8 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
     g_building.vblankAt = why == GsClose::Vblank ? presentAt : 0;
     g_building.why = uint8_t(why);
     memcpy(g_lastPriv, priv, sizeof g_lastPriv);
+    if (why != GsClose::Vblank)
+        gt4_free_closed();
     FinishBuilding(lock);
 }
 
@@ -1575,12 +1578,25 @@ extern "C" void gt4_hfr_note(int from, int to, int missed, unsigned load, float 
     if (prof)
         Log("hfr: %d -> %d pictures a step (%d missed, load %u us, smoothed render %.0f us, EE %.0f us)", from, to, missed, load, render, ee);
 }
+// the pipeline's picture timing (gt4_race_free_t)
+namespace
+{
+std::atomic<uint64_t> g_freeQueued{0};  // Tick/Mid closes the EE has queued (EE thread)
+std::atomic<uint64_t> g_freeClosed{0};  // and the GS thread has closed
+std::atomic<int64_t> g_freeClosedAt{0}; // the last close's time
+std::atomic<int64_t> g_freeGap{3000000};  // smoothed ns between closes, the pipeline busy
+std::atomic<int64_t> g_freeIdle{3000000}; // smoothed ns from a start into an idle pipeline to its close
+std::atomic<int64_t> g_freeStarts[64];  // start time by queued index (ns), negative: started idle
+double g_freePeak = 0;                  // latest close a step after its VBLANK (ns), followed
+int64_t g_freePeakVb = 0, g_freeStepMax = 0;
+}
 // picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
 static std::atomic<int64_t> g_hfrRaceAt{ 0 };
 int64_t hal::HfrRaceAt() { return g_hfrRaceAt.load(std::memory_order_relaxed); }
 extern "C" void gt4_hfr_shown(int k, int n)
 {
     g_hfrRaceAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+    g_freeQueued.fetch_add(1, std::memory_order_release);
     if (k == 0)
         hal::GsEndFrame(hal::GsClose::Tick);
     else
@@ -1607,7 +1623,42 @@ double g_freeCost = 3e6, g_freeDev = 1e6; // a later picture's EE time (ns), smo
 int64_t SteadyNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 // a race picture starting now: how far back (t, 0..1 of a step) the world is drawn, so that when it is
-// shown it is as far through the step as the screen is past the step's VBLANK
+// shown it is as far through the step as the screen is then past the step's VBLANK. When it is shown is
+// when the GS thread closes it (the renderer takes it from there at once): the pictures ahead of it in
+// the VIF/VU1/GS pipeline close one a smoothed close interval apart after the last close, and a picture
+// into an idle pipeline closes its smoothed idle latency after its start. The pipeline paces the closes
+// evenly however unevenly the EE starts the pictures (a race step's EE time between them), so timing
+// the world by the start (the old way, GT4_FREE_START=1) moved it unevenly from picture to picture:
+// Spec II's slower step left a third of a step's motion between the last picture of a step and the
+// next one's first. The pictures of a step close up to most of a step after its VBLANK; the shift taken
+// off (the latest of a step, past one step, followed) keeps them all inside the step's two states.
+extern "C" void gt4_free_closed(void)
+{
+    const int64_t now = SteadyNs();
+    const int64_t last = g_freeClosedAt.exchange(now, std::memory_order_relaxed);
+    const uint64_t n = g_freeClosed.fetch_add(1, std::memory_order_relaxed) + 1;
+    static const bool flog = getenv("GT4_FREE_LOG") != nullptr;
+    if (flog)
+        Log("freelog: close %llu at %.3f", (unsigned long long)n, double(now) * 1e-6);
+    const uint64_t queued = g_freeQueued.load(std::memory_order_acquire);
+    if (queued < n)
+        return; // closes from before a count could match (none: both count every Tick/Mid)
+    const int64_t start = g_freeStarts[n & 63].load(std::memory_order_relaxed);
+    if (start < 0)
+    {
+        const int64_t lat = now + start;
+        if (lat > 0 && lat < 30000000)
+        {
+            const int64_t v = g_freeIdle.load(std::memory_order_relaxed);
+            g_freeIdle.store(v + (lat - v) / 16, std::memory_order_relaxed);
+        }
+    }
+    else if (queued > n && last && now - last < 20000000) // more behind it: a busy pipeline's pace
+    {
+        const int64_t v = g_freeGap.load(std::memory_order_relaxed);
+        g_freeGap.store(v + (now - last - v) / 16, std::memory_order_relaxed);
+    }
+}
 extern "C" float gt4_race_free_t(void)
 {
     const int64_t now = SteadyNs();
@@ -1615,7 +1666,29 @@ extern "C" float gt4_race_free_t(void)
     if (g_freeStart && now - g_freeStart < 20000000)
         g_freeLead += (double(now - g_freeStart) - g_freeLead) * 0.1;
     g_freeStart = now;
-    const double phase = (double(now - vb) + g_freeLead) / 16683350.0;
+    static const bool byStart = getenv("GT4_FREE_START") && atoi(getenv("GT4_FREE_START")) != 0;
+    if (byStart)
+        return float(1.0 - std::clamp((double(now - vb) + g_freeLead) / 16683350.0, 0.0, 1.0));
+    const uint64_t queued = g_freeQueued.load(std::memory_order_relaxed);
+    const uint64_t closed = g_freeClosed.load(std::memory_order_relaxed);
+    const int64_t ahead = int64_t(std::min<uint64_t>(queued - std::min(queued, closed), 16));
+    g_freeStarts[(queued + 1) & 63].store(ahead ? now : -now, std::memory_order_relaxed);
+    int64_t at = now + g_freeIdle.load(std::memory_order_relaxed);
+    if (ahead)
+        at = std::max(at, g_freeClosedAt.load(std::memory_order_relaxed) + (ahead + 1) * g_freeGap.load(std::memory_order_relaxed));
+    // the shift: a step's latest close past one step after its VBLANK, followed up at once, down slowly
+    const int64_t past = at - vb;
+    if (vb != g_freePeakVb)
+    {
+        g_freePeak = g_freeStepMax > g_freePeak ? double(g_freeStepMax) : g_freePeak + (double(g_freeStepMax) - g_freePeak) * 0.02;
+        g_freePeakVb = vb, g_freeStepMax = 0;
+    }
+    g_freeStepMax = std::max(g_freeStepMax, past);
+    const double shift = std::clamp(g_freePeak - 16683350.0 + 500000.0, 0.0, 16683350.0);
+    const double phase = (double(past) - shift) / 16683350.0;
+    static const bool flog = getenv("GT4_FREE_LOG") != nullptr;
+    if (flog)
+        Log("freelog: start %llu at %.3f vb %.3f ahead %lld close %.3f shift %.2f gap %.2f idle %.2f", (unsigned long long)(queued + 1), double(now) * 1e-6, double(vb) * 1e-6, (long long)ahead, double(at) * 1e-6, shift * 1e-6, double(g_freeGap.load()) * 1e-6, double(g_freeIdle.load()) * 1e-6);
     return float(1.0 - std::clamp(phase, 0.0, 1.0));
 }
 // before another picture of the step: wait while the renderer has not taken the last one (it would only
@@ -1623,6 +1696,15 @@ extern "C" float gt4_race_free_t(void)
 // by the next VBLANK is not started: it would delay the next step past its own VBLANK (a missed one, a
 // catch-up step and a hitch). The loop then waits for that VBLANK here, so the next step's first
 // picture is timed from it.
+// pictures queued ahead of a new one in the VIF/VU1/GS pipeline: three keep VU1 busy while the EE builds
+// the next; more only add latency (a race held seven, 15 ms) and pictures the renderer merges away
+// (GT4_FREE_AHEAD, 0: no limit)
+static const int64_t kFreeAheadMax = getenv("GT4_FREE_AHEAD") ? atoi(getenv("GT4_FREE_AHEAD")) : 3;
+static int64_t FreeAhead()
+{
+    const uint64_t q = g_freeQueued.load(std::memory_order_relaxed), c = g_freeClosed.load(std::memory_order_relaxed);
+    return q > c ? int64_t(q - c) : 0;
+}
 extern "C" int gt4_race_free_wait(unsigned vs)
 {
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
@@ -1643,7 +1725,7 @@ extern "C" int gt4_race_free_wait(unsigned vs)
             }
             return 0;
         }
-        if (!gt4_hfr_render_behind())
+        if (!gt4_hfr_render_behind() && (kFreeAheadMax <= 0 || FreeAhead() < kFreeAheadMax))
             return 1;
         YieldProcessor();
         SwitchToThread();
@@ -1663,6 +1745,7 @@ extern "C" void gt4_race_free_shown(int first)
         g_freeDev += (std::fabs(c - g_freeCost) - g_freeDev) * 0.1;
         g_freeCost += (c - g_freeCost) * 0.1;
     }
+    g_freeQueued.fetch_add(1, std::memory_order_release);
     hal::GsEndFrame(first ? hal::GsClose::Tick : hal::GsClose::Mid, 0);
 }
 extern "C" unsigned gt4_trace_frame(void)
