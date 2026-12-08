@@ -371,6 +371,7 @@ public static class Game
         try
         {
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
+            if (p.Id == WheelWatch.Pid) return false; // the Wheel tab's live inputs, not a game
             var dir = Path.GetDirectoryName(p.MainModule?.FileName);
             return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase));
         }

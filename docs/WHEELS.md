@@ -147,17 +147,119 @@ than raw HID packets.
 - the pedal axes, with `pedals_combined` and per-axis invert
 - `wheel_buttons` mapping
 
-The launcher's Wheel tab has these controls:
-- the wheel picker, which comes from `gt4pc --wheel-probe <file>` (DirectInput's list, as JSON);
-- rotation and deadzone sliders;
-- a Detect button for each pedal and for the steering. It runs `gt4pc --wheel-probe <file> 4`, which
-  reports the axis that moved furthest in 4 seconds, with the way it moved;
-- sliders for the four force strengths.
+The launcher's Wheel tab has three panels:
+- **Steering wheel:** the wheel picker, rotation and deadzone sliders, and the four force strengths.
+- **Inputs:** live axes, buttons and hats of any connected device. They come from `gt4pc --wheel-watch`,
+  which the launcher runs while the tab is shown (`WheelWatch` in `WheelBindings.cs`) and stops when
+  the game starts. It writes JSON lines to stdout: `{"devices":[{id,name,vid,pid,wheel,forceFeedback,
+  axes:[present axis indices],buttons,hats}]}` every 2 s, and `{"state":{"<id>":{"a":[8 axes],
+  "b":"0101…","h":[POV in hundredths of a degree, or -1]}}}` about 30 times a second. It reads with
+  the game's own DirectInput code, so device ids match the bindings. It exits when stdout closes.
+- **Controls:** the bindings (`wwwroot/wheelmap.js`, as the PGR4 and FM2 launchers' Controls tab).
+  Each control has **Bind** (replace), **+ Add** (another input; any of them works) and **Default**.
+  Bind listens for 10 s (Esc cancels) for the axis that moved most from where it started (more than
+  6500), a newly pressed button or hat direction, a key, or a mouse button. Steering takes only an
+  axis: turn the wheel right, and it is stored reversed if that read as negative. Steering chips have
+  an invert toggle; pedals and levers need none (they are read from rest, either way). A key does
+  one thing: binding it removes it from other controls.
+
+`gt4pc --wheel-probe <file> [seconds]` (the device list as JSON, and the axis moved furthest) is
+kept for scripts.
+
+### Bindings (`wheel_bindings.ini`)
+
+Separate pedals, shifters, handbrakes, button boxes and keyboard keys join the wheel through
+`wheel_bindings.ini` beside `gt4pc.exe`. The launcher writes it; the game reads it when it opens the
+wheel. Spec II reads the retail file: when its own folder has none and the parent folder has
+`gt4pc.exe`, it uses the parent's. `GT4_WHEEL_BINDINGS` overrides the path for tests.
+
+```
+# device 046dc24f Logitech G29 Driving Force Racing Wheel
+throttle=30b70001/a1
+steer=046dc24f/a0-
+brake=30b70001/a2
+gear1=06a30d67/b0
+handbrake=keyboard/k72
+```
+
+- A **device** is its USB vendor and product id in hex (`046dc24f`), with `#1`, `#2` … for the second
+  and later of the same kind, or `keyboard`. The `# device` comment lines keep each device's name for
+  the page while it is unplugged.
+- A **source** is one of:
+  - an axis `a0`..`a7` (X, Y, Z, X/Y/Z rotation, two sliders). A trailing `-` reverses a steering
+    axis. Pedals and the handbrake are read as the distance from where they rest, so they need no
+    reversing;
+  - a button `b<n>` (0-based);
+  - a hat direction `h<n>u|d|l|r`;
+  - a key `k<virtual key>` (mouse buttons are virtual keys 1, 2, 4, 5 and 6). Keys count only while
+    the game window has focus.
+- Steering bound to an axis of the force-feedback wheel also moves the forces to that axis, reversed
+  with it.
+- **Targets:**
+  - `steer` (axes, summed), `steerleft` and `steerright` (buttons or keys: full lock);
+  - `throttle`, `brake` and `handbrake`;
+  - `gear1`..`gear7` and `gearr` (the H-shifter);
+  - the DFP's buttons: `cross`, `square`, `circle`, `triangle`, `start`, `select`, `l1`, `r1`, `l2`,
+    `r2`, `l3`, `r3`, `shiftdown` and `shiftup` (the gear stick);
+  - the d-pad: `up`, `down`, `left` and `right`.
+- A target left out keeps its default: the gt4.ini axes for steering and pedals, and the wheel's own
+  buttons and hat. Binding a wheel button elsewhere takes it off its default.
+- Several devices are open at once. The force-feedback wheel is opened exclusive (for its effects);
+  the rest are opened non-exclusive.
+
+**The DFP's buttons as GT4 reads them.** In lgdev's record, `+0x12` is the hat (0..7 clockwise from
+up, 8 centred) and `+0x14` is the buttons word. For a DFP, GT4 (`func_005665E8`) reads only bits
+16..29:
+
+| bit | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| button | Cross | Square | Circle | Triangle | Start | Select | L1 (left paddle) | R1 (right paddle) | L2 | R2 | L3 | R3 | stick shift down | stick shift up |
+
+Bits 30 and 31 come from the pedals. Before this work, DirectInput button n went to bit n, so most
+buttons did nothing. With nothing bound, a wheel's buttons follow the Logitech G29 order:
+0 Cross, 1 Square, 2 Circle, 3 Triangle, 4 R1, 5 L1, 6 R2, 7 L2, 8 Select, 9 Start, 10 R3, 11 L3,
+and hat 0 is the d-pad.
+
+**GT4's default DFP set-up:**
+- L1 shift down, R1 shift up;
+- Circle handbrake, Triangle reverse (held);
+- Select change view, Start pause;
+- L2 back view, R2 special, R3 best line (licences);
+- d-pad left and right look left and right; up is the ghost, down the rear view.
+
+The player can change this set-up in GT4's own options, so the port's handbrake and H-shifter don't
+use buttons. Instead, the race input override (`func_0043CF90`, the DFP case, after `func_0043CA78`)
+sets GT4's controller functions directly with `func_00438870(out, id, 1)`. The ids come from the name
+table at `0x622E28`:
+
+| id | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| function | LSTEER | RSTEER | SHIFTDOWN | SHIFTUP | ACCEL | BRAKE | SIDEBRAKE | REVERSEGEAR | SPECIAL | PLAYVIEW |
+
+| id | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 |
+|---|---|---|---|---|---|---|---|---|
+| function | BACKVIEW | FRONTVIEW | REARVIEW | LEFTVIEW | RIGHTVIEW | LICENCE_BEST_LINE | GHOST | PAUSE |
+
+- **Handbrake:** SIDEBRAKE (6) while the bound axis is at least half pressed, or the key or button is
+  held.
+- **H-shifter:** GT4 has no "select gear n", so the port shifts toward the lever.
+  - The race HUD's `setGear` (`RaceSimplePanel` and `RaceOnboardPanel` overrides) reports the gear
+    shown through `gt4_wheel_gear_shown` (0 = R).
+  - When the lever moves to a gear, `gt4_wheel_shift` presses SHIFTUP (3) or SHIFTDOWN (2), one press
+    every 120 ms, until the shown gear matches. It gives up after 10 presses, and needs a gear shown
+    within the last second.
+  - Reverse holds REVERSEGEAR (7) while the lever is in R.
+  - Neutral (no gear held) leaves the gear alone.
+  - The car needs a manual transmission for gears 1..7. With an automatic, only R does anything.
 
 ### Testing
 
 - `GT4_WHEEL_FAKE="t:steer,throttle,brake;..."` scripts a wheel; times are seconds from the first
-  read, steer is -1..1 and the pedals 0..1. `GT4_WHEEL_TRACE=1` logs every effect update.
+  read, steer is -1..1 and the pedals 0..1. `GT4_WHEEL_TRACE=1` logs every effect update and every
+  change of the input (buttons word, hat, gear, handbrake, axes).
+- In fake mode the keyboard bindings still apply, and `GT4_INPUT`'s `#<key>` steps press them. That is
+  how the H-shifter, handbrake and stick shifts are tested: a `wheel_bindings.ini` with
+  `gear1=keyboard/k49`, `handbrake=keyboard/k72` and so on, with `GT4_WHEEL_BINDINGS` pointing at it.
 - Use them with `GT4_DIRECT_RACE=tsukuba` and no `GT4_AUTODRIVE`. The car then drives from the
   script alone.
 
@@ -166,8 +268,10 @@ The launcher's Wheel tab has these controls:
 - Testing on real wheels: whether the force sign, the strength and the brands' pedal axes are
   right.
 - Hot plugging. GT4 looks for wheels once, at boot, so plug the wheel in before starting.
-- GT4's DFP button numbering against DirectInput's. Buttons pass straight through (DirectInput
-  button n is liblgdev bit n), so a wheel's buttons may land on different DFP buttons.
+- Default button order for wheels other than Logitech's. The G29 order is the default; other brands
+  may need a few bindings.
+- H-shifter and separate pedals on real hardware. They are tested only with keyboard bindings and
+  `GT4_WHEEL_FAKE`.
 
 ### Risks
 

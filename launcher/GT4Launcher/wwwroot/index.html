@@ -213,17 +213,14 @@
   </main>
 
   <!-- WHEEL -->
-  <main class="page grid3" id="page-wheel" hidden>
+  <main class="page grid3 wheel-page" id="page-wheel" hidden>
     <section class="panel">
       <div class="panel-head"><h2>Steering wheel</h2></div>
-      <label class="field" data-tip="The wheel the game drives with. Auto picks the first steering wheel Windows lists. Any wheel with a Windows driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
+      <label class="field" data-tip="The wheel the game drives with and sends force feedback to. Auto picks the first steering wheel with force feedback. Any wheel with a Windows driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
         <span>Wheel</span>
         <select id="wheel"></select>
       </label>
       <p class="hint" id="wheel-note"></p>
-      <div class="buttons-col">
-        <button class="ghost" id="wheel-scan" data-tip="Look again for wheels plugged in since this page opened.">Look for wheels</button>
-      </div>
       <label class="field range-field" data-tip="Set this to the rotation your wheel's own software is set to (Logitech G Hub, Fanatec, Thrustmaster, Simagic and so on). GT4 steers as a 900° wheel; the port scales your wheel to match, so 900 in both is the most natural.">
         <span>Wheel rotation <b id="wheelRotation-v"></b></span>
         <input type="range" id="wheelRotation" min="180" max="1440" step="10">
@@ -232,21 +229,7 @@
         <span>Centre dead zone <b id="wheelDeadzone-v"></b></span>
         <input type="range" id="wheelDeadzone" min="0" max="10" step="0.5">
       </label>
-      <p class="hint">Plug the wheel in before you start the game. The game sees it as a Logitech Driving Force
-        Pro, so its buttons are those of that wheel in GT4's own controller settings.</p>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><h2>Pedals and axes</h2></div>
-      <p class="hint">Press Detect, then press that pedal all the way down (or turn the wheel to the right) within a
-        few seconds.</p>
-      <div class="axis-row"><label class="field"><span>Steering</span><select id="wheelSteer"></select></label><button class="ghost" data-detect="wheelSteer">Detect</button></div>
-      <div class="axis-row"><label class="field"><span>Accelerator</span><select id="wheelThrottle"></select></label><button class="ghost" data-detect="wheelThrottle">Detect</button></div>
-      <div class="axis-row"><label class="field"><span>Brake</span><select id="wheelBrake"></select></label><button class="ghost" data-detect="wheelBrake">Detect</button></div>
-      <div class="axis-row"><label class="field"><span>Clutch</span><select id="wheelClutch"></select></label><button class="ghost" data-detect="wheelClutch">Detect</button></div>
-      <p class="hint" id="detect-note"></p>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><h2>Force feedback</h2></div>
+      <div class="sub-head">Force feedback</div>
       <label class="field range-field" data-tip="The overall strength. Direct-drive wheels are far stronger than the Driving Force Pro GT4 was made for: start low and raise it.">
         <span>Strength <b id="ffbGain-v"></b></span>
         <input type="range" id="ffbGain" min="0" max="100" step="5">
@@ -263,8 +246,27 @@
         <span>Centring spring <b id="ffbSpring-v"></b></span>
         <input type="range" id="ffbSpring" min="0" max="200" step="5">
       </label>
-      <p class="hint">Some wheels need their maker's software running for force feedback (Fanatec, Simagic and
-        Moza, for example).</p>
+      <p class="hint">Plug the wheel in before you start the game. Some wheels need their maker's software running for
+        force feedback (Fanatec, Simagic and Moza, for example).</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Inputs</h2></div>
+      <label class="field" data-tip="Which device's inputs are shown here. Bindings can use any connected wheel, pedals, shifter or button box: press or move it while a control is listening.">
+        <span>Device</span>
+        <select id="wm-device"></select>
+      </label>
+      <p class="hint" id="wm-dev-note"></p>
+      <div id="wm-axes"></div>
+      <div class="wm-buttons" id="wm-buttons"></div>
+      <div class="wm-hats" id="wm-hats"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Controls</h2><button class="ghost small" id="wm-reset" data-tip="Every control back to its default: the wheel's own buttons and pedals as the game picks them.">Reset all</button></div>
+      <p class="hint">Press <b>Bind</b>, then the button, pedal, lever or key you want, on any connected wheel, pedals,
+        shifter, handbrake or the keyboard. Controls left on their default use the wheel's own. Changes apply the next
+        time the game starts.</p>
+      <p class="warn-note" id="wm-running" hidden>The game is running: your changes apply after you restart it.</p>
+      <div id="wm-rows"></div>
     </section>
   </main>
 
@@ -435,5 +437,6 @@
   <script src="mark.js"></script>
   <script src="host.js"></script>
   <script src="app.js"></script>
+  <script src="wheelmap.js"></script>
 </body>
 </html>

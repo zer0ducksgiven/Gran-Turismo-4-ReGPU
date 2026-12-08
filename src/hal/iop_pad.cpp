@@ -744,6 +744,9 @@ int Port1(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
 }
 }
 
+// the wheel's keyboard bindings in scripted runs (src/host/wheel.cpp)
+bool gt4_scripted_key(int vk) { return ScriptedKey(vk); }
+
 namespace hal
 {
 void PadInit()

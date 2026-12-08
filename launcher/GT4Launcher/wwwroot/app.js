@@ -15,6 +15,7 @@ if (host) host.addEventListener("message", (e) => {
   const m = e.data
   if (m.event === "progress") return onProgress(m.data)
   if (m.event === "specii") return onSpecIIProgress(m.data)
+  if (m.event === "wheel") return wmEvent(m.data)
   const p = pending.get(m.id)
   if (!p) return
   pending.delete(m.id)
@@ -134,8 +135,9 @@ $("tabs").onclick = (e) => {
   if (b.dataset.tab === "saves") loadSaves()
   else if (b.dataset.tab === "specii") loadSpecII()
   else if (b.dataset.tab === "report") loadReport()
-  else if (b.dataset.tab === "wheel") { refresh(); loadWheels() }
+  else if (b.dataset.tab === "wheel") { refresh(); wheelTab(true) }
   else refresh()
+  if (b.dataset.tab !== "wheel") wheelTab(false)
 }
 
 // ---- drawing
@@ -305,23 +307,7 @@ $("uiFont").onchange = (e) => change({ uiFont: e.target.value })
 
 // ---- wheel page
 
-const AXES = [["x", "X"], ["y", "Y"], ["z", "Z"], ["rx", "X rotation"], ["ry", "Y rotation"], ["rz", "Z rotation"], ["s0", "Slider 1"], ["s1", "Slider 2"]]
-const PEDAL_DEFAULT = { wheelThrottle: "Y", wheelBrake: "Z rotation", wheelClutch: "Slider 1" }
-let wheels = null // what gt4pc --wheel-probe saw
-function axisName(v) {
-  const m = /^([+-]?)(.+)$/.exec(v || "")
-  const a = m && AXES.find((x) => x[0] === m[2])
-  if (!a) return v
-  return `${a[1]} axis` + (m[1] === "+" ? ", rising" : m[1] === "-" ? ", falling" : "")
-}
-function axisItems(key, value) {
-  const items = key === "wheelSteer"
-    ? [{ value: "x", name: "X axis" }, { value: "-x", name: "X axis, reversed" }]
-    : [{ value: "", name: `Usual (${PEDAL_DEFAULT[key]} axis)` }]
-  for (const [a] of AXES) if (key !== "wheelSteer" || a !== "x") items.push({ value: a, name: axisName(a) })
-  if (value && !items.some((i) => i.value === value)) items.push({ value, name: key === "wheelSteer" && value.startsWith("-") ? axisName(value.slice(1)) + ", reversed" : axisName(value) })
-  return items
-}
+let wheels = null // the devices gt4pc --wheel-watch sees (wheelmap.js)
 function renderWheel() {
   if (!state) return // the first state is still on its way (render() draws this page again then)
   const set = state.settings
@@ -330,48 +316,22 @@ function renderWheel() {
   for (const d of devs) items.push({ value: d.name, name: d.name + (d.forceFeedback ? "" : " (no force feedback)") })
   if (!items.some((i) => i.value === set.wheel)) items.push({ value: set.wheel, name: set.wheel })
   fill($("wheel"), items, set.wheel)
-  const auto = devs.find((d) => d.wheel) || devs.find((d) => d.forceFeedback)
+  // as the game picks (src/host/wheel.cpp Open): a wheel with force feedback, any wheel, anything with force feedback
+  const auto = devs.find((d) => d.wheel && d.forceFeedback) || devs.find((d) => d.wheel) || devs.find((d) => d.forceFeedback)
   $("wheel-note").textContent = !wheels ? "Looking for wheels…"
     : set.wheel === "off" ? "Off: the game sees no wheel."
-    : !devs.length ? "No wheel or game controller found. Plug the wheel in and press Look for wheels."
+    : !devs.length ? "No wheel or game controller found. Plug the wheel in: this page picks it up within a couple of seconds."
     : set.wheel === "auto" ? (auto ? `Uses ${auto.name}.` : "None of the controllers found is a wheel.")
     : devs.some((d) => d.name.toLowerCase().includes(set.wheel.toLowerCase())) ? `Uses ${set.wheel}.` : `${set.wheel} isn't plugged in.`
-  for (const k of ["wheelSteer", "wheelThrottle", "wheelBrake", "wheelClutch"]) fill($(k), axisItems(k, set[k]), set[k])
   const sliders = { wheelRotation: (v) => v + "°", wheelDeadzone: (v) => v + " %", ffbGain: (v) => v + " %", ffbConstant: (v) => v + " %", ffbDamper: (v) => v + " %", ffbSpring: (v) => v + " %" }
   for (const [k, fmt] of Object.entries(sliders)) {
     if (document.activeElement !== $(k)) $(k).value = set[k]
     $(k + "-v").textContent = fmt(set[k])
   }
-}
-async function loadWheels() {
-  wheels = null
-  renderWheel()
-  await guarded(async () => { wheels = await call("wheel.probe", { seconds: 0 }) })
-  if (!wheels) wheels = { devices: [] }
-  renderWheel()
+  if (typeof wmRender === "function") wmRender()
 }
 $("wheel").onchange = (e) => change({ wheel: e.target.value })
-$("wheel-scan").onclick = () => loadWheels()
-for (const k of ["wheelSteer", "wheelThrottle", "wheelBrake", "wheelClutch"]) $(k).onchange = (e) => change({ [k]: e.target.value })
 for (const k of ["wheelRotation", "wheelDeadzone", "ffbGain", "ffbConstant", "ffbDamper", "ffbSpring"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
-for (const b of document.querySelectorAll("[data-detect]")) b.onclick = () => guarded(async () => {
-  const key = b.dataset.detect, steer = key === "wheelSteer"
-  const what = { wheelSteer: "Turn the wheel to the right", wheelThrottle: "Press the accelerator all the way down", wheelBrake: "Press the brake all the way down", wheelClutch: "Press the clutch all the way down" }[key]
-  for (const x of document.querySelectorAll("[data-detect]")) x.disabled = true
-  $("detect-note").textContent = what + " now…"
-  try {
-    clearTimeout(saveTimer)
-    await call("save", state.settings) // the probe opens the wheel gt4.ini names
-    const r = await call("wheel.probe", { seconds: 4 })
-    const axis = r && r.axis
-    if (!axis) { $("detect-note").textContent = r && r.device ? "Nothing moved far enough: try again." : "No wheel to read: check it's plugged in and picked above."; return }
-    const value = steer ? (axis.startsWith("-") ? axis : axis.slice(1)) : axis
-    $("detect-note").textContent = `Found: ${steer && value.startsWith("-") ? axisName(value.slice(1)) + ", reversed" : axisName(value)}.`
-    change({ [key]: value })
-  } finally {
-    for (const x of document.querySelectorAll("[data-detect]")) x.disabled = false
-  }
-})
 $("font-pick").onclick = () => guarded(async () => { clearTimeout(saveTimer); await call("save", state.settings); state = await call("font.pick"); render() })
 $("ui-match").onclick = () => {
   const ui = state.options.uiUpscale.find((u) => u.value === state.settings.uiUpscale)

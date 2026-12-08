@@ -1320,6 +1320,14 @@ int wmain(int argc, wchar_t** argv)
             TerminateProcess(GetCurrentProcess(), UINT(rc));
             return rc;
         }
+        // the launcher's Wheel tab: every device's inputs as JSON lines on stdout until the launcher closes it
+        if (wcscmp(argv[i], L"--wheel-watch") == 0)
+        {
+            const int rc = WheelWatch();
+            LogFlush();
+            TerminateProcess(GetCurrentProcess(), UINT(rc));
+            return rc;
+        }
         if (wcscmp(argv[i], L"--check-disc") == 0)
         {
             std::filesystem::path disc = i + 1 < argc ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;

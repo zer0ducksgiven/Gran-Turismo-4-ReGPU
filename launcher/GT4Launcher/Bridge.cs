@@ -14,10 +14,13 @@ public sealed class Bridge
     readonly PhotinoWindow _window;
     Updater.Release? _latest;
     DateTime _lastAsked; // the Spec II page's own release lookups
+    readonly WheelWatch _watch;
 
     public Bridge(PhotinoWindow window)
     {
         _window = window;
+        // the Wheel tab's live inputs: each line from gt4pc --wheel-watch is already JSON
+        _watch = new WheelWatch(line => { if (line.StartsWith("{")) _window.SendWebMessage("{\"event\":\"wheel\",\"data\":" + line + "}"); });
         window.RegisterWebMessageReceivedHandler((_, text) => OnMessage(text));
     }
 
@@ -59,6 +62,7 @@ public sealed class Bridge
                 }
             case "launch":
                 {
+                    _watch.Stop();
                     var s = a?["settings"]?.Deserialize<GameSettings>(Json);
                     if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
                     await Game.Launch();
@@ -90,6 +94,21 @@ public sealed class Bridge
                 }
             case "wheel.probe": // the wheels; with seconds, the axis moved in them
                 return await Wheels.Probe(Math.Clamp(a?["seconds"]?.GetValue<double>() ?? 0, 0, 10));
+            case "wheel.watch": // the Wheel tab shown (live inputs as "wheel" events) or left
+                if (a?["on"]?.GetValue<bool>() == true) _watch.Start(); else _watch.Stop();
+                return null;
+            case "wheel.bindings":
+                {
+                    var (map, names) = WheelBindings.Load();
+                    return new { bindings = map, names, running = Game.Running };
+                }
+            case "wheel.saveBindings":
+                {
+                    var map = a?["bindings"].Deserialize<Dictionary<string, List<string>>>(Json) ?? [];
+                    var names = a?["names"].Deserialize<Dictionary<string, string>>(Json) ?? [];
+                    WheelBindings.Save(map, names);
+                    return new { running = Game.Running };
+                }
             case "open":
                 {
                     var path = a?.GetValue<string>() switch
@@ -240,6 +259,7 @@ public sealed class Bridge
                 return null;
             case "specii.launch":
                 {
+                    _watch.Stop();
                     var s = a?["settings"]?.Deserialize<GameSettings>(Json);
                     if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
                     if (_latest is null) try { _latest = await Updater.LatestAsync(); } catch { } // offline: the installed exe, if any

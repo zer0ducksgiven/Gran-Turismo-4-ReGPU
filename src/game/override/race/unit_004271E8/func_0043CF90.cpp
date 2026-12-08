@@ -41,6 +41,17 @@ static void linear_pressures(char *cfg, void *state, char *words, int mode) {
         }
     }
 }
+/* port: a PC wheel's handbrake and H-shifter (src/host/wheel.cpp), given as GT4's own controller functions
+ * the DFP's buttons are set to (func_00438870, ids as the name table at 0x622E28 gives them: 6 BUTTON_SIDEBRAKE, 2
+ * SHIFTDOWN, 3 SHIFTUP, 7 REVERSEGEAR), so they work whatever GT4's DFP set-up has on its buttons. */
+extern "C" void func_00438870(void *, int, int);
+extern "C" int gt4_wheel_handbrake(void);
+extern "C" int gt4_wheel_shift(void);
+static void wheel_extras(void *out) {
+    if (gt4_wheel_handbrake()) func_00438870(out, 6, 1);
+    const int id = gt4_wheel_shift();
+    if (id >= 0) func_00438870(out, id, 1);
+}
 static inline int word(char *p) { return M2C_FIELD(p,u16 *,2); }
 static inline int has(int v, int mask) { return (v & mask) == mask; }
 static inline int modeIs(int v, int k) { return v == k; }
@@ -111,6 +122,7 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
             break;
         case 3:
             func_0043CA78(arg0 + 0x8C, arg1, arg2, arg3);
+            wheel_extras(arg1); /* port */
             break;
         }
     }
