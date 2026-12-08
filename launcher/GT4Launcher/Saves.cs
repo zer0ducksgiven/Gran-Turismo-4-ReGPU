@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace GT4Launcher;
 
@@ -14,31 +15,43 @@ public static class Saves
     public const string Default = "port0";
     /// <summary>GT4's save folder on the card (the US disc, SCUS-97328).</summary>
     public const string Gt4Save = "BASCUS-97328GAMEDATA";
+    /// <summary>Spec II's save folder (the GT4 Online Public Beta, SCUS-97436): its cards are tagged Spec II.</summary>
+    public const string SpecIISave = "BASCUS-97436GAMEDATA";
     public static string Root => Paths.MemoryCard;
     public static string Backups => Path.Combine(Root, "backups");
 
-    public sealed record Card(string Name, long Bytes, DateTime? LastSaved, bool Active, bool Gt4, string[] Saves);
+    /// <summary>A card. Active: GT4 plays it. SpecII: it has a Spec II save. SpecIIActive: Spec II plays it.</summary>
+    public sealed record Card(string Name, long Bytes, DateTime? LastSaved, bool Active, bool Gt4, string[] Saves,
+        // (named for the page as written: camelCase would make them specII, specIIActive)
+        [property: JsonPropertyName("specii")] bool SpecII = false, [property: JsonPropertyName("speciiActive")] bool SpecIIActive = false);
     public sealed record Backup(string File, string Card, long Bytes, DateTime Made, string Tag);
 
     public static string ActiveName => string.IsNullOrWhiteSpace(GameSettings.Load().MemoryCard) ? Default : GameSettings.Load().MemoryCard;
 
     public static List<Card> List()
     {
+        SpecII.MoveOldCards();
         var active = ActiveName;
+        var spec = SpecIICard;
         var cards = new List<Card>();
         if (Directory.Exists(Root))
             foreach (var d in new DirectoryInfo(Root).EnumerateDirectories())
             {
                 if (string.Equals(d.Name, "backups", StringComparison.OrdinalIgnoreCase)) continue;
-                cards.Add(Info(d, string.Equals(d.Name, active, StringComparison.OrdinalIgnoreCase)));
+                cards.Add(Info(d, string.Equals(d.Name, active, StringComparison.OrdinalIgnoreCase), spec is not null && string.Equals(d.Name, spec, StringComparison.OrdinalIgnoreCase)));
             }
-        // the card played, before the game has made it
+        // the cards played, before the game has made them (Spec II's once Spec II is installed)
         if (!cards.Any(c => c.Active))
-            cards.Add(new Card(active, 0, null, true, false, []));
+            cards.Add(new Card(active, 0, null, true, false, [], SpecIIActive: string.Equals(active, spec, StringComparison.OrdinalIgnoreCase)));
+        if (spec is not null && !cards.Any(c => c.SpecIIActive))
+            cards.Add(new Card(spec, 0, null, false, false, [], SpecIIActive: true));
         return cards.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    static Card Info(DirectoryInfo d, bool active)
+    /// <summary>The card Spec II plays (SpecII.CardName), or null while Spec II isn't installed.</summary>
+    static string? SpecIICard => File.Exists(GT4Launcher.SpecII.Exe) ? GT4Launcher.SpecII.CardName : null;
+
+    static Card Info(DirectoryInfo d, bool active, bool specActive)
     {
         long bytes = 0;
         DateTime? last = null;
@@ -47,9 +60,12 @@ public static class Saves
             bytes += f.Length;
             if (last is null || f.LastWriteTime > last) last = f.LastWriteTime;
         }
-        var saves = d.EnumerateDirectories().Select(s => Title(s.FullName) ?? s.Name).ToArray();
+        // a Spec II save's title is the beta's ("Gran Turismo 4" too): tagged so the two aren't confused
+        var saves = d.EnumerateDirectories().Select(s => (Title(s.FullName) ?? s.Name)
+            + (string.Equals(s.Name, SpecIISave, StringComparison.OrdinalIgnoreCase) ? " (Spec II)" : "")).ToArray();
         var gt4 = File.Exists(Path.Combine(d.FullName, Gt4Save, Gt4Save));
-        return new Card(d.Name, bytes, last, active, gt4, saves);
+        var specii = Directory.Exists(Path.Combine(d.FullName, SpecIISave));
+        return new Card(d.Name, bytes, last, active, gt4, saves, specii, specActive);
     }
 
     /// <summary>A save's title from its icon.sys (Shift-JIS, often full-width letters), on one line.</summary>
@@ -89,6 +105,13 @@ public static class Saves
         return name;
     }
 
+    /// <summary>A name Clean accepts (a card name read from a file: card.txt, gt4.ini).</summary>
+    public static bool IsCardName(string? name)
+    {
+        try { Clean(name ?? ""); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
     static string NewName(string name)
     {
         name = Clean(name);
@@ -97,7 +120,7 @@ public static class Saves
     }
 
     /// <summary>A free name near the one given (for imports): "name", "name 2", ...</summary>
-    static string FreeName(string name)
+    public static string FreeName(string name)
     {
         var chars = (name ?? "").Where(c => !char.IsControl(c) && c is not '#' and not '=' && Array.IndexOf(Path.GetInvalidFileNameChars(), c) < 0);
         var stem = new string(chars.Take(28).ToArray()).Trim().TrimEnd('.');
@@ -109,7 +132,8 @@ public static class Saves
 
     static void NotRunning()
     {
-        if (Game.RetailRunning) throw new InvalidOperationException("Close the game first: it has the memory card open.");
+        // both games play cards from this folder
+        if (Game.Running) throw new InvalidOperationException("Close the game first: it has the memory card open.");
     }
 
     public static void SetActive(string name)
@@ -119,6 +143,14 @@ public static class Saves
         var s = GameSettings.Load();
         s.MemoryCard = name == Default ? "" : name;
         s.Save();
+    }
+
+    /// <summary>The card Spec II plays (SpecII.CardName): any card, its own "Spec II" by default.</summary>
+    public static void SetSpecII(string name)
+    {
+        name = Clean(name);
+        if (!Directory.Exists(Path.Combine(Root, name)) && name != GT4Launcher.SpecII.DefaultCard) throw new ArgumentException($"There's no card called {name}.");
+        GT4Launcher.SpecII.SetCard(name);
     }
 
     public static string Create(string name)
@@ -144,6 +176,7 @@ public static class Saves
         newName = NewName(newName);
         Directory.Move(from, Path.Combine(Root, newName));
         if (string.Equals(ActiveName, Path.GetFileName(from), StringComparison.OrdinalIgnoreCase)) SetActive(newName);
+        if (string.Equals(GT4Launcher.SpecII.CardName, Path.GetFileName(from), StringComparison.OrdinalIgnoreCase)) GT4Launcher.SpecII.SetCard(newName);
         return newName;
     }
 
@@ -157,12 +190,16 @@ public static class Saves
         // the card played: play another (port0, made empty by the game, when there's none)
         if (string.Equals(ActiveName, Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase))
         {
-            var left = List().Where(c => !c.Active).Select(c => c.Name).ToList();
+            // another GT4 card: not one only Spec II plays or has a save on
+            var left = List().Where(c => !c.Active && (c.Gt4 || !(c.SpecII || c.SpecIIActive))).Select(c => c.Name).ToList();
             var next = left.Contains(Default) ? Default : left.FirstOrDefault() ?? Default;
             var s = GameSettings.Load();
             s.MemoryCard = next == Default ? "" : next;
             s.Save();
         }
+        // Spec II's card: its own again (made empty by the game when gone)
+        if (string.Equals(GT4Launcher.SpecII.CardName, Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase))
+            GT4Launcher.SpecII.SetCard(GT4Launcher.SpecII.DefaultCard);
         return backup;
     }
 

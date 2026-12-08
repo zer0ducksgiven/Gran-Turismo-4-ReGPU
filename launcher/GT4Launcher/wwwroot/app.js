@@ -490,7 +490,14 @@ async function loadSaves() {
   await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
 }
 function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
+function specCard(x) { return (x.specii || (x.speciiActive && !x.active)) && !x.gt4 }
 function when(d) { return d ? new Date(d).toLocaleString() : "never" }
+// the "Playing" badge: which game plays the card
+function playing(badge, x) {
+  badge.hidden = !(x && (x.active || x.speciiActive))
+  if (x) badge.textContent = x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "Playing in Spec II"
+}
+
 function renderSaves() {
   const cs = saves.cards, running = saves.running
   if (!cs.some((x) => x.name === cardSel)) cardSel = (cs.find((x) => x.active) || cs[0] || {}).name || null
@@ -500,25 +507,34 @@ function renderSaves() {
     const it = el("button", "item pick" + (x.name === cardSel ? " on" : ""))
     const main = el("div", "main")
     const title = el("div", "title", x.name)
-    if (x.active) title.append(el("span", "badge-on", "Playing"))
-    const what = x.gt4 ? "GT4 save" : x.saves.length ? `${x.saves.length} other save${x.saves.length === 1 ? "" : "s"}` : "Empty"
+    if (x.specii || x.speciiActive) title.append(el("span", "badge-spec", "Spec II"))
+    if (x.active) title.append(el("span", "badge-on", x.speciiActive ? "Playing in both" : "Playing"))
+    else if (x.speciiActive) title.append(el("span", "badge-on", "Playing in Spec II"))
+    const others = x.saves.length - (x.gt4 ? 1 : 0) - (x.specii ? 1 : 0)
+    const what = [x.gt4 && "GT4 save", x.specii && "Spec II save", others > 0 && `${others} other save${others === 1 ? "" : "s"}`].filter(Boolean).join(", ") || "Empty"
     main.append(title, el("div", "meta", `${what} · ${x.bytes ? size(x.bytes) : "0 KB"} · ${x.lastSaved ? "saved " + new Date(x.lastSaved).toLocaleDateString() : "never saved"}`))
     it.append(main)
     it.onclick = () => {
       cardSel = x.name
       renderSaves()
-      if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${running ? " the next time the game starts" : ""}.`)
+      const later = running ? " the next time the game starts" : ""
+      // a Spec II card (a Spec II save and no GT4 one) is picked for Spec II, any other for GT4
+      if (specCard(x)) { if (!x.speciiActive) savesCall("saves.useSpecII", { name: x.name }, `Spec II plays the ${x.name} card${later}.`) }
+      else if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${later}.`)
     }
     list.append(it)
   }
 
   const x = selectedCard()
   $("card-title").textContent = x ? x.name : "Card"
-  $("card-active").hidden = !(x && x.active)
+  for (const id of ["card-active", "card-modal-active"]) playing($(id), x)
+  $("card-spec").hidden = !(x && (x.specii || x.speciiActive))
   const info = $("card-info")
   info.replaceChildren()
   if (x) {
-    const rows = [["GT4 save", x.gt4 ? "Yes" : "None yet"], ["Last saved", when(x.lastSaved)], ["Size", x.bytes ? size(x.bytes) : "Empty"]]
+    const rows = [["GT4 save", x.gt4 ? "Yes" : "None yet"]]
+    if (x.specii || x.speciiActive) rows.push(["Spec II save", x.specii ? "Yes" : "None yet"])
+    rows.push(["Last saved", when(x.lastSaved)], ["Size", x.bytes ? size(x.bytes) : "Empty"])
     if (x.saves.length) rows.push(["On the card", x.saves.join(", ")])
     for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
   }
@@ -528,9 +544,11 @@ function renderSaves() {
   $("card-status").textContent = running ? "The game is running: close it to change, delete or restore cards. A card picked now is played next time." : ""
 
   $("card-modal-title").textContent = x ? x.name : "Card"
-  $("card-modal-active").hidden = !(x && x.active)
   for (const id of ["card-backup", "card-export"]) $(id).disabled = !x || !x.bytes
   for (const id of ["card-duplicate", "card-rename"]) $(id).disabled = !x || running
+  $("card-use-gt4").disabled = !x || x.active
+  $("card-use-specii").hidden = !saves.speciiInstalled
+  $("card-use-specii").disabled = !x || x.speciiActive
   $("card-export-psu").disabled = !x || !x.gt4
   $("card-copy").disabled = !x || !x.gt4 || running || cs.length < 2
   $("card-modal-status").textContent = running ? "The game is running: close it to duplicate, rename or copy saves." : ""
@@ -580,6 +598,8 @@ $("card-new").onclick = async () => {
   const name = await askBox("New memory card", "A name of up to 32 letters.", "Create", { input: "" })
   if (name) await savesCall("saves.create", { name }, `${name} made. Pick it in the list to play it.`)
 }
+$("card-use-gt4").onclick = () => savesCall("saves.use", { name: cardSel }, `GT4 plays the ${cardSel} card${saves.running ? " the next time it starts" : ""}.`)
+$("card-use-specii").onclick = () => savesCall("saves.useSpecII", { name: cardSel }, `Spec II plays the ${cardSel} card${saves.running ? " the next time it starts" : ""}.`)
 $("card-backup").onclick = () => savesCall("saves.backup", { name: cardSel }, `${cardSel} backed up.`)
 $("card-duplicate").onclick = async () => {
   const newName = await askBox(`Duplicate ${cardSel}`, "The copy's name. It gets everything on the card.", "Duplicate", { input: cardSel.slice(0, 28) + " 2" })

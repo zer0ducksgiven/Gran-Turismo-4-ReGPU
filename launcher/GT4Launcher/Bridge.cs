@@ -140,6 +140,9 @@ public sealed class Bridge
             case "saves.use":
                 Saves.SetActive(Str(a, "name"));
                 return SavesState();
+            case "saves.useSpecII":
+                Saves.SetSpecII(Str(a, "name"));
+                return SavesState();
             case "saves.create": return Named(Saves.Create(Str(a, "name")));
             case "saves.duplicate": return Named(Saves.Duplicate(Str(a, "name"), Str(a, "newName")));
             case "saves.rename": return Named(Saves.Rename(Str(a, "name"), Str(a, "newName")));
@@ -261,7 +264,7 @@ public sealed class Bridge
 
     static string Str(JsonNode? a, string key) => a?[key]?.GetValue<string>() ?? throw new ArgumentException($"No {key}.");
 
-    static object SavesState() => new { cards = Saves.List(), backups = Saves.ListBackups(), running = Game.RetailRunning, folder = Saves.Root };
+    static object SavesState() => new { cards = Saves.List(), backups = Saves.ListBackups(), running = Game.Running, folder = Saves.Root, speciiInstalled = File.Exists(SpecII.Exe) };
     static object Named(string name) => new { name, state = SavesState() };
 
     object UpdateInfo()

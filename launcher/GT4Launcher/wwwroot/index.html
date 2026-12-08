@@ -94,14 +94,14 @@
 
     <section class="panel launch-panel">
       <div class="panel-head"><h2>Ready</h2></div>
-      <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, apart from your GT4 save.</p>
+      <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, "Spec II" on the Saves page, tagged Spec II there beside your GT4 cards.</p>
       <div class="checklist" id="sp-checklist"></div>
       <div class="launch-box">
         <button class="launch" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button>
         <div class="status" id="sp-status"></div>
       </div>
       <div class="buttons-col">
-        <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini, gt4.log and memory card (memcard).">Open Spec II folder</button>
+        <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini and gt4.log. Its memory card is with GT4's (Saves page).">Open Spec II folder</button>
         <button class="ghost" id="sp-log" data-tip="Spec II's gt4.log, from the last time it ran: send it with bug reports about Spec II.">Open Spec II gt4.log</button>
       </div>
     </section>
@@ -297,7 +297,7 @@
         <h2>Memory cards</h2>
         <button class="primary small" id="card-new" data-tip="Makes an empty memory card. Play it and GT4 asks to make a new save on it.">New</button>
       </div>
-      <p class="hint">Each card keeps its own GT4 save: career, garage and settings. Pick one to play it.</p>
+      <p class="hint">Each card keeps its own GT4 save: career, garage and settings. Pick one to play it. Cards tagged Spec II hold Spec II's saves; picking one plays it in Spec II.</p>
       <div class="list" id="card-list"></div>
       <div class="buttons-row">
         <button class="ghost small" id="card-manage" data-tip="Back up, duplicate, rename or export the selected card, or copy its save to another card.">Manage…</button>
@@ -310,7 +310,7 @@
     </section>
 
     <section class="panel">
-      <div class="panel-head"><h2 id="card-title">Card</h2><span class="badge-on" id="card-active" hidden>Playing</span></div>
+      <div class="panel-head"><h2 id="card-title">Card</h2><span class="badge-spec" id="card-spec" hidden>Spec II</span><span class="badge-on" id="card-active" hidden>Playing</span></div>
       <div class="kv" id="card-info"></div>
       <div class="panel-head sub"><h2>Backups</h2><button class="ghost small" id="card-backups-open" data-tip="Opens memcard\backups beside gt4pc.exe.">Open</button></div>
       <div class="list" id="card-backups"></div>
@@ -370,6 +370,8 @@
       <div class="panel-head"><h2 id="card-modal-title">Card</h2><span class="badge-on" id="card-modal-active" hidden>Playing</span>
         <button class="ghost small close" id="card-modal-close" aria-label="Close">✕</button></div>
       <div class="buttons-col">
+        <button class="ghost" id="card-use-gt4" data-tip="GT4 plays this card from its next start.">Play in GT4</button>
+        <button class="ghost" id="card-use-specii" data-tip="Spec II plays this card from its next start. A card can hold a GT4 save and a Spec II save side by side, as on a PS2." hidden>Play in Spec II</button>
         <button class="ghost" id="card-backup" data-tip="Saves a zip of this card in memcard\backups. Restore it from the Backups list whenever you like.">Back up now</button>
         <button class="ghost" id="card-duplicate" data-tip="A full copy of the card under a new name: handy before trying something risky in the game.">Duplicate…</button>
         <button class="ghost" id="card-rename" data-tip="Renames the card and its folder. The save on it keeps working.">Rename…</button>

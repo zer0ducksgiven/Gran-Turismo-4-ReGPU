@@ -365,8 +365,6 @@ public static class Game
 {
     /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
     public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
-    /// <summary>The retail game runs: its memory cards (Saves.cs) are in use. Spec II has its own.</summary>
-    public static bool RetailRunning => RunningIn(Paths.GameDir);
 
     static bool RunningIn(params string[] dirs) => Process.GetProcesses().Any(p =>
     {
@@ -412,7 +410,7 @@ public static class Game
 
     /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card
     /// are beside it): gt4pc.exe, or Spec II's gt4pc-specii.exe (SpecII.Launch).</summary>
-    public static async Task Start(string exe, string disc, string log, string game = "The game")
+    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null)
     {
         var name = Path.GetFileName(exe);
         var psi = new ProcessStartInfo(exe)
@@ -423,6 +421,7 @@ public static class Game
         };
         psi.ArgumentList.Add("--boot");
         psi.ArgumentList.Add(disc);
+        foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
         LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()})");
         var started = DateTime.Now;
         Process? p;

@@ -212,6 +212,9 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .item.pick.on { border-color: var(--accent); background: #fff; box-shadow: 0 1px 4px rgba(29, 91, 214, .15); }
 .badge-on { font-size: 10.5px; font-weight: 600; color: var(--ok); border: 1px solid #9fd6b5; background: #eefaf2; border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; font-style: normal; letter-spacing: 0; text-transform: none; }
 .panel-head .badge-on { margin-left: 8px; margin-right: auto; }
+.badge-spec { font-size: 10.5px; font-weight: 600; color: #fff; background: var(--accent-2); border-radius: 99px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; font-style: normal; letter-spacing: .02em; text-transform: none; }
+.panel-head .badge-spec { margin-left: 8px; }
+.panel-head .badge-spec + .badge-on { margin-left: 6px; }
 .panel-head.sub { margin-top: 10px; }
 .card-dialog { width: 400px; }
 .card-dialog .panel-head { justify-content: flex-start; }

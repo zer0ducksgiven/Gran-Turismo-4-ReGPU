@@ -21,7 +21,12 @@ public static class SpecII
     public static string Exe => Path.Combine(Dir, ExeName);
     public static string SettingsFile => Path.Combine(Dir, "gt4.ini");
     public static string Log => Path.Combine(Dir, "gt4.log");
-    public static string MemoryCard => Path.Combine(Dir, "memcard");
+    /// <summary>Where 0.3.0 kept Spec II's memory cards. Spec II's cards are now in the shared memcard folder beside
+    /// gt4pc.exe (Saves.cs), tagged Spec II there; MoveOldCards brings these over.</summary>
+    static string OldMemoryCards => Path.Combine(Dir, "memcard");
+    static string CardFile => Path.Combine(Dir, "card.txt");
+    /// <summary>The card Spec II plays when card.txt names none: a card of its own beside GT4's.</summary>
+    public const string DefaultCard = "Spec II";
     static string DiscFile => Path.Combine(Dir, "disc.txt");
     /// <summary>A gt4pc-specii.exe that came with the install (beside gt4pc.exe; a development tree's build\Release).</summary>
     static string Bundled => Path.Combine(Paths.GameDir, ExeName);
@@ -370,8 +375,66 @@ public static class SpecII
         }
     }
 
-    /// <summary>Starts Spec II: the retail game's settings copied into specii\gt4.ini (its own disc and memory card
-    /// kept), then gt4pc-specii.exe --boot the checked disc.</summary>
+    /// <summary>The card Spec II plays, a folder in the shared memcard folder (Saves.Root): card.txt, else "Spec II".
+    /// It can be a GT4 card too: one card holds both games' saves, as on a PS2.</summary>
+    public static string CardName
+    {
+        get
+        {
+            try
+            {
+                var name = File.Exists(CardFile) ? File.ReadAllText(CardFile).Trim() : "";
+                return Saves.IsCardName(name) ? name : DefaultCard;
+            }
+            catch { return DefaultCard; }
+        }
+    }
+
+    public static void SetCard(string name)
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(CardFile, name);
+    }
+
+    /// <summary>Spec II's cards from specii\memcard (0.3.0) into the shared memcard folder, once: the one it played
+    /// (port0 unless its gt4.ini said otherwise) becomes "Spec II" (or "Spec II 2", ... when that name is taken) and
+    /// stays Spec II's card; others keep their names (numbered when taken). Not while a game runs. Once card.txt
+    /// exists (moved before, or picked on the Saves page) it is kept: a folder made later by the exe started outside
+    /// the launcher (no GT4_MEMCARD) is moved over under its own name, and doesn't take over as Spec II's card.
+    /// False when cards are left behind (a move failed, or a game runs).</summary>
+    public static bool MoveOldCards()
+    {
+        try
+        {
+            if (!Directory.Exists(OldMemoryCards)) return true;
+            if (Game.Running) return false;
+            bool first = !File.Exists(CardFile);
+            var played = GameSettings.Load(SettingsFile).MemoryCard;
+            if (!Saves.IsCardName(played)) played = Saves.Default;
+            Directory.CreateDirectory(Saves.Root);
+            foreach (var d in new DirectoryInfo(OldMemoryCards).GetDirectories())
+            {
+                bool isPlayed = first && string.Equals(d.Name, played, StringComparison.OrdinalIgnoreCase);
+                if (!d.EnumerateFileSystemInfos().Any()) { d.Delete(); continue; } // nothing saved on it
+                var old = d.Name;
+                var name = Saves.FreeName(isPlayed ? DefaultCard : old);
+                d.MoveTo(Path.Combine(Saves.Root, name));
+                LauncherLog.Note($@"specii: moved card {old} from specii\memcard to memcard\{name}");
+                if (isPlayed) SetCard(name);
+            }
+            if (Directory.EnumerateFileSystemEntries(OldMemoryCards).Any()) return false;
+            Directory.Delete(OldMemoryCards);
+            return true;
+        }
+        catch (Exception x)
+        {
+            LauncherLog.Note($"specii: moving the old cards failed: {x.GetType().Name}: {x.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Starts Spec II: the retail game's settings copied into specii\gt4.ini (its own disc kept), then
+    /// gt4pc-specii.exe --boot the checked disc, playing its card from the shared memcard folder (GT4_MEMCARD).</summary>
     public static async Task Launch()
     {
         if (!File.Exists(Exe)) throw new InvalidOperationException($"{ExeName} isn't installed yet.");
@@ -385,6 +448,11 @@ public static class SpecII
         s.MemoryCard = own.MemoryCard;
         s.Save(SettingsFile);
         CopyFonts();
-        await Game.Start(Exe, disc, Log, "Spec II");
+        // not on an empty card while the saves are left behind
+        if (!MoveOldCards())
+            throw new InvalidOperationException(@"Couldn't move Spec II's saves from specii\memcard into the memcard folder. Close anything using them (the launcher log says what failed) and try again.");
+        var card = Path.Combine(Saves.Root, CardName);
+        Directory.CreateDirectory(card);
+        await Game.Start(Exe, disc, Log, "Spec II", new() { ["GT4_MEMCARD"] = card });
     }
 }
