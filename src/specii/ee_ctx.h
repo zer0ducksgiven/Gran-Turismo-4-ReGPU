@@ -136,6 +136,12 @@ void gt4s_syscall(EeCtx *c, uint32_t code);
 void gt4s_trap(EeCtx *c, uint32_t pc, uint32_t word);
 /* An instruction the translator has no semantics for. */
 void gt4s_unhandled(EeCtx *c, uint32_t pc, uint32_t word);
+/* Car physics in ticks (rt/physics.c, rt/physics_nested.c; tools/recomp_full.py tick_dt.txt and
+   gen_patches.txt): the ticks this frame, a spring's 1/60 s as a tick, the wheel contact's air test. */
+extern int gt4s_phys_div;
+uint32_t gt4s_phys_tick_dt(void);
+extern uint32_t gt4s_wheel_acc;
+int gt4s_wheel_air(EeCtx *c);
 /* COP0: mfc0/mtc0, and gt4s_cop0 for the privileged ei, di, eret, tlbr..tlbp and bc0x */
 uint32_t gt4s_mfc0(EeCtx *c, uint32_t reg);
 void gt4s_mtc0(EeCtx *c, uint32_t reg, uint32_t value);

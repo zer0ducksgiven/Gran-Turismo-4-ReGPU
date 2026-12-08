@@ -1,0 +1,6 @@
+# Spec II functions whose 1/60 s step becomes a physics tick (tools/recomp_full.py: the 0x3C888888 they
+# build is gt4s_phys_tick_dt(), rt/physics_nested.c). docs/PHYSICS-360HZ.md, "Nested fixes" [retail].
+002216E8  # traction control spring [3F9D00]
+002139D8  # spring [350D40]
+00220898  # spring [35DC08] (its easing step stays per call, as retail's)
+0020CFF0  # the cockpit steering wheel's spring [40CC58]

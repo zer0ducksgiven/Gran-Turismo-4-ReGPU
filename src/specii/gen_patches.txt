@@ -1,0 +1,7 @@
+# Lines added to Spec II translations (tools/recomp_full.py): ADDR | the line(s) it follows, " ; " between
+# lines in a row | the code. Each must match exactly once in its function.
+#
+# Wheel ground contact 0x0022E158 [retail func_00369DE8] with the physics in ticks (rt/physics_nested.c):
+# the acceleration it predicts with, then the final air test on the PS2's 60 Hz step.
+0022E158 | E_ADD_S(22, 22, 27); | gt4s_wheel_acc = c->f[22];
+0022E158 | L_0022E2AC:; ; E_C_LT_S(20, 23); | if (gt4s_phys_div > 1) c->fpcond = gt4s_wheel_air(c);

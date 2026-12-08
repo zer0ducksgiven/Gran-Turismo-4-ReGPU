@@ -45,3 +45,33 @@
 00100F18  # the frame loop (retail 0x001016E8)
 0059EAF0  # the VBLANK wait (retail 0x004A22C0): skipped for a later picture's flip
 001EB0F8  # the race draw (retail 0x0033EAB8): t moved back for the pictures between steps
+
+# Car physics above 60 Hz (rt/physics.c, rt/physics_nested.c; docs/PHYSICS-360HZ.md) [retail]
+002106E0  # the conductor's step in n ticks a frame [0034DB30]
+00229D38  # the car's step spd/(60n) [003658A0]
+0021A2D8  # engine pass: its inline halfword countdown once a frame [00357700]
+0021EF58  # engine pass call, tick 0 only [0035C0B8]
+0021D910  # engine pass byte countdown, tick 0 only [0035ACB0]
+00222E00  # engine pass byte countdown at +0x804, tick 0 only (the beta's own)
+00223308  # aid hold counter, tick 0 only [0035FC68]
+00214AC8  # gear choice, last tick only [00351DC8]
+00214BB0  # gear choice, last tick only [00351EB0]
+00217860  # 30-frame sampler, tick 0 only [00354CE8]
+002176F0  # hold counter, tick 0 only [00354B78]
+00218040  # turbo levels: truncation carry, f508 per tick [003554A0]
+002E5238  # impact record step [0045BB60]
+002E6408  # impact record: the frame's summed impact on the last tick [0045CC60]
+002B3D18  # the shove, judged on the frame's summed move [003F4C18]
+0022DBF8  # surface report and edge counter on the last tick [00369888]
+00204FA8  # main dynamics split into tick and frame halves [00344530]
+002969A0  # replay rate tag: RaceSolitaire::loadDemoInputs [003EAD18]
+002969E0  # RaceSolitaire::loadReplayInputs [003EAD58]
+002012F0  # RaceLanBattle load [00338520]
+0028A9F0  # loadReplayInputs [003D5F00]
+001B7BA0  # RaceSplitBattleBase::loadReplayInputs [00330368]
+00281500  # RaceFreeRun::loadReplayTheathre [003BA158]
+00296A40  # RaceSolitaire::saveReplayInputs [003EADB8]
+00201318  # RaceLanBattle save [00338548]
+0028AA20  # saveReplayInputs [003D5F30]
+001B7C28  # RaceSplitBattleBase::saveReplayInputs [003303F0]
+0026ACD0  # RaceBase::setRunMode: clears the ticks' carry [00387CF0]

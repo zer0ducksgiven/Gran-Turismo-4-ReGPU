@@ -591,6 +591,8 @@ class Translator:
         self.entries = set(prog.starts)        # callable names f_XXXXXXXX
         self.extra = defaultdict(set)          # function start -> mid-function entry addresses
         self.host = set()                      # starts whose f_X the host supplies (the translation is f_X_t)
+        self.patches = {}                      # start -> [(lines, code)] added to its translation (gen_patches.txt)
+        self.tick_dt = set()                   # starts whose 1/60 step becomes a physics tick (tick_dt.txt)
         self.index = {s: i for i, s in enumerate(prog.starts)}   # function -> gt4s_fnrange / gt4s_dirty index
 
     # ---- pass 1: flood ------------------------------------------------------------------------------
@@ -938,6 +940,10 @@ class Translator:
             out += ["  if (c->entry) {", "    uint32_t e_ = c->entry;", "    c->entry = 0;", "    switch (e_) {"]
             out += [f"    case 0x{t:08X}u: goto L_{t:08X};" for t in extra]
             out += ["    default: break;", "    }", "  }"]
+        if fn.start in self.tick_dt:
+            text = tick_dt_patch(text, fn.start)
+        for match, insert in self.patches.get(fn.start, ()):
+            text = line_patch(text, fn.start, match, insert)
         out += text
         out.append("}")
         for t in extra:
@@ -945,6 +951,39 @@ class Translator:
             self.st.stubs += 1
         self.st.functions += 1
         return out
+
+
+# Springs written with a 1/60 s step (src/specii/tick_dt.txt): with the car physics in n ticks a frame
+# (rt/physics.c) their step is a tick. The constant 0x3C888888 the code builds (lui 0x3C88; ori 0x8888) is
+# replaced by gt4s_phys_tick_dt(), which is that constant except inside a tick loop of n > 1.
+TICK_DT_ORI = re.compile(r"^(\s*(?:/\*[0-9A-F]{8}\*/ )?)E_ORI\((\d+), \2, 0x8888\);$")
+TICK_DT_LI = re.compile(r"E_LI\((\d+), 0x3C880000ull\);$")
+
+
+def tick_dt_patch(text, start):
+    out, hits, prev = [], 0, None
+    for ln in text:
+        m = TICK_DT_ORI.match(ln)
+        if m and prev and TICK_DT_LI.search(prev) and TICK_DT_LI.search(prev).group(1) == m.group(2):
+            ln = f"{ln} GP({m.group(2)}) = gt4s_phys_tick_dt();"
+            hits += 1
+        out.append(ln)
+        prev = ln
+    if hits != 1:
+        raise SystemExit(f"tick_dt.txt: {start:08X} builds 1/60 {hits} times (expected once)")
+    return out
+
+
+# Lines added to a translation (src/specii/gen_patches.txt): "ADDR | lines | code" puts code after the
+# lines (one or more in a row, separated by " ; "), which must occur exactly once in the function.
+def line_patch(text, start, match, insert):
+    want = [m.strip() for m in match.split(" ; ")]
+    hits = [i for i in range(len(text) - len(want) + 1)
+            if all(text[i + k].strip() == want[k] for k in range(len(want)))]
+    if len(hits) != 1:
+        raise SystemExit(f"gen_patches.txt: {start:08X} has {len(hits)} matches of {match!r} (expected one)")
+    at = hits[0] + len(want)
+    return text[:at] + ["  " + insert] + text[at:]
 
 
 # ---------------------------------------------------------------------------------------- output
@@ -1147,6 +1186,19 @@ def run(args):
         if missing:
             print("host overrides that are not function starts: " + " ".join("%08X" % a for a in missing))
             return 1
+    patches = os.path.join(INCDIR, "gen_patches.txt")
+    if os.path.exists(patches):
+        for ln in open(patches):
+            if not ln.strip() or ln.lstrip().startswith("#"):
+                continue
+            a, match, insert = (x.strip() for x in ln.strip().split(" | ", 2))
+            tr.patches.setdefault(int(a, 16), []).append((match, insert))
+    tick_dt = os.path.join(INCDIR, "tick_dt.txt")
+    if os.path.exists(tick_dt):
+        for ln in open(tick_dt):
+            ln = ln.split("#")[0].strip()
+            if ln:
+                tr.tick_dt.add(int(ln.split()[0], 16))
     tr.analyse()
     if args.only:
         for a in args.only:

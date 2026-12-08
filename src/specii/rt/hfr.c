@@ -5,8 +5,8 @@
  *  - frame_interpolation: n pictures a step, picture k (n-1-k)/n back and shown k/n of a frame on;
  *  - physics above 60 Hz (gt4_race_free, the launcher's default): pictures one after another until
  *    the next VBLANK, each as far through the step as the screen will be when it shows.
- * Spec II's cars still step at 60 Hz (retail's 360 Hz physics is not re-pointed): the pictures in
- * between come from the game's own blend of the last two steps, as retail's do.
+ * The cars step n physics ticks a VBLANK above 60 Hz (rt/physics.c); the pictures in between come
+ * from the game's own blend of the last two steps, as retail's do.
  *
  * Beta addresses [retail]:
  *   0x00100F18 the frame loop [0x001016E8]; its stop flag 0x0065FDE4 [D_00617D84]

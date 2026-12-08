@@ -292,3 +292,17 @@ Two details:
 - Retail Tsukuba: was 4.5/7.4 alternating, now about 6, with a few clamped pictures at pipeline stalls.
 
 Throughput is unchanged: Spec II about 230 pictures a second, retail about 300. Both are VU1-bound, and no VBLANK is missed.
+
+## 15. 360 Hz physics (2026-12-08)
+
+Spec II's cars stepped at 60 Hz whatever the physics rate setting said: retail's ticks live in its decomp overrides (docs/PHYSICS-360HZ.md), which the beta's code never reached. The same schedule now runs on the beta's twins.
+
+- **The conductor step** 0x002106E0 [retail func_0034DB30] is `rt/physics.c`. At 60 Hz, in network races, for the solitary step and behind the network wait gate it calls the translation as is. Above 60 Hz a C version of the beta's step runs its passes as retail's override does: the frame's passes before the physics once, the physics n times (each car stepping spd/(60n)), the control stage and the frame counters on the first tick, gear choice, car awareness and the surface report on the last, the rest once after. The beta's step differs from retail's in a few places, all kept: the steering/slip/aids/drivetrain passes run car by car (skipping state 4), a part list (0x0025D468/0x0025CDC8) runs after 0x0021D2E8, and the rubber band's switch has five cases.
+- **The aids scale three values in place** from what the control stage sets once a frame: the throttle (+0x5B8), the brake (+0x5B0, clamped down, the beta's own) and each wheel's factor (+0x164 + w*0xF4 + 0x64). Each later tick starts from the first tick's.
+- **The nested fixes** are in `rt/physics_nested.c`, all the translation at 60 Hz: the car's step (0x00229D38), the engine pass's frame counters (with the beta's own 0x00222E00 and +0x7A4), the aid hold counter, gear choice, the 30-frame sampler and hold counter, the turbo levels, the impact record, the shove, the surface report, the main dynamics' two halves (0x00204FA8), the replay rate tag (the loaders and savers with the header in a1) and `RaceBase::setRunMode` (0x0026ACD0) clearing the ticks' carry.
+- **Two changes are made in the translation** by tools/recomp_full.py rather than by hand: `src/specii/tick_dt.txt` makes the 1/60 s of four springs (traction control, two springs, the cockpit wheel) a tick, and `src/specii/gen_patches.txt` adds two lines to the wheel contact 0x0022E158 so its air test uses the PS2's 60 Hz step from the state a frame ago, as retail's does.
+
+**Checks** (Sunday Cup with the Civic, `GT4_AUTODRIVE=1`):
+- `GT4_PHYS_FORCE=1` runs the C step and the rewritten functions at 60 Hz. The race finishes in 2'02.977 (winner 1'52.477), exactly the translation's and PCSX2's time, so the C step matches the translation call for call.
+- At 360 Hz the race finishes in the same order. The winner is 8 ms quicker (1'52.469) and the player 0.9 s quicker (2'02.082). Its replay plays at 360 Hz.
+- Uncapped, 360 Hz gives 137 to 185 pictures a second against 143 to 192 at 60 Hz, with no VBLANK missed.

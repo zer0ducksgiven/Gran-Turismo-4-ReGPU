@@ -76,6 +76,10 @@ the build before the change.
 The course, effects, camera, sound, HUD, replay recording (one input packet a frame, used by all n
 ticks), network races (n is forced to 1) and the solitary step `func_003F58B0` makes.
 
+## Spec II
+
+The Spec II build runs the same schedule on the beta's twins: docs/SPEC-II-STAGE2.md section 15.
+
 ## Open
 
 - Replays play at the rate they were recorded at (they are inputs re-simulated, so another n
