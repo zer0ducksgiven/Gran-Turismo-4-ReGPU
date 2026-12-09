@@ -18,8 +18,10 @@ struct Entry {
     float depth;
 };
 
+/* GT4 port: render_cars keeps this list past the end of a bigger frame with room for the bigger grid's
+   cars (src/game/recomp_patches.txt); the game's own had six */
 struct Sorter {
-    Entry entries[6];
+    Entry entries[GT4_GRID_MAX];
     int count;
     Vec3 *dir;
     float time;
@@ -30,7 +32,7 @@ struct Sorter {
 extern "C" void func_00340738(Sorter *self, Item *item)
 {
     Vec3 p;
-    if (gt4_grid_on() && self->count >= GT4_GRID_GAME) return; /* GT4 port: grid > 6 cars: the sorter holds 6 entries; further cars are not sorted in */
+    if (self->count >= GT4_GRID_MAX) return;
     ((void *(*)(Vec3 *, void *, int, float))(*(void *const *)(((const char *)(item->node)->gt4_vptr + 40) + 4)))(&p, (char *)(item->node) + *(const short *)((const char *)(item->node)->gt4_vptr + 40), 0, self->time);
     Entry *e = &self->entries[self->count++];
     float d = p.x * self->dir->x + p.y * self->dir->y + p.z * self->dir->z;
