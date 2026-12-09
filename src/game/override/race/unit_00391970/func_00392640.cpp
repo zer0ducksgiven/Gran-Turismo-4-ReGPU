@@ -1,4 +1,5 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+#include "grid_ext.h"
 typedef int s32;
 typedef short s16;
 typedef float f32;
@@ -76,6 +77,90 @@ static inline s32 pitch(f32 f) {
 }
 static inline f32 clamp1(f32 v) { return v < -1.0f ? -1.0f : (1.0f < v ? 1.0f : v); }
 
+
+/* GT4 port: grid > 8 cars. GT4's engine playback pool holds 24 entries, three per car, sized to the
+ * SPU2's 48 voices (two hardware voices an entry), so it covers eight cars. With a bigger grid the
+ * entries go to the eight cars heard loudest: every frame each car reports its engine channel's
+ * distance gain, cars ranked in the top eight on the last frame take entries when they have none,
+ * and a car that falls two places below that gives its entries back, or one place when a car in the
+ * top eight found the pool empty and is heard half as loud again. Entries go out and come back the
+ * way RaceCarSound::playStart and ::playStop take and free them. */
+extern "C" void *func_00559808(...);                 /* take a pool entry (0: all 24 busy) */
+extern "C" void func_00559470(void *, s32, s32, s32); /* set it up from the car's sound table */
+extern "C" void func_00559330(void *);               /* start it */
+extern "C" void func_00559378(void *);               /* stop its voices, free it */
+
+#define SND_CARS 8   /* engine pool entries / entries per car */
+#define SND_MAX 64
+static const void *g_curSelf[SND_MAX], *g_lastSelf[SND_MAX];
+static f32 g_curScore[SND_MAX], g_lastScore[SND_MAX];
+static int g_curN, g_lastN;
+static f32 g_curWant, g_lastWant; /* the loudest car that found the pool empty (0: none) */
+
+static void **engineHandle(Self *self, int i) /* the car's three pool entries */
+{
+    return i < 2 ? (void **)&self->voices[i] : (void **)&self->voice2;
+}
+static s32 engineSource(Self *self, int i) /* each entry's sound table (RaceCarSound::playStart) */
+{
+    return i < 2 ? *(s32 *)((char *)self + 0x34 + i * 0x124) : *(s32 *)((char *)self + 0x2D4);
+}
+static void engineRelease(Self *self)
+{
+    for (int i = 0; i < 3; i++) {
+        void **h = engineHandle(self, i);
+        if (*h) { func_00559378(*h); *h = 0; }
+    }
+}
+static int engineTake(Self *self)
+{
+    void *got[3];
+    for (int i = 0; i < 3; i++) {
+        got[i] = func_00559808(self);
+        if (!got[i]) { /* not three free: give back what was taken */
+            while (i--) func_00559378(got[i]);
+            return 0;
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        func_00559470(got[i], engineSource(self, i), 0, 0);
+        func_00559330(got[i]);
+        *engineHandle(self, i) = got[i];
+    }
+    return 1;
+}
+static void engineArbitrate(Self *self, f32 score)
+{
+    int i, rank;
+    if (!gt4_grid_on() || gt4_grid_cars() <= SND_CARS)
+        return;
+    if (!*(s32 *)((char *)self + 0xB38)) /* not playing (RaceCarSound::playStart not run, or stopped) */
+        return;
+    for (i = 0; i < g_curN; i++) /* a car twice: a new frame */
+        if (g_curSelf[i] == self) break;
+    if (i < g_curN || g_curN == SND_MAX) {
+        for (i = 0; i < g_curN; i++) { g_lastSelf[i] = g_curSelf[i]; g_lastScore[i] = g_curScore[i]; }
+        g_lastN = g_curN; g_lastWant = g_curWant;
+        g_curN = 0; g_curWant = 0.0f;
+    }
+    g_curSelf[g_curN] = self; g_curScore[g_curN++] = score;
+    for (i = 0; i < g_lastN; i++)
+        if (g_lastSelf[i] == self) break;
+    if (i == g_lastN) /* not heard last frame: wait for a ranking */
+        return;
+    rank = 0;
+    for (int j = 0; j < g_lastN; j++)
+        if (g_lastScore[j] > score || (g_lastScore[j] == score && j < i)) rank++;
+    int held = self->voices[0] || self->voices[1] || self->voice2;
+    if (held) {
+        if (rank >= SND_CARS + 2 || (rank >= SND_CARS && score * 1.5f < g_lastWant))
+            engineRelease(self);
+    } else if (rank < SND_CARS) {
+        if (!engineTake(self))
+            { if (score > g_curWant) g_curWant = score; }
+    }
+}
+
 /*
  * Car sound mixer, run once per frame (inferred). Positions the three source points of the car
  * (info->pos picked by posIndex) against their listeners to get a gain and a left/right pan per
@@ -97,13 +182,17 @@ extern "C" void func_00392640(Self *self, Info *info) {
     atten[1] = func_00391AF0(&pos[src1], &self->listener1, &px[1], &py[1], 2);
     atten[2] = func_00391AF0(&pos[src2], &self->listener2, &px[2], &py[2], 1);
     for (int i = 0; i < 3; i++) gain[i] = clamp1(atten[i] * scale);
+    { /* GT4 port: grid > 8 cars: the engine pool goes to the cars heard loudest */
+        f32 heard = atten[0] < 0.0f ? -atten[0] : atten[0];
+        engineArbitrate(self, heard);
+    }
     f32 chanGain = gain[0], chanX = px[0], chanY = py[0];
     for (int i = 0; i < 2; i++) {
         const VoiceParam &param = info->voices[i];
         amp = chanGain * param.volume;
         s32 vol = toVolume(amp);
         Voice *v = self->voices[i];
-        if (!v) continue; /* GT4 port: grid > 8 cars: the engine voice pool (24) ran out, this car runs silent */
+        if (!v) continue; /* GT4 port: grid > 8 cars: no engine pool entry this frame (engineArbitrate) */
         s32 l = pan(chanX * amp);
         s32 r = pan(chanY * amp);
         v->panL = l;
@@ -120,7 +209,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
         SePlayer__Play(&player, toVolume(amp), key, 0x40, chanX * amp, chanY * amp, param.pitch);
     }
     chanGain = gain[2]; chanX = px[2]; chanY = py[2];
-    if (self->voice2) { /* GT4 port: grid > 8 cars: no voice from the pool */
+    if (self->voice2) { /* GT4 port: grid > 8 cars: no engine pool entry this frame */
         const VoiceParam &param = info->voice2;
         amp = chanGain * param.volume;
         s32 vol = toVolume(amp);
