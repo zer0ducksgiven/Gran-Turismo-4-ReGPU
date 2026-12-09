@@ -74,7 +74,7 @@ public sealed class GameSettings
     /// <summary>Enhancements, Ultracam: the chase camera in the change-view cycle (chase_camera; its own settings,
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
     public bool ChaseCamera { get; set; } = true;
-    /// <summary>Enhancements, Fun stuff: the most cars a race holds (grid_cars; 6 is GT4's own grid).</summary>
+    /// <summary>Enhancements, Extended Grid: the cars on the grid in every race (grid_cars; 6 is GT4's own grid).</summary>
     public int GridCars { get; set; } = 6;
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
     /// (src/host/settings.h, WheelSettings).</summary>
@@ -126,7 +126,7 @@ public sealed class GameSettings
                 case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
                 case "ui_font": s.UiFont = v; break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
-                case "grid_cars": s.GridCars = (int)Num(v, 6, 32, 6); break;
+                case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
                 case "wheel_deadzone": s.WheelDeadzone = Num(v, 0, 20, 0); break;
@@ -179,7 +179,7 @@ public sealed class GameSettings
             // (the game cuts a line at '#')
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("chase_camera", B(ChaseCamera)),
-            ("grid_cars", Math.Clamp(GridCars, 6, 32).ToString(CultureInfo.InvariantCulture)),
+            ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
             ("wheel_deadzone", N(Math.Clamp(WheelDeadzone, 0, 20))),
@@ -247,8 +247,9 @@ public static class Options
     public static readonly int[] Fps = [0, 60, 120, 144, 165, 240];
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
-    /// <summary>Race grid sizes offered (Fun stuff): 6 is GT4's own.</summary>
-    public static readonly int[] GridCars = [6, 8, 10, 12, 16, 20, 24, 32];
+    /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
+    public const int GridCarsMax = 16;
+    public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
     /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
     public static int PhysicsHzOf(string v) =>
         int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;

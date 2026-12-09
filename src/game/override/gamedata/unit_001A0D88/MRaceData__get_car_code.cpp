@@ -16,7 +16,7 @@ extern "C" void func_00326798(void *, s32, s32, const char *);
 extern "C" void func_003285A8(s32);
 extern "C" void func_003285F8(s32);
 extern "C" long long SPEC_DATABASE__RaceSpec__getEnemyCode(s32, s32);
-extern "C" s32 func_00447CA0(s32, char *);
+extern "C" s32 func_00447CA0(long long, char *);
 extern "C" s32 func_0057F260(const char *) throw();
 extern "C" S00659988 *func_005C11A8(...);
 extern "C" char *func_005C2560(Rep *);

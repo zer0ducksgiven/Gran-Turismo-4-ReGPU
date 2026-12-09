@@ -1,4 +1,4 @@
-/* Bigger race grids (the "Fun stuff" grid option): races with more than GT4's six cars.
+/* Bigger race grids (the launcher's "Extended Grid" option): races with more than GT4's six cars.
  *
  * GT4 sizes everything per car for six: arrays of 6 inside the race's DynamicsConductor (embedded in
  * the race object at fixed offsets, so it can't grow), the entry list, the HUD and results tables.
@@ -34,6 +34,11 @@ static inline int gt4_grid_row(int k, int player)
         return k;
     return k == player ? GT4_GRID_GAME - 1 : -1;
 }
+
+/* GT Mode Championship: the driver slots of the championship information (0x188 bytes each from +0x180,
+   car, points and grid place kept for the whole series). 6 normally; its runner (func_00118EF0) sets
+   gt4_grid_cars() while a championship runs with the grid option on. */
+extern int gt4_champ_slots;
 
 /* Per-car slot i of a 6-entry array at base + off with the given stride: i < 6 is the game's own,
    i >= 6 the overflow copy of that array (keyed by off, sized GT4_GRID_MAX - 6 entries). */

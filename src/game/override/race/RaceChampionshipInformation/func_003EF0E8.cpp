@@ -4,6 +4,7 @@ typedef int s32;
 typedef signed char s8;
 typedef unsigned char u8;
 typedef long long s64;
+#include "grid_ext.h"
 
 extern "C" void func_005A609C(char *arg0, s32 arg1);
 extern "C" s32 func_0057F260(char *arg0) throw();
@@ -18,9 +19,9 @@ extern "C" void func_003EF0E8(char *arg0, s32 arg1, s32 arg2) {
         char *s2 = arg0 + 0x150;
         func_005A609C(s2, arg1);
         s32 v0 = func_0057F260(s2);
-        s32 k = 5;
+        s32 k = gt4_champ_slots - 1; /* GT4 port: grid > 6 cars: every driver slot's points (6 in the game) */
         u8 *last=(u8 *)(arg0 + (v0 + 0x14F));
-        char *p = arg0 + 0xAA0;
+        char *p = arg0 + 0x2F8 + k * 0x188;
         increment(arg0, v0 + 0x14f);
         *(s32 *)(arg0 + 0x170) = 0;
         s32 t = ((Raw *)arg0)->data[v0 - 3] - 0x31;

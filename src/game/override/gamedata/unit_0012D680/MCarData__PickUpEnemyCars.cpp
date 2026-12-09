@@ -136,6 +136,8 @@ static inline float real(VObj *o) {
 static char g_extraLabel[GT4_GRID_MAX][64];
 static s32 g_extraColour[GT4_GRID_MAX];
 static s32 g_extraCount;
+/* GT4 port: grid > 6 cars: forget the last Arcade race's picks (a GT-mode event race picks its own) */
+extern "C" void gt4_grid_extra_reset(void) { g_extraCount = 0; }
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour) {
     if (k < 0 || k >= g_extraCount) return 0;
     *label = g_extraLabel[k];

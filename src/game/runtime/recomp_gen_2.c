@@ -9368,7 +9368,7 @@ L_00388228:;
     { long long r_ = ((long long (*)(int))cf_004454C0)(a0); v0 = (int)r_; h_v0 = (int)(r_ >> 32); }
     a0 = v0; h_a0 = h_v0;
     a1 = fp; h_a1 = h_fp;
-    v0 = cf_00447CA0(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
+    v0 = ((int (*)(long long, int))cf_00447CA0)((long long)(unsigned)a0 | ((long long)h_a0 << 32), a1); h_v0 = v0 >> 31;
     a0 = fp; h_a0 = h_fp;
     v1 = 0x00620000; h_v1 = v1 >> 31;
     a1 = *(int *)(v1 + -30964); h_a1 = a1 >> 31;

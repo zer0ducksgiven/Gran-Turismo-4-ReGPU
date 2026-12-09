@@ -19,6 +19,8 @@ int gt4_grid_cars(void)
     return n;
 }
 
+int gt4_champ_slots = GT4_GRID_GAME;
+
 /* One overflow block per distinct array (by its offset in the owning object). The biggest per-car
    strides are the conductor's entrants (0x10A0) and car data (0x1100). */
 #define REGIONS 48

@@ -43,6 +43,14 @@ extern "C" void RaceInformation__randomEnemyPickup(void *spec, Info *info, s32 *
             for (i = count; i != 0; i--) {
                 char *p = info->sub->tab[*e] + 0x20;
                 s32 idx = (s32)(func_00578598(RaceInformation__random) * fn);
+                /* GT4 port: grid > 6 cars: a grid bigger than the event's list goes round the list again,
+                   so every car in it races before any races twice (instead of random repeats) */
+                if (remaining == 0 && gt4_grid_on()) {
+                    for (s32 j = 0; j < n; j++) {
+                        used[j] = SPEC_DATABASE__IsDisabledCar(SPEC_DATABASE__RaceSpec__getEnemyCode(spec, j));
+                        if (used[j] == 0) remaining++;
+                    }
+                }
                 if (remaining != 0) {
                     while (used[idx] != 0) {
                         idx = (idx + 1) % n;

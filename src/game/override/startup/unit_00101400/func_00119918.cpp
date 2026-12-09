@@ -4,6 +4,7 @@ typedef int s32;
 typedef float f32;
 
 struct VEntry { short delta; short index; s32 (*fn)(void *); };
+struct VEntryL { short delta; short index; long long (*fn)(void *); }; /* GT4 port: getRaceCode returns a 64-bit DB id */
 struct VEntryI { short delta; short index; s32 (*fn)(void *, s32); };
 
 struct Car { char pad0[0x3444]; s32 f3444; char pad3448[0x3460 - 0x3448]; s32 f3460; };
@@ -47,7 +48,7 @@ extern "C" s32 func_003EF330(Run *);
 extern "C" char *func_00445450(char *);
 extern "C" s32 func_00445AE8(char *, char *);
 extern "C" char *func_004472A0(void *);
-extern "C" s32 func_00447CA0(s32, char *);
+extern "C" s32 func_00447CA0(long long, char *);
 extern "C" char *func_005A609C(char *, const char *);
 
 static inline s32 cnt(List *const &l) { return l->count; }
@@ -77,7 +78,7 @@ extern "C" void func_00119918(Self *self, Run *run, W *w) {
     self->f478 = n;
     self->f4A0 = course->p60->p8[0]->f3444;
     {
-        VEntry *e = (VEntry *)(run->vtbl + 0x10);
+        VEntryL *e = (VEntryL *)(run->vtbl + 0x10);
         func_00447CA0(e->fn((char *)run + e->delta), (char *)self + 0x3C8);
     }
     func_005A609C((char *)self + 0x408, func_004472A0(course->p70));

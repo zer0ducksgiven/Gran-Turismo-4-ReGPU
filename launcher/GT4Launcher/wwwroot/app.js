@@ -205,8 +205,7 @@ function render() {
   const hzName = (h) => h === 60 ? "60 Hz (PS2)" : h + " Hz"
   const hz = o.physicsHz.includes(set.physicsHz) ? o.physicsHz : [...o.physicsHz, set.physicsHz].sort((x, y) => x - y) // a rate set by hand
   fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
-  const grid = o.gridCars.includes(set.gridCars) ? o.gridCars : [...o.gridCars, set.gridCars].sort((x, y) => x - y) // a size set by hand
-  fill($("gridCars"), grid.map((n) => ({ value: n, name: n === 6 ? "6 cars (GT4's own)" : n + " cars" })), set.gridCars)
+  fill($("gridCars"), o.gridCars.map((n) => ({ value: n, name: n === 6 ? "6 cars (GT4's own)" : n + " cars" })), set.gridCars)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera", "ultrawide"]) $(k).classList.toggle("on", !!set[k])
   $("frameInterpolation").disabled = free

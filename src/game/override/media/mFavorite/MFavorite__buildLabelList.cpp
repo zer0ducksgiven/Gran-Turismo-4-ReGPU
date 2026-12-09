@@ -10,7 +10,7 @@ extern "C" void func_001BFE50(void *, int) throw();
 extern "C" void func_002EFC48(void *, int);
 extern "C" void **HArray__operator_index(void *, int);
 extern "C" long long func_00430528(void *, int);
-extern "C" int func_00447CA0(int, char *);
+extern "C" int func_00447CA0(long long, char *);
 extern "C" char *func_005C2560(Rep *);
 extern "C" int func_0057F260(const char *) throw();
 extern "C" void *func_005C2630(void *, unsigned int, unsigned int, const char *, unsigned int);

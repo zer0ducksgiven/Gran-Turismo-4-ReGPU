@@ -637,11 +637,40 @@ def wide_defs():
     return _wide_defs
 
 
+_wide_defs_ov = None
+
+
+def wide_defs_overrides():
+    """wide_defs(), except that a function the port overrides takes the override's parameter widths:
+    an override that widened a parameter to 64 bits (a DB id the decomp typed int) is the definition
+    that gets linked, so the decomp's callers must pass 64 bits too. Widths only: the float parameter
+    order (float_order) still follows the decomp's definitions."""
+    global _wide_defs_ov
+    if _wide_defs_ov is not None:
+        return _wide_defs_ov
+    base = wide_defs()
+    _wide_defs_ov = dict(base)
+    overrides = Path(__file__).resolve().parent.parent / "src" / "game" / "override"
+    for f in overrides.rglob("*.c*"):
+        try:
+            clean = strip_comments(f.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        for name, params, b0, b1 in bodies(clean):
+            if name not in base:
+                continue
+            plist = split_params(params)
+            if any("..." in p for p in plist) or len(plist) != len(base[name][0]):
+                continue
+            _wide_defs_ov[name] = (wideness(plist), plist)
+    return _wide_defs_ov
+
+
 def fix_wide_protos(text, is_c, rel=""):
     """Prototypes in text whose 64-bit parameter pattern differs from the function's definition
     elsewhere take the definition's widths (int <-> long long). Returns (text, changes)."""
     clean = strip_comments(text)
-    defs = wide_defs()
+    defs = wide_defs_overrides()
     edits = []
     for m in re.finditer(r"\b(func_[0-9A-Fa-f]{8}|\w+__\w+)\s*\(", clean):
         name = m.group(1)
