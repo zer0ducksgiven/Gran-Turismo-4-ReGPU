@@ -78,24 +78,28 @@ static inline s32 pitch(f32 f) {
 static inline f32 clamp1(f32 v) { return v < -1.0f ? -1.0f : (1.0f < v ? 1.0f : v); }
 
 
-/* GT4 port: grid > 8 cars. GT4's engine playback pool holds 24 entries, three per car, sized to the
- * SPU2's 48 voices (two hardware voices an entry), so it covers eight cars. With a bigger grid the
- * entries go to the eight cars heard loudest: every frame each car reports its engine channel's
- * distance gain, cars ranked in the top eight on the last frame take entries when they have none,
- * and a car that falls two places below that gives its entries back, or one place when a car in the
- * top eight found the pool empty and is heard half as loud again. Entries go out and come back the
- * way RaceCarSound::playStart and ::playStop take and free them. */
+/* GT4 port: grid > 6 cars. GT4's engine playback pool holds 24 entries, three per car, two hardware voices
+ * an entry; a race of six takes 18 of them, which leaves SPU2 voices for everything else (the pause and
+ * menu sounds, the crowd). With a bigger grid the entries go to the six cars heard loudest, as in a race
+ * of six: every frame each car reports its engine channel's distance gain, cars ranked in the top six on
+ * the last frame take entries when they have none and fewer than six cars hold them, and a car gives its
+ * entries back when it falls two places below that, or one place when more than six hold them or a car in
+ * the top six found the pool empty and is heard half as loud again. (Eight cars holding all 24 take all
+ * 48 voices.) Entries go out and come back the way RaceCarSound::playStart and ::playStop take and free
+ * them. */
 extern "C" void *func_00559808(...);                 /* take a pool entry (0: all 24 busy) */
 extern "C" void func_00559470(void *, s32, s32, s32); /* set it up from the car's sound table */
 extern "C" void func_00559330(void *);               /* start it */
 extern "C" void func_00559378(void *);               /* stop its voices, free it */
 
-#define SND_CARS 8   /* engine pool entries / entries per car */
+#define SND_CARS 6   /* cars with engine voices, as in a race of six */
 #define SND_MAX 64
 static const void *g_curSelf[SND_MAX], *g_lastSelf[SND_MAX];
 static f32 g_curScore[SND_MAX], g_lastScore[SND_MAX];
 static int g_curN, g_lastN;
 static f32 g_curWant, g_lastWant; /* the loudest car that found the pool empty (0: none) */
+static int g_curHeld, g_lastHeld; /* cars holding engine entries, counted as the frame goes */
+static int g_change; /* takes less gives back this frame */
 
 static void **engineHandle(Self *self, int i) /* the car's three pool entries */
 {
@@ -132,7 +136,7 @@ static int engineTake(Self *self)
 static void engineArbitrate(Self *self, f32 score)
 {
     int i, rank;
-    if (!gt4_grid_on() || gt4_grid_cars() <= SND_CARS)
+    if (!gt4_grid_on() || gt4_grid_cars() <= GT4_GRID_GAME)
         return;
     if (!*(s32 *)((char *)self + 0xB38)) /* not playing (RaceCarSound::playStart not run, or stopped) */
         return;
@@ -140,8 +144,8 @@ static void engineArbitrate(Self *self, f32 score)
         if (g_curSelf[i] == self) break;
     if (i < g_curN || g_curN == SND_MAX) {
         for (i = 0; i < g_curN; i++) { g_lastSelf[i] = g_curSelf[i]; g_lastScore[i] = g_curScore[i]; }
-        g_lastN = g_curN; g_lastWant = g_curWant;
-        g_curN = 0; g_curWant = 0.0f;
+        g_lastN = g_curN; g_lastWant = g_curWant; g_lastHeld = g_curHeld;
+        g_curN = 0; g_curWant = 0.0f; g_curHeld = 0; g_change = 0;
     }
     g_curSelf[g_curN] = self; g_curScore[g_curN++] = score;
     for (i = 0; i < g_lastN; i++)
@@ -153,12 +157,13 @@ static void engineArbitrate(Self *self, f32 score)
         if (g_lastScore[j] > score || (g_lastScore[j] == score && j < i)) rank++;
     int held = self->voices[0] || self->voices[1] || self->voice2;
     if (held) {
-        if (rank >= SND_CARS + 2 || (rank >= SND_CARS && score * 1.5f < g_lastWant))
-            engineRelease(self);
-    } else if (rank < SND_CARS) {
-        if (!engineTake(self))
-            { if (score > g_curWant) g_curWant = score; }
+        if (rank >= SND_CARS + 2 || (rank >= SND_CARS && (g_lastHeld > SND_CARS || score * 1.5f < g_lastWant)))
+            { engineRelease(self); held = 0; g_change--; }
+    } else if (rank < SND_CARS && g_lastHeld + g_change < SND_CARS) {
+        if (engineTake(self)) { held = 1; g_change++; }
+        else if (score > g_curWant) g_curWant = score;
     }
+    if (held) g_curHeld++;
 }
 
 /*
@@ -182,7 +187,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
     atten[1] = func_00391AF0(&pos[src1], &self->listener1, &px[1], &py[1], 2);
     atten[2] = func_00391AF0(&pos[src2], &self->listener2, &px[2], &py[2], 1);
     for (int i = 0; i < 3; i++) gain[i] = clamp1(atten[i] * scale);
-    { /* GT4 port: grid > 8 cars: the engine pool goes to the cars heard loudest */
+    { /* GT4 port: grid > 6 cars: the engine pool goes to the cars heard loudest */
         f32 heard = atten[0] < 0.0f ? -atten[0] : atten[0];
         engineArbitrate(self, heard);
     }
@@ -192,7 +197,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
         amp = chanGain * param.volume;
         s32 vol = toVolume(amp);
         Voice *v = self->voices[i];
-        if (!v) continue; /* GT4 port: grid > 8 cars: no engine pool entry this frame (engineArbitrate) */
+        if (!v) continue; /* GT4 port: grid > 6 cars: no engine pool entry this frame (engineArbitrate) */
         s32 l = pan(chanX * amp);
         s32 r = pan(chanY * amp);
         v->panL = l;
@@ -209,7 +214,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
         SePlayer__Play(&player, toVolume(amp), key, 0x40, chanX * amp, chanY * amp, param.pitch);
     }
     chanGain = gain[2]; chanX = px[2]; chanY = py[2];
-    if (self->voice2) { /* GT4 port: grid > 8 cars: no engine pool entry this frame */
+    if (self->voice2) { /* GT4 port: grid > 6 cars: no engine pool entry this frame */
         const VoiceParam &param = info->voice2;
         amp = chanGain * param.volume;
         s32 vol = toVolume(amp);

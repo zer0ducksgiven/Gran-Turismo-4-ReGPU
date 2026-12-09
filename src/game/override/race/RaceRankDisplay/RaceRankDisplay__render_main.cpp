@@ -29,6 +29,7 @@ static inline void approach(Self *const s,float target,float delta) {
  if (delta>0.0f) { delta=maxf(delta,0.01f); s->current=minf(s->current+delta,target); }
  else if (delta<0.0f) { delta=minf(delta,-0.01f); s->current=maxf(s->current+delta,target); }
 }
+#define GROW 22.0f /* a digit's width */
 extern "C" void RaceRankDisplay__render_main(Self *s,Ctx *ctx) {
  if (!s->tex) func_003A3EF0(s);
  float alpha=s->alpha*s->fade;
@@ -36,7 +37,13 @@ extern "C" void RaceRankDisplay__render_main(Self *s,Ctx *ctx) {
  func_0044DE80(&D_00623838,func_003AFEC8(0x80c8c8c8,alpha));
  float x=func_003AFD18(s->fx,(float)s->x,(float)s->w);
  float y=func_003AFD18(s->fy,(float)s->y,(float)s->h);
- func_003AF108(s->tex,x,y,(float)s->w,(float)s->h,0,0);
+ /* GT4 port: grid > 9 cars: the black box holds one digit; for 10th and below it grows by a digit's
+    width either side of its centre (the font centres the number), as the number rolls from 9 to 10 */
+ float wide=0.0f;
+ if (s->current>=10.0f || s->rank>=10) wide=1.0f;
+ else if (s->current>9.0f) wide=s->current-9.0f;
+ wide*=GROW;
+ func_003AF108(s->tex,x-wide*0.5f,y,(float)s->w+wide,(float)s->h,0,0);
  Vec a,b,c,d;
  a.x=0; a.y=y+8.0f; a.z=0;
  b.x=0; b.y=y+(float)s->h-3.0f; b.z=0;
@@ -61,12 +68,12 @@ extern "C" void RaceRankDisplay__render_main(Self *s,Ctx *ctx) {
  float px;
  if (rank==1) px=cx+4.0f; else px=cx+0.0f;
  /* GT4 port: grid > 6 cars: the digit is printed as one character (rank + '0'); ranks of 10 and up are
-    printed as a number, moved left by about half a digit */
+    printed as a number, centred like the digit in the widened box */
  if (rank >= 9) {
   static const char two[] = "%d";
-  func_0044DDF8(font,rank>=10?cx-7.0f:px,py,0.0f);
+  func_0044DDF8(font,rank>=10?cx:px,py,0.0f);
   func_0044E088(&D_00623838,(char *)two,rank);
-  if (frac!=0.0f) { func_0044DDF8(&D_00623838,cx-7.0f,next,0.0f); func_0044E088(&D_00623838,(char *)two,rank+1); }
+  if (frac!=0.0f) { func_0044DDF8(&D_00623838,cx,next,0.0f); func_0044E088(&D_00623838,(char *)two,rank+1); }
  } else {
  func_0044DDF8(font,px,py,0.0f);
  func_0044E088(&D_00623838,D_006A1408,rank+0x30);
