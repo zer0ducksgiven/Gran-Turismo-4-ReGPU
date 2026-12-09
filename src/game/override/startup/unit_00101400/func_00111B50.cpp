@@ -93,9 +93,10 @@ extern "C" void func_00111B50(Self *self, Race *race) {
         param->color0 = c;
         param->color1 = c;
         param->b165 = 1;
-        s32 idx = e->index;
-        /* GT4 port: grid > 6 cars: a[], b[] and c[] hold six grid slots (see func_00111A40) */
-        if (idx >= 6 && gt4_grid_on()) continue;
+        /* GT4 port: grid > 6 cars: a[], b[] and c[] hold six rows; a player past the sixth slot takes the
+           last (gt4_grid_row, as func_00111A40 does for the names) */
+        s32 idx = gt4_grid_row(e->index, course->grid->entries[0]->index);
+        if (idx < 0) continue;
         ShowRoomCar car;
         car.set(&course->grid->entries[i]->param, 0);
         struct { s32 v; char pad[60]; } out__gt4buf; /* GT4 port: the callee fills a stack buffer here, not one word */

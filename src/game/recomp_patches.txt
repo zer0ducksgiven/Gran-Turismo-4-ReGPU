@@ -45,3 +45,13 @@
 - s3 = 0x00620000; h_s3 = s3 >> 31;
 - s3 = s3 + 7464; h_s3 = s3 >> 31;
 + { extern char *gt4_grid_planes(void); s3 = (int)gt4_grid_planes(); h_s3 = s3 >> 31; }
+
+# race screen tables (six rows: names +4, records +0x304, ranks +0x37C, values +0x364; grid_ext.h gt4_grid_row):
+# the player-last list writes the others to rows 0.. and the player to row count-1. With a bigger grid the others
+# stop after five rows and the player's row is the sixth.
+@ func_0011A2D8 x1
+- { int c_ = v0 == 0; s0 = s2 + 32; if (c_) goto L_0011A3CC; }
++ { extern int gt4_grid_cars(void); int c_ = v0 == 0 || (s7 >= 5 && gt4_grid_cars() > 6); s0 = s2 + 32; if (c_) goto L_0011A3CC; }
+@ func_0011A2D8 x1
+- s7 = v1 + -1;
++ { extern int gt4_grid_cars(void); s7 = v1 + -1; if (s7 > 5 && gt4_grid_cars() > 6) s7 = 5; }

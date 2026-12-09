@@ -20,8 +20,11 @@ extern "C" void func_00111A40(char *self, W *w) {
         char *c = (char *)ITEM(q, i);
         s32 idx = *(s32 *)(c + 0x3444);
         /* GT4 port: grid > 6 cars: the runner's name (+4, 128 each) and record (+0x304, 16 each) tables hold
-           six slots; later grid slots ran on into the next heap block (the race information) */
-        if (idx >= GT4_GRID_GAME && gt4_grid_on()) { i++; continue; }
+           six slots; later grid slots ran on into the next heap block (the race information). A player
+           (item 0) starting past the sixth slot takes the last row (gt4_grid_row), the row the scripts'
+           playerGridNumber shows then (func_005C4660). */
+        idx = gt4_grid_row(idx, *(s32 *)((char *)ITEM(q, 0) + 0x3444));
+        if (idx < 0) { i++; continue; }
         func_005A609C(self + (idx << 7) + 4, func_00445450(c + 0x20));
         func_00445AE8((char *)ITEM(q, i) + 0x20, self + idx * 0x10 + 0x304);
         i++;

@@ -25,6 +25,16 @@ int gt4_grid_cars(void);
 /* nonzero when a race may hold more than the game's six cars */
 static inline int gt4_grid_on(void) { return gt4_grid_cars() > GT4_GRID_GAME; }
 
+/* The race screens' per-car tables (names, records, ranks: the runner HUD / results object in
+   startup/unit_00101400) have six rows. Row of car or rank k, given the player's: the first six as the
+   game has them; a player past the sixth takes the last row after the first five. -1: no row. */
+static inline int gt4_grid_row(int k, int player)
+{
+    if (!gt4_grid_on() || k < GT4_GRID_GAME - 1 || (k == GT4_GRID_GAME - 1 && player < GT4_GRID_GAME))
+        return k;
+    return k == player ? GT4_GRID_GAME - 1 : -1;
+}
+
 /* Per-car slot i of a 6-entry array at base + off with the given stride: i < 6 is the game's own,
    i >= 6 the overflow copy of that array (keyed by off, sized GT4_GRID_MAX - 6 entries). */
 void *gt4_grid_slot(void *base, unsigned off, unsigned stride, int i);

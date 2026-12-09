@@ -1,0 +1,74 @@
+#include "types.h"
+#include "grid_ext.h"
+struct A8 { s32 p0; };
+struct B60 { char pad[8]; s32 p8; };
+struct Q { char pad[0x60]; s32 p60; char pad2[0x70 - 0x64]; s32 p70; };
+struct W { char pad[0x6C]; s32 q; };
+#define BASE(q) ((char *)((A8 *)((B60 *)(q)->p60)->p8)->p0)
+struct Dst { char b[0x20]; };
+struct Self {
+    char pad0[4];
+    char s4[0x300];
+    char s304[0x3C8 - 0x304];
+    char s3C8[0x40];
+    char s408[0x46C - 0x408];
+    s32 f46C, f470, f474, f478;
+    char pad1[0x494 - 0x47C];
+    s32 f494, f498;
+    char pad2[0x4A0 - 0x49C];
+    s32 f4A0;
+    char pad3[0x4B0 - 0x4A4];
+    s32 f4B0;
+    char pad4[0x4BC - 0x4B4];
+    s32 f4BC;
+    char s4C0[0x10];
+    s32 f4D0;
+    char s4D4[0x4E4 - 0x4D4 - 0];
+    s32 f4E4, f4E8, f4EC;
+};
+extern "C" void func_00110CB8(void *, void *);
+extern "C" char *func_00445450(char *);
+extern "C" s64 func_004454C0(char *);
+extern "C" s32 func_00445AE8(char *, s32);
+extern "C" s32 SPEC_DATABASE__CarEquipments__getDriveTrainType(char *);
+extern "C" s32 func_00445EE8(char *);
+extern "C" char *func_00445F30(char *);
+extern "C" s32 func_00445F70(char *);
+extern "C" char *func_00445FB8(char *);
+extern "C" char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *);
+extern "C" char *func_004472A0(void *);
+extern "C" s32 func_00448820(s64, void *);
+extern "C" s16 func_004488A0(void *);
+extern "C" u32 func_00448908(void *);
+extern "C" char *func_005A609C(char *, const char *);
+
+extern "C" void func_00117718(Self *self, W *w) {
+    Q *q = (Q *)w->q;
+    char *a = BASE(q);
+    s32 idx = gt4_grid_row(*(s32 *)(a + 0x3444), *(s32 *)(a + 0x3444)); /* GT4 port: grid > 6 cars: the tables have six rows (gt4_grid_row: a player past the sixth takes the last) */
+    s32 one = 1;
+    Dst d;
+    func_005A609C(self->s4 + idx * 0x80, func_00445450(a + 0x20));
+    func_00445AE8(BASE(q) + 0x20, (s32)((char *)self + idx * 16 + 0x304));
+    self->f498 = 0x157529FF;
+    char *c = BASE(q) + 0x20;
+    self->f4BC = func_00445EE8(c);
+    func_005A609C(self->s4C0, func_00445F30(c));
+    self->f4D0 = func_00445F70(c);
+    func_005A609C(self->s4D4, func_00445FB8(c));
+    self->f4E4 = SPEC_DATABASE__CarEquipments__getDriveTrainType(c);
+    func_00448820(func_004454C0(c), &d);
+    self->f4E8 = func_00448908(&d);
+    s32 v = func_004488A0(&d);
+    self->f4B0 = 0;
+    self->f4EC = v;
+    self->f470 = one;
+    self->f494 = one;
+    self->f474 = 0;
+    func_00110CB8(self, q);
+    self->f46C = 0;
+    self->f478 = one;
+    self->f4A0 = *(s32 *)(BASE(q) + 0x3444);
+    func_005A609C(self->s3C8, SPEC_DATABASE__RaceSpec__getRaceLabel((void *)q->p70));
+    func_005A609C(self->s408, func_004472A0((void *)q->p70));
+}

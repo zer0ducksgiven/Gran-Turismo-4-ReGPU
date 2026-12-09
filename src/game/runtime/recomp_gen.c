@@ -5540,7 +5540,7 @@ L_0011A2D8:;
     s1 = v0;
     v0 = *(int *)(s2 + 20);
 L_0011A358:;
-    { int c_ = v0 == 0; s0 = s2 + 32; if (c_) goto L_0011A3CC; }
+    { extern int gt4_grid_cars(void); int c_ = v0 == 0 || (s7 >= 5 && gt4_grid_cars() > 6); s0 = s2 + 32; if (c_) goto L_0011A3CC; }
     a0 = s0;
     v0 = cf_00445450(a0, a1, a2, a3, t0, t1, t2, t3);
     a0 = s1;
@@ -5589,7 +5589,7 @@ L_0011A3F8:;
 L_0011A40C:;
     v1 = *(int *)(v1 + 0);
     s2 = *(int *)(v0 + 0);
-    s7 = v1 + -1;
+    { extern int gt4_grid_cars(void); s7 = v1 + -1; if (s7 > 5 && gt4_grid_cars() > 6) s7 = 5; }
     s1 = s2 + 32;
     *(int *)(s3 + 1184) = s7;
     a0 = s1;
