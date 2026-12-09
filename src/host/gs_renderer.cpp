@@ -2944,8 +2944,12 @@ void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& 
     // interlaced frame (the movies): its rows belong half a line lower on the lower
     // field, which a display does by placing the field there. Offsetting the geometry
     // does not move such rows on the GS, so the cancelled offset is not enough here.
+    // Only a flat picture: texture rows mapped evenly (UVs, or one Q at every vertex). A
+    // perspective road triangle 200+ lines tall can match the row count by chance, and
+    // moved half a line it left a black seam along its neighbour for that one picture.
     float dyp = dy;
-    if (textured && dy != 0.0f && p.count >= 2)
+    const bool flat = fst || (p.v[0].q == p.v[1].q && (p.count < 3 || p.v[1].q == p.v[2].q));
+    if (textured && dy != 0.0f && p.count >= 2 && flat)
     {
         int lo = 0, hi = 0;
         for (int k = 1; k < int(p.count) && k < 3; k++)
