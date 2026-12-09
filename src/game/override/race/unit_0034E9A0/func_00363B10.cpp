@@ -114,8 +114,10 @@ static inline I128 vhi(I128 v) { I128 r; (__builtin_memcpy(&(r), (char *)&(v) + 
 /* GT4 port: grid > 6 cars: the course's runway has six grid slots; func_003952C0 makes the rest by
    stepping each lane straight back, which leaves the track where it bends behind the grid (Tsukuba's last
    hairpin). Standing starts put those cars on the course itself instead: found the distance along the course
-   of the lane's last real slot (the course point nearest it, in its lane), then each further row one row gap
-   (the lane's real row spacing) further back, in the same lane. */
+   of the column's last real slot (the course point nearest it), then each further row one row gap (the
+   column's real row spacing) further back. Both columns can resolve to the same course lane, so each keeps
+   its real slot's sideways offset from that lane, measured square to the course there: two staggered
+   columns all the way back, not one file. */
 extern "C" void gt4_dbg(const char *, ...);
 static int gt4_nearest(Con *con, int lane, float bx, float by, int from, int to, int step) {
     int best = from, id;
@@ -127,6 +129,19 @@ static int gt4_nearest(Con *con, int lane, float bx, float by, int from, int to,
     }
     return best;
 }
+/* the course point at d in the lane and the unit left of the course's direction there (from d - 2 to d + 2) */
+static int gt4_course_at(Con *con, int lane, int d, int *id, float *x, float *y, float *z, float *a, float *lx, float *ly) {
+    int i2;
+    float x0, y0, x1, y1, zz, aa;
+    if (func_0034C5E0(con, id, x, y, z, a, d, lane) == 0) return 0;
+    if (func_0034C5E0(con, &i2, &x0, &y0, &zz, &aa, d - 2, lane) == 0) return 0;
+    if (func_0034C5E0(con, &i2, &x1, &y1, &zz, &aa, d + 2, lane) == 0) return 0;
+    float fx = x1 - x0, fy = y1 - y0, n = __builtin_sqrtf(fx * fx + fy * fy);
+    if (n < 0.01f) return 0;
+    *lx = -fy / n;
+    *ly = fx / n;
+    return 1;
+}
 static void gt4_back_row(Con *con, Race *race, int slot, int *point, float *px, float *py, float *pz, float *pa) {
     int l = slot & 1, r = slot >> 1;
     I128 a = func_003952C0(race->m80, l + 2), b = func_003952C0(race->m80, l + 4);
@@ -136,13 +151,41 @@ static void gt4_back_row(Con *con, Race *race, int slot, int *point, float *px, 
     int length = (int)DynamicsConductor__GetCourseLength(con) - 21;
     int d = gt4_nearest(con, lane, bx, by, -length, length, 8);
     d = gt4_nearest(con, lane, bx, by, d - 8, d + 8, 1);
-    d -= (int)((float)(r - 2) * gap + 0.5f);
     int id;
-    float x, y, z, ang;
-    if (func_0034C5E0(con, &id, &x, &y, &z, &ang, d, lane) == 0) return;
-    gt4_dbg("grid: slot %d lane %d at %d m (row gap %.1f m): %.1f %.1f %.1f, %.2f rad (was %.1f %.1f %.1f, %.2f)", slot, lane, d, gap, x, y,
-            z, ang, *px, *py, *pz, *pa);
+    float x, y, z, ang, lx, ly, side = 0.0f;
+    if (gt4_course_at(con, lane, d, &id, &x, &y, &z, &ang, &lx, &ly))
+        side = (bx - x) * lx + (by - y) * ly;
+    d -= (int)((float)(r - 2) * gap + 0.5f);
+    if (!gt4_course_at(con, lane, d, &id, &x, &y, &z, &ang, &lx, &ly)) {
+        if (func_0034C5E0(con, &id, &x, &y, &z, &ang, d, lane) == 0) return;
+        lx = ly = side = 0.0f;
+    }
+    x += side * lx;
+    y += side * ly;
+    gt4_dbg("grid: slot %d lane %d at %d m (row gap %.1f m, side %.1f m): %.1f %.1f %.1f, %.2f rad (was %.1f %.1f %.1f, %.2f)", slot, lane,
+            d, gap, side, x, y, z, ang, *px, *py, *pz, *pa);
     *point = id; *px = x; *py = y; *pz = z; *pa = ang;
+}
+
+
+/* GT4 port: grid > 6 cars: a rolling start (modes 2..5) sets the cars out in one file, each the conductor's
+   spacing (20 m) behind the one before, so the last of a big grid starts hundreds of metres back. Two
+   columns instead, as a standing grid: each car half the spacing behind the one before, alternating between
+   course lanes 1 and 2 and told to keep to its lane (so the field holds formation until the start). The lead
+   car's distance and the spacing come from the conductor's start query (vtable +0xF0) for slots 0 and 1. */
+struct VEntryStart { short d, i; void (*f)(char *, int, int *, int *, int *); };
+static int gt4_roll_distance(Con *con, Race *race, int slot, int distance) {
+    int d0 = 0, d1 = 0, have = 0, i, n = *(int *)((char *)con + 0xF8A0); /* the race's cars */
+    if (n > GT4_GRID_MAX) n = GT4_GRID_MAX;
+    for (i = 0; i < n && have != 3; i++) {
+        int sl = race->m60->e[i]->m3444, m = 0, d = 0, sp = 0;
+        if (sl != 0 && sl != 1) continue;
+        VEntryStart *v = (VEntryStart *)(con->vtbl + 0xF0);
+        v->f((char *)con + v->d, i, &m, &d, &sp);
+        if (sl == 0) { d0 = d; have |= 1; } else { d1 = d; have |= 2; }
+    }
+    if (have != 3 || d0 - d1 <= 0) return distance;
+    return d0 - slot * (d0 - d1) / 2;
 }
 
 extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int arg4, int arg5, int index, int mode,
@@ -245,6 +288,12 @@ extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int ar
     state->m4B1 = 0; state->m5C2 = 0; state->m5C1 = 0; state->m4B8 = 0;
     state->m64E = -1; state->m64F = -1; state->m64C = 0;
     state->m62C = 0; state->m62D = 0;
+    int rollLane = -1; /* GT4 port: grid > 6 cars, rolling start: the car's column */
+    if (gt4_grid_on() && (unsigned)(mode - 2) < 4 && con->mCBDE != 1) {
+        int slot = race->m60->e[index]->m3444;
+        distance = gt4_roll_distance(con, race, slot, distance);
+        rollLane = 1 + (slot & 1);
+    }
     int length = (int)DynamicsConductor__GetCourseLength(self->con);
     if (distance > 0) {
         lap = 1;
@@ -259,7 +308,12 @@ extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int ar
         lane = func_0046B108(con->mDA50, vx(v), -vx(vhi(v)), 0.0f);
     }
     if ((unsigned)(mode - 1) < 5) {
-        int r = func_0034C5E0(con, &point, &px, &py, &pz, &pa, distance, con->mCBDE == 1 ? lane : -1);
+        int r = 0;
+        if (rollLane >= 0) { /* GT4 port: the column's lane, when the course has it here */
+            r = func_0034C5E0(con, &point, &px, &py, &pz, &pa, distance, rollLane);
+            if (r == 0) rollLane = -1;
+        }
+        if (rollLane < 0) r = func_0034C5E0(con, &point, &px, &py, &pz, &pa, distance, con->mCBDE == 1 ? lane : -1);
         if (r == 0) mode = 0;
         else if (r < 0) invalid = 1;
     } else if ((unsigned)(mode - 6) < 2) {
@@ -334,7 +388,7 @@ extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int ar
     state->m4B7 = func_0034C760(con, index);
     state->m4AF = index + 1;
     if ((unsigned)(mode - 2) < 4) {
-        chosen = 6;
+        chosen = rollLane >= 0 ? rollLane : 6;
     } else if (mode != 8) {
         if (con->mCBDE == 1) chosen = lane;
         else if (state->m466 == 0) chosen = 7;
