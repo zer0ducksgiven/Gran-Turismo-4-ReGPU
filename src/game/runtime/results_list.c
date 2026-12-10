@@ -155,6 +155,12 @@ int gt4_res_number(void *shape, char *ctx)
     *(float *)(g_rl_font_manager + 0x24) = 0.8f;
     *(float *)(g_rl_font_manager + 0x28) = 0.8f;
     g_rl_font_pos(g_rl_font, n >= 10 ? 2.0f : 0.0f, 0.0f, 0.0f); /* (two digits: clear of the table's edge) */
+    /* the font cuts its place to whole pixels, and the movie's own place is on one give or take the
+       matrix's rounding: cut as it is, the numbers shook a pixel from picture to picture */
+    for (i = 8; i <= 12; i += 4) {
+        float *v = (float *)(g_rl_font + i);
+        *v = (float)(int)(*v + 0.5f) + 0.25f;
+    }
     g_rl_font_print(g_rl_font, "%d", n);
     I(g_rl_font, 4) = 0;
     g_rl_font_end(g_rl_font);
