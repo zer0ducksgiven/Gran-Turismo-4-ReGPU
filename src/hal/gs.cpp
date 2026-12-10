@@ -1029,6 +1029,101 @@ void GsPacked(int reg, uint64_t lo, uint64_t hi)
 // rectangle the renderer has drawn, what it drew there last (a few frames late) is read instead
 // of the bytes last uploaded (the sun's visibility test in a race, read back every frame).
 bool SyncReadback(std::unique_lock<std::mutex>& lock, uint32_t sbp);
+
+// GT4's light flares: each frame every lamp (and the sun) draws a 10 x 10 test patch at its own depth
+// into the scene (an untextured sprite writing alpha alone, Z test GEQUAL), its share that passed goes
+// to pixel k of a small target (a 1 x 1 sprite there, straight after the patch), and the game reads
+// that target back and draws each flare that bright. The patch sits right at the lamp's fixture, so
+// the test drops out for single frames as the view moves (on the PS2 as well: about as often), and the
+// flares blink. Here a flare comes up at once but goes down at most kFlareStep a frame: each lamp of
+// this frame takes the previous frame's value of the lamp whose patch was nearest, less the step, if
+// that is more. A one-frame dropout dims a flare instead of switching it off. GT4_FLARE_HOLD=0: as
+// the game has it.
+constexpr unsigned kFlareStep = 0x20;
+struct FlarePair { uint32_t bp; int x, y; float mx, my; }; // a test patch's centre and its 1 x 1 sprite
+struct FlareScan
+{
+    bool on = false;                  // a flare readback held lately: frame closes keep their pairs
+    uint64_t at = 0;                  // g_frameNumber of the last flare readback
+    float mx = -1e9f, my = -1e9f;     // the last patch not yet followed by its sprite
+    std::vector<FlarePair> carry;     // pairs of frames closed since the last readback
+    void Scan(const std::vector<hal::GsPrim>& prims, std::vector<FlarePair>& out)
+    {
+        for (const hal::GsPrim& p : prims)
+        {
+            if (p.type != 6 || p.count < 2)
+                continue;
+            const float dx = std::fabs(p.v[1].x - p.v[0].x), dy = std::fabs(p.v[1].y - p.v[0].y);
+            if (!((p.prim >> 4) & 1) && ((p.test >> 16) & 1) && ((p.test >> 17) & 3) == 2 && uint32_t(p.frame >> 32) == 0x00FFFFFFu && dx <= 64 && dy <= 64)
+                mx = (p.v[0].x + p.v[1].x) * 0.5f, my = (p.v[0].y + p.v[1].y) * 0.5f;
+            else if (dx <= 1.01f && dy <= 1.01f && mx > -1e8f) // (the reductions' last step is one too: FlareHold keeps the result target's)
+                out.push_back({ uint32_t(p.frame & 0x1FF) * 32, int(std::floor((p.v[0].x + p.v[1].x) * 0.5f)), int(std::floor((p.v[0].y + p.v[1].y) * 0.5f)), mx, my });
+        }
+    }
+} g_flare;
+// FinishBuilding: a frame closing between the patches and the readback takes its pairs with it
+void FlareKeep(const std::vector<hal::GsPrim>& prims)
+{
+    if (!g_flare.on)
+        return;
+    if (g_frameNumber - g_flare.at > 8) // (no flare readback lately: out of the race)
+    {
+        g_flare.on = false, g_flare.carry.clear();
+        return;
+    }
+    if (g_flare.carry.size() < 4096)
+        g_flare.Scan(prims, g_flare.carry);
+}
+void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h, uint32_t spsm)
+{
+    static const bool on = !getenv("GT4_FLARE_HOLD") || atoi(getenv("GT4_FLARE_HOLD")) != 0;
+    if (!on || spsm != 0 || w * h > 64 * 8 || size_t(end - out) < size_t(w) * h * 4)
+        return;
+    static std::vector<float> prevXY, xy; // x, y of each pixel's lamp (-1e9: none)
+    static std::vector<uint8_t> prevV;
+    if (g_frameNumber - g_flare.at > 8) // a new scene: nothing held from the last one
+        prevXY.clear(), prevV.clear();
+    const size_t n = size_t(w) * h;
+    xy.assign(n * 2, -1e9f);
+    std::vector<FlarePair> pairs = std::move(g_flare.carry);
+    g_flare.carry.clear();
+    g_flare.Scan(g_building.prims, pairs);
+    bool any = false;
+    for (const FlarePair& f : pairs)
+    {
+        const int px = f.x - int(sx), py = f.y - int(sy);
+        if (f.bp == sbp && px >= 0 && py >= 0 && uint32_t(px) < w && uint32_t(py) < h)
+            xy[(size_t(py) * w + px) * 2] = f.mx, xy[(size_t(py) * w + px) * 2 + 1] = f.my, any = true;
+    }
+    if (!any) // (not the flares' test: nothing kept)
+    {
+        prevXY.clear(), prevV.clear();
+        return;
+    }
+    g_flare.on = true, g_flare.at = g_frameNumber;
+    std::vector<uint8_t> v(n, 0);
+    for (size_t k = 0; k < n; k++)
+    {
+        const float x = xy[k * 2], y = xy[k * 2 + 1];
+        if (x < -1e8f)
+            continue;
+        unsigned held = 0;
+        float bd = 48.0f * 48.0f;
+        for (size_t j = 0; j < prevV.size() && j * 2 + 1 < prevXY.size(); j++)
+        {
+            const float ox = prevXY[j * 2], oy = prevXY[j * 2 + 1];
+            const float d = (ox - x) * (ox - x) + (oy - y) * (oy - y);
+            if (ox > -1e8f && d < bd)
+                bd = d, held = prevV[j] > kFlareStep ? prevV[j] - kFlareStep : 0;
+        }
+        uint8_t& r = out[k * 4]; // (the result is in red)
+        if (held > r)
+            r = uint8_t(held);
+        v[k] = r;
+    }
+    prevXY.swap(xy), prevV.swap(v);
+}
+
 void GsReadback(uint8_t* dst, uint32_t qwc)
 {
     std::unique_lock lock(g_mutex);
@@ -1073,6 +1168,7 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
             memcpy(dst, &px, bytes);
             dst += bytes;
         }
+    FlareHold(end - size_t(qwc) * 16, end, sbp, sx, sy, w, h, spsm);
 }
 
 std::vector<GsReadbackRect> GsReadbackRects()
@@ -1352,6 +1448,7 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
 // The frame being built goes to the renderer (g_mutex held)
 void FinishBuilding(std::unique_lock<std::mutex>& lock)
 {
+    FlareKeep(g_building.prims);
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
     // Four frames at most: a renderer slower than the game (a loaded machine, ~2.6M primitives a

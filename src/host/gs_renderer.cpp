@@ -70,7 +70,7 @@ const char* kShader = R"(
 cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; float4 m7; };
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
-Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target and the CLUT target
+Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target, or of a target read as a texture (m6.z 2)
 Texture2D abc : register(t3);
 Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the draw (its alpha bit 7)
 SamplerState samp : register(s0);
@@ -139,9 +139,17 @@ float4 Texel(int2 tc) {
 }
 // One GS texel of a render target bound whole: CLAMP within TW x TH, read at the GS pixel's first
 // target sample (m3.xy target samples per GS pixel)
+// A target texel's alpha from its alpha bytes (abi, m6.z 2) where the target holds 1.0 (0x80 and up):
+// the target keeps 1.0 at most, the GS the byte (up to 0xFF, 2.0). A byte under 0x80 there (alpha
+// bytes not kept by some path) leaves 1.0.
+float4 FbAlpha(float4 t, float ab) {
+    if (m6.z > 1.5 && t.a > 254.5 / 255.0) t.a = max(ab * (255.0 / 128.0), 1.0);
+    return t;
+}
 float4 FbTexel(int2 tc) {
     uint x = GsWrap(tc.x, uint(m1.x), uint(m3.z) & 3, uint(m4.x), uint(m4.y)), y = GsWrap(tc.y, uint(m1.y), uint(m3.z) >> 2, uint(m4.z), uint(m4.w));
-    return tex.Load(int3(x * uint(m3.x), y * uint(m3.y), 0));
+    const int3 at = int3(x * uint(m3.x), y * uint(m3.y), 0);
+    return FbAlpha(tex.Load(at), m6.z > 1.5 ? abi.Load(at).r : 0.0);
 }
 // A texel of a UI texture drawn s times larger (UpscaledFor; m6.x): tc in its texels, CLAMP applied
 // to the GS texel it lies in (clamps hold to the GS texels' outer edges, repeats keep the place within one).
@@ -175,8 +183,8 @@ float4 Sampled(float2 uv, float q) {
     float lod = m5.z > 0.5 ? m5.w : log2(1.0 / max(abs(q), 1e-30)) * exp2(m0.w) + m5.w;
     bool bilinear = lod <= 0.0 ? m5.x > 0.5 : m5.y > 0.5;
     if (m6.z > 0.5) { // a render target bound whole (m6.xy: its GS size, the UVs' unit)
-        if (!bilinear)
-            return tex.Sample(samp, uv); // at the target's own scale: an upscaled copy keeps its detail
+        if (!bilinear) // at the target's own scale: an upscaled copy keeps its detail
+            return FbAlpha(tex.Sample(samp, uv), m6.z > 1.5 ? abi.Sample(samp, uv).r : 0.0);
         if (m7.x > 0.5) { // clarity: filtered at the target's own resolution, over the sample's footprint
             float2 dim = m6.xy * m3.xy;
             float2 d = clamp(float2(abs(g_dx.x) + abs(g_dy.x), abs(g_dx.y) + abs(g_dy.y)) * dim, 1.0, 4.0);
@@ -194,7 +202,10 @@ float4 Sampled(float2 uv, float q) {
             float4 acc = 0;
             for (int ty = 0; ty < n.y; ty++)
                 for (int tx = 0; tx < n.x; tx++)
-                    acc += tex.SampleLevel(sampL, clamp(uv * dim + ((float2(tx, ty) + 0.5) / float2(n) - 0.5) * d, lo, hi) / dim, 0);
+                {
+                    const float2 at = clamp(uv * dim + ((float2(tx, ty) + 0.5) / float2(n) - 0.5) * d, lo, hi) / dim;
+                    acc += FbAlpha(tex.SampleLevel(sampL, at, 0), m6.z > 1.5 ? abi.SampleLevel(sampL, at, 0).r : 0.0);
+                }
             return acc / float(n.x * n.y);
         }
         float2 f = uv * m6.xy - 0.5;
@@ -299,7 +310,8 @@ PO ps(P i) {
     o.c = c;
     if (m7.w > 0.5) { // BlendFloors: the GS blend on bytes, the target's colour from its copy (dstc)
         const uint code = uint(m7.w) - 1u, sel = code & 255u;
-        const float4 dst = dstc.Load(int3(i.p.xy, 0));
+        const bool cd = (sel & 3u) == 1u || ((sel >> 2) & 3u) == 1u || ((sel >> 6) & 3u) == 1u || (((sel >> 4) & 3u) == 1u && !(code & 256u));
+        const float4 dst = cd ? dstc.Load(int3(i.p.xy, 0)) : float4(0, 0, 0, 0); // (BlendFromCs: no copy bound)
         const float3 Cs = floor(o.c.rgb * 255.0 + 0.5), Cd = floor(dst.rgb * 255.0 + 0.5);
         const float As = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0), Ad = (code & 256u) ? 128.0 : floor(dst.a * 128.0 + 0.5);
         const float3 A = (sel & 3u) == 0u ? Cs : (sel & 3u) == 1u ? Cd : float3(0, 0, 0);
@@ -1917,6 +1929,19 @@ bool BlendFloors(unsigned blend)
     return (a == 1 && b == 2 && d != 0) || (a == 2 && b == 1 && d == 1);
 }
 
+// A blend made of Cs alone (A, B, D each Cs or 0; C As or FIX): Cs C, Cs (1 + C), Cs (1 - C). The blend
+// unit clamps the source alpha and the blend factor to 1, where the GS takes As and FIX up to 0xFF
+// (2.0): GT4's light flares read back how much of each lamp's test patch survived the depth test as
+// Cs As >> 7 with As up to 0xFF, and a visible lamp gave 0x7F instead of 0xFD (flares half bright, their
+// steps coarse). No target colour is read, so the shader does it exactly without a copy.
+bool BlendFromCs(unsigned blend)
+{
+    if (!(blend & 0x100))
+        return false;
+    const unsigned a = std::min(blend & 3, 2u), b = std::min((blend >> 2) & 3, 2u), c = (blend >> 4) & 3, d = std::min((blend >> 6) & 3, 2u);
+    return a != 1 && b != 1 && d != 1 && c != 1 && a != b;
+}
+
 // key: blend | ztst << 12 | zwrite << 14 | mask << 15
 D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
 {
@@ -2371,9 +2396,9 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
 // onto itself half a texel over, filtered, and alpha passes reading their own alpha) reads a copy
-// made just before it; a resource cannot be read and written by one draw. Its ab plane is not
-// copied: what reads alpha bytes as data reads them from the target itself.
-Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* box = nullptr)
+// made just before it; a resource cannot be read and written by one draw. Its ab plane is copied
+// only for a draw reading the target as a texture (withAb); others read alpha bytes from the target itself.
+Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* box = nullptr, bool withAb = false)
 {
     const D3D12_RESOURCE_DESC want = t.tex->GetDesc();
     // sizes of grown targets nothing has copied for 10 s go once the frames in flight are done with
@@ -2388,6 +2413,8 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
             {
                 g_r.uploads[g_r.frame].push_back(it->second.t.tex);
                 g_r.deadSrv[g_r.frame].push_back(it->second.t.srv);
+                if (it->second.t.ab)
+                    g_r.uploads[g_r.frame].push_back(it->second.t.ab), g_r.deadSrv[g_r.frame].push_back(it->second.t.abSrv);
                 it = g_r.selfCopies.erase(it);
             }
             else
@@ -2415,6 +2442,21 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
     else
         g_cnt.worked = true, g_cnt.copies++, list->CopyResource(c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80)
+    if (withAb && !box)
+    {
+        if (!c.ab)
+        {
+            c.ab = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8_UNORM);
+            c.abState = D3D12_RESOURCE_STATE_COPY_DEST;
+            c.abSrv = AllocSrv();
+            MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
+        }
+        AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AbTransition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+        g_cnt.worked = true, g_cnt.copies++, list->CopyResource(c.ab.Get(), t.ab.Get());
+        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    }
     c.w = t.w, c.h = t.h;
     return c;
 }
@@ -2607,10 +2649,13 @@ UINT UpscaledFor(const hal::GsTexture& tx, uint64_t tex0, UINT baseSrv, ID3D12Gr
 
 // the colour bytes as floats (MakeVertex): tables of the same divisions. (Out here, not a static
 // in the function: MSVC checks a function's statics through thread-local storage at every call.)
+// Alpha 0x80 is 1.0 and goes on to 0xFF (2.0) as on the GS: its alpha test, the modulate and the byte
+// written take the whole of it (the blend unit clamps its factor to 1 itself). Capped at 1.0, GT4's
+// light flares' test patches (alpha 0xFF) read back half visible.
 const struct ByteF
 {
     float c[256], a[256];
-    ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = std::min(1.0f, float(i) / 128.0f); }
+    ByteF() { for (int i = 0; i < 256; i++) c[i] = float(i) / 255.0f, a[i] = float(i) / 128.0f; }
 } g_byteF;
 
 // s, sy: Scale() and ScaleY(). (Inlined: called, its result went back through memory, field by
@@ -3874,13 +3919,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // TEST.DATE reads the target's alpha bit 7 from a copy too (GT4's car thumbnails: the
             // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
             const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
-            const bool shaderBlend = blend && p0.type == 6 && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF));
+            // BlendFromCs: the shader blends on its own (no copy of the target), keeping As and FIX above 0x80
+            const bool fromCs = blend && BlendFromCs(0x100 | unsigned(p0.alpha & 0xFF));
+            const bool shaderBlend = blend && ((p0.type == 6 && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))) || fromCs);
+            const bool needDst = shaderBlend && !fromCs; // the shader's blend reads Cd or Ad from a copy
             // A draw reading its own target where it draws (DATE, the shader's blend) gets a copy of only
             // the box its primitives cover, made once the run is known: whole-target copies were most of
             // the showroom's GPU time. One reading it as a texture (selfTex) can read anywhere: all of it.
             static const bool fullCopies = getenv("GT4_SELFCOPY_FULL") != nullptr; // GT4_SELFCOPY_FULL=1: whole copies (to compare)
-            const bool dcBox = (date || shaderBlend) && !selfTex && !fullCopies;
-            Target* dc = selfTex || ((date || shaderBlend) && fullCopies) ? &SelfCopy(t, list) : nullptr;
+            const bool dcBox = (date || needDst) && !selfTex && !fullCopies;
+            Target* dc = selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, nullptr, selfTex) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             if (dc)
                 Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -3900,6 +3948,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 AbTransition(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             if (mc)
                 Transition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), AbTransition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            // a target read as a texture: its alpha bytes too (t2), for alphas above 0x80 (the target holds
+            // 1.0 at most). GT4's light flares copy and reduce each lamp's test patch, alpha 0xFF where it
+            // passed, and use the result as As in Cs As >> 7.
+            Target* fbAb = fb && !mi && fb->ab && ((p0.tex0 >> 20) & 0x3F) == 0 ? fb : nullptr; // (PSMCT32 reads: 16 and 24 bit alpha comes from TEXA)
+            if (fbAb)
+                AbTransition(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
                      : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
@@ -4092,9 +4146,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 list->RSSetScissorRects(1, &rect);
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(srv));
                 list->SetGraphicsRootDescriptorTable(2, SrvGpu(srv1));
-                list->SetGraphicsRootDescriptorTable(3, SrvGpu(mi ? mi->abSrv : 0));
+                list->SetGraphicsRootDescriptorTable(3, SrvGpu(mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0));
                 list->SetGraphicsRootDescriptorTable(4, SrvGpu(mc ? mc->abSrv : 0));
-                list->SetGraphicsRootDescriptorTable(5, SrvGpu(date || shaderBlend ? dc->srv : 0));
+                list->SetGraphicsRootDescriptorTable(5, SrvGpu(date || needDst ? dc->srv : 0));
                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
                                               sizeof(Vertex) };
                 list->IASetVertexBuffers(0, 1, &vbv);
@@ -4143,7 +4197,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               float(p0.tex1 & 1), float(int32_t(uint32_t(p0.tex1 >> 32) << 20) >> 20) / 16.0f,
                                               // m6: a render target bound whole: its GS size (the UVs' unit), on; TEST.DATE (1 + DATM). Else
                                               // x: a UI texture's scale (UpscaledFor)
-                                              fb ? float(fb->w) : uiScale, float(fb ? fb->h : kTargetH), fb ? 1.0f : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
+                                              fb ? float(fb->w) : uiScale, float(fb ? fb->h : kTargetH), fb ? (fbAb ? 2.0f : 1.0f) : 0.0f, date ? 1.0f + float((p0.test >> 15) & 1) : 0.0f,
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
                                               GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (((p0.alpha >> 32) & 0xFF) << 9)) : FloorBias(eq, p0.alpha) };
                     list->SetGraphicsRoot32BitConstants(0, kConsts, consts, 0);
