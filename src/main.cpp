@@ -743,18 +743,11 @@ ProfSlot g_prof[1 << 16];
 DWORD g_profTotal = 0, g_profWait = 0;
 // GT4_PROF_CALLER=1: a sample in memcpy counts at its caller instead (the first return address on the
 // stack that follows a call), so the copies show who makes them
-extern "C" unsigned gt4_ee_add(unsigned, unsigned), gt4_ee_mul(unsigned, unsigned), gt4_ee_div(unsigned, unsigned), gt4_ee_sqrt(unsigned);
 DWORD ProfCaller(const CONTEXT& c, DWORD eip)
 {
-    // GT4_PROF_CALLER=2: also the EE float helpers (soft div/sqrt/add/mul), so their callers show
-    static const char* env = getenv("GT4_PROF_CALLER");
-    static const bool on = env != nullptr, ee = env && env[0] == '2';
+    static const bool on = getenv("GT4_PROF_CALLER") != nullptr;
     const DWORD mc = DWORD(uintptr_t(&memcpy));
-    static const DWORD eeA[4] = { DWORD(uintptr_t(&gt4_ee_add)), DWORD(uintptr_t(&gt4_ee_mul)), DWORD(uintptr_t(&gt4_ee_div)), DWORD(uintptr_t(&gt4_ee_sqrt)) };
-    bool hit = on && eip >= mc && eip < mc + 0x400;
-    for (int k = 0; ee && !hit && k < 4; k++)
-        hit = eip >= eeA[k] && eip < eeA[k] + 0x300;
-    if (!hit)
+    if (!on || eip < mc || eip >= mc + 0x400)
         return eip;
     const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c.Esp));
     for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, 4); j++)
