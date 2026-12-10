@@ -19,13 +19,21 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 
 ## Screenshots
 
-Captured from the port on 3 Dec 2026 at render scale 3 (internal 1920x1344), AI driving.
+Captured from 0.4.4 on 10 Dec 2026 at render scale 4 (internal 2560x1792), AI driving.
 
-![Capri: Rings of Amalfi](docs/screenshots/capri.jpg)
+![Nürburgring Nordschleife](docs/screenshots/nurburgring.jpg)
 
-| Deep Forest Raceway | Grand Canyon (dirt) |
+| Circuit de la Sarthe | Grand Canyon (dirt) |
 |---|---|
-| ![Deep Forest Raceway](docs/screenshots/deep-forest.jpg) | ![Grand Canyon](docs/screenshots/grand-canyon.jpg) |
+| ![Circuit de la Sarthe](docs/screenshots/sarthe.jpg) | ![Grand Canyon](docs/screenshots/grand-canyon.jpg) |
+
+Extended Grid, 16 cars at Fuji Speedway:
+
+![A 16-car race at Fuji Speedway](docs/screenshots/extended-grid.jpg)
+
+Ultrawide (21:9) at Special Stage Route 5:
+
+![Route 5 in 21:9](docs/screenshots/ultrawide.jpg)
 
 ## Status
 
