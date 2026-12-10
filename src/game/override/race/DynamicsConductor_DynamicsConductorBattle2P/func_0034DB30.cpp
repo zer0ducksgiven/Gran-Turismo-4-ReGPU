@@ -89,6 +89,7 @@ unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its histor
    (no tag: a PS2 replay, 60 Hz). */
 int gt4port_replay_div = 1;
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
+int gt4_phys_car_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_AI_FULL=1 keeps every car at the full rate */
 void gt4port_replay_rate_load(const char *replay) throw();
 void gt4_phys_replay_log(int div) throw(); /* hal/phys_trace.cpp */
 void gt4port_replay_rate_save(char *replay) throw();
@@ -152,6 +153,44 @@ static void set_dt(Conductor *self, int first, int n) {
     gt4port_phys_div = keep;
 }
 
+/* GT4 port: grid > 6 cars: the computer cars run fewer physics ticks than the player's car (car 0):
+   two a frame (120 Hz) when the frame has an even count, else one. 16 cars at 360 Hz cost
+   over twice the 6-car race's physics, which put the game thread past a 60 Hz frame on the
+   heavier courses (Route 5, Motegi). Car k of a frame's div ticks runs on the ticks k % step == 0
+   (step = div / its count), so its first tick is the frame's first, as the player's; inside a car's
+   pass the globals are that car's: gt4port_phys_div its count, _tick its own tick, _last its own
+   last, _step the frame ticks between its own (func_00369DE8's history). Between the car passes
+   (the collision, which sums each car's contacts over the frame's ticks) they are the frame's. */
+int gt4port_phys_step = 1;
+static int g_car_div = 1; /* the computer cars' ticks this frame (= div: all alike) */
+static inline int car_div(int i, int div) { return i == 0 ? div : g_car_div; }
+static inline int car_runs(int i, int k, int div) { return k % (div / car_div(i, div)) == 0; }
+static inline void car_ctx(int i, int k, int div) {
+    const int d = car_div(i, div), step = div / d;
+    gt4port_phys_div = d;
+    gt4port_phys_tick = k / step;
+    gt4port_phys_last = k / step == d - 1;
+    gt4port_phys_step = step;
+}
+static inline void frame_ctx(int k, int div) {
+    gt4port_phys_div = div;
+    gt4port_phys_tick = k;
+    gt4port_phys_last = k == div - 1;
+    gt4port_phys_step = 1;
+}
+/* each car's pass on tick k, for the cars that run on it */
+#define CARS(body) do { for (i = first; i < n; i++) { if (!car_runs(i, k, div)) continue; car_ctx(i, k, div); body; } frame_ctx(k, div); } while (0)
+
+/* each car's step for its share of the frame's ticks */
+static void set_dt_cars(Conductor *self, int first, int div) {
+    int keep = gt4port_phys_div;
+    for (int i = first; i < self->count; i++) {
+        gt4port_phys_div = car_div(i, div);
+        func_003658A0(func_0034C190(self, i));
+    }
+    gt4port_phys_div = keep;
+}
+
 static inline VEntry *ventry(Conductor *self, int off) {
     return (VEntry *)(self->vtbl + off);
 }
@@ -188,6 +227,9 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     if (solitary || div < 1 || func_003C0E78(self->race))
         div = 1;
 
+    g_car_div = div;
+    if (self->count > GT4_GRID_GAME && div > 1 && !solitary && gt4_phys_car_div_env())
+        g_car_div = div % 2 == 0 ? 2 : 1;
     if (func_003C0E78(self->race))
         func_003F1148(self);
     {
@@ -254,8 +296,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             gt4port_phys_tick = k;
             gt4port_phys_last = k == div - 1;
             gt4port_phys_serial++;
-            for (i = first; i < n; i++)
-                func_00357700(func_0034C190(self, i)); /* (its frame-counted part on tick 0 only) */
+            CARS(func_00357700(func_0034C190(self, i))); /* (its frame-counted part on its first tick only) */
             if (k == 0) {
                 if (div > 1)
                     set_dt(self, first, 1);
@@ -264,18 +305,17 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 for (i = first; i < n; i++)
                     func_0035D1D0(func_0034C190(self, i));
                 if (div > 1)
-                    set_dt(self, first, div);
+                    set_dt_cars(self, first, div);
             }
-            for (i = first; i < n; i++)
-                func_003F7EA8(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_00351778(func_0034C190(self, i));
+            CARS(func_003F7EA8(func_0034C190(self, i)));
+            CARS(func_00351778(func_0034C190(self, i)));
             /* the aids (func_003F79A0: func_003F9D00, func_003F94C0, func_003F9870) scale the throttle
                and each wheel's +0x64 in place, from values set once a frame: each tick starts them
                from the first tick's */
-            for (i = first; i < n && div > 1; i++) {
+            if (div > 1)
+            CARS({
                 char *car = (char *)func_0034C190(self, i);
-                if (k == 0) {
+                if (gt4port_phys_tick == 0) {
                     throttle[i] = F_SUB(car, 0x494);
                     for (int w = 0; w < 4; w++)
                         wheel[i][w] = *(f32 *)(car + 0x164 + w * 0xEC + 0x64);
@@ -284,13 +324,10 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                     for (int w = 0; w < 4; w++)
                         *(f32 *)(car + 0x164 + w * 0xEC + 0x64) = wheel[i][w];
                 }
-            }
-            for (i = first; i < n; i++)
-                func_003F79A0(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_003535B0(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_003F38D8(func_0034C190(self, i));
+            });
+            CARS(func_003F79A0(func_0034C190(self, i)));
+            CARS(func_003535B0(func_0034C190(self, i)));
+            CARS(func_003F38D8(func_0034C190(self, i)));
             if (k == 0) {
             for (i = first; i < n; i++)
                 func_00350308(func_0034C190(self, i));
@@ -312,20 +349,14 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 DynamicsConductor__processCollision_Solitaire(self, 1);
             if (!solitary && k == div - 1)
                 func_003F4638(self);
-            for (i = first; i < n; i++)
-                func_003F28B8(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_00344420(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_00344458(func_0034C190(self, i));
-            for (i = first; i < n; i++)
-                func_00369888(func_0034C190(self, i));
+            CARS(func_003F28B8(func_0034C190(self, i)));
+            CARS(func_00344420(func_0034C190(self, i)));
+            CARS(func_00344458(func_0034C190(self, i)));
+            CARS(func_00369888(func_0034C190(self, i)));
             gt4port_phys_half = div > 1 ? 1 : 0;
-            for (i = first; i < n; i++)
-                func_00344530(func_0034C190(self, i));
+            CARS(func_00344530(func_0034C190(self, i)));
             gt4port_phys_half = 0;
-            for (i = first; i < n; i++)
-                func_00352EA0(func_0034C190(self, i));
+            CARS(func_00352EA0(func_0034C190(self, i)));
             gt4_phys_tick_log(func_0034C190(self, first), k);
             }
             /* --- once a frame, after the physics (with the frame's step) --- */

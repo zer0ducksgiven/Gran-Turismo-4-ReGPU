@@ -113,3 +113,11 @@ void *gt4_grid_item(void *p)
     d = (unsigned)(q - items);
     return (unsigned char *)gt4_grid_slot(g_conductor, 0xDA78, 0x4F0, (int)(d / 0x4F0u)) + d % 0x4F0u;
 }
+
+/* The extra car icon slots' buffers (race CarIconMaker__render): game heap, aligned like the race's
+   own (func_00393700). Here rather than in the override, which keeps the game's allocator
+   prototypes as the imported code has them. */
+extern int func_00575E60(int align, int size);
+extern void func_00575DA0(int p);
+int gt4_icon_buffer_alloc(int size) { return func_00575E60(0x40, size); }
+void gt4_icon_buffer_free(int p) { func_00575DA0(p); }

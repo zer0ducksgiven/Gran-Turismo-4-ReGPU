@@ -145,6 +145,14 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
 // (the launcher's Physics rate) sets it; GT4_PHYS_DIV=n overrides it for test runs. 1: the PS2's one
 // step a frame.
 extern "C" int gt4_phys_probe_forced(void);
+// GT4_PHYS_AI_FULL=1: with more than six cars, the computer cars step at the full physics rate too
+// (default: 120 Hz, race func_0034DB30) -- for A/B tests
+extern "C" int gt4_phys_car_div_env(void)
+{
+    static const int on = GetEnvironmentVariableA("GT4_PHYS_AI_FULL", nullptr, 0) == 0;
+    return on;
+}
+
 extern "C" int gt4_phys_div_env(void)
 {
     static int div = -1;

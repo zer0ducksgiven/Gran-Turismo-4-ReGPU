@@ -13,6 +13,7 @@ extern "C" float func_00369B48(u8 *prm, int mode, float v); /* port: (s, i, v), 
 extern "C" float func_003F2650(u8 *p, int arg, float v);
 extern "C" int gt4port_phys_div;         /* func_0034DB30 */
 extern "C" unsigned gt4port_phys_serial; /* func_0034DB30: counts ticks */
+extern "C" int gt4port_phys_step;       /* func_0034DB30: frame ticks between this car's (grid > 6 cars) */
 
 /* each wheel's state at the start of its last ticks: position, velocity, force over mass */
 struct WheelHistory { u8 *st; unsigned serial; int count, head; float pos[16], vel[16], acc[16]; };
@@ -62,7 +63,7 @@ extern "C" void func_00369DE8(u8 *p, u8 *st, u8 *prm, int arg3, int mode, float 
     if (gt4port_phys_div > 1) {
         int div = gt4port_phys_div;
         WheelHistory *h = wheel_history(st);
-        if (h->count && h->serial + 1 != gt4port_phys_serial)
+        if (h->count && h->serial + (unsigned)gt4port_phys_step != gt4port_phys_serial)
             h->count = 0; /* a gap: start afresh */
         h->head = (h->head + 1) & 15;
         h->pos[h->head] = F(st, 0x94);
