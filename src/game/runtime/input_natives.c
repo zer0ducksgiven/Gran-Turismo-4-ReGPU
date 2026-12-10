@@ -222,6 +222,7 @@ static void *NewEvent(int size, void *win, void *target, u32 vtbl, u32 stamp, fl
  * (vtable 0x6695C0, buttons 1..5) and release (0x669768, buttons 1..3) events for the edges
  * of the pad's button word against the copy kept at self+0x4C+idx*16. Returns 1 when anything
  * was posted / a pad was present. */
+void gt4_page_poll(char *focused); /* grid_list.c */
 int game_252A50(char *self, int idx, void *win, void *target) __asm__("_mButtonPressEvent__structor_0");
 int game_252A50(char *self, int idx, void *win, void *target)
 {
@@ -234,6 +235,7 @@ int game_252A50(char *self, int idx, void *win, void *target)
     u32 stamp, cur, diff, edge;
     char *w;
 
+    gt4_page_poll(*(char **)((char *)win + 0x84) ? *(char **)((char *)win + 0x84) : *(char **)((char *)win + 0x88)); /* port: the Extended Grid entry list (grid_list.c): the focused widget (func_0022F2A0), else the one under the pointer */
     if (info[0] != 0)
         func_00231020(win, (float)info[2], (float)info[3]);
     /* Port: a widget that does nothing on a mouse click of its own (its button release is mWidget's:

@@ -121,3 +121,35 @@ extern int func_00575E60(int align, int size);
 extern void func_00575DA0(int p);
 int gt4_icon_buffer_alloc(int size) { return func_00575E60(0x40, size); }
 void gt4_icon_buffer_free(int p) { func_00575DA0(p); }
+
+/* The race event pages' entry list (src/hal/grid_list.c): every car's name, colour chip record and
+   time as the runner fills its six-row tables, by the same index (grid slot or rank) past the sixth. */
+extern char *func_00445450(char *entry);
+extern int func_00445AE8(char *entry, char *out16);
+static char g_noteName[GT4_GRID_MAX][0x80];
+static int g_noteChip[GT4_GRID_MAX][4];
+static int g_noteTime[GT4_GRID_MAX];
+
+void gt4_grid_note(int k, char *entry)
+{
+    const char *s;
+    int i;
+    if (k < 0 || k >= GT4_GRID_MAX || !entry)
+        return;
+    s = func_00445450(entry);
+    for (i = 0; i < 0x7F && s && s[i]; i++)
+        g_noteName[k][i] = s[i];
+    g_noteName[k][i] = 0;
+    func_00445AE8(entry, (char *)g_noteChip[k]);
+}
+void gt4_grid_note_time(int k, int t)
+{
+    if (k >= 0 && k < GT4_GRID_MAX)
+        g_noteTime[k] = t;
+}
+const char *gt4_grid_note_name(int k) { return k >= 0 && k < GT4_GRID_MAX ? g_noteName[k] : ""; }
+const int *gt4_grid_note_chip(int k) { return g_noteChip[k >= 0 && k < GT4_GRID_MAX ? k : 0]; }
+int gt4_grid_note_time_of(int k) { return k >= 0 && k < GT4_GRID_MAX ? g_noteTime[k] : 0; }
+extern char D_006187A8[];
+/* MQuickWork's backing object (the race runner's info: car count +0x478, player's slot +0x4A0) or 0 */
+char *gt4_quick_work(void) { return *(char **)D_006187A8; }

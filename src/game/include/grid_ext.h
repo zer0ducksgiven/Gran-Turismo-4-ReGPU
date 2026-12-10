@@ -35,6 +35,11 @@ static inline int gt4_grid_row(int k, int player)
     return k == player ? GT4_GRID_GAME - 1 : -1;
 }
 
+/* The race event pages' entry list (src/hal/grid_list.c): the runner's six-row table writers note
+   every car here by the same index (grid slot or rank), the sixth and past included */
+void gt4_grid_note(int k, char *entry);
+void gt4_grid_note_time(int k, int t);
+
 /* GT Mode Championship: the driver slots of the championship information (0x188 bytes each from +0x180,
    car, points and grid place kept for the whole series). 6 normally; its runner (func_00118EF0) sets
    gt4_grid_cars() while a championship runs with the grid option on. */

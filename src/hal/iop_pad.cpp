@@ -256,6 +256,13 @@ extern "C" void gt4_mouse_wheel_horizontal(int on)
     g_wheelHorizontalAt = on ? ScriptNow() : -1.0;
 }
 
+// The Extended Grid entry list (src/game/runtime/grid_list.c) polls each frame it is shown: the wheel's
+// notches scroll it then, not the pointer.
+std::atomic<double> g_listAt{ -1.0 };
+std::atomic<int> g_listWheel{ 0 };
+std::atomic<uint16_t> g_lastPressed{ 0 };
+bool ListShown() { const double at = g_listAt; return at >= 0 && ScriptNow() < at + 0.25; }
+
 uint16_t WheelButtons()
 {
     static int pending[2] = {};   // [0] vertical (+ up), [1] horizontal (+ right)
@@ -278,6 +285,11 @@ uint16_t WheelButtons()
             {
                 const bool positive = pending[axis] > 0;
                 pending[axis] += positive ? -1 : 1;
+                if (axis == 0 && ListShown())
+                {
+                    g_listWheel += positive ? -1 : 1; // wheel up: the list up
+                    continue;
+                }
                 const double at = g_wheelHorizontalAt;
                 if (axis == 0 && at >= 0 && now < at + 0.25)
                     tapBit = positive ? 7 : 5; // a horizontal list: wheel up = left, down = right
@@ -287,6 +299,34 @@ uint16_t WheelButtons()
                 break;
             }
     return tapBit >= 0 && pressing ? uint16_t(1u << tapBit) : 0;
+}
+
+// The entry list's step this frame: -1 up, +1 down, 0 none. L1 / R1 (each press, then every 0.1 s
+// after 0.4 s held) and the wheel's notches.
+extern "C" int gt4_pad_list_scroll(void)
+{
+    const double now = ScriptNow();
+    g_listAt = now;
+    static uint16_t prev = 0;
+    static double nextRepeat = 0;
+    const uint16_t cur = g_lastPressed & ((1u << 10) | (1u << 11));
+    int step = 0;
+    if (cur != prev)
+    {
+        if (cur & ~prev)
+            step = (cur & ~prev & (1u << 10)) ? -1 : 1, nextRepeat = now + 0.4;
+        prev = cur;
+    }
+    else if (cur && now >= nextRepeat)
+        step = (cur & (1u << 10)) ? -1 : 1, nextRepeat = now + 0.1;
+    if (!step)
+    {
+        const int w = g_listWheel.exchange(0);
+        step = w < 0 ? -1 : w > 0 ? 1 : 0;
+        if (w < -1 || w > 1)
+            g_listWheel += w < 0 ? w + 1 : w - 1; // (one row a frame)
+    }
+    return step;
 }
 
 // A Cross tap from the menu pointer's click (src/game/runtime/input_natives.c), held 3 frames.
@@ -646,6 +686,8 @@ void WriteReport(uint32_t socket)
     if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
     const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
+    if (socket == 0)
+        g_lastPressed = pressed;
     if (socket == 0)
     {
         NoteLook(sticks[0], sticks[1]);

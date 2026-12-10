@@ -42,6 +42,7 @@ extern "C" void func_0011A168(char *arg0, Obj *arg1, A2 *arg2) {
     it = fp->p60->head;
     if (fp->p60->count > 0) {
         do {
+            gt4_grid_note(i, (char *)it + 0x20); /* GT4 port: every car, for the entry list (src/game/runtime/grid_list.c) */
             s32 row = gt4_grid_row(i, player);
             char *nm = (char *)it + 0x20;
             if (it->f14 == 0) *(s32 *)(arg0 + 0x4A0) = i;
