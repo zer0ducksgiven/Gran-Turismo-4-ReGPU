@@ -1,17 +1,20 @@
-/* Extended Grid: the race event pages' entry list.
+/* Extended Grid: the race pages' entry list.
 
-   The quick-event script (_tmp_quick-event.ad, project RaceEventProject) lists the cars on two pages:
-   RaceEventRoot before the race and AfterRoot after it. Each has six fixed rows Grid1..Grid6 (an
-   mComposite of GridNumber and CarName, mTextFace, and ColorChip, mColorChipFace; AfterRoot adds
-   Time). onInitialize fills row i + 1 from MQuickWork.getGridCarName(i) / getColorChipInfo(i) for
-   i < numberOfEntries, which is at most six here (func_005C4368), and colours row
-   playerGridNumber + 1 (at most the sixth, func_005C4660) with Hidden::MyGridColor.
+   The race pages list the cars in six fixed rows Grid1..Grid6 (an mComposite of GridNumber and
+   CarName, mTextFace, and ColorChip, mColorChipFace):
+   - GT Mode (_tmp_quick-event.ad, RaceEventProject): RaceEventRoot before the race, AfterRoot after
+     it (with a Time column);
+   - Arcade (_tmp_quick-arcade.ad, QuickArcadeProject): ArcadeRoot, before and after, with PS, KG
+     and Tire columns (MQuickWork.getPower / getWeight / getTireType, quick_tune.ad's setTireText).
+   onInitialize fills row i + 1 from MQuickWork for i < numberOfEntries, which is at most six here
+   (func_005C4368), and colours row playerGridNumber + 1 (at most the sixth, func_005C4660) with
+   Hidden::MyGridColor.
 
-   Above six cars the rows scroll: after onInitialize (gt4_page_init, from mRootWindow__virtual_89)
-   the six rows are rewritten from the runner's notes of every car (gt4_grid_note, grid_ext.c), first
-   with the player's row in view, and L1 / R1 or the mouse wheel move the list a row
-   (gt4_page_poll, each frame of the page: it is a pointer page, the d-pad and the stick move the
-   pointer). */
+   Above six cars the rows scroll: after onInitialize of any page with such rows (gt4_page_init, from
+   mRootWindow__virtual_89) the six rows are rewritten from the runner's notes of every car
+   (gt4_grid_note, grid_ext.c), first with the player's row in view, and L1 / R1 or the mouse wheel
+   move the list a row (gt4_page_poll, each frame of the page: it is a pointer page, the d-pad and
+   the stick move the pointer). */
 #include "../include/grid_ext.h"
 
 typedef struct { int len, cap, ref, sel; } Rep;
@@ -34,11 +37,15 @@ void g_gl_245658(void *face) __asm__("_func_00245658");              /* mTextFac
 void g_gl_158A88(void *chip) __asm__("_func_00158A88");              /* mColorChipFace: rebuild */
 void *g_gl_245240(char **out, void *face) __asm__("_func_00245240"); /* mTextFace: its text */
 void g_gl_GetTimeString(int t, char *buf, int size) __asm__("_GranTurismo4__GetTimeString");
+char *g_gl_25C110(char *widget) __asm__("_func_0025C110");                 /* its project */
+char *g_gl_module_name(char *module) __asm__("_hModule__getName");
+char *g_gl_229D40(char *project, char *page, char *key) __asm__("_func_00229D40"); /* the text for key (a game string), or 0 */
 
 extern char *gt4_quick_work(void);
 extern const char *gt4_grid_note_name(int k);
 extern const int *gt4_grid_note_chip(int k);
 extern int gt4_grid_note_time_of(int k);
+extern int gt4_grid_note_stat(int k, int which);
 extern int gt4_envflag(const char *name);
 extern void gt4_dbg(const char *, ...);
 
@@ -136,6 +143,9 @@ static void set_chip(char *chip, const int *rec)
 static struct {
     char *root;                 /* the page (0: none) */
     char *grid[ROWS], *num[ROWS], *name[ROWS], *chip[ROWS], *time[ROWS];
+    char *ps[ROWS], *kg[ROWS], *tire[ROWS];     /* Arcade: power, weight, tyres */
+    float statColor[4], tireColor[3][4];        /* PS / KG as the page has them; normal, sports, racing tyres */
+    int arcade;
     char *header;               /* Car_text: the column's title, with the rows in view after it */
     char title[48];
     float nameColor[4], numColor[4], timeColor[4], myColor[4];
@@ -146,6 +156,50 @@ static void put_int(char *b, int *j, int v)
 {
     if (v >= 10) put_int(b, j, v / 10);
     b[(*j)++] = (char)('0' + v % 10);
+}
+
+static const char *const kTireName[13] = { /* quick_tune.ad's tirename_tbl */
+    "tire_short_name_Economy", "tire_short_name_Comfort", "tire_short_name_Street",
+    "tire_short_name_SprortsHard", "tire_short_name_SprortsMedium", "tire_short_name_SprortsSoft",
+    "tire_short_name_RacingSuperHard", "tire_short_name_RacingHard", "tire_short_name_RacingMedium",
+    "tire_short_name_RacingSoft", "tire_short_name_RacingSuperSoft", "tire_short_name_Dirt",
+    "tire_short_name_Snow" };
+
+/* the Arcade page's PS / KG / Tire for car k in row r (as _tmp_quick-arcade.ad's onInitialize and
+   quick_tune.ad's setTireText) */
+static void render_stats(int r, int k, int mine)
+{
+    char buf[16];
+    int j, v, t;
+    if (is(g_list.ps[r], TEXT_VT)) {
+        v = gt4_grid_note_stat(k, 0), j = 0;
+        if (v <= 0) buf[j++] = '-', buf[j++] = '-';
+        else put_int(buf, &j, v);
+        buf[j] = 0;
+        set_text(g_list.ps[r], buf);
+        set_color(g_list.ps[r], mine ? g_list.myColor : g_list.statColor);
+    }
+    if (is(g_list.kg[r], TEXT_VT)) {
+        v = gt4_grid_note_stat(k, 1), j = 0;
+        if (v < 0) buf[j++] = '-', buf[j++] = '-';
+        else put_int(buf, &j, v);
+        buf[j] = 0;
+        set_text(g_list.kg[r], buf);
+        set_color(g_list.kg[r], mine ? g_list.myColor : g_list.statColor);
+    }
+    if (is(g_list.tire[r], TEXT_VT)) {
+        const char *text = 0;
+        t = gt4_grid_note_stat(k, 2);
+        if (t >= 0 && t < 13) { /* context.translate(ArcadeRoot, key) */
+            char *key;
+            str_init(&key, kTireName[t]);
+            text = g_gl_229D40(g_gl_25C110(g_list.root), g_gl_module_name(g_list.root), (char *)&key);
+            str_release(&key);
+        }
+        set_text(g_list.tire[r], text ? text : "--");
+        if (text)
+            set_color(g_list.tire[r], g_list.tireColor[t <= 2 ? 0 : t <= 5 ? 1 : 2]);
+    }
 }
 
 static void render(void)
@@ -162,6 +216,8 @@ static void render(void)
         set_color(g_list.name[r], mine ? g_list.myColor : g_list.nameColor);
         if (is(g_list.chip[r], CHIP_VT))
             set_chip(g_list.chip[r], gt4_grid_note_chip(k));
+        if (g_list.arcade)
+            render_stats(r, k, mine);
         if (is(g_list.time[r], TEXT_VT)) { /* MUtility.GetTimeString(getGridTime(k)) */
             g_gl_GetTimeString(gt4_grid_note_time_of(k), buf, 0x40);
             buf[0x3F] = 0;
@@ -199,16 +255,19 @@ static void keep_title(char *face)
 /* mRootWindow__virtual_89, after the page's onInitialize */
 void gt4_page_init(char *root)
 {
-    const char *page = name_of(root);
+    const char *page;
     char *work;
     int r, mine, other;
-    if (!same(page, "RaceEventRoot") && !same(page, "AfterRoot")) return;
     g_list.root = 0;
     work = gt4_quick_work();
     if (!gt4_grid_on() || !work || gt4_envflag("GT4_GRID_LIST_OFF")) return;
     g_list.n = *(int *)(work + 0x478);
     g_list.player = *(int *)(work + 0x4A0);
     if (g_list.n <= ROWS || g_list.n > GT4_GRID_MAX) return;
+    /* a race's entry list: rows Grid1-Grid6 of GridNumber, CarName and ColorChip (GT Mode's
+       RaceEventRoot / AfterRoot, Arcade's ArcadeRoot) */
+    if (!is(child(child(root, "Grid1"), "CarName"), TEXT_VT)) return;
+    page = name_of(root);
     for (r = 0; r < ROWS; r++) {
         char nm[8] = { 'G', 'r', 'i', 'd', (char)('1' + r), 0 };
         g_list.grid[r] = child(root, nm);
@@ -216,6 +275,9 @@ void gt4_page_init(char *root)
         g_list.name[r] = child(g_list.grid[r], "CarName");
         g_list.chip[r] = child(g_list.grid[r], "ColorChip");
         g_list.time[r] = child(g_list.grid[r], "Time");
+        g_list.ps[r] = child(g_list.grid[r], "PS");
+        g_list.kg[r] = child(g_list.grid[r], "KG");
+        g_list.tire[r] = child(g_list.grid[r], "Tire");
         if (!is(g_list.name[r], TEXT_VT) || !is(g_list.num[r], TEXT_VT)) {
             gt4_dbg("grid list: %s row %d not as expected", page, r + 1);
             return;
@@ -231,6 +293,17 @@ void gt4_page_init(char *root)
     get_color(g_list.num[other], g_list.numColor);
     if (is(g_list.time[other], TEXT_VT)) get_color(g_list.time[other], g_list.timeColor);
     get_color(g_list.name[mine >= 0 ? mine : other], g_list.myColor);
+    g_list.arcade = is(g_list.ps[0], TEXT_VT); /* Arcade: PS, KG and Tire columns */
+    if (g_list.arcade) {
+        static const char *const kTireColor[3] = { "NormalTireColor", "SportsTireColor", "RacingTireColor" };
+        char *hidden = child(root, "Hidden");
+        if (is(g_list.ps[other], TEXT_VT)) get_color(g_list.ps[other], g_list.statColor);
+        for (r = 0; r < 3; r++) {
+            char *c = child(hidden, kTireColor[r]);
+            if (is(c, TEXT_VT)) get_color(c, g_list.tireColor[r]);
+            else get_color(g_list.name[other], g_list.tireColor[r]);
+        }
+    }
     /* the player's row in view, as low as it goes */
     g_list.top = g_list.player >= ROWS ? g_list.player - (ROWS - 1) : 0;
     if (g_list.top > g_list.n - ROWS) g_list.top = g_list.n - ROWS;

@@ -150,6 +150,17 @@ void gt4_grid_note_time(int k, int t)
 const char *gt4_grid_note_name(int k) { return k >= 0 && k < GT4_GRID_MAX ? g_noteName[k] : ""; }
 const int *gt4_grid_note_chip(int k) { return g_noteChip[k >= 0 && k < GT4_GRID_MAX ? k : 0]; }
 int gt4_grid_note_time_of(int k) { return k >= 0 && k < GT4_GRID_MAX ? g_noteTime[k] : 0; }
+/* power, weight and tyre type (the Arcade page's PS / KG / Tire columns: MQuickWork +0x364 / +0x37C /
+   +0x394); -1 leaves a value as it was */
+static int g_noteStat[GT4_GRID_MAX][3];
+void gt4_grid_note_stats(int k, int power, int weight, int tire)
+{
+    if (k < 0 || k >= GT4_GRID_MAX) return;
+    if (power != -1) g_noteStat[k][0] = power;
+    if (weight != -1) g_noteStat[k][1] = weight;
+    if (tire != -1) g_noteStat[k][2] = tire;
+}
+int gt4_grid_note_stat(int k, int which) { return k >= 0 && k < GT4_GRID_MAX && which >= 0 && which < 3 ? g_noteStat[k][which] : 0; }
 extern char D_006187A8[];
 /* MQuickWork's backing object (the race runner's info: car count +0x478, player's slot +0x4A0) or 0 */
 char *gt4_quick_work(void) { return *(char **)D_006187A8; }
