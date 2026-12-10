@@ -3,7 +3,11 @@
 A native Windows port of **Gran Turismo 4** (NTSC-U, SCUS-97328 v1.01). It is not an emulator: the
 game's own code is compiled to native x86 from the [gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)
 decompilation, and the PlayStation 2's hardware is replaced with native PC code, including a Direct3D 12
-renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU).
+renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It also runs the fan mod
+[Gran Turismo 4 Spec II](#gran-turismo-4-spec-ii).
+
+**Latest release: [0.4.4 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.4.4-beta)**
+(10 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
 
 Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with Claude Code.
 
@@ -25,77 +29,104 @@ Captured from the port on 3 Dec 2026 at render scale 3 (internal 1920x1344), AI 
 
 ## Status
 
-Work in progress, playable. The parts of the game that haven't been played through yet will have bugs;
-please report them as issues. See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+A playable beta. This page describes 0.4.4; the
+[release notes](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases) say what changed in each
+version. Parts of the game that haven't been played through yet will have bugs: please send them from the
+launcher's Report tab, or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
 
 What works:
 
-- Boot, intro and attract movies, and every top-level menu.
-- GT Mode: the world map, dealers and buying cars, tune shops, the garage, licences (demos play back
-  bit-exact) and the Driving Park.
-- Arcade: single races, Time Trial, City, Dirt & Snow courses, two-lap races to the results screen and the
-  replay. Replay Theater, and saving replays from GT Mode (replays saved on PCSX2 load too).
-- Photo mode: taking and developing photos.
-- Sound: a native SPU2 mixed through WASAPI, with the SPU's reverb on libsd's presets: menu effects and music,
-  race engines, tyres and race music.
+- The intro and attract movies, with sound, and every top-level menu.
+- GT Mode: the world map, events and championships, licences, dealers and buying cars, tune shops, GT Auto,
+  the garage, car settings and the Driving Park.
+- Arcade: single races and Time Trial on the circuit, city, and dirt and snow courses, through to the results
+  and the replay.
+- Replays: saving and loading, the Replay Theater, and replays saved on PCSX2.
+- Photo mode.
+- Sound: menu effects and music, engines, tyres and race music, with the PS2's reverb.
 - Saves in the PS2's own memory card format.
 
-What the port adds over the PS2:
+## What the port adds
 
-- Any resolution and aspect ratio, and an internal resolution up to 4x the PS2's. On ultrawide screens (21:9, 32:9) races fill the screen with a wider view, drawn as sharp as at 16:9, while the HUD, mirror and race menus stay in the middle at 16:9 (turn on GT4's own widescreen option for the 16:9 HUD). Menus and movies are 16:9 with bars.
-- Clarity mode (full-resolution effects, filtered scaling) and an optional deflicker filter.
-- Sharp UI (launcher Enhancements tab, `ui_upscale = off | 1080p | 1440p` in `gt4.ini`): the menus',
-  fonts' and race HUD's 2D art is redrawn 3x (1080p) or 4x (1440p) on the GPU the first time it is drawn,
-  from the textures the game reads off your own disc. Nothing is downloaded or saved, and the layout is
-  unchanged. Pair it with an internal resolution of at least the same factor (`render_scale`).
-- PC font (with Sharp UI; Enhancements tab, `ui_font` in `gt4.ini`: an installed font family or a
-  `.ttf`/`.otf` file): the game's text drawn from a vector font, each letter fitted to the cap height,
-  baseline and ink box of the PS2's, with the closest weight of the family. GT4's lettering is close to
-  ITC Avant Garde Gothic Demi: the port comes with TeX Gyre Adventor, a free font in that style
-  (`assets/fonts`, GUST Font License), and uses it by default. Characters the font draws too
-  differently keep the redrawn art.
-- High frame rate: races run uncapped, as many pictures a second as the PC and screen allow (not tied to
-  multiples of 60), each drawn at its own moment between the game's 60 steps a second; menus get
-  in-between pictures too. The game itself still runs at its own speed.
-- Shaders compiled and cached at first boot, so races don't hitch on new effects.
-- Mouse in the menus and the race pause menu, XInput controllers as a DualShock 2 (triggers as analogue
-  pressure), keyboard driving, and a right-stick look camera in races.
-- Steering wheels of any make (launcher Wheel tab, `wheel` and `ffb_*` in `gt4.ini`): Logitech, Thrustmaster,
-  Fanatec, Simagic, Moza, Simucube and others, through DirectInput, with force feedback. GT4 sees the wheel as
-  a Logitech Driving Force Pro, the wheel it was made for (900 degrees, separate pedals), and its own force
-  effects (road and tyre forces, damping, the centring spring) drive the wheel's motor. See
-  [docs/WHEELS.md](docs/WHEELS.md).
-- Ultracam (launcher Enhancements tab, `chase_camera` in `gt4.ini`): an extra third-person race view in the manner of Forza Motorsport's, after GT4's own
-  chase view in the change-view cycle (V / Tab / the controller's View button). It sits closer
-  and a little higher than GT4's chase view, aims ahead of the car, and swings out as the car turns, its heading
-  lagging the car's on a damped spring (tuned after Forza Motorsport 2's follow camera). Its settings
-  page opens from the race pause menu (the camera chip under it: Tab / View) and changes the view live:
-  orbit point (rear, middle or front), field of view, distance, height, tilt, turn rotation, rotation smoothing, look-ahead, speed field of
-  view, speed pull-back, camera shake, and a reset. They are saved in `gt4.ini` (`chase_*`, below). The
-  page is drawn by the port over the game: GT4's pause menu is the game's own widget data and scripts,
-  which a new page cannot be added to without new script bytecode.
-- Memory cards (launcher Saves tab, `memory_card` in `gt4.ini`): any number of cards, one folder each in
-  `memcard`, and the one played picked from a list. Back up, restore, duplicate, rename, delete (backed up
-  first), export as a zip, export the GT4 save as a `.psu`, and copy a GT4 save from card to card. Imports
-  PCSX2 memory cards (`.ps2` images and folder cards), `.psu` saves and the zips, so a save from PCSX2 or
-  a real PS2 carries on here.
-- 360 Hz car physics by default, with 60 Hz (the PS2's) in the launcher (see
-  [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md)). At 60 Hz, the older fixed high frame rate mode
-  (120, 180, 240 fps...) is available as High frame rate races.
-- Runs on Linux under Wine with VKD3D-Proton (tested in WSL2; `tools/wine`).
+### Picture
 
-Known gaps:
+- **Resolution:** any window or screen size, and an internal resolution from 1x to 6x the PS2's.
+- **Ultrawide races:** on 21:9 and 32:9 screens, races fill the screen with a wider view. The HUD, mirror and
+  race menus stay in the middle at 16:9 (turn on GT4's own widescreen option for the 16:9 HUD). Menus and
+  movies are 16:9 with bars.
+- **Uncapped races:** as many pictures a second as your PC and screen allow, each drawn at its own moment
+  between the game's 60 steps a second. With VSync on, the screen's refresh rate is the limit. Menus get
+  in-between pictures too, and the game still runs at its own speed.
+- **Clarity mode** (full-resolution effects, filtered scaling) and an optional deflicker filter.
+- Shaders are compiled once and cached, so races don't hitch on new effects.
 
-- Sound levels and reverb have not been compared against PCSX2 recordings; the echo and delay reverb modes
-  ignore their delay and feedback settings (GT4 has only been seen using studio C).
-- Brightest highlights are a few levels darker than PCSX2; some blend modes are not yet GS-exact.
-- The pre-race fly-by can drop frames on slower CPUs; movies decode slowly.
-- Large parts of GT Mode (championships, endurance races) are not yet tested.
-- Sharp UI is unfinished; leave it off for now.
-- Menu sound sometimes wobbles, mostly in Arcade mode.
-- Some very minor graphical glitches remain.
-- Ultrawide is new: checked at 21:9 and 32:9 in races, replays and the race pause menu; split screen and photo mode
-  stay 16:9.
+### Driving
+
+- **360 Hz car physics** by default; the launcher can set it back to the PS2's 60 Hz. Replays play at the rate
+  they were recorded at. See [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md).
+- **Extended Grid:** 6 (GT4's own) to 16 cars in Arcade races, GT Mode events and championships. The difficulty
+  isn't rebalanced: you still start last, so every extra car is one more to pass.
+- **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
+  and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
+  handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
+  See [docs/WHEELS.md](docs/WHEELS.md).
+- **Controllers, keyboard and mouse:** XInput controllers with analogue triggers, keyboard driving, and the mouse
+  in the menus and the pause menu.
+- **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
+  Its settings page opens from the race pause menu and changes the view live.
+- **Look around** in races with the right stick.
+
+### Launcher
+
+- Graphics, enhancement, wheel and game settings in one place.
+- **Memory cards** (Saves tab): any number of cards, with backups, export, and copying a save from card to card.
+  It imports PCSX2 memory cards and `.psu` saves, so a save from PCSX2 or a real PS2 carries on here.
+- **Updates** (Updates tab) and **bug reports** (Report tab).
+
+## Gran Turismo 4 Spec II
+
+The launcher's **Spec II** tab runs [Gran Turismo 4 Spec II](https://www.theadmiester.co.uk/specii/) as a second
+game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
+fan mod of the GT4 Online Public Beta, made by its own team.
+
+Nothing from the beta or from Spec II comes with the port. You need two files of your own:
+
+- the **GT4 Online Public Beta** disc image (NTSC-U, SCUS-97436): the plain `.iso`, not a pre-modded build.
+  2,654,109,696 bytes, MD5 `3306538778dda2ded87ceaf52c944a98`;
+- the **Spec II 1.10 (Full)** download from the Spec II team, as it comes (`.zip`).
+
+Choose both in the Spec II tab and press **Make Spec II disc image** (it needs about 3.7 GB of free space; your
+beta image is never changed), then **Play Spec II**. Spec II keeps its saves on its own memory card.
+
+Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, races, and saving and loading.
+
+## Known issues
+
+- **Crashes at high internal resolutions:** on some cards (reported on RTX 2060, 3070 and 4070) the graphics driver
+  resets above 2x, usually as a race starts
+  ([#3](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/3)). Lower the internal resolution, and
+  please send a report from the Report tab.
+- **Split screen:** reported not to work, with the cars missing
+  ([#2](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/2)).
+- **The game doesn't start** on one player's PC: it closes straight after Play
+  ([#1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/1)).
+- **Extended Grid:**
+  - You hear the engines of the six cars nearest you.
+  - Saved replays keep the first eight cars; pit crews and B-spec show the first six.
+  - The results table right after the finish line shows six rows, and can show you in 6th. The page after it is
+    correct.
+  - Saving partway through a championship and continuing later hasn't been tested with more than six cars.
+- **Spec II:** only version 1.10 (Full) runs. Championships, endurance races and the online-only pages are not yet
+  tested.
+- **GT Mode:** long championships and endurance races haven't been played through yet.
+- **Wheels:** not every brand has been tried. If yours pulls the wrong way, turn on **Invert force feedback** in the
+  Wheel tab; if a pedal, button or shifter is wrong, please send a report and say which devices you have.
+- **Ultrawide:** split screen and photo mode stay 16:9.
+- **Sharp UI,** the redrawn menus and HUD, is unfinished and hidden from the launcher.
+- **Picture:** the brightest highlights are a few levels darker than on PCSX2, and some very minor graphical glitches
+  remain.
+- **Speed:** the fly-by before a race can drop frames on slower CPUs.
+- **Sound:** levels and reverb haven't been compared with PCSX2 recordings yet.
 
 ## Credits
 
@@ -117,7 +148,8 @@ Known gaps:
 ## How it works
 
 - **Game code:** gt4-decomp's C and C++ (`src/game`, imported at the revision in
-  [src/game/decomp.lock](src/game/decomp.lock)), compiled with clang-cl for 32-bit Windows. Where the PS2
+  [src/game/decomp.lock](src/game/decomp.lock)), compiled with clang-cl for 32-bit Windows. Functions the decomp
+  doesn't have in C yet are recompiled from the PS2 code. Where the PS2
   and the PC disagree (calling conventions, float maths, 64-bit values) the fix is a per-function override in
   `src/game/override`; checkers in `tools/check_*.py` find each class of mismatch.
 - **EE kernel and IOP:** threads, semaphores, interrupts and the IOP's servers (disc, memory card, sound,
@@ -125,8 +157,11 @@ Known gaps:
 - **Graphics:** the Graphics Synthesizer is replaced by a Direct3D 12 renderer; the VU1 microcode the game
   uploads is translated to native code (`tools/vu1_translate.py`).
 - **Sound:** the SPU2 is reimplemented natively and mixed through WASAPI.
+- **Spec II:** there is no decompilation of the beta, so `gt4pc-specii.exe` is a static recompilation of it on the
+  same native hardware layer ([docs/SPEC-II-STAGE2.md](docs/SPEC-II-STAGE2.md)). Spec II's own code is read from
+  your disc and interpreted while it runs.
 - **Launcher:** `launcher/` is the settings and update app (C#, .NET 10, Photino/WebView2): resolution,
-  display mode, image quality, the disc image, memory cards and backups, and updates from this
+  display mode, image quality, the disc image, wheels, memory cards and backups, Spec II, and updates from this
   repository's releases.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full design.
@@ -154,7 +189,7 @@ installer downloads if it is missing.
 
 Updates: the launcher's Updates tab checks this repository's releases and installs the newest
 `GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and
-uninstalling leaves them too. Problems: the launcher's Report tab sends a bug report with your `gt4.log`
+uninstalling leaves them too. The Spec II tab downloads Spec II's game (`GT4-SpecII-<version>.zip`) itself. Problems: the launcher's Report tab sends a bug report with your `gt4.log`
 (your Windows user and PC names are removed first).
 
 Releases are built with `installer\build-release.ps1` (Inno Setup 6): it stages the port's own files only.
@@ -192,7 +227,16 @@ Settings live in `gt4.ini` beside `gt4pc.exe` (the launcher edits it; see
 own format.
 Alt+Enter toggles borderless fullscreen.
 
-The chase camera's keys (its pause-menu page writes them; values outside the ranges are clamped):
+The main game settings (the launcher's Graphics and Enhancements tabs write them):
+
+| Key | Values | |
+|---|---|---|
+| `render_scale` | 1 to 6 | internal resolution, times the PS2's 640x448 |
+| `physics_hz` | 60 to 960, a multiple of 60 (default 360) | car physics steps a second; above 60, races run uncapped |
+| `ultrawide` | `true`, `false` | races fill a screen wider than 16:9 |
+| `grid_cars` | 6 to 16 (default 6) | Extended Grid: cars in every race |
+
+Ultracam's keys (its pause-menu page writes them; values outside the ranges are clamped):
 
 | Key | Default | Range | |
 |---|---|---|---|
@@ -220,7 +264,9 @@ The steering wheel's keys (the launcher's Wheel tab writes them):
 | `wheel_throttle`, `wheel_brake`, `wheel_clutch` | `y`, `rz`, `s0` | an axis | the pedals: `x y z rx ry rz s0 s1`, with `+` or `-` in front for the way pressed (none: away from where the pedal rests at the start) |
 | `ffb_gain` | 50 | 0 to 100 | % overall force feedback strength |
 | `ffb_constant`, `ffb_damper`, `ffb_spring` | 100 | 0 to 200 | % of GT4's road and tyre forces, its damping and its centring spring |
-| `ffb_invert` | false | true, false | the road and tyre forces push the other way (for a wheel that pulls the wrong way) |
+| `ffb_invert` | `false` | true, false | the road and tyre forces push the other way (for a wheel that pulls the wrong way) |
+
+Wheel, pedal, shifter and handbrake bindings are in `wheel_bindings.ini`, beside `gt4.ini`.
 
 ### Controls
 
@@ -230,19 +276,20 @@ The steering wheel's keys (the launcher's Wheel tab writes them):
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Triggers (analogue), left stick |
 | Look around | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Chase camera page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
+| Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
 
 Any XInput controller works as a DualShock 2. A steering wheel drives as a Driving Force Pro: plug it in
 before starting the game, and set it up on the launcher's Wheel tab. F9 saves the last pictures shown (a capture aid).
 
 ### Linux
 
-`tools/wine/setup.sh` prepares a Wine prefix with VKD3D-Proton; `tools/wine/run.sh` runs a build in it.
-Any Wine with VKD3D-Proton and a Vulkan 1.3 driver should work the same way.
+Not officially supported. The port has booted and run races under Wine with VKD3D-Proton in WSL2, on a software
+Vulkan driver; it hasn't been tried on a real Linux graphics driver. `tools/wine/setup.sh` prepares a Wine prefix
+and `tools/wine/run.sh` runs a build in it.
 
 ## Licence
 
-The port's own code: no licence chosen yet, all rights reserved. Sources from gt4-decomp keep their MIT licence;
+The port's own code is MIT ([LICENSE](LICENSE)). Sources from gt4-decomp keep their MIT licence;
 ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)); zlib under the zlib licence;
 TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).
 Gran Turismo is a trademark of Sony Interactive Entertainment.
