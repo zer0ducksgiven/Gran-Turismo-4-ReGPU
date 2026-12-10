@@ -137,6 +137,7 @@ void gt4_pad_tap_cross(void);            /* host: press Cross on the pad for a f
 void gt4_mouse_native_click(int native); /* host: whether the left button goes to the UI as a mouse button */
 int gt4_mouse_left_held(void);           /* host: the left button is down over the window */
 int gt4_mouse_pointer_wanted(void);      /* host: show the pointer for the PC mouse on any screen */
+int gt4_mouse_mode(void);                /* host: the mouse drives the menus (a click until a key or pad button) */
 extern char base_onButtonRelease[] __asm__("_mWidget__onButtonRelease");
 extern char selectBox_onKeyPress[] __asm__("_mSelectBox__onKeyPress");
 extern char optionMenu_onKeyPress[] __asm__("_mOptionMenu__virtual_71");
@@ -248,7 +249,9 @@ int game_252A50(char *self, int idx, void *win, void *target)
         const int now = gt4_mouse_left_held();
         char *pw = *(char **)((char *)win + 0x88); /* under the pointer (func_0022F350) */
         static char *hovered;
-        if (pw && pw != hovered && (*(int *)((char *)win + 0x1D48) || gt4_mouse_pointer_wanted()))
+        if (pw && pw != hovered && gt4_mouse_mode()) /* the PC mouse only: the pad's moves bring the
+                                                       * pointer onto the focused widget (onto a dropdown's
+                                                       * arrow), which must not take the focus from it */
             HoverFocus(win, pw);
         hovered = pw;
         const int plain = pw && *(void **)(*(char **)(pw + 4) + 0x258 + 4) == (void *)base_onButtonRelease;
