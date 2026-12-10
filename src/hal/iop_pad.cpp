@@ -261,6 +261,7 @@ extern "C" void gt4_mouse_wheel_horizontal(int on)
 std::atomic<double> g_listAt{ -1.0 };
 std::atomic<int> g_listWheel{ 0 };
 std::atomic<uint16_t> g_lastPressed{ 0 };
+std::atomic<uint8_t> g_lastRightY{ 0x80 }; // the right stick's vertical (0 up, 0xFF down)
 bool ListShown() { const double at = g_listAt; return at >= 0 && ScriptNow() < at + 0.25; }
 
 uint16_t WheelButtons()
@@ -301,15 +302,20 @@ uint16_t WheelButtons()
     return tapBit >= 0 && pressing ? uint16_t(1u << tapBit) : 0;
 }
 
-// The entry list's step this frame: -1 up, +1 down, 0 none. L1 / R1 (each press, then every 0.1 s
-// after 0.4 s held) and the wheel's notches.
+// The entry list's step this frame: -1 up, +1 down, 0 none. L1 / R1 and the right stick up / down
+// (each press or push, then every 0.1 s after 0.4 s held) and the wheel's notches.
 extern "C" int gt4_pad_list_scroll(void)
 {
     const double now = ScriptNow();
     g_listAt = now;
     static uint16_t prev = 0;
     static double nextRepeat = 0;
-    const uint16_t cur = g_lastPressed & ((1u << 10) | (1u << 11));
+    uint16_t cur = g_lastPressed & ((1u << 10) | (1u << 11));
+    const int ry = g_lastRightY;
+    if (ry < 0x40)
+        cur |= 1u << 10; // (as L1: up)
+    else if (ry > 0xC0)
+        cur |= 1u << 11; // (as R1: down)
     int step = 0;
     if (cur != prev)
     {
@@ -687,7 +693,7 @@ void WriteReport(uint32_t socket)
         pad.l2 = pad.r2 = 0;
     const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
-        g_lastPressed = pressed;
+        g_lastPressed = pressed, g_lastRightY = sticks[1];
     if (socket == 0)
     {
         NoteLook(sticks[0], sticks[1]);
