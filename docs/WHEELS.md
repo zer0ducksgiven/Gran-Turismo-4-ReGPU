@@ -5,8 +5,10 @@ Status: implemented. The virtual DFP is `src/hal/iop_lgdev.cpp`, the PC wheel is
 
 - Verified with a scripted wheel (`GT4_WHEEL_FAKE`): GT4 drives a race from it, and steering, accelerator
   and brake all go the right way.
-- Not yet tried on a real wheel's motor. If force feedback pushes away from the centre, the sign below is
-  wrong.
+- A Thrustmaster T300 RS was reported pulling the wrong way. `ffb_invert = true` (the launcher's "Invert force
+  feedback" switch) turns GT4's road and tyre forces round for such a wheel; the springs and dampers centre on
+  the wheel's position whichever way its driver takes the direction. Which way is right for most wheels is still
+  unconfirmed.
 
 ## How GT4 talks to a wheel on the PS2
 

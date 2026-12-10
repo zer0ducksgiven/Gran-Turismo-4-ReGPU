@@ -50,6 +50,8 @@ ffb_gain = 50
 ffb_constant = 100
 ffb_damper = 100
 ffb_spring = 100
+# true: the road and tyre forces push the other way (for a wheel that pulls away from the centre)
+ffb_invert = false
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves tab picks it).
 memory_card = port0

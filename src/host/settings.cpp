@@ -188,6 +188,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ffb_spring") s.wheel.spring = ParseFloat(value, 0.0f, 200.0f, s.wheel.spring);
         else if (key == "ffb_damper") s.wheel.damper = ParseFloat(value, 0.0f, 200.0f, s.wheel.damper);
         else if (key == "ffb_constant") s.wheel.constant = ParseFloat(value, 0.0f, 200.0f, s.wheel.constant);
+        else if (key == "ffb_invert") s.wheel.invert = ParseBool(value);
         else if (key == "ultrawide")
             s.ultrawide = ParseBool(value);
         else if (key == "aspect")

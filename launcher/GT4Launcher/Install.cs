@@ -89,6 +89,7 @@ public sealed class GameSettings
     public double FfbSpring { get; set; } = 100;
     public double FfbDamper { get; set; } = 100;
     public double FfbConstant { get; set; } = 100;
+    public bool FfbInvert { get; set; }
     public string Disc { get; set; } = "";
     /// <summary>The memory card played: a folder in memcard (memory_card; empty: port0). Picked on the Saves page.</summary>
     public string MemoryCard { get; set; } = "";
@@ -138,6 +139,7 @@ public sealed class GameSettings
                 case "ffb_spring": s.FfbSpring = Num(v, 0, 200, 100); break;
                 case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
+                case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "disc": s.Disc = v; break;
                 case "memory_card": s.MemoryCard = v; break;
             }
@@ -191,6 +193,7 @@ public sealed class GameSettings
             ("ffb_spring", N(Math.Clamp(FfbSpring, 0, 200))),
             ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
             ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
+            ("ffb_invert", B(FfbInvert)),
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));

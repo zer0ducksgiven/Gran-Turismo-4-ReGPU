@@ -457,8 +457,8 @@ bool Open()
         g.throttle = ParseAxis(ws.throttle, "y");
         g.brake = ParseAxis(ws.brake, "rz");
         g.clutch = ParseAxis(ws.clutch, "s0");
-        Log("wheel: using '%s'%s, rotation %.0f, force feedback gain %.0f %% (spring %.0f, damper %.0f, constant %.0f)", w.info.name.c_str(), w.ffb ? " with force feedback" : "",
-            ws.rotation, ws.gain, ws.spring, ws.damper, ws.constant);
+        Log("wheel: using '%s'%s, rotation %.0f, force feedback gain %.0f %% (spring %.0f, damper %.0f, constant %.0f%s)", w.info.name.c_str(), w.ffb ? " with force feedback" : "",
+            ws.rotation, ws.gain, ws.spring, ws.damper, ws.constant, ws.invert ? ", inverted" : "");
     }
     else
         Log(want == "auto" ? "wheel: no wheel connected" : "wheel: no device matches wheel = %s", ws.device.c_str());
@@ -713,7 +713,9 @@ bool Params(const Effect& e, GUID& guid, DICONSTANTFORCE& cf, DICONDITION& cond,
         // +-255, positive pushing the wheel left (the DFP's way: lgdev gives the effect direction 90, and
         // GT4's force while steering left is negative, centring it); DirectInput's positive is right
         guid = GUID_ConstantForce;
-        cf.lMagnitude = -Scale(p[0], 255, ws.constant) * steerSign;
+        // ffb_invert: some wheels' drivers take DirectInput's direction the other way (a Thrustmaster T300 RS
+        // was reported the wrong way round); the springs and dampers centre on the position either way
+        cf.lMagnitude = -Scale(p[0], 255, ws.constant) * steerSign * (ws.invert ? -1 : 1);
         de.cbTypeSpecificParams = sizeof cf, de.lpvTypeSpecificParams = &cf;
         return true;
     }
@@ -888,6 +890,15 @@ void LogEffect(Effect& e, int id, const char* what)
     const int32_t* p = e.w + 3;
     if (e.updates <= 24 || Trace())
         Log("wheel: effect %d (type %d) %s: duration %d, delay %d, params %d %d %d %d %d %d", id, e.type, what, e.w[1], e.w[2], p[0], p[1], p[2], p[3], p[4], p[5]);
+    if (Trace() && e.type == kConstant) // what DirectInput is sent (ffb_invert turns it round; the fake wheel tests it)
+    {
+        GUID guid;
+        DICONSTANTFORCE cf{};
+        DICONDITION cond{};
+        DIEFFECT de{ sizeof(DIEFFECT) };
+        if (Params(e, guid, cf, cond, de))
+            Log("wheel: effect %d constant force %d to DirectInput (+: right)", id, int(cf.lMagnitude));
+    }
     const auto now = Clock::now();
     if (e.updates > 24 && now - e.summarised > std::chrono::seconds(10))
     {

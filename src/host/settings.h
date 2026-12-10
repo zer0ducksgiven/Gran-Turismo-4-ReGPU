@@ -46,6 +46,7 @@ struct WheelSettings
     float spring = 100.0f;       // ffb_spring: GT4's centring spring (%)
     float damper = 100.0f;       // ffb_damper: GT4's damping (%)
     float constant = 100.0f;     // ffb_constant: GT4's road and tyre forces (%)
+    bool invert = false;         // ffb_invert: the road and tyre forces push the other way (wheels whose driver turns them round)
 };
 
 struct Settings

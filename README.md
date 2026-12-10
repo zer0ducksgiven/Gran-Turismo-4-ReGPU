@@ -220,6 +220,7 @@ The steering wheel's keys (the launcher's Wheel tab writes them):
 | `wheel_throttle`, `wheel_brake`, `wheel_clutch` | `y`, `rz`, `s0` | an axis | the pedals: `x y z rx ry rz s0 s1`, with `+` or `-` in front for the way pressed (none: away from where the pedal rests at the start) |
 | `ffb_gain` | 50 | 0 to 100 | % overall force feedback strength |
 | `ffb_constant`, `ffb_damper`, `ffb_spring` | 100 | 0 to 200 | % of GT4's road and tyre forces, its damping and its centring spring |
+| `ffb_invert` | false | true, false | the road and tyre forces push the other way (for a wheel that pulls the wrong way) |
 
 ### Controls
 
