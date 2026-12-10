@@ -13,7 +13,7 @@ extern "C" void func_00326798(void *, s32, s32, const char *);
 extern "C" void func_003285A8(s32);
 extern "C" void func_003285F8(s32);
 extern "C" long long func_00447C78(const char *);
-extern "C" const char *func_00447F08(s32);
+extern "C" const char *func_00447F08(long long); /* GT4 port: the 64-bit course id, whole */
 extern "C" u32 func_0057F260(const char *) throw();
 extern "C" S00659988 *func_005C11A8(...);
 extern "C" char *func_005C2560(Rep *);

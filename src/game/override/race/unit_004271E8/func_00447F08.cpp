@@ -18,10 +18,13 @@ extern char D_006A6FA8[];
 extern "C" s32 func_00447F48(unsigned long long, Rec *);
 extern "C" const char *func_00449CD8(s32, s32);
 
-extern "C" const char *func_00447F08(s32 key) {
-    Rec rec;
+/* GT4 port: the key is the whole 64-bit id too (the EE passes $a0 straight through); an s32 here dropped
+   the table word, so course names and attributes came from table 0 (a nil widget actor on a pre-race page) */
+extern "C" const char *func_00447F08(long long key) {
+    struct { Rec v; char pad[64]; } rec__gt4buf; /* GT4 port: room past the row */
+    Rec &rec = rec__gt4buf.v;
     const char *r;
-    if (func_00447F48((u32)key, &rec) == 0)
+    if (func_00447F48((unsigned long long)key, &rec) == 0)
         r = D_006A6FA8;
     else
         r = func_00449CD8(D_006235A8.f1E0, rec.name);

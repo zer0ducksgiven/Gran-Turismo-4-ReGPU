@@ -61,7 +61,7 @@ extern "C" void func_00326798(void *p, s32 size, s32 align, const char *name);
 extern "C" void func_003285A8(void *p);
 extern "C" void func_003285F8(void *p);
 extern "C" long long func_004409C8(int arg0, int arg1);
-extern "C" void func_00446E60(s32 arg0, void *arg1);
+extern "C" void func_00446E60(long long arg0, void *arg1);
 extern "C" s32 func_0057F260(const char *s);
 extern "C" void func_005A48D8(void *p, int c, u32 n);
 extern "C" struct S00659988 *func_005C11A8(...);
@@ -99,7 +99,7 @@ extern "C" void MCarGarage__getCurrentWheel(void **arg0, s32 arg1, s32 arg2, VOb
         Str s;
         Str *ps;
         int k;
-        s32 s0;
+        long long s0; /* GT4 port: the wheel id is 64-bit (the table in its high word) */
 
         vcall(&u.s, *arg3);
         k = func_0014D968(c_str(&u.s));

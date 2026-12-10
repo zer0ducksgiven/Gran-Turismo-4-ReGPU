@@ -236,18 +236,19 @@ void SetFullscreen(bool on)
     if (on == g_p.fullscreen)
         return;
     g_p.fullscreen = on;
+    const LONG shown = getenv("GT4_HIDDEN") ? 0 : WS_VISIBLE; // hidden runs stay hidden (a user ini with fullscreen = true showed them)
     if (on)
     {
         GetWindowRect(g_p.window, &g_p.windowedRect);
         MONITORINFO mi{ sizeof(mi) };
         GetMonitorInfoW(MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST), &mi);
-        SetWindowLongW(g_p.window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowLongW(g_p.window, GWL_STYLE, WS_POPUP | shown);
         SetWindowPos(g_p.window, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
             mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
     else
     {
-        SetWindowLongW(g_p.window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowLongW(g_p.window, GWL_STYLE, WS_OVERLAPPEDWINDOW | shown);
         const RECT& r = g_p.windowedRect;
         SetWindowPos(g_p.window, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }

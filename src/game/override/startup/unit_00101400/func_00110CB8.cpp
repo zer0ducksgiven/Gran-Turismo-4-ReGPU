@@ -10,7 +10,8 @@ extern "C" int func_00447F48(unsigned long long key, E *out);
 
 extern "C" void func_00110CB8(Self *arg0, Obj2 *arg1) {
     s32 s0 = (SPEC_DATABASE__RaceSpec__getCourseType(arg1->f70) == 0);
-    E e;
+    struct { E v; char pad[64]; } e__gt4buf; /* GT4 port: func_00447F48 writes a 0x20-byte course row; E alone is 0x15 bytes */
+    E &e = e__gt4buf.v;
     func_00447F48(SPEC_DATABASE__RaceSpec__getCourseCode(arg1->f70), &e);
     arg0->f494 = (e.b14 == 0) ? 0 : s0;
 }
