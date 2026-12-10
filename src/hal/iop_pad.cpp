@@ -262,6 +262,7 @@ std::atomic<double> g_listAt{ -1.0 };
 std::atomic<int> g_listWheel{ 0 };
 std::atomic<uint16_t> g_lastPressed{ 0 };
 std::atomic<uint8_t> g_lastRightY{ 0x80 }; // the right stick's vertical (0 up, 0xFF down)
+std::atomic<double> g_resultsAt{ -1.0 };
 bool ListShown() { const double at = g_listAt; return at >= 0 && ScriptNow() < at + 0.25; }
 
 uint16_t WheelButtons()
@@ -333,6 +334,14 @@ extern "C" int gt4_pad_list_scroll(void)
             g_listWheel += w < 0 ? w + 1 : w - 1; // (one row a frame)
     }
     return step;
+}
+
+// The same for the Extended Grid's results table after the finish line (src/game/runtime/results_list.c),
+// with the car still on the track: the game sees none of those buttons then.
+extern "C" int gt4_pad_results_scroll(void)
+{
+    g_resultsAt = ScriptNow();
+    return gt4_pad_list_scroll();
 }
 
 // A Cross tap from the menu pointer's click (src/game/runtime/input_natives.c), held 3 frames.
@@ -691,9 +700,14 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0xFF;
     if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
-    const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
+    {
         g_lastPressed = pressed, g_lastRightY = sticks[1];
+        // the results table scrolls by these: not GT4's look back nor the look camera as well
+        if (g_resultsAt >= 0 && ScriptNow() < g_resultsAt + 0.25)
+            pressed &= uint16_t(~((1u << 10) | (1u << 11))), sticks[0] = sticks[1] = 0x80;
+    }
+    const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
     {
         NoteLook(sticks[0], sticks[1]);
