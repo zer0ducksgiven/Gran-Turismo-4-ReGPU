@@ -266,12 +266,13 @@ int32_t Write(const uint8_t* s)
     return int32_t(head + rest);
 }
 
+// Seek {fd, port, slot, size, offset, origin, ...}: sceMcSeek (PS2 0x0058DB00) fills fd, +0x10 and +0x14
 int32_t Seek(const uint8_t* s)
 {
     int32_t fd, off, whence;
     memcpy(&fd, s, 4);
-    memcpy(&off, s + 4, 4);
-    memcpy(&whence, s + 8, 4);
+    memcpy(&off, s + 0x10, 4);
+    memcpy(&whence, s + 0x14, 4);
     auto it = g_files.find(fd);
     if (it == g_files.end())
         return kBadFd;
