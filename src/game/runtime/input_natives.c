@@ -199,6 +199,29 @@ static void HoverFocus(void *win, char *w)
     }
 }
 
+/* Port: where a page hides the cursor (the title menu) the widget under the pointer is always the
+ * focused one, so a click on the dialog's other button took the focused one. With the mouse in use
+ * the pointer picks there too: 1 while the game's confirm dialog has the focus. */
+const char *gt4_sym_name(int id) __asm__("_HSymID__GetName");
+void *func_0022F0F8(void *win); /* the focused widget */
+int gt4_dialog_pointer(void *win)
+{
+    char *w;
+    if (!gt4_mouse_mode())
+        return 0;
+    for (w = (char *)func_0022F0F8(win); w; w = *(char **)(w + 0x54))
+    {
+        const char *n = *(int *)(w + 0x10) ? gt4_sym_name(*(int *)(w + 0x10)) : 0, *d = "ConfirmDialog";
+        if (!n)
+            continue;
+        while (*d && *n == *d)
+            n++, d++;
+        if (!*n && !*d)
+            return 1;
+    }
+    return 0;
+}
+
 static void *VCall(char *o, int slot, int arg)
 {
     const struct VEntry *e = (const struct VEntry *)(*(char **)(o + 4) + slot);

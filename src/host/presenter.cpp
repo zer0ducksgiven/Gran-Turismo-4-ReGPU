@@ -502,6 +502,7 @@ bool PresenterPump()
 void PresenterOutputSize(uint32_t& width, uint32_t& height) { width = g_p.width, height = g_p.height; }
 int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exchange(0); }
 void* PresenterWindow() { return g_p.window; }
+extern "C" void gt4_quit_game() { PostMessageW(g_p.window, WM_CLOSE, 0, 0); } // the title menu's Quit: as the window's close button
 bool PresenterTakeCapture() { return g_captures.exchange(0) != 0; }
 unsigned PresenterMouseButtons() { return g_mouseButtons; }
 
