@@ -6,8 +6,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It also runs the fan mod
 [Gran Turismo 4 Spec II](#gran-turismo-4-spec-ii).
 
-**Latest release: [0.4.4 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.4.4-beta)**
-(10 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+**Latest release: [0.4.5 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.4.5-beta)**
+(11 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
 
 Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with Claude Code.
 
@@ -37,7 +37,7 @@ Ultrawide (21:9) at Special Stage Route 5:
 
 ## Status
 
-A playable beta. This page describes 0.4.4; the
+A playable beta. This page describes 0.4.5; the
 [release notes](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases) say what changed in each
 version. Parts of the game that haven't been played through yet will have bugs: please send them from the
 launcher's Report tab, or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
@@ -116,13 +116,12 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   please send a report from the Report tab.
 - **Split screen:** reported not to work, with the cars missing
   ([#2](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/2)).
-- **The game doesn't start** on one player's PC: it closes straight after Play
-  ([#1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/1)).
+- **The game closes straight after Play** ([#1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/1)):
+  0.4.5 fixes the likely cause, not yet confirmed by the player who reported it. If yours still does, please send a
+  report from the Report tab.
 - **Extended Grid:**
   - You hear the engines of the six cars nearest you.
   - Saved replays keep the first eight cars; pit crews and B-spec show the first six.
-  - The results table right after the finish line shows six rows, and can show you in 6th. The page after it is
-    correct.
   - Saving partway through a championship and continuing later hasn't been tested with more than six cars.
 - **Spec II:** only version 1.10 (Full) runs. Championships, endurance races and the online-only pages are not yet
   tested.
