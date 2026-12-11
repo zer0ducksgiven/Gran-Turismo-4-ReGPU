@@ -538,26 +538,34 @@ XPad FromXInput(const XINPUT_GAMEPAD& g)
     return p;
 }
 
-// The controller's state now; false when there is none (or it does not count: see above)
-bool XInputPad(XPad& out)
+// XInput's function name (null: no library, or controllers are off: GT4_XINPUT=0, hidden test runs)
+FARPROC XInputProc(const char* name)
 {
-    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-    static const GetState get = []() -> GetState {
+    static const HMODULE lib = []() -> HMODULE {
         const char* e = getenv("GT4_XINPUT");
         if ((e && e[0] == '0') || getenv("GT4_HIDDEN"))
             return nullptr;
         for (const wchar_t* dll : { L"xinput1_4.dll", L"xinput9_1_0.dll" })
             if (HMODULE m = LoadLibraryW(dll))
-                if (auto f = reinterpret_cast<GetState>(GetProcAddress(m, "XInputGetState")))
-                    return f;
+                return m;
         Log("pad: no XInput library; controllers are not read");
         return nullptr;
     }();
+    return lib ? GetProcAddress(lib, name) : nullptr;
+}
+
+int g_xuser = -1; // the controller slot in use (XInputPad)
+
+// The controller's state now; false when there is none (or it does not count: see above)
+bool XInputPad(XPad& out)
+{
+    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+    static const GetState get = [] { return reinterpret_cast<GetState>(XInputProc("XInputGetState")); }();
     if (!get)
         return false;
     // the slot in use is read every poll; empty slots are slow to ask, so they are looked
     // through every 2 s until a controller turns up
-    static int user = -1;
+    int& user = g_xuser;
     static ULONGLONG nextScan = 0;
     XINPUT_STATE st{};
     if (user >= 0 && get(DWORD(user), &st) != ERROR_SUCCESS)
@@ -583,6 +591,37 @@ bool XInputPad(XPad& out)
     out = FromXInput(st.Gamepad);
     return true;
 }
+
+// Rumble: the DualShock 2's motors as GT4 sets them (func_0043D520's override, which leaves them off when
+// the Options' Vibration is): the small one on or off, the big one 0-255. On the controller the big one
+// is the left (low) motor, the small one the right; the big one's values are mostly low (11-37 on grass,
+// a DualShock 2 motor barely turns below about 64), so they go through a square root. They stop when
+// the game stops setting them (menus that never do), the window loses focus, or the game ends.
+std::atomic<uint32_t> g_rumble{ 0 };   // small << 8 | big
+std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
+void Rumble(int user, WORD left, WORD right)
+{
+    using SetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+    static const SetState set = [] { return reinterpret_cast<SetState>(XInputProc("XInputSetState")); }();
+    static int lastUser = -1;
+    static WORD lastLeft = 0, lastRight = 0;
+    if (!set || user < 0 || (user == lastUser && left == lastLeft && right == lastRight))
+        return;
+    XINPUT_VIBRATION v{ left, right };
+    if (set(DWORD(user), &v) == ERROR_SUCCESS)
+        lastUser = user, lastLeft = left, lastRight = right;
+}
+void UpdateRumble(bool padIn)
+{
+    const uint32_t m = g_rumble.load();
+    const bool live = padIn && GetTickCount64() - g_rumbleAt.load() < 200;
+    const int big = live ? int(m & 0xFF) : 0, small = live ? int(m >> 8 & 0xFF) : 0;
+    Rumble(g_xuser, WORD(big ? std::lround(65535.0 * std::sqrt(big / 255.0)) : 0), WORD(small ? 0xC000 : 0));
+}
+struct RumbleOff
+{
+    ~RumbleOff() { Rumble(g_xuser, 0, 0); }
+} g_rumbleOff;
 
 // func_0043CF90's override: whether pressures count linearly over their whole range (1, the
 // default: PC triggers) or as on the PS2, full at a fifth to a third of it (GT4_PS2_PRESSURE=1)
@@ -681,6 +720,8 @@ void WriteReport(uint32_t socket)
     // sticks unless a key or a scripted push says otherwise
     XPad pad;
     const bool padIn = Focused() && XInputPad(pad);
+    if (socket == 0)
+        UpdateRumble(padIn);
     if (padIn)
     {
         static uint16_t lastPad = 0;
@@ -818,6 +859,17 @@ void PadInit()
     RegisterRpcServer(0x8000131E, Port0);
     RegisterRpcServer(0x8000131F, Port1);
 }
+}
+
+// GT4's DualShock 2 motors (func_0043D520): small on/off, big 0-255
+extern "C" void gt4_pad_rumble(int small, int big)
+{
+    const uint32_t m = uint32_t((small ? 1 : 0) << 8 | (big & 0xFF));
+    static const bool logged = getenv("GT4_RUMBLE_LOG") != nullptr; // test runs: each change
+    if (logged && m != g_rumble.load())
+        Log("pad: rumble small %d big %d", small ? 1 : 0, big & 0xFF);
+    g_rumble = m;
+    g_rumbleAt = GetTickCount64();
 }
 
 extern "C" void gt4_pad_tap_cross()
