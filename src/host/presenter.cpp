@@ -280,6 +280,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         SetWindowTextW(hwnd, title);
         return 0;
     }
+    case WM_APP + 2: // PresenterSetFullscreen
+        SetFullscreen(wp != 0);
+        return 0;
     case WM_SYSCHAR:
         if (wp == VK_RETURN)
             return 0; // no beep on Alt+Enter
@@ -370,6 +373,9 @@ void ClearRect(D3D12_CPU_DESCRIPTOR_HANDLE rtv, LONG x, LONG y, LONG w, LONG h, 
     g_p.list->ClearRenderTargetView(rtv, color, 1, &rect);
 }
 }
+
+bool PresenterIsFullscreen() { return g_p.fullscreen; }
+void PresenterSetFullscreen(bool on) { PostMessageW(g_p.window, WM_APP + 2, on, 0); } // (the window's own thread moves it)
 
 bool PresenterInit()
 {

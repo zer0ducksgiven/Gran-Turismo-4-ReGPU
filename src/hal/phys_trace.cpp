@@ -155,21 +155,20 @@ extern "C" int gt4_phys_car_div_env(void)
 
 extern "C" int gt4_phys_div_env(void)
 {
-    static int div = -1;
+    static int env = -1, last = 0;
     if (const int f = gt4_phys_probe_forced())
         return f;
-    if (div < 0)
+    if (env < 0)
     {
         char num[16];
         DWORD n = GetEnvironmentVariableA("GT4_PHYS_DIV", num, sizeof num);
-        div = n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().physicsHz / 60);
-        if (div < 1)
-            div = 1;
-        if (div > 16)
-            div = 16;
-        if (div > 1)
-            Log("physics: %d ticks a frame (%d Hz)", div, div * 60);
+        env = n > 0 && n < sizeof num ? std::clamp(atoi(num), 1, 16) : 0;
     }
+    // (the setting can change between races: the game's Options screen, regpu_menu.cpp)
+    const int div = env ? env : std::clamp(int(GetSettings().physicsHz / 60), 1, 16);
+    if (div != last && (div > 1 || last))
+        Log("physics: %d ticks a frame (%d Hz)", div, div * 60);
+    last = div;
     return div;
 }
 

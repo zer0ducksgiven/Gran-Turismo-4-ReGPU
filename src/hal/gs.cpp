@@ -1650,8 +1650,8 @@ extern "C" int gt4_trace_race(void)
 extern "C" int gt4_race_free(void);
 extern "C" int gt4_hfr_on(void)
 {
-    static const int on = (getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : GetSettings().frameInterpolation) && !gt4_race_free();
-    return on;
+    static const int forced = getenv("GT4_HFR") ? atoi(getenv("GT4_HFR")) != 0 : -1;
+    return (forced >= 0 ? forced != 0 : GetSettings().frameInterpolation) && !gt4_race_free();
 }
 extern "C" int gt4_hfr_fixed(void) // GT4_HFR_PICTURES (test runs): that many pictures every step
 {
@@ -1769,8 +1769,8 @@ extern "C" unsigned gt4_hfr_display_cap(void) { return PresenterPicturesPerFrame
 extern "C" int gt4_phys_div_env(void);
 extern "C" int gt4_race_free(void)
 {
-    static const int on = getenv("GT4_RACE_FREE") ? atoi(getenv("GT4_RACE_FREE")) != 0 : gt4_phys_div_env() > 1;
-    return on;
+    static const int forced = getenv("GT4_RACE_FREE") ? atoi(getenv("GT4_RACE_FREE")) != 0 : -1;
+    return forced >= 0 ? forced : gt4_phys_div_env() > 1;
 }
 namespace
 {

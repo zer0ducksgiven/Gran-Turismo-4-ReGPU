@@ -85,6 +85,8 @@ What works:
 - **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
   by default, on the launcher's Enhancements tab. Not in Spec II yet.
 - **Look around** in races with the right stick.
+- **Settings in the game:** the game's own Options screen has a ReGPU section: graphics, enhancements and the wheel,
+  most of it changing at once. Not in Spec II yet.
 
 ### Launcher
 

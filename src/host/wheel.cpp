@@ -736,6 +736,8 @@ bool Params(const Effect& e, GUID& guid, DICONSTANTFORCE& cf, DICONDITION& cond,
     return false;
 }
 
+std::atomic<bool> g_resend{ false }; // WheelSettingsChanged
+
 // GT4's effects as they stand, taken under the lock; the DirectInput calls (which can wait on the
 // wheel's USB) happen after, on this thread only
 void ApplyEffects()
@@ -745,9 +747,17 @@ void ApplyEffects()
     Device& w = g.devs[g.wheel];
     if (!w.ffb || !w.acquired)
         return;
+    const bool resend = g_resend.exchange(false);
+    if (resend)
+    {
+        DIPROPDWORD gain{ { sizeof(DIPROPDWORD), sizeof(DIPROPHEADER), 0, DIPH_DEVICE }, DWORD(GetSettings().wheel.gain * 100.0f) };
+        w.dev->SetProperty(DIPROP_FFGAIN, &gain.diph);
+    }
     Effect snap[kMaxEffects];
     {
         std::lock_guard<std::mutex> l(g.lock);
+        for (Effect& e : g.effects)
+            e.dirty |= resend;
         for (int i = 0; i < kMaxEffects; i++)
             snap[i] = g.effects[i], g.effects[i].dirty = false;
     }
@@ -1069,6 +1079,8 @@ void WheelEffectRun(int id, bool on)
             Log("wheel: effect %d (type %d) %s", id, e.type, on ? "started" : "stopped");
     }
 }
+
+void WheelSettingsChanged() { g_resend = true; }
 
 void WheelEffectDestroy(int id)
 {

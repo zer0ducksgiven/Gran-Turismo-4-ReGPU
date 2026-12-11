@@ -227,9 +227,9 @@ extern "C" int gt4_look_camera(void)
     return GetSettings().lookCamera ? 1 : 0;
 }
 
-// The chase camera's keys into gt4.ini: lines with those keys rewritten in place, missing ones added at
-// the end, everything else as it was (Win32 file I/O: no CRT stdio in host code)
-bool SaveChaseSettings()
+// Keys into gt4.ini: lines with those keys rewritten in place, missing ones added at the end, everything
+// else as it was (Win32 file I/O: no CRT stdio in host code)
+bool SaveSettings(const std::vector<std::pair<std::string, std::string>>& want, const char* header)
 {
     if (g_iniPath.empty())
         return false;
@@ -247,12 +247,6 @@ bool SaveChaseSettings()
         }
         CloseHandle(f);
     }
-    const ChaseCamSettings& c = g_settings.chase;
-    static const char* const kOrbit[3] = { "rear", "middle", "front" };
-    std::vector<std::pair<std::string, std::string>> want{ { "chase_camera", c.inCycle ? "true" : "false" },
-                                                           { "chase_orbit", kOrbit[std::clamp(c.orbit, 0, 2)] } };
-    for (const ChaseKey& k : kChaseKeys)
-        want.emplace_back(k.name, FloatText(c.*k.field));
     std::vector<bool> done(want.size(), false);
     std::string out;
     const bool crlf = text.find("\r\n") != std::string::npos || text.empty();
@@ -283,12 +277,12 @@ bool SaveChaseSettings()
         out += line;
         out += nl;
     }
-    bool header = false;
+    bool headed = false;
     for (size_t i = 0; i < want.size(); i++)
         if (!done[i])
         {
-            if (!header)
-                out += "# the chase camera (its page: the race pause menu, Select / Tab)", out += nl, header = true;
+            if (!headed)
+                out += header, out += nl, headed = true;
             out += want[i].first + " = " + want[i].second + nl;
         }
     // through a temporary file, so a failed write leaves the old gt4.ini
@@ -326,8 +320,20 @@ bool SaveChaseSettings()
         }
         Log("settings: %s rewritten in place (its replace was refused: error %lu)", g_iniPath.string().c_str(), err);
     }
-    Log("settings: chase camera saved to %s", g_iniPath.string().c_str());
+    Log("settings: saved to %s", g_iniPath.string().c_str());
     return true;
+}
+
+// the chase camera's keys
+bool SaveChaseSettings()
+{
+    const ChaseCamSettings& c = g_settings.chase;
+    static const char* const kOrbit[3] = { "rear", "middle", "front" };
+    std::vector<std::pair<std::string, std::string>> want{ { "chase_camera", c.inCycle ? "true" : "false" },
+                                                           { "chase_orbit", kOrbit[std::clamp(c.orbit, 0, 2)] } };
+    for (const ChaseKey& k : kChaseKeys)
+        want.emplace_back(k.name, FloatText(c.*k.field));
+    return SaveSettings(want, "# the chase camera (its page: the race pause menu, Select / Tab)");
 }
 
 // the game side asks (it cannot include the host headers): the chase camera's settings, read each picture

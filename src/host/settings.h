@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
+#include <vector>
 
 enum class AspectMode
 {
@@ -117,6 +119,8 @@ Settings& GetSettings();
 void LoadSettings(const std::filesystem::path& ini);
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
+// Writes keys into it: lines with those keys rewritten, missing ones added at the end after the comment header
+bool SaveSettings(const std::vector<std::pair<std::string, std::string>>& want, const char* header);
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
 // race_gauge's value: 0 original, 1 console, 2 sweep, 3 heritage

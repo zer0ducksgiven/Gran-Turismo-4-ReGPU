@@ -61,6 +61,9 @@ ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
 int PresenterTakeWheel(bool horizontal);
 // the game window (an HWND), null before PresenterInit: the steering wheel needs it for force feedback
 void* PresenterWindow();
+// Borderless fullscreen on or off (Alt+Enter's), from any thread
+bool PresenterIsFullscreen();
+void PresenterSetFullscreen(bool on);
 unsigned PresenterMouseButtons();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
