@@ -3535,13 +3535,34 @@ void UltrawideHud(hal::GsFrame& f)
             for (int n = 0; n < p.count; n++)
                 it->second.first = std::min(it->second.first, p.v[n].x), it->second.second = std::max(it->second.second, p.v[n].x);
         }
-    for (hal::GsPrim& p : f.prims)
+    // a fill of the whole screen (a replay's fade) is sprites side by side, 64 pixels wide each: the
+    // last of those that together reach from edge to edge
+    size_t across = 0;
+    const auto fill = [&](const hal::GsPrim& p) {
+        return p.type == 6 && p.count == 2 && !((p.prim >> 4) & 1) && uint32_t(p.frame & 0x1FF) * 32 == fbp;
+    };
+    for (size_t i = 0; i < f.prims.size(); i++)
     {
+        hal::GsPrim& p = f.prims[i];
         if (uint32_t(p.frame & 0x1FF) * 32 != fbp || p.fbTex >= 0 || p.Mem() || p.count < 1)
+            continue;
+        if (i >= across && fill(p) && p.v[0].x <= x0 + 1)
+        {
+            size_t e = i + 1;
+            while (e < f.prims.size() && fill(f.prims[e]) && std::abs(f.prims[e].v[0].x - f.prims[e - 1].v[1].x) < 1 && f.prims[e].v[0].y == p.v[0].y && f.prims[e].v[1].y == p.v[1].y)
+                e++;
+            if (f.prims[e - 1].v[1].x >= x0 + w - 1)
+                across = e;
+        }
+        if (i < across)
             continue;
         if (p.batch)
             if (const auto& e = extent[p.batch]; e.first <= x0 + 1 && e.second >= x0 + w - 1)
                 continue;
+        // (wheel dust and smoke, drawn here after the composite at Q 1: tested against the world's depth,
+        // which nothing 2D is)
+        if (((p.test >> 16) & 1) && ((p.test >> 17) & 3) >= 2)
+            continue;
         // 2D: UV addressing, or Q 1 at every vertex (the world's light flares, drawn here after the
         // composite, carry their perspective Q even untextured)
         float lo = p.v[0].x, hi = p.v[0].x;
