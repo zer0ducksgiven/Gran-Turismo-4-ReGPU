@@ -82,6 +82,8 @@ What works:
   in the menus and the pause menu.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
   Its settings page opens from the race pause menu and changes the view live.
+- **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
+  by default, on the launcher's Enhancements tab. Not in Spec II yet.
 - **Look around** in races with the right stick.
 
 ### Launcher
@@ -243,6 +245,7 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `render_scale` | 1 to 6 | internal resolution, times the PS2's 640x448 |
 | `physics_hz` | 60 to 960, a multiple of 60 (default 360) | car physics steps a second; above 60, races run uncapped |
 | `ultrawide` | `true`, `false` | races fill a screen wider than 16:9 |
+| `race_gauge` | `original`, `console`, `sweep`, `heritage` | the chase view's revs, gear and speed: GT4's digital readout or an analogue gauge |
 | `grid_cars` | 6 to 16 (default 6) | Extended Grid: cars in every race |
 
 Ultracam's keys (its pause-menu page writes them; values outside the ranges are clamped):

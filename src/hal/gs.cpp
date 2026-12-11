@@ -7,6 +7,7 @@
 // layout, from which the renderer decodes textures.
 #include <iterator>
 #include <bit>
+#include "hal/dial_art.h"
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
 #include "hal/gs_upload.h"
@@ -668,6 +669,25 @@ void BackPrim(const hal::GsPrim& src)
         p.memClutFbw = memo.memClutFbw, p.memIdx = memo.memIdx, p.memPal = memo.memPal;
     else if (!tme)
         ;
+    else if (hal::DialTex0(p.tex0)) // a race gauge's picture (dial_art.h)
+    {
+        const size_t n = g_building.prims.size();
+        const int from = n >= 2 ? g_building.prims[n - 2].tex : -1;
+        static uint64_t lastTex0 = 0, lastSerial = ~0ull; // (a quad is two primitives: one picture a frame build)
+        static int lastIndex = -1;
+        const bool capture = (p.tex0 & 7) == hal::kDialCapture;
+        if (capture || lastTex0 != p.tex0 || lastSerial != g_buildSerial)
+        {
+            const bool before = capture && from >= 0 && !hal::DialTex0(g_building.prims[n - 2].tex0);
+            const auto t = hal::DialTexture(p.tex0, before ? g_building.textures[size_t(from)] : nullptr);
+            lastTex0 = p.tex0, lastSerial = g_buildSerial, lastIndex = -1;
+            if (t)
+                lastIndex = int(g_building.textures.size()), g_building.textures.push_back(t);
+        }
+        p.tex = lastIndex;
+        if (lastIndex < 0)
+            p.prim &= ~(1u << 4); // (nothing to show: as an undecodable format)
+    }
     else if (MemTexture(p))
         ;
     else if (((p.prim >> 4) & 1) && (texBp & 31) == 0 && g_fbDrawn[texBp >> 5] > g_pageTouched[texBp >> 5]) // (its own frame buffer too: SelfCopy)
@@ -766,7 +786,7 @@ void BackPrim(const hal::GsPrim& src)
         }
         p.tex = e.index;
     }
-    if (!hit && tme) // (a hit's memo holds all this already: built and copied over again it stalled store forwarding)
+    if (!hit && tme && !hal::DialTex0(p.tex0)) // (a hit's memo holds all this already: built and copied over again it stalled store forwarding)
         memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
                  p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     if (uint32_t(p.frame >> 32) != 0xFFFFFFFFu && g_fbDrawn[p.frame & 0x1FF] != g_uploadCount + 1)

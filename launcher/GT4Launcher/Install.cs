@@ -76,6 +76,8 @@ public sealed class GameSettings
     public bool ChaseCamera { get; set; } = true;
     /// <summary>Enhancements, Extended Grid: the cars on the grid in every race (grid_cars; 6 is GT4's own grid).</summary>
     public int GridCars { get; set; } = 6;
+    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
+    public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
     /// (src/host/settings.h, WheelSettings).</summary>
     public string Wheel { get; set; } = "auto";
@@ -127,6 +129,7 @@ public sealed class GameSettings
                 case "ui_upscale": s.UiUpscale = Options.UiUpscaleOf(v); break;
                 case "ui_font": s.UiFont = v; break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
+                case "race_gauge": s.RaceGauge = Options.RaceGaugeOf(v); break;
                 case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
@@ -181,6 +184,7 @@ public sealed class GameSettings
             // (the game cuts a line at '#')
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("chase_camera", B(ChaseCamera)),
+            ("race_gauge", Options.RaceGaugeOf(RaceGauge)),
             ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
@@ -253,6 +257,12 @@ public static class Options
     /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
     public const int GridCarsMax = 16;
     public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
+    /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>
+    public static readonly (string Value, string Name, string About)[] RaceGauges =
+        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A smoked dial with a gear console"),
+         ("sweep", "Sweep", "An open rev arc over a speed strip"), ("heritage", "Heritage", "A silver-rimmed dial, as the older games had")];
+    public static string RaceGaugeOf(string v) =>
+        RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
     /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
     public static int PhysicsHzOf(string v) =>
         int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;

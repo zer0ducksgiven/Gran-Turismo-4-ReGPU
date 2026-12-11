@@ -72,6 +72,9 @@ struct Settings
     // grid_cars = 6..32: the most cars a race holds (the launcher's Fun stuff option; GT4_GRID_CARS overrides it).
     // 6 is GT4's own grid; more needs the port's grid extension (src/game/include/grid_ext.h).
     uint32_t gridCars = 6;
+    // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
+    // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
+    uint32_t raceGauge = 0;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
     // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens
@@ -116,3 +119,5 @@ void LoadSettings(const std::filesystem::path& ini);
 bool SaveChaseSettings();
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
+// race_gauge's value: 0 original, 1 console, 2 sweep, 3 heritage
+uint32_t ParseRaceGauge(std::string v);

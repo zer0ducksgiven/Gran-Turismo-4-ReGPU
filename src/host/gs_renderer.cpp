@@ -3980,7 +3980,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
             float uiScale = 1.0f;
             UINT uiBase = 0; // (t1: the texture as decoded, for a region clamp's edge texels: TexelHi)
-            if (const UINT up = UiUpscale(); up > 1 && srv && !mem && !fb && textured && p0.tex >= 0 && UiArt(p0))
+            if (const UINT up = UiUpscale(); up > 1 && srv && !mem && !fb && textured && p0.tex >= 0 && UiArt(p0) && ((p0.tex0 >> 20) & 0x3F) != 0x3F) // (a race gauge's picture, dial_art.h, is sharp already)
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     uiBase = srv, srv = hs, uiScale = float(up);
             const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : uiBase;

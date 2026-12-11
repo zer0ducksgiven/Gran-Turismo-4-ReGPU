@@ -186,6 +186,7 @@ function render() {
   const ui = o.uiUpscale.find((u) => u.value === set.uiUpscale) || o.uiUpscale[0]
   if (SHARP_UI) line("Sharp UI", ui.value === "off" ? "Off" : `For ${ui.name}${set.uiFont ? ", PC font" : ""}`)
   line("Ultracam", set.chaseCamera ? "On" : "Off")
+  line("Race gauge", (o.raceGauges.find((g) => g.value === set.raceGauge) || o.raceGauges[0]).name)
 
   const cl = $("checklist")
   cl.replaceChildren()
@@ -215,6 +216,22 @@ function render() {
   renderWheel()
 
   // enhancements page
+  const gauges = $("raceGauge")
+  if (gauges.children.length !== o.raceGauges.length)
+    gauges.replaceChildren(...o.raceGauges.map((g) => {
+      const b = el("button", "gauge"), img = el("img")
+      b.dataset.value = g.value
+      b.setAttribute("role", "radio")
+      img.src = `gauge_${g.value}.jpg`
+      img.alt = ""
+      b.append(img, el("span", "gauge-name", g.name), el("span", "gauge-about", g.about))
+      return b
+    }))
+  for (const b of gauges.children) {
+    const on = b.dataset.value === set.raceGauge
+    b.classList.toggle("on", on)
+    b.setAttribute("aria-checked", String(on))
+  }
   const seg = $("uiUpscale")
   if (seg.children.length !== o.uiUpscale.length) {
     seg.replaceChildren()
@@ -303,6 +320,7 @@ $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
+$("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ raceGauge: b.dataset.value }) }
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
 for (const k of ["vsync", "frameInterpolation", "clarity", "deflicker", "chaseCamera", "ultrawide", "ffbInvert"]) $(k).onclick = () => change({ [k]: !state.settings[k] })

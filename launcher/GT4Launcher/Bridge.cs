@@ -335,6 +335,7 @@ public sealed class Bridge
                 fps = Options.Fps,
                 physicsHz = Options.PhysicsHz,
                 gridCars = Options.GridCars,
+                raceGauges = Options.RaceGauges.Select(x => new { value = x.Value, name = x.Name, about = x.About }),
                 renderScale = scales,
                 uiUpscale = Options.UiUpscale.Select(x => new { value = x.Value, name = x.Name, scale = x.Scale }),
                 fonts = Options.InstalledFonts().Where(f => f != Options.BundledFont),

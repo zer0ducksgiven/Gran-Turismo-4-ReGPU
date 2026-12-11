@@ -99,6 +99,17 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .segmented.three { grid-template-columns: repeat(3, 1fr); }
 .segmented button { background: transparent; padding: 7px; color: var(--muted); }
 .segmented button.on { background: var(--silver); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 30, 50, .18); }
+.panel.wide { grid-column: 1 / -1; }
+.gauges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+#page-enhancements { align-content: start; }
+#page-enhancements .panel:not(.wide) { height: 100%; }
+.gauge { background: var(--panel-2); border: 1px solid var(--line); padding: 6px 6px 8px; display: flex; flex-direction: column; text-align: left; box-shadow: 0 0 0 2px transparent; transition: box-shadow .12s; }
+.gauge:hover { border-color: #9aa4b2; }
+.gauge.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #fff; }
+.gauge:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.gauge img { width: 100%; aspect-ratio: 5 / 3; object-fit: cover; object-position: bottom; border-radius: 5px; margin-bottom: 7px; display: block; }
+.gauge-name { font-weight: 600; padding: 0 4px; }
+.gauge-about { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .toggle-row { display: flex; align-items: center; gap: 12px; background: var(--panel-2); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
 .toggle-row > div { flex: 1; }
 .toggle-title { font-weight: 600; }

@@ -170,7 +170,7 @@
   </main>
 
   <!-- ENHANCEMENTS -->
-  <main class="page grid2" id="page-enhancements" hidden>
+  <main class="page grid2 flow" id="page-enhancements" hidden>
     <!-- Sharp UI is hidden for now (app.js SHARP_UI): its panels stay here so the page code keeps working -->
     <section class="panel" hidden>
       <div class="panel-head"><h2>Sharp UI</h2></div>
@@ -221,6 +221,13 @@
         game starts.</p>
       <p class="hint">The difficulty is not rebalanced for bigger grids, so expect harder races: as in GT4, you always
         start from last place, so every extra car is one more to pass.</p>
+    </section>
+    <section class="panel wide">
+      <div class="panel-head"><h2>Race gauge</h2></div>
+      <div class="gauges" id="raceGauge" role="radiogroup" aria-label="Race gauge"></div>
+      <p class="hint">Replaces the digital revs, gear and speed of GT4's chase view with an analogue gauge. The dial's
+        scale and red zone are each car's own. The bumper view and two-player split screen keep theirs. Takes effect the
+        next time the game starts; not in Spec II yet.</p>
     </section>
   </main>
 
