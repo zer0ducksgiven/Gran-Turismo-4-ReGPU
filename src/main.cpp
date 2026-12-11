@@ -1212,14 +1212,24 @@ int wmain(int argc, wchar_t** argv)
         return bad;
     }
     if (!GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0))
-        return hal::RunWithGuestMemory();
+    {
+        const int rc = hal::RunWithGuestMemory();
+        LogFlush(); // why it couldn't start, if it couldn't
+        return rc;
+    }
     if (!hal::GuestMemoryMapped())
+    {
+        Log("FATAL: the game's memory was changed while it started. Antivirus or overlay programs can cause this. Send a report from the Report tab.");
+        LogFlush();
         return 3;
+    }
     WatchStart();
     ExecWatchStart();
 #ifdef GT4PC_VERSION
     Log("gt4pc %s", GT4PC_VERSION);
 #endif
+    if (const char* t = getenv("GT4_GUEST_PROCESS"); t && atoi(t) > 1)
+        Log("memory: the game process took %d tries to place", atoi(t));
     Log("memory: EE RAM at 0x%08X (mirrors at 0x%08X, 0x%08X), scratchpad at 0x%08X", hal::kRamFirst, hal::kUncachedMirror + hal::kRamFirst,
         hal::kUncachedAccelMirror + hal::kRamFirst, hal::kScratchpad);
     // GT4_INI=path: another gt4.ini (test runs: the in-race camera page saves into the one read)

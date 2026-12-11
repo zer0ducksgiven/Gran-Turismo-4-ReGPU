@@ -440,6 +440,8 @@ public static class Game
         catch (Exception ex)
         {
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
+            if (ex is System.ComponentModel.Win32Exception { NativeErrorCode: 623 }) // ERROR_ILLEGAL_DLL_RELOCATION
+                throw new InvalidOperationException($"Windows wouldn't start {name}: Mandatory ASLR is set to block programs that can't be moved in memory, and the game is one. Windows Security > App & browser control > Exploit protection > Program settings can make an exception for {name}.");
             throw new InvalidOperationException($"Windows wouldn't start {name}: {ex.Message} An antivirus that blocks the game can cause this.");
         }
         if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"Windows didn't start {name}."); }

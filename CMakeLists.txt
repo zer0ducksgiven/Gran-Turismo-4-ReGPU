@@ -70,7 +70,8 @@ target_link_libraries(gt4pc PRIVATE zlibstatic d3d12 dxgi d3dcompiler dwrite bcr
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
 # The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
 # (src/hal/memory.h); the default 0x00400000 would collide with it.
-target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /BASE:0x60000000 /MAP /SAFESEH:NO)
+# /FIXED: no relocations, so that Mandatory ASLR (Windows Security, Exploit protection) leaves it there.
+target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP /SAFESEH:NO)
 if(EXISTS "${GT4_GAME_LIB}")
     target_compile_definitions(gt4pc PRIVATE GT4_HAVE_GAME=1)
     # /FORCE:MULTIPLE: some decomp sources also define helpers they inlined (docs/GAME-BUILD.md).
@@ -101,7 +102,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
         target_compile_options(gt4pc-specii PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
     endif()
     target_link_libraries(gt4pc-specii PRIVATE zlibstatic d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid "${GT4_SPECII_LIB}")
-    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /BASE:0x60000000 /MAP /SAFESEH:NO "/INCLUDE:_gt4s_functable")
+    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP /SAFESEH:NO "/INCLUDE:_gt4s_functable")
     set_property(TARGET gt4pc-specii APPEND PROPERTY LINK_DEPENDS "${GT4_SPECII_LIB}")
     add_custom_command(TARGET gt4pc-specii POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc-specii>/fonts")
 endif()

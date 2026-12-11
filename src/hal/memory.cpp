@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <initializer_list>
 #include <string>
 #include <vector>
 #include <utility>
@@ -174,90 +173,142 @@ bool GuestMemoryMapped()
     return mirrored;
 }
 
+namespace
+{
+// GT4_TEST_ASLR=<hex>: start the game process under these PROCESS_CREATION_MITIGATION_POLICY bits (test runs of what
+// Windows' exploit protection settings do: 100 = Mandatory ASLR, 10000 = Bottom-up ASLR, 10100 = both)
+BOOL StartSuspended(const wchar_t* exe, PROCESS_INFORMATION& pi)
+{
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(STARTUPINFOW);
+    DWORD flags = CREATE_SUSPENDED;
+    char buf[32];
+    std::vector<char> list;
+    DWORD64 policy = 0;
+    if (GetEnvironmentVariableA("GT4_TEST_ASLR", buf, sizeof(buf)))
+    {
+        policy = strtoull(buf, nullptr, 16);
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        list.resize(size);
+        si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(list.data());
+        if (InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size) &&
+            UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &policy, sizeof(policy), nullptr, nullptr))
+        {
+            si.StartupInfo.cb = sizeof(si);
+            flags |= EXTENDED_STARTUPINFO_PRESENT;
+        }
+    }
+    return CreateProcessW(exe, GetCommandLineW(), nullptr, nullptr, TRUE, flags, nullptr, nullptr, &si.StartupInfo, &pi);
+}
+
+// Maps the guest's memory into the suspended game process. False: something already sits at one of the addresses
+// (said in the log if tell).
+bool MapGuest(HANDLE ram, HANDLE process, bool wine, bool tell)
+{
+    for (const View& v : Views())
+        if (MapViewInto(ram, process, v, wine) != Ptr(v.address))
+        {
+            if (tell)
+            {
+                Log("memory: cannot map 0x%08X-0x%08X into the game process (%lu)", v.address, v.address + v.size, GetLastError());
+                LogOccupant(process, v.address, v.size);
+            }
+            return false;
+        }
+    if (VirtualAllocEx(process, Ptr(kScratchpad), 64u << 10, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(kScratchpad))
+    {
+        if (tell)
+        {
+            Log("memory: cannot allocate the scratchpad at 0x%08X (%lu)", kScratchpad, GetLastError());
+            LogOccupant(process, kScratchpad, 64u << 10);
+        }
+        return false;
+    }
+    // Hardware register windows as plain memory: EE registers (timers, DMAC, INTC, VIF/GIF
+    // FIFOs), VU micro/data memory, GS privileged registers. The native device thread
+    // (src/hal/devices.cpp) acts on what the game writes there, as the hardware runs beside the CPU.
+    for (const auto& [address, size] : kWindows)
+    {
+#if GT4_SPECII
+        // Spec II: each window is a section seen at its address and through KSEG1 (0xA0000000 + address),
+        // where the game's translated library code also writes registers.
+        HANDLE window = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
+        bool ok = window != nullptr;
+        for (const uint32_t at : { address, 0xA0000000u + address })
+            if (ok && MapViewInto(window, process, View{ at, 0, size }, wine) != Ptr(at))
+            {
+                if (tell)
+                {
+                    Log("memory: cannot map the register window at 0x%08X (%lu)", at, GetLastError());
+                    LogOccupant(process, at, size);
+                }
+                ok = false;
+            }
+        if (window)
+            CloseHandle(window);
+        if (!ok)
+            return false;
+#else
+        if (VirtualAllocEx(process, Ptr(address), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(address))
+        {
+            if (tell)
+            {
+                Log("memory: cannot allocate the register window at 0x%08X (%lu)", address, GetLastError());
+                LogOccupant(process, address, size);
+            }
+            return false;
+        }
+#endif
+    }
+    return true;
+}
+}
+
 int RunWithGuestMemory()
 {
     const bool wine = UnderWine();
     HANDLE ram = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, GuestRamSize(), nullptr);
     if (!ram)
     {
-        Log("memory: CreateFileMapping failed (%lu)", GetLastError());
+        Log("FATAL: no memory for the game (CreateFileMapping error %lu).", GetLastError());
         return 3;
     }
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    STARTUPINFOW si{ sizeof(si) };
     PROCESS_INFORMATION pi{};
-    SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", L"1"); // inherited by the child only
     SetEnvironmentVariableW(L"GT4_GUEST_RAM_MB", std::to_wstring(GuestRamSize() >> 20).c_str());
-    const BOOL started = CreateProcessW(exe, GetCommandLineW(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
-    SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr);
-    if (!started)
+    // Bottom-up ASLR forced on in Windows' exploit protection puts the new process's stack and tables anywhere in the
+    // first 20 MB or so, over the guest's RAM about four times in five: start it again until they miss. (Mandatory
+    // ASLR would move the exe there too, every time; linked /FIXED, it can't be moved.)
+    const ULONGLONG giveUp = GetTickCount64() + 15000;
+    for (int tries = 1;; tries++)
     {
-        Log("memory: cannot start the game process (%lu)", GetLastError());
-        return 3;
-    }
-    bool ok = true;
-    for (const View& v : Views())
-    {
-        void* p = MapViewInto(ram, pi.hProcess, v, wine);
-        if (p != reinterpret_cast<void*>(uintptr_t(v.address)))
+        SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", std::to_wstring(tries).c_str()); // inherited by the child only
+        const BOOL started = StartSuspended(exe, pi);
+        const DWORD error = GetLastError();
+        SetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr);
+        if (!started)
         {
-            Log("memory: cannot map 0x%08X-0x%08X into the game process (%lu)", v.address, v.address + v.size, GetLastError());
-            LogOccupant(pi.hProcess, v.address, v.size);
-            ok = false;
-            break;
+            Log("FATAL: Windows wouldn't start the game's own process (error %lu).", error);
+            return 3;
         }
-    }
-    if (ok && VirtualAllocEx(pi.hProcess, Ptr(kScratchpad), 64u << 10, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(kScratchpad))
-    {
-        Log("memory: cannot allocate the scratchpad at 0x%08X (%lu)", kScratchpad, GetLastError());
-        ok = false;
-    }
-    // Hardware register windows as plain memory: EE registers (timers, DMAC, INTC, VIF/GIF
-    // FIFOs), VU micro/data memory, GS privileged registers. The native device thread
-    // (src/hal/devices.cpp) acts on what the game writes there, as the hardware runs beside the CPU.
-#if GT4_SPECII
-    // Spec II: each window is a section seen at its address and through KSEG1 (0xA0000000 + address),
-    // where the game's translated library code also writes registers.
-    for (const auto& [address, size] : kWindows)
-    {
-        if (!ok)
+        const bool last = tries >= 200 || GetTickCount64() >= giveUp;
+        if (MapGuest(ram, pi.hProcess, wine, tries == 1 || last))
             break;
-        HANDLE window = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
-        for (const uint32_t at : { address, 0xA0000000u + address })
+        TerminateProcess(pi.hProcess, 3);
+        WaitForSingleObject(pi.hProcess, 2000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        if (last)
         {
-            const View v{ at, 0, size };
-            if (!window || MapViewInto(window, pi.hProcess, v, wine) != Ptr(at))
-            {
-                Log("memory: cannot map the register window at 0x%08X (%lu)", at, GetLastError());
-                LogOccupant(pi.hProcess, at, size);
-                ok = false;
-                break;
-            }
-        }
-        if (window)
-            CloseHandle(window);
-    }
-    for (const auto& [address, size] : std::initializer_list<std::pair<uint32_t, uint32_t>>{})
-#else
-    for (const auto& [address, size] : kWindows)
-#endif
-    {
-        if (ok && VirtualAllocEx(pi.hProcess, Ptr(address), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != Ptr(address))
-        {
-            Log("memory: cannot allocate the register window at 0x%08X (%lu)", address, GetLastError());
-            LogOccupant(pi.hProcess, address, size);
-            ok = false;
+            Log("FATAL: the memory addresses the game needs are already taken in its process (%d tries). Antivirus or "
+                "overlay programs can cause this, and so can forced ASLR in Windows Security's Exploit protection. "
+                "Send a report from the Report tab.", tries);
+            return 3;
         }
     }
     CloseHandle(ram); // the child's views keep the section alive
-    if (!ok)
-    {
-        TerminateProcess(pi.hProcess, 3);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        return 3;
-    }
     Log("memory: guest RAM mapped into the game process (pid %lu), starting it", pi.dwProcessId);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
