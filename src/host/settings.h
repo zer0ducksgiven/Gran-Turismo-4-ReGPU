@@ -49,6 +49,35 @@ struct WheelSettings
     bool invert = false;         // ffb_invert: the road and tyre forces push the other way (wheels whose driver turns them round)
 };
 
+// True triple screen (src/hal/triple.h): gt4.ini triple and triple_*.
+struct TripleSettings
+{
+    bool on = false;          // triple: three 16:9 screens side by side (the window spans them)
+    bool physical = false;    // triple_mode: auto (false) or physical
+    float fov = 0.0f;         // auto: triple_fov, each screen's vertical field of view (degrees; 0: the camera's own)
+    float angle = 0.0f;       // auto: triple_angle, the turn to a side screen (degrees; 0: one screen's width)
+    float bezel = 0.0f;       // auto: triple_bezel, degrees added to that turn
+    float diag = 27.0f;       // physical: triple_diag, the screens' diagonal (inches)
+    float dist = 60.0f;       // physical: triple_dist, eye to the centre screen (cm)
+    float bezelMm = 0.0f;     // physical: triple_bezel_mm, one screen's bezel
+    float gapMm = 0.0f;       // physical: triple_gap_mm, between two screens' frames
+    float angleLeft = 0.0f;   // physical: triple_angle_left / _right, degrees turned in (0: facing the eye)
+    float angleRight = 0.0f;
+};
+
+// VR (src/host/xr.h): gt4.ini vr and vr_*.
+struct VrSettings
+{
+    int mode = 0;                // vr: 0 off, 1 screen (a virtual screen), 2 stereo (head-tracked stereo races)
+    float screenWidth = 2.2f;    // vr_screen_width: the virtual screen's width (m)
+    float screenDistance = 2.5f; // vr_screen_distance: how far in front of you it is (m)
+    float ipdMm = 0.0f;          // vr_ipd: eye distance (mm; 0: the headset's)
+    float eyeScale = 1.0f;       // vr_eye_scale: each eye's image size over the headset's recommendation (0.5 to 2)
+    // the race HUD in stereo: a flat panel locked to your head, this far in front (m) and this wide (degrees)
+    float hudDistance = 1.5f;    // vr_hud_distance
+    float hudFov = 50.0f;        // vr_hud_size
+};
+
 struct Settings
 {
     uint32_t width = 1920;   // windowed client size; fullscreen uses the display's size
@@ -101,6 +130,8 @@ struct Settings
     std::string uiFont = "TeX Gyre Adventor";
     ChaseCamSettings chase;
     WheelSettings wheel;
+    TripleSettings triple;
+    VrSettings vr;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
     // The memory card in port 1: a folder in memcard beside the exe (memory_card = its name, picked on
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
@@ -117,6 +148,8 @@ Settings& GetSettings();
 void LoadSettings(const std::filesystem::path& ini);
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
+bool SaveTripleSettings(); // the triple screen layout keys (its in-game page)
+bool SaveVrHudSettings();  // vr_hud_distance and vr_hud_size (VR's F7 adjust mode)
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
 // race_gauge's value: 0 original, 1 console, 2 sweep, 3 heritage

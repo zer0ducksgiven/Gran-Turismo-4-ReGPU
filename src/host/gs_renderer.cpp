@@ -38,6 +38,8 @@
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
 #include "hal/ultrawide.h"
+#include "hal/triple.h"
+#include "host/xr.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "presenter.h"
@@ -444,6 +446,10 @@ struct Target
     // drawn into it (GrowTarget), the rest of its kTargetW x kTargetH reads as black. At full size
     // a race's 129 targets took 12 GB at render scale 3.
     UINT w = 0, h = 0;
+    // the last picture that drew into it, and the triple screen / VR view that picture was (-1: none)
+    // (ViewHistory: a view reading another view's picture as its last one)
+    uint64_t writeNum = ~0ull;
+    int writeView = -1;
 };
 
 struct Depth
@@ -2310,6 +2316,120 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, o, bb, x, y);
 }
 
+uint64_t g_slotFence[kFrames] = {}; // the fence value of each frame slot's last picture (DrawPicture)
+
+// The triple screen layout page's calibration grid: a wall 4 m ahead (lines across at 0.5 m steps of
+// height, up the wall at 1 m steps) and a floor 1.1 m below the eye (lines ahead at 1 m steps and
+// across at growing distances), each drawn into every window third through the geometry the game's
+// last race pass used for it (TripleSlotScreens). A straight line stays straight across a bezel only
+// when the layout matches the real screens. Drawn as dots (clears of small boxes on the back buffer).
+void DrawTripleGrid(ID3D12GraphicsCommandList* list, UINT bw, UINT bh, float scale)
+{
+    float g[3][5];
+    if (!TripleSlotScreens(g) || bw * 9 <= bh * 40)
+        return;
+    struct V3 { float x, y, z; };
+    struct Line { V3 a, b; int colour; };
+    static std::vector<Line> lines = [] {
+        std::vector<Line> v;
+        const float wall = 4.0f, floorY = -1.1f;
+        for (float y = -1.5f; y <= 1.51f; y += 0.5f)
+            v.push_back({ { -60, y, wall }, { 60, y, wall }, y == 0.0f ? 2 : 0 });
+        for (float x = -14; x <= 14.1f; x += 1)
+            v.push_back({ { x, -1.1f, wall }, { x, 3, wall }, x == 0.0f ? 2 : 1 });
+        for (float x = -6; x <= 6.1f; x += 1)
+            v.push_back({ { x, floorY, 0.2f }, { x, floorY, 60 }, 1 });
+        for (float z : { 1.0f, 1.5f, 2.0f, 3.0f })
+            v.push_back({ { -60, floorY, z }, { 60, floorY, z }, 0 });
+        return v;
+    }();
+    const UINT sw = bw / 3;
+    const LONG dot = std::max(2L, LONG(std::lround(2 * scale)));
+    const float step = float(dot) * 1.5f;
+    std::vector<D3D12_RECT> rects[3];
+    for (int slot = 0; slot < 3; slot++)
+    {
+        const float yaw = g[slot][0], d = g[slot][1], l = g[slot][2], r = g[slot][3], hh = g[slot][4];
+        if (!(r > l && hh > 0 && d > 0))
+            continue;
+        const float c = cosf(yaw), s = sinf(yaw), x0 = float(slot * sw);
+        // eye space to the screen: across (u) and depth along its own forward
+        const auto local = [&](const V3& p, float& u, float& dep) { u = p.x * c - p.z * s, dep = p.x * s + p.z * c; };
+        for (const Line& ln : lines)
+        {
+            float ua, da, ub, db;
+            local(ln.a, ua, da), local(ln.b, ub, db);
+            float ta = 0, tb = 1;
+            const float eps = 0.05f;
+            if (da < eps && db < eps)
+                continue;
+            if (da < eps)
+                ta = (eps - da) / (db - da);
+            if (db < eps)
+                tb = (eps - da) / (db - da);
+            const auto at = [&](float t, float& px, float& py) {
+                const float u = ua + (ub - ua) * t, dep = da + (db - da) * t, y = ln.a.y + (ln.b.y - ln.a.y) * t;
+                const float up = u * d / dep, vp = y * d / dep;
+                px = x0 + (up - l) / (r - l) * float(sw), py = (hh - vp) / (2 * hh) * float(bh);
+            };
+            float pax, pay, pbx, pby;
+            at(ta, pax, pay), at(tb, pbx, pby);
+            // (the projection of a straight line is straight: dots between the two ends, kept to the slot)
+            const float len = std::hypot(pbx - pax, pby - pay);
+            const int n = int(std::min(len / step, 20000.0f));
+            for (int k = 0; k <= n; k++)
+            {
+                const float f = n ? float(k) / n : 0.0f;
+                const float x = pax + (pbx - pax) * f, y = pay + (pby - pay) * f;
+                if (x < x0 || x >= x0 + float(sw) - dot || y < 0 || y >= float(bh) - dot)
+                    continue;
+                rects[ln.colour].push_back({ LONG(x), LONG(y), LONG(x) + dot, LONG(y) + dot });
+            }
+        }
+    }
+    const float colours[3][4] = { { 1.0f, 0.85f, 0.1f, 1 }, { 0.2f, 0.9f, 1.0f, 1 }, { 1.0f, 0.2f, 0.4f, 1 } };
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtv = PresenterBackBufferRtv();
+    for (int k = 0; k < 3; k++)
+        if (!rects[k].empty())
+            g_cnt.worked = true, list->ClearRenderTargetView(rtv, colours[k], UINT(rects[k].size()), rects[k].data());
+}
+
+// The triple screen layout's page (F7, hal/triple.h), on the centre screen at its left, middle height
+OverlayPicture g_triplePage;
+uint32_t g_triplePageVersion = 0;
+void DrawTripleOverlay(ID3D12GraphicsCommandList* list)
+{
+    if (!TriplePageOpen())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    OverlayPicture& o = g_triplePage;
+    ChasePageRow rows[16];
+    int selected = 0;
+    uint32_t version = 0;
+    const int n = TriplePageRows(rows, 16, selected, version);
+    if (!o.have || scale != o.scale || version != g_triplePageVersion)
+    {
+        uint32_t w, h;
+        TriplePageCompose(scale, rows, n, selected, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, g_triplePageVersion = version;
+    }
+    if (TripleGridOn())
+        DrawTripleGrid(list, UINT(bd.Width), bd.Height, scale);
+    // the centre screen: the window's middle third when it is three screens wide
+    const UINT third = UINT(bd.Width) * 9 > UINT(bd.Height) * 40 ? UINT(bd.Width / 3) : UINT(bd.Width);
+    const UINT left = third == UINT(bd.Width) ? 0 : third;
+    const UINT margin = UINT(40 * scale);
+    if (o.w + margin > third || o.h + margin > bd.Height)
+        return;
+    if (!o.told)
+        o.told = true, Log("gs renderer: triple screen layout page shown");
+    CopyOverlay(list, o, bb, left + margin, UINT((bd.Height - o.h) / 2));
+}
+
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
 {
     return a.aheadDone == b.aheadDone && a.aheadTotal == b.aheadTotal && a.drawMade == b.drawMade && a.drawMs == b.drawMs && a.lastKey == b.lastKey &&
@@ -3575,6 +3695,146 @@ void UltrawideHud(hal::GsFrame& f)
             p.v[n].x = c + (p.v[n].x - c) * k;
     }
 }
+// Triple screen (src/hal/triple.h): each race pass is a frame of its own, tagged with its screen. Its
+// picture goes into that screen's third of a wide picture (g_tri), presented once the right screen's is
+// in. The side screens get no HUD: what UltrawideHud would squeeze (2D drawn over the world in the shown
+// buffer) is left out of their frames.
+struct TripleState
+{
+    ComPtr<ID3D12Resource> tex; // the window's picture, a third per screen
+    UINT rtv = 0, srv = 0, w = 0, h = 0;
+    int view = -1;              // the screen of the last frame taken (-1: not a triple screen pass)
+    bool untagged = false;      // this frame is not a view's, while the views show: drawn, not shown
+    int otherRun = 0;           // frames in a row since the last view's that drew something (not a view's)
+    // A frame closed between two views' (a readback's: the game reading GS memory) takes the first part
+    // of the next view's drawing with it; what is left of that view's frame (a third of its primitives)
+    // made a wrong picture in its place. That view keeps its last picture for the step instead.
+    bool split = false;
+    int64_t at = 0;             // when the last screen's frame was taken (steady_clock ns)
+} g_tri;
+// GT4_SPLIT_KEEP=1: a view's frame after one closed between views keeps its last picture (A/B; the
+// frame between is drawn as ever, so the view's picture is whole without it)
+bool SplitKeeps() { static const bool on = getenv("GT4_SPLIT_KEEP") != nullptr; return on; }
+int g_drawView = -1; // the triple screen / VR view the picture being drawn is (-1: none)
+// Each view's own copy of the frame buffers the game reads back as last picture's (GT4's crash and
+// speed blur blends the last picture into the new one): with several views the buffer holds the
+// last pass's picture, another view's, and each screen showed the others' pictures blended in. Such
+// buffers are learnt when a view reads one another view drew (g_viewFeedback, with the picture that
+// last did), and copied for the view at the end of each of its pictures (ViewHistoryKeep).
+std::map<uint64_t, Target> g_viewHist;           // view << 32 | FBP
+std::map<uint32_t, uint64_t> g_viewFeedback;     // FBP -> the last picture that read it
+bool g_triSkipSlot = false; // this view's frame was split (TripleState::split): its slot keeps its last picture
+// VR (src/host/xr.h): the images the headset thread reads, a few of each so the next frame's drawing
+// waits for no read (they go on the same queue, in order)
+struct VrImage
+{
+    ComPtr<ID3D12Resource> tex;
+    UINT rtv = 0, w = 0, h = 0;
+};
+constexpr int kVrRing = 3;
+VrImage g_vrPair[kVrRing], g_vrFlat[kVrRing];
+int g_vrPairCur = 0, g_vrFlatCur = 0;
+OverlayPicture g_vrHudPage; // VR's F7 HUD adjust mode's panel (VrHudAdjustOpen), drawn into each eye
+float g_vrHudPageKey = 0;
+bool g_vrPairBad = false; // an eye of the pair being drawn was left out (a split frame)
+int64_t TriNow() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// the window shows the views' wide picture: from the first view's frame until the game draws something
+// else for a while (20 frames that drew and were no view's: a menu). A stall that draws nothing (the race
+// streaming its scenery) keeps it: it timed out after 100 ms before, and the GS buffer shown instead, one
+// pass's world without the HUD, flashed up in the middle.
+// VR stereo: the game draws its HUD over each eye's picture as over a flat screen, so it filled each eye's
+// whole field of view, and with the headset's lopsided eye fields (each narrower towards the nose) the same
+// pixel points a different way in each eye: the eyes converged on it as on something a hand's width away.
+// The HUD (what UltrawideHud squeezes: 2D in the shown buffer) is put on a panel locked to the head
+// instead, vr_hud_distance in front and vr_hud_size degrees wide, and drawn into each eye as that eye sees it.
+void VrHud(hal::GsFrame& f, int eye)
+{
+    XrEyePoses ps;
+    if (eye < 0 || eye > 1 || !XrPoses(f.pose, ps))
+        return;
+    const float tl = tanf(ps.fov[eye][0]), tr = tanf(ps.fov[eye][1]), tu = tanf(ps.fov[eye][2]), td = tanf(ps.fov[eye][3]);
+    if (tr <= tl || tu <= td)
+        return;
+    const float dx = ps.position[1][0] - ps.position[0][0], dy = ps.position[1][1] - ps.position[0][1], dz = ps.position[1][2] - ps.position[0][2];
+    const float ipd = std::clamp(sqrtf(dx * dx + dy * dy + dz * dz), 0.0f, 0.1f);
+    const VrSettings& vs = GetSettings().vr;
+    const float D = vs.hudDistance, ex = (eye ? 0.5f : -0.5f) * ipd;
+    const float hx = tanf(vs.hudFov * 0.5f * 3.14159265f / 180.0f), hy = hx / (MultiviewGameWide() ? 16.0f / 9.0f : 4.0f / 3.0f);
+    const uint32_t fbp = uint32_t(f.displayFb & 0x1FF) * 32;
+    const uint64_t display = f.display;
+    const uint32_t magh = uint32_t((display >> 23) & 0xF) + 1, magv = uint32_t((display >> 27) & 3) + 1;
+    float w = float(uint32_t((display >> 32) & 0xFFF) + 1) / float(magh), h = float(uint32_t((display >> 44) & 0x7FF) + 1) / float(magv);
+    if (w < 64 || w > 1024)
+        w = 640;
+    if ((f.smode2 & 3) == 3)
+        h *= 0.5f;
+    if (h < 64 || h > 1024)
+        h = 448;
+    const float x0 = float((f.displayFb >> 32) & 0x7FF), y0 = float((f.displayFb >> 43) & 0x7FF);
+    const float cx = x0 + w * 0.5f, cy = y0 + h * 0.5f;
+    static std::unordered_map<uint64_t, std::pair<float, float>> extent;
+    extent.clear();
+    for (const hal::GsPrim& p : f.prims)
+        if (p.batch && uint32_t(p.frame & 0x1FF) * 32 == fbp)
+        {
+            auto [it, fresh] = extent.try_emplace(p.batch, p.v[0].x, p.v[0].x);
+            for (int n = 0; n < p.count; n++)
+                it->second.first = std::min(it->second.first, p.v[n].x), it->second.second = std::max(it->second.second, p.v[n].x);
+        }
+    for (hal::GsPrim& p : f.prims)
+    {
+        if (uint32_t(p.frame & 0x1FF) * 32 != fbp || p.fbTex >= 0 || p.Mem() || p.count < 1)
+            continue;
+        if (p.batch)
+            if (const auto& e = extent[p.batch]; e.first <= x0 + 1 && e.second >= x0 + w - 1)
+                continue;
+        float lo = p.v[0].x, hi = p.v[0].x;
+        bool perspective = false;
+        for (int n = 0; n < p.count; n++)
+            lo = std::min(lo, p.v[n].x), hi = std::max(hi, p.v[n].x), perspective = perspective || p.v[n].q != 1.0f;
+        if ((perspective && !((p.prim >> 8) & 1)) || (lo <= x0 + 1 && hi >= x0 + w - 1))
+            continue;
+        // the interlaced field's quarter-line nudge (taken out again when drawn: DrawPicture's dy) is taken
+        // out before the panel's scaling and put back after, or a part of it was left: the HUD shook up and
+        // down a fraction of a line every frame
+        const float fd = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
+        for (int n = 0; n < p.count; n++)
+        {
+            // the panel's point (head space, y up), seen from this eye: its tangents, then the eye image's NDC
+            const float u = (p.v[n].x - cx) / (w * 0.5f), v = (p.v[n].y + fd - cy) / (h * 0.5f);
+            const float tx = (u * hx * D - ex) / D, ty = -v * hy;
+            const float nx = (2 * tx - (tr + tl)) / (tr - tl), ny = (2 * ty - (tu + td)) / (tu - td);
+            p.v[n].x = cx + nx * w * 0.5f, p.v[n].y = cy - ny * h * 0.5f - fd;
+        }
+    }
+}
+bool TripleShowing() { return MultiviewCount() > 1 && g_tri.at && g_tri.otherRun < 20; }
+void TripleHud(hal::GsFrame& f)
+{
+    const uint32_t fbp = uint32_t(f.displayFb & 0x1FF) * 32;
+    const uint64_t display = f.display;
+    const uint32_t magh = uint32_t((display >> 23) & 0xF) + 1, dw = uint32_t((display >> 32) & 0xFFF) + 1;
+    float w = float(dw) / float(magh);
+    if (w < 64 || w > 1024)
+        w = 640;
+    const float x0 = float((f.displayFb >> 32) & 0x7FF);
+    size_t dropped = 0;
+    std::erase_if(f.prims, [&](const hal::GsPrim& p) {
+        if (uint32_t(p.frame & 0x1FF) * 32 != fbp || p.fbTex >= 0 || p.Mem() || p.count < 1)
+            return false;
+        float lo = p.v[0].x, hi = p.v[0].x;
+        bool perspective = false;
+        for (int n = 0; n < p.count; n++)
+            lo = std::min(lo, p.v[n].x), hi = std::max(hi, p.v[n].x), perspective = perspective || p.v[n].q != 1.0f;
+        if ((perspective && !((p.prim >> 8) & 1)) || (lo <= x0 + 1 && hi >= x0 + w - 1))
+            return false;
+        dropped++;
+        return true;
+    });
+    static int told = 0;
+    if (told < 2 && dropped)
+        told++, Log("triple: side screen frame: %zu HUD primitives left out", dropped);
+}
 void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
 void InBetweenPictures(hal::GsFrame& f, bool after);
@@ -3637,8 +3897,52 @@ void GsRendererFrame()
     hal::GsFrame f;
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
+    if (have && MultiviewCount() > 1)
+    {
+        // (study) the order of the views' frames: anything but 0, 1, (2,) 0, ... unmerged is logged
+        static int last = -1;
+        static unsigned odd = 0, total = 0, merged = 0, untagged = 0;
+        const int n = MultiviewCount();
+        total++;
+        merged += f.merged > 1;
+        untagged += f.view < 0;
+        const bool bad = f.view < 0 || f.merged > 1 || (last >= 0 && f.view != (last + 1) % n);
+        static const bool trace = getenv("GT4_MV_TRACE") != nullptr;
+        if (trace)
+            Log("mvtrace: frame view %d merged %u why %u prims %zu fb %X", int(f.view), unsigned(f.merged), unsigned(f.why), f.prims.size(), unsigned(f.displayFb & 0x1FF));
+        if (bad && odd++ < 40)
+            Log("multiview: frame %u view %d after %d, merged %u, why %u, prims %zu, fb %X", unsigned(g_r.number), int(f.view), last, unsigned(f.merged), unsigned(f.why), f.prims.size(),
+                unsigned(f.displayFb & 0x1FF));
+        if (total % 1800 == 0)
+            Log("multiview: %u frames, %u out of order or merged (%u merged, %u untagged)", total, odd, merged, untagged);
+        last = f.view;
+    }
+    // A race step that drew no race world (no passes: the VBLANK closed its frame) while the views
+    // show: its drawing goes into the GS targets as ever, but the window keeps the views' picture (shown
+    // alone it flashed a single 16:9 picture between the wide ones)
     if (have)
+        g_tri.otherRun = f.view >= 0 ? 0 : g_tri.otherRun + (f.prims.empty() ? 0 : 1);
+    g_tri.untagged = have && f.view < 0 && TripleShowing();
+    bool skipSlot = false;
+    if (g_tri.untagged)
+        g_tri.split = true;
+    else if (have && f.view >= 0)
+        skipSlot = std::exchange(g_tri.split, false) && SplitKeeps();
+    if (have && !g_tri.untagged)
+    {
+        g_tri.view = f.view;
+        if (g_tri.view >= 0)
+        {
+            g_tri.at = TriNow();
+            if (TripleSideScreen(g_tri.view))
+                TripleHud(f);
+            else if (MultiviewVr())
+                VrHud(f, g_tri.view);
+        }
         UltrawideHud(f);
+    }
+    else if (!have && TripleShowing() && g_tri.view >= 0 && g_tri.view < MultiviewCount() - 1)
+        return; // (no frame, and the step's other screens are still coming: the wide picture is not whole)
     static int64_t lastDone = 0; // (steady_clock ns: the renderer free again after its last frame)
     const bool wasIdle = have && f.vblankAt && int64_t(f.vblankAt) >= lastDone;
     struct Done { ~Done() { lastDone = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); } } done;
@@ -3658,10 +3962,12 @@ void GsRendererFrame()
         lastPmode = f.pmode, lastSmode2 = f.smode2, lastDispFb = f.displayFb, lastDisplay = f.display;
     if (!have)
         f.pmode = lastPmode, f.smode2 = lastSmode2, f.displayFb = lastDispFb, f.display = lastDisplay;
-    const bool hold = have && HoldsShown(f);
+    // (not for the views' frames, nor those between them, a readback's say: its hold showed the buffer's
+    // last picture, another view's, in the next view's place)
+    const bool hold = have && f.view < 0 && !g_tri.untagged && HoldsShown(f);
     // the pictures between the last frame and this one: before it, or after it on a
     // double-buffered screen (InBetweenPlan)
-    const int plan = have && !hold ? InBetweenPlan(f, takenAt) : 0;
+    const int plan = have && !hold && g_tri.view < 0 && !g_tri.untagged ? InBetweenPlan(f, takenAt) : 0;
     if (plan == 1)
         InBetweenPictures(f, false);
     const auto t0 = std::chrono::steady_clock::now();
@@ -3670,7 +3976,11 @@ void GsRendererFrame()
     g_r.snapGen++;
     if (have) // (a picture with no new frame goes on showing what the last one showed)
         g_r.heldGen = hold ? g_r.snapGen : 0;
+    g_triSkipSlot = skipSlot;
+    g_drawView = have && !g_tri.untagged && MultiviewCount() > 1 ? f.view : -1;
     DrawPicture(f, have, false, f.displayFb);
+    g_drawView = -1;
+    g_triSkipSlot = false;
     g_r.snapshot = false;
     if (have)
         NoteCost(std::chrono::steady_clock::now() - t0 - std::chrono::nanoseconds(PresenterPacedNs() - paced0));
@@ -3781,6 +4091,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     g_r.shadow = shadow;
     struct ShadowOff { ~ShadowOff() { g_r.shadow = false; } } shadowOff;
     g_r.frame = (g_r.frame + 1) % kFrames;
+    // the slot's last picture done on the GPU before its uploads, upload ring and released resources go:
+    // the back buffer's wait above covers that only when every picture is presented (triple screen
+    // and VR hold most pictures back, PresenterHoldPresent, and those don't wait for theirs)
+    if (!PresenterFenceDone(g_slotFence[g_r.frame]))
+    {
+        static unsigned early = 0;
+        if (early++ < 5 || early % 1000 == 0)
+            Log("gs renderer: frame slot %u came round before the GPU finished its last picture (%u times): waited", unsigned(g_r.frame), early);
+    }
+    PresenterWaitFence(g_slotFence[g_r.frame]);
     g_hitch.released += unsigned(g_r.uploads[g_r.frame].size());
     {
         const auto r0 = std::chrono::steady_clock::now();
@@ -3930,6 +4250,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 GpuMark(fbp);
             Target& t = TargetFor(fbp, list, needW, needH);
             GrowTarget(list, t, needW, needH);
+            t.writeNum = g_r.number, t.writeView = g_drawView;
             Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
                 g_r.drawn.push_back(fbp);
@@ -3951,6 +4272,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const bool dcBox = (date || needDst) && !selfTex && !fullCopies;
             Target* dc = selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, nullptr, selfTex) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
+            // another view's last picture read as this one's: this view's own copy of it (ViewHistory)
+            if (fb && !selfTex && g_drawView >= 0 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
+            {
+                if (!g_viewFeedback.count(uint32_t(p0.fbTex)))
+                    Log("gs renderer: views: FBP %u read as the last picture: kept per view from now on", unsigned(p0.fbTex));
+                g_viewFeedback[uint32_t(p0.fbTex)] = g_r.number;
+                const auto h = g_viewHist.find(uint64_t(g_drawView) << 32 | uint32_t(p0.fbTex));
+                if (h != g_viewHist.end() && h->second.tex)
+                    fb = &h->second;
+            }
             if (dc)
                 Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             if (fb)
@@ -4272,6 +4603,39 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             });
     }
 
+    // this view's copies of the buffers read back as the last picture (g_viewHist), as it left them;
+    // a buffer not read that way for 10 s of pictures is let go
+    if (have && !shadow && g_drawView >= 0)
+        for (auto it = g_viewFeedback.begin(); it != g_viewFeedback.end();)
+        {
+            if (it->second + 3600 < g_r.number)
+            {
+                for (auto h = g_viewHist.begin(); h != g_viewHist.end();)
+                    if (uint32_t(h->first) == it->first)
+                    {
+                        Target& d = h->second; // (as TrimTargets drops one)
+                        g_r.uploads[g_r.frame].push_back(std::move(d.tex));
+                        g_r.uploads[g_r.frame].push_back(std::move(d.ab));
+                        g_r.deadSrv[g_r.frame].push_back(d.srv);
+                        g_r.deadSrv[g_r.frame].push_back(d.abSrv);
+                        g_r.freeRtv.push_back(d.rtv);
+                        g_r.freeRtv.push_back(d.abRtv);
+                        h = g_viewHist.erase(h);
+                    }
+                    else
+                        ++h;
+                it = g_viewFeedback.erase(it);
+                continue;
+            }
+            if (Target* real = Find(g_r.targets, g_r.targetAt, it->first, true); real && real->tex && real->writeNum == g_r.number)
+            {
+                Target& h = g_viewHist[uint64_t(g_drawView) << 32 | it->first];
+                if (!h.tex)
+                    h = MakeTarget(list, real->w, real->h);
+                CopyTarget(list, *real, h);
+            }
+            ++it;
+        }
     GpuMark(0);
     if (have && !shadow)
         StartReadbacks(list, f.sync != 0);
@@ -4326,7 +4690,183 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
         list->IASetVertexBuffers(0, 1, &vbv);
-        g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
+        // triple screen / VR stereo: a screen's or eye's frame into its part of the wide picture (which
+        // goes to the window with the last one's); a picture with no new frame shows it again. VR also
+        // draws each eye into the headset's pair image, and other pictures into the virtual screen's.
+        const int views = MultiviewCount();
+        const bool tri = !shadow && TripleShowing() && g_tri.view >= 0 && g_tri.view < views && used + 18 <= kMaxVertices;
+        bool triHold = false; // (a picture before the last view's: nothing presented)
+        // the shown picture over a whole target (its own viewport), at used + 6
+        Vertex* fq = vb + used + 6;
+        const Vertex full[6] = { { -1, 1, 0, 1, u0, v0, u1, v1, u0, v0, 1, fw }, { 1, 1, 0, 1, u0, v0, u1, v1, u1, v0, 1, fw }, { 1, -1, 0, 1, u0, v0, u1, v1, u1, v1, 1, fw },
+                                 { -1, 1, 0, 1, u0, v0, u1, v1, u0, v0, 1, fw }, { 1, -1, 0, 1, u0, v0, u1, v1, u1, v1, 1, fw }, { -1, -1, 0, 1, u0, v0, u1, v1, u0, v1, 1, fw } };
+        D3D12_VERTEX_BUFFER_VIEW fv{ vbv.BufferLocation + 6 * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
+        if (used + 18 <= kMaxVertices)
+            memcpy(fq, full, sizeof full);
+        auto drawFull = [&](D3D12_CPU_DESCRIPTOR_HANDLE rt, float x, float y, float w, float h) {
+            const D3D12_VIEWPORT v{ x, y, w, h, 0, 1 };
+            const D3D12_RECT r{ LONG(x), LONG(y), LONG(x + w), LONG(y + h) };
+            list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
+            list->RSSetViewports(1, &v);
+            list->RSSetScissorRects(1, &r);
+            list->IASetVertexBuffers(0, 1, &fv);
+            g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
+            list->OMSetRenderTargets(1, &back, FALSE, nullptr);
+            list->RSSetViewports(1, &vp);
+            list->RSSetScissorRects(1, &rect);
+            list->IASetVertexBuffers(0, 1, &vbv);
+        };
+        // a ring of render targets the headset thread reads (src/host/xr.h): made at w x h
+        auto vrTarget = [&](VrImage* ring, int& cur, uint32_t w, uint32_t h) -> VrImage& {
+            VrImage& im = ring[cur];
+            if (!im.tex || im.w != w || im.h != h)
+            {
+                if (im.tex)
+                    ReleaseLater({ std::move(im.tex) });
+                const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
+                im.tex = Texture2D(w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
+                if (!im.rtv)
+                    im.rtv = g_r.nextRtv++;
+                g_r.device->CreateRenderTargetView(im.tex.Get(), nullptr, Rtv(im.rtv));
+                const float black[4] = { 0, 0, 0, 1 };
+                list->ClearRenderTargetView(Rtv(im.rtv), black, 0, nullptr);
+                im.w = w, im.h = h;
+            }
+            return im;
+        };
+        if (tri)
+        {
+            if (!g_tri.tex || g_tri.w != ow || g_tri.h != oh)
+            {
+                if (g_tri.tex)
+                    ReleaseLater({ std::move(g_tri.tex) });
+                const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
+                g_tri.tex = Texture2D(ow, oh, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
+                if (!g_tri.rtv)
+                    g_tri.rtv = g_r.nextRtv++, g_tri.srv = AllocSrv();
+                g_r.device->CreateRenderTargetView(g_tri.tex.Get(), nullptr, Rtv(g_tri.rtv));
+                MakeSrv(g_tri.tex.Get(), g_tri.srv);
+                g_tri.w = ow, g_tri.h = oh;
+                const float black[4] = { 0, 0, 0, 1 };
+                list->ClearRenderTargetView(Rtv(g_tri.rtv), black, 0, nullptr);
+                Log("%s: the window's picture %ux%u, %d views of %ux%u", MultiviewVr() ? "vr" : "triple", ow, oh, views, ow / unsigned(views), oh);
+            }
+            D3D12_RESOURCE_BARRIER tb{};
+            tb.Transition.pResource = g_tri.tex.Get();
+            tb.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            if (have && !g_tri.untagged && !g_triSkipSlot)
+            {
+                const float sw = float(ow) / float(views);
+                drawFull(Rtv(g_tri.rtv), sw * float(g_tri.view), 0, sw, float(oh));
+                if (MultiviewVr())
+                {
+                    // the eye into its half of the headset's pair image
+                    uint32_t ew, eh;
+                    XrEyeSize(ew, eh);
+                    if (ew && eh)
+                    {
+                        VrImage& im = vrTarget(g_vrPair, g_vrPairCur, ew * 2, eh);
+                        drawFull(Rtv(im.rtv), float(ew * unsigned(g_tri.view)), 0, float(ew), float(eh));
+                        // F7's HUD adjust mode: its panel in the eye, where the HUD's middle is (at the HUD's depth)
+                        XrEyePoses ps;
+                        if (VrHudAdjustOpen() && XrPoses(f.pose, ps))
+                        {
+                            const VrSettings& vs = GetSettings().vr;
+                            const float s = std::clamp(float(ew) * 0.32f / 560.0f, 0.75f, 3.0f);
+                            const float key = s * 7919.0f + vs.hudDistance * 101.0f + vs.hudFov;
+                            OverlayPicture& o = g_vrHudPage;
+                            bool ok = o.have && key == g_vrHudPageKey;
+                            if (!ok)
+                            {
+                                ChasePageRow rows[2] = {};
+                                strncpy_s(rows[0].label, "HUD distance", _TRUNCATE);
+                                snprintf(rows[0].value, sizeof rows[0].value, "%.1f m", double(vs.hudDistance));
+                                rows[0].fill = std::clamp((vs.hudDistance - 0.3f) / (5.0f - 0.3f), 0.0f, 1.0f);
+                                strncpy_s(rows[1].label, "HUD size", _TRUNCATE);
+                                snprintf(rows[1].value, sizeof rows[1].value, "%.0f deg", double(vs.hudFov));
+                                rows[1].fill = std::clamp((vs.hudFov - 15.0f) / (100.0f - 15.0f), 0.0f, 1.0f);
+                                uint32_t pw, ph;
+                                VrHudPageCompose(s, rows, 2, -1, pw, ph, o.px);
+                                ok = UploadOverlay(list, o, pw, ph);
+                                if (ok)
+                                    o.have = true, g_vrHudPageKey = key;
+                            }
+                            const int e = int(g_tri.view);
+                            const float tl = tanf(ps.fov[e][0]), tr = tanf(ps.fov[e][1]), tu = tanf(ps.fov[e][2]), td = tanf(ps.fov[e][3]);
+                            const float dx = ps.position[1][0] - ps.position[0][0], dy = ps.position[1][1] - ps.position[0][1], dz = ps.position[1][2] - ps.position[0][2];
+                            const float ipd = std::clamp(sqrtf(dx * dx + dy * dy + dz * dz), 0.0f, 0.1f);
+                            const float ex = (e ? 0.5f : -0.5f) * ipd;
+                            if (ok && tr > tl && tu > td && o.w < ew && o.h < eh)
+                            {
+                                const float nx = (2 * (-ex / vs.hudDistance) - (tr + tl)) / (tr - tl), ny = -(tu + td) / (tu - td);
+                                const float cxp = (nx + 1) * 0.5f * float(ew), cyp = (1 - ny) * 0.5f * float(eh);
+                                const UINT px = UINT(std::clamp(cxp - float(o.w) * 0.5f, 0.0f, float(ew - o.w)));
+                                const UINT py = UINT(std::clamp(cyp - float(o.h) * 0.5f, 0.0f, float(eh - o.h)));
+                                CopyOverlay(list, o, im.tex.Get(), ew * unsigned(e) + px, py);
+                                // and on the window's side by side picture, in the eye's half (as it fits)
+                                const float sx = sw / float(ew), sy2 = float(oh) / float(eh);
+                                if (sx > 0.999f && sy2 > 0.999f || (o.w <= UINT(sw) && o.h <= oh))
+                                {
+                                    const UINT wx = UINT(std::clamp(sw * float(e) + cxp * sx - float(o.w) * 0.5f, sw * float(e), sw * float(e + 1) - float(o.w)));
+                                    const UINT wy = UINT(std::clamp(cyp * sy2 - float(o.h) * 0.5f, 0.0f, float(oh - o.h)));
+                                    CopyOverlay(list, o, g_tri.tex.Get(), wx, wy);
+                                }
+                            }
+                        }
+                        if (g_tri.view == views - 1)
+                        {
+                            if (!g_vrPairBad) // (an eye left out: the headset keeps the last pair)
+                            {
+                                XrSubmitPair(im.tex.Get(), f.pose);
+                                g_vrPairCur = (g_vrPairCur + 1) % kVrRing;
+                            }
+                            g_vrPairBad = false;
+                        }
+                    }
+                }
+            }
+            if (have && !g_tri.untagged && g_triSkipSlot && MultiviewVr())
+                g_vrPairBad = g_tri.view != views - 1; // (the last eye's: nothing is handed over this step)
+            const bool present = g_tri.view == views - 1; // (the set whole: the last view's is in)
+            if (present)
+            {
+                tb.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+                tb.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                NoteBarrier(), list->ResourceBarrier(1, &tb);
+                Vertex* wq = vb + used + 12;
+                const Vertex whole[6] = { { -1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, fw }, { 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, fw }, { 1, -1, 0, 1, 0, 0, 1, 1, 1, 1, 1, fw },
+                                          { -1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, fw }, { 1, -1, 0, 1, 0, 0, 1, 1, 1, 1, 1, fw }, { -1, -1, 0, 1, 0, 0, 1, 1, 0, 1, 1, fw } };
+                memcpy(wq, whole, sizeof whole);
+                D3D12_VERTEX_BUFFER_VIEW wv{ vbv.BufferLocation + 12 * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
+                list->SetGraphicsRootDescriptorTable(1, SrvGpu(g_tri.srv));
+                list->IASetVertexBuffers(0, 1, &wv);
+                g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
+                std::swap(tb.Transition.StateBefore, tb.Transition.StateAfter);
+                NoteBarrier(), list->ResourceBarrier(1, &tb);
+                list->SetGraphicsRootDescriptorTable(1, SrvGpu(t.srv));
+                list->IASetVertexBuffers(0, 1, &vbv);
+            }
+            else
+            {
+                PresenterHoldPresent();
+                triHold = true;
+            }
+        }
+        else
+        {
+            g_cnt.worked = true, g_cnt.draws++, list->DrawInstanced(6, 1, 0, 0);
+            // VR: the picture for the virtual screen (16:9, at the headset's eye height)
+            if (!shadow && have && XrWantsFlat() && used + 18 <= kMaxVertices)
+            {
+                uint32_t ew, eh;
+                XrEyeSize(ew, eh);
+                const uint32_t h = std::clamp(eh ? eh : 1080u, 720u, 2160u) & ~1u, w = (h * 16 / 9) & ~1u;
+                VrImage& im = vrTarget(g_vrFlat, g_vrFlatCur, w, h);
+                drawFull(Rtv(im.rtv), 0, 0, float(w), float(h));
+                XrSubmitFlat(im.tex.Get());
+                g_vrFlatCur = (g_vrFlatCur + 1) % kVrRing;
+            }
+        }
         if (ReplayOn() && g_replay.drainAt == g_replay.drainEnd)
         {
             if (!g_replay.tex)
@@ -4370,7 +4910,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return v;
         }();
         const double now = hal::GameSeconds(); // game time, as GT4_INPUT
-        if (!shadow && !shots.empty() && now >= shots.front())
+        if (!shadow && !triHold && !shots.empty() && now >= shots.front())
         {
             const double when = shots.front();
             shots.erase(shots.begin());
@@ -4406,6 +4946,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -4439,6 +4980,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
+                g_slotFence[g_r.frame] = PresenterLastFence();
                 PresenterWaitIdle();
                 SyncReadbacksDone(f);
                 std::vector<uint8_t> rgba(size_t(w) * h * 4);
@@ -4658,7 +5200,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawShaderPanel(list);
     DrawMouseToast(list);
     DrawChaseOverlay(list);
+    DrawTripleOverlay(list);
     PresenterEndFrame();
+    g_slotFence[g_r.frame] = PresenterLastFence();
     SeqCollect();
     if (!shadow)
         SyncReadbacksDone(f);

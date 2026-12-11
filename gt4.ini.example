@@ -57,3 +57,33 @@ ffb_invert = false
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves tab picks it).
 memory_card = port0
+# True triple screen (src/hal/triple.h): three 16:9 screens side by side, each drawn from its own angle
+# (not one picture stretched). Make the window span them: an Eyefinity/Surround group, or fullscreen
+# (Alt+Enter) spans the row of monitors. The HUD and mirror are on the centre screen.
+triple = false
+# auto: every screen alike (triple_fov: vertical field of view, 0 = the camera's own; triple_angle:
+# the turn to a side screen, 0 = one screen's width; triple_bezel: degrees added)
+# physical: your rig (triple_diag inches, triple_dist eye to centre screen in cm, triple_bezel_mm,
+# triple_gap_mm, triple_angle_left / _right degrees turned in, 0 = facing your eye)
+triple_mode = auto
+triple_fov = 0
+triple_angle = 0
+triple_bezel = 0
+triple_diag = 27
+triple_dist = 60
+triple_bezel_mm = 0
+triple_gap_mm = 0
+triple_angle_left = 0
+triple_angle_right = 0
+# VR through OpenXR (src/host/xr.h; needs a 32-bit OpenXR runtime, e.g. Virtual Desktop's or SteamVR):
+# off, screen (the game on a virtual screen), or stereo (head-tracked stereo races; menus on the
+# virtual screen). F8 recentres. Turns triple screen off.
+vr = off
+vr_screen_width = 2.2
+vr_screen_distance = 2.5
+# eye distance in mm (0: the headset's), and each eye's image size over the headset's recommendation
+vr_ipd = 0
+vr_eye_scale = 1.0
+# the race HUD in stereo (F7 in a race adjusts it): a panel locked to your head, this far in front (m) and this wide (degrees)
+vr_hud_distance = 1.5
+vr_hud_size = 50
