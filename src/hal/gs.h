@@ -79,6 +79,8 @@ struct GsFrame
     int64_t vblankAt = 0;    // closed by a VBLANK: when that VBLANK was due (steady_clock ns)
     uint8_t why = 0;         // what closed it (GsClose)
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
+    int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
+    uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
@@ -91,9 +93,9 @@ bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take;
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
 // While those come, the VBLANK closes no frame: the game says when each picture is shown.
 enum class GsClose { Vblank, Tick, Mid };
-void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0); // queued to the GS thread (src/hal/gif.cpp)
+void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 int64_t HfrRaceAt(); // when the race's high frame rate loop last showed a picture (steady_clock ns; 0: never)
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0); // the GS thread's end of frame
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0); // the GS thread's end of frame
 void GsDrain(); // waits until the GS thread has processed everything queued
 void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)
 void GsBusyResume();

@@ -126,7 +126,7 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "specii", "saves", "graphics", "enhancements", "wheel", "settings", "report", "updates"]
+const PAGES = ["play", "specii", "saves", "graphics", "triple", "vr", "enhancements", "wheel", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
@@ -258,6 +258,9 @@ function render() {
   const kv = (box, rows) => { box.replaceChildren(); for (const [k, v] of rows) box.append(el("div", "k", k), el("div", "v", v)) }
   kv($("memcard"), [["Card", c.card], ["Folder", s.paths.memcard], ["GT4 save", c.save ? "Yes" : "Not yet"]])
   kv($("folders"), [["Install", s.paths.root], ["Game", s.paths.game], ["Settings", s.paths.settings]])
+
+  // triple screens and VR pages (triple.js)
+  if (typeof tripleRender === "function") tripleRender()
 }
 
 function renderUpdate() {

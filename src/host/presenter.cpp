@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <cwchar>
+#include <utility>
+#include <vector>
 
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -46,6 +48,12 @@ struct Presenter
     UINT rtvStride = 0;
     ComPtr<ID3D12Resource> backBuffers[kBuffers];
     ComPtr<ID3D12CommandAllocator> allocators[kBuffers];
+    // the pictures after one held back (PresenterHoldPresent) draw on the same back buffer: allocators
+    // of their own, so the next one needs not wait for the GPU to finish the last
+    static constexpr UINT kExtra = 6;
+    ComPtr<ID3D12CommandAllocator> extra[kExtra];
+    UINT64 extraFence[kExtra] = {};
+    UINT extraNext = 0;
     ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12Fence> fence;
     UINT64 fenceValues[kBuffers] = {};
@@ -229,6 +237,31 @@ void Resize(UINT w, UINT h)
     Log("presenter: output %ux%u (%.3f:1)", w, h, double(w) / double(h));
 }
 
+// Triple screen (src/hal/triple.h) on three separate monitors: the row of monitors beside this one, at
+// its height (an AMD Eyefinity or NVIDIA Surround group is one monitor already)
+BOOL CALLBACK AddMonitor(HMONITOR, HDC, LPRECT r, LPARAM list)
+{
+    reinterpret_cast<std::vector<RECT>*>(list)->push_back(*r);
+    return TRUE;
+}
+RECT MonitorRow(RECT row)
+{
+    std::vector<RECT> all;
+    EnumDisplayMonitors(nullptr, nullptr, AddMonitor, LPARAM(&all));
+    for (bool grew = true; grew;)
+    {
+        grew = false;
+        for (const RECT& m : all)
+            if (m.top == row.top && m.bottom == row.bottom && (m.right == row.left || m.left == row.right))
+            {
+                row.left = std::min(row.left, m.left), row.right = std::max(row.right, m.right);
+                grew = true;
+            }
+    }
+    Log("presenter: triple screen: fullscreen over %ldx%ld at %ld,%ld", row.right - row.left, row.bottom - row.top, row.left, row.top);
+    return row;
+}
+
 // Borderless fullscreen over the window's current monitor (Alt+Enter toggles). No exclusive mode:
 // flip-model swap chains get independent flip in a borderless window anyway.
 void SetFullscreen(bool on)
@@ -242,9 +275,11 @@ void SetFullscreen(bool on)
         GetWindowRect(g_p.window, &g_p.windowedRect);
         MONITORINFO mi{ sizeof(mi) };
         GetMonitorInfoW(MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST), &mi);
+        RECT r = mi.rcMonitor;
+        if (GetSettings().triple.on)
+            r = MonitorRow(r);
         SetWindowLongW(g_p.window, GWL_STYLE, WS_POPUP | shown);
-        SetWindowPos(g_p.window, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-            mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        SetWindowPos(g_p.window, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
     else
     {
@@ -466,6 +501,8 @@ bool PresenterInit()
     Check(g_p.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_p.rtvHeap)), "CreateDescriptorHeap");
     g_p.rtvStride = g_p.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     CreateTargets();
+    for (auto& a : g_p.extra)
+        Check(g_p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
     for (auto& a : g_p.allocators)
         Check(g_p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
     Check(g_p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_p.allocators[0].Get(), nullptr, IID_PPV_ARGS(&g_p.list)),
@@ -809,6 +846,9 @@ void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
     us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);
 }
 
+static bool g_lastHeld = false; // the last picture was held back (PresenterHoldPresent)
+static int g_curExtra = -1;      // the extra allocator this picture records with (-1: its back buffer's)
+
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 {
     if (IsIconic(g_p.window))
@@ -818,19 +858,37 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
     }
     const UINT index = g_p.swapChain->GetCurrentBackBufferIndex();
     g_frameIndex = index;
-    const bool waits = g_p.fence->GetCompletedValue() < g_p.fenceValues[index];
-    g_gpuWaited.store(waits, std::memory_order_relaxed);
-    if (waits)
+    if (g_lastHeld)
     {
-        const auto t0 = std::chrono::steady_clock::now();
-        g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
-        WaitForSingleObject(g_p.fenceEvent, INFINITE);
-        NotePaced(t0); // (the buffer was still queued for a refresh)
-        g_waitMsSum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        // after a held picture (the same back buffer, nothing presented): an allocator of its own, no
+        // wait for the GPU, not timed
+        const UINT e = g_p.extraNext++ % Presenter::kExtra;
+        g_curExtra = int(e);
+        if (g_p.fence->GetCompletedValue() < g_p.extraFence[e])
+        {
+            g_p.fence->SetEventOnCompletion(g_p.extraFence[e], g_p.fenceEvent);
+            WaitForSingleObject(g_p.fenceEvent, INFINITE);
+        }
+        g_p.extra[e]->Reset();
+        g_p.list->Reset(g_p.extra[e].Get(), nullptr);
     }
-    g_p.allocators[index]->Reset();
-    g_p.list->Reset(g_p.allocators[index].Get(), nullptr);
-    GpuTimeStart(index);
+    else
+    {
+        g_curExtra = -1;
+        const bool waits = g_p.fence->GetCompletedValue() < g_p.fenceValues[index];
+        g_gpuWaited.store(waits, std::memory_order_relaxed);
+        if (waits)
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
+            WaitForSingleObject(g_p.fenceEvent, INFINITE);
+            NotePaced(t0); // (the buffer was still queued for a refresh)
+            g_waitMsSum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
+        g_p.allocators[index]->Reset();
+        g_p.list->Reset(g_p.allocators[index].Get(), nullptr);
+        GpuTimeStart(index);
+    }
 
     D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
     barrier = {};
@@ -849,6 +907,12 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 }
 
 ID3D12Resource* PresenterBackBuffer() { return g_p.backBuffers[g_frameIndex].Get(); }
+D3D12_CPU_DESCRIPTOR_HANDLE PresenterBackBufferRtv()
+{
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_p.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += SIZE_T(g_frameIndex) * g_p.rtvStride;
+    return rtv;
+}
 
 static unsigned SimRefresh()
 {
@@ -883,15 +947,33 @@ unsigned PresenterPicturesPerFrame()
     return std::max(1u, unsigned(hz / 59.94 + 0.05));
 }
 
+static bool g_holdPresent = false;
+void PresenterHoldPresent() { g_holdPresent = true; }
+
 void PresenterEndFrame()
 {
     D3D12_RESOURCE_BARRIER& barrier = g_backBarrier;
     std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
     g_p.list->ResourceBarrier(1, &barrier);
-    GpuTimeEnd(g_frameIndex);
+    if (g_curExtra < 0)
+        GpuTimeEnd(g_frameIndex);
     g_p.list->Close();
     ID3D12CommandList* lists[] = { g_p.list.Get() };
     g_p.queue->ExecuteCommandLists(1, lists);
+    g_lastHeld = std::exchange(g_holdPresent, false);
+    if (g_lastHeld)
+    {
+        // the work only: the same back buffer is drawn again for the next picture
+        const UINT64 v = g_p.nextFence++;
+        g_p.queue->Signal(g_p.fence.Get(), v);
+        if (g_curExtra >= 0)
+            g_p.extraFence[g_curExtra] = v;
+        else
+            g_p.fenceValues[g_frameIndex] = v;
+        return;
+    }
+    if (g_curExtra >= 0)
+        g_p.extraFence[g_curExtra] = g_p.nextFence; // (signalled below with the back buffer's)
 
     const Settings& s = GetSettings();
     // vsync only while the window shows: the system holds a hidden or minimized window's
@@ -960,6 +1042,13 @@ void PresenterEndFrame()
 void PresenterWaitIdle() { WaitIdle(); }
 uint64_t PresenterLastFence() { return g_p.nextFence - 1; }
 bool PresenterFenceDone(uint64_t value) { return g_p.fence && g_p.fence->GetCompletedValue() >= value; }
+void PresenterWaitFence(uint64_t value)
+{
+    if (!g_p.fence || g_p.fence->GetCompletedValue() >= value)
+        return;
+    g_p.fence->SetEventOnCompletion(value, g_p.fenceEvent);
+    WaitForSingleObject(g_p.fenceEvent, INFINITE);
+}
 
 void PresenterDrawTestFrame(uint64_t frame)
 {

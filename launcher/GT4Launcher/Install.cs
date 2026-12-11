@@ -92,6 +92,29 @@ public sealed class GameSettings
     public double FfbDamper { get; set; } = 100;
     public double FfbConstant { get; set; } = 100;
     public bool FfbInvert { get; set; }
+    /// <summary>The Triple screens tab (src/hal/triple.h). Triple screen is on only for runs started there (GT4_TRIPLE,
+    /// GT4_RESOLUTION, GT4_FULLSCREEN for that run; gt4.ini keeps triple = false): its window (resolution "same" = the
+    /// Graphics tab's; normally the three screens together) and the layout the game reads (triple_*).</summary>
+    public string TripleResolution { get; set; } = "same";
+    public bool TripleFullscreen { get; set; } = true;
+    public string TripleMode { get; set; } = "auto";
+    public double TripleFov { get; set; }
+    public double TripleDiag { get; set; } = 27;
+    public double TripleDist { get; set; } = 60;
+    public double TripleBezelMm { get; set; }
+    public double TripleGapMm { get; set; }
+    public double TripleAngleLeft { get; set; }
+    public double TripleAngleRight { get; set; }
+    /// <summary>The VR tab (src/host/xr.h): likewise on only for runs started there (GT4_VR, GT4_RESOLUTION; gt4.ini keeps
+    /// vr = off). Mode stereo or screen; the desktop window's resolution; vr_* (the virtual screen, eye distance, eye scale).</summary>
+    public string VrMode { get; set; } = "stereo";
+    public string VrResolution { get; set; } = "same";
+    public double VrScreenWidth { get; set; } = 2.2;
+    public double VrScreenDistance { get; set; } = 2.5;
+    public double VrIpd { get; set; }
+    public double VrEyeScale { get; set; } = 1;
+    public double VrHudDistance { get; set; } = 1.5;
+    public double VrHudSize { get; set; } = 50;
     public string Disc { get; set; } = "";
     /// <summary>The memory card played: a folder in memcard (memory_card; empty: port0). Picked on the Saves page.</summary>
     public string MemoryCard { get; set; } = "";
@@ -143,6 +166,24 @@ public sealed class GameSettings
                 case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
+                case "triple_resolution": s.TripleResolution = RunResolution(v); break;
+                case "triple_fullscreen": s.TripleFullscreen = Bool(v); break;
+                case "triple_mode": s.TripleMode = v == "physical" ? "physical" : "auto"; break;
+                case "triple_fov": s.TripleFov = Num(v, 0, 150, 0); break;
+                case "triple_diag": s.TripleDiag = Num(v, 10, 100, 27); break;
+                case "triple_dist": s.TripleDist = Num(v, 20, 300, 60); break;
+                case "triple_bezel_mm": s.TripleBezelMm = Num(v, 0, 100, 0); break;
+                case "triple_gap_mm": s.TripleGapMm = Num(v, 0, 300, 0); break;
+                case "triple_angle_left": s.TripleAngleLeft = Num(v, 0, 89, 0); break;
+                case "triple_angle_right": s.TripleAngleRight = Num(v, 0, 89, 0); break;
+                case "vr_mode": s.VrMode = v == "screen" ? "screen" : "stereo"; break;
+                case "vr_resolution": s.VrResolution = RunResolution(v); break;
+                case "vr_screen_width": s.VrScreenWidth = Num(v, 0.5, 10, 2.2); break;
+                case "vr_screen_distance": s.VrScreenDistance = Num(v, 0.5, 20, 2.5); break;
+                case "vr_ipd": s.VrIpd = Num(v, 0, 80, 0); break;
+                case "vr_eye_scale": s.VrEyeScale = Num(v, 0.5, 2, 1); break;
+                case "vr_hud_distance": s.VrHudDistance = Num(v, 0.3, 20, 1.5); break;
+                case "vr_hud_size": s.VrHudSize = Num(v, 15, 100, 50); break;
                 case "disc": s.Disc = v; break;
                 case "memory_card": s.MemoryCard = v; break;
             }
@@ -198,6 +239,27 @@ public sealed class GameSettings
             ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
             ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
             ("ffb_invert", B(FfbInvert)),
+            // triple and vr stay off in the file: the Triple screens and VR tabs' Play buttons turn them on for their runs
+            ("triple", "false"),
+            ("triple_resolution", RunResolution(TripleResolution)),
+            ("triple_fullscreen", B(TripleFullscreen)),
+            ("triple_mode", TripleMode == "physical" ? "physical" : "auto"),
+            ("triple_fov", N(Math.Clamp(TripleFov, 0, 150))),
+            ("triple_diag", N(Math.Clamp(TripleDiag, 10, 100))),
+            ("triple_dist", N(Math.Clamp(TripleDist, 20, 300))),
+            ("triple_bezel_mm", N(Math.Clamp(TripleBezelMm, 0, 100))),
+            ("triple_gap_mm", N(Math.Clamp(TripleGapMm, 0, 300))),
+            ("triple_angle_left", N(Math.Clamp(TripleAngleLeft, 0, 89))),
+            ("triple_angle_right", N(Math.Clamp(TripleAngleRight, 0, 89))),
+            ("vr", "off"),
+            ("vr_mode", VrMode == "screen" ? "screen" : "stereo"),
+            ("vr_resolution", RunResolution(VrResolution)),
+            ("vr_screen_width", N(Math.Clamp(VrScreenWidth, 0.5, 10))),
+            ("vr_screen_distance", N(Math.Clamp(VrScreenDistance, 0.5, 20))),
+            ("vr_ipd", N(Math.Clamp(VrIpd, 0, 80))),
+            ("vr_eye_scale", N(Math.Clamp(VrEyeScale, 0.5, 2))),
+            ("vr_hud_distance", N(Math.Clamp(VrHudDistance, 0.3, 20))),
+            ("vr_hud_size", N(Math.Clamp(VrHudSize, 15, 100))),
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
@@ -220,6 +282,21 @@ public sealed class GameSettings
     }
 
     static string B(bool b) => b ? "true" : "false";
+
+    /// <summary>A Triple screens or VR run's resolution: "same" (the Graphics tab's) or WIDTHxHEIGHT.</summary>
+    public static string RunResolution(string v)
+    {
+        var p = (v ?? "").Trim().ToLowerInvariant().Split('x');
+        return p.Length == 2 && int.TryParse(p[0], out var w) && int.TryParse(p[1], out var h) && w >= 320 && h >= 240 && w <= 16384 && h <= 16384
+            ? $"{w}x{h}" : "same";
+    }
+
+    /// <summary>The window a run uses: the Graphics tab's, or the Triple screens or VR tab's own.</summary>
+    public string ResolutionFor(string mode)
+    {
+        var own = mode == "triple" ? TripleResolution : mode == "vr" ? VrResolution : "same";
+        return RunResolution(own) is var r && r != "same" ? r : Resolution;
+    }
 
     // A line's key as the game reads it (before '#', before '=', trimmed, lower case), or null.
     static string? KeyOf(string raw)
@@ -252,6 +329,26 @@ public sealed class GameSettings
 public static class Options
 {
     public static readonly int[] Fps = [0, 60, 120, 144, 165, 240];
+    /// <summary>The Triple screens tab's Simple field of view (triple_fov: each screen's vertical, degrees; 0 the camera's own).</summary>
+    public static readonly (double Value, string Name)[] TripleFov =
+        [(0, "Auto (the camera's own)"), (25, "25°"), (30, "30°"), (35, "35°"), (40, "40°"), (45, "45°"), (50, "50°"), (55, "55°"), (60, "60°")];
+    public static readonly (string Value, string Name)[] VrModes =
+        [("stereo", "Stereo: head-tracked 3D races"), ("screen", "Virtual screen: the game on a big screen")];
+
+    /// <summary>The Triple screens tab's resolutions: three of each of the display's 16:9 modes side by side (an
+    /// Eyefinity or Surround desktop), and the display's own modes already about three screens wide.</summary>
+    public static List<string> TripleResolutions()
+    {
+        var list = new List<string>();
+        foreach (var r in Resolutions())
+        {
+            var p = r.Split('x');
+            int w = int.Parse(p[0]), h = int.Parse(p[1]);
+            if (Math.Abs(w * 9 - h * 16) <= 16) list.Add($"{w * 3}x{h}");
+            else if (w * 9 > h * 40) list.Add(r);
+        }
+        return list.Distinct().OrderBy(r => int.Parse(r.Split('x')[0])).ToList();
+    }
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
     /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
@@ -386,6 +483,9 @@ public static class Game
     /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
     public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
 
+    /// <summary>The OpenXR loader is beside gt4pc.exe (the VR tab needs it).</summary>
+    public static bool VrBuilt => File.Exists(Path.Combine(Paths.GameDir, "openxr_loader.dll"));
+
     static bool RunningIn(params string[] dirs) => Process.GetProcesses().Any(p =>
     {
         try
@@ -420,13 +520,23 @@ public static class Game
     /// page shows, and every launch is noted in launcher.log (sent with reports): a player whose game never opened
     /// its own gt4.log (#10 in the reports: "Click play and nothing happens. No log") left nothing to go on.
     /// </summary>
-    public static async Task Launch()
+    public static async Task Launch(string mode = "normal")
     {
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
-        await Start(Paths.Exe, disc, Paths.Log);
+        // mode: the Play tab's normal run, or a Triple screens or VR run (that mode and its window for this run only)
+        var env = new Dictionary<string, string>();
+        if (mode is "triple" or "vr")
+        {
+            var s = GameSettings.Load();
+            if (mode == "triple") { env["GT4_TRIPLE"] = "1"; env["GT4_FULLSCREEN"] = s.TripleFullscreen ? "1" : "0"; }
+            else env["GT4_VR"] = s.VrMode == "screen" ? "screen" : "stereo";
+            env["GT4_RESOLUTION"] = s.ResolutionFor(mode);
+            LauncherLog.Note($"launch: {mode} run, {env["GT4_RESOLUTION"]}");
+        }
+        await Start(Paths.Exe, disc, Paths.Log, env: env);
     }
 
     /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card

@@ -19,6 +19,8 @@
       <button data-tab="specii">Spec II</button>
       <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
+      <button data-tab="triple">Triple</button>
+      <button data-tab="vr">VR</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="wheel">Wheel</button>
       <button data-tab="settings">Settings</button>
@@ -165,6 +167,139 @@
       <div class="toggle-row" data-tip="In races, draws the world between the game's 60 steps a second as well, for 120 fps and smoother motion on a high refresh display. Costs GPU time. Not used with physics above 60 Hz: races then run uncapped, each picture drawn at its own moment.">
         <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub" id="hfr-sub">Pictures between the game's steps</div></div>
         <button class="switch" id="frameInterpolation" role="switch"></button>
+      </div>
+    </section>
+  </main>
+
+  <!-- TRIPLE SCREENS (the FM3 and PGR3 launchers' page; the same geometry as src/hal/triple.cpp, drawn by triple.js) -->
+  <main class="page" id="page-triple" hidden>
+    <div class="tri-top">
+      <section class="panel">
+        <div class="panel-head"><h2>Screens</h2></div>
+        <label class="field" data-tip="Each monitor's diagonal (16:9 screens: each one shows a 16:9 picture).">
+          <span>Diagonal, inches</span>
+          <div class="tri-in"><input type="range" id="tri-diag-r" min="17" max="65" step="0.5"><input type="number" id="tri-diag" min="10" max="100" step="0.5"></div>
+        </label>
+        <label class="field" data-tip="One monitor's bezel (the frame round its picture), in millimetres. Between two pictures there are two bezels. With AMD Eyefinity's or NVIDIA Surround's bezel compensation on, leave this and the spacing at 0: the desktop already leaves those pixels out.">
+          <span>Bezel width, mm</span>
+          <div class="tri-in"><input type="range" id="tri-bezel-r" min="0" max="40" step="0.5"><input type="number" id="tri-bezel" min="0" max="100" step="0.5"></div>
+        </label>
+        <label class="field" data-tip="Space between two monitors' frames, in millimetres (0 when they touch).">
+          <span>Screen spacing, mm</span>
+          <div class="tri-in"><input type="range" id="tri-gap-r" min="0" max="100" step="1"><input type="number" id="tri-gap" min="0" max="300" step="1"></div>
+        </label>
+        <div class="kv" id="tri-res"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Layout</h2></div>
+        <span class="tri-label">Field of view</span>
+        <div class="segmented" id="tri-mode">
+          <button data-mode="physical" data-tip="The view your monitors really show from your seat: worked out from their size, angles, distance, bezels and spacing (this page).">From these screens</button>
+          <button data-mode="auto" data-tip="All three screens alike: each one gets the field of view chosen below, and the side screens are turned by one screen's width.">Simple</button>
+        </div>
+        <p class="tri-warn" id="tri-simple-note" hidden>Simple ignores your screens' size, bezels, spacing, angles and distance. Pick From these screens to use them.</p>
+        <span class="tri-label">Side screen angles <small id="tri-rec"></small></span>
+        <div class="segmented" id="tri-angle-mode">
+          <button data-amode="auto" data-tip="Each side screen turned to face your eyes (the angle that puts you on its centre line).">Facing me</button>
+          <button data-amode="manual" data-tip="The angles your monitors are really at: each side on its own.">Manual</button>
+        </div>
+        <label class="field tri-angle" data-tip="How far the left monitor is turned in from the centre monitor's plane, in degrees.">
+          <span>Left, degrees</span>
+          <div class="tri-in"><input type="range" id="tri-left-r" min="0" max="85" step="0.5"><input type="number" id="tri-left" min="0" max="89" step="0.5"></div>
+        </label>
+        <label class="field tri-angle" data-tip="How far the right monitor is turned in from the centre monitor's plane, in degrees.">
+          <span>Right, degrees</span>
+          <div class="tri-in"><input type="range" id="tri-right-r" min="0" max="85" step="0.5"><input type="number" id="tri-right" min="0" max="89" step="0.5"></div>
+        </label>
+        <label class="tri-link tri-angle"><input type="checkbox" id="tri-link"> Same angle both sides</label>
+        <label class="field tri-simple" data-tip="Each screen's vertical field of view. Physically right: the angle a screen fills from your eyes (for 27-inch monitors at 70 cm about 30 degrees). Auto uses the race camera's own. The side screens are turned by one screen's width, so the pictures meet edge to edge.">
+          <span>Simple field of view</span>
+          <select id="tripleFov"></select>
+        </label>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Viewing distance</h2></div>
+        <label class="field" data-tip="From your eyes to the centre monitor's picture, in centimetres.">
+          <span>Eye distance, cm</span>
+          <div class="tri-in"><input type="range" id="tri-dist-r" min="30" max="150" step="1"><input type="number" id="tri-dist" min="20" max="300" step="1"></div>
+        </label>
+        <p class="hint">Sit as you race and measure from your eyes to the centre screen. A shorter distance means a wider view, as on the real screens. In races each screen is drawn from its own angle; the HUD and mirror are on the centre screen. Menus and movies are on the centre screen too.</p>
+        <div class="tri-warn" id="tri-warn" hidden></div>
+        <div class="sub-head">Play on triple screens</div>
+        <label class="field" data-tip="The three screens together (one wide desktop: AMD Eyefinity, NVIDIA Surround). Same as Graphics: the Graphics tab's resolution. Without Eyefinity or Surround, pick one screen's size three times over and turn Fullscreen on: the window then spans the row of monitors.">
+          <span>Resolution</span>
+          <select id="tri-res-pick"></select>
+        </label>
+        <div class="toggle-row" data-tip="Fills the wide desktop (or, without Eyefinity or Surround, the row of monitors the game window is on). Off: a window.">
+          <div><div class="toggle-title">Fullscreen</div><div class="toggle-sub">Across all three screens</div></div>
+          <button class="switch" id="tri-full" role="switch"></button>
+        </div>
+        <button class="launch" id="tri-launch" data-tip="Saves these settings and starts the game across the three screens. The Play tab's button starts it on one screen.">Play on triple screens</button>
+        <div class="status" id="tri-status"></div>
+      </section>
+    </div>
+    <div class="tri-bottom">
+      <section class="panel tri-result">
+        <div class="tri-figs" id="tri-figs"></div>
+        <div class="tri-sub" id="tri-sub"></div>
+      </section>
+      <section class="panel tri-vis">
+        <svg id="tri-svg" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
+      </section>
+    </div>
+  </main>
+
+  <!-- VR (src/host/xr.h: OpenXR, a 32-bit runtime) -->
+  <main class="page grid3" id="page-vr" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Headset</h2></div>
+      <p class="hint">An OpenXR headset through a runtime with 32-bit support: Virtual Desktop (Quest), SteamVR or Windows Mixed Reality. Start the runtime (connect Virtual Desktop, say) before you press Play. F8 in the game window recentres the view.</p>
+      <div class="tri-warn" id="vr-missing" hidden>There is no openxr_loader.dll beside gt4pc.exe: this build can't drive a headset.</div>
+      <label class="field" data-tip="Stereo: races in 3D around you, the view following your head (menus and movies on a virtual screen in front of you). Virtual screen: the whole game on a big flat screen in front of you, as a cinema.">
+        <span>Mode</span>
+        <select id="vrMode"></select>
+      </label>
+      <label class="field" data-tip="The game's desktop window for VR runs (the headset's pictures are drawn at the headset's own size). Same as Graphics: the Graphics tab's.">
+        <span>Desktop window</span>
+        <select id="vrResolution"></select>
+      </label>
+      <p class="hint">Experimental: checked with a simulated headset only, not yet in a real one.</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>View</h2></div>
+      <label class="field range-field" data-tip="Your eye distance (IPD) in the game, in millimetres. 0: the headset's own (from its IPD setting). A bigger value makes the world look smaller.">
+        <span>Eye distance <b id="vrIpd-v"></b></span>
+        <input type="range" id="vrIpd" min="0" max="75" step="1">
+      </label>
+      <label class="field range-field" data-tip="Each eye's picture size, as a share of what the headset asks for. Lower is faster, higher sharper.">
+        <span>Eye resolution <b id="vrEyeScale-v"></b></span>
+        <input type="range" id="vrEyeScale" min="0.5" max="2" step="0.05">
+      </label>
+      <label class="field range-field" data-tip="How far in front of you the race HUD floats (stereo), in metres. It moves with your head.">
+        <span>HUD distance <b id="vrHudDistance-v"></b></span>
+        <input type="range" id="vrHudDistance" min="0.5" max="5" step="0.1">
+      </label>
+      <label class="field range-field" data-tip="How wide the race HUD is (stereo), in degrees of your view. Smaller keeps it out of the corners of your eyes.">
+        <span>HUD size <b id="vrHudSize-v"></b></span>
+        <input type="range" id="vrHudSize" min="20" max="90" step="1">
+      </label>
+      <div class="sub-head">Virtual screen</div>
+      <p class="hint">Where menus and movies (and in Virtual screen mode the whole game) are shown.</p>
+      <label class="field range-field" data-tip="How wide the virtual screen is, in metres.">
+        <span>Width <b id="vrScreenWidth-v"></b></span>
+        <input type="range" id="vrScreenWidth" min="0.5" max="6" step="0.1">
+      </label>
+      <label class="field range-field" data-tip="How far in front of you it is, in metres.">
+        <span>Distance <b id="vrScreenDistance-v"></b></span>
+        <input type="range" id="vrScreenDistance" min="0.5" max="8" step="0.1">
+      </label>
+    </section>
+    <section class="panel launch-panel">
+      <div class="panel-head"><h2>Play in VR</h2></div>
+      <p class="hint">Starts the game with the headset, using this tab's and the Graphics tab's settings. The Play tab's button starts it without VR.</p>
+      <div class="launch-box">
+        <button class="launch" id="vr-launch" data-tip="Saves these settings and starts the game with the headset.">Play in VR</button>
+        <div class="status" id="vr-status"></div>
       </div>
     </section>
   </main>
@@ -460,6 +595,7 @@
   <script src="mark.js"></script>
   <script src="host.js"></script>
   <script src="app.js"></script>
+  <script src="triple.js"></script>
   <script src="wheelmap.js"></script>
 </body>
 </html>

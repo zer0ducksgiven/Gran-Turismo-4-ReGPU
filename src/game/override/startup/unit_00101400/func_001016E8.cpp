@@ -99,7 +99,10 @@ extern "C" int gt4_race_free(void);          /* uncapped races (src/hal/gs.cpp) 
 extern "C" float gt4_race_free_t(void);
 extern "C" int gt4_race_free_wait(unsigned vs);
 extern "C" void gt4_race_free_shown(int first);
+extern "C" int gt4_views(void);                      /* src/hal/triple.cpp: 3 triple screen, 2 VR stereo, 0 */
+extern "C" void gt4_triple_shown(int view, int first); /* src/hal/gs.cpp */
 extern "C" {
+int gt4port_view = -1;       /* triple screen: the screen this render pass draws (0 left, 1 centre, 2 right; func_0033EAB8) */
 float gt4port_hfr_t = 0.0f;  /* added to the race render's t (func_0033EAB8) */
 s32 gt4port_hfr_race = 0;    /* the race world was drawn (func_0033EAB8) */
 int gt4port_hfr_steps = 0;   /* simulation steps (RaceBase__updateRace) */
@@ -208,18 +211,26 @@ extern "C" void func_001016E8(void) {
             func_004A0690();
             func_001077F8();
             if (v != 0) func_00578B10(1000);
-            const int hfr = gt4port_hfr_race && gt4_hfr_on();
+            /* triple screen / VR stereo (src/hal/triple.h): in races the render list runs once a
+               screen (left, centre, right) or eye, each pass with its own projection and view
+               (func_0033EAB8); the high frame rate loop's pictures are off */
+            const int views = gt4port_hfr_race ? gt4_views() : 0;
+            const int tri = views > 1;
+            const int hfr = !tri && gt4port_hfr_race && gt4_hfr_on();
             /* uncapped (physics above 60 Hz): pictures one after another until the next VBLANK, each
                drawn as far through the step as the screen will be when it is shown; a 60 Hz screen
                with vsync on shows one a step, so it gets one at the step as before */
-            const int fr = gt4port_hfr_race && !hfr && gt4_race_free() && gt4_hfr_display_cap() != 1u;
+            const int fr = !tri && gt4port_hfr_race && !hfr && gt4_race_free() && gt4_hfr_display_cap() != 1u;
             gt4port_hfr_race = 0;
             gt4port_hfr_steps = 0;
             func_00100E40((s32)D_00617CB8); /* func_00101400: the update list, */
             const int n = hfr && gt4port_hfr_steps != 0 ? hfr_pictures() : 1;
             gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : fr && gt4port_hfr_steps != 0 ? gt4_race_free_t() : (float)(n - 1) / (float)n;
+            if (tri) gt4port_view = 0;
             func_00100EA0(D_00617CF8);      /* then the render list */
+            gt4port_view = -1;
             gt4port_hfr_t = 0.0f;
+            const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
             func_00107840();
             func_004A06F0();
             func_00101430();
@@ -303,6 +314,34 @@ extern "C" void func_001016E8(void) {
             }
             if (!hfr) g_lastVs = 0, g_shown = 1; /* a gap outside the race world is no miss */
             if (!fr) g_freeVs = 0;
+            static unsigned triLastVs = 0;
+            if (triRace) {
+                const unsigned vs = gt4_hfr_vsyncs();
+                const int missed = triLastVs != 0 && vs - triLastVs > 1 ? (int)(vs - triLastVs - 1) : 0;
+                const int stepped = gt4port_hfr_steps;
+                triLastVs = vs;
+                gt4_triple_shown(0, 1);
+                /* the other screens or eye: the same step, the render list again */
+                for (int view = 1; view < views && D_00617D84 == 0; view++) {
+                    gt4port_view = view;
+                    func_004A0690();
+                    func_001077F8();
+                    func_00100EA0(D_00617CF8);
+                    gt4port_view = -1;
+                    func_00107840();
+                    func_004A06F0();
+                    func_00101430();
+                    hfr_flip(D_00617D84);
+                    gt4_triple_shown(view, 0);
+                }
+                /* a missed VBLANK's catch-up step, as the high frame rate loop's (race time keeps
+                   to real time) */
+                if (missed && stepped && D_00617D84 == 0)
+                    for (int k = 0; k < missed && k < 2; k++)
+                        func_00100E40((s32)D_00617CB8);
+            } else {
+                triLastVs = 0;
+            }
         } while (D_00617D84 == 0);
     }
     func_00107768();

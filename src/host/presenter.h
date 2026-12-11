@@ -26,9 +26,13 @@ void PresenterShutdown();
 struct D3D12_CPU_DESCRIPTOR_HANDLE;
 ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv);
 void PresenterEndFrame();
+// The next PresenterEndFrame runs its picture's work but presents nothing (triple screen: the left and
+// centre screens' passes go into the wide picture, presented with the right one's)
+void PresenterHoldPresent();
 void PresenterWaitIdle();
 // the fence value the last PresenterEndFrame signalled, and whether the GPU has passed a value
 uint64_t PresenterLastFence();
+void PresenterWaitFence(uint64_t value); // until the GPU has done the work signalled with that value
 bool PresenterFenceDone(uint64_t value);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
@@ -54,6 +58,7 @@ double PresenterLastGpuMs();
 // F9 pressed since the last call (the renderer's picture capture: GT4_SHOT_SEQ's, on demand)
 bool PresenterTakeCapture();
 ID3D12Resource* PresenterBackBuffer(); // the one bound by BeginFrame
+D3D12_CPU_DESCRIPTOR_HANDLE PresenterBackBufferRtv(); // its render target view
 
 // Mouse input for the pad (hal/iop_pad.cpp), from the game window's messages: wheel notches since the
 // last call (vertical: + up; horizontal: + right, Shift+wheel counts as horizontal), and the buttons

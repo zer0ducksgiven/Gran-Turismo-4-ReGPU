@@ -33,6 +33,7 @@
 #include "host/presenter.h"
 #include "host/settings.h"
 #include "host/wheel.h"
+#include "host/xr.h"
 #include <thread>
 extern "C" void gt4_heap_dump(const char* why); // src/host/heap_trace.cpp
 extern "C" void gt4_heap_summary();
@@ -1253,7 +1254,7 @@ int wmain(int argc, wchar_t** argv)
                 return 1;
             const bool headless = getenv("GT4_HEADLESS") != nullptr;
             if (!headless)
-                PresenterInit();
+                PresenterInit(), XrStart(); // (VR: its headset thread, src/host/xr.h)
             AudioStart();
             // GT4_RUN_SECONDS: stop after that long and describe the kernel state (headless runs)
             const char* runFor = getenv("GT4_RUN_SECONDS");

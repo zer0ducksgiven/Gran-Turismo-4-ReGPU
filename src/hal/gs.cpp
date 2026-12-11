@@ -9,6 +9,7 @@
 #include <bit>
 #include "hal/dial_art.h"
 #include "hal/gs.h"
+#include "hal/triple.h"
 #include "hal/gs_mem.h"
 #include "hal/gs_upload.h"
 
@@ -432,7 +433,7 @@ bool MemTexture(hal::GsPrim& p)
 // uploads, and the frames' close. They go over as records in chunks (GsFlushFront).
 enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose };
 struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
-struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad; };
+struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, pad2; };
 struct BackQueue
 {
     std::mutex m;
@@ -1281,15 +1282,17 @@ void GsBatch(uint64_t key)
     g_batch = n ? (key ^ (uint64_t(n) * 0x9E3779B97F4A7C15ull)) | 1 : key;
 }
 
-void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt);
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose);
 extern "C" void gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t)
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt)
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose)
 {
     g_batchSeen.clear();
     CloseRec c{};
     memcpy(c.priv, priv, sizeof c.priv);
     c.presentAt = presentAt;
     c.why = uint32_t(why);
+    c.pad = uint32_t(view + 1);
+    c.pose = pose;
     memcpy(OutRecord(kBkClose, sizeof c), &c, sizeof c);
     GsFlushFront();
 }
@@ -1336,7 +1339,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         {
             CloseRec c;
             memcpy(&c, d, sizeof c);
-            BackClose(c.priv, GsClose(c.why), c.presentAt);
+            BackClose(c.priv, GsClose(c.why), c.presentAt, int(c.pad) - 1, c.pose);
             break;
         }
         }
@@ -1409,7 +1412,7 @@ void GsBackDrain()
     g_bq.idle.wait(lock, [] { return g_bq.chunks.empty() && !g_bq.busy; });
 }
 
-void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose)
 {
     std::unique_lock lock(g_mutex);
     // the high frame rate loop's pictures (GsClose::Tick/Mid): while they come (within 2 VBLANKs)
@@ -1459,8 +1462,10 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt)
     g_building.presentAt = why == GsClose::Vblank ? 0 : presentAt;
     g_building.vblankAt = why == GsClose::Vblank ? presentAt : 0;
     g_building.why = uint8_t(why);
+    g_building.view = int8_t(view);
+    g_building.pose = pose;
     memcpy(g_lastPriv, priv, sizeof g_lastPriv);
-    if (why != GsClose::Vblank)
+    if (why != GsClose::Vblank && view < 0) // (triple/VR views are not the uncapped loop's pictures)
         gt4_free_closed();
     FinishBuilding(lock);
 }
@@ -1483,7 +1488,13 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // A renderer still starting (GsRendererAlive: ~1.5 s with no shader cache) counts as drawing:
     // the boot's frames merged unheld until it took its first, 1.8M primitives in 80 frames, and
     // the doubled array ran out of the 32-bit address space (bad_alloc, 1 cold boot in 3).
-    if (g_haveDone && g_doneFrames >= 4)
+    // (triple screen / VR stereo: two views' frames are never merged, or a screen would miss its
+    // picture for a step: the GS waits for the renderer instead)
+    static const bool mergeViews = getenv("GT4_VIEWS_MERGE") != nullptr; // (A/B)
+    // (a readback's early frame merges as ever: waiting here held the readback's own wait to its 1 s
+    // timeout, the game stalled; the renderer leaves that view's slot as it was: a split frame)
+    const bool views = !mergeViews && g_haveDone && !g_building.sync && g_done.view != g_building.view && (g_done.view >= 0 || g_building.view >= 0);
+    if (g_haveDone && (g_doneFrames >= 4 || views))
     {
         GsBusyPause();
         while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < std::chrono::seconds(10))
@@ -1758,6 +1769,23 @@ extern "C" void gt4_hfr_shown(int k, int n)
         hal::GsEndFrame(hal::GsClose::Tick);
     else
         hal::GsEndFrame(hal::GsClose::Mid, int64_t(16683350) * k / n);
+}
+// triple screen (src/hal/triple.h): screen `view`'s pass of the step is done. The first (after the
+// VBLANK flip) closes as the step's Tick, the others as Mid pictures due at once; each frame carries
+// its screen, and the renderer presents when the right screen's is in.
+extern "C" void gt4_triple_shown(int view, int first)
+{
+    g_hfrRaceAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+    // The 3D world a pass builds reaches the GS with the next pass (its DMA lists go out a pass
+    // later), its 2D (the HUD) at once: the frame closed after pass k shows pass k - 1's world. So
+    // the step's passes L, C, R close as the frames of R (the step before's, presented at the
+    // VBLANK), L and C (with the HUD, drawn by the pass after the centre one). GT4_TRIPLE_LAG=0
+    // tags each frame with its own pass.
+    // (VR stereo likewise with two eyes; the frame carries the pose its world was drawn with)
+    int slot = view;
+    uint32_t pose = 0;
+    MultiviewClose(view, slot, pose);
+    hal::GsEndFrame(first ? hal::GsClose::Tick : hal::GsClose::Mid, 0, slot, pose);
 }
 // how many pictures a step the screen can show (0: no limit, vsync off)
 extern "C" unsigned gt4_hfr_display_cap(void) { return PresenterPicturesPerFrame(); }

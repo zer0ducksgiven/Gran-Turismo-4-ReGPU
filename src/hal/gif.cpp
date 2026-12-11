@@ -195,7 +195,11 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
             memcpy(priv, data, sizeof priv);
             int64_t presentAt;
             memcpy(&presentAt, data - 8, 8); // the record's tag (GsEndFrame)
-            hal::GsCloseFrame(priv, kind == kRecEndFrame ? hal::GsClose::Vblank : kind == kRecPresentTick ? hal::GsClose::Tick : hal::GsClose::Mid, presentAt);
+            uint64_t view = 0; // (a third quadword: the view + 1, and the pose snapshot above it)
+            if (qwc >= 3)
+                memcpy(&view, data + 32, 8);
+            hal::GsCloseFrame(priv, kind == kRecEndFrame ? hal::GsClose::Vblank : kind == kRecPresentTick ? hal::GsClose::Tick : hal::GsClose::Mid, presentAt, int(view & 0xFF) - 1,
+                uint32_t(view >> 8));
         }
         else if (kind == kRecPath1)
         {
@@ -1056,11 +1060,12 @@ void GifPath3(const uint8_t* data, uint32_t qwc)
     Queue(kRecPath3, data, qwc);
 }
 uint64_t GifPath3Images() { return g_path3Images; }
-void GsEndFrame(GsClose why, int64_t afterVblankNs)
+void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
 {
     const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
     // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
-    const uint64_t regs[4] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8] };
+    // (a triple screen pass's view goes in a third quadword: GsFrame::view)
+    const uint64_t regs[6] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8], uint64_t(view + 1) | uint64_t(pose) << 8, 0 };
     // a Mid picture is shown afterVblankNs past the VBLANK it follows (the presenter waits)
     // (a VBLANK's own close carries when the VBLANK was due instead: GsFrame::vblankAt)
     int64_t presentAt = 0;
@@ -1068,7 +1073,7 @@ void GsEndFrame(GsClose why, int64_t afterVblankNs)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>((LastVblankTime() + std::chrono::nanoseconds(afterVblankNs)).time_since_epoch()).count();
     else if (why == GsClose::Vblank)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>(LastVblankTime().time_since_epoch()).count();
-    Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), 2, false, uint64_t(presentAt));
+    Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), view >= 0 ? 3 : 2, false, uint64_t(presentAt));
 }
 void GsDrain()
 {

@@ -58,7 +58,7 @@ if(GT4_VU1_CLANG)
 endif()
 configure_file(src/gt4pc.rc.in "${CMAKE_BINARY_DIR}/gt4pc.rc" @ONLY)
 add_executable(gt4pc ${GT4_SOURCES} ${GT4_EXTRA_OBJECTS} "${CMAKE_BINARY_DIR}/gt4pc.rc")
-target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
+target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}" third_party/openxr/include)
 target_compile_definitions(gt4pc PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE GT4PC_VERSION="${PROJECT_VERSION}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(gt4pc PRIVATE -msse4.1 -fno-strict-aliasing)
@@ -68,6 +68,8 @@ endif()
 target_link_libraries(gt4pc PRIVATE zlibstatic d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid)
 # the bundled text font (Enhancements, PC font: TeX Gyre Adventor, GUST Font License) in fonts beside the exe
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
+# VR (src/host/xr.h): the OpenXR loader (Khronos, 32-bit; loaded at run time, not linked) beside the exe
+add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")
 # The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
 # (src/hal/memory.h); the default 0x00400000 would collide with it.
 # /FIXED: no relocations, so that Mandatory ASLR (Windows Security, Exploit protection) leaves it there.
@@ -94,7 +96,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
         list(FILTER GT4_SPECII_SOURCES EXCLUDE REGEX "src/hal/vu1_gen\.cpp$")
     endif()
     add_executable(gt4pc-specii EXCLUDE_FROM_ALL ${GT4_SPECII_SOURCES} src/specii/specii_game.cpp "${GT4_SPECII_VU0}" ${GT4_EXTRA_OBJECTS} "${CMAKE_BINARY_DIR}/gt4pc.rc")
-    target_include_directories(gt4pc-specii PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
+    target_include_directories(gt4pc-specii PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}" third_party/openxr/include)
     target_compile_definitions(gt4pc-specii PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE GT4PC_VERSION="${PROJECT_VERSION}" GT4_HAVE_GAME=1 GT4_SPECII=1)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(gt4pc-specii PRIVATE -msse4.1 -fno-strict-aliasing)
