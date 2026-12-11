@@ -5,7 +5,8 @@
    (gt4_regpu_init, from mRootWindow__virtual_89) a ReGPU group goes in after the General one, made as the
    script makes its own. The pages they open have no script: their tiles, OK and Cancel are activated here
    (mWidget__onActivate), the cancel button comes here (mWidget__onCancel), and their pull-downs are set
-   as they open. OK applies and saves the settings. */
+   as they open. OK applies and saves the settings. Some of GT4's own tiles, and the Screen page's
+   480p / 1080i row, are left out: they do nothing on a PC. */
 typedef struct { int len, cap, ref, sel; } Rep;
 typedef struct { const char *name; } Alloc;
 typedef struct { short delta, index; void (*fn)(); } VEntry;
@@ -32,6 +33,9 @@ void g_ro_23FB80(void *handle) __asm__("_func_0023FB80");           /* main::sou
 void g_ro_23F8C8(int sound, const char *name) __asm__("_func_0023F8C8"); /* play */
 void g_ro_23DDF0(void *handle, int flags) __asm__("_func_0023DDF0");
 void g_ro_2F2ED8(int *ret, char **cls, int n, int *args) __asm__("_func_002F2ED8"); /* a class called: a new object */
+float g_ro_25B3D0(char *widget) __asm__("_mWidget__getWindowH");
+void g_ro_25B400(char *widget, float h) __asm__("_mWidget__setWindowH");
+void g_ro_265E50(char *widget, int visible) __asm__("_func_00265E50");      /* MWidget.visible = */
 char *g_ro_25C110(char *widget) __asm__("_func_0025C110");               /* its project */
 void g_ro_235C80(char *root, char *widget) __asm__("_func_00235C80");    /* MRootWindow.setFocus */
 void g_ro_2C9898(char *menu, char *context, int index) __asm__("_func_002C9898"); /* MOptionMenu.setIndex */
@@ -46,7 +50,9 @@ extern void gt4_dbg(const char *, ...);
 
 #define ROWS 10      /* at most, a page */
 #define PER_ROW 5    /* tiles */
-#define GENERAL 6    /* the General group: its header and five tiles */
+#define GT_OPTIONS 33 /* in GT4's own list */
+#define GT_GROUPS 5
+#define MAX_OPTIONS 80
 
 static void str_init(char **s, const char *lit)
 {
@@ -209,11 +215,49 @@ static void push(char *cls, char *list, const char *title, char *page, const cha
     for (i = 3; i >= 0; i--) g_ro_309378(&args[i], 2);
 }
 
+/* Rows of GT4's own pages left out: they do nothing on a PC */
+static const char *const hidden_rows[][2] = {
+    { "ScreenRoot", "HiVision" },   /* 480p / 1080i: run as normal (func_00436640) */
+    { "ScreenRoot", "Vertical" },   /* the picture's place on a TV: the renderer has no use for it */
+    { "ScreenRoot", "Horizontal" },
+    { "ReplayRoot", "McSlot" },     /* memory card slot: there is one card (func_004365B8 keeps it at 1) */
+    { "AlbumRoot", "McSlot" },
+    { "AlbumRoot", "UsbQuality" },  /* photos to a USB flash drive: none here */
+    { "SteeringRoot", "ActiveSteering1" }, /* nothing in the game reads these */
+    { "SteeringRoot", "ActiveSteering2" },
+    { "SteeringRoot", "Assist1" },
+    { "SteeringRoot", "Assist2" },
+};
+
+/* GT4's groups and the tiles kept in them, by their place in the script's list (0: the end). Left out, as
+   they do nothing on a PC: LAN Settings (9), Network (10) and Course Registration (11, LAN Battle's courses); the GT Force (25, 26) and Driving Force (27, 28)
+   and the player 2 Driving Force Pro (24): the port has one wheel, a Driving Force Pro. */
+static const signed char gt_groups[GT_GROUPS][12] = {
+    { 0, 1, 2, 3, 4, 5, 0 },                         /* General: Race, Replay, Screen, Picture Quality, Sound */
+    { 6, 7, 8, 0 },                                  /* Arcade Mode: Arcade, 2 Player Battle */
+    { 12, 13, 0 },                                   /* Photo Mode: Photo Lab */
+    { 18, 19, 20, 21, 22, 23, 0 },                   /* Controllers: Vibration, DUALSHOCK 2 1P and 2P, Steering,
+                                                        Driving Force Pro 1P */
+    { 29, 30, 31, 32, 0 },                           /* Misc: Misc, Unit, Language */
+};
+
+/* a group's header and tiles into order, its last row filled up (the next group starts where a row does) */
+static int add_group(int *order, int k, char *used, int n, int header, const signed char *tiles, int pages)
+{
+    int c = 0, d;
+    order[k++] = header, used[header] = 1;
+    for (; *tiles; tiles++, c++) order[k++] = *tiles, used[(int)*tiles] = 1;
+    for (d = GT_OPTIONS + 1 + pages; c % PER_ROW && d < n; d++)
+        if (!used[d]) order[k++] = d, used[d] = 1, c++;
+    return k;
+}
+
 /* A page is about to run its onInitialize. */
 void gt4_regpu_init(char *root)
 {
     char *list, *cls, *project;
-    int p, n, had, i, k, *v;
+    int p, n, had, i, k, pages, *v, order[MAX_OPTIONS], old[MAX_OPTIONS];
+    char used[MAX_OPTIONS];
     if (!named(root, "OptionRoot")) return;
     list = member(root, "options");
     cls = member(root, "OptionPage");
@@ -223,21 +267,35 @@ void gt4_regpu_init(char *root)
         return;
     }
     had = g_ro_array_size(list);
-    /* (the list lasts as long as the script: once is enough. 33 is GT4's own) */
-    if (had != 33) return;
+    /* (the list lasts as long as the script: once is enough. that many are GT4's own) */
+    if (had != GT_OPTIONS) return;
+    /* what is added goes on the end, then all are put in order: what is left out ends up last, and goes */
     push(cls, list, "Group", 0, "ReGPU", 0);
     for (p = 0; gt4_regpu_rows(p) >= 0; p++)
         push(cls, list, gt4_regpu_title(p), member(project, gt4_regpu_page(p)), 0, gt4_regpu_tile(p));
-    for (; p < PER_ROW; p++) /* (the next group starts a row when this one is full) */
-        push(cls, list, "Dummy", 0, 0, 0);
-    /* the new ones, from the end to after the General group */
+    pages = p;
+    for (i = 0; i < 4 * GT_GROUPS; i++) push(cls, list, "Dummy", 0, 0, 0); /* (fill a group's last row) */
     n = g_ro_array_size(list);
-    v = *(int **)(list + 0x14);
-    for (k = had; k < n; k++) {
-        int x = v[k], to = GENERAL + (k - had);
-        for (i = k; i > to; i--) v[i] = v[i - 1];
-        v[to] = x;
+    if (n > MAX_OPTIONS) n = MAX_OPTIONS;
+    for (i = 0; i < n; i++) used[i] = 0;
+    k = 0;
+    for (p = 0; p < GT_GROUPS; p++) {
+        k = add_group(order, k, used, n, gt_groups[p][0], gt_groups[p] + 1, pages);
+        if (p == 0) { /* ReGPU, after General */
+            signed char own[PER_ROW + 1];
+            for (i = 0; i < pages && i < PER_ROW; i++) own[i] = (signed char)(GT_OPTIONS + 1 + i);
+            own[i] = 0;
+            k = add_group(order, k, used, n, GT_OPTIONS, own, pages);
+        }
     }
+    had = k;
+    for (i = 0; i < n; i++)
+        if (!used[i]) order[k++] = i;
+    v = *(int **)(list + 0x14);
+    for (i = 0; i < n; i++) old[i] = v[i];
+    for (i = 0; i < n; i++) v[i] = old[order[i]];
+    for (i = n - 1; i >= had; i--) g_ro_309378(&v[i], 2);
+    *(int **)(list + 0x18) = v + had;
 }
 
 /* ... and has run it */
@@ -245,6 +303,19 @@ void gt4_regpu_page_init(char *root, char *context)
 {
     int p = page_of(root), r, n;
     char *first;
+    for (r = 0; r < (int)(sizeof hidden_rows / sizeof hidden_rows[0]); r++)
+        if (named(root, hidden_rows[r][0])) {
+            char *pane = member(root, "Pane"), *row = member(pane, hidden_rows[r][1]), *bg = member(pane, "bg");
+            if (row && (*(int *)(row + 0x98) >> 14 & 1)) { /* visible (the page can be opened again) */
+                g_ro_265E50(row, 0);
+                /* the pane packs the rows up; its frame, a fixed size, goes up with them */
+                if (bg) g_ro_25B400(bg, g_ro_25B3D0(bg) - g_ro_25B3D0(row));
+            }
+        }
+    if (named(root, "SteeringRoot")) { /* its first row is gone: the cursor starts on the next */
+        char *menu = member(member(member(root, "Pane"), "PowerAssist1"), "OptionMenu");
+        if (menu) g_ro_235C80(root, menu);
+    }
     if (p < 0) return;
     n = gt4_regpu_rows(p);
     for (r = 0; r < n; r++) {

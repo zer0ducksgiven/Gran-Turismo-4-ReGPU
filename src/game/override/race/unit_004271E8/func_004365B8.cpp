@@ -60,4 +60,8 @@ extern "C" void func_004365B8(s32 *config) {
     ((struct func_004365B8_v_s1 *)unitManager)->unk8 = (s32)*(u8 *)((char *)config + 0x12);
     func_00439888((char *)config + 0x1650);
     func_00460AF8(((struct func_004365B8_arg0 *)config)->unk10B0);
+    /* port: one memory card. Replays (+0x1148) and the photo album (+0x1178) use slot 1; their rows are
+       hidden from Options (src/game/runtime/regpu_options.c), so a save made with slot 2 is put back. */
+    config[0x1148 / 4] = 0;
+    config[0x1178 / 4] = 0;
 }
