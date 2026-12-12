@@ -1,7 +1,9 @@
-/* port: the cockpit panel's throttle and brake bars and fuel gauges, each can be hidden (Options, Race HUD) */
+/* port: the cockpit panel's throttle and brake bars and fuel gauges, each can be hidden (Options, Race HUD).
+ * From the imported source (overrides do not go through tools/port_import.py's rewrites: MIPS idioms, 64-bit
+ * long, float order). */
 #include "hud_show.h"
 /* compiler: ee-gcc2.96-no-strict-aliasing */
-typedef unsigned int u32; typedef unsigned long u64;
+typedef unsigned int u32; typedef unsigned long long u64;
 struct Reg { char pad[0x20]; u64 value; };
 struct Tex { char pad[0x18]; Reg *reg; };
 struct Rect { char pad[4]; short x,y; char rest[0x54]; };
@@ -13,11 +15,12 @@ extern "C" void func_004A4550(int,int);
 extern "C" int func_003AFEC8(u32,float);
 extern "C" void func_004AA168(int);
 extern "C" void func_004AA1D8(float,float,float,float);
-extern "C" void func_003AF108(Tex*,int,int,float,float,float,float);
+extern "C" void func_003AF108__gt4ford(Tex*, float, float, float, float, int, int) __asm__("_func_003AF108"); /* GT4 port: the definition orders its float parameters differently (separate registers on the EE) */
+static inline void func_003AF108(Tex* gt4_f0, int gt4_f1, int gt4_f2, float gt4_f3, float gt4_f4, float gt4_f5, float gt4_f6) { func_003AF108__gt4ford(gt4_f0, gt4_f3, gt4_f4, gt4_f5, gt4_f6, gt4_f1, gt4_f2); }
 extern "C" void func_003AF6E0(float,float,float,float,float,float,float,float);
-static inline u32 pow2(u32 n) { int r; n--; __asm__("plzcw %0, %1":"=r"(r):"r"(n));return 1U<<((r&31)^31); }
+static inline u32 pow2(u32 n) { int r; n--; (r) = __gt4_plzcw(n);return 1U<<((r&31)^31); }
 static inline float ratio(u32 n) { float f=(float)n;return f/(float)pow2(n); }
-static inline float clamp(float f) { float z=0.0f,o=1.0f; __asm__("max.s %0, %1, %2":"=f"(f):"f"(f),"f"(z)); __asm__("min.s %0, %1, %2":"=f"(f):"f"(f),"f"(o)); return f; }
+static inline float clamp(float f) { float z=0.0f,o=1.0f; (f) = ((f) > (z) ? (f) : (z)); (f) = ((f) < (o) ? (f) : (o)); return f; }
 extern "C" void func_003A8968(Self *s) {
  if(s->tex) {
  func_00499728(s->tex); func_0049CC48(s->tex->reg);

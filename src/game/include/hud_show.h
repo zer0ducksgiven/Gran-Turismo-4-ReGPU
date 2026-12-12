@@ -15,8 +15,7 @@ enum {
     HUD_TYRES,     /* tyre wear */
     HUD_FUEL,      /* fuel (and nitrous) gauges, a hybrid's fuel economy */
     HUD_AIDS,      /* the driving aids' lights */
-    HUD_PEDALS,    /* throttle and brake bars */
-    HUD_STEERING   /* the steering and slip display (chase view) */
+    HUD_PEDALS     /* throttle and brake bars */
 };
 #ifdef __cplusplus
 extern "C" int gt4_hud_show(int id);

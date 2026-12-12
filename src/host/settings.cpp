@@ -89,7 +89,7 @@ Settings& GetSettings() { return g_settings; }
 
 // gt4.ini's keys for Settings::hud, in hud_show.h's order
 const char* const kHudKeys[] = { "hud_map", "hud_position", "hud_lap", "hud_clock", "hud_lap_times", "hud_speed", "hud_revs", "hud_gear",
-                                 "hud_g_meter", "hud_tyres", "hud_fuel", "hud_aids", "hud_pedals", "hud_steering", nullptr };
+                                 "hud_g_meter", "hud_tyres", "hud_fuel", "hud_aids", "hud_pedals", nullptr };
 
 // ui_upscale: the display it is for (1080p: 3x the PS2's art, 1440p: 4x), or the factor itself (2-4)
 uint32_t ParseUiUpscale(std::string v)
