@@ -19,6 +19,7 @@
 #include "host/presenter.h"
 #include "host/settings.h"
 #include "host/wheel.h"
+#include "game/include/hud_show.h"
 
 namespace
 {
@@ -51,6 +52,12 @@ Settings& S() { return GetSettings(); }
 double g_scale = -1, g_grid = -1;
 
 const std::vector<Choice> kOnOff{ { "On", 1, "true" }, { "Off", 0, "false" } };
+const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false" } };
+// a race HUD element's row (src/game/include/hud_show.h's ids; gt4.ini kHudKeys)
+template <int I> Row HudRow(const char* label, const char* tip)
+{
+    return { label, tip, kHudKeys[I], [] { return double(S().hud[I]); }, [](double v) { S().hud[I] = v != 0; }, kShowHide };
+}
 
 const std::vector<Page>& Pages()
 {
@@ -103,6 +110,26 @@ const std::vector<Page>& Pages()
               { "Centring spring", "The spring that centres the wheel in the menus.", "ffb_spring", [] { return double(S().wheel.spring); }, [](double v) { S().wheel.spring = float(v); },
                 { { "Off", 0, "0" }, { "25", 25, "25" }, { "50", 50, "50" }, { "75", 75, "75" }, { "100", 100, "100" }, { "125", 125, "125" }, { "150", 150, "150" }, { "200", 200, "200" } } },
               { "Reverse forces", "For a wheel whose forces push the wrong way.", "ffb_invert", [] { return double(S().wheel.invert); }, [](double v) { S().wheel.invert = v != 0; }, kOnOff },
+          } },
+        { "RegpuHud", "Race HUD", "What a race shows round the edges: the map, position and times.", "Screen",
+          {
+              HudRow<HUD_MAP>("Course map", "The map of the course, with the cars on it."),
+              HudRow<HUD_POSITION>("Position", "Your place in the race."),
+              HudRow<HUD_LAP>("Lap counter", "The lap you are on, of how many."),
+              HudRow<HUD_CLOCK>("Lap timer", "This lap's time, at the top."),
+              HudRow<HUD_LAP_TIMES>("Best and last lap", "Your best and last lap times, and the laps so far."),
+              HudRow<HUD_STEERING>("Steering display", "The bar showing how far the wheels are turned, in the chase view."),
+          } },
+        { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Unit",
+          {
+              HudRow<HUD_SPEED>("Speedometer", "The speed, and the cockpit view's odometer."),
+              HudRow<HUD_REVS>("Rev counter", "The revs and shift light, and the Race gauge if one is chosen."),
+              HudRow<HUD_GEAR>("Gear", "The gear you are in, and the suggested gear."),
+              HudRow<HUD_G_METER>("G meter", "The sideways G, in the cockpit view."),
+              HudRow<HUD_TYRES>("Tyre wear", "How worn the tyres are, in races where they wear."),
+              HudRow<HUD_FUEL>("Fuel gauge", "The fuel left, and nitrous where the car has it."),
+              HudRow<HUD_AIDS>("Warning lights", "The driving aid, brake and oil lights."),
+              HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed."),
           } },
     };
     return pages;

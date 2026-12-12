@@ -87,6 +87,10 @@ float AspectOf(AspectMode mode, float native)
 
 Settings& GetSettings() { return g_settings; }
 
+// gt4.ini's keys for Settings::hud, in hud_show.h's order
+const char* const kHudKeys[] = { "hud_map", "hud_position", "hud_lap", "hud_clock", "hud_lap_times", "hud_speed", "hud_revs", "hud_gear",
+                                 "hud_g_meter", "hud_tyres", "hud_fuel", "hud_aids", "hud_pedals", "hud_steering", nullptr };
+
 // ui_upscale: the display it is for (1080p: 3x the PS2's art, 1440p: 4x), or the factor itself (2-4)
 uint32_t ParseUiUpscale(std::string v)
 {
@@ -184,6 +188,15 @@ void LoadSettings(const std::filesystem::path& ini)
             if (!known)
                 Log("settings: unknown key '%s'", key.c_str());
         }
+        else if (key.rfind("hud_", 0) == 0)
+        {
+            bool known = false;
+            for (int i = 0; kHudKeys[i]; i++)
+                if (key == kHudKeys[i])
+                    s.hud[i] = ParseBool(value), known = true;
+            if (!known)
+                Log("settings: unknown key '%s'", key.c_str());
+        }
         else if (key == "wheel") s.wheel.device = value;
         else if (key == "wheel_rotation") s.wheel.rotation = ParseFloat(value, 90.0f, 2520.0f, s.wheel.rotation);
         else if (key == "wheel_deadzone") s.wheel.deadzone = ParseFloat(value, 0.0f, 20.0f, s.wheel.deadzone);
@@ -219,6 +232,12 @@ void LoadSettings(const std::filesystem::path& ini)
     s.height = std::max<uint32_t>(s.height, 240);
     Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, physics %u Hz, scale %.2f, ui upscale %ux, ui font '%s'", s.width, s.height, s.fullscreen ? " fullscreen" : "",
         s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.physicsHz, s.renderScale, s.uiUpscale, s.uiFont.c_str());
+}
+
+// whether a race HUD element is shown (src/game/include/hud_show.h's ids)
+extern "C" int gt4_hud_show(int id)
+{
+    return id < 0 || id >= 16 || GetSettings().hud[id] ? 1 : 0;
 }
 
 // the race camera override asks (game code cannot include the host headers)

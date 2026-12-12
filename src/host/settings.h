@@ -101,6 +101,9 @@ struct Settings
     // .ttf/.otf file): with the sharp UI on, the game's text drawn from this font in place of the
     // upscaled glyphs (ui_font.cpp). Empty: off. TeX Gyre Adventor comes with the port.
     std::string uiFont = "TeX Gyre Adventor";
+    // hud_<name> = true | false: each race HUD element shown or hidden (the Race HUD pages of the game's own
+    // Options; src/game/include/hud_show.h names them, kHudKeys the keys)
+    bool hud[16] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };
     ChaseCamSettings chase;
     WheelSettings wheel;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)
@@ -120,6 +123,7 @@ void LoadSettings(const std::filesystem::path& ini);
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
 // Writes keys into it: lines with those keys rewritten, missing ones added at the end after the comment header
+extern const char* const kHudKeys[]; // gt4.ini's keys for Settings::hud (null-terminated)
 bool SaveSettings(const std::vector<std::pair<std::string, std::string>>& want, const char* header);
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
