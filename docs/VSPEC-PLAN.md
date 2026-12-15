@@ -4,7 +4,7 @@ Working codename: **Vspec**. Written 2026-12-14. Status 2026-12-15: started, on 
 Everything is behind one switch, `vspec` in gt4.ini (off by default; Options > ReGPU > Enhancements > Vspec).
 
 What runs so far: the table overlay (F1: `src/hal/vspec.cpp`, our edits in `vspec_tables.h`), a patcher for GT4's menu scripts and
-layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 7, 9, 10, 11, 12, 14, 20, 21, 52, 54, 55, 56 and the 1,000 miles part of 23.
+layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 7, 9 to 15, 20, 21, 25 to 27, 42, 52, 54, 55, 56, 59 and the 1,000 miles part of 23.
 
 Goal: one build (our native port of retail 1.01, SCUS-97328) that does what Spec II 1.10 does, so that the
 separate `gt4pc-specii.exe` can be dropped. This replaces the advice in SPEC-II-PLAN.md sections 2 and 6.
@@ -78,9 +78,9 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 10 | Turn off roof, bonnet and interior views | **In** | | GT4 has bumper (view 0), bonnet (1) and chase (2): Bumper, Bonnet and Chase view rows on the Cameras page; a view switched off gets its own Select press, and with the chase view off Ultracam takes its place |
 | 11 | Shift on R3 up/down | **In** | | Stick shifting on the Cameras page, off by default: one gear a push, through GT4's own shift function whatever the buttons are; left and right still looks |
 | 12 | Arcade lap limit of 99 | **In** | | GT4 stops at 50. Options > Arcade and 2 Player |
-| 13 | Power limits include the exact value | S | | The script's check compares PS (`getViolatedRegulatoin`); find where rounding refuses an exact match before changing it |
+| 13 | Power limits include the exact value | **In** | | GT4 compared the limit in PS with a car's PS, but the garage and tune shops wrote that PS number as HP, so a "495HP" car was refused by "493HP or over". Both are now in the unit shown. The only event with a limit is the Supercar Festival; tested on the Sunday Cup with a limit put in for the test |
 | 14 | No bumper-camera lean, no crash blur | **In** | | Bumper view lean and Crash blur on the Cameras page. With the lean off the view rolls with the road only, so banking still shows |
-| 15 | Wider Monitor sliders, hidden options shown | S | | Our Options work already changes these lists |
+| 15 | Wider Monitor sliders, hidden options shown | **In** | | GT4 hides two pages behind buttons on controller 2. Secret is shown as Arcade Limits (favorite cars, registered courses, opponents or one maker in Arcade), with Course Registration next to it. Monitor only describes a TV's shape, which follows the window here: left out. The maker limit closes GT Mode while it is set, by GT4's own design |
 | 16 | More menu languages | L | F5 | Text from the user's PAL disc; fonts and layout to check |
 
 ### Career rules
@@ -88,7 +88,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 |---|---|---|---|---|
 | 17 | All Arcade cars and tracks from the start | Done | | A launcher cheat per card; check that Citta di Aria races |
 | 18 | Pass licences without driving | Done | | Launcher cheat; add missions (S) |
-| 19 | Start with 10,000 Cr | S | | Not in the scripts: the new-game money is set in native code |
+| 19 | Start with 10,000 Cr | Done | | GT4 1.01 already does (config-main's script); seen in a new game |
 | 20 | Extreme Events at International B, Endurance at 20% | **In** | | The refusal messages too, in English |
 | 21 | Rigidity Refresher at 25% of value, 35,000 cap | **In** | | Of the price the car sells for; the cap and a completed purchase are not tested |
 | 22 | Enter finished events with any car | M | F3 | |
@@ -119,7 +119,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
 | 41 | Corrected weights, gears, torque, grip | M | F1 | Edits are quick; needs sourced figures. Not Spec II's numbers |
-| 42 | No-stripe Ford GT on sale | S | F1 | Car record exists |
+| 42 | No-stripe Ford GT on sale | **In** | F1 | In Ford's new cars after the striped one, at the same price; bought in the game. An edit of the dealer list, not of a table |
 | 43 | Vauxhalls | M | F1 F2 | Models on the disc |
 | 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Names and parts lists on the disc, part rows not: see the findings |
 | 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | L | F1 F5 | Depends on which disc holds the models |
@@ -150,7 +150,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 56 | Makers A to Z in the garage | **In** | | GT4 orders them by maker number; sorted by label, which matches the names but for a few makers |
 | 57 | Version text, week number, extra Home details | S | F3 | |
 | 58 | Mark cars already owned in dealers | M | F3 | |
-| 59 | Count and share of distinct cars owned | S | F3 | |
+| 59 | Count and share of distinct cars owned | **In** | | Game Status, No. of Cars Owned: "3 cars (3 of 721)", of the cars the game sells or gives away |
 | 60 | Length, engine type, displacement: show and sort | M | F3 | The game already has the sorts and values |
 | 61 | Engine names on the spec sheet | M | F1 F3 | About 700 names for us to source |
 | 62 | Typical Opponents on event pages | M | F3 | The rivals table has 2,558 rows |

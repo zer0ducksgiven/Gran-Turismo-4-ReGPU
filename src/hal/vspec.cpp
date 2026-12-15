@@ -415,6 +415,13 @@ bool hal::VspecOn()
 }
 extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
 
+// "14 cars (12 of 721)": the garage's cars, and how many different ones of all there are
+extern "C" void gt4_vspec_cars_text(char* out, int size, int count, int different, int all)
+{
+    const std::string s = std::to_string(count) + (count == 1 ? " car (" : " cars (") + std::to_string(different) + " of " + std::to_string(all) + ")";
+    lstrcpynA(out, s.c_str(), size);
+}
+
 // A table or name file has loaded from path: the size it takes with the edits (then gt4_vspec_table_copy), 0 to keep it
 extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
 {

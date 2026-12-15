@@ -423,6 +423,8 @@ extern "C" const char* gt4_regpu_tip(const char* key)
     for (const Page& p : Pages())
         if (!strcmp(key, p.title))
             return p.tip;
+    if (!strcmp(key, "Arcade Limits")) // (with Vspec on: GT4's hidden page, regpu_options.c)
+        return "Arcade Mode with your favorite cars, your registered courses or one maker only.";
     return nullptr;
 }
 // a row's setting, as the index of its choice (the nearest, for a value set by hand)

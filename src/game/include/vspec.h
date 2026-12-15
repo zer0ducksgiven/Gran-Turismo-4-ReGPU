@@ -15,6 +15,8 @@ unsigned gt4_vspec_file_key(unsigned table, unsigned key);
 unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to);
 /* a garage car has been made from the tables: its tyres by Vspec's rules (src/game/runtime/vspec_car.c) */
 void gt4_vspec_new_car(void *car, long long id);
+/* the Status page's number of cars (src/game/runtime/regpu_options.c) */
+void gt4_vspec_cars_text(char *out, int size, int count, int different, int all);
 #ifdef __cplusplus
 }
 #endif

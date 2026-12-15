@@ -16,7 +16,7 @@
 
 namespace
 {
-enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
+enum Op : uint8_t { kArrayPush = 0, kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNilConst = 22, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
 
 // the operands of ops 0..36: u u32, s string, p a u32 count of strings, c code, b u8
 const char* const kOperands[37] = { "u", "", "s", "s", "s", "s", "u", "sp", "", "u", "sc", "ps", "u", "u", "u", "u", "u", "s", "u", "u", "sc", "p", "", "", "", "u", "", "b",
@@ -292,6 +292,75 @@ bool TyreTip(std::string& d)
         "and are sold at the tuning shops. The 3 types of Standard Tires are all free. Rally cars come with a set of dirt tires and a set of snow tires.");
 }
 
+// An event's power limit in the unit its page shows (GT4 compares the table's PS with a car's number as shown, so that a
+// limit of 500 PS, "493HP" on the page, refuses a car of 493HP). Cars' own numbers: MCarGarage__getCurrentPower's override.
+//   need_ps = race.getNeedPs();  ->  ... need_ps = main::menu::MUnit::GetPowerForDisplay(need_ps);
+bool PowerLimit(std::string& d)
+{
+    Function f;
+    if (!Find(d, "getViolatedRegulatoin", "getNeedPs", f))
+        return false;
+    const std::string needPs = Word(1) + Text("need_ps") + Word(20);
+    const size_t at = After(d, f, kAttributePush, Text("getNeedPs"), kPop);
+    if (at >= f.list.size() || f.list[at].op != kVariablePush || d.compare(f.list[at].operands, needPs.size(), needPs))
+        return false;
+    return Insert(d, f, at, [](uint32_t slot, uint32_t) {
+        const std::string v = Line(kVariablePush, Word(1) + Text("need_ps") + Word(20));
+        return std::vector<std::string>{ v,
+            Line(kVariablePush, Word(5) + Text("main") + Text("menu") + Text("MUnit") + Text("GetPowerForDisplay") + Text("main::menu::MUnit::GetPowerForDisplay") + Word(slot)),
+            Line(kEval), v, Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kAssign), Line(kPop) };
+    });
+}
+
+// Course Registration (hidden on a PC until Vspec's Arcade Limits needs it, src/game/runtime/regpu_options.c) ticks the
+// saved courses in its list, where one that is not open yet has no row: GT4 stops there.
+//   SelectBox[code].active = true;  ->  if (SelectBox[code] != nil) ...
+bool SavedCourses(std::string& d)
+{
+    Function f;
+    if (!Find(d, "reflect", "buildLabelList", f))
+        return false;
+    const std::string code = Word(1) + Text("code") + Word(16);
+    const size_t at = After(d, f, kVariablePush, code, kPop); // the loop's "code = list[i];" ends; the tick is the 10 instructions after it
+    if (at + 10 >= f.list.size() || f.list[at].op != kVariablePush || f.list[at + 9].op != kPop)
+        return false;
+    return Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        std::vector<std::string> c{ Line(kVariablePush, Word(4) + Text("Pane") + Text("ScrollBox") + Text("SelectBox") + Text("Pane::ScrollBox::SelectBox") + Word(slot)),
+            Line(kEval), Line(kVariablePush, Word(1) + Text("code") + Word(16)), Line(kEval), Line(kBinaryOperator, Text("[]")), Line(kEval), Line(kNilConst),
+            Line(kBinaryOperator, Text("==")), {} };
+        c[8] = Line(kJumpNotZero, Word(index + uint32_t(c.size()) + 10));
+        return c;
+    });
+}
+
+// The Ford GT without stripes in Ford's new car showroom, after the striped one (GT4 only gives it as a prize)
+bool PlainFordGT(std::string& d)
+{
+    Function f;
+    if (!Find(d, "", "ford_carlist", f))
+        return false;
+    const std::string count = Text("ford_carnum"), list = Text("ford_carlist"), car = Text("ford_gt_05");
+    const auto has = [&](size_t i, Op op, const std::string& s) { return i < f.list.size() && f.list[i].op == op && !d.compare(f.list[i].operands, s.size(), s); };
+    const auto number = [&](size_t i) { uint32_t v; memcpy(&v, &d[f.list[i].operands], 4); return v; };
+    size_t num = 0;
+    while (num < f.list.size() && !has(num, kStaticDefine, count))
+        num++;
+    num += 2; // past the variable: the number
+    const size_t cars = num + 5; // past the assignment, the list's definition and its variable: the first car
+    if (cars >= f.list.size() || f.list[num].op != kIntConst || !has(num + 3, kStaticDefine, list))
+        return false;
+    size_t end = cars, at = 0;
+    for (; end < f.list.size() && f.list[end].op == kStringConst; end++)
+        if (has(end, kStringConst, car))
+            at = end + 1;
+    if (!at || end >= f.list.size() || f.list[end].op != kArrayPush || number(end) != end - cars || number(num) != end - cars)
+        return false;
+    const uint32_t n = uint32_t(end - cars) + 1;
+    memcpy(&d[f.list[num].operands], &n, 4);
+    memcpy(&d[f.list[end].operands], &n, 4);
+    return Insert(d, f, at, [](uint32_t, uint32_t) { return std::vector<std::string>{ Line(kStringConst, Text("ford_gt_no_stripe_05")) }; });
+}
+
 // The garage's maker list A to Z (GT4: the game's own order). A compare function goes into the garage's module, and the
 // list is sorted as initTunerMenu gets it: list.sort(vspecLabelLess), by the makers' labels
 bool MakersAToZ(std::string& d)
@@ -390,6 +459,10 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Garage makers A to Z", MakersAToZ },
     { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice },
     { "projects/gtmode/gtmode.adc", "The tip about a new car's tyres", TyreTip },
+    { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit },
+    { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
+    { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
+    { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
 };
 
 bool Same(const char* path, const char* file)
