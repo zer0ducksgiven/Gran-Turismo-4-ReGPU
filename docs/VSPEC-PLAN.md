@@ -143,7 +143,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
 | 51 | R3 zoom in dealers and garage | Done | | Plus free turning |
-| 52 | L1/R1 jump by 10 | **In** | | Menu sliders (GT4's mSliderBar: laps, settings): L1/R1 move ten steps, clamped at the ends; with Vspec on. Lists not yet |
+| 52 | L1/R1 jump by 10 | **In** | | With Vspec on, L1/R1 move ten places, stopping at the ends: sliders (mSliderBar), select-box lists such as dealer cars and courses (mSelectBox), and focus lists such as option rows (the root window, along the last arrow axis). Only where the page does not use L1/R1 itself |
 | 53 | Fixed car names and spacing | S | F1 | |
 | 54 | Gear chart lines at 100 km/h | S | | |
 | 55 | Confirm before Replay Theater | **In** | | GT4's own yes/no dialog; OK and Cancel both tested |
