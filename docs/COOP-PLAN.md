@@ -1,6 +1,6 @@
 # GT Mode co-op: plan
 
-Written 2026-12-15. Status: stages 1, 2 and 4 built and tested on one PC (branch `coop`). Stage 3 (join codes) needs a service online.
+Written 2026-12-15. Status: stages 1, 2, 4, 5 and 6 built and tested on one PC (branch `coop`). Stage 3 (join codes) needs a service online.
 
 Two players go through GT Mode side by side. Each keeps their own save, garage, cars and progress, moves around
 the menus freely, and is invited whenever the other starts a race.
@@ -116,11 +116,35 @@ Code: `src/game/runtime/coop_menu.c` (page, pointer, dealers' week), `CoopShow` 
   date moved on as usual, and their save's dealer record (week and sold marks) was the same before and after.
 - The sold marks of a shared week are forgotten when the game closes.
 
+## Stages 5 and 6 results (2026-12-15)
+
+Code: the lobby in `src/hal/coop_net.cpp`, `src/game/runtime/coop_menu.c` (joining, the shared field),
+`src/game/runtime/coop_rules.c` (may this car enter), the event runner `func_00113B48.cpp` and the result
+`func_00114498.cpp`. Tests: `tools/coop_menus.ps1` with `GT4_COOP_OPEN=seconds:label` (opens an event from the world
+map) and `GT4_COOP_JOIN=1` (accepts every invitation).
+
+What a player sees: opening an event's page invites the other, by the event's name. Select opens the question, Cross
+joins, Circle is "not now". Start waits for the other's Start; the starter's Cross goes alone, the guest's Circle leaves.
+
+Checked, with two different saves and cars:
+- Either player can open the event. Same rivals, colours and places on both, 7 cars, both places the same at the flag.
+- Either player's win is first place for both. A CR-X that came 6th got the gold trophy and the 600 Cr. first prize
+  (4,586 to 5,186); A-spec points are for its own car; the results table keeps the real places.
+- Retry runs another shared race. Exit takes each player to the map; both dates moved on one day.
+- The car rules gave the expected answer for a Skyline and a CR-X on every event with a table row ("4WD cars only").
+- Not now, leaving the lobby, no answer, both opening at once, the starter quitting, a lost connection in the lobby or in
+  the race, pausing, and quitting from the pause menu on either side.
+- The race check without co-op passes.
+
+Not checked yet: two real PCs; a person judging the feel; a prize car arriving through a shared win (it follows
+completion, which is recorded, but no event was completed); rally and one-against-one events; the bigger grid together
+with co-op. The backup of the card (risk 2 below) is not built.
+
 ## Details still to settle, with proposed answers
 
 | Question | Proposal |
 |---|---|
-| Both players press start at about the same time | The first invite wins; the other is asked to join or carry on alone |
+| Both players open an event at about the same time | Settled in stage 5: each races alone; whoever is back in the menus first is invited again |
 | Friend is on a different menu page | No cursor; a small label says where they are ("Used cars", "Racing at Suzuka") |
 | Both want the same used car | Both can buy it: garages are separate |
 | Which dealer week is shared | Settled in stage 4: the session creator's own current week, so the stock still changes as they play |
@@ -128,7 +152,7 @@ Code: `src/game/runtime/coop_menu.c` (page, pointer, dealers' week), `CoopShow` 
 | Neither human wins | Each gets the credits for their own finishing place |
 | Guest has already won this event | Paid again, exactly as the game does for repeat wins |
 | One-on-one events (rally) | No invites at first: these tracks may not fit a third car |
-| One human finishes first | They wait on the results until the other finishes or retires |
+| One human finishes first | Settled in stage 6: they go on to their own results and replay; the next race waits for both |
 | Same player leaves and returns mid-race | Back to the menus; they can't rejoin a running race |
 | Talking | A few quick messages; players use Discord for voice |
 

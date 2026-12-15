@@ -18,4 +18,4 @@ $runs = foreach ($who in "host", "join") {
     Start-Process $exe -ArgumentList "--boot `"$Iso`"" -WorkingDirectory $dir -WindowStyle Hidden -PassThru
     foreach ($k in $vars.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
 }
-foreach ($p in $runs) { if (-not $p.WaitForExit(($Secs + 60) * 1000)) { $p.Kill(); "killed a copy that hung" } }
+foreach ($p in $runs) { if (-not $p.WaitForExit(($Secs + 60) * 1000)) { taskkill /PID $p.Id /T /F | Out-Null; "killed a copy that hung" } }
