@@ -25,6 +25,9 @@ const char *gt4_vspec_owned_text(int count);
 /* for a script: what Vspec says about the car of that label (src/hal/vspec_about.h), else "" */
 const char *gt4_vspec_about(const char *label, int lines);
 const char *gt4_vspec_engine(const char *label);
+/* the car changes (src/hal/vspec_cars.h): whether races have them, and the disc's numbers back into a row just read */
+int gt4_vspec_cars(void);
+void gt4_vspec_disc_car_row(unsigned table, unsigned key, void *row);
 #ifdef __cplusplus
 }
 #endif

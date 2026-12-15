@@ -27,6 +27,7 @@
 #include "hal/disc_volume.h"
 #include "hal/vspec_about.h"
 #include "hal/vspec_engines.h"
+#include "hal/vspec_cars.h"
 #include "hal/vspec_tables.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -229,6 +230,7 @@ struct Edit
 {
     std::string table, name, from; // from: a new row
     std::vector<Set> sets;
+    bool car = false; // one of the car changes, which old replays must not have
 };
 
 std::vector<std::string> Words(const std::string& line)
@@ -348,7 +350,17 @@ const State& Get()
     static const State state = [] {
         State s;
         if (hal::VspecOn())
+        {
             Parse(kVspecTables, "the built-in table", s.edits);
+            char off[8];
+            const DWORD o = GetEnvironmentVariableA("GT4_VSPEC_CARS", off, sizeof off); // 0: GT4's cars as they were
+            const size_t before = s.edits.size();
+            for (const char* part : kVspecCars)
+                if (!o || off[0] != '0')
+                    Parse(part, "the cars", s.edits);
+            for (size_t i = before; i < s.edits.size(); i++)
+                s.edits[i].car = true;
+        }
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
@@ -406,6 +418,11 @@ bool KeyOf(const State& s, const std::string& table, const std::string& name, ui
 }
 
 Bytes g_result;
+
+// What the car changes replaced: table number << 32 | key -> the fields with the disc's values
+std::map<uint64_t, std::vector<Set>> g_discCars;
+// the tables' numbers among a car's parts (DEFAULT_PARTS) and in the game's ids
+uint32_t CarTable(const std::string& t) { return t == "CHASSIS" ? 6 : t == "RACINGMODIFY" ? 7 : t == "DRIVETRAIN" ? 10 : t == "ENGINE" ? 12 : 0; }
 }
 
 bool hal::VspecOn()
@@ -600,8 +617,19 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
             Log("vspec: %s %s: no such row or field", table.c_str(), e.name.c_str());
             continue;
         }
+        std::vector<Set>* disc = e.car && CarTable(table) ? &g_discCars[uint64_t(CarTable(table)) << 32 | key] : nullptr;
+        if (disc)
+            disc->clear();
         for (const Set& x : e.sets)
+        {
+            if (disc)
+            {
+                Set was{ x.offset, x.bytes, 0 };
+                memcpy(&was.value, &row->second[x.offset], x.bytes);
+                disc->push_back(was);
+            }
             memcpy(&row->second[x.offset], &x.value, x.bytes);
+        }
         done++;
     }
     for (const auto& car : s.newCars)
@@ -618,6 +646,23 @@ extern "C" void gt4_vspec_table_copy(void* to)
     std::lock_guard guard(g_lock);
     memcpy(to, g_result.data(), g_result.size());
     Bytes().swap(g_result);
+}
+
+// A row as the game has just copied it from its table: the disc's own numbers go back in. For a replay from before the car
+// changes (a licence's or the title's demo too): it re-runs the race from the controls, so it needs the cars it was driven with.
+extern "C" void gt4_vspec_disc_car_row(unsigned table, unsigned key, void* row)
+{
+    std::lock_guard guard(g_lock);
+    if (const auto r = g_discCars.find(uint64_t(table) << 32 | key); r != g_discCars.end())
+        for (const Set& x : r->second)
+            memcpy(static_cast<char*>(row) + x.offset, &x.value, x.bytes);
+}
+// whether races use the car changes at all
+extern "C" int gt4_vspec_cars(void)
+{
+    std::lock_guard guard(g_lock);
+    const State& s = Get();
+    return std::any_of(s.edits.begin(), s.edits.end(), [](const Edit& e) { return e.car; });
 }
 
 // CARS/ and RACES/ hold a file per row, named by its 64-bit id: a new row reads the file of the row it came from

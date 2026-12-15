@@ -27,7 +27,10 @@ quoted in search results. Every asset added to Vspec needs its source and permis
 
 - We write our own version from Spec II's **public feature list**. We do not copy its scripts, tables, art, text
   or sounds, and no AI reads its source or OpenAdhoc (SPEC-II-PLAN.md has the authors' statements).
-- The numbers (event line-ups, prizes, physics corrections, stock lists) are therefore ours, and will differ from Spec II's.
+- The numbers (event line-ups, prizes, stock lists) are therefore ours, and will differ from Spec II's.
+- One exception, by the owner's decision (2026-12-15): the car corrections (row 41) are Spec II 1.10's numbers, as the public
+  sheet "GT4 SpecDB NTSC-U Car Data Summary" lists them (tab "Spec II 1.10 Changes"; it says nothing about reuse). Credit
+  Spec II and the sheet wherever Vspec is published.
 - Rows marked **P** are somebody's recorded or hand-made content. They need that person's permission, or our own replacement.
 - Spec II's author has said they will not support a mod made by pointing an AI at their code. Credit Spec II for the ideas,
   do not call this Spec II, and write to them before anything ships.
@@ -118,7 +121,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 ### Cars, parts and sound
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
-| 41 | Corrected weights, gears, torque, grip | M | F1 | Edits are quick; needs sourced figures. Not Spec II's numbers |
+| 41 | Corrected weights, balance, grip, downforce, torque, flywheels, engine braking | **In** | F1 | 185 cars (src/hal/vspec_cars.h), with Spec II 1.10's numbers from the public sheet; each is set only where the sheet's old number is the disc's. The sheet has no torque curves: ours are drawn to its peaks, and the US GS 300s and SC 300 have the non-turbo 2JZ-GE of the IS 300 and the Supra SZ-R. Not done: the Pennzoil GT-R's new curve (only "changed", same peaks) and three cars that the US tables lack. Replays carry a tag; one without it (GT4's licence and title demos, older saves) gets the disc's numbers, so it drives as recorded. A garage car keeps the downforce it was bought with. GT4_VSPEC_CARS=0 turns the changes off |
 | 42 | No-stripe Ford GT on sale | **In** | F1 | In Ford's new cars after the striped one, at the same price; bought in the game. An edit of the dealer list, not of a table |
 | 43 | Vauxhalls | M | F1 F2 | Models on the disc |
 | 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Names and parts lists on the disc, part rows not: see the findings |
@@ -163,7 +166,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 58 | Mark cars already owned in dealers | **In** | | "(owned)" or "(2 owned)" after the name, in the showrooms and the used car lists |
 | 59 | Count and share of distinct cars owned | **In** | | Game Status, No. of Cars Owned: "3 cars (3 of 721)", of the cars the game sells or gives away |
 | 60 | Length, engine type, displacement: show and sort | M | F3 | The game already has the sorts and values |
-| 61 | Engine names on the spec sheet | M | F1 F3 | About 700 names for us to source |
+| 61 | Engine names on the spec sheet | **In** | F1 F3 | See 70 |
 | 62 | Typical Opponents on event pages | M | F3 | The rivals table has 2,558 rows |
 | 63 | Best A-spec points, paint name on the prize screen | **In** | | "Best A-spec: 5 points" on event pages, all the event's races together, once there are any; the paint after the prize car's name, "(Lancia Blue)", where GT4 has a name for it |
 | 64 | Shortcuts: L2 GT Auto, R2 Tuner Village, garage buttons | Part | F3 | L2 and R2 on the world map are in, next to GT4's own L1 (Home) and R1 (your car's maker). Garage buttons are not |
