@@ -4,7 +4,7 @@ Working codename: **Vspec**. Written 2026-12-14. Status 2026-12-15: started, on 
 Everything is behind one switch, `vspec` in gt4.ini (off by default; Options > ReGPU > Enhancements > Vspec).
 
 What runs so far: the table overlay (F1: `src/hal/vspec.cpp`, our edits in `vspec_tables.h`), a patcher for GT4's menu scripts and
-layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 12, 20, 21, 55, 56 and the 1,000 miles part of 23.
+layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 7, 12, 20, 21, 55, 56 and the 1,000 miles part of 23.
 
 Goal: one build (our native port of retail 1.01, SCUS-97328) that does what Spec II 1.10 does, so that the
 separate `gt4pc-specii.exe` can be dropped. This replaces the advice in SPEC-II-PLAN.md sections 2 and 6.
@@ -72,7 +72,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 4 | Look back in every view | Done | | Right stick |
 | 5 | Better 16:9 | Done | | Ultrawide too |
 | 6 | Remember 480p | Done | | Does not apply: we draw at any resolution |
-| 7 | Trigger sensitivity | S | | Linear pressure is in; add a slider |
+| 7 | Trigger sensitivity | **In** | | Throttle and Brake trigger rows (Quick, Linear, Gentle, Very gentle): a curve on each trigger's travel; works with Vspec off too |
 | 8 | Analogue or digital gauge in all views | S | | Gauge exists for the chase view |
 | 9 | Global ASM and TCS setting | S | | Override the car setup when a race loads; not in licences or missions |
 | 10 | Turn off roof, bonnet and interior views | S | | Skip them in our view cycle |

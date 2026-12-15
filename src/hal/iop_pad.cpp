@@ -496,13 +496,15 @@ struct XPad
 // A trigger's pressure: none in a small deadzone at rest (the button is released there), past it
 // the rest of the travel over 1-255, full a little before the stop. The game takes the pressures
 // linearly (func_0043CF90's override), so the trigger's travel is the throttle's or the brake's.
+// gt4.ini's trigger_response (side 0 L2, 1 R2) bends that line: travel^response.
 constexpr int kTriggerRest = 8, kTriggerFull = 250;
-uint8_t TriggerPressure(BYTE t)
+uint8_t TriggerPressure(BYTE t, int side)
 {
     if (t <= kTriggerRest)
         return 0;
-    const int span = kTriggerFull - kTriggerRest;
-    return uint8_t(std::clamp(((t - kTriggerRest) * 255 + span / 2) / span, 1, 255));
+    const double x = std::min(double(t - kTriggerRest) / (kTriggerFull - kTriggerRest), 1.0);
+    const double r = std::clamp(double(GetSettings().triggerResponse[side]), 0.5, 3.0);
+    return uint8_t(std::clamp(int(std::lround(std::pow(x, r) * 255)), 1, 255));
 }
 
 // One stick to the DualShock's bytes: inside a round deadzone centred, past it the rest of the
@@ -538,7 +540,7 @@ XPad FromXInput(const XINPUT_GAMEPAD& g)
     for (const auto& b : kButtons)
         if (g.wButtons & b.x)
             p.buttons |= uint16_t(1u << b.bit);
-    p.l2 = TriggerPressure(g.bLeftTrigger), p.r2 = TriggerPressure(g.bRightTrigger);
+    p.l2 = TriggerPressure(g.bLeftTrigger, 0), p.r2 = TriggerPressure(g.bRightTrigger, 1);
     if (p.l2)
         p.buttons |= 1u << 8; // L2
     if (p.r2)
@@ -612,7 +614,7 @@ bool PsPad(XPad& out)
         return false;
     XPad p;
     p.buttons = uint16_t(in.buttons & ~0x300);
-    p.l2 = TriggerPressure(in.l2), p.r2 = TriggerPressure(in.r2);
+    p.l2 = TriggerPressure(in.l2, 0), p.r2 = TriggerPressure(in.r2, 1);
     if (p.l2)
         p.buttons |= 1u << 8;
     if (p.r2)
@@ -626,6 +628,12 @@ bool PsPad(XPad& out)
     {
         memcpy(last, p.sticks, 4);
         Log("pad: sticks left %d,%d -> %d,%d, right %d,%d -> %d,%d", in.lx, in.ly, p.sticks[2], p.sticks[3], in.rx, in.ry, p.sticks[0], p.sticks[1]);
+    }
+    static uint8_t lastTriggers[2] = {};
+    if (logged && (lastTriggers[0] != in.l2 || lastTriggers[1] != in.r2))
+    {
+        lastTriggers[0] = in.l2, lastTriggers[1] = in.r2;
+        Log("pad: triggers L2 %d -> %d, R2 %d -> %d", in.l2, p.l2, in.r2, p.r2);
     }
     out = p;
     return true;

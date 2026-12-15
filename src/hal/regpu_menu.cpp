@@ -53,6 +53,7 @@ Settings& S() { return GetSettings(); }
 double g_scale = -1, g_grid = -1, g_vspecOn = -1;
 
 const std::vector<Choice> kOnOff{ { "On", 1, "true" }, { "Off", 0, "false" } };
+const std::vector<Choice> kTriggerFeel{ { "Quick", 0.7, "0.7" }, { "Linear", 1, "1" }, { "Gentle", 1.5, "1.5" }, { "Very gentle", 2.2, "2.2" } };
 const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false" } };
 // a race HUD element's row (src/game/include/hud_show.h's ids; gt4.ini kHudKeys)
 template <int I> Row HudRow(const char* label, const char* tip)
@@ -90,6 +91,10 @@ const std::vector<Page>& Pages()
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
                 { { "Original", 0, "original" }, { "Console", 1, "console" }, { "Sweep", 2, "sweep" }, { "Heritage", 3, "heritage" } } },
+              { "Throttle trigger", "How R2's travel becomes throttle. Gentle gives finer control at first.", "trigger_response_right",
+                [] { return double(S().triggerResponse[1]); }, [](double v) { S().triggerResponse[1] = float(v); }, kTriggerFeel },
+              { "Brake trigger", "How L2's travel becomes braking. Gentle gives finer control at first.", "trigger_response_left",
+                [] { return double(S().triggerResponse[0]); }, [](double v) { S().triggerResponse[0] = float(v); }, kTriggerFeel },
               { "Trigger effects", "A DualSense's triggers: brake resistance, ABS and wheelspin.", "trigger_effects", [] { return double(S().triggerEffects); },
                 [](double v) { S().triggerEffects = v != 0; }, kOnOff },
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,

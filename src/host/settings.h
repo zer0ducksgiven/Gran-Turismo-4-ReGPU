@@ -77,6 +77,9 @@ struct Settings
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
     // nearest lap (gt4_career_laps, src/game/include/grid_ext.h); GT4_LAP_MULTIPLIER overrides it. 1 is GT4's own.
     float lapMultiplier = 1.0f;
+    // trigger_response_left / _right = 0.5..3: how a controller trigger's travel becomes its pressure, travel^this
+    // (1 linear; above 1 gentler at first, finer throttle or brake control; below 1 quicker)
+    float triggerResponse[2] = { 1.0f, 1.0f }; // L2, R2
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
