@@ -422,6 +422,57 @@ extern "C" void gt4_vspec_cars_text(char* out, int size, int count, int differen
     lstrcpynA(out, s.c_str(), size);
 }
 
+// What a script's GetFormatString("@owned", label) gives: the mark after the name of a car that the garage has
+extern "C" const char* gt4_vspec_owned_text(int count)
+{
+    static std::array<std::string, 1001> text;
+    std::lock_guard guard(g_lock);
+    if (count <= 0)
+        return "";
+    std::string& s = text[std::min(count, 1000)];
+    if (s.empty())
+        s = count == 1 ? " (owned)" : " (" + std::to_string(count) + " owned)";
+    return s.c_str();
+}
+
+// Car names: GT4's have runs of spaces ("3000GT    SL"), years and codes without one ("(J)`95"), the maker twice
+// ("Mazda Mazda6"), and a few slips. The year keeps its `, which the game looks for.
+extern "C" const char* gt4_vspec_car_name(const char* name)
+{
+    if (!name || !*name || !hal::VspecOn())
+        return name;
+    static std::map<std::string, std::string> names; // (an entry never moves: the game may keep the text)
+    std::lock_guard guard(g_lock);
+    const auto [entry, isNew] = names.try_emplace(name);
+    std::string& s = entry->second;
+    if (!isNew)
+        return s == entry->first ? name : s.c_str();
+    for (const char* c = name; *c; c++)
+    {
+        const bool gap = s.empty() || s.back() == ' ';
+        if (*c == ' ' && gap)
+            continue;
+        if (!gap && (*c == '`' || (*c == '(' && isalnum(uint8_t(s.back())))))
+            s += ' ';
+        s += *c;
+    }
+    const size_t maker = s.find(' ');
+    if (maker != std::string::npos && !_strnicmp(s.c_str(), s.c_str() + maker + 1, maker))
+    {
+        const char next = s.size() > 2 * maker + 1 ? s[2 * maker + 1] : ' ';
+        if (next == ' ') // "Subaru SUBARU 360", "Mazda Mazda 323F"
+            s.erase(maker, maker + 1);
+        else // "Mazda Mazda6", "Mazda Mazdaspeed 6"
+            s.erase(0, maker + 1);
+    }
+    constexpr const char* kSlips[][2] = { { "2000 Ford Falcon XR8", "Ford Falcon XR8 `00" }, { "GT-R Vspec", "GT-R V-spec" }, { "Lupo1.4", "Lupo 1.4" }, { "Phase2", "Phase 2" },
+        { "PT-Cruiser", "PT Cruiser" }, { "Talon Esi", "Talon ESi" }, { "2.0GT specB", "2.0GT spec.B" }, { "2.0GT sp.B", "2.0GT spec.B" } };
+    for (const auto& slip : kSlips)
+        if (const size_t at = s.find(slip[0]); at != std::string::npos)
+            s.replace(at, strlen(slip[0]), slip[1]);
+    return s == entry->first ? name : s.c_str();
+}
+
 // A table or name file has loaded from path: the size it takes with the edits (then gt4_vspec_table_copy), 0 to keep it
 extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
 {

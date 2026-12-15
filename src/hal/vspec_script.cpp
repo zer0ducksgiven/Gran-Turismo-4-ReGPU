@@ -195,9 +195,9 @@ bool SetCode(std::string& d, const char* function, const char* known, Op op, uin
     return true;
 }
 
-// lines put in a function before its instruction at, jumps moved to match; with slot, *slot is a variable slot of its own
+// lines put in a function before its instruction at, jumps moved to match; slot is the first of own variable slots
 // for them (a function's u32 before the one before its instruction count says how many it has), and lines() gets it
-bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::string> (*lines)(uint32_t slot, uint32_t at))
+bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::string> (*lines)(uint32_t slot, uint32_t at), uint32_t own = 1)
 {
     if (at > f.list.size())
         return false;
@@ -217,7 +217,7 @@ bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::strin
     for (const std::string& l : code)
         bytes += l;
     d.insert(at < f.list.size() ? f.list[at].operands - 5 : f.end, bytes);
-    const uint32_t count = uint32_t(f.list.size()) + n, more = slots + 1;
+    const uint32_t count = uint32_t(f.list.size()) + n, more = slots + own;
     memcpy(&d[f.count], &count, 4);
     memcpy(&d[f.count - 8], &more, 4);
     return true;
@@ -447,6 +447,96 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     return true;
 }
 
+std::string Path(std::initializer_list<const char*> parts, uint32_t slot) // a name with its path: the parts, then the whole
+{
+    std::string p = Word(uint32_t(parts.size()) + 1), whole;
+    for (const char* k : parts)
+        p += Text(k), whole += (whole.empty() ? "" : "::") + std::string(k);
+    return p + Text(whole) + Word(slot);
+}
+// ... + main::menu::MUtility::GetFormatString("@owned", label): the override of it gives " (owned)" or nothing
+std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label)
+{
+    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text("@owned")) };
+    c.insert(c.end(), label.begin(), label.end());
+    for (const std::string& l : { Line(kCall, Word(2)), Line(kEval), Line(kBinaryOperator, Text("+")) })
+        c.push_back(l);
+    return c;
+}
+// The showrooms say after a car's name that the garage has one
+//   CarScroll::Name.text = CarFace.car_data.name;  ->  ... name + owned(label)
+bool OwnedInShowroom(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car", "getUsedPrice", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("name"), kAssign); // past the assignment
+    return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+        return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("label") + Word(2)), Line(kEval) });
+    });
+}
+// and the used car lots' lists:  item["Name"].text = cg.short_name;  ->  ... short_name + owned(cg.getCarLabel())
+bool OwnedInUsedLots(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "usedcar/", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign);
+    return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+        return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) });
+    });
+}
+
+// Home's number of days with the week, which is when the used cars change:
+//   Status::Days::value.text = game_days;  ->  = game_days.toString() + " (week " + (main::game.calendar.getElapsedWeek(100000) + 1).toString() + ")"
+bool HomeWeek(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "HomeTitleFormat", f))
+        return false;
+    const std::string value = Word(4) + Text("Status") + Text("Days") + Text("value") + Text("Status::Days::value");
+    const size_t at = After(d, f, kVariablePush, value, kAssign);
+    return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+        const std::string toString[] = { Line(kAttributePush, Text("toString")), Line(kEval), Line(kCall, Word(0)), Line(kEval) };
+        std::vector<std::string> c(std::begin(toString), std::end(toString));
+        for (const std::string& l : { Line(kStringConst, Text(" (week ")), Line(kBinaryOperator, Text("+")), Line(kVariablePush, Path({ "main", "game" }, slot)), Line(kEval),
+                 Line(kAttributePush, Text("calendar")), Line(kEval), Line(kAttributePush, Text("getElapsedWeek")), Line(kEval), Line(kIntConst, Word(100000)), Line(kCall, Word(1)),
+                 Line(kEval), Line(kIntConst, Word(1)), Line(kBinaryOperator, Text("+")) })
+            c.push_back(l);
+        c.insert(c.end(), std::begin(toString), std::end(toString));
+        for (const std::string& l : { Line(kBinaryOperator, Text("+")), Line(kStringConst, Text(")")), Line(kBinaryOperator, Text("+")) })
+            c.push_back(l);
+        return c;
+    });
+}
+
+// On the world map L2 goes to GT Auto and R2 to the Tuner Village, as GT4's L1 goes to Home and R1 to your car's maker
+bool MapShortcuts(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onKeyPress", "NationData", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("keysym"), kPop); // case = event.keysym;
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        std::vector<std::string> c;
+        const std::pair<uint32_t, const char*> keys[] = { { 0xFFC9, "GTAuto" }, { 0xFFD3, "TunerCar" } };
+        for (const auto& key : keys)
+        {
+            const size_t from = c.size();
+            for (const std::string& l : { Line(kVariablePush, Word(1) + Text("case") + Word(6)), Line(kEval), Line(kIntConst, Word(key.first)), Line(kBinaryOperator, Text("==")),
+                     std::string(), Line(kVariablePush, Path({ "main", "sound" }, 9)) })
+                c.push_back(l);
+            for (const std::string& l : { Line(kEval), Line(kAttributePush, Text("play")), Line(kEval), Line(kStringConst, Text("cursor")), Line(kCall, Word(1)), Line(kEval), Line(kPop),
+                     Line(kVariablePush, Word(2) + Text("TopRoot") + Text("TopRoot") + Word(10)), Line(kEval), Line(kAttributePush, Text("setFocus")), Line(kEval),
+                     Line(kVariablePush, Path({ "ScrollWindow", "clip", "space", key.second }, slot + (key.first == 0xFFD3))), Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kPop),
+                     Line(kIntConst, Word(2)), Line(kPop), Line(kSetState, std::string(1, 1)) })
+                c.push_back(l);
+            c[from + 4] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        }
+        return c;
+    }, 2);
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -460,6 +550,10 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice },
     { "projects/gtmode/gtmode.adc", "The tip about a new car's tyres", TyreTip },
     { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit },
+    { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom },
+    { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots },
+    { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek },
+    { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },

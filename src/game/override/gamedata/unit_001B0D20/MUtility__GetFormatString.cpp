@@ -1,4 +1,6 @@
 #include "types.h"
+#include "vspec.h"
+extern "C" int strcmp(const char *, const char *);
 
 struct Rep {
     s32 len;
@@ -56,11 +58,19 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         func_00312370(buf0, arg2);
         v_s1 = func_00314AD8(buf0[0]);
         func_00312318(buf0, 0x2);
-        func_002FC8C8(buf0, arg2 + 0x4);
-        v_s0 = func_002FE250(buf0[0]);
-        func_002FC870(buf0, 0x2);
         p_s2 = buf1;
-        func_00490A40(D_00624984, p_s2, v_s1, v_s0);
+        /* GT4 port: "@owned" with a car's label, from Vspec's scripts (src/hal/vspec_script.cpp) */
+        const char *owned = 0;
+        if (!strcmp((const char *)v_s1, "@owned")) {
+            func_00312370(buf0, arg2 + 0x4);
+            owned = gt4_vspec_owned((const char *)func_00314AD8(buf0[0]));
+            func_00312318(buf0, 0x2);
+        } else {
+            func_002FC8C8(buf0, arg2 + 0x4);
+            v_s0 = func_002FE250(buf0[0]);
+            func_002FC870(buf0, 0x2);
+            func_00490A40(D_00624984, p_s2, v_s1, v_s0);
+        }
         p_s1 = &s10;
         {
             Rep *r = &D_00659FA8;
@@ -73,7 +83,7 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
             }
             p_s1->p = d;
         }
-        func_005C2630(p_s1, 0, -0x1, p_s2, func_0057F260(p_s2));
+        func_005C2630(p_s1, 0, -0x1, owned ? (void *)owned : (void *)p_s2, func_0057F260(owned ? (void *)owned : (void *)p_s2));
         func_00314B20(buf0, p_s1);
         if (arg0 != buf0) {
             newVal = buf0[0];

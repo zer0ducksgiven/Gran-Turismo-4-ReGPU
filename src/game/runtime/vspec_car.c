@@ -49,3 +49,22 @@ void gt4_vspec_new_car(void *car, long long id)
         }
     }
 }
+
+/* A car's label to its row's id (func_004489B0), and the garage (func_004351A8): 1000 records of the car's id and flags,
+ * bit 0 taken. The number goes to a script, which puts it after the car's name in the showrooms. */
+s64 func_00443E00(void *database, const char *label, s32 table);
+extern char g_vc_database[] __asm__("_D_006235A8");
+extern char *g_vc_game __asm__("_D_00622F4C");
+
+const char *gt4_vspec_owned(const char *label)
+{
+    const char *garage;
+    s32 i, count = 0;
+    s64 id;
+    if (!gt4_vspec_on() || !label || !g_vc_game || (id = func_00443E00(g_vc_database, label, 0)) == -1)
+        return "";
+    garage = g_vc_game + 0x348 + 0xB8E8 + 8;
+    for (i = 0; i < 1000; i++)
+        count += (*(const s32 *)(garage + i * 0x20 + 8) & 1) && *(const s64 *)(garage + i * 0x20) == id;
+    return gt4_vspec_owned_text(count);
+}
