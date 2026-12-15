@@ -165,3 +165,27 @@ with co-op. The backup of the card (risk 2 below) was added in stage 3.
 4. **Privacy.** Direct connections show each player's IP address to the other. The join screen must say so.
 5. **Running costs.** None: the race goes directly from PC to PC, and the code service stays within the free plan.
 6. **Takeover when the starter leaves.** Fallback: end the race with no result in that one case.
+
+## Two PCs, simulated ping (2026-12-15)
+
+This PC (starter) against the FX-8350 / GTX 970 over WiFi, linked by a code through the live service, Sunday Cup, both
+cars on autodrive, render scale 1. How far a followed car was from where its newest state put it:
+
+| Ping | Uneven by / lost | Average | Worst |
+|---|---|---|---|
+| 2 ms (real) | 0 | 3-4 cm | 14 cm |
+| 106 ms | 8 ms / 1%, whole race | 4 cm | 0.8 m |
+| 155 ms | 10 ms / 2% | 5 cm | about 2 m * |
+| 206 ms | 15 ms / 2% | 6 cm | about 2 m * |
+| 308 ms | 20 ms / 3% | 7-8 cm | about 2.4 m * |
+| 115 ms | 60 ms / 8% | 4-5 cm | 1.2 m |
+| 206 ms, cars pushed together | 15 ms / 2% | 6-10 cm | 0.95 m, 38 cm overlap |
+
+\* includes a freeze while the FX saved a test picture over WiFi; later runs had none.
+
+- The whole race ended the same on both: 3rd and 4th.
+- 3 s without the starter's data: the computer drives, then the cars are put back and the race goes on together.
+- 8 s: both race on alone to the end. The session links again by itself, the race does not.
+- A PC that cannot hold 60 fps (about 50 here, by accident) is the real weak point: 0.7-1.4 m off on both. Its race
+  clock falls behind. Not fixed.
+- Contact feel and how it looks to a player were not judged; only numbers and still pictures.
