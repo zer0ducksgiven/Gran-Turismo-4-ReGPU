@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
 
 namespace hal
 {
@@ -10,4 +13,12 @@ bool VspecOn();
 bool VspecFile(const char* path, std::string& text);
 // Vspec's changes to the option screen's project, which src/hal/regpu_menu.cpp serves itself
 void VspecOptions(std::string& text);
+// Files of GT4.VOL with Vspec's changes in, for the disc's server to put in the old ones' place at the start; read gets
+// a file as it is now. None with Vspec off.
+struct VspecVolumeFile
+{
+    const char* path;
+    std::vector<uint8_t> bytes;
+};
+std::vector<VspecVolumeFile> VspecVolume(const std::function<std::vector<uint8_t>(const char*)>& read);
 }

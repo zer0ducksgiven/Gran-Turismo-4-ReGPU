@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -228,14 +229,29 @@ void hal::DiscModsFolder(const std::filesystem::path& dir) { g_modsDir = dir; }
 void hal::DiscModsStart()
 {
     std::error_code ec;
-    if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))
-        return;
     std::vector<std::filesystem::path> files;
+    if (!g_modsDir.empty() && std::filesystem::is_directory(g_modsDir, ec))
     for (auto it = std::filesystem::recursive_directory_iterator(g_modsDir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec))
             files.push_back(it->path());
     std::sort(files.begin(), files.end());
-    if (files.empty())
+    // Vspec's, made from the disc's own, or from the mod's where there is one
+    const std::vector<VspecVolumeFile> own = VspecVolume([&](const char* path) {
+        const std::filesystem::path mod = g_modsDir / path;
+        std::vector<uint8_t> d;
+        HANDLE h = g_modsDir.empty() ? INVALID_HANDLE_VALUE : CreateFileW(mod.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            return DiscVolumeFile(path);
+        LARGE_INTEGER size = {};
+        DWORD got = 0;
+        if (GetFileSizeEx(h, &size) && size.QuadPart < (64 << 20))
+            d.resize(size_t(size.QuadPart));
+        if (!ReadFile(h, d.data(), DWORD(d.size()), &got, nullptr) || got != d.size())
+            d.clear();
+        CloseHandle(h);
+        return d;
+    });
+    if (files.empty() && own.empty())
         return;
 
     std::lock_guard guard(g_volumeLock);
@@ -316,6 +332,28 @@ void hal::DiscModsStart()
         data.push_back(std::move(p));
         names.push_back(path + " (" + std::to_string(size) + " bytes" + (node[0] == 2 ? ", packed " + std::to_string(bytes) : std::string()) +
                         "; the disc's " + std::to_string(was) + ")");
+        pageOf.push_back(page);
+    }
+
+    for (const VspecVolumeFile& f : own)
+    {
+        size_t page = 0;
+        uint8_t* node = FindNode(*volume, f.path, &page);
+        if (!node || node[0] != 2)
+            continue;
+        const uint32_t size = uint32_t(f.bytes.size()), minus = 0u - size;
+        Patch p{ volume->files + uint64_t(next) * kPage, { 0xC5, 0xEE, 0xF7, 0xFF } };
+        p.bytes.insert(p.bytes.end(), reinterpret_cast<const uint8_t*>(&minus), reinterpret_cast<const uint8_t*>(&minus) + 4);
+        const std::vector<uint8_t> body = Deflate(f.bytes);
+        p.bytes.insert(p.bytes.end(), body.begin(), body.end());
+        p.size = p.bytes.size();
+        const uint32_t place = next, bytes = uint32_t(p.size);
+        memcpy(node + 1, &place, 4);
+        memcpy(node + 9, &bytes, 4);
+        memcpy(node + 13, &size, 4);
+        next += uint32_t((p.size + kPage - 1) / kPage) + 1;
+        data.push_back(std::move(p));
+        names.push_back(std::string(f.path) + " (Vspec's, " + std::to_string(size) + " bytes)");
         pageOf.push_back(page);
     }
 

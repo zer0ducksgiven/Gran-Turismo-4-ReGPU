@@ -436,7 +436,38 @@ extern "C" const char* gt4_vspec_owned_text(int count)
     return s.c_str();
 }
 
-extern "C" const char* gt4_vspec_about(const char* label)
+namespace
+{
+// GT4's text widget starts a new line only where the text has one, so the window's text gets them here, by the rough
+// widths of hm_16's letters (a small letter is 10)
+std::string InLines(const char* text, int most)
+{
+    std::string out;
+    int width = 0;
+    for (const char* at = text; *at;)
+    {
+        const size_t n = strcspn(at, " \n");
+        int word = 0;
+        for (size_t i = 0; i < n; i++)
+            word += strchr("iljI.,':;!", at[i]) ? 5 : strchr("frt-()", at[i]) ? 7 : strchr("mwMW", at[i]) ? 15 : at[i] >= 'A' && at[i] <= 'Z' ? 13 : 10;
+        if (!out.empty() && out.back() != '\n')
+        {
+            const bool next = width + 5 + word > most;
+            out += next ? '\n' : ' ';
+            width = next ? 0 : width + 5;
+        }
+        out.append(at, n);
+        width += word;
+        at += n + (at[n] == ' ');
+        for (; *at == '\n'; at++, width = 0)
+            out += '\n';
+    }
+    return out;
+}
+}
+
+// what Vspec says of a car, in one line for the bottom of a page or in lines for the game's message window ("" when nothing)
+extern "C" const char* gt4_vspec_about(const char* label, int lines)
 {
     const size_t n = label ? strlen(label) : 0;
     if (!n || !hal::VspecOn())
@@ -444,7 +475,16 @@ extern "C" const char* gt4_vspec_about(const char* label)
     for (const CarAbout& a : kAbout)
         for (const char* at = strstr(a.cars, label); at; at = strstr(at + 1, label))
             if ((at == a.cars || at[-1] == ' ') && (!at[n] || at[n] == ' '))
-                return a.text;
+            {
+                if (!lines)
+                    return a.line;
+                static std::map<const char*, std::string> texts; // (an entry never moves)
+                std::lock_guard guard(g_lock);
+                std::string& s = texts[a.text];
+                if (s.empty())
+                    s = InLines(a.text, 800);
+                return s.c_str();
+            }
     return "";
 }
 

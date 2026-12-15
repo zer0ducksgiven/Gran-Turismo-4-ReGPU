@@ -23,7 +23,7 @@ const char *gt4_vspec_car_name(const char *name);
 const char *gt4_vspec_owned(const char *label);
 const char *gt4_vspec_owned_text(int count);
 /* for a script: what Vspec says about the car of that label (src/hal/vspec_about.h), else "" */
-const char *gt4_vspec_about(const char *label);
+const char *gt4_vspec_about(const char *label, int lines);
 #ifdef __cplusplus
 }
 #endif

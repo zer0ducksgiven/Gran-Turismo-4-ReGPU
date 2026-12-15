@@ -172,7 +172,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 67 | Longer names, better keyboard | M | F2 | Save field is short; we have PC keyboard entry |
 | 68 | Licence rankings menu, mission reward screen | M | F3 | |
 | 69 | Large brochure dealership layout | L | F3 P | Layout is ours to make; the pictures are not ours to take |
-| 70 | Car descriptions in dealers and garage | Part | | On the line at the bottom of the garage's car view and, once a color is picked, of the showrooms, where the Japanese and Korean GT4 have theirs. Our own words, 30 texts for 38 cars so far (src/hal/vspec_about.h); the other cars have none yet. Spec II's are GT5's: see "Car descriptions" |
+| 70 | Car descriptions in dealers and garage | Part | | A Description button next to Purchase, in the dealers and the used car lots, opens GT4's own message window, made larger, with about 1,000 characters on the car; a car without a text has no button. The button's picture is the garage's clipboard, added to the showrooms' picture pack from the user's disc at the start (VspecVolume). The garage's car view has a shorter text on its bottom line. Our own words, 30 texts for 38 cars so far (src/hal/vspec_about.h). Spec II's are GT5's: see "Car descriptions" |
 
 RetroAchievements version detection is left out: it has no use in a native build.
 
