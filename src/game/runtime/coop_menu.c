@@ -70,6 +70,16 @@ extern const char *cm_words(void *dictionary, const char *page, const char *key)
 extern void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void *spec);
 extern int gt4_coop_entry_get(int index, int *count, int *laps, int *start, int *kind, void *spec);
 
+extern void gt4_coop_entry_bad(int index);
+extern int gt4_coop_spec_good(const void *spec, int kind); /* coop_rules.c */
+
+static int take_entry(int index, int *count, int *laps, int *start, int *kind, void *spec) {
+    if (!gt4_coop_entry_get(index, count, laps, start, kind, spec)) return 0;
+    if (gt4_coop_spec_good(spec, *kind)) return 1;
+    gt4_coop_entry_bad(index);
+    return 0;
+}
+
 static int ending; /* the menus are to end */
 extern char *cm_window(void *context, int i) __asm__("_func_00251BD8");
 static void *held; /* the menu project that ended with Start, kept on (its page has faded out) until the race begins */
@@ -147,7 +157,7 @@ void gt4_coop_event_begin(void) {
     guest_count = 0;
     if (gt4_coop_race_role() == 1 && seeded) race_seed = seed;
     else if (gt4_coop_role()) seed = race_seed, seeded = 1;
-    if (gt4_coop_race_role() == 2 && !gt4_coop_entry_get(0, &guest_count, &guest_laps, &start, &kind, spec)) guest_count = 0;
+    if (gt4_coop_race_role() == 2 && !take_entry(0, &guest_count, &guest_laps, &start, &kind, spec)) guest_count = 0;
 }
 
 int gt4_coop_event_cars(int own) {
@@ -163,13 +173,17 @@ void gt4_coop_event_field(char *course) {
     int i, count, laps, start, kind;
     char spec[0x178];
     if (!role) return;
+    if (n > 2) { /* (the added car is some car, whatever comes) */
+        func_004452F8(car[n - 1] + 0x20, car[1] + 0x20);
+        I32(car[n - 1], 0x198) = I32(car[1], 0x198);
+    }
     if (role == 2) {
         if (!guest_count) return; /* nothing came: this race is its own */
         gt4_coop_entry_put(-1, n, I32(course, 0), I32(car[0], 0x3444), I32(car[0], 0x198), car[0] + 0x20);
         I32(course, 0) = guest_laps;
         for (i = 0; i < n; i++) {
             char *c = i == 0 ? car[n - 1] : i == n - 1 ? car[0] : car[i];
-            if (!gt4_coop_entry_get(i, &count, &laps, &start, &kind, spec)) return;
+            if (!take_entry(i, &count, &laps, &start, &kind, spec)) return;
             I32(c, 0x3444) = start;
             if (c == car[0]) continue; /* its own car as it is */
             func_004452F8(c + 0x20, spec);
@@ -177,7 +191,7 @@ void gt4_coop_event_field(char *course) {
         }
     } else {
         for (i = 0; i < n; i++) gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), I32(car[i], 0x198), car[i] + 0x20);
-        if (!gt4_coop_entry_get(-1, &count, &laps, &start, &kind, spec)) return;
+        if (!take_entry(-1, &count, &laps, &start, &kind, spec)) return;
         func_004452F8(car[n - 1] + 0x20, spec);
         I32(car[n - 1], 0x198) = kind;
     }

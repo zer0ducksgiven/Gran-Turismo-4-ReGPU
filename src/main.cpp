@@ -20,6 +20,7 @@
 #include "disc/core_gt4.h"
 #include "disc/iso9660.h"
 #include "host/gs_renderer.h"
+#include "hal/coop_room.h"
 #include "hal/disc_volume.h"
 #include "hal/chase_camera.h"
 #include "hal/dmac.h"
@@ -1345,6 +1346,7 @@ int wmain(int argc, wchar_t** argv)
                     gt4_heap_summary();
                     hal::KernelDescribe();
                     Log("boot: stopping after GT4_RUN_SECONDS");
+                    RoomQuit();
                     AudioStop(); // closes GT4_AUDIO_WAV
                     hal::PadStop();
                     LogFlush();
@@ -1362,6 +1364,7 @@ int wmain(int argc, wchar_t** argv)
                     GsRendererFrame();
                 }
             }
+            RoomQuit(); // (a co-op session ends for the other player too)
             hal::PadStop();
             AudioStop();
             Log("boot: game thread ended, %u stub calls", hal::StubCalls());

@@ -40,6 +40,9 @@ std::string g_typed;
 enum class Row { Host, Join, Name, RelayOnly, Close, Copy, Leave, Go, Back };
 struct Item { Row row; const char* label; };
 
+// The code in big letters, for the host to read out: until the friend is here
+bool ShowsCode(const CoopInfo& i) { return i.host && !i.code.empty() && i.link != CoopLink::Linked && i.link != CoopLink::Ended; }
+
 std::vector<Item> Items(const CoopInfo& i)
 {
     if (p.page == Page::Join)
@@ -50,9 +53,9 @@ std::vector<Item> Items(const CoopInfo& i)
         return { { Row::Host, "Start a session" }, { Row::Join, "Join with a code" }, { Row::Name, "Your name" }, { Row::RelayOnly, "Hide my internet address" }, { Row::Close, "Close" } };
     if (i.link == CoopLink::Ended)
         return { { Row::Leave, "OK" } };
-    if (i.host && !i.code.empty())
+    if (ShowsCode(i))
         return { { Row::Copy, "Copy the code" }, { Row::Leave, "End the session" }, { Row::Close, "Close" } };
-    return { { Row::Leave, i.link == CoopLink::Linked ? "Leave the session" : "Cancel" }, { Row::Close, "Close" } };
+    return { { Row::Leave, i.link != CoopLink::Linked ? "Cancel" : i.host ? "End the session" : "Leave the session" }, { Row::Close, "Close" } };
 }
 
 void Copy(const std::string& text)
@@ -233,7 +236,7 @@ CoopAsk CoopPanelInput(const CoopInfo& i, uint16_t pressed, uint16_t down, std::
     float mx, my;
     if (PresenterMouseAt(mx, my) && p.scale > 0)
     {
-        const float x = (mx - p.x) / p.scale, y = (my - p.y) / p.scale - RowsTop(p.page != Page::Main || (i.host && !i.code.empty()));
+        const float x = (mx - p.x) / p.scale, y = (my - p.y) / p.scale - RowsTop(p.page != Page::Main || (ShowsCode(i)));
         const int row = y < 0 ? -1 : int(y / kRowHeight);
         if (x >= 0 && x < kCoopPanelWidth && row >= 0 && row < int(items.size()))
         {
@@ -278,7 +281,7 @@ CoopAsk CoopPanelInput(const CoopInfo& i, uint16_t pressed, uint16_t down, std::
 
 void CoopPanelShow(const CoopInfo& i, CoopPanelView& v)
 {
-    v.rowsTop = RowsTop(p.page != Page::Main || (i.host && !i.code.empty())), v.rowHeight = kRowHeight;
+    v.rowsTop = RowsTop(p.page != Page::Main || (ShowsCode(i))), v.rowHeight = kRowHeight;
     const auto items = Items(i);
     for (const Item& item : items)
     {
@@ -305,7 +308,7 @@ void CoopPanelShow(const CoopInfo& i, CoopPanelView& v)
         v.help = "Type, or Up/Down letter   Left/Right move   Square delete   Cross / Enter next";
         return;
     }
-    if (i.host && !i.code.empty())
+    if (ShowsCode(i))
         v.big = i.code, v.slots = int(kCodeLength), v.mark = -1;
     const std::string who = i.friendName.empty() ? "your friend" : i.friendName;
     switch (i.link)

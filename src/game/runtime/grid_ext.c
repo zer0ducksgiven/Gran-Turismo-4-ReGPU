@@ -5,16 +5,25 @@ extern int gt4_grid_cars_host(void); /* src/hal/game.cpp: gt4.ini grid_cars / GT
 extern int gt4_lap_percent_host(void); /* src/hal/game.cpp: gt4.ini lap_multiplier / GT4_LAP_MULTIPLIER */
 extern void gt4_dbg(const char *, ...);
 
+static int n_cars;
+/* The menus or an event begin (func_0044CA98, before its pools are made): the other player of a co-op session, who may
+   have come or gone since, has a seat */
+void gt4_grid_refresh(void)
+{
+    n_cars = 0;
+}
 int gt4_grid_cars(void)
 {
-    static int n = 0;
+    int n = n_cars;
     if (!n) {
         n = gt4_grid_cars_host();
         if (n < GT4_GRID_GAME)
             n = GT4_GRID_GAME;
         if (n > GT4_GRID_MAX)
             n = GT4_GRID_MAX;
-        if (n > GT4_GRID_GAME)
+        n_cars = n;
+        static int told = GT4_GRID_GAME;
+        if (n != told && (told = n))
             gt4_dbg("grid: races hold up to %d cars", n);
     }
     return n;

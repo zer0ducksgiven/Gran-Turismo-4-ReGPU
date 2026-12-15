@@ -1,6 +1,6 @@
-# Co-op join codes: plan for stage 3
+# Co-op join codes: stage 3
 
-Written 2026-12-15. Nothing here is built or online yet. The rest of co-op is in `COOP-PLAN.md`.
+Written 2026-12-15. Steps 3a to 3e are built and tested on one PC (branch `coop`, results below). Nothing is online yet: 3f and 3g are left. The rest of co-op is in `COOP-PLAN.md`.
 
 **Goal:** one player opens Co-op in GT Mode and gets a code such as `K7M-4QD`. The other types it in, and the two games
 are linked. No port forwarding, no accounts, and no address to look up.
@@ -69,7 +69,8 @@ Today's link trusts whoever answers, which is fine on one PC and not on the inte
 - **Checking what the friend sends:** car states are checked already. The 0x178-byte car set-up is copied into the game as
   it is, so its car, parts and colours must be checked before it loads.
 - **Guessing codes:** about 890 million codes, 10 tries a minute per address, and a room closes to others once two are in.
-- **Relay abuse:** access is given only to a room with two players whose direct link failed. It lasts 2 hours and is renewed while both are there.
+- **Relay abuse:** access is given only to a room with two players whose direct link failed. It is ended when the session ends, and after 12 hours at the latest. The month's
+  allowance is counted in steps of 2 hours.
 - **Privacy:** a direct link shows each player's internet address to the other. The panel says so, with a "Relay only"
   switch. The service stores no names or logs of addresses, and empties a room when it closes.
 - **Secrets:** the relay key lives only in the Worker's secrets, never in the game or the repository.
@@ -91,9 +92,37 @@ change sides while the game runs.
 
 Two things can't be proved on one PC: how often real routers allow a direct link, and how the relay feels. 3g answers both.
 
+## Results of 3a to 3e (2026-12-15)
+
+Code: `server/coop` (the service), `src/hal/coop_room.cpp` (talking to it), `src/hal/coop_path.cpp` (addresses, encryption,
+relay), `src/hal/coop_panel.cpp` (the panel), `src/host/card_backup.cpp`, and `gt4_coop_spec_good` in
+`src/game/runtime/coop_rules.c` (the car check). All tests: two copies on one PC, a local service, and a stand-in relay
+(`tools/coop_relay.py`).
+
+| Step | Checked |
+|---|---|
+| 3a | `server/coop/test/room.mjs`: all 17 answers right. The 30-minute expiry was not waited for |
+| 3b | Linked in under a second. After a lost connection the link comes back by itself with a new key |
+| 3c | Direct blocked: on the relay after about 4 seconds. Relay only: a whole two-lap race, same places on both |
+| 3d | Every page, by controller and by typed letters: wrong code, service not answering, waiting, linked, friend left, session ended |
+| 3e | The zip unpacks to the same files. A damaged car, paint or part from either player is refused, and both race alone at once |
+
+Found on the way, and fixed:
+- The game fixed its number of cars at boot, so a session begun later had no seventh seat and the guest crashed as the
+  race loaded. The number is now set as each menu or event begins.
+- Ending a session closed the connection before its goodbye was sent off, and closing the game sent none: the friend waited
+  for a reconnection. Both now tell the friend at once.
+- A player whose game crashed was refused when joining again with the same code.
+
+- **Card backup:** `memcard/backups/<card> <date> <time> before co-op.zip`, at the first session of each day. The launcher's
+  Saves page can restore it.
+- **Test switches:** `GT4_COOP_SERVER`, `GT4_COOP_ROOM=host:file` or `join:file`, `GT4_COOP_PATH=relay` or `blocked`, `GT4_COOP_BAD=N`.
+
+Not checked: the Copy button and pasting a code; a real router; Cloudflare's own STUN and TURN.
+
 ## What needs Scott
 
-**For 3f, in the Cloudflare account that runs the reports service:**
+**For 3f, in the Cloudflare account that runs the reports service** (commands in `server/coop/README.md`):
 1. Create a TURN key in the dashboard.
 2. Run the two `wrangler secret put` commands and paste its values.
 3. Run `wrangler deploy` for `server/coop`, and set a billing alert.

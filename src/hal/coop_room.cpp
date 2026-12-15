@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
@@ -32,6 +33,8 @@ struct Room
     std::deque<std::string> say, heard;
     std::string code, token;
     bool talker = false;
+    unsigned deaf = 0; // the last run whose socket has ended
+    int leaving = 0;   // goodbyes on their way
 } r;
 
 std::wstring Wide(const std::string& s) { return std::wstring(s.begin(), s.end()); } // (plain ASCII)
@@ -172,6 +175,11 @@ void Listen(unsigned run, std::string what)
                 if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
                     Hear(run, line), line.clear();
             }
+            {
+                std::lock_guard lock(r.m);
+                r.deaf = run;
+            }
+            r.wake.notify_all();
         }
         else if (!in)
             return Hear(run, "error " + std::to_string(status));
@@ -201,21 +209,29 @@ void Talk()
     {
         std::string line;
         HINTERNET s;
-        unsigned run;
         {
             std::unique_lock lock(r.m);
             r.wake.wait(lock, [] { return r.socket && !r.say.empty(); });
             line = r.say.front(), r.say.pop_front();
-            s = r.socket, run = r.run;
+            s = r.socket;
         }
         (void)WinHttpWebSocketSend(s, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, line.data(), DWORD(line.size()));
-        if (line == "bye")
-        {
-            std::lock_guard lock(r.m);
-            if (run == r.run)
-                r.run++, CloseAll();
-        }
     }
+}
+
+// The goodbye, on a thread of its own with the connection it was handed: closed at once, the service could lose it, and
+// the other player would wait ten minutes for this one to come back.
+void Goodbye(unsigned run, HINTERNET socket, HINTERNET request, HINTERNET connect, HINTERNET session)
+{
+    char bye[] = "bye";
+    for (int i = 0; i < 10 && WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, bye, 3) == ERROR_INVALID_OPERATION; i++)
+        Sleep(20); // (the talker was in the middle of a line)
+    std::unique_lock lock(r.m);
+    r.wake.wait_for(lock, std::chrono::milliseconds(1500), [&] { return r.deaf == run; }); // the service closes its end
+    for (HINTERNET h : { socket, request, connect, session })
+        WinHttpCloseHandle(h);
+    r.leaving--;
+    r.wake.notify_all();
 }
 }
 
@@ -243,14 +259,21 @@ void RoomLeave()
 {
     std::lock_guard lock(r.m);
     r.heard.clear(), r.say.clear();
-    if (!r.socket)
+    if (r.socket)
     {
-        r.run++;
-        CloseAll();
-        return;
+        r.leaving++;
+        std::thread(Goodbye, r.run, r.socket, r.request, r.connect, r.session).detach();
+        r.socket = r.request = r.connect = r.session = nullptr;
     }
-    r.say.push_back("bye"); // (the talker closes after it)
-    r.wake.notify_all();
+    r.run++;
+    CloseAll();
+}
+
+void RoomQuit()
+{
+    RoomLeave();
+    std::unique_lock lock(r.m);
+    r.wake.wait_for(lock, std::chrono::milliseconds(1500), [] { return !r.leaving; });
 }
 
 bool RoomHear(std::string& line)

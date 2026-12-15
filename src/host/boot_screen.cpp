@@ -962,7 +962,7 @@ void CoopPanelCompose(float scale, const CoopPanelView& v, uint32_t& w, uint32_t
             c.Text(r.value.c_str(), w - 24 * s, ty, 19 * s, FW_SEMIBOLD, 2, on ? kWhite : kGrey);
     }
     c.Text(v.note.c_str(), w / 2.0f, rowsEnd + 10 * s, 16 * s, FW_NORMAL, 1, kWhite);
-    c.Text(v.help.c_str(), w / 2.0f, rowsEnd + 42 * s, 14 * s, FW_NORMAL, 1, kDim);
+    c.Text(v.help.c_str(), w / 2.0f, rowsEnd + 42 * s, 14 * s, FW_NORMAL, 1, kGrey);
 }
 
 void CoopPointerCompose(float scale, const char* name, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba, std::vector<RowSpan>& spans)

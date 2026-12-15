@@ -64,8 +64,12 @@ const a2 = await host.next("go"), b2 = await back.next("go");
 check("again: a new key for both", a2 && b2 && a2[1] === b2[1] && a2[1] !== a[1], [a2, b2]);
 back.ws.send("bye");
 check("the other is told", !!(await host.next("left")));
+const crashed = connect(`/v1/join/${code}?v=5`);
+await crashed.next("go");
+crashed.ws.close(); // (no bye)
+await wait(300);
 const second = connect(`/v1/join/${code}?v=5`);
-check("the code takes another", !!(await second.next("go")));
+check("the code takes another, also after one that never said bye", !!(await second.next("go")));
 host.ws.send("bye");
 check("the host leaves: told", !!(await second.next("left")));
 for (let i = 0; i < 300 && second.ws.readyState < 2; i++) await wait(10);

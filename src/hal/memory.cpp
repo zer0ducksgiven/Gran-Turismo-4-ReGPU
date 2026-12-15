@@ -97,7 +97,7 @@ uint32_t GuestRamSize()
         if (GetEnvironmentVariableA("GT4_GUEST_RAM_MB", buf, sizeof(buf)))
             mb = strtoul(buf, nullptr, 10);
     }
-    else if (const uint32_t cars = GridCarsEarly(); cars > 8)
+    else if (const uint32_t cars = GridCarsEarly() + 1; cars > 8) // (+ 1: a co-op player's)
         mb = 32 + ((std::min(cars, 32u) - 8) * 2 + 15) / 16 * 16; // 2 MB a car past eight, in 16 MB steps
     if (mb < 32 || mb > 128)
         mb = 32;

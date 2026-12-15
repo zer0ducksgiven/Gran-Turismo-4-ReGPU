@@ -85,7 +85,7 @@ export class Room {
     } else if (!room) {
       return new Response("no such code", { status: 404 });
     } else if (what === "join") {
-      if (room.join) return new Response("taken", { status: 409 });
+      if (room.join && this.socket("join")) return new Response("taken", { status: 409 }); // (one whose game crashed may come again)
       if (room.v !== url.searchParams.get("v")) return new Response("another version", { status: 412 });
       room.join = hex(16);
       role = "join";

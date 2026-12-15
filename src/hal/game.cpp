@@ -533,9 +533,12 @@ extern "C" int gt4_coop_shared(void);
 // this player's own grid; a race shared with another player has one car more
 extern "C" int gt4_grid_own(void)
 {
-    char num[16];
-    DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
-    return std::clamp(n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().gridCars), 6, 32);
+    static const int own = [] {
+        char num[16];
+        DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
+        return std::clamp(n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().gridCars), 6, 32);
+    }(); // (read once: the guest RAM is sized by it as the game starts)
+    return own;
 }
 extern "C" int gt4_grid_cars_host(void) { return gt4_grid_own() + (gt4_coop_role() ? 1 : 0); }
 

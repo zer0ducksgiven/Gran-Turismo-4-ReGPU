@@ -9,6 +9,7 @@
 //   GT4_COOP_CUT=from,to             this copy sends nothing between these seconds of its run (a lost connection)
 //   GT4_COOP_NAME=name                what the other player sees this one called (Player 1 or 2 otherwise)
 //   GT4_COOP_ROOM=host:file           (or join:file) a session by a code, as from the panel; the file carries the code
+//   GT4_COOP_BAD=N                    sends damaged cars (a test of coop_rules.c's check)
 //   GT4_COOP_LOG=1                    the link's figures every five seconds
 //
 // Nothing is ever sent again: the cars are sent whole every step and the rest (who is ready, the start time,
@@ -33,6 +34,7 @@
 #include "hal/coop.h"
 #include "hal/coop_path.h"
 #include "hal/coop_room.h"
+#include "host/card_backup.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -73,6 +75,7 @@ struct StatusMsg
     uint32_t over;     // the shared race the sender last finished, and where (0 the first)
     uint8_t place;
     uint8_t busy;      // the sender can't answer an invite now (racing, or not in GT Mode's menus)
+    uint32_t alone; // the shared race this copy will not run: it could not take the other's cars
 };
 constexpr int kSpec = 0x178; // a car's whole set-up: GT4's garage record, as every car of a race holds one
 struct EntryMsg // one car of the field of a shared race, each repeated until the race starts
@@ -491,6 +494,7 @@ void Run();
 void Begin(bool host, const std::string& code)
 {
     Leave();
+    BackUpCard("before co-op");
     g.role = host ? 1 : 2;
     g.room = true;
     g.session = g.rng() | 1u;
@@ -788,7 +792,7 @@ extern "C" int gt4_coop_hold(void)
     if (!g.mine.ready)
         waitFrom = Ticks();
     g.mine.ready = 1;
-    if ((!alive && Ticks() - waitFrom > kLost) || Ticks() - waitFrom > 60 * 3000)
+    if (g.theirs.alone == g.mine.serial || (!alive && Ticks() - waitFrom > kLost) || Ticks() - waitFrom > 60 * 3000)
     {
         Log("co-op: the other copy did not come to the start");
         started = g.mine.serial;
@@ -999,9 +1003,13 @@ extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, in
     e.index = uint8_t(index < 0 ? kGuest : index), e.count = uint8_t(count), e.laps = uint8_t(laps);
     e.start = start, e.kind = kind;
     memcpy(e.spec, spec, kSpec);
+    static const char* bad = getenv("GT4_COOP_BAD"); // a test: damaged cars, N the eight bytes damaged
+    if (bad)
+        memset(e.spec + std::clamp(atoi(bad), 0, 46) * 8, 0x5A, 8);
     g.entries.push_back(e);
     g.entriesAt = 0;
 }
+static bool Refused() { return g.mine.serial && g.theirs.alone == g.mine.serial; }
 extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, int* kind, void* spec)
 {
     for (int i = 0; i < 1500; i++, Sleep(10))
@@ -1014,13 +1022,25 @@ extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, 
             memcpy(spec, e.spec, kSpec);
             return 1;
         }
-        if (!Alive())
+        if (!Alive() || Refused())
             break;
     }
     std::lock_guard lock(g.m);
     Log("co-op: the other player's cars did not come, racing alone");
     g.shared = false;
     return 0;
+}
+
+// ... and what came is not a car this game has (runtime/coop_rules.c)
+extern "C" void gt4_coop_entry_bad(int index)
+{
+    std::lock_guard lock(g.m);
+    Log("co-op: the set-up of car %d is not one this game has, racing alone", index);
+    g.result = std::string(g.theirs.name) + " has a car this game does not know: racing alone";
+    g.resultAt = Ticks();
+    g.mine.alone = g.mine.serial;
+    g.tell = true;
+    g.shared = false;
 }
 
 static bool Invited();
