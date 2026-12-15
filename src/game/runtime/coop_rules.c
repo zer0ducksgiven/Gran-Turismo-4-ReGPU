@@ -60,7 +60,8 @@ int gt4_coop_car_fits(const char *label, char *why, int n) {
     if (I32(garage, 0x81C8) < 0) NO("you need a car");
     for (i = 0; i < (int)sizeof race; i++) race[i] = 0;
     cr_race_init(race);
-    if (!cr_race_load(race, label)) return 1; /* (the page itself will say) */
+    cr_race_load(race, label); /* (its answer is about the course as well) */
+    if (*(s64 *)(race + 0x98) == -1) return 1; /* no such race */
     for (i = 0; i < (int)sizeof row; i++) row[i] = 0;
     spec = cr_car_spec(record);
     id = cr_car_id(spec);

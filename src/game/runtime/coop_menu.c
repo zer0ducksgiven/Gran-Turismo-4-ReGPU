@@ -219,7 +219,7 @@ void gt4_coop_menu(void *win) {
     /* (other projects have pages of the same names: the title's is a TopRoot as well) */
     f = name ? cm_project(page) : 0;
     gtmode = f && same(cm_module_name(f), "GTmodeProject");
-    if (name && same(name, "RaceEventRoot") && !held && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
+    if (name && same(name, "RaceEventRoot") && !held && !ending && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
         hud[0] = 2;
         ending = 1;
     }

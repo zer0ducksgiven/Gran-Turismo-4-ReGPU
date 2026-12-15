@@ -702,6 +702,8 @@ extern "C" void gt4_coop_event_close(void)
     if (!Role())
         return;
     std::lock_guard lock(g.m);
+    if (g.mine.joined)
+        g.mine.declined = g.mine.joined; // (leaving is a "not now": the starter need not wait)
     g.open = g.waiting = g.shared = g.begun = false;
     g.mine.invite = g.mine.joined = g.mine.want = g.mine.go = 0;
     g.mine.ready = 0;
@@ -818,10 +820,15 @@ extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, 
     return 0;
 }
 
+static bool Invited();
+
 // The menus: 1 when the player has just said yes to the other's event, whose race this is
 extern "C" int gt4_coop_join(char* race, int n)
 {
     std::lock_guard lock(g.m);
+    static const bool always = getenv("GT4_COOP_JOIN") != nullptr; // tests: every invitation is accepted
+    if (always && Invited())
+        g.accepted = g.theirs.invite;
     if (!g.accepted || g.open || !Alive() || g.theirs.invite != g.accepted || g.mine.joined == g.accepted)
         return 0;
     strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
@@ -859,7 +866,7 @@ extern "C" void gt4_coop_joining(const char* whyNot)
 // (g.m held) the other's event this player may join now
 static bool Invited()
 {
-    const bool menus = Ticks() - g.menuAt < 1500 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
+    const bool menus = Ticks() - g.menuAt < 3000 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
     g.mine.busy = !menus || g.open;
     return menus && !g.open && Alive() && g.haveTheirs && g.theirs.invite && g.theirs.invite != g.mine.declined && g.theirs.invite != g.accepted;
 }
@@ -875,8 +882,11 @@ bool CoopInput(uint16_t pressed)
     const uint16_t down = uint16_t(pressed & ~g_held.exchange(pressed));
     std::lock_guard lock(g.m);
     const bool invited = Invited();
-    if (!invited)
+    static int64_t asked = -100000; // when the question was last there
+    if (g.ask && !invited && (g.open || !g.theirs.invite || Ticks() - asked > 3 * 3000)) // (a hitch does not take it away)
         g.ask = false;
+    if (g.ask && invited)
+        asked = Ticks();
     if (g.waiting)
     {
         if (g.mine.joined ? (down & kCircle) != 0 : (down & kCross) != 0)
@@ -893,8 +903,8 @@ bool CoopInput(uint16_t pressed)
     }
     if (invited && !g.dialog && (down & kSelect))
         return g.ask = swallow = true;
-    if (swallow && pressed)
-        return true;
+    if (pressed && (swallow || Ticks() - asked < 1200)) // (an answer to a question just gone is not for the menu under it)
+        return swallow = true;
     return swallow = false;
 }
 
