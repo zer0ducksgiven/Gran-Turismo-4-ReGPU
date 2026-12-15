@@ -1597,6 +1597,16 @@ bool hal::VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>&
     return true;
 }
 
+bool hal::VspecCounts(const char* table, std::map<uint32_t, int>& counts)
+{
+    const Bytes d = DiscVolumeFile((kDir + std::string(table) + ".dbt").c_str());
+    if (d.size() < 16 || memcmp(d.data(), "GTDB", 4) || 16 + size_t(U32(d.data() + 8)) * 8 > d.size())
+        return false;
+    for (uint32_t i = 0; i < U32(d.data() + 8); i++)
+        counts[U32(d.data() + 16 + i * 8)]++;
+    return true;
+}
+
 bool hal::VspecOn()
 {
     char e[8];

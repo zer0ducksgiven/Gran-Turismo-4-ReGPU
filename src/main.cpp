@@ -48,6 +48,7 @@
 #include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/music_pack.h"
+#include "hal/paints.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
 #include "hal/kernel.h"
@@ -1467,6 +1468,8 @@ int wmain(int argc, wchar_t** argv)
         hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
         e = getenv("GT4_PATCHES_DIR"); // and of data patches
         hal::DataPatchesFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "patches");
+        e = getenv("GT4_PAINTS_DIR"); // and of paint colours
+        hal::PaintsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "paints");
     }
 #endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini

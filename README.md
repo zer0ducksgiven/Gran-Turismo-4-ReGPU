@@ -132,6 +132,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   choice of courses, cars, rules and prizes. See [Your own events](#your-own-events). Not in Spec II.
 - **Data patches:** small text files change the numbers of GT4's cars and events: power, weight, gears, prices, laps,
   prizes and more. See [Data patches](#data-patches). Not in Spec II.
+- **Your own paint colours** for GT4's cars, from small text files. See [Your own paints](#your-own-paints). Not in Spec II.
 - **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
   and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
   handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
@@ -279,7 +280,7 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   ([third_party/regpu](third_party/regpu)).
 - **[GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)** (MIT), the engine of
   [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited): the sound filters' table and design,
-  how PCSX2 names the pictures of a texture pack, the format of event files, the columns of GT4's car tables, what the DualSense's triggers do, the idea and settings of
+  how PCSX2 names the pictures of a texture pack, the format of event files, the columns of GT4's car tables, how a car's paints are kept, what the DualSense's triggers do, the idea and settings of
   your own race cameras
   ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
   code that reads them ([src/hal/gt4r](src/hal/gt4r)).
@@ -493,6 +494,29 @@ disc, with its numbers. Changes show the next time you start the game, and the l
   list keeps showing a parked car's old power until you get in it.
 - Replays hold what the driver did, not the car's numbers. One recorded with other numbers won't play back as it was
   driven, GT4's own demonstrations of the licence tests and its title replays included.
+
+### Your own paints
+
+Make a folder named `paints` beside `gt4pc.exe`, copy [paint.ini.example](paint.ini.example) (in `docs` in a release)
+into it as `my_paints.ini`, and edit it:
+
+```ini
+[paint]
+name = Sunday Blue
+cars = civic_*
+color = #1E3A8A
+```
+
+At its first start with a file there, the game writes `cars.txt` into the folder: the names of the cars. The colour comes
+after the car's own paints at the dealers and in Arcade. The game makes it from the car's own paints, so
+lights, windows, trim and wheels stay as they are. The computer's cars and the used cars keep GT4's paints.
+
+- A car bought in your colour keeps it, also when you take the file away: the folder's `numbers.txt` remembers it. Keep
+  that file with your save. Without it the car shows its first paint, or another of yours.
+- **Don't take a save with such a car to an older ReGPU, a PS2 or PCSX2:** GT4 itself stops on a paint number it doesn't
+  know. Sell the car first.
+- Cars with a single paint (about 200, most of them race cars) can't have more, and a race car whose paints are whole
+  liveries takes a new colour less well.
 
 ### Controls
 

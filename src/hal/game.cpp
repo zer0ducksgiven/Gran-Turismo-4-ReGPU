@@ -15,6 +15,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/packed_args.h"
+#include "hal/paints.h"
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -427,6 +428,7 @@ bool LoadGame(const std::filesystem::path& disc)
     CdvdInit(disc.c_str());
     hal::DataPatchesStart();
     hal::ModEventsStart();
+    hal::PaintsStart();
     PadInit();
     PdiInit();
     McInit();
