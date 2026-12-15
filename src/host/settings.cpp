@@ -192,7 +192,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "memory_card") s.memoryCard = value;
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "coop_name") s.coopName = value.substr(0, 12);
-        else if (key == "coop_relay_only") s.coopRelayOnly = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")
         {

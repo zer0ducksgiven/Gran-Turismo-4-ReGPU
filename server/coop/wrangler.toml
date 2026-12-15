@@ -6,21 +6,12 @@ compatibility_date = "2026-01-01"
 name = "ROOMS"
 class_name = "Room"
 
-[[durable_objects.bindings]]
-name = "BUDGET"
-class_name = "Budget"
-
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["Room", "Budget"]
+new_sqlite_classes = ["Room"]
 
 [vars]
 STUN = "stun.cloudflare.com:3478"
-TURN = "turn.cloudflare.com:3478"
-# Relay time handed out in a month, in GB (Cloudflare's free allowance is 1,000). Past it no new relays until next month.
-RELAY_GB = "900"
-
-# Secrets: TURN_KEY_ID and TURN_KEY_API_TOKEN (README.md)
 
 # 10 rooms made or codes tried a minute per address.
 [[ratelimits]]

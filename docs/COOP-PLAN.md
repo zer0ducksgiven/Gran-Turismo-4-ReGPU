@@ -9,7 +9,7 @@ the menus freely, and is invited whenever the other starts a race.
 
 | Topic | Decision |
 |---|---|
-| Connecting | Join code from the first version. Direct PC to PC, with a relay when a router blocks that |
+| Connecting | Join code from the first version. Direct PC to PC only, no relay (changed 2026-12-15) |
 | Progress | Each save stays its own; saves at different stages can play together |
 | Menus | Both cursors visible to both players |
 | Calendar | Each save keeps its own date. Only the used car dealers' week is shared while connected |
@@ -73,7 +73,7 @@ Each stage ends in something that can be tried. Stages 1 and 2 carry the risk, s
 |---|---|---|
 | 1 | **Two copies talk.** Network thread, messages, version and settings check. Two hidden copies on one PC | They connect, notice a lost connection, and reject a mismatched version |
 | 2 | **Shared race prototype.** Fixed track and cars, launched from the command line, no menus. Lag, jitter and lost packets simulated | Seven cars race on both PCs, and it feels right at 30, 80 and 150 ms |
-| 3 | **Join codes.** Code service, direct connection, relay | Two homes connect with a code, including one pair that needs the relay |
+| 3 | **Join codes.** Code service, direct connection | Two homes connect with a code |
 | 4 | **Menu presence.** Second cursor with a name, where the friend is, shared dealer week | Both see the same used cars, and both saves are unchanged afterwards |
 | 5 | **Invite and lobby.** Invite, car choice, accept or decline, start alone, loading together | Either player can start any single GT Mode race with or without the other |
 | 6 | **Results.** Shared win, trophies, credits, prize cars, return to the menus, dropouts | Every mix of win, loss and dropout pays out correctly on both cards |
@@ -163,6 +163,5 @@ with co-op. The backup of the card (risk 2 below) was added in stage 3.
    game makes a backup of the card before its first co-op session.
 3. **Data from another PC.** Every message is checked for size and range before use; a bad one ends the session.
 4. **Privacy.** Direct connections show each player's IP address to the other. The join screen must say so.
-5. **Running costs.** The relay carries race traffic for pairs that cannot connect directly. Measure the data rate in stage
-   2 and cost it before choosing a provider.
+5. **Running costs.** None: the race goes directly from PC to PC, and the code service stays within the free plan.
 6. **Takeover when the starter leaves.** Fallback: end the race with no result in that one case.

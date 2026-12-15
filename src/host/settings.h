@@ -138,10 +138,8 @@ struct Settings
     // gt3_camera: GT4's own chase view follows the car's heading as loosely as GT3's did
     // (src/game/override/race/unit_00343220/func_00345658.cpp); GT4_GT3_CAMERA overrides it
     bool gt3Camera = false;
-    // co-op (hal/coop_panel.cpp): coop_name, what the other player sees this one called; coop_relay_only, never a
-    // direct link
+    // co-op (hal/coop_panel.cpp): coop_name, what the other player sees this one called
     std::string coopName;
-    bool coopRelayOnly = false;
     ChaseCamSettings chase;
     WheelSettings wheel;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)

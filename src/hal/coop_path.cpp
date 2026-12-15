@@ -6,10 +6,9 @@
 //
 // Finding each other: each tells the room its addresses (its own networks', the one a STUN server sees), then both send
 // a probe to all of the other's until one is answered. The host picks the nearest that works; the guest answers
-// where the host's messages come from. After four seconds without any: a TURN relay for each (RFC 5766), the two
-// relays talking to each other, tried as one more address.
+// where the host's messages come from. There is no relay: two whose routers let nothing through can't play together.
 //
-//   GT4_COOP_PATH=relay     no direct link is tried        GT4_COOP_PATH=blocked   one is, and nothing comes through
+//   GT4_COOP_PATH=blocked   nothing comes through (a test)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -31,24 +30,21 @@ struct Addr
 {
     uint8_t ip[16] = {}; // IPv4 as ::ffff:a.b.c.d
     uint16_t port = 0;
-    bool relay = false;  // through this game's relay
     bool v4() const { return !memcmp(ip, "\0\0\0\0\0\0\0\0\0\0\xff\xff", 12); }
 };
-bool Same(const Addr& a, const Addr& b) { return a.port == b.port && a.relay == b.relay && !memcmp(a.ip, b.ip, 16); }
+bool Same(const Addr& a, const Addr& b) { return a.port == b.port && !memcmp(a.ip, b.ip, 16); }
 struct Candidate { Addr a; bool works = false; };
-struct Request { uint16_t type = 0; uint8_t id[12] = {}; double at = 0; int tries = 0; };
 
 constexpr uint32_t kMagic = 0x58433447; // "G4CX"
 constexpr size_t kOver = 4 + 8 + 16;
-constexpr uint16_t kChannel = 0x4000;
-enum : uint16_t { kBinding = 1, kAllocate = 3, kRefresh = 4, kBind = 9 };
+constexpr uint16_t kBinding = 1;
 enum : uint8_t { kProbe = 1, kAnswer = 2 };
 
 struct Path
 {
     SOCKET s = INVALID_SOCKET;
     bool six = true; // the socket takes IPv6 as well
-    bool host = false, going = false, only = false, blocked = false;
+    bool host = false, going = false, blocked = false;
     BCRYPT_KEY_HANDLE key = nullptr;
     uint64_t counter = 0, newest = 0;
     uint64_t seen[16] = {}; // of the last 1024 counters
@@ -64,15 +60,6 @@ struct Path
     uint8_t stunId[12] = {};
     double stunAt = 0;
     bool stunWaits = false;
-    // TURN
-    Addr turn, relayed, theirRelay;
-    std::string user, password, realm, nonce;
-    uint8_t turnKey[16] = {};
-    bool allocated = false, bound = false;
-    int stale = 0;
-    double askedAt = 0, refreshAt = 0, bindAt = 0;
-    std::string noRelay;
-    Request request[3]; // allocate, refresh, bind
 } p;
 
 double Now()
@@ -126,11 +113,9 @@ bool Usable(const Addr& a)
     }
     return (a.ip[0] & 0xE0) == 0x20 || (a.ip[0] & 0xFE) == 0xFC; // (the internet's, or a home network's)
 }
-// the nearest first: home network, IPv6, the internet, the relay
+// the nearest first: home network, IPv6, the internet
 int Rank(const Addr& a)
 {
-    if (a.relay)
-        return 9;
     if (!a.v4())
         return (a.ip[0] & 0xFE) == 0xFC ? 0 : 1;
     const uint8_t* b = a.ip + 12;
@@ -236,7 +221,7 @@ int Unseal(const uint8_t* d, int n, uint8_t* out, size_t room, bool& newest)
     return int(got);
 }
 
-// ---- STUN and TURN ----
+// ---- STUN: the address the internet sees ----
 void Put16(Bytes& b, unsigned v) { b.push_back(uint8_t(v >> 8)), b.push_back(uint8_t(v)); }
 unsigned Get16(const uint8_t* d) { return unsigned(d[0]) << 8 | d[1]; }
 void Attribute(Bytes& b, unsigned type, const void* data, size_t n)
@@ -261,93 +246,14 @@ void Length(Bytes& b, size_t more = 0)
     const size_t n = b.size() - 20 + more;
     b[2] = uint8_t(n >> 8), b[3] = uint8_t(n);
 }
-void Hash(const wchar_t* what, const uint8_t* key, size_t keySize, const void* data, size_t n, uint8_t* out, ULONG size)
-{
-    BCRYPT_ALG_HANDLE a = nullptr;
-    BCRYPT_HASH_HANDLE h = nullptr;
-    if (BCryptOpenAlgorithmProvider(&a, what, nullptr, key ? BCRYPT_ALG_HANDLE_HMAC_FLAG : 0) != 0)
-        return;
-    if (BCryptCreateHash(a, &h, nullptr, 0, const_cast<uint8_t*>(key), ULONG(keySize), 0) == 0)
-    {
-        BCryptHashData(h, static_cast<PUCHAR>(const_cast<void*>(data)), ULONG(n), 0);
-        BCryptFinishHash(h, out, size, 0);
-        BCryptDestroyHash(h);
-    }
-    BCryptCloseAlgorithmProvider(a, 0);
-}
-// the end of a request: who asks, and the proof
-void Sign(Bytes& b)
-{
-    if (!p.realm.empty())
-    {
-        Attribute(b, 0x0006, p.user.data(), p.user.size());
-        Attribute(b, 0x0014, p.realm.data(), p.realm.size());
-        Attribute(b, 0x0015, p.nonce.data(), p.nonce.size());
-        Length(b, 24);
-        uint8_t mac[20] = {};
-        Hash(BCRYPT_SHA1_ALGORITHM, p.turnKey, 16, b.data(), b.size(), mac, 20);
-        Attribute(b, 0x0008, mac, 20);
-    }
-    Length(b);
-}
-void Life(Bytes& b, unsigned seconds)
-{
-    const uint8_t life[4] = { 0, 0, uint8_t(seconds >> 8), uint8_t(seconds) };
-    Attribute(b, 0x000D, life, 4);
-}
-
-void SendRequest(Request& q)
-{
-    Bytes b = Message(q.type, q.id);
-    if (q.type == kAllocate)
-    {
-        const uint8_t udp[4] = { 17 };
-        Attribute(b, 0x0019, udp, 4);
-    }
-    if (q.type == kBind)
-    {
-        const uint8_t channel[4] = { kChannel >> 8, kChannel & 0xFF };
-        Attribute(b, 0x000C, channel, 4);
-        const Addr& a = p.theirRelay;
-        uint8_t v[8] = { 0, 1, uint8_t((a.port >> 8) ^ kCookie[0]), uint8_t(a.port ^ kCookie[1]) };
-        for (int i = 0; i < 4; i++)
-            v[4 + i] = a.ip[12 + i] ^ kCookie[i];
-        Attribute(b, 0x0012, v, 8);
-    }
-    if (q.type == kRefresh)
-        Life(b, 600);
-    Sign(b);
-    q.at = Now() + (200 << std::min(q.tries, 4));
-    q.tries++;
-    Raw(p.turn, b.data(), b.size());
-}
-void Ask(uint16_t type)
-{
-    Request& q = p.request[type == kAllocate ? 0 : type == kRefresh ? 1 : 2];
-    q.type = type, q.tries = 0;
-    Random(q.id, 12);
-    SendRequest(q);
-}
-void RelayFailed(const std::string& why)
-{
-    Log("co-op: no relay (%s)", why.c_str());
-    p.noRelay = "error";
-    for (Request& q : p.request)
-        q.type = 0;
-    p.allocated = p.bound = false;
-    p.turn = {};
-}
-
-// a message of the STUN or the TURN server
+// a message of the STUN server
 void Served(const uint8_t* d, int n)
 {
     if (n < 20 || int(Get16(d + 2)) + 20 > n || memcmp(d + 4, kCookie, 4))
         return;
     const unsigned type = Get16(d);
     const int end = int(Get16(d + 2)) + 20;
-    Addr mapped, relayed;
-    int error = 0;
-    std::string realm, nonce;
+    Addr mapped;
     for (int at = 20; at + 4 <= end;)
     {
         const unsigned a = Get16(d + at);
@@ -355,20 +261,14 @@ void Served(const uint8_t* d, int n)
         const uint8_t* v = d + at + 4;
         if (at + 4 + size > end)
             return;
-        if ((a == 0x0020 || a == 0x0016) && size >= 8 && v[1] == 1)
+        if (a == 0x0020 && size >= 8 && v[1] == 1)
         {
-            Addr& to = a == 0x0020 ? mapped : relayed;
+            Addr& to = mapped;
             to.port = uint16_t(Get16(v + 2) ^ 0x2112);
             to.ip[10] = to.ip[11] = 0xff;
             for (int i = 0; i < 4; i++)
                 to.ip[12 + i] = v[4 + i] ^ kCookie[i];
         }
-        else if (a == 0x0009 && size >= 4)
-            error = v[2] * 100 + v[3];
-        else if (a == 0x0014)
-            realm.assign(reinterpret_cast<const char*>(v), size_t(size));
-        else if (a == 0x0015)
-            nonce.assign(reinterpret_cast<const char*>(v), size_t(size));
         at += 4 + (size + 3) / 4 * 4;
     }
     if (type == (kBinding | 0x100) && p.stunWaits && !memcmp(d + 8, p.stunId, 12))
@@ -376,50 +276,6 @@ void Served(const uint8_t* d, int n)
         p.stunWaits = false;
         if (mapped.port)
             p.outside = mapped;
-        return;
-    }
-    const bool good = (type & 0x110) == 0x100;
-    for (Request& q : p.request)
-    {
-        if (!q.type || memcmp(d + 8, q.id, 12) || (type & ~0x110u) != q.type)
-            continue;
-        const uint16_t what = q.type;
-        q.type = 0;
-        if (!good && !nonce.empty() && ((error == 401 && p.realm.empty()) || error == 438) && p.stale++ < 5)
-        {
-            if (!realm.empty())
-                p.realm = realm;
-            p.nonce = nonce;
-            const std::string s = p.user + ":" + p.realm + ":" + p.password;
-            Hash(BCRYPT_MD5_ALGORITHM, nullptr, 0, s.data(), s.size(), p.turnKey, 16);
-            return Ask(what);
-        }
-        if (!good)
-            return RelayFailed("its server's error " + std::to_string(error));
-        p.stale = 0;
-        const double now = Now();
-        if (what == kAllocate && relayed.port)
-        {
-            p.allocated = true, p.relayed = relayed, p.refreshAt = now + 240000;
-            p.says.push_back("raddr " + Text(relayed));
-            Log("co-op: this game has a relay");
-        }
-        else if (what == kRefresh)
-            p.refreshAt = now + 240000;
-        else if (what == kBind)
-        {
-            p.bindAt = now + 240000;
-            if (!p.bound)
-            {
-                p.bound = true;
-                Candidate c;
-                c.a = p.theirRelay;
-                c.a.relay = true;
-                p.found.push_back(c);
-                p.probeAt = 0;
-            }
-        }
-        return;
     }
 }
 
@@ -428,16 +284,8 @@ void SendTo(const Addr& to, const Bytes& b)
 {
     if (b.empty())
         return;
-    if (!to.relay)
-    {
-        if (!p.blocked)
-            Raw(to, b.data(), b.size());
-        return;
-    }
-    Bytes c;
-    Put16(c, kChannel), Put16(c, unsigned(b.size()));
-    c.insert(c.end(), b.begin(), b.end());
-    Raw(p.turn, c.data(), c.size());
+    if (!p.blocked)
+        Raw(to, b.data(), b.size());
 }
 void SendSmall(const Addr& to, uint8_t what)
 {
@@ -486,7 +334,7 @@ void Linked(const Addr& a)
 {
     p.peer = a;
     if (!p.ready)
-        Log("co-op: linked %s", a.relay ? "through the relay" : Rank(a) == 0 ? "directly, on the home network" : "directly");
+        Log("co-op: linked %s", Rank(a) == 0 ? "directly, on the home network" : "directly");
     p.ready = true;
 }
 
@@ -501,22 +349,9 @@ void Tend()
         const Bytes b = Message(kBinding, p.stunId);
         Raw(p.stun, b.data(), b.size());
     }
-    for (Request& q : p.request)
-        if (q.type && now >= q.at)
-        {
-            if (q.tries < 8)
-                SendRequest(q);
-            else
-                return RelayFailed("no answer");
-        }
-    if (p.allocated && now >= p.refreshAt)
-        p.refreshAt = now + 60000, Ask(kRefresh);
-    if (p.allocated && p.theirRelay.port && now >= p.bindAt)
-        p.bindAt = now + 60000, Ask(kBind);
     if (!p.going || p.ready)
         return;
-    if (!p.only)
-        TellAddresses();
+    TellAddresses();
     if (now >= p.probeAt)
     {
         p.probeAt = now + 200;
@@ -531,8 +366,6 @@ void Tend()
                 best = &c;
         return Linked(Addr(best->a));
     }
-    if (!p.turn.port && p.noRelay.empty() && now - p.goAt > (p.only ? 0 : 4000) && now - p.askedAt > 3000)
-        p.askedAt = now, p.says.push_back("relay");
 }
 
 // a message of the other's, unsealed: true when it is the game's
@@ -562,26 +395,6 @@ bool Arrived(const Addr& from, const uint8_t* d, int n, bool newest)
     if (newest && !(p.ready && Same(from, p.peer)))
         Linked(from); // the host's choice, or the other's address changed
     return true;
-}
-
-void EndRelay()
-{
-    if (p.allocated) // (given back at once)
-    {
-        uint8_t id[12];
-        Random(id, 12);
-        Bytes b = Message(kRefresh, id);
-        Life(b, 0);
-        Sign(b);
-        Raw(p.turn, b.data(), b.size());
-    }
-    for (Request& q : p.request)
-        q.type = 0;
-    p.allocated = p.bound = false;
-    p.turn = {}, p.relayed = {}, p.theirRelay = {};
-    p.realm.clear(), p.nonce.clear(), p.noRelay.clear();
-    p.stale = 0;
-    p.askedAt = p.bindAt = 0;
 }
 
 void OpenSocket()
@@ -616,8 +429,6 @@ void PathOpen(const std::string& stun)
     (void)once;
     const char* e = getenv("GT4_COOP_PATH");
     p.blocked = e && !strcmp(e, "blocked");
-    if (e && !strcmp(e, "relay"))
-        p.only = true;
     if (p.s == INVALID_SOCKET)
         OpenSocket(), p.outside = {};
     if (!Parse(stun, p.stun) || (!Usable(p.stun) && !getenv("GT4_COOP_SERVER"))) // (a test's is on this PC)
@@ -628,7 +439,6 @@ void PathOpen(const std::string& stun)
 
 void PathGo(bool host, const std::string& key)
 {
-    EndRelay();
     p.host = host;
     SetKey(key);
     p.found.clear();
@@ -641,7 +451,6 @@ void PathGo(bool host, const std::string& key)
 
 void PathClose()
 {
-    EndRelay();
     p.going = p.ready = false;
     p.stun = {};
     p.says.clear(), p.found.clear();
@@ -654,7 +463,7 @@ void PathHear(const std::string& what, const std::string& rest)
 {
     if (!p.going)
         return;
-    if (what == "addr" && !p.only)
+    if (what == "addr")
     {
         for (size_t at = 0; at < rest.size();)
         {
@@ -666,30 +475,6 @@ void PathHear(const std::string& what, const std::string& rest)
             at = end + 1;
         }
     }
-    else if (what == "raddr")
-    {
-        Addr a;
-        if (Parse(rest, a) && a.v4())
-            p.theirRelay = a, p.bindAt = 0;
-    }
-    else if (what == "norelay")
-    {
-        Log("co-op: no relay (%s)", rest.c_str());
-        p.noRelay = rest.empty() ? "error" : rest;
-    }
-    else if (what == "relay" && !p.allocated)
-    {
-        const size_t a = rest.find(' '), b = rest.find(' ', a + 1), c = rest.find(' ', b + 1);
-        if (a == std::string::npos || b == std::string::npos)
-            return;
-        const Addr theirs = p.theirRelay;
-        EndRelay();
-        p.theirRelay = theirs;
-        if (!Parse(rest.substr(0, a), p.turn))
-            return RelayFailed("its address");
-        p.user = rest.substr(a + 1, b - a - 1), p.password = rest.substr(b + 1, c == std::string::npos ? c : c - b - 1);
-        Ask(kAllocate);
-    }
 }
 bool PathSays(std::string& line)
 {
@@ -699,9 +484,6 @@ bool PathSays(std::string& line)
     return true;
 }
 bool PathReady() { return p.ready; }
-bool PathRelayed() { return p.ready && p.peer.relay; }
-const char* PathNoRelay() { return p.noRelay.c_str(); }
-void PathRelayOnly(bool on) { p.only = on; }
 uintptr_t PathSocket() { return p.s; }
 void PathSend(const void* data, size_t n)
 {
@@ -730,21 +512,12 @@ int PathReceive(uint8_t* out, size_t room)
             a.ip[10] = a.ip[11] = 0xff, memcpy(a.ip + 12, &reinterpret_cast<sockaddr_in&>(from).sin_addr, 4);
         const uint8_t* d = buf;
         int size = n;
-        if (Same(a, p.stun) || (p.turn.port && Same(a, p.turn)))
+        if (Same(a, p.stun))
         {
-            if (n < 4)
-                continue;
-            if (d[0] < 4)
-            {
-                Served(d, n);
-                continue;
-            }
-            if (!p.bound || Get16(d) != kChannel || int(Get16(d + 2)) + 4 > n)
-                continue;
-            size = int(Get16(d + 2)), d += 4;
-            a = p.theirRelay, a.relay = true;
+            Served(d, n);
+            continue;
         }
-        else if (p.blocked || p.only)
+        else if (p.blocked)
             continue;
         bool newest = false;
         const int got = Unseal(d, size, out, room, newest);

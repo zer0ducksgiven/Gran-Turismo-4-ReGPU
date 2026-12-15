@@ -1,4 +1,4 @@
-// The service's answers, against a local one:  npx wrangler dev --port 8799 --var TEST_RELAY:user,pass --var RELAY_GB:0.3
+// The service's answers, against a local one:  npx wrangler dev --port 8799
 //   node test/room.mjs [ws://127.0.0.1:8799]
 // (The eleventh try in a minute is refused: wait a minute between runs.)
 const base = process.argv[2] || "ws://127.0.0.1:8799";
@@ -48,13 +48,10 @@ check("a third: 409", (await status(`/v1/join/${code}?v=5`)) === 409);
 host.ws.send("addr 192.168.1.5:1000,[2001:db8::1]:1000,evil,1.2.3.4:1000");
 const addr = await join.next("addr");
 check("addresses pass, nonsense does not", addr && addr[1] === "192.168.1.5:1000,[2001:db8::1]:1000,1.2.3.4:1000", addr);
-join.ws.send("relay");
-const ra = await host.next("relay"), rb = await join.next("relay");
-check("both get a relay", ra && rb && ra[2] === "user" && ra[4] === "43200", [ra, rb]);
-await wait(2100);
 host.ws.send("relay");
-const full = await join.next("norelay");
-check("the month's allowance is kept to", full && full[1] === "full", full);
+host.ws.send(new Uint8Array([1, 2, 3]));
+await wait(300);
+check("nothing of a race is passed on", join.got.length === 0, join.got);
 join.ws.close();
 await wait(300);
 const back = connect(`/v1/back/${code}?token=${place[2]}`);

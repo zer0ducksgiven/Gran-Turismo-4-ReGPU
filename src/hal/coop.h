@@ -24,11 +24,11 @@ enum class CoopLink { Off, Calling, Waiting, Searching, Linked, Ended };
 struct CoopInfo
 {
     CoopLink link = CoopLink::Off;
-    bool host = false, relayed = false;
-    std::string code, error, friendName, noRelay;
+    bool host = false, stuck = false; // (stuck: no link found for a while)
+    std::string code, error, friendName;
     int rtt = 0; // ms
 };
-enum class CoopAsk { None, Host, Join, Leave, Name, RelayOnly };
+enum class CoopAsk { None, Host, Join, Leave, Name };
 constexpr float kCoopPanelWidth = 620; // at scale 1
 struct CoopPanelView
 {

@@ -131,8 +131,6 @@ void Hear(unsigned run, std::string line)
         }
         line = w[0] + " " + w[1] + " - " + w[3] + " " + Resolve(w[4]); // (the token stays here)
     }
-    else if (w[0] == "relay" && w.size() >= 5)
-        line = w[0] + " " + Resolve(w[1]) + " " + w[2] + " " + w[3] + " " + w[4];
     std::lock_guard lock(r.m);
     if (run == r.run && r.heard.size() < 256)
         r.heard.push_back(line);

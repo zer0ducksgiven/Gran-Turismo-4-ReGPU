@@ -404,6 +404,8 @@ const char* Refused(int status, bool host)
     }
 }
 
+const char* const kNoWay = "No direct connection could be made: one of your routers blocks it";
+
 // (g.m held) each turn of the link's thread: what the room says, and what it is told
 void RoomWork()
 {
@@ -416,7 +418,6 @@ void RoomWork()
         if (what == "room") // CODE - host|join STUN
         {
             g.code = rest.substr(0, 6);
-            PathRelayOnly(GetSettings().coopRelayOnly);
             if (g.state == CoopLink::Calling)
             {
                 PathOpen(rest.substr(rest.rfind(' ') + 1));
@@ -443,6 +444,11 @@ void RoomWork()
         {
             if (what == "gone" && Alive())
                 continue; // (the link lives on without its room)
+            if (g.role == 2 && g.state == CoopLink::Searching && !g.theirs.name[0] && now - g.stateAt > 30 * 3000)
+            {
+                Log("co-op: no direct connection");
+                return Leave(kNoWay); // (the other gave up a moment earlier)
+            }
             Log("co-op: %s", what == "left" ? "the other player left the session" : "the session is gone");
             g.havePeer = false;
             g.haveTheirs = false;
@@ -479,6 +485,12 @@ void RoomWork()
         Log("co-op: the link is lost");
         State(CoopLink::Searching);
         g.againAt = 0;
+    }
+    // never linked in a minute: their routers don't let it through
+    if (g.state == CoopLink::Searching && !g.theirs.name[0] && now - g.stateAt > 60 * 3000)
+    {
+        Log("co-op: no direct connection");
+        return Leave(kNoWay);
     }
     // a lost link, or none found after fifteen seconds: from the start
     if (g.state == CoopLink::Searching && (g.againAt == 0 || (now - g.stateAt > 15 * 3000 && now - g.againAt > 15 * 3000)))
@@ -1106,8 +1118,8 @@ static CoopInfo Info()
     CoopInfo i;
     i.link = g.state;
     i.host = g.role == 1;
-    i.relayed = PathRelayed();
-    i.code = g.code, i.error = g.error, i.noRelay = PathNoRelay();
+    i.stuck = g.state == CoopLink::Searching && Ticks() - g.stateAt > 12 * 3000;
+    i.code = g.code, i.error = g.error;
     i.friendName = g.theirs.name;
     i.rtt = g.rtt / 3;
     return i;
@@ -1141,10 +1153,6 @@ bool CoopInput(uint16_t pressed)
         case CoopAsk::Name:
             GetSettings().coopName = arg;
             SaveSettings({ { "coop_name", arg } }, "# co-op: what the other player sees this one called");
-            break;
-        case CoopAsk::RelayOnly:
-            GetSettings().coopRelayOnly = !GetSettings().coopRelayOnly;
-            SaveSettings({ { "coop_relay_only", GetSettings().coopRelayOnly ? "true" : "false" } }, "# co-op: always through the relay, so the other player's PC never sees this one's address");
             break;
         default: break;
         }

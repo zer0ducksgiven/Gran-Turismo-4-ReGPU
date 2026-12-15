@@ -37,7 +37,7 @@ std::atomic<bool> g_open{ false }, g_typing{ false };
 std::mutex g_typedLock;
 std::string g_typed;
 
-enum class Row { Host, Join, Name, RelayOnly, Close, Copy, Leave, Go, Back };
+enum class Row { Host, Join, Name, Close, Copy, Leave, Go, Back };
 struct Item { Row row; const char* label; };
 
 // The code in big letters, for the host to read out: until the friend is here
@@ -50,7 +50,7 @@ std::vector<Item> Items(const CoopInfo& i)
     if (p.page == Page::Name)
         return { { Row::Go, "Keep this name" }, { Row::Back, "Back" } };
     if (i.link == CoopLink::Off)
-        return { { Row::Host, "Start a session" }, { Row::Join, "Join with a code" }, { Row::Name, "Your name" }, { Row::RelayOnly, "Hide my internet address" }, { Row::Close, "Close" } };
+        return { { Row::Host, "Start a session" }, { Row::Join, "Join with a code" }, { Row::Name, "Your name" }, { Row::Close, "Close" } };
     if (i.link == CoopLink::Ended)
         return { { Row::Leave, "OK" } };
     if (ShowsCode(i))
@@ -142,7 +142,6 @@ CoopAsk Pick(const CoopInfo& i, Row row, std::string& arg)
     case Row::Host: return CoopAsk::Host;
     case Row::Join: To(Page::Join); break;
     case Row::Name: To(Page::Name); break;
-    case Row::RelayOnly: return CoopAsk::RelayOnly;
     case Row::Close: CoopPanelClose(); break;
     case Row::Copy: Copy(i.code), p.copiedAt = int64_t(GetTickCount64()); break;
     case Row::Leave: p.selected = 0; return CoopAsk::Leave;
@@ -289,8 +288,6 @@ void CoopPanelShow(const CoopInfo& i, CoopPanelView& v)
         row.label = item.label;
         if (item.row == Row::Name)
             row.value = GetSettings().coopName.empty() ? "not set" : GetSettings().coopName;
-        if (item.row == Row::RelayOnly)
-            row.check = true, row.checked = GetSettings().coopRelayOnly;
         if (item.row == Row::Copy && int64_t(GetTickCount64()) - p.copiedAt < 2000)
             row.value = "copied";
         v.rows.push_back(row);
@@ -316,7 +313,7 @@ void CoopPanelShow(const CoopInfo& i, CoopPanelView& v)
     case CoopLink::Off:
         v.about = "Race GT Mode's events with a friend, each with your own save";
         v.state = "OFF";
-        v.note = !i.error.empty() ? i.error : !GetSettings().coopRelayOnly ? "Your friend's PC sees your internet address, unless you hide it" : "Hidden: every session goes through the relay";
+        v.note = !i.error.empty() ? i.error : "The two PCs connect directly, so each sees the other's internet address";
         break;
     case CoopLink::Calling:
         v.about = i.host ? "Getting a code" : "Looking for the session";
@@ -330,13 +327,13 @@ void CoopPanelShow(const CoopInfo& i, CoopPanelView& v)
     case CoopLink::Searching:
         v.about = i.friendName.empty() ? "Connecting to your friend" : "Connecting to " + i.friendName + " again";
         v.state = "CONNECTING";
-        v.note = i.noRelay == "full" ? "No direct link, and the relay is full this month" : !i.noRelay.empty() ? "No direct link so far, and no relay" : "";
+        v.note = i.stuck ? "No direct connection so far: one of your routers may be blocking it" : "";
         break;
     case CoopLink::Linked:
         v.about = "Playing with " + who;
         v.state = "CONNECTED";
         v.good = true;
-        v.note = std::string(i.relayed ? "Through the relay, " : "Directly, ") + std::to_string(i.rtt) + " ms there and back";
+        v.note = std::string("Directly, ") + std::to_string(i.rtt) + " ms there and back";
         break;
     case CoopLink::Ended:
         v.about = (i.friendName.empty() ? std::string("Your friend") : i.friendName) + " has ended the session";
