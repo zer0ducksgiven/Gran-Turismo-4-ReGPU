@@ -122,6 +122,9 @@ static const char *const kDirt[] = { "icerace", "grandcanyon", "nursnow", "yosem
 static int str_eq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 static int str_copy(char *d, const char *s, int n) { int i = 0; for (; i < n - 1 && s[i]; i++) d[i] = s[i]; d[i] = 0; return i; }
 static int to_int(const char *s) { int v = 0; while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0'); return v; }
+extern int gt4_coop_role(void); /* hal/coop_net.cpp */
+extern int gt4_coop_setup(const char *course, const char *car, const char *race);
+extern const char *gt4_coop_theirs(int field);
 static int direct_race(void)
 {
     static int entry = 0;
@@ -134,6 +137,10 @@ static int direct_race(void)
     gt4_direct_race(entry, 2, race, sizeof race);
     gt4_direct_race(entry, 3, cam, sizeof cam);
     entry++;
+    if (gt4_coop_setup(course, car, race) && gt4_coop_role() == 2) { /* the guest runs the starter's race */
+        str_copy(course, gt4_coop_theirs(0), sizeof course);
+        str_copy(race, gt4_coop_theirs(2), sizeof race);
+    }
     gt4_dbg("direct race %d: course %s car %s race %s camera %s", entry, course, car, race, cam);
     str_copy(b + 4, course, 0x40);
     func_0043A220(b + 4, race); /* (its buffer is at +0x40 of the object: the block's +0x44) */

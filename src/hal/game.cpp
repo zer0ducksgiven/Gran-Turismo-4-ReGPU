@@ -528,8 +528,11 @@ extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
 
 // The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
+extern "C" int gt4_coop_role(void); // coop_net.cpp
 extern "C" int gt4_grid_cars_host(void)
 {
+    if (gt4_coop_role())
+        return 7; // GT4's six and the other player
     char num[16];
     DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
     if (n > 0 && n < sizeof num)

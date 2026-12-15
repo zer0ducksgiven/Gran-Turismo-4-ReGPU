@@ -1,0 +1,133 @@
+# GT Mode co-op: plan
+
+Written 2026-12-15. Status: stages 1 and 2 built and measured on one PC (branch `coop`); see "Stage 2 results".
+
+Two players go through GT Mode side by side. Each keeps their own save, garage, cars and progress, moves around
+the menus freely, and is invited whenever the other starts a race.
+
+## Decided (interview, 2026-12-15)
+
+| Topic | Decision |
+|---|---|
+| Connecting | Join code from the first version. Direct PC to PC, with a relay when a router blocks that |
+| Progress | Each save stays its own; saves at different stages can play together |
+| Menus | Both cursors visible to both players |
+| Calendar | Each save keeps its own date. Only the used car dealers' week is shared while connected |
+| Invites | Starting a race invites the other player. The starter waits in a lobby and can start alone at any time. A busy friend sees the invite when they are back in the menus. Declined: the race starts alone |
+| Entry rules | The invite replaces the licence. The car must meet the event's rules and come from the guest's garage |
+| Grid | The event's 6 cars plus the guest: 7 |
+| Rivals | Run by the starter's PC, with no balancing between the two |
+| Steering | Never delayed: each PC simulates its own player's car |
+| Contact between the humans | Softened: leaning and nudging work, sudden hard hits caused by lag are limited |
+| Rewards | Either human wins: both get the gold trophy, first place credits, prize car and event completion. A-Spec points come from each player's own car |
+| Pausing | Either player pauses both games; the other sees who paused |
+| Dropouts | The race goes on and the computer drives the missing car. The player who left gets nothing |
+| First content | Single races. Championships and endurance races later. Licences and missions stay solo |
+| Game | Normal GT4. Vspec, mod events and Spec II later |
+
+## How a shared race works
+
+Two copies of the race run, and each PC is in charge of some of the cars:
+
+| Car | Simulated by | On the other PC |
+|---|---|---|
+| Starter's car | Starter | Follows received positions |
+| Guest's car | Guest | Follows received positions |
+| Five rivals | Starter | Follow received positions |
+
+- The sender sends position, rotation, speeds, wheel and steering state, gear, revs and lights for each car it runs.
+- The receiver predicts those cars forward to the present moment (settled in stage 2), so both players see the same
+  positions at the same time.
+- The starter's PC decides the finishing order, from lap times measured on the PC that runs each car.
+- The starter's race rules apply to both: laps, start type, driving aids allowed, and tyre and fuel wear. Graphics, camera, controls
+  and frame rate stay personal.
+- A race starts only when both PCs report it loaded, on a shared countdown.
+- **If the guest leaves:** the starter's PC turns the guest's car over to the computer driver.
+- **If the starter leaves:** the guest's PC takes over the five rivals and the starter's car. This is harder, because
+  those cars have only been followed there; the computer drivers must start from a moving car.
+
+The alternative, swapping only controller inputs, would have kept both races identical and replays working. It
+was dropped because it delays your own steering.
+
+### What this costs
+- **Replays:** GT4 saves inputs, not positions, so a shared race cannot be replayed as it is. First version: no replay
+  after a shared race.
+- **Contact with rivals:** exact for the starter. For the guest, the rival's reaction comes back one round trip later.
+
+## What the code already gives us
+
+- 7 or more cars in GT Mode events and championships (Extended Grid). The first six cars keep the game's own storage
+  and later ones use ours; check which place suits the guest's car.
+- Retail's LAN battle and the remains of its online battle (`RaceLanBattle`, `RaceInputLan`, `RaceNetBattle`). Useful as
+  a map of what a race with a remote player needs. Its network layer has never run in this port, and we would use our own.
+- Used cars: `MUsedCar` keeps its own week number, plus sold marks looked up by week and lot. Not yet proven that the week can be
+  overridden for a session without reaching the save.
+- The menu pointer is already hooked (`src/game/runtime/input_natives.c`), so reading the local cursor is easy.
+- Our crash report service (`server/reports`, a Cloudflare Worker) is a pattern for the join code service.
+
+## Stages
+
+Each stage ends in something that can be tried. Stages 1 and 2 carry the risk, so they come before any menu work.
+
+| # | Stage | Done when |
+|---|---|---|
+| 1 | **Two copies talk.** Network thread, messages, version and settings check. Two hidden copies on one PC | They connect, notice a lost connection, and reject a mismatched version |
+| 2 | **Shared race prototype.** Fixed track and cars, launched from the command line, no menus. Lag, jitter and lost packets simulated | Seven cars race on both PCs, and it feels right at 30, 80 and 150 ms |
+| 3 | **Join codes.** Code service, direct connection, relay | Two homes connect with a code, including one pair that needs the relay |
+| 4 | **Menu presence.** Second cursor with a name, where the friend is, shared dealer week | Both see the same used cars, and both saves are unchanged afterwards |
+| 5 | **Invite and lobby.** Invite, car choice, accept or decline, start alone, loading together | Either player can start any single GT Mode race with or without the other |
+| 6 | **Results.** Shared win, trophies, credits, prize cars, return to the menus, dropouts | Every mix of win, loss and dropout pays out correctly on both cards |
+| 7 | **Wider testing**, then release | |
+| 8 | Championships, then endurance races | |
+
+**Stop point after stage 2.** If shared races don't feel good there, we rethink before building the rest.
+
+## Stage 2 results (2026-12-15)
+
+Code: `src/hal/coop_net.cpp` (link, clock, start, pause), `src/game/runtime/coop.c` (sending and following cars).
+GT4's own cut online mode left a car-following design in the disc (`func_003F12B0` and neighbours); ours follows the
+same idea, for any grid size and at our physics rates. Two hidden copies on one PC, simulated lag on both sides,
+compared with `tools/coop_run.ps1` and `tools/coop_compare.py`. Distance between where a car really was and where the
+other screen showed it at that moment:
+
+| Run | Round trip | Lost | Average | Worst |
+|---|---|---|---|---|
+| Rubbing side by side, quiet PC | 82 ms | 1% | 1 to 4 cm | 17 cm |
+| Nervous guest, NSX, hits the barrier at 87 mph | 155 ms | 2% | 3 to 4 cm | 72 cm |
+| Poor connection, busy PC | 250 ms | 8% | 20 cm (half the time under 5 cm) | 8 m, during stalls of a third of a second |
+
+- Whole 2-lap race: the same finishing order on both, gaps equal to within 0.03 s.
+- A pause holds both. After 1.5 s of silence the computer drives the missing car; it follows again when heard.
+- Contact between the two players: each PC moves only its own car, with a soft push. Hardest knock to the starter's
+  car in the ramming test 0.4 m/s, against 2.4 m/s with GT4's own contact.
+- A PC that stalls is the main cause of visible jumps, more than the connection.
+- Data: about 22 KB/s from the starter, 6 KB/s from the guest.
+- Not covered yet: a real person judging the feel, two real PCs, contact between the guest and the rivals beyond
+  ordinary racing, different physics rates on the two PCs.
+
+## Details still to settle, with proposed answers
+
+| Question | Proposal |
+|---|---|
+| Both players press start at about the same time | The first invite wins; the other is asked to join or carry on alone |
+| Friend is on a different menu page | No cursor; a small label says where they are ("Used cars", "Racing at Suzuka") |
+| Both want the same used car | Both can buy it: garages are separate |
+| Which dealer week is shared | The session creator's week when they connect |
+| Guest finishes first but the starter comes last | Counts as a win for both, as decided. Each player's own time goes in their own records |
+| Neither human wins | Each gets the credits for their own finishing place |
+| Guest has already won this event | Paid again, exactly as the game does for repeat wins |
+| One-on-one events (rally) | No invites at first: these tracks may not fit a third car |
+| One human finishes first | They wait on the results until the other finishes or retires |
+| Same player leaves and returns mid-race | Back to the menus; they can't rejoin a running race |
+| Talking | A few quick messages; players use Discord for voice |
+
+## Risks
+
+1. **Feel of contact and catch-up over the internet.** Tested first, in stage 2.
+2. **Saves.** Shared wins write to a card that didn't run the race as its own. All testing uses copied cards, and the
+   game makes a backup of the card before its first co-op session.
+3. **Data from another PC.** Every message is checked for size and range before use; a bad one ends the session.
+4. **Privacy.** Direct connections show each player's IP address to the other. The join screen must say so.
+5. **Running costs.** The relay carries race traffic for pairs that cannot connect directly. Measure the data rate in stage
+   2 and cost it before choosing a provider.
+6. **Takeover when the starter leaves.** Fallback: end the race with no result in that one case.
