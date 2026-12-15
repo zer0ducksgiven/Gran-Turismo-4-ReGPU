@@ -504,22 +504,32 @@ extern "C" const char* gt4_vspec_engine(const char* label)
     return "";
 }
 
-// a text's first number in eight digits ("1998cc": 00001998), a rotary's "654x2cc" multiplied; 0 without one
+// "1998cc" or "4675" in eight digits (00001998), a rotary's "654x2cc" multiplied; "----" is 0, any other text stays
 extern "C" const char* gt4_vspec_number(const char* text)
 {
     static char number[16];
-    unsigned n = 0;
-    while (text && *text && !isdigit(uint8_t(*text)))
-        text++;
-    if (text && *text)
-    {
-        char* end;
-        n = strtoul(text, &end, 10);
-        if (*end == 'x' && isdigit(uint8_t(end[1])))
-            n *= strtoul(end + 1, nullptr, 10);
-    }
+    if (!text)
+        return "";
+    char* end = const_cast<char*>(text);
+    unsigned n = isdigit(uint8_t(*text)) ? strtoul(text, &end, 10) : 0;
+    if (end != text && *end == 'x' && isdigit(uint8_t(end[1])))
+        n *= strtoul(end + 1, &end, 10);
+    if (*end && strcmp(end, "cc") && strspn(text, "-") != strlen(text))
+        return text;
     wsprintfA(number, "%08u", std::min(n, 99999999u));
     return number;
+}
+
+// the code of a race's event, as the prizes' list has it: am_sunday_0003 is of am_sunday_0000, eurbritish_gt_0502 of ..._0500
+extern "C" const char* gt4_vspec_event(const char* race)
+{
+    static char event[64];
+    const size_t n = race ? strlen(race) : 0;
+    if (n < 2 || n >= sizeof event)
+        return "";
+    memcpy(event, race, n + 1);
+    event[n - 1] = event[n - 2] = '0';
+    return event;
 }
 
 // The cars a race can give you as opponents: the label of the n-th in the order of their labels, null past the last.

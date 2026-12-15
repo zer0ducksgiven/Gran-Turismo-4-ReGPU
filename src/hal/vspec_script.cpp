@@ -619,11 +619,9 @@ bool BestPoints(std::string& d)
 // An event's page lists the cars you may race against, one a line as GT4 lists the cars allowed. Last of its rows, before
 // box.adjustSize():   rivals = main::menu::MUtility::GetFormatString("@rivals", code[0]);
 //   if (rivals != "") add_regulation_row(context, box, "Opponents", rivals);
-bool Opponents(std::string& d)
+// where the rows end in the page's onInitialize; 0 when it is not as expected
+size_t EventRowsEnd(const std::string& d, const Function& f)
 {
-    Function f;
-    if (!Find(d, "onInitialize", "getPrizeGC", f))
-        return false;
     const std::string row = Word(2) + Text("add_regulation_row") + Text("add_regulation_row") + Word(32), box = Word(1) + Text("box") + Word(18), code = Word(1) + Text("code") + Word(7);
     const auto has = [&](size_t i, Op op, const std::string& operands) { return f.list[i].op == op && !d.compare(f.list[i].operands, operands.size(), operands); };
     size_t seen = 0, at = 0;
@@ -633,7 +631,13 @@ bool Opponents(std::string& d)
         if (has(i, kVariablePush, box) && has(i + 2, kAttributePush, Text("adjustSize")))
             at = i;
     }
-    return seen == 3 && at && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+    return seen == 3 ? at : 0;
+}
+bool Opponents(std::string& d)
+{
+    Function f;
+    size_t at;
+    return Find(d, "onInitialize", "getPrizeGC", f) && (at = EventRowsEnd(d, f)) && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
         const std::string rivals = Local("vspecRivals", slot), eval = Line(kEval);
         Lines c{ rivals, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@rivals")), Local("code", 7), eval,
             Line(kIntConst, Word(0)), Line(kBinaryOperator, Text("[]")), eval, Line(kCall, Word(2)), eval, Line(kAssign), Line(kPop),
@@ -916,13 +920,14 @@ bool AboutInCarView(std::string& d)
     }, 2);
 }
 // The garage's two columns of your choice can also show (and sort by) the engine's size and the car's length: dispItem_
-// gets "Displacement" and "Length" as 10 and 11, with what they need in
-//   getItemText(context, car, item):  if (item >= 10) return item == 10 ? car.getCatDisplacement() : car.getCatLength();
+// gets "Displacement", "Length" and "Engine" as 10 to 12, with what they need in
+//   getItemText(context, car, item):  if (item >= 12) return main::menu::MUtility::GetFormatString("@engine", car.getCarLabel());
+//     if (item >= 10) return item == 10 ? car.getCatDisplacement() : car.getCatLength();
 //   doSort():  if (column_ >= 3 && (column_ == 3 ? item0_ : item1_) >= 10) { list_.sort(vspecSizeLess); return; }
 //   function vspecSizeLess(a, b) { item = column_ == 3 ? item0_ : item1_;  text = main::menu::MUtility::GetFormatString;
 //     x = text("@number", getItemText(nil, a, item));  y = text("@number", getItemText(nil, b, item));  return sortUp_ ? x < y : y < x; }
-// ("@number" writes a text's number in eight digits, so that texts are in the numbers' order)
-bool MoreSortKeys(std::string& d)
+// ("@number" writes a size or a length in eight digits, so that texts are in the numbers' order)
+bool MoreSortKeys(std::string& d, const char* garage)
 {
     static const auto own = [](const char* name, uint32_t slot) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot)); };
     // what the column being sorted shows, in slots from slot on; next is where the lines go
@@ -933,7 +938,7 @@ bool MoreSortKeys(std::string& d)
     };
     static const std::string eval = Line(kEval), ten = Line(kIntConst, Word(10)), atLeast = Line(kBinaryOperator, Text(">=")), done = Line(kSetState, std::string(1, 1));
     Function f;
-    if (!Find(d, "", "GTmodeProject::GarageRoot", f))
+    if (!Find(d, "", garage, f))
         return false;
     const auto has = [&](size_t i, Op op, const std::string& operands) { return i < f.list.size() && f.list[i].op == op && !d.compare(f.list[i].operands, operands.size(), operands); };
     size_t items = 0;
@@ -941,8 +946,8 @@ bool MoreSortKeys(std::string& d)
         items++;
     if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
         return false;
-    memcpy(&d[f.list[items + 12].operands], Word(12).data(), 4);
-    if (!Insert(d, f, items + 12, [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")) }; }, 0))
+    memcpy(&d[f.list[items + 12].operands], Word(13).data(), 4);
+    if (!Insert(d, f, items + 12, [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")) }; }, 0))
         return false;
     // (the functions come after this place in the root's code, which holds theirs: each is found anew)
     if (!Prepend(d, "getItemText", "getCurrentPWR", [](uint32_t, uint32_t) {
@@ -950,6 +955,12 @@ bool MoreSortKeys(std::string& d)
             return Lines{ what, eval, ten, atLeast, Line(kJumpZero, Word(25)), what, eval, ten, Line(kBinaryOperator, Text("==")), Line(kJumpZero, Word(17)),
                 car, eval, Line(kAttributePush, Text("getCatDisplacement")), eval, Line(kCall, Word(0)), eval, Line(kJump, Word(23)),
                 car, eval, Line(kAttributePush, Text("getCatLength")), eval, Line(kCall, Word(0)), eval, Line(kPop), done };
+        }))
+        return false;
+    if (!Prepend(d, "getItemText", "getCurrentPWR", [](uint32_t slot, uint32_t) {
+            const std::string what = Local("item", 2);
+            return Lines{ what, eval, Line(kIntConst, Word(12)), atLeast, Line(kJumpZero, Word(18)), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), eval,
+                Line(kStringConst, Text("@engine")), Local("car", 1), eval, Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kPop), done };
         }))
         return false;
     if (!Find(d, "doSort", "sortByPWR", f) || !Insert(d, f, 0, [](uint32_t slot, uint32_t) {
@@ -963,7 +974,7 @@ bool MoreSortKeys(std::string& d)
             return c;
         }, 6))
         return false;
-    if (!Find(d, "", "GTmodeProject::GarageRoot", f))
+    if (!Find(d, "", garage, f))
         return false;
     return Insert(d, f, items, [](uint32_t, uint32_t) {
         const std::string what = Local("item", 3), x = Local("x", 7), y = Local("y", 8), set = Line(kAssign), end = Line(kPop), less = Line(kBinaryOperator, Text("<"));
@@ -977,6 +988,71 @@ bool MoreSortKeys(std::string& d)
         Add(c, { own("sortUp_", 11), eval, Line(kJumpZero, Word(uint32_t(c.size()) + 10)), x, eval, y, eval, less, end, done, y, eval, x, eval, less, end, done, done });
         return Lines{ Line(kFunctionDefine, CodeOf("vspecSizeLess", { "a", "b" }, 12, c)) };
     }, 0);
+}
+
+bool CareerSortKeys(std::string& d) { return MoreSortKeys(d, "GTmodeProject::GarageRoot"); }
+bool ArcadeSortKeys(std::string& d) { return MoreSortKeys(d, "ArcadeProject::GarageRoot"); }
+
+// An event's page names the car it gives for winning all of it, from the showrooms' list (PresentData, a row per event
+// under its races' code with 00 at its end), before box.adjustSize():
+//   event = main::menu::MUtility::GetFormatString("@event", code[0]);
+//   for (i = 0; i < PresentData::detail_carlist.size; i++)
+//     if (PresentData::detail_carlist[i] == event && PresentData::type_carlist[i] == "car")
+//       add_regulation_row(context, box, "Prize Car", main::menu::MCarData::GetCarName(PresentData::content_carlist[i]));
+bool PrizeCar(std::string& d)
+{
+    Function f;
+    size_t at;
+    return Find(d, "onInitialize", "getPrizeGC", f) && (at = EventRowsEnd(d, f)) && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        const std::string event = Local("vspecEvent", slot), i = Local("vspecRow", slot + 1), eval = Line(kEval), of = Line(kBinaryOperator, Text("[]")), same = Line(kBinaryOperator, Text("=="));
+        const std::string set = Line(kAssign), end = Line(kPop), events = Line(kVariablePush, Path({ "PresentData", "detail_carlist" }, slot + 2));
+        Lines c{ event, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 3)), eval, Line(kStringConst, Text("@event")), Local("code", 7), eval,
+            Line(kIntConst, Word(0)), of, eval, Line(kCall, Word(2)), eval, set, end, i, Line(kIntConst, Word(0)), set, end };
+        const uint32_t loop = index + uint32_t(c.size());
+        Add(c, { i, eval, events, eval, Line(kAttributePush, Text("size")), eval, Line(kBinaryOperator, Text("<")), {} });
+        const size_t done = c.size() - 1;
+        Add(c, { events, eval, i, eval, of, eval, event, eval, same, {} });
+        const size_t other = c.size() - 1;
+        Add(c, { Line(kVariablePush, Path({ "PresentData", "type_carlist" }, slot + 4)), eval, i, eval, of, eval, Line(kStringConst, Text("car")), same, {} });
+        const size_t paper = c.size() - 1;
+        Add(c, { Line(kVariablePush, Word(2) + Text("add_regulation_row") + Text("add_regulation_row") + Word(32)), eval, Local("context", 0), eval, Local("box", 18), eval,
+            Line(kStringConst, Text("Prize Car")), Line(kVariablePush, Path({ "main", "menu", "MCarData", "GetCarName" }, slot + 5)), eval,
+            Line(kVariablePush, Path({ "PresentData", "content_carlist" }, slot + 6)), eval, i, eval, of, eval, Line(kCall, Word(1)), eval, Line(kCall, Word(4)), eval, end });
+        c[other] = c[paper] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        Add(c, { i, i, eval, Line(kIntConst, Word(1)), Line(kBinaryOperator, Text("+")), set, end, Line(kJump, Word(loop)) });
+        c[done] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        return c;
+    }, 7, true);
+}
+
+// Home says more of your car, in the garage door's shadow: its power, its weight and its engine, in a text of ours in the
+// layout (CarSpec). After CarName.text = car_garage.name;
+//   car_garage.updateCurrentStatus();
+//   CarSpec.text = "%d%s".format(car_garage.getCurrentPower(), main::menu::MUnit::GetUnitOfPower())
+//     + "   " + car_garage.getCurrentMs("%d%s") + "   " + main::menu::MUtility::GetFormatString("@engine", car_garage.getCarLabel());
+bool HomeCarLayout(std::string& t)
+{
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
+}
+bool HomeCar(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "Car::CarName", f))
+        return false;
+    const std::string car = Word(1) + Text("car_garage") + Word(12);
+    if (std::none_of(f.list.begin(), f.list.end(), [&](const Instruction& i) { return i.op == kVariablePush && !d.compare(i.operands, car.size(), car); }))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("name"), kPop);
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t slot, uint32_t) {
+        const std::string spec = Line(kVariablePush, Path({ "Car", "CarSpec" }, slot)), text = Line(kAttributePush, Text("text")), eval = Line(kEval), plus = Line(kBinaryOperator, Text("+"));
+        const std::string own = Local("car_garage", 12), gap = Line(kStringConst, Text("   "));
+        return Lines{ own, eval, Line(kAttributePush, Text("updateCurrentStatus")), eval, Line(kCall, Word(0)), eval, Line(kPop), spec, eval, text,
+            Line(kStringConst, Text("%d%s")), Line(kAttributePush, Text("format")), eval, own, eval, Line(kAttributePush, Text("getCurrentPower")), eval, Line(kCall, Word(0)), eval,
+            Line(kVariablePush, Path({ "main", "menu", "MUnit", "GetUnitOfPower" }, slot + 1)), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, gap, plus,
+            own, eval, Line(kAttributePush, Text("getCurrentMs")), eval, Line(kStringConst, Text("%d%s")), Line(kCall, Word(1)), eval, plus, gap, plus,
+            Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 2)), eval, Line(kStringConst, Text("@engine")), own, eval, Line(kAttributePush, Text("getCarLabel")), eval,
+            Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, plus, Line(kAssign), Line(kPop) };
+    }, 3);
 }
 
 // The sheet with a car's data (buying, selling and the garage's): the engine's name in the empty half of its heading "Engine"
@@ -1015,8 +1091,12 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint },
     { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints },
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
+    { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
-    { "projects/gtmode/gtmode.adc", "Garage columns for engine size and length", MoreSortKeys },
+    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size and length", CareerSortKeys },
+    { "projects/arcade/arcade.adc", "Garage columns for engine, its size and length", ArcadeSortKeys },
+    { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
+    { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar },
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },
