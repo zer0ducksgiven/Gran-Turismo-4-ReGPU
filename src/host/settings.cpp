@@ -169,6 +169,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "settings_version") version = std::strtoul(value.c_str(), nullptr, 10);
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
         else if (key == "grid_cars") s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 32u);
+        else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
+        else if (key == "crash_blur") s.crashBlur = ParseBool(value);
+        else if (key == "stick_shift") s.stickShift = ParseBool(value);
         else if (key == "race_view_bumper") s.raceViews[0] = ParseBool(value);
         else if (key == "race_view_bonnet") s.raceViews[1] = ParseBool(value);
         else if (key == "race_view_chase") s.raceViews[2] = ParseBool(value);
@@ -268,6 +271,14 @@ extern "C" int gt4_hud_show(int id)
 }
 
 // the race camera override asks (game code cannot include the host headers)
+extern "C" int gt4_bumper_lean(void)
+{
+    return GetSettings().bumperLean ? 1 : 0;
+}
+extern "C" int gt4_crash_blur(void)
+{
+    return GetSettings().crashBlur ? 1 : 0;
+}
 extern "C" int gt4_look_camera(void)
 {
     return GetSettings().lookCamera ? 1 : 0;

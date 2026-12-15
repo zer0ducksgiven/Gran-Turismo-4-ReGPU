@@ -752,6 +752,32 @@ void NoteLook(uint8_t rx, uint8_t ry)
     g_look.store(q(x) | (q(y) << 16), std::memory_order_relaxed);
 }
 
+// stick_shift: while driving, the right stick up or down is a shift lever, one gear a push (func_0043CF90's
+// override gives it as GT4's own shift function, whatever its buttons are set to). The vertical is taken off the
+// stick, and the sideways too while shifting, so a push does not turn the view.
+std::atomic<int> g_stickShift{ -1 };
+extern "C" int gt4_stick_shift(void) // GT4's function id: 3 shift up, 2 shift down, -1 none
+{
+    return g_stickShift.load(std::memory_order_relaxed);
+}
+void StickShift(uint8_t sticks[4])
+{
+    static int held = -1;
+    if (!GetSettings().stickShift || !Driving())
+    {
+        g_stickShift = held = -1;
+        return;
+    }
+    const double x = (sticks[0] - 127.5) / 127.5, y = (sticks[1] - 127.5) / 127.5;
+    if (held >= 0 ? (held == 3 ? y > -0.4 : y < 0.4) : true)
+        held = std::fabs(y) > 0.6 && std::fabs(y) > std::fabs(x) ? (y < 0 ? 3 : 2) : -1;
+    if (g_stickShift.exchange(held) != held && held >= 0)
+        Log("pad: stick shift %s", held == 3 ? "up" : "down");
+    sticks[1] = 0x80;
+    if (held >= 0)
+        sticks[0] = 0x80;
+}
+
 // The look as NoteLook last saw it, -1..1 each (x right, y towards the player)
 extern "C" void gt4_pad_look(float* x, float* y)
 {
@@ -908,6 +934,7 @@ void WriteReport(uint32_t socket)
         if (r3Now && !r3)
             g_lookClicks.fetch_add(1, std::memory_order_relaxed);
         r3 = r3Now;
+        StickShift(sticks);
         NoteLook(sticks[0], sticks[1]);
         if (gt4_look_camera() && Driving())
             sticks[0] = sticks[1] = 0x80; // the look's alone (not GT4's right-stick throttle as well)

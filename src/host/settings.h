@@ -83,6 +83,12 @@ struct Settings
     // race_view_bumper / _bonnet / _chase: GT4's race views (its numbers 0, 1, 2) in the change-view cycle.
     // One switched off is passed over; with the chase view off, Ultracam (if on) takes its place.
     bool raceViews[3] = { true, true, true };
+    // bumper_lean: the bumper view leans with the body on its springs, as GT4's does; off, it keeps to the road's own slope
+    bool bumperLean = true;
+    // crash_blur: GT4's smear of the last picture over the bumper view after a knock
+    bool crashBlur = true;
+    // stick_shift: while driving, the right stick up and down changes gear, and only turns the view left and right
+    bool stickShift = false;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
