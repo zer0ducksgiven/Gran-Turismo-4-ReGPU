@@ -91,7 +91,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 19 | Start with 10,000 Cr | Done | | GT4 1.01 already does (config-main's script); seen in a new game |
 | 20 | Extreme Events at International B, Endurance at 20% | **In** | | The refusal messages too, in English |
 | 21 | Rigidity Refresher at 25% of value, 35,000 cap | **In** | | Of the price the car sells for; the cap and a completed purchase are not tested |
-| 22 | Enter finished events with any car | M | F3 | |
+| 22 | Enter finished events with any car | **In** | | Once every race of the event is won. The tires its road needs are still asked for (that part is not tested in game) |
 | 23 | Shorter "1,000 miles!", fewer repeat laps and races | Part | F1 | 1,000 miles is a third of its length; the rest to choose |
 | 24 | Changed tracks, prizes and entry rules in events | M | F1 | Edits are quick; choosing and testing them is the work |
 | 25 | Road cars start on road tyres | S | F1 | **In.** N3 when a car enters the garage; S2 is then bought at the tune shop. Done to the car, not to the tables, so Arcade, licences, missions and rivals keep GT4's tyres |
@@ -139,6 +139,17 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
   those discs; the other 122 rearrange original samples.
 - We did not trace any single sound to a particular game. Do not ship, convert or read these files from a Spec II disc for Vspec.
 
+
+### Car descriptions: Spec II's are GT5's (checked 2026-12-15)
+
+- The Spec II 1.10 disc has 489 description files. Compared by runs of eight words with the Gran Turismo Wiki's transcripts of
+  Gran Turismo 5's in-game texts, 375 share at least half of theirs. The two looked at side by side differ only in units and punctuation.
+- 94 share less than a fifth: not matched to a source, which does not show that they are original.
+- Spec II's credits name nobody for writing them.
+- The wiki's CC BY-SA covers what its editors write. The transcripts are Polyphony Digital's and Sony's text, which the wiki cannot
+  license, so they stay out of Vspec wherever they are copied from. Facts (years, engines, race results) are free to use in our own words.
+- GT4 itself has a place for a description on the car page (description/JP and KR, picture sheets), empty in the US version.
+
 ### Menus
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
@@ -154,14 +165,14 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 60 | Length, engine type, displacement: show and sort | M | F3 | The game already has the sorts and values |
 | 61 | Engine names on the spec sheet | M | F1 F3 | About 700 names for us to source |
 | 62 | Typical Opponents on event pages | M | F3 | The rivals table has 2,558 rows |
-| 63 | Best A-spec points, paint name on the prize screen | S | F3 | |
+| 63 | Best A-spec points, paint name on the prize screen | **In** | | "Best A-spec: 5 points" on event pages, all the event's races together, once there are any; the paint after the prize car's name, "(Lancia Blue)", where GT4 has a name for it |
 | 64 | Shortcuts: L2 GT Auto, R2 Tuner Village, garage buttons | Part | F3 | L2 and R2 on the world map are in, next to GT4's own L1 (Home) and R1 (your car's maker). Garage buttons are not |
 | 65 | Quick garage from the restrictions page | M | F3 | |
 | 66 | Quick Menu on SELECT | M | F3 | |
 | 67 | Longer names, better keyboard | M | F2 | Save field is short; we have PC keyboard entry |
 | 68 | Licence rankings menu, mission reward screen | M | F3 | |
 | 69 | Large brochure dealership layout | L | F3 P | Layout is ours to make; the pictures are not ours to take |
-| 70 | Car descriptions in dealers and garage | L | F3 P | Text written by us, one per car |
+| 70 | Car descriptions in dealers and garage | L | F3 P | Text written by us, one per car. Spec II's are GT5's: see "Car descriptions" below |
 
 RetroAchievements version detection is left out: it has no use in a native build.
 

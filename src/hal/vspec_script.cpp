@@ -537,6 +537,125 @@ bool MapShortcuts(std::string& d)
     }, 2);
 }
 
+// short forms for longer pieces: a local (or a name of the project's) and its value, a method called, main::...
+std::string Local(const char* name, uint32_t slot) { return Line(kVariablePush, Word(1) + Text(name) + Word(slot)); }
+using Lines = std::vector<std::string>;
+void Add(Lines& c, std::initializer_list<std::string> more) { c.insert(c.end(), more.begin(), more.end()); }
+
+// The prize car page names the car's paint:  before  case = func;  in get_car
+//   paint = cg.getColorName(col);  if (paint != nil && paint != "" && paint != "-") { Name::label.text = Name::label.text + " (" + paint + ")"; Name::label.adjustScale(); }
+// (some cars, concept cars for one, have no name for their paint)
+bool PrizePaint(std::string& d)
+{
+    Function f;
+    if (!Find(d, "get_car", "incTotalPrizeCars", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("incTotalPrizeCars"), kPop);
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        const std::string paint = Local("vspecPaint", slot), label = Line(kVariablePush, Path({ "Name", "label" }, 14)), text = Line(kAttributePush, Text("text"));
+        Lines c{ paint, Local("cg", 17), Line(kEval), Line(kAttributePush, Text("getColorName")), Line(kEval), Local("col", 5), Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kAssign), Line(kPop) };
+        std::vector<size_t> out;
+        for (const std::string& no : { Line(kNilConst), Line(kStringConst, Text("")), Line(kStringConst, Text("-")) })
+        {
+            Add(c, { paint, Line(kEval), no, Line(kBinaryOperator, Text("!=")), {} });
+            out.push_back(c.size() - 1);
+        }
+        const std::string plus = Line(kBinaryOperator, Text("+"));
+        Add(c, { label, Line(kEval), text, label, Line(kEval), text, Line(kEval), Line(kStringConst, Text(" (")), plus, paint, Line(kEval), plus, Line(kStringConst, Text(")")), plus, Line(kAssign), Line(kPop),
+            label, Line(kEval), Line(kAttributePush, Text("adjustScale")), Line(kEval), Line(kCall, Word(0)), Line(kEval), Line(kPop) });
+        for (const size_t i : out)
+            c[i] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        return c;
+    });
+}
+
+// An event's page has your best A-spec points in it, of all its races, once there are any. After the row with the prize:
+//   best = 0;  for (i = 0; i < code.size; i++) best += main::game.race_record.getUnit(code[i]).best_score;
+//   if (best > 0) add_regulation_row(context, box, "Best A-spec", best.toString() + " points");
+bool BestPoints(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "getPrizeGC", f))
+        return false;
+    size_t at = After(d, f, kStringConst, Text("ChampionshipRace"), kPop);
+    if (at >= f.list.size() || f.list[at].op == kPop)
+        return false;
+    static std::string addRow, boxVar, codeVar; // as the function has them
+    addRow.clear(), boxVar.clear(), codeVar.clear();
+    const auto whole = [&](size_t i) { return Line(kVariablePush, d.substr(f.list[i].operands, f.list[i + 1].operands - 5 - f.list[i].operands)); };
+    const auto named = [&](size_t i, const char* name) { return f.list[i].op == kVariablePush && !d.compare(f.list[i].operands + 4, strlen(name) + 2, Text(name)); };
+    for (size_t i = 0; i + 1 < at; i++)
+    {
+        if (named(i, "add_regulation_row"))
+            addRow = whole(i);
+        else if (named(i, "box"))
+            boxVar = whole(i);
+        else if (named(i, "code"))
+            codeVar = whole(i);
+    }
+    if (addRow.empty() || boxVar.empty() || codeVar.empty())
+        return false;
+    return Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        const std::string best = Local("vspecBest", slot), i = Local("vspecRace", slot + 1), eval = Line(kEval), zero = Line(kIntConst, Word(0));
+        const std::string plus = Line(kBinaryOperator, Text("+"));
+        Lines c{ best, zero, Line(kAssign), Line(kPop), i, zero, Line(kAssign), Line(kPop) };
+        const size_t loop = c.size();
+        Add(c, { i, eval, codeVar, eval, Line(kAttributePush, Text("size")), eval, Line(kBinaryOperator, Text("<")), {} });
+        const size_t done = c.size() - 1;
+        Add(c, { best, best, eval, Line(kVariablePush, Path({ "main", "game" }, slot + 2)), eval, Line(kAttributePush, Text("race_record")), eval, Line(kAttributePush, Text("getUnit")), eval,
+            codeVar, eval, i, eval, Line(kBinaryOperator, Text("[]")), eval, Line(kCall, Word(1)), eval, Line(kAttributePush, Text("best_score")), eval, plus, Line(kAssign), Line(kPop),
+            i, i, eval, Line(kIntConst, Word(1)), plus, Line(kAssign), Line(kPop), Line(kJump, Word(index + uint32_t(loop))) });
+        c[done] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        Add(c, { best, eval, zero, Line(kBinaryOperator, Text(">")), {} });
+        const size_t none = c.size() - 1;
+        Add(c, { addRow, eval, Local("context", 0), eval, boxVar, eval, Line(kStringConst, Text("Best A-spec")), best, eval, Line(kAttributePush, Text("toString")), eval, Line(kCall, Word(0)), eval,
+            Line(kStringConst, Text(" points")), plus, Line(kCall, Word(4)), eval, Line(kPop) });
+        c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        return c;
+    }, 3);
+}
+
+// An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
+// On its page, which is where GT4 checks them, after  regulation = getViolatedRegulatoin(riding_car, code[0]);
+//   won = 1;  for (i = 0; i < code.size; i++) if (main::game.race_record.getUnit(code[i]).result != "1") won = 0;
+//   if (won) { tire = regulation.tiretype; regulation = Regulation(); if (tire != nil) { regulation.violated = 1; regulation.tiretype = tire; } }
+bool WonAnyCar(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "getPrizeGC", f))
+        return false;
+    const std::string code = Word(1) + Text("code") + Word(7), regulation = Word(1) + Text("regulation") + Word(24);
+    size_t seen = 0;
+    for (const Instruction& i : f.list)
+        seen |= i.op != kVariablePush ? 0 : !d.compare(i.operands, code.size(), code) ? 1 : !d.compare(i.operands, regulation.size(), regulation) ? 2 : 0;
+    const size_t at = After(d, f, kVariablePush, Word(2) + Text("getViolatedRegulatoin"), kPop);
+    if (seen != 3 || at >= f.list.size())
+        return false;
+    return Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        const std::string won = Local("vspecWon", slot), i = Local("vspecEach", slot + 1), tire = Local("vspecTire", slot + 2), races = Local("code", 7), reg = Local("regulation", 24);
+        const std::string eval = Line(kEval), end = Line(kPop), set = Line(kAssign), zero = Line(kIntConst, Word(0)), one = Line(kIntConst, Word(1)), differ = Line(kBinaryOperator, Text("!="));
+        const std::string type = Line(kAttributePush, Text("tiretype"));
+        Lines c{ won, one, set, end, i, zero, set, end };
+        const uint32_t loop = index + uint32_t(c.size());
+        Add(c, { i, eval, races, eval, Line(kAttributePush, Text("size")), eval, Line(kBinaryOperator, Text("<")), {} });
+        const size_t done = c.size() - 1;
+        Add(c, { Line(kVariablePush, Path({ "main", "game" }, slot + 3)), eval, Line(kAttributePush, Text("race_record")), eval, Line(kAttributePush, Text("getUnit")), eval, races, eval, i, eval,
+            Line(kBinaryOperator, Text("[]")), eval, Line(kCall, Word(1)), eval, Line(kAttributePush, Text("result")), eval, Line(kStringConst, Text("1")), differ, {} });
+        const size_t next = c.size() - 1;
+        Add(c, { won, zero, set, end });
+        c[next] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        Add(c, { i, i, eval, one, Line(kBinaryOperator, Text("+")), set, end, Line(kJump, Word(loop)) });
+        c[done] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        const size_t rules = c.size();
+        Add(c, { won, eval, {}, tire, reg, eval, type, eval, set, end, reg, Line(kVariablePush, Word(2) + Text("Regulation") + Text("Regulation") + Word(slot + 4)), eval, Line(kCall, Word(0)), eval,
+            set, end, tire, eval, Line(kNilConst), differ, {}, reg, eval, Line(kAttributePush, Text("violated")), one, set, end, reg, eval, type, tire, eval, set, end });
+        for (size_t k = rules; k < c.size(); k++)
+            if (c[k].empty())
+                c[k] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        return c;
+    }, 5);
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -554,6 +673,9 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts },
+    { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint },
+    { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints },
+    { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
