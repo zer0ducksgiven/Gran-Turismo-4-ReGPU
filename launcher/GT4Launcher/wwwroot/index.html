@@ -155,6 +155,7 @@
         <button class="switch" id="texturePacks" role="switch"></button>
       </div>
       <button class="ghost" data-open="textures">Open the textures folder</button>
+      <button class="ghost" data-open="mods" data-tip="Files in the mods folder take the place of the files of the same path in the disc's GT4.VOL (mods/projects/slide/US/rtext.rt2), at any size. Your disc image is never changed: take a file out and the game's own comes back. Read when the game starts. Not in Spec II.">Open the mods folder</button>
     </section>
 
     <section class="panel">
@@ -182,8 +183,8 @@
   <main class="page" id="page-enhancements" hidden>
     <nav class="enh-nav" id="enh-nav">
       <button class="item pick on" data-enh="display"><span class="main"><span class="title">Race display</span><span class="meta">Sharp UI, race gauge</span></span></button>
-      <button class="item pick" data-enh="racing"><span class="main"><span class="title">Racing</span><span class="meta">Cameras, grid size, laps</span></span></button>
-      <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI songs</span></span></button>
+      <button class="item pick" data-enh="racing"><span class="main"><span class="title">Racing</span><span class="meta">Cameras, starts, aids, grid</span></span></button>
+      <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI and mp3 songs</span></span></button>
       <button class="item pick" data-enh="controller"><span class="main"><span class="title">Controller</span><span class="meta">Triggers, showroom, deadzones</span></span></button>
       <p class="hint">Changes take effect the next time the game starts. Point at a setting to read more about it.</p>
     </nav>
@@ -207,6 +208,19 @@
         <div class="toggle-row" data-tip="A Forza-style chase camera, added as an extra race view after GT4's own chase view: change view (V, Tab or the controller's View button) once more to reach it. It sits close behind the car, aims ahead of it, and swings out as the car turns. Its distance, height, field of view and more are set live from the race pause menu (Tab or View there).">
           <div><div class="toggle-title">Ultracam</div><div class="toggle-sub">An extra chase view, after GT4's own, that swings round the car as it turns</div></div>
           <button class="switch" id="chaseCamera" role="switch"></button>
+        </div>
+        <div class="sub-head">Race options</div>
+        <div class="toggle-row" data-tip="How ordinary races against other cars start, in Arcade, GT Mode events and championships. GT4 picks by course: most start rolling, and High-Speed Ring, Midfield, Apricot Hill and the dirt and snow courses start from the grid. Licences, missions, two-player races and drag strips keep their own start. A replay starts the way its race did. Takes effect from the next race; in the game, change it on the Options screen (ReGPU, Enhancements). Not in Spec II yet.">
+          <div><div class="toggle-title">Race start</div><div class="toggle-sub">Rolling, or from the grid with a countdown</div></div>
+          <select id="startType" aria-label="Race start"></select>
+        </div>
+        <div class="toggle-row" data-tip="Missions 25 to 34 hold your car on the grid, up to two minutes in mission 34, while the others drive off. This runs through that wait in a few seconds, every time you start or retry. The other cars end up exactly where they would have been, and the last four seconds still count down. Also on the game's Options screen (ReGPU, Enhancements). Not in Spec II yet.">
+          <div><div class="toggle-title">Skip mission waits</div><div class="toggle-sub">When a mission holds your car while the others go</div></div>
+          <button class="switch" id="skipMissionWait" role="switch"></button>
+        </div>
+        <div class="toggle-row" data-tip="GT4 turns ASM (stability) and TCS (traction) on in every car, and you switch them off car by car in the settings. This sets them for every car you drive in GT Mode, licences and missions included, without changing the cars' own settings. Arcade asks before each race, so it keeps its own choice. Also on the game's Options screen (ReGPU, Enhancements). Not in Spec II yet.">
+          <div><div class="toggle-title">Driving aids</div><div class="toggle-sub">ASM and TCS in GT Mode, for every car at once</div></div>
+          <select id="drivingAids" aria-label="Driving aids"></select>
         </div>
         <div class="sub-head">Extended Grid</div>
         <div class="toggle-row" data-tip="How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and results, pit crews and B-spec show the first six.">
@@ -241,6 +255,10 @@
         <p class="hint lead">Put MIDI files (.mid) in the midi folder and GT4 plays them on the World Map, every other time you open it.</p>
         <button class="ghost" data-open="midi" data-tip="The World Map is GT Mode's main menu. The other menus keep their own music. You can add songs while the game runs.">Open the midi folder</button>
         <p class="hint">Played by GT4's own music player with GT4's own instruments. Menus only, not races. Not in Spec II.</p>
+        <div class="sub-head">Your own mp3 songs</div>
+        <p class="hint lead">Put mp3 files in the mp3 folder and they join the Jukebox Library, with their own title, artist and genre. Add them to the Race or Slideshow playlist there, like GT4's own songs.</p>
+        <button class="ghost" data-open="mp3" data-tip="The Jukebox is the music icon at the top right of the World Map. Up to 63 songs. Add songs before starting the game.">Open the mp3 folder</button>
+        <p class="hint">Not in Spec II.</p>
       </section>
       <section class="panel" data-enh="controller" hidden>
         <div class="panel-head"><h2>Controller</h2></div>

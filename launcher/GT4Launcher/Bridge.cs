@@ -71,11 +71,11 @@ public sealed class Bridge
             case "disc.pick":
                 {
                     var files = await _window.ShowOpenFileAsync("Choose your Gran Turismo 4 disc image", null, false,
-                        [("PS2 disc images", ["*.iso", "*.bin", "*.img"]), ("All files", ["*.*"])]);
+                        [("PS2 disc images", ["*.iso", "*.chd", "*.bin", "*.img"]), ("All files", ["*.*"])]);
                     if (files is not { Length: > 0 }) return State();
                     var file = files[0];
                     if (file.Contains('#')) throw new ArgumentException("The game can't read a path with # in it: move or rename the image.");
-                    if (!Game.IsDiscImage(file)) throw new ArgumentException($"{Path.GetFileName(file)} isn't a PS2 DVD image (an .iso of the disc).");
+                    if (!Game.IsDiscImage(file)) throw new ArgumentException($"{Path.GetFileName(file)} isn't a PS2 DVD image (an .iso of the disc, or a .chd).");
                     var s = GameSettings.Load();
                     s.Disc = file;
                     s.Save();
@@ -131,6 +131,8 @@ public sealed class Bridge
                         "memcard" => Directory.CreateDirectory(Paths.MemoryCard).FullName,
                         "textures" => Directory.CreateDirectory(Paths.Textures).FullName,
                         "midi" => Directory.CreateDirectory(Paths.Midi).FullName,
+                        "mp3" => Directory.CreateDirectory(Paths.Mp3).FullName,
+                        "mods" => Directory.CreateDirectory(Paths.Mods).FullName,
                         "specii" => Directory.CreateDirectory(SpecII.Dir).FullName,
                         "disc" => Path.GetDirectoryName(GameSettings.Load().Disc) is { Length: > 0 } d && Directory.Exists(d) ? d : throw new ArgumentException("No disc image picked."),
                         _ => throw new ArgumentException("Unknown folder."),
@@ -354,6 +356,8 @@ public sealed class Bridge
                 physicsHz = Options.PhysicsHz,
                 gridCars = Options.GridCars,
                 lapMultipliers = Options.LapMultipliers,
+                startTypes = Options.StartTypes.Select(x => new { value = x.Value, name = x.Name }),
+                drivingAids = Options.DrivingAids.Select(x => new { value = x.Value, name = x.Name }),
                 raceGauges = Options.RaceGauges.Select(x => new { value = x.Value, name = x.Name, about = x.About }),
                 renderScale = scales,
                 carDetails = Options.CarDetails.Select(x => new { value = x.Value, name = x.Name }),

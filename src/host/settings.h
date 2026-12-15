@@ -85,6 +85,13 @@ struct Settings
     bool raceViews[3] = { true, true, true };
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
+    // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
+    // start_type = original | rolling | standing: how ordinary races against other cars start
+    uint32_t startType = 0;
+    // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
+    bool skipMissionWait = false;
+    // driving_aids = original | tcs | off: ASM and TCS in GT Mode, whatever each car is set to
+    uint32_t drivingAids = 0;
     // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
     // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
     uint32_t raceGauge = 0;

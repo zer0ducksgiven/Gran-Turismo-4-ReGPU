@@ -20,8 +20,11 @@
 #include "disc/core_gt4.h"
 #include "disc/iso9660.h"
 #include "host/gs_renderer.h"
+#include "hal/disc_volume.h"
+#include "hal/chase_camera.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
+#include "hal/mp3_music.h"
 #include "hal/music_pack.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
@@ -1268,9 +1271,25 @@ int wmain(int argc, wchar_t** argv)
         hal::PackStart(e && *e ? std::filesystem::path(e) : ExeDir() / "textures");
     }
     {
+        const char* e = getenv("GT4_CAMERAS"); // test runs: another cameras file
+        ChaseCamerasFile(e && *e ? std::filesystem::path(e) : ExeDir() / "cameras.ini");
+    }
+#ifndef GT4_SPECII // the folder beside the exe holds GT4's files, not Spec II's
+    {
+        const char* e = getenv("GT4_MODS_DIR"); // test runs: another folder of mods
+        hal::DiscModsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "mods");
+    }
+#endif
+    {
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs
         hal::MusicPackStart(e && *e ? std::filesystem::path(e) : ExeDir() / "music");
     }
+#ifndef GT4_SPECII // its Jukebox doesn't ask here yet
+    {
+        const char* e = getenv("GT4_MP3_DIR"); // test runs: another folder of your own songs
+        hal::Mp3Start(e && *e ? std::filesystem::path(e) : ExeDir() / "mp3");
+    }
+#endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini
         GetSettings().renderScale = std::clamp(float(atof(e)), 0.25f, 8.0f), Log("settings: render scale %.2f (GT4_RENDER_SCALE)", GetSettings().renderScale);
     if (const char* e = getenv("GT4_CLARITY")) // test runs: clarity and deflicker on or off (1/0)
