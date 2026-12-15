@@ -118,7 +118,7 @@ extern "C" void func_00118EF0() {
  struct { Guard v; char pad[192]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
  Guard &guard = guard__gt4buf.v;
  func_0044CA98(0x30000,2,6,0xbc8000);
- gt4_champ_slots = gt4_grid_on() ? gt4_grid_cars() : 6;
+ gt4_champ_slots = gt4_grid_on() ? gt4_grid_own() : 6;
  int resumed = D_00622F4C->f38C20 != 0;
  Info *info=(Info *)exception__structor_0(0x180 + gt4_champ_slots * 0x188);
  RaceChampionshipInformation__structor_0(info);

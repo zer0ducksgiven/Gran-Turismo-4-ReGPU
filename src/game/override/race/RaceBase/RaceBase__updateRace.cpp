@@ -23,7 +23,7 @@ extern "C" void gt4_phys_time(int end); /* port: the same (the step's cost) */
 extern "C" int gt4_phys_probe_begin(const void *conductor,unsigned frame); /* port: the same (GT4_PHYS_PROBE) */
 extern "C" void gt4_phys_probe_mid(void *conductor);
 extern "C" void gt4_phys_probe_end(const void *conductor,unsigned frame);
-extern "C" int gt4_coop_role(void); /* port: hal/coop_net.cpp: a race shared with another copy of the game */
+extern "C" int gt4_coop_shared(void); /* port: hal/coop_net.cpp: a race shared with another copy of the game */
 extern "C" int gt4_coop_hold(void);
 extern "C" void gt4_coop_held(int held); /* runtime/coop.c */
 static inline char *get(char *s,int off,int a) { R *e=(R *)(F(s,char *,0x64)+off); return e->fn(s+e->delta,a); }
@@ -35,7 +35,7 @@ extern "C" void RaceBase__updateRace(char *s) {
  if((unsigned)F(s,int,0xcc8)>=2) RaceCarSound__setDive(func_00373DA0(input,0));
  /* port: the step waits while the other copy loads or its player has paused */
  int hold=0;
- if((unsigned)F(s,int,0xcc8)<2 && gt4_coop_role()) { hold=gt4_coop_hold(); gt4_coop_held(hold); }
+ if((unsigned)F(s,int,0xcc8)<2 && gt4_coop_shared()) { hold=gt4_coop_hold(); gt4_coop_held(hold); }
  if(F(s,int,0xd48)==0 && !hold) {
   char *p=F(s,char *,0x74);
   RaceOrganization__racePreUpdate(race);

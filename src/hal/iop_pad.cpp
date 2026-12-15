@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "hal/coop.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -826,6 +827,8 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+    if (socket == 0 && CoopInput(pressed))
+        pressed = 0, sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0x80;
     if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
     if (socket == 0)

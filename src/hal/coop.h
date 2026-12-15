@@ -1,5 +1,6 @@
 // GT Mode co-op, what the picture shows of the other player (src/hal/coop_net.cpp has the link).
 #pragma once
+#include <cstdint>
 #include <string>
 
 struct CoopView
@@ -12,3 +13,5 @@ struct CoopView
 };
 // What to show now; false: co-op is off or there is nothing
 bool CoopShow(CoopView& v);
+// The pad before the game sees it; true: the game sees nothing pressed
+bool CoopInput(uint16_t pressed);

@@ -26,7 +26,8 @@ typedef struct CoopCar { /* = Car in src/hal/coop_net.cpp */
 
 extern int gt4_envflag(const char *);
 extern void gt4_dbg(const char *, ...);
-extern int gt4_coop_role(void);
+extern int gt4_coop_race_role(void); /* 0: the race is this player's alone */
+extern int gt4_coop_event_open(void);
 extern int gt4_coop_now(void);
 extern int gt4_coop_alive(void);
 extern void gt4_coop_race_begin(int cars);
@@ -57,11 +58,11 @@ static float g_k = 100.0f, g_c = 20.0f; /* pull towards the car's place, per sec
 static u8 *car_at(char *conductor, int i) { return (u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i); }
 static int id_of(int i) /* this copy's car i in the starter's numbers, and back */
 {
-    if (gt4_coop_role() != 2)
+    if (gt4_coop_race_role() != 2)
         return i;
     return i == 0 ? g.count - 1 : i == g.count - 1 ? 0 : i;
 }
-static int followed(int i) { return gt4_coop_role() == 2 ? i != 0 : i == g.count - 1; }
+static int followed(int i) { return gt4_coop_race_role() == 2 ? i != 0 : i == g.count - 1; }
 
 /* a car whose speed must not set the computer cars' pace: the computer's, or one that follows */
 int gt4_coop_follows(int state) { return g.on && state == FOLLOWED; }
@@ -71,7 +72,7 @@ void gt4_coop_places(int *mine, int *theirs)
 {
     static int a, b, done;
     int t;
-    if (gt4_coop_role() != 2 || !gt4_coop_alive())
+    if (gt4_coop_race_role() != 2 || !gt4_coop_alive() || gt4_coop_event_open()) /* (an event's field came with its places) */
         return;
     if (done && *mine == a && *theirs == b)
         return; /* the same list again (a restart) */
@@ -86,11 +87,11 @@ void gt4_coop_race_setup(char *conductor, int live)
 {
     int i;
     g.on = 0;
-    if (!gt4_coop_role() || !live)
+    if (!gt4_coop_race_role() || !live)
         return;
     g.count = *(int *)(conductor + 0xF8A0);
     gt4_coop_race_begin(g.count);
-    if (!gt4_coop_alive() || g.count < 2)
+    if (!gt4_coop_race_role() || !gt4_coop_alive() || g.count < 2)
         return;
     g.on = 1;
     g.frames = g.held = 0;
@@ -105,7 +106,7 @@ void gt4_coop_race_setup(char *conductor, int live)
         if (followed(i))
             STATE(car_at(conductor, i)) = FOLLOWED;
     }
-    gt4_dbg("co-op: %d cars, this copy follows %s", g.count, gt4_coop_role() == 2 ? "all but its own" : "the last");
+    gt4_dbg("co-op: %d cars, this copy follows %s", g.count, gt4_coop_race_role() == 2 ? "all but its own" : "the last");
 }
 
 /* a step was held (a pause): the states known stay as old as they were */

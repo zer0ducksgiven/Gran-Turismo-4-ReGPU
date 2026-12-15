@@ -32,7 +32,7 @@ static inline Entry *entry(G *g, s32 i) { return &g->e[i]; }
 
 extern "C" void func_003C0700(Self *);
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour);
-extern "C" int gt4_coop_role(void); /* hal/coop_net.cpp */
+extern "C" int gt4_coop_shared(void); /* hal/coop_net.cpp */
 extern "C" int gt4_coop_alive(void);
 extern "C" const char *gt4_coop_theirs(int field);
 extern "C" s32 func_004443A8(void *, void *);
@@ -68,7 +68,7 @@ extern "C" void func_00110938(Self *self) {
             }
     }
     /* GT4 port: a race shared with another copy of the game: the last car is its player's */
-    if (gt4_coop_role() && gt4_coop_alive() && self->list->count > 1)
+    if (gt4_coop_shared() && gt4_coop_alive() && self->list->count > 1)
         func_004443A8(self->list->items[self->list->count - 1] + 0x20, (void *)gt4_coop_theirs(1));
     func_003C0700(self);
 }

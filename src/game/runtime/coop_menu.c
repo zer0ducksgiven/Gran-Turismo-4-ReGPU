@@ -5,6 +5,8 @@
    A page is its root window's name (the GT Mode script's TopRoot, the world map, HomeRoot, UsedCarRoot...). The
    pointer goes as a part of the picture; on the world map, which scrolls, as a part of the map. */
 
+#include "../include/grid_ext.h"
+
 #define I32(p, o) (*(int *)((char *)(p) + (o)))
 #define F32(p, o) (*(float *)((char *)(p) + (o)))
 
@@ -42,6 +44,134 @@ void gt4_coop_scroll(void *content, void *root) {
     map = (char *)content, map_root = root;
 }
 
+/* ---- An event both race ---- (the lobby is hal/coop_net.cpp) */
+extern int *hud __asm__("_D_006187A8"); /* the event's page: [0] what it ended with (1 Start, 2 back), +0x480 the race is over */
+extern int race_seed __asm__("_RaceInformation__random"); /* what an event's field is picked with */
+extern void cm_finish(void *context) __asm__("_func_00251C08"); /* ends the menu project */
+extern void func_0042FBB0(void *sequence, const char *name);
+extern void func_0042FBF0(void *sequence, const char *project);
+extern void func_0042FC10(void *sequence, const char *page);
+extern void func_0043A220(void *block, const char *race);
+extern void func_004452F8(void *to, const void *from); /* a car's whole set-up, 0x178 bytes */
+extern void func_003C0700(void *course);               /* the paint of every car's model */
+extern void gt4_dbg(const char *, ...);
+extern int gt4_coop_shared(void);
+extern int gt4_coop_race_role(void);
+extern int gt4_coop_event_open(void);
+extern int gt4_coop_event_gone(void);
+extern int gt4_coop_event_start(void);
+extern int gt4_coop_join(char *race, int n);
+extern void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void *spec);
+extern int gt4_coop_entry_get(int index, int *count, int *laps, int *start, int *kind, void *spec);
+
+static int ending; /* the menus are to end */
+extern char *cm_window(void *context, int i) __asm__("_func_00251BD8");
+static void *held; /* the menu project that ended with Start, kept on (its page has faded out) until the race begins */
+
+static int event_answer(void) {
+    const int r = gt4_coop_event_start();
+    if (r == 3) hud[0] = 2;
+    return r;
+}
+
+/* MRenderContext.finish: nonzero keeps the project running */
+int gt4_coop_finish(void *context) {
+    if (!gt4_coop_role() || !gt4_coop_event_open() || !hud || hud[0] != 1 || hud[0x120]) return 0;
+    if (event_answer()) return 0;
+    held = context;
+    return 1;
+}
+
+static void event_poll(void) {
+    void *c = held;
+    if (c && event_answer()) {
+        held = 0;
+        ending = 3; /* (faded out already) */
+    }
+}
+
+/* each turn of the menus' event loop (func_00251EC8). As the menus' own way out: the page fades out, then they end */
+void gt4_coop_menu_end(void *context) {
+    static int frames;
+    char *win, *fade;
+    if (!ending) return;
+    win = cm_window(context, 0);
+    fade = win ? *(char **)(win + 0x6D8) : 0; /* mTransition: +0x18 nonzero once it is out */
+    if (ending == 1) {
+        ending = 2;
+        frames = 0;
+        if (fade) {
+            const struct { short delta, index; void (*fn)(void *, void *); } *e = (void *)(*(char **)(fade + 4) + 0x190); /* panOut */
+            e->fn(fade + e->delta, win);
+            return;
+        }
+    }
+    if (ending == 2 && fade && !I32(fade, 0x18) && ++frames < 120) return;
+    ending = 0;
+    cm_finish(context);
+}
+
+/* The question was answered with yes: what the race's own button does (gtmode's EventCourseRoot), licence aside */
+static void join(const char *race) {
+    char *b = D_00622F4C, *sequence = b + 0x3A368;
+    gt4_dbg("co-op: joining event %s", race);
+    b[4] = 0;                 /* no course of its own */
+    I32(b, 0xD4) = 0;         /* nor rivals */
+    func_0043A220(b + 4, race);
+    func_0042FBF0(sequence, "gtmode");
+    func_0042FC10(sequence, "TopRoot");
+    func_0042FBB0(sequence, "solo_event");
+    ending = 1;
+}
+
+/* The event's course is built twice when its race is shared: for the page with the event's own field, and before the
+   race with a seventh car. The starter's field comes out the same from the same seed; the guest's is the starter's. */
+static int seed, seeded, guest_count, guest_laps;
+
+void gt4_coop_event_begin(void) {
+    char spec[0x178];
+    int start, kind;
+    guest_count = 0;
+    if (gt4_coop_race_role() == 1 && seeded) race_seed = seed;
+    else if (gt4_coop_role()) seed = race_seed, seeded = 1;
+    if (gt4_coop_race_role() == 2 && !gt4_coop_entry_get(0, &guest_count, &guest_laps, &start, &kind, spec)) guest_count = 0;
+}
+
+int gt4_coop_event_cars(int own) {
+    if (!gt4_coop_shared()) return own;
+    if (guest_count) return guest_count;
+    return own < GT4_GRID_MAX ? own + 1 : own;
+}
+
+void gt4_coop_event_field(char *course) {
+    int *list = *(int **)(course + 0x60);
+    char **car = (char **)list[2];
+    const int n = list[0], role = gt4_coop_race_role();
+    int i, count, laps, start, kind;
+    char spec[0x178];
+    if (!role) return;
+    if (role == 2) {
+        if (!guest_count) return; /* nothing came: this race is its own */
+        gt4_coop_entry_put(-1, n, I32(course, 0), I32(car[0], 0x3444), I32(car[0], 0x198), car[0] + 0x20);
+        I32(course, 0) = guest_laps;
+        for (i = 0; i < n; i++) {
+            char *c = i == 0 ? car[n - 1] : i == n - 1 ? car[0] : car[i];
+            if (!gt4_coop_entry_get(i, &count, &laps, &start, &kind, spec)) return;
+            I32(c, 0x3444) = start;
+            if (c == car[0]) continue; /* its own car as it is */
+            func_004452F8(c + 0x20, spec);
+            I32(c, 0x198) = kind;
+        }
+    } else {
+        for (i = 0; i < n; i++) gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), I32(car[i], 0x198), car[i] + 0x20);
+        if (!gt4_coop_entry_get(-1, &count, &laps, &start, &kind, spec)) return;
+        func_004452F8(car[n - 1] + 0x20, spec);
+        I32(car[n - 1], 0x198) = kind;
+    }
+    func_003C0700(course);
+    for (i = 0; i < n; i++) gt4_dbg("co-op: car %d starts %d", i, I32(car[i], 0x3444));
+}
+
 /* each frame, with the window the pointer lives on (input_natives.c) */
 void gt4_coop_menu(void *win) {
     static int frame;
@@ -50,15 +180,22 @@ void gt4_coop_menu(void *win) {
     char *page, *content = map, *f;
     float x, y, w, h, fx, fy;
     int gtmode;
+    char race[40];
     int where = 1; /* 0 no pointer to show, 1 a part of the picture, 2 a part of the map */
 
     map = 0;
     if (!gt4_coop_role()) return;
+    event_poll();
     page = cm_page(win);
     name = page && I32(page, 0x10) ? cm_sym_name(I32(page, 0x10)) : 0;
     /* (other projects have pages of the same names: the title's is a TopRoot as well) */
     f = name ? cm_project(page) : 0;
     gtmode = f && same(cm_module_name(f), "GTmodeProject");
+    if (name && same(name, "RaceEventRoot") && !held && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
+        hud[0] = 2;
+        ending = 1;
+    }
+    if (gtmode && gt4_coop_join(race, sizeof race)) join(race);
     if (!name) name = "";
     else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "AfterRoot")) {
         gt4_coop_place(dialog(name) ? "Dialog" : "title", 0.0f, 0.0f, 0); /* (a dialog is over some page) */

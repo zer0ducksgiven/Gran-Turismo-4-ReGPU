@@ -529,16 +529,15 @@ extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
 // The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
 extern "C" int gt4_coop_role(void); // coop_net.cpp
-extern "C" int gt4_grid_cars_host(void)
+extern "C" int gt4_coop_shared(void);
+// this player's own grid; a race shared with another player has one car more
+extern "C" int gt4_grid_own(void)
 {
-    if (gt4_coop_role())
-        return 7; // GT4's six and the other player
     char num[16];
     DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
-    if (n > 0 && n < sizeof num)
-        return atoi(num);
-    return int(GetSettings().gridCars);
+    return std::clamp(n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().gridCars), 6, 32);
 }
+extern "C" int gt4_grid_cars_host(void) { return gt4_grid_own() + (gt4_coop_role() ? 1 : 0); }
 
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the
 // game's own Options screen, read as each race is set up; GT4_LAP_MULTIPLIER for test runs.
@@ -558,7 +557,7 @@ static int RaceOption(const char* variable, uint32_t setting)
     DWORD n = GetEnvironmentVariableA(variable, num, sizeof num);
     return n > 0 && n < sizeof num ? atoi(num) : int(setting);
 }
-extern "C" int gt4_start_type(void) { return RaceOption("GT4_START_TYPE", GetSettings().startType); }
+extern "C" int gt4_start_type(void) { return gt4_coop_shared() ? 0 : RaceOption("GT4_START_TYPE", GetSettings().startType); }
 extern "C" int gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
 extern "C" int gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
 

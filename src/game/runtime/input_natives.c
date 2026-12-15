@@ -247,7 +247,7 @@ static void *NewEvent(int size, void *win, void *target, u32 vtbl, u32 stamp, fl
  * of the pad's button word against the copy kept at self+0x4C+idx*16. Returns 1 when anything
  * was posted / a pad was present. */
 void gt4_page_poll(char *focused); /* grid_list.c */
-void gt4_coop_menu(void *win);     /* coop_menu.c */
+void gt4_coop_menu(void *win);   /* coop_menu.c */
 int game_252A50(char *self, int idx, void *win, void *target) __asm__("_mButtonPressEvent__structor_0");
 int game_252A50(char *self, int idx, void *win, void *target)
 {

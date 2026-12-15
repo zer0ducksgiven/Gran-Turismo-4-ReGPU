@@ -100,6 +100,15 @@ extern "C" void func_00468710(Mat4 *, char *, f32);
 extern "C" s32 func_00468AF0(void *, char *, f32);
 extern "C" void *exception__structor_0(u32);
 
+/* GT4 port: an event shared with another player (runtime/coop_menu.c) */
+extern "C" int gt4_coop_role(void);
+extern "C" int gt4_coop_shared(void);
+extern "C" void gt4_coop_event_begin(void);
+extern "C" void gt4_coop_event_field(void *course);
+extern "C" void gt4_coop_event_page(const char *label, int cars);
+extern "C" void gt4_coop_event_over(void);
+extern "C" void gt4_coop_event_close(void);
+
 struct Guard {
     char pad[4];
     u32 a;
@@ -119,7 +128,11 @@ struct InfoObj {
 #define VCALL(r, off) { VEntry *e = (VEntry *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta); }
 #define VCALLI(r, off, arg) { VEntryI *e = (VEntryI *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta, (arg)); }
 
-extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+/* GT4 port: nonzero: run again, straight to the race (the field changed: the other player came or went) */
+static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+    int again = 0;
+    gt4_coop_event_begin();
+    const int shared = gt4_coop_shared();
     func_0010AF40(0);
     struct { Guard v; char pad[880]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
     Guard &guard = guard__gt4buf.v;
@@ -132,6 +145,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     Hud *mode = hud;
     Course *course = func_003B7850(&info.i);
     course->laps = gt4_career_laps(course->laps, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
+    gt4_coop_event_field(course);
     CAR(course)->f345C = D_00622F4C->f3D0;
     Run *run = (Run *)exception__structor_0(0x24100);
     RaceGTmode__structor_0(run);
@@ -152,12 +166,23 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     s32 flag = 0;
     s32 running = 1;
     do {
-        func_001141C8(run);
+        if (start) {
+            start = 0;
+            hud->f0 = 1;
+        } else {
+            if (gt4_coop_role()) gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), *(s32 *)course->p60);
+            func_001141C8(run);
+        }
         switch (mode->f0) {
         case 1:
             if (hud->f480 == 1) {
                 func_00114250(hud, run);
                 hud->f480 = 0;
+                break;
+            }
+            if (gt4_coop_shared() != shared) {
+                again = 1;
+                running = 0;
                 break;
             }
             func_0010F948(course);
@@ -178,6 +203,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             }
             hud->f46C = 1;
             hud->f480 = 1;
+            gt4_coop_event_over();
             break;
         case 14:
             func_0010F948(course);
@@ -252,4 +278,11 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
         Stats *s = &D_00622F4C->f348;
         s->f78 += guard.b;
     }
+    return again;
+}
+
+extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+    int start = 0;
+    while ((start = event_run(start, gt4_a0, gt4_a1, gt4_a2, gt4_a3)) != 0) {}
+    gt4_coop_event_close();
 }
