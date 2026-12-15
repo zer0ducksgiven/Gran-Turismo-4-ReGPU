@@ -73,7 +73,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 5 | Better 16:9 | Done | | Ultrawide too |
 | 6 | Remember 480p | Done | | Does not apply: we draw at any resolution |
 | 7 | Trigger sensitivity | **In** | | Throttle and Brake trigger rows (Quick, Linear, Gentle, Very gentle): a curve on each trigger's travel; works with Vspec off too |
-| 8 | Analogue or digital gauge in all views | S | | Gauge exists for the chase view |
+| 8 | Analogue or digital gauge in all views | Dropped | | Not needed: the Race gauge option already gives custom gauges (user, 2026-12-15) |
 | 9 | Global ASM and TCS setting | S | | Override the car setup when a race loads; not in licences or missions |
 | 10 | Turn off roof, bonnet and interior views | **In** | | GT4 has bumper (view 0), bonnet (1) and chase (2): Bumper, Bonnet and Chase view rows on the Cameras page; a view switched off gets its own Select press, and with the chase view off Ultracam takes its place |
 | 11 | Shift on R3 up/down | S | | Clashes with our right-stick look: make it a choice |
