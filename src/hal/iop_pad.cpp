@@ -456,7 +456,11 @@ uint16_t KeyboardButtons(int& steer)
     const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
     uint32_t keys = 0;
     const bool focused = Focused();
+    const bool typing = CoopTyping(); // (letters go to the co-op panel)
     for (size_t k = 0; k < count; k++)
+        if (typing && ((map[k].vk >= '0' && map[k].vk <= 'Z') || map[k].vk == VK_SPACE || map[k].vk == VK_BACK))
+            continue;
+        else
         if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
             keys |= 1u << map[k].bit;
     static uint32_t lastKeys = 0;
@@ -468,7 +472,7 @@ uint16_t KeyboardButtons(int& steer)
     if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
         pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();
-    if ((mouse & 1) && !PresenterGamePointerShown() && PresenterRaceMenuClick())
+    if ((mouse & 1) && !PresenterGamePointerShown() && PresenterRaceMenuClick() && !CoopPanelOpen())
         pressed |= 1u << 14; // left: Cross (with the menu pointer shown it clicks what is under it)
     if (mouse & 2)
         pressed |= 1u << 12; // right: Triangle (back)

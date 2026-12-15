@@ -8,6 +8,7 @@
 //                                     connection on one PC; delay is one way
 //   GT4_COOP_CUT=from,to             this copy sends nothing between these seconds of its run (a lost connection)
 //   GT4_COOP_NAME=name                what the other player sees this one called (Player 1 or 2 otherwise)
+//   GT4_COOP_ROOM=host:file           (or join:file) a session by a code, as from the panel; the file carries the code
 //   GT4_COOP_LOG=1                    the link's figures every five seconds
 //
 // Nothing is ever sent again: the cars are sent whole every step and the rest (who is ready, the start time,
@@ -30,12 +31,15 @@
 #include <vector>
 
 #include "hal/coop.h"
+#include "hal/coop_path.h"
+#include "hal/coop_room.h"
 #include "host/log.h"
+#include "host/settings.h"
 
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 4; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 5; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
@@ -148,6 +152,12 @@ struct Link
     int64_t resultAt = -100000; // a shared race just ended
     std::string result;
     std::string eventRace, eventName; // the race last invited to, its event in words
+    // a session by a code (coop_room.cpp, coop_path.cpp) in place of an address
+    bool room = false, running = false;
+    CoopLink state = CoopLink::Off;
+    std::string code, error;
+    std::string codeFile; // a test's
+    int64_t stateAt = 0, againAt = 0;
 };
 Link g;
 std::atomic<uint32_t> g_held{ 0 }; // the pad as last seen (CoopInput)
@@ -165,6 +175,8 @@ int64_t Ticks()
 
 void SendNow(const void* p, size_t n)
 {
+    if (g.room)
+        return PathSend(p, n);
     if (g.havePeer)
         sendto(g.s, static_cast<const char*>(p), int(n), 0, reinterpret_cast<const sockaddr*>(&g.peer), sizeof g.peer);
 }
@@ -190,6 +202,8 @@ void Send(const void* p, size_t n)
     g.out.push_back({ Ticks() + g.delay * 3 + extra, std::vector<uint8_t>(b, b + n) });
 }
 
+bool Alive() { return g.havePeer && g.peerSession && Ticks() - g.lastHeard < kLost; }
+
 Head MakeHead(Type t) { return { kMagic, g_version, uint8_t(t), uint8_t(g.role), g.session }; }
 
 bool Good(const Car& c, int id)
@@ -207,7 +221,7 @@ bool Good(const Car& c, int id)
 }
 
 // (g.m held)
-void Receive(const uint8_t* p, int n, const sockaddr_in& from)
+void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its path knows who sent it)
 {
     Head h;
     if (n < int(sizeof h))
@@ -225,7 +239,7 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from)
         }
         return;
     }
-    const bool same = g.havePeer && from.sin_addr.s_addr == g.peer.sin_addr.s_addr && from.sin_port == g.peer.sin_port;
+    const bool same = g.room || (g.havePeer && from.sin_addr.s_addr == g.peer.sin_addr.s_addr && from.sin_port == g.peer.sin_port);
     if (g.role == 2 && !same)
         return; // only the copy we joined
     if (g.role == 1 && !same)
@@ -345,6 +359,171 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from)
     }
 }
 
+// ---- A session by a code ----
+// (g.m held) the other copy as if never heard of
+void Forget()
+{
+    g.peerSession = 0;
+    g.haveTheirs = false;
+    g.samples.clear();
+    g.synced = false;
+    g.theirMenu = {};
+    g.out.clear();
+}
+void State(CoopLink s)
+{
+    if (g.state != s)
+        g.stateAt = Ticks();
+    g.state = s;
+}
+void Leave(const char* error = "")
+{
+    RoomLeave();
+    PathClose();
+    Forget();
+    g.room = g.havePeer = false;
+    g.role = 0;
+    g.code.clear();
+    g.theirs = {};
+    g.mine.invite = g.mine.joined = g.mine.declined = 0;
+    g.error = error;
+    State(CoopLink::Off);
+}
+const char* Refused(int status, bool host)
+{
+    switch (status)
+    {
+    case 404: return "There is no session with that code";
+    case 409: return "Somebody else has already joined that session";
+    case 412: return "Your friend has a different version of ReGPU";
+    case 429: return "Too many tries: wait a minute";
+    default: return host ? "No code to be had: the co-op service does not answer" : "The co-op service does not answer";
+    }
+}
+
+// (g.m held) each turn of the link's thread: what the room says, and what it is told
+void RoomWork()
+{
+    const int64_t now = Ticks();
+    std::string line;
+    while (g.room && RoomHear(line))
+    {
+        const size_t at = line.find(' ');
+        const std::string what = line.substr(0, at), rest = at == std::string::npos ? "" : line.substr(at + 1);
+        if (what == "room") // CODE - host|join STUN
+        {
+            g.code = rest.substr(0, 6);
+            PathRelayOnly(GetSettings().coopRelayOnly);
+            if (g.state == CoopLink::Calling)
+            {
+                PathOpen(rest.substr(rest.rfind(' ') + 1));
+                Log("co-op: in session %s as the %s", g.code.c_str(), g.role == 1 ? "host" : "guest");
+                State(g.role == 1 ? CoopLink::Waiting : CoopLink::Searching);
+                if (g.role == 1 && !g.codeFile.empty())
+                    if (HANDLE f = CreateFileA(g.codeFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); f != INVALID_HANDLE_VALUE)
+                    {
+                        DWORD put;
+                        WriteFile(f, g.code.data(), DWORD(g.code.size()), &put, nullptr);
+                        CloseHandle(f);
+                    }
+            }
+        }
+        else if (what == "go")
+        {
+            Log("co-op: both are in the session");
+            Forget();
+            g.havePeer = false;
+            PathGo(g.role == 1, rest);
+            State(CoopLink::Searching);
+        }
+        else if (what == "left" || what == "gone")
+        {
+            if (what == "gone" && Alive())
+                continue; // (the link lives on without its room)
+            Log("co-op: %s", what == "left" ? "the other player left the session" : "the session is gone");
+            g.havePeer = false;
+            g.haveTheirs = false;
+            if (g.role == 1 && what == "left")
+                State(CoopLink::Waiting);
+            else
+                RoomLeave(), State(CoopLink::Ended);
+        }
+        else if (what == "error")
+        {
+            const int status = atoi(rest.c_str());
+            Log("co-op: no session (%d)", status);
+            Leave(Refused(status, g.role == 1));
+        }
+        else if (what == "away")
+            Log("co-op: the code service is gone for now");
+        else
+            PathHear(what, rest);
+    }
+    if (!g.room)
+        return;
+    while (PathSays(line))
+        RoomSay(line);
+    if (PathReady())
+        g.havePeer = true;
+    if (g.state == CoopLink::Searching && Alive() && g.haveTheirs)
+    {
+        Log("co-op: playing with %s", g.theirs.name);
+        State(CoopLink::Linked);
+        g.againAt = now;
+    }
+    else if (g.state == CoopLink::Linked && !Alive())
+    {
+        Log("co-op: the link is lost");
+        State(CoopLink::Searching);
+        g.againAt = 0;
+    }
+    // a lost link, or none found after fifteen seconds: from the start
+    if (g.state == CoopLink::Searching && (g.againAt == 0 || (now - g.stateAt > 15 * 3000 && now - g.againAt > 15 * 3000)))
+    {
+        g.againAt = now;
+        if (g.theirs.name[0] || now - g.stateAt > 15 * 3000)
+            RoomSay("again");
+    }
+}
+
+// (g.m held) host, or join with a code
+void Run();
+void Begin(bool host, const std::string& code)
+{
+    Leave();
+    g.role = host ? 1 : 2;
+    g.room = true;
+    g.session = g.rng() | 1u;
+    g.mine.week = -1;
+    g.mine.busy = 1;
+    const std::string& name = GetSettings().coopName;
+    strncpy_s(g.mine.name, !name.empty() ? name.c_str() : host ? "Player 1" : "Player 2", _TRUNCATE);
+    if (const char* test = getenv("GT4_COOP_NAME"); test && *test)
+        strncpy_s(g.mine.name, test, _TRUNCATE);
+    State(CoopLink::Calling);
+    g.againAt = Ticks();
+    RoomOpen(host ? "host" : "join/" + code);
+    if (!g.running)
+        g.running = true, std::thread(Run).detach();
+}
+
+// a test's guest: the code from its file once it is there
+void JoinFromFile(std::string file)
+{
+    for (int i = 0; i < 1200; i++, Sleep(100))
+    {
+        char code[7] = "";
+        DWORD got = 0;
+        if (HANDLE f = CreateFileA(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); f != INVALID_HANDLE_VALUE)
+            (void)ReadFile(f, code, 6, &got, nullptr), CloseHandle(f);
+        if (got == 6)
+        {
+            std::lock_guard lock(g.m);
+            return Begin(false, code);
+        }
+    }
+}
+
 void Run()
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
@@ -353,11 +532,27 @@ void Run()
     {
         fd_set set;
         FD_ZERO(&set);
-        FD_SET(g.s, &set);
+        const SOCKET s = g.room ? SOCKET(PathSocket()) : g.s;
         timeval tv{ 0, 1000 };
-        const bool any = select(0, &set, nullptr, nullptr, &tv) > 0;
+        bool any = false;
+        if (s == INVALID_SOCKET)
+            Sleep(10);
+        else
+        {
+            FD_SET(s, &set);
+            any = select(0, &set, nullptr, nullptr, &tv) > 0;
+        }
         std::lock_guard lock(g.m);
-        for (int k = 0; any && k < 64; k++)
+        if (g.running) // (by codes)
+        {
+            RoomWork();
+            if (!g.room)
+                continue;
+            uint8_t buf[2048];
+            for (int n; (n = PathReceive(buf, sizeof buf)) > 0;)
+                Receive(buf, n, {});
+        }
+        for (int k = 0; !g.room && any && k < 64; k++)
         {
             uint8_t buf[2048];
             sockaddr_in from{};
@@ -433,7 +628,23 @@ void Run()
 
 void Start()
 {
+    if (const char* sim = getenv("GT4_COOP_SIM"))
+        sscanf_s(sim, "%d,%d,%d", &g.delay, &g.jitter, &g.loss);
+    if (const char* cut = getenv("GT4_COOP_CUT"))
+        sscanf_s(cut, "%d,%d", &g.cutFrom, &g.cutTo);
+    g.log = getenv("GT4_COOP_LOG") != nullptr;
+    for (Car& c : g.cars)
+        c.time = kNone;
     const char* e = getenv("GT4_COOP");
+    if (const char* room = getenv("GT4_COOP_ROOM"); room && (!strncmp(room, "host", 4) || !strncmp(room, "join:", 5)))
+    {
+        std::lock_guard lock(g.m);
+        if (*room == 'j')
+            std::thread([file = std::string(room + 5)] { JoinFromFile(file); }).detach();
+        else
+            g.codeFile = room[4] == ':' ? room + 5 : "", Begin(true, "");
+        return;
+    }
     if (!e || !*e)
         return;
     std::string v(e), address = "127.0.0.1";
@@ -471,13 +682,6 @@ void Start()
     const char* name = getenv("GT4_COOP_NAME");
     strncpy_s(g.mine.name, name && *name ? name : g.role == 1 ? "Player 1" : "Player 2", _TRUNCATE);
     g.mine.week = -1;
-    for (Car& c : g.cars)
-        c.time = kNone;
-    if (const char* sim = getenv("GT4_COOP_SIM"))
-        sscanf_s(sim, "%d,%d,%d", &g.delay, &g.jitter, &g.loss);
-    if (const char* cut = getenv("GT4_COOP_CUT"))
-        sscanf_s(cut, "%d,%d", &g.cutFrom, &g.cutTo);
-    g.log = getenv("GT4_COOP_LOG") != nullptr;
     Ticks();
     g.mine.busy = 1;
     Log("co-op: %s, port %d%s", g.role == 1 ? "waiting for the other copy" : "joining", port, g.delay || g.jitter || g.loss ? ", simulated connection" : "");
@@ -495,7 +699,6 @@ int Role()
 
 int Now() { return int32_t(Ticks()) + (g.role == 2 ? g.offset.load() : 0); } // the starter's clock
 
-bool Alive() { return g.havePeer && g.peerSession && Ticks() - g.lastHeard < kLost; }
 }
 
 extern "C" int gt4_coop_role(void) { return Role(); } // 0 off, 1 the starter, 2 the guest
@@ -867,8 +1070,32 @@ extern "C" void gt4_coop_joining(const char* whyNot)
 static bool Invited()
 {
     const bool menus = Ticks() - g.menuAt < 3000 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
-    g.mine.busy = !menus || g.open;
+    g.mine.busy = !menus || g.open || CoopPanelOpen();
     return menus && !g.open && Alive() && g.haveTheirs && g.theirs.invite && g.theirs.invite != g.mine.declined && g.theirs.invite != g.accepted;
+}
+
+// (g.m held) the world map is there and nothing is over it
+static bool OnMap()
+{
+    const int64_t now = Ticks();
+    return now - g.menuAt < 1500 && now - g.raceAt > 1500 && !g.open && !g.dialog && !strcmp(g.menu.page, "TopRoot");
+}
+// (g.m held) what the panel shows of the link
+static CoopInfo Info()
+{
+    CoopInfo i;
+    i.link = g.state;
+    i.host = g.role == 1;
+    i.relayed = PathRelayed();
+    i.code = g.code, i.error = g.error, i.noRelay = PathNoRelay();
+    i.friendName = g.theirs.name;
+    i.rtt = g.rtt / 3;
+    return i;
+}
+void CoopPanelLook(CoopPanelView& v)
+{
+    std::lock_guard lock(g.m);
+    CoopPanelShow(Info(), v);
 }
 
 // The pad, before the game sees it (hal/iop_pad.cpp): Select opens the question, Cross and Circle answer it or the
@@ -877,11 +1104,38 @@ bool CoopInput(uint16_t pressed)
 {
     constexpr uint16_t kSelect = 1, kCircle = 0x2000, kCross = 0x4000;
     static bool swallow = false;
-    if (!g.role)
-        return false;
+    Role();
     const uint16_t down = uint16_t(pressed & ~g_held.exchange(pressed));
     std::lock_guard lock(g.m);
     const bool invited = Invited();
+    if (CoopPanelOpen())
+    {
+        if (!OnMap())
+            CoopPanelClose();
+        std::string arg;
+        switch (CoopPanelInput(Info(), pressed, down, arg))
+        {
+        case CoopAsk::Host: Begin(true, ""); break;
+        case CoopAsk::Join: Begin(false, arg); break;
+        case CoopAsk::Leave: Leave(); break;
+        case CoopAsk::Name:
+            GetSettings().coopName = arg;
+            SaveSettings({ { "coop_name", arg } }, "# co-op: what the other player sees this one called");
+            break;
+        case CoopAsk::RelayOnly:
+            GetSettings().coopRelayOnly = !GetSettings().coopRelayOnly;
+            SaveSettings({ { "coop_relay_only", GetSettings().coopRelayOnly ? "true" : "false" } }, "# co-op: always through the relay, so the other player's PC never sees this one's address");
+            break;
+        default: break;
+        }
+        return swallow = true;
+    }
+    if (!g.role)
+    {
+        if ((down & kSelect) && OnMap())
+            return CoopPanelToggle(), swallow = true;
+        return swallow = swallow && pressed;
+    }
     static int64_t asked = -100000; // when the question was last there
     if (g.ask && !invited && (g.open || !g.theirs.invite || Ticks() - asked > 3 * 3000)) // (a hitch does not take it away)
         g.ask = false;
@@ -903,6 +1157,8 @@ bool CoopInput(uint16_t pressed)
     }
     if (invited && !g.dialog && (down & kSelect))
         return g.ask = swallow = true;
+    if (g.room && !g.dialog && (down & kSelect) && OnMap())
+        return CoopPanelToggle(), swallow = true;
     if (pressed && (swallow || Ticks() - asked < 1200)) // (an answer to a question just gone is not for the menu under it)
         return swallow = true;
     return swallow = false;
@@ -985,8 +1241,22 @@ static const char* PageName(const char* page)
 
 bool CoopShow(CoopView& v)
 {
-    if (!g.role)
-        return false;
+    v.panel = CoopPanelOpen();
+    if (!g.role) // (a hint as the map comes up)
+    {
+        std::lock_guard lock(g.m);
+        static int64_t mapAt = 0;
+        static bool there = false;
+        const bool map = OnMap();
+        if (map && !there)
+            mapAt = Ticks();
+        there = map;
+        if (map && Ticks() - mapAt < 8 * 3000)
+            v.chip = "Select: co-op with a friend";
+        if (v.panel)
+            v.chip.clear();
+        return v.panel || !v.chip.empty();
+    }
     static float sx, sy; // the pointer shown, easing to the one last heard of
     static uint8_t swhere;
     static int64_t sat;
@@ -1013,7 +1283,11 @@ bool CoopShow(CoopView& v)
         v.banner = std::string("Waiting for ") + who + (g.theirs.joined == g.mine.invite ? "" : "'s answer") + "   Cross: start alone";
     if (!menu)
         return !v.banner.empty();
-    if (!here)
+    if (!here && g.room)
+        v.chip = g.state == CoopLink::Waiting ? "Waiting for your friend: code " + g.code.substr(0, 3) + " " + g.code.substr(3)
+                 : g.state == CoopLink::Ended ? std::string(*who ? who : "Your friend") + " has ended the session"
+                                              : std::string("Connecting") + (*who ? std::string(" to ") + who : "");
+    else if (!here)
         v.chip = g.haveTheirs ? std::string(who) + " has left" : g.role == 1 ? "Waiting for the other player" : "Looking for the other player";
     else
     {

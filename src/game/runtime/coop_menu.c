@@ -212,8 +212,7 @@ void gt4_coop_menu(void *win) {
     int where = 1; /* 0 no pointer to show, 1 a part of the picture, 2 a part of the map */
 
     map = 0;
-    if (!gt4_coop_role()) return;
-    event_poll();
+    event_poll(); /* (without co-op as well: the world map's page is what its panel opens on) */
     page = cm_page(win);
     name = page && I32(page, 0x10) ? cm_sym_name(I32(page, 0x10)) : 0;
     /* (other projects have pages of the same names: the title's is a TopRoot as well) */

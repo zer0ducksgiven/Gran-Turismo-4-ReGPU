@@ -2487,6 +2487,28 @@ void DrawCoop(ID3D12GraphicsCommandList* list)
     GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
     DrawCoopLine(list, chip, chipText, v.chip, false, scale, px, py, pw, ph);
     DrawCoopLine(list, banner, bannerText, v.banner, true, scale, px, py, pw, ph);
+    if (v.panel)
+    {
+        static OverlayPicture panel;
+        static std::vector<uint8_t> last;
+        CoopPanelView view;
+        CoopPanelLook(view);
+        uint32_t w, h;
+        std::vector<uint8_t> now;
+        CoopPanelCompose(scale, view, w, h, now);
+        if (!panel.have || now != last || w != panel.w || h != panel.h)
+        {
+            panel.px = now;
+            if (!UploadOverlay(list, panel, w, h))
+                return;
+            last.swap(now), panel.have = true;
+        }
+        if (panel.w > pw || panel.h > ph)
+            return;
+        const uint32_t x = px + (pw - panel.w) / 2, y = py + (ph - panel.h) / 2;
+        CoopPanelDrawn(float(x), float(y), scale);
+        return CopyOverlay(list, panel, bb, x, y);
+    }
     if (!v.pointer)
         return;
     if (!pointer.have || scale != pointer.scale || v.name != pointerName)

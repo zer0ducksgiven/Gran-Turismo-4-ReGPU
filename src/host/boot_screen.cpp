@@ -9,6 +9,7 @@
 // { magic, u32 -size, raw deflate }. Tex1: { "Tex1", ..., u16 textures @14, u16 transfers @16,
 // u32 their offsets @18 @1C }, a texture 0x28 bytes from its TEX0, a transfer { u32 data offset,
 // u16 dbp, u16 dbw, u16 w, u16 h } of PSMCT32 words into GS memory.
+#include "hal/coop.h"
 #include "boot_screen.h"
 
 #include <windows.h>
@@ -895,6 +896,73 @@ void CoopLineCompose(float scale, const char* text, bool large, uint32_t& w, uin
     PanelFrame(c, w, h, s);
     c.Fill(0, 0, 4 * s, float(h), kFriend, 1.0f);
     c.Text(text, (large ? 30 : 20) * s, (h - size) / 2 - size * 0.12f, size, FW_SEMIBOLD, 0, kWhite);
+}
+
+void CoopPanelCompose(float scale, const CoopPanelView& v, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale;
+    const float rowH = v.rowHeight * s, rowsEnd = v.rowsTop * s + float(v.rows.size()) * rowH;
+    w = uint32_t(std::lround(kCoopPanelWidth * s)), h = uint32_t(std::lround(rowsEnd + 72 * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    PanelFrame(c, w, h, s);
+    c.Fill(0, 0, 4 * s, float(h), kFriend, 1.0f);
+    const float rule[3] = { 70, 80, 100 }, sel[3] = { 30, 38, 56 }, slot[3] = { 24, 30, 44 };
+    c.Text("CO-OP", 22 * s, 14 * s, 24 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 2 * s);
+    c.Text(v.state.c_str(), w - 20 * s, 20 * s, 15 * s, FW_SEMIBOLD, 2, v.good ? kFriend : kGrey, 1.0f, 1 * s);
+    c.Text(v.about.c_str(), 22 * s, 50 * s, 18 * s, FW_NORMAL, 0, kGrey);
+    c.Fill(14 * s, 84 * s, w - 14 * s, 84 * s + std::max(1.0f, std::floor(s)), rule, 1.0f);
+    if (v.slots > 0) // a code: a box for each letter, three and three
+    {
+        const float box = 64 * s, gap = 10 * s, middle = 30 * s;
+        float x = (w - v.slots * box - (v.slots - 2) * gap - middle) / 2;
+        for (int i = 0; i < v.slots; i++)
+        {
+            c.Fill(x, 100 * s, x + box, 174 * s, slot, 1.0f);
+            if (i == v.mark)
+                c.Fill(x, 171 * s, x + box, 174 * s, kFriend, 1.0f);
+            if (size_t(i) < v.big.size())
+            {
+                const char t[2] = { v.big[size_t(i)], 0 };
+                c.Text(t, x + box / 2, 110 * s, 48 * s, FW_SEMIBOLD, 1, kWhite);
+            }
+            x += box + (i == v.slots / 2 - 1 ? middle : gap);
+        }
+    }
+    else if (v.mark >= 0) // a name
+    {
+        c.Fill(22 * s, 106 * s, w - 22 * s, 168 * s, slot, 1.0f);
+        float x = 36 * s;
+        for (size_t i = 0; i <= v.big.size(); i++)
+        {
+            const char t[2] = { i < v.big.size() ? v.big[i] : ' ', 0 };
+            const float tw = t[0] == ' ' ? 14 * s : float(TextWidth(t, 34 * s, FW_SEMIBOLD, 0));
+            if (int(i) == v.mark)
+                c.Fill(x, 160 * s, x + tw, 163 * s, kFriend, 1.0f);
+            if (t[0] != ' ')
+                c.Text(t, x, 116 * s, 34 * s, FW_SEMIBOLD, 0, kWhite);
+            x += tw + 2 * s;
+        }
+    }
+    for (size_t i = 0; i < v.rows.size(); i++)
+    {
+        const auto& r = v.rows[i];
+        const float y = v.rowsTop * s + float(i) * rowH;
+        const bool on = int(i) == v.selected;
+        if (on)
+        {
+            c.Fill(10 * s, y, w - 10 * s, y + rowH - 3 * s, sel, 1.0f);
+            c.Fill(10 * s, y, 13 * s, y + rowH - 3 * s, kFriend, 1.0f);
+        }
+        const float ty = y + (rowH - 3 * s) / 2 - 12 * s;
+        c.Text(r.label.c_str(), 24 * s, ty, 19 * s, on ? FW_SEMIBOLD : FW_NORMAL, 0, on ? kWhite : kGrey);
+        if (r.check)
+            TickBox(c, w - 24 * s - 17 * s, y + (rowH - 3 * s) / 2 - 8.5f * s, 17 * s, r.checked, on, s);
+        else if (!r.value.empty())
+            c.Text(r.value.c_str(), w - 24 * s, ty, 19 * s, FW_SEMIBOLD, 2, on ? kWhite : kGrey);
+    }
+    c.Text(v.note.c_str(), w / 2.0f, rowsEnd + 10 * s, 16 * s, FW_NORMAL, 1, kWhite);
+    c.Text(v.help.c_str(), w / 2.0f, rowsEnd + 42 * s, 14 * s, FW_NORMAL, 1, kDim);
 }
 
 void CoopPointerCompose(float scale, const char* name, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba, std::vector<RowSpan>& spans)

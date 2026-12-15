@@ -1,3 +1,4 @@
+#include "hal/coop.h"
 #include "presenter.h"
 
 #include <algorithm>
@@ -382,6 +383,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == VK_RETURN)
             return 0; // no beep on Alt+Enter
         break;
+    case WM_CHAR:
+        CoopChar(unsigned(wp));
+        return 0;
     case WM_KEYDOWN:
         if (wp == VK_F9 && !(lp & (1 << 30))) // (not a repeat)
         {
@@ -617,7 +621,7 @@ extern "C" int gt4_mouse_moved(float* u, float* v)
 {
     static uint32_t seen = 0;
     const uint32_t moves = g_mouseMoves;
-    if (moves == seen || !g_p.width || !g_p.height)
+    if (moves == seen || !g_p.width || !g_p.height || CoopPanelOpen())
         return 0;
     seen = moves;
     const uint32_t xy = g_mouseXY;
@@ -651,7 +655,14 @@ extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 // A race menu draws no pointer of its own: the Windows arrow shows there even while the menu UI
 // behind the race (GT Mode) says it draws one.
 static bool RaceMenuActive() { return GetTickCount64() - g_raceMenuAt < 250; }
-bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive(); }
+bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive() && !CoopPanelOpen(); }
+// Where the mouse is in the window, in pixels, while it drives the menus
+bool PresenterMouseAt(float& x, float& y)
+{
+    const uint32_t xy = g_mouseXY;
+    x = float(int16_t(xy & 0xFFFF)), y = float(int16_t(xy >> 16));
+    return g_mouseMode;
+}
 bool PresenterRaceMenuClick() { return !RaceMenuActive() || !g_mouseMode || g_raceMenuOver; }
 bool PresenterRaceMenuUp() { return RaceMenuActive(); }
 
@@ -680,7 +691,7 @@ std::atomic<bool> g_nativeClick{};
 
 extern "C" int gt4_mouse_left_held()
 {
-    return int(g_mouseButtons & 1);
+    return CoopPanelOpen() ? 0 : int(g_mouseButtons & 1);
 }
 
 // Whether the widget under the pointer takes the left button as the UI's mouse button
