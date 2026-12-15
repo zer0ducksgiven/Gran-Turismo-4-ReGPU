@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force "$payload\fonts", "$payload\docs", $dist | O
 
 Copy-Item $exe $payload
 Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
-Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example" "$payload\docs"
+Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\event.ini.example" "$payload\docs"
 Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 camera (MIT: the notice goes along)
 
 # The launcher, self-contained (no .NET to install). A framework-dependent publish beside it says which of its files are

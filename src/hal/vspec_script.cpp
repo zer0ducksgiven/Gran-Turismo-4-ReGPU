@@ -8,12 +8,13 @@
 #include <vector>
 
 #include "hal/disc_volume.h"
+#include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
 namespace
 {
-enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
+enum Op : uint8_t { kArrayPush = 0, kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
 
 // the operands of ops 0..36: u u32, s string, p a u32 count of strings, c code, b u8
 const char* const kOperands[37] = { "u", "", "s", "s", "s", "s", "u", "sp", "", "u", "sc", "ps", "u", "u", "u", "u", "u", "s", "u", "u", "sc", "p", "", "", "", "u", "", "b",
@@ -308,6 +309,84 @@ bool MakersAToZ(std::string& d)
     });
 }
 
+// Mod events (src/hal/mod_events.cpp): the halls' lists of EventData with ours at their ends. A list is an array of its own,
+//   BeginnerHallEvents = [BeginnerHallEvents[0], ..., EventInfo("am_zzmy_cupx_0000")];
+// made once AllEvents has the game's: the game's completion goes by AllEvents, and so leaves ours out.
+std::vector<std::string> g_lines; // (what Insert's function gives)
+std::vector<std::string> Lines(uint32_t, uint32_t) { return g_lines; }
+
+// the operands of the first variable a function pushes with that path
+std::string Variable(const std::string& d, const Function& f, const std::string& path)
+{
+    for (const Instruction& i : f.list)
+        if (i.op == kVariablePush && !d.compare(i.operands, path.size(), path))
+            return d.substr(i.operands, path.size() + 4);
+    return {};
+}
+std::string Own(const char* name) { return Word(2) + Text(name) + Text(name); }
+std::string OfEvents(const char* name) { return Word(3) + Text("EventData") + Text(name) + Text(std::string("EventData::") + name); }
+
+bool EventLists(std::string& d)
+{
+    Function root;
+    if (!Find(d, "", "BeginnerHallEvents", root))
+        return false;
+    const std::string info = Variable(d, root, Own("EventInfo"));
+    size_t at = 0;
+    while (at < root.list.size() && !(root.list[at].op == kStaticDefine && !d.compare(root.list[at].operands, 11, Text("AllEvents"))))
+        at++;
+    while (++at < root.list.size() && root.list[at - 1].op != kPop)
+        ;
+    if (info.empty() || at >= root.list.size())
+        return false;
+    g_lines.clear();
+    for (const hal::ModEventList& l : hal::ModEventsLists())
+    {
+        const std::string list = Variable(d, root, Own(l.list.c_str()));
+        uint32_t had = 0; // how many the game's has: what its array takes, the first after it
+        for (size_t i = 0; i < root.list.size() && !list.empty() && !had; i++)
+            if (root.list[i].op == kVariablePush && !d.compare(root.list[i].operands, list.size(), list))
+                for (; i < root.list.size() && !had; i++)
+                    if (root.list[i].op == kArrayPush)
+                        memcpy(&had, &d[root.list[i].operands], 4);
+        if (list.empty() || !had)
+        {
+            Log("events: GT Mode has no list %s, its events are left out", l.list.c_str());
+            continue;
+        }
+        g_lines.push_back(Line(kVariablePush, list));
+        for (uint32_t i = 0; i < had; i++)
+            for (const std::string& line : { Line(kVariablePush, list), Line(kEval), Line(kIntConst, Word(i)), Line(kBinaryOperator, Text("[]")), Line(kEval) })
+                g_lines.push_back(line);
+        for (const std::string& code : l.codes)
+            for (const std::string& line : { Line(kVariablePush, info), Line(kEval), Line(kStringConst, Text(code)), Line(kCall, Word(1)), Line(kEval) })
+                g_lines.push_back(line);
+        for (const std::string& line : { Line(kArrayPush, Word(had + uint32_t(l.codes.size()))), Line(kAssign), Line(kPop) })
+            g_lines.push_back(line);
+    }
+    if (!Insert(d, root, at, Lines))
+        return false;
+    // the GT World Championship opens with the game's own Beginner and Professional events won: AllEvents[0] and [1]
+    for (uint32_t i = 0; i < 2; i++)
+    {
+        const std::string was = OfEvents(i ? "ProfessionalHallEvents" : "BeginnerHallEvents"), now = OfEvents("AllEvents");
+        Function f;
+        if (!Find(d, "canEntryGTWorldChamp", "pr_gtworld_1000", f))
+            return false;
+        size_t k = 0;
+        while (k < f.list.size() && !(f.list[k].op == kVariablePush && !d.compare(f.list[k].operands, was.size(), was)))
+            k++;
+        if (k + 1 >= f.list.size() || f.list[k + 1].op != kEval)
+            return false;
+        g_lines = { Line(kIntConst, Word(i)), Line(kBinaryOperator, Text("[]")), Line(kEval) };
+        const size_t name = f.list[k].operands;
+        if (!Insert(d, f, k + 2, Lines))
+            return false;
+        d.replace(name, was.size(), now);
+    }
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -330,13 +409,14 @@ bool Same(const char* path, const char* file)
 
 bool hal::VspecFile(const char* path, std::string& text)
 {
-    if (!VspecOn())
+    const bool events = ModEventsAny() && Same(path, "projects/gtmode/gtmode.adc");
+    if (!VspecOn() && !events)
         return false;
     bool changed = false;
     text.clear();
     for (const Patch& p : kPatches)
     {
-        if (!Same(path, p.file))
+        if (!VspecOn() || !Same(path, p.file))
             continue;
         if (text.empty())
         {
@@ -346,6 +426,19 @@ bool hal::VspecFile(const char* path, std::string& text)
         const bool done = !text.empty() && p.apply(text);
         changed |= done;
         Log("vspec: %s: %s", p.what, done ? "in" : "the file is not as expected, left as it is");
+    }
+    if (events)
+    {
+        if (text.empty())
+        {
+            const std::vector<uint8_t> d = DiscVolumeFile("projects/gtmode/gtmode.adc");
+            text.assign(d.begin(), d.end());
+        }
+        std::string with = text;
+        const bool done = !with.empty() && EventLists(with);
+        if (done)
+            text.swap(with), changed = true;
+        Log("events: the halls' lists: %s", done ? "in" : "the script is not as expected, no mod events");
     }
     return changed;
 }

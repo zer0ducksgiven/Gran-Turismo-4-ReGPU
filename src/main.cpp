@@ -22,6 +22,7 @@
 #include "host/gs_renderer.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
+#include "hal/mod_events.h"
 #include "hal/music_pack.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
@@ -1271,6 +1272,12 @@ int wmain(int argc, wchar_t** argv)
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs
         hal::MusicPackStart(e && *e ? std::filesystem::path(e) : ExeDir() / "music");
     }
+#ifndef GT4_SPECII // GT4's own tables and scripts
+    {
+        const char* e = getenv("GT4_EVENTS_DIR"); // test runs: another folder of mod events
+        hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
+    }
+#endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini
         GetSettings().renderScale = std::clamp(float(atof(e)), 0.25f, 8.0f), Log("settings: render scale %.2f (GT4_RENDER_SCALE)", GetSettings().renderScale);
     if (const char* e = getenv("GT4_CLARITY")) // test runs: clarity and deflicker on or off (1/0)
