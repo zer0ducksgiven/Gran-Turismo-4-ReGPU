@@ -16,6 +16,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -493,4 +494,38 @@ extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
     const State& s = Get();
     const auto c = s.fileCopies.find(uint64_t(table) << 32 | key);
     return c == s.fileCopies.end() ? key : c->second;
+}
+
+// A tyre row's key for another grade of the same car's tyres. table is 25 (front) or 26 (rear); the rows are named after
+// the car and the grade: ft_civic_r_98_a is N1, then b N2, c N3, d to f S1 to S3, g to k the racing tyres, l dirt, m snow.
+// 0 when the car has no such grade, or when from is not 0 and not the grade of key.
+extern "C" unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to)
+{
+    if (table != 25 && table != 26)
+        return 0;
+    struct Tyres
+    {
+        Names names;
+        std::map<uint32_t, std::string> keys;
+    };
+    static const std::array<Tyres, 2> tyres = [] {
+        std::array<Tyres, 2> t;
+        for (int i = 0; i < 2; i++)
+        {
+            const Bytes d = hal::DiscVolumeFile((std::string(kDir) + (i ? "REARTIRE.idi" : "FRONTTIRE.idi")).c_str());
+            if (!ReadNames(d.data(), d.size(), t[i].names))
+                Log("vspec: no names for the tyres");
+            for (const auto& n : t[i].names)
+                t[i].keys.emplace(n.second, n.first);
+        }
+        return t;
+    }();
+    const Tyres& t = tyres[table - 25];
+    const auto own = t.keys.find(key);
+    if (own == t.keys.end() || own->second.size() < 2 || own->second[own->second.size() - 2] != '_' || (from && own->second.back() != from))
+        return 0;
+    std::string name = own->second;
+    name.back() = to;
+    const auto other = t.names.find(name);
+    return other == t.names.end() ? 0 : other->second;
 }

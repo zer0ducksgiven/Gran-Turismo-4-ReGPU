@@ -3,17 +3,20 @@
 //   "ADCH005", 0, code;  code = name, names, u32, u32, u32 count, instructions;  instruction = s32 line, u8 op, operands
 // An edit names the function it is in and what it expects to find there: a file that differs is left as it is.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "hal/disc_volume.h"
 #include "hal/vspec.h"
+#include "hal/vspec_used.h"
 #include "host/log.h"
 
 namespace
 {
-enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
+enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
 
 // the operands of ops 0..36: u u32, s string, p a u32 count of strings, c code, b u8
 const char* const kOperands[37] = { "u", "", "s", "s", "s", "s", "u", "sp", "", "u", "sc", "ps", "u", "u", "u", "u", "u", "s", "u", "u", "sc", "p", "", "", "", "u", "", "b",
@@ -282,6 +285,13 @@ bool ConfirmTheater(std::string& d)
     });
 }
 
+// The tip after a car is bought (GT4: "fitted with Medium Sports Tires"), for the tyres of src/game/runtime/vspec_car.c
+bool TyreTip(std::string& d)
+{
+    return SetString(d, "guide for tire", "Road cars now come on N3 Standard Tires, as they left the factory. Sports and Racing Tires have more grip "
+        "and are sold at the tuning shops. The 3 types of Standard Tires are all free. Rally cars come with a set of dirt tires and a set of snow tires.");
+}
+
 // The garage's maker list A to Z (GT4: the game's own order). A compare function goes into the garage's module, and the
 // list is sorted as initTunerMenu gets it: list.sort(vspecLabelLess), by the makers' labels
 bool MakersAToZ(std::string& d)
@@ -308,6 +318,66 @@ bool MakersAToZ(std::string& d)
     });
 }
 
+// A week's used cars, usedcar/US_used0000.adc to 0099: per lot "usedcar_00_carlist" and "color_00_carlist", two lists of
+// strings with one entry per car. Some of the everyday cars become cars of ours (vspec_used.h). The lists keep their
+// length and order, since the save remembers what was sold by its place.
+bool UsedCars(std::string& d, uint32_t week, int& swapped)
+{
+    Function f;
+    if (!Find(d, "", "UsedCarData", f))
+        return false;
+    const auto text = [&](const Instruction& i) { return d.substr(i.operands + 2, uint8_t(d[i.operands]) | uint8_t(d[i.operands + 1]) << 8); };
+    std::vector<size_t> cars[3], colours[3], *list = nullptr;
+    for (const Instruction& i : f.list)
+    {
+        if (i.op == kStaticDefine)
+        {
+            const std::string name = text(i);
+            list = nullptr;
+            for (int lot = 0; lot < 3; lot++)
+            {
+                const std::string n = "0" + std::to_string(lot) + "_carlist";
+                list = name == "usedcar_" + n ? &cars[lot] : name == "color_" + n ? &colours[lot] : list;
+            }
+        }
+        else if (i.op == kStringConst && list)
+            list->push_back(i.operands);
+    }
+    const auto string = [&](size_t at) { return text({ kStringConst, at }); };
+    struct Lot
+    {
+        const UsedCar* cars;
+        size_t count;
+    };
+    const Lot lots[3] = { { kUsed80s, std::size(kUsed80s) }, { kUsed90s, std::size(kUsed90s) }, { kUsedLate, std::size(kUsedLate) } };
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (int lot = 0; lot < 3; lot++)
+    {
+        if (cars[lot].size() != colours[lot].size())
+            return false;
+        size_t n = 0;
+        for (size_t i = 0; i < cars[lot].size() && n < lots[lot].count; i++)
+        {
+            const std::string was = string(cars[lot][i]);
+            if (std::none_of(std::begin(kUsedEveryday), std::end(kUsedEveryday), [&](const char* e) { return was == e; }))
+                continue;
+            uint32_t h = 2166136261u ^ week; // by the car and the week: the same week always has the same cars
+            for (const char c : was)
+                h = (h ^ uint8_t(c)) * 16777619u;
+            if ((h >> 16) % 2)
+                continue;
+            const UsedCar& car = lots[lot].cars[(week * 5 + n++) % lots[lot].count];
+            now.emplace_back(cars[lot][i], car.name);
+            now.emplace_back(colours[lot][i], std::to_string((h >> 20) % uint32_t(car.colours)));
+        }
+        swapped += int(n);
+    }
+    std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
+    for (const auto& s : now)
+        d.replace(s.first, 2 + string(s.first).size(), Text(s.second));
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -319,6 +389,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "A question before the Replay Theater", ConfirmTheater },
     { "projects/gtmode/gtmode.adc", "Garage makers A to Z", MakersAToZ },
     { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice },
+    { "projects/gtmode/gtmode.adc", "The tip about a new car's tyres", TyreTip },
 };
 
 bool Same(const char* path, const char* file)
@@ -346,6 +417,16 @@ bool hal::VspecFile(const char* path, std::string& text)
         const bool done = !text.empty() && p.apply(text);
         changed |= done;
         Log("vspec: %s: %s", p.what, done ? "in" : "the file is not as expected, left as it is");
+    }
+    const char* used = path ? strstr(path, "usedcar/") : nullptr;
+    if (used && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
+    {
+        const unsigned week = strtoul(used + 15, nullptr, 10);
+        const std::vector<uint8_t> d = DiscVolumeFile(used);
+        text.assign(d.begin(), d.end());
+        int swapped = 0;
+        changed = !text.empty() && UsedCars(text, week, swapped);
+        Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
     }
     return changed;
 }

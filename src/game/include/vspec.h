@@ -11,6 +11,10 @@ int gt4_vspec_table(const char *path, const void *data, int size);
 void gt4_vspec_table_copy(void *to);
 /* the key whose CARS/ (table 0) or RACES/ (35) file a row uses: its own, or for a row of ours the one it came from */
 unsigned gt4_vspec_file_key(unsigned table, unsigned key);
+/* the key of grade to ('a' N1 ... 'c' N3 ... 'l' dirt, 'm' snow) of the tyres key is of; 0 if none, or key is not grade from */
+unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to);
+/* a garage car has been made from the tables: its tyres by Vspec's rules (src/game/runtime/vspec_car.c) */
+void gt4_vspec_new_car(void *car, long long id);
 #ifdef __cplusplus
 }
 #endif

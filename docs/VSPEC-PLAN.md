@@ -94,9 +94,9 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 22 | Enter finished events with any car | M | F3 | |
 | 23 | Shorter "1,000 miles!", fewer repeat laps and races | Part | F1 | 1,000 miles is a third of its length; the rest to choose |
 | 24 | Changed tracks, prizes and entry rules in events | M | F1 | Edits are quick; choosing and testing them is the work |
-| 25 | Road cars start on road tyres | S | F1 | |
-| 26 | Dirt and snow tyres for rally cars | S | F1 | |
-| 27 | Used-car stock changes | S | F1 | Our own lists |
+| 25 | Road cars start on road tyres | S | F1 | **In.** N3 when a car enters the garage; S2 is then bought at the tune shop. Done to the car, not to the tables, so Arcade, licences, missions and rivals keep GT4's tyres |
+| 26 | Dirt and snow tyres for rally cars | S | F1 | **In.** The 32 race cars with dirt tyres among their parts own a set of each from the start |
+| 27 | Used-car stock changes | S | F1 | **In.** Our own choice of 54 older cars (src/hal/vspec_used.h); everyday cars make room about every other week |
 | 28 | Dealership discount weeks | M | F3 | Price must match in list, dialog and payment |
 | 29 | Prize-only cars can be bought once earned | M | F3 | |
 | 30 | Full Restoration (condition, mileage, engine) | M | F3 | Values are in the save; needs a new shop row |
