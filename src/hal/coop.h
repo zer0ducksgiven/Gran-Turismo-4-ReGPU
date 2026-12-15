@@ -15,3 +15,4 @@ struct CoopView
 bool CoopShow(CoopView& v);
 // The pad before the game sees it; true: the game sees nothing pressed
 bool CoopInput(uint16_t pressed);
+uint16_t CoopFriendButtons(); // GT4_COOP_JOIN=play: what a player would press who joins and races by themself

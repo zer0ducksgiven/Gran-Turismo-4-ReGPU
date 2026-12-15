@@ -908,6 +908,26 @@ bool CoopInput(uint16_t pressed)
     return swallow = false;
 }
 
+// A stand-in for the other player (tools/coop_play.ps1): past the title, then nothing on the map (the invitations are
+// accepted by themselves), Start on the event's page, and through its own results, replay and trophy
+uint16_t CoopFriendButtons()
+{
+    static const char* how = getenv("GT4_COOP_JOIN");
+    static const bool play = how && !strcmp(how, "play");
+    if (!play)
+        return 0;
+    constexpr uint16_t kStart = 8, kCross = 0x4000;
+    std::lock_guard lock(g.m);
+    const int64_t now = Ticks(), turn = now / (4 * 3000);
+    if (now % (4 * 3000) > 600) // a fifth of a second, every four
+        return 0;
+    if (now - g.menuAt < 1500)
+        return !strcmp(g.menu.page, "title") || (g.open && g.mine.joined && !g.waiting) ? kCross : 0;
+    if (g.mine.serial && g.mine.over == g.mine.serial)
+        return turn % 3 == 1 ? kStart : kCross;
+    return 0;
+}
+
 // ---- The menus (src/game/runtime/coop_menu.c) ----
 extern "C" void gt4_coop_place(const char* page, float x, float y, int where)
 {
