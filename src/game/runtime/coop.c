@@ -67,6 +67,9 @@ static int id_of(int i) /* this copy's car i in the starter's numbers, and back 
 }
 static int followed(int i) { return gt4_coop_race_role() == 2 ? i != 0 : i == g.count - 1; }
 
+/* a shared race is running: the frame loop (startup func_001016E8) then makes good every step it misses */
+int gt4_coop_racing(void) { return g.on; }
+
 /* a car whose speed must not set the computer cars' pace: the computer's, or one that follows */
 int gt4_coop_follows(int state) { return g.on && state == FOLLOWED; }
 

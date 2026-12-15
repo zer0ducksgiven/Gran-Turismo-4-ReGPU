@@ -186,6 +186,8 @@ cars on autodrive, render scale 1. How far a followed car was from where its new
 - The whole race ended the same on both: 3rd and 4th.
 - 3 s without the starter's data: the computer drives, then the cars are put back and the race goes on together.
 - 8 s: both race on alone to the end. The session links again by itself, the race does not.
-- A PC that cannot hold 60 fps (about 50 here, by accident) is the real weak point: 0.7-1.4 m off on both. Its race
-  clock falls behind. Not fixed.
+- A PC that cannot hold 60 fps was the real weak point: 0.7-1.4 m off on both, and with vsync on a 60 Hz screen 2 m on
+  average and 12 m at worst, as its race ran in slow motion. Fixed: a shared race owes every step it misses and makes it
+  good over the next frames (startup func_001016E8, catch_up). Now 4-12 cm, also at about 20 fps, with both slow, and on
+  the FX. A freeze of more than a fifth of a second is still lost time. Test switch: GT4_COOP_SLOW=ms[,spike,every].
 - Contact feel and how it looks to a player were not judged; only numbers and still pictures.

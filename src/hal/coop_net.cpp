@@ -854,6 +854,15 @@ extern "C" int gt4_coop_tune(float* stiffness, float* damping)
     return e ? sscanf_s(e, "%f,%f", stiffness, damping) : 0;
 }
 
+// GT4_COOP_SLOW=ms[,spike,every] (test runs): every frame of a shared race takes ms longer, every n-th one spike ms more
+extern "C" void gt4_coop_test_slow(void)
+{
+    static int ms = 0, spike = 0, every = 0, frame = 0;
+    static const int set = getenv("GT4_COOP_SLOW") ? sscanf_s(getenv("GT4_COOP_SLOW"), "%d,%d,%d", &ms, &spike, &every) : 0;
+    if (set > 0)
+        Sleep(DWORD(ms + (every > 0 && ++frame % every == 0 ? spike : 0)));
+}
+
 extern "C" void gt4_coop_note(int frame, int cars, float mean, float worst, float age)
 {
     if (g.log)
