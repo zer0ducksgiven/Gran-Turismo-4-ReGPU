@@ -760,6 +760,61 @@ extern "C" void gt4_pad_look(float* x, float* y)
     *y = float(int16_t(uint16_t(v >> 16))) / 32767.0f;
 }
 
+// The player's view number while driving (func_0033EAB8's override, once a picture), and when it came
+std::atomic<int> g_raceView{ -1 };
+std::atomic<uint64_t> g_raceViewAt{ 0 };
+extern "C" void gt4_race_view(int view)
+{
+    if (g_raceView.exchange(view) != view)
+        Log("pad: race view %d", view);
+    g_raceViewAt = GetTickCount64();
+}
+
+// The view cycle's trims (gt4.ini race_view_*): while driving, a view switched off gets a Select press
+// of its own, short and spaced so the game sees each, until an allowed one is up. GT4's chase view off
+// with Ultracam on: Ultracam comes up in its place instead. Nothing when every view is off.
+void SkipViews(uint16_t& pressed)
+{
+    static int pressFor = 0;
+    static bool releasing = false; // the player's Select masked for a poll first, so the game sees a new press
+    static uint64_t nextAt = 0;
+    static int leaving = -1, lastView = -1; // the view the player's last Select press left
+    static bool selectWas = false;
+    const int view = g_raceView.load();
+    if (view != lastView)
+        leaving = -1, lastView = view;
+    if ((pressed & 1) && !selectWas)
+        leaving = view;
+    selectWas = pressed & 1;
+    if (releasing)
+    {
+        pressed &= uint16_t(~1u), releasing = false, pressFor = 2;
+        return;
+    }
+    if (pressFor > 0)
+    {
+        pressed |= 1, pressFor--;
+        return;
+    }
+    const auto& s = GetSettings();
+    const uint64_t now = GetTickCount64();
+    if (!Driving() || ChaseActive() || view < 0 || view > 2 || s.raceViews[view] || now - g_raceViewAt.load() > 300 || view == leaving)
+        return;
+    if (!s.raceViews[0] && !s.raceViews[1] && !s.raceViews[2] && !(s.chase.inCycle))
+        return;
+    if (view == 2 && s.chase.inCycle)
+    {
+        if (ChaseSelectPressed())
+            Log("pad: the chase view is off: Ultracam in its place");
+        return;
+    }
+    if (now < nextAt)
+        return;
+    nextAt = now + 250;
+    Log("pad: race view %d is off: on to the next", view);
+    pressed &= uint16_t(~1u), releasing = true;
+}
+
 // The chase camera (chase_camera.cpp): Select while driving with GT4's chase view up turns it on (the
 // game does not see that press); Select in the race pause menu opens its settings page, which then
 // takes the pad (the game sees nothing pressed until every button is let go after it shuts).
@@ -836,6 +891,8 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0xFF;
     if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
+    if (socket == 0)
+        SkipViews(pressed);
     if (socket == 0)
     {
         g_lastPressed = pressed, g_lastRightY = sticks[1];

@@ -80,6 +80,9 @@ struct Settings
     // trigger_response_left / _right = 0.5..3: how a controller trigger's travel becomes its pressure, travel^this
     // (1 linear; above 1 gentler at first, finer throttle or brake control; below 1 quicker)
     float triggerResponse[2] = { 1.0f, 1.0f }; // L2, R2
+    // race_view_bumper / _bonnet / _chase: GT4's race views (its numbers 0, 1, 2) in the change-view cycle.
+    // One switched off is passed over; with the chase view off, Ultracam (if on) takes its place.
+    bool raceViews[3] = { true, true, true };
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital

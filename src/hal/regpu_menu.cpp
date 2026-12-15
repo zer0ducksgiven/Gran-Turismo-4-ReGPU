@@ -152,6 +152,12 @@ const std::vector<Page>& Pages()
           {
               { "GT3 camera", "The chase view follows the car loosely in corners, as GT3's did.", "gt3_camera", [] { return double(S().gt3Camera); },
                 [](double v) { S().gt3Camera = v != 0; }, kOnOff },
+              { "Bumper view", "In the view cycle: the view from the front bumper.", "race_view_bumper", [] { return double(S().raceViews[0]); },
+                [](double v) { S().raceViews[0] = v != 0; }, kOnOff },
+              { "Bonnet view", "In the view cycle: the view over the bonnet.", "race_view_bonnet", [] { return double(S().raceViews[1]); },
+                [](double v) { S().raceViews[1] = v != 0; }, kOnOff },
+              { "Chase view", "In the view cycle: GT4's chase view. Off, Ultracam takes its place if it is on.", "race_view_chase",
+                [] { return double(S().raceViews[2]); }, [](double v) { S().raceViews[2] = v != 0; }, kOnOff },
               { "Ultracam", "A close chase view, after GT4's own when you change view.", "chase_camera", [] { return double(S().chase.inCycle); },
                 [](double v) { S().chase.inCycle = v != 0; }, kOnOff },
               { "Look around", "Turns the race camera with the right stick.", "look_camera", [] { return double(S().lookCamera); }, [](double v) { S().lookCamera = v != 0; }, kOnOff },
