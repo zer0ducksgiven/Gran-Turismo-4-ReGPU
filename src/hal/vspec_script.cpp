@@ -884,6 +884,21 @@ bool AboutInCarView(std::string& d)
             { Line(kVariablePush, Word(2) + Text("current_car") + Text("current_car") + Word(8)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) }, true);
     }, 2);
 }
+// The sheet with a car's data (buying, selling and the garage's): the engine's name in the empty half of its heading "Engine"
+//   Pane::VBox::Line0::td.text = main::menu::MUtility::GetFormatString("@engine", cg.getCarLabel());  ...td.adjustScale();
+bool EngineOnSheet(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "getCatEngineCam", f))
+        return false;
+    const size_t at = After(d, f, kStringConst, Text("Engine"), kPop); // past  Line0::th.text = ...;
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t slot, uint32_t) {
+        const std::string eval = Line(kEval), td = Line(kVariablePush, Path({ "Pane", "VBox", "Line0", "td" }, slot));
+        return Lines{ td, eval, Line(kAttributePush, Text("text")), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@engine")),
+            Local("cg", 2), eval, Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kAssign), Line(kPop),
+            td, eval, Line(kAttributePush, Text("adjustScale")), eval, Line(kCall, Word(0)), eval, Line(kPop) };
+    }, 2);
+}
 
 struct Patch
 {
@@ -908,6 +923,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },
+    { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },

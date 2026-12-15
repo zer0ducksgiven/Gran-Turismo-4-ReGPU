@@ -26,6 +26,7 @@
 
 #include "hal/disc_volume.h"
 #include "hal/vspec_about.h"
+#include "hal/vspec_engines.h"
 #include "hal/vspec_tables.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -464,27 +465,50 @@ std::string InLines(const char* text, int most)
     }
     return out;
 }
+// a label among labels with a space between
+bool Among(const char* labels, const char* label)
+{
+    const size_t n = strlen(label);
+    for (const char* at = strstr(labels, label); at; at = strstr(at + 1, label))
+        if ((at == labels || at[-1] == ' ') && (!at[n] || at[n] == ' '))
+            return true;
+    return false;
+}
+}
+
+// the maker's name for a car's engine ("" when none is known)
+extern "C" const char* gt4_vspec_engine(const char* label)
+{
+    if (label && *label && hal::VspecOn())
+        for (const CarEngine& e : kEngines)
+            if (Among(e.cars, label))
+                return e.code;
+    return "";
 }
 
 // what Vspec says of a car, in one line for the bottom of a page or in lines for the game's message window ("" when nothing)
 extern "C" const char* gt4_vspec_about(const char* label, int lines)
 {
-    const size_t n = label ? strlen(label) : 0;
-    if (!n || !hal::VspecOn())
+    if (!label || !*label || !hal::VspecOn())
         return "";
     for (const CarAbout& a : kAbout)
-        for (const char* at = strstr(a.cars, label); at; at = strstr(at + 1, label))
-            if ((at == a.cars || at[-1] == ' ') && (!at[n] || at[n] == ' '))
+        if (Among(a.cars, label))
+        {
+            if (!lines)
+                return a.line;
+            static std::map<std::string, std::string> texts; // (an entry never moves)
+            const char* engine = gt4_vspec_engine(label);
+            std::lock_guard guard(g_lock);
+            std::string& s = texts[label];
+            if (s.empty())
             {
-                if (!lines)
-                    return a.line;
-                static std::map<const char*, std::string> texts; // (an entry never moves)
-                std::lock_guard guard(g_lock);
-                std::string& s = texts[a.text];
-                if (s.empty())
-                    s = InLines(a.text, 800);
-                return s.c_str();
+                s = InLines(a.text, 800);
+                const bool room = std::count(s.begin(), s.end(), '\n') < 15; // the window holds 17 lines
+                if (*engine)
+                    s = "Engine: " + std::string(engine) + (room ? "\n\n" : "\n") + s;
             }
+            return s.c_str();
+        }
     return "";
 }
 

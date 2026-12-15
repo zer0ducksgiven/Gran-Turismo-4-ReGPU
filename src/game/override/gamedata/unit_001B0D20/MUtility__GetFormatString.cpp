@@ -59,15 +59,16 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         v_s1 = func_00314AD8(buf0[0]);
         func_00312318(buf0, 0x2);
         p_s2 = buf1;
-        /* GT4 port: "@owned", "@about" or "@aboutlines" with a car's label, from Vspec's scripts (src/hal/vspec_script.cpp) */
+        /* GT4 port: "@owned", "@engine", "@about" or "@aboutlines" with a car's label, from Vspec's scripts (src/hal/vspec_script.cpp) */
         const char *owned = 0;
         s32 lines = !strcmp((const char *)v_s1, "@aboutlines");
         s32 about = lines || !strcmp((const char *)v_s1, "@about");
-        if (about || !strcmp((const char *)v_s1, "@owned")) {
+        s32 engine = !strcmp((const char *)v_s1, "@engine");
+        if (about || engine || !strcmp((const char *)v_s1, "@owned")) {
             const char *label;
             func_00312370(buf0, arg2 + 0x4);
             label = (const char *)func_00314AD8(buf0[0]);
-            owned = about ? gt4_vspec_about(label, lines) : gt4_vspec_owned(label);
+            owned = about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
             func_00312318(buf0, 0x2);
         } else {
             func_002FC8C8(buf0, arg2 + 0x4);
