@@ -513,7 +513,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 
 - A car bought in your colour keeps it, also when you take the file away: the folder's `numbers.txt` remembers it. Keep
   that file with your save. Without it the car shows its first paint, or another of yours.
-- **Don't take a save with such a car to an older ReGPU, a PS2 or PCSX2:** GT4 itself stops on a paint number it doesn't
+- **Don't take a save with such a car, or a replay of it, to an older ReGPU, a PS2 or PCSX2:** GT4 itself stops on a paint number it doesn't
   know. Sell the car first.
 - Cars with a single paint (about 200, most of them race cars) can't have more, and a race car whose paints are whole
   liveries takes a new colour less well.
