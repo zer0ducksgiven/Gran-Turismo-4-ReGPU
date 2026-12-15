@@ -4,7 +4,7 @@ Working codename: **Vspec**. Written 2026-12-14. Status 2026-12-15: started, on 
 Everything is behind one switch, `vspec` in gt4.ini (off by default; Options > ReGPU > Enhancements > Vspec).
 
 What runs so far: the table overlay (F1: `src/hal/vspec.cpp`, our edits in `vspec_tables.h`), a patcher for GT4's menu scripts and
-layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 12, 20, 21 and the 1,000 miles part of 23.
+layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 12, 20, 21, 55, 56 and the 1,000 miles part of 23.
 
 Goal: one build (our native port of retail 1.01, SCUS-97328) that does what Spec II 1.10 does, so that the
 separate `gt4pc-specii.exe` can be dropped. This replaces the advice in SPEC-II-PLAN.md sections 2 and 6.
@@ -78,7 +78,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 10 | Turn off roof, bonnet and interior views | S | | Skip them in our view cycle |
 | 11 | Shift on R3 up/down | S | | Clashes with our right-stick look: make it a choice |
 | 12 | Arcade lap limit of 99 | **In** | | GT4 stops at 50. Options > Arcade and 2 Player |
-| 13 | Power limits include the exact value | S | | One comparison |
+| 13 | Power limits include the exact value | S | | The script's check compares PS (`getViolatedRegulatoin`); find where rounding refuses an exact match before changing it |
 | 14 | No bumper-camera lean, no crash blur | S | | |
 | 15 | Wider Monitor sliders, hidden options shown | S | | Our Options work already changes these lists |
 | 16 | More menu languages | L | F5 | Text from the user's PAL disc; fonts and layout to check |
@@ -88,7 +88,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 |---|---|---|---|---|
 | 17 | All Arcade cars and tracks from the start | Done | | A launcher cheat per card; check that Citta di Aria races |
 | 18 | Pass licences without driving | Done | | Launcher cheat; add missions (S) |
-| 19 | Start with 10,000 Cr | S | | |
+| 19 | Start with 10,000 Cr | S | | Not in the scripts: the new-game money is set in native code |
 | 20 | Extreme Events at International B, Endurance at 20% | **In** | | The refusal messages too, in English |
 | 21 | Rigidity Refresher at 25% of value, 35,000 cap | **In** | | Of the price the car sells for; the cap and a completed purchase are not tested |
 | 22 | Enter finished events with any car | M | F3 | |
@@ -146,8 +146,8 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 52 | L1/R1 jump by 10 | S | | |
 | 53 | Fixed car names and spacing | S | F1 | |
 | 54 | Gear chart lines at 100 km/h | S | | |
-| 55 | Confirm before Replay Theater | S | | |
-| 56 | Makers A to Z in the garage | S | | |
+| 55 | Confirm before Replay Theater | **In** | | GT4's own yes/no dialog; OK and Cancel both tested |
+| 56 | Makers A to Z in the garage | **In** | | GT4 orders them by maker number; sorted by label, which matches the names but for a few makers |
 | 57 | Version text, week number, extra Home details | S | F3 | |
 | 58 | Mark cars already owned in dealers | M | F3 | |
 | 59 | Count and share of distinct cars owned | S | F3 | |

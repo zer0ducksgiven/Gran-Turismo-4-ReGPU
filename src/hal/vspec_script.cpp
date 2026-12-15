@@ -13,7 +13,7 @@
 
 namespace
 {
-enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kPop = 24, kSetState = 27, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
+enum Op : uint8_t { kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNop = 23, kPop = 24, kSetState = 27, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
 
 // the operands of ops 0..36: u u32, s string, p a u32 count of strings, c code, b u8
 const char* const kOperands[37] = { "u", "", "s", "s", "s", "s", "u", "sp", "", "u", "sc", "ps", "u", "u", "u", "u", "u", "s", "u", "u", "sc", "p", "", "", "", "u", "", "b",
@@ -192,6 +192,49 @@ bool SetCode(std::string& d, const char* function, const char* known, Op op, uin
     return true;
 }
 
+// lines put in a function before its instruction at, jumps moved to match; with slot, *slot is a variable slot of its own
+// for them (a function's u32 before the one before its instruction count says how many it has), and lines() gets it
+bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::string> (*lines)(uint32_t slot, uint32_t at))
+{
+    if (at > f.list.size())
+        return false;
+    uint32_t slots;
+    memcpy(&slots, &d[f.count - 8], 4);
+    const std::vector<std::string> code = lines(slots, uint32_t(at));
+    const uint32_t n = uint32_t(code.size());
+    for (const Instruction& i : f.list)
+        if (i.op == kJump || i.op == kJumpNotZero || i.op == kJumpZero || i.op == kLogicalAnd || i.op == kLogicalOr || i.op == kTryCatch)
+        {
+            uint32_t to;
+            memcpy(&to, &d[i.operands], 4);
+            if (to >= at)
+                to += n, memcpy(&d[i.operands], &to, 4);
+        }
+    std::string bytes;
+    for (const std::string& l : code)
+        bytes += l;
+    d.insert(at < f.list.size() ? f.list[at].operands - 5 : f.end, bytes);
+    const uint32_t count = uint32_t(f.list.size()) + n, more = slots + 1;
+    memcpy(&d[f.count], &count, 4);
+    memcpy(&d[f.count - 8], &more, 4);
+    return true;
+}
+bool Prepend(std::string& d, const char* function, const char* known, std::vector<std::string> (*now)(uint32_t slot, uint32_t at))
+{
+    Function f;
+    return Find(d, function, known, f) && Insert(d, f, 0, now);
+}
+// the instruction after the first one of that op with operand text, then the first of op after it
+size_t After(const std::string& d, const Function& f, Op op, const std::string& operands, Op then)
+{
+    size_t i = 0;
+    while (i < f.list.size() && !(f.list[i].op == op && !d.compare(f.list[i].operands, operands.size(), operands)))
+        i++;
+    while (++i < f.list.size() && f.list[i - 1].op != then)
+        ;
+    return i;
+}
+
 uint32_t Bits(float v)
 {
     uint32_t b;
@@ -228,6 +271,43 @@ bool RefresherPrice(std::string& d)
         return c;
     });
 }
+// "Go to the Replay Theater?" before it opens (GT4 goes straight there): the game's own yes/no dialog, as its memory card
+// questions use it; No returns as a cancelled choice does
+bool ConfirmTheater(std::string& d)
+{
+    return Prepend(d, "onActivate", "load_replay", [](uint32_t slot, uint32_t) {
+        return std::vector<std::string>{ Line(kVariablePush, Word(2) + Text("openConfirmDialog") + Text("openConfirmDialog") + Word(slot)), Line(kEval),
+            Line(kVariablePush, Word(1) + Text("context") + Word(0)), Line(kEval), Line(kIntConst, Word(1)), Line(kStringConst, Text("Go to the Replay Theater?")),
+            Line(kCall, Word(3)), Line(kEval), Line(kJumpZero, Word(10)), Line(kJump, Word(13)), Line(kIntConst, Word(2)), Line(kPop), Line(kSetState, std::string(1, 1)) };
+    });
+}
+
+// The garage's maker list A to Z (GT4: the game's own order). A compare function goes into the garage's module, and the
+// list is sorted as initTunerMenu gets it: list.sort(vspecLabelLess), by the makers' labels
+bool MakersAToZ(std::string& d)
+{
+    Function root, menu;
+    const std::string module = Word(3) + Text("GTmodeProject") + Text("GarageRoot") + Text("GTmodeProject::GarageRoot");
+    if (!Find(d, "", "GTmodeProject::GarageRoot", root) || !Find(d, "initTunerMenu", "pickupTuner", menu))
+        return false;
+    const size_t sortAt = After(d, menu, kAttributePush, Text("pickupTuner"), kPop), defineAt = After(d, root, kModuleDefine, module, kNop);
+    if (sortAt >= menu.list.size() || defineAt >= root.list.size())
+        return false;
+    // (the menu's function comes after the module's start, so it is changed first: the root's insertion moves it)
+    return Insert(d, menu, sortAt, [](uint32_t slot, uint32_t) {
+        const auto local = [](const char* name, uint32_t s) { return Line(kVariablePush, Word(1) + Text(name) + Word(s)); };
+        return std::vector<std::string>{ local("list", 4), Line(kEval), Line(kAttributePush, Text("sort")), Line(kEval),
+            Line(kVariablePush, Word(2) + Text("vspecLabelLess") + Text("vspecLabelLess") + Word(slot)), Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kPop) };
+    }) && Find(d, "", "GTmodeProject::GarageRoot", root) && Insert(d, root, After(d, root, kModuleDefine, module, kNop), [](uint32_t, uint32_t) {
+        const auto arg = [](const char* name, uint32_t s) { return Line(kVariablePush, Word(1) + Text(name) + Word(s)); };
+        std::string code = Text("_tmp_gtmode.ad") + Word(2) + Text("a") + Text("b") + Word(3) + Word(2) + Word(8);
+        for (const std::string& l : { arg("a", 0), Line(kEval), arg("b", 1), Line(kEval), Line(kBinaryOperator, Text("<")), Line(kPop), Line(kSetState, std::string(1, 1)),
+                 Line(kSetState, std::string(1, 1)) })
+            code += l;
+        return std::vector<std::string>{ Line(kFunctionDefine, Text("vspecLabelLess") + code) };
+    });
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -236,6 +316,8 @@ struct Patch
 constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Extreme Events at International B", ExtremeAtInternationalB },
     { "projects/gtmode/gtmode.adc", "Endurance events at 20%", EnduranceAt20 },
+    { "projects/gtmode/gtmode.adc", "A question before the Replay Theater", ConfirmTheater },
+    { "projects/gtmode/gtmode.adc", "Garage makers A to Z", MakersAToZ },
     { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice },
 };
 
