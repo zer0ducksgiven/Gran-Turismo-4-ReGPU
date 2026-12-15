@@ -34,6 +34,8 @@ extern void gt4_coop_race_begin(int cars);
 extern void gt4_coop_send(const void *cars, int count);
 extern int gt4_coop_take(int id, void *out);
 extern int gt4_coop_tune(float *stiffness, float *damping);
+extern void gt4_coop_result(int place, int friend_won);
+extern int gt4_coop_over(int place);
 extern void gt4_coop_note(int frame, int cars, float mean, float worst, float age);
 extern void func_0036BEB8(void *car, int gear);
 extern float func_00348800(float);
@@ -50,6 +52,7 @@ static struct {
     float accel[GT4_GRID_MAX][3];     /* own cars' accelerations, smoothed */
     float sum, worst, age;
     int hard, ram;                    /* test runs: GT4_COOP_HARD (GT4's own contact), GT4_COOP_RAM (below) */
+    int won;                          /* 1 the other player was the first over the line, -1 another car was */
     int notes, leans;
     float deepest;
 } g;
@@ -94,7 +97,7 @@ void gt4_coop_race_setup(char *conductor, int live)
     if (!gt4_coop_race_role() || !gt4_coop_alive() || g.count < 2)
         return;
     g.on = 1;
-    g.frames = g.held = 0;
+    g.frames = g.held = g.won = 0;
     g.base = gt4_coop_now();
     g.clock = 0.0f;
     gt4_coop_tune(&g_k, &g_c);
@@ -126,6 +129,32 @@ void gt4_coop_held(int held)
         }
     }
     g.held = held;
+}
+
+static int trophy; /* a first place that is the other player's has not been shown yet */
+
+/* the player finished `place` (0 the first) of a shared race: whether the other player won it */
+int gt4_coop_friend_won(int place)
+{
+    int theirs, yes;
+    trophy = 0;
+    if (!gt4_coop_race_role()) return 0;
+    theirs = gt4_coop_over(place); /* (their own copy's word before this one's) */
+    yes = place != 0 && (theirs < 0 ? g.won == 1 : theirs == 0);
+    gt4_dbg("co-op: finished %d, the other player %d%s", place + 1, theirs + 1, yes ? ": first place for both" : "");
+    gt4_coop_result(place, yes);
+    trophy = yes;
+    return yes;
+}
+
+/* the player's place as the scripts see it (func_005C4660): the trophy page, the first to ask after the race, shows
+   the place that counts; the results keep the real one */
+int gt4_coop_trophy_place(int place)
+{
+    if (!trophy) return place;
+    gt4_dbg("co-op: the trophy page shows the first place, not %d", place + 1);
+    trophy = 0;
+    return 0;
 }
 
 static int step_time(void)
@@ -330,6 +359,10 @@ void gt4_coop_cars(char *conductor)
         g.on = 0;
         return;
     }
+    if (!g.won) /* (+0x5B6: the car has finished) */
+        for (i = 0; i < g.count; i++)
+            if (car_at(conductor, i)[0x5B6] && !(g.won == 1)) /* (not when the computer brought their car home) */
+                g.won = i == g.count - 1 && STATE(car_at(conductor, i)) == FOLLOWED ? 1 : -1;
     time = step_time();
     *(int *)(conductor + 0xF8BC) = time; /* where the online mode kept its clock: tools/coop_compare.py reads it */
     for (i = 0; i < g.count; i++)

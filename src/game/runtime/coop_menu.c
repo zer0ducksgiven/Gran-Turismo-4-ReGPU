@@ -61,6 +61,12 @@ extern int gt4_coop_event_open(void);
 extern int gt4_coop_event_gone(void);
 extern int gt4_coop_event_start(void);
 extern int gt4_coop_join(char *race, int n);
+extern int gt4_coop_test_event(char *race, int n);
+extern void gt4_coop_joining(const char *why_not);
+extern int gt4_coop_invited(char *race, int n);
+extern void gt4_coop_event_name(const char *race, const char *name);
+extern int gt4_coop_car_fits(const char *race, char *why, int n); /* coop_rules.c */
+extern const char *cm_words(void *dictionary, const char *page, const char *key) __asm__("_func_00486028");
 extern void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void *spec);
 extern int gt4_coop_entry_get(int index, int *count, int *laps, int *start, int *kind, void *spec);
 
@@ -112,9 +118,9 @@ void gt4_coop_menu_end(void *context) {
 }
 
 /* The question was answered with yes: what the race's own button does (gtmode's EventCourseRoot), licence aside */
-static void join(const char *race) {
+static void open_event(const char *race) {
     char *b = D_00622F4C, *sequence = b + 0x3A368;
-    gt4_dbg("co-op: joining event %s", race);
+    gt4_dbg("co-op: opening event %s", race);
     b[4] = 0;                 /* no course of its own */
     I32(b, 0xD4) = 0;         /* nor rivals */
     func_0043A220(b + 4, race);
@@ -122,6 +128,13 @@ static void join(const char *race) {
     func_0042FC10(sequence, "TopRoot");
     func_0042FBB0(sequence, "solo_event");
     ending = 1;
+}
+
+static void join(const char *race) {
+    char why[64];
+    const int fits = gt4_coop_car_fits(race, why, sizeof why);
+    gt4_coop_joining(fits ? 0 : why);
+    if (fits) open_event(race);
 }
 
 /* The event's course is built twice when its race is shared: for the page with the event's own field, and before the
@@ -172,6 +185,21 @@ void gt4_coop_event_field(char *course) {
     for (i = 0; i < n; i++) gt4_dbg("co-op: car %d starts %d", i, I32(car[i], 0x3444));
 }
 
+/* The invitation's event in words, as the GT Mode script has it: by its label without the race's number */
+static void event_words(char *project) {
+    static char last[40];
+    char race[40];
+    const char *words;
+    int n;
+    if (!gt4_coop_invited(race, sizeof race) || same(race, last)) return;
+    for (n = 0; race[n]; n++) last[n] = race[n];
+    last[n] = 0;
+    if (n < 6) return;
+    race[n - 5] = 0;
+    words = cm_words(project + 0xB0, "EventName", race);
+    if (words) gt4_coop_event_name(last, words);
+}
+
 /* each frame, with the window the pointer lives on (input_natives.c) */
 void gt4_coop_menu(void *win) {
     static int frame;
@@ -195,7 +223,9 @@ void gt4_coop_menu(void *win) {
         hud[0] = 2;
         ending = 1;
     }
+    if (gtmode) event_words(f);
     if (gtmode && gt4_coop_join(race, sizeof race)) join(race);
+    else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(race, sizeof race)) open_event(race);
     if (!name) name = "";
     else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "AfterRoot")) {
         gt4_coop_place(dialog(name) ? "Dialog" : "title", 0.0f, 0.0f, 0); /* (a dialog is over some page) */

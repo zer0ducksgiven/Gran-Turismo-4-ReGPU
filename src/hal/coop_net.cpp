@@ -35,7 +35,7 @@
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 3; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 4; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
@@ -66,8 +66,9 @@ struct StatusMsg
     uint32_t invite;  // the sender's open event, 0 none
     uint32_t joined, declined; // the other's event the sender joined, or said no to
     uint32_t want, go; // the round (a race of the event) whose Start the sender pressed; the starter's: the round agreed
+    uint32_t over;     // the shared race the sender last finished, and where (0 the first)
+    uint8_t place;
     uint8_t busy;      // the sender can't answer an invite now (racing, or not in GT Mode's menus)
-    char event[48];    // its name, for the question
 };
 constexpr int kSpec = 0x178; // a car's whole set-up: GT4's garage record, as every car of a race holds one
 struct EntryMsg // one car of the field of a shared race, each repeated until the race starts
@@ -144,6 +145,9 @@ struct Link
     std::vector<EntryMsg> entries;      // what this copy sends of the field
     EntryMsg theirEntries[kMaxCars + 1]{};
     int64_t entriesAt = 0;
+    int64_t resultAt = -100000; // a shared race just ended
+    std::string result;
+    std::string eventRace, eventName; // the race last invited to, its event in words
 };
 Link g;
 std::atomic<uint32_t> g_held{ 0 }; // the pad as last seen (CoopInput)
@@ -282,10 +286,6 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from)
         g.theirs.course[39] = g.theirs.race[39] = g.theirs.car[39] = g.theirs.name[23] = 0;
         for (char* c = g.theirs.name; *c; c++)
             if (*c < 32 || *c > 126)
-                *c = '?';
-        g.theirs.event[47] = 0;
-        for (char* c = g.theirs.event; *c; c++)
-            if (uint8_t(*c) < 32)
                 *c = '?';
         if (g.theirs.week < -1 || g.theirs.week >= 100)
             g.theirs.week = -1;
@@ -682,11 +682,20 @@ extern "C" void gt4_coop_event_page(const char* label, int cars)
     g.accepted = 0;
     g.tell = true;
 }
-extern "C" void gt4_coop_event_name(const char* name)
+// The invitation: its race's label, then that event's name in the player's own language
+extern "C" int gt4_coop_invited(char* race, int n)
 {
     std::lock_guard lock(g.m);
-    if (strncmp(g.mine.event, name, sizeof g.mine.event - 1))
-        strncpy_s(g.mine.event, name, _TRUNCATE), g.tell = true;
+    if (!Alive() || !g.haveTheirs || !g.theirs.invite)
+        return 0;
+    strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
+    return 1;
+}
+extern "C" void gt4_coop_event_name(const char* race, const char* name)
+{
+    std::lock_guard lock(g.m);
+    g.eventRace = race;
+    g.eventName = name;
 }
 extern "C" void gt4_coop_event_close(void)
 {
@@ -759,6 +768,23 @@ extern "C" void gt4_coop_event_over(void)
     g.entries.clear();
 }
 
+// The player finished the shared race: the other's place in it as their own copy has it, -1 while they have not
+extern "C" int gt4_coop_over(int place)
+{
+    std::lock_guard lock(g.m);
+    g.mine.over = g.mine.serial;
+    g.mine.place = uint8_t(place);
+    g.tell = true;
+    return g.haveTheirs && g.theirs.over == g.mine.serial ? g.theirs.place : -1;
+}
+// What the player is told of it
+extern "C" void gt4_coop_result(int place, int friendWon)
+{
+    std::lock_guard lock(g.m);
+    g.result = friendWon ? std::string(g.theirs.name) + " won: first place counts for both" : place == 0 ? "You won: first place counts for both" : "";
+    g.resultAt = Ticks();
+}
+
 // The field of a shared race. Each copy puts what it knows and waits for the rest.
 extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void* spec)
 {
@@ -799,9 +825,35 @@ extern "C" int gt4_coop_join(char* race, int n)
     if (!g.accepted || g.open || !Alive() || g.theirs.invite != g.accepted || g.mine.joined == g.accepted)
         return 0;
     strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
+    return 1;
+}
+// Tests: GT4_COOP_OPEN=seconds:label opens that event from the world map, once
+extern "C" int gt4_coop_test_event(char* race, int n)
+{
+    static const char* what = getenv("GT4_COOP_OPEN");
+    static const int64_t from = Ticks();
+    const char* label = what ? strchr(what, ':') : nullptr;
+    if (!label || Ticks() - from < int64_t(atof(what) * 3000))
+        return 0;
+    strncpy_s(race, size_t(n), label + 1, _TRUNCATE);
+    what = nullptr;
+    return 1;
+}
+// ... and their car may enter it, or why it may not (the invitation stays)
+extern "C" void gt4_coop_joining(const char* whyNot)
+{
+    std::lock_guard lock(g.m);
+    if (whyNot)
+    {
+        Log("co-op: the car may not enter: %s", whyNot);
+        g.result = std::string("Your car cannot enter: ") + whyNot;
+        g.resultAt = Ticks();
+        g.accepted = 0;
+        return;
+    }
+    Log("co-op: joining %s", g.theirs.name);
     g.mine.joined = g.accepted;
     g.tell = true;
-    return 1;
 }
 
 // (g.m held) the other's event this player may join now
@@ -834,7 +886,7 @@ bool CoopInput(uint16_t pressed)
     if (g.ask)
     {
         if (down & kCross)
-            g.accepted = g.theirs.invite, g.ask = false, Log("co-op: joining %s", g.theirs.name);
+            g.accepted = g.theirs.invite, g.ask = false;
         else if (down & kCircle)
             g.mine.declined = g.theirs.invite, g.ask = false, g.tell = true, Log("co-op: not now");
         return swallow = true;
@@ -915,13 +967,15 @@ bool CoopShow(CoopView& v)
     const char* who = g.theirs.name;
     if (racing && here && g.theirs.serial == g.mine.serial && g.theirs.paused)
         v.banner = std::string(who) + " paused the race";
-    const std::string event = g.theirs.event[0] ? std::string(": ") + g.theirs.event : "";
+    if (!g.result.empty() && now - g.resultAt < 8 * 3000)
+        v.banner = g.result;
+    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? ": " + g.eventName : "";
     const bool invited = Invited();
     if (invited && g.invitedId != g.theirs.invite)
         g.invitedId = g.theirs.invite, g.invitedAt = now;
     if (g.ask)
         v.banner = std::string("Race with ") + who + event + "?   Cross: join   Circle: not now";
-    else if (invited && now - g.invitedAt < 6 * 3000)
+    else if (invited && v.banner.empty() && now - g.invitedAt < 6 * 3000)
         v.banner = std::string(who) + " invites you to a race" + event + "   Select: answer";
     else if (g.waiting && g.mine.joined)
         v.banner = std::string("Waiting for ") + who + " to start   Circle: leave";
