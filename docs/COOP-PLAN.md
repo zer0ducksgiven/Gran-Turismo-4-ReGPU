@@ -1,6 +1,6 @@
 # GT Mode co-op: plan
 
-Written 2026-12-15. Status: stages 1 and 2 built and measured on one PC (branch `coop`); see "Stage 2 results".
+Written 2026-12-15. Status: stages 1, 2 and 4 built and tested on one PC (branch `coop`). Stage 3 (join codes) needs a service online.
 
 Two players go through GT Mode side by side. Each keeps their own save, garage, cars and progress, moves around
 the menus freely, and is invited whenever the other starts a race.
@@ -105,6 +105,17 @@ other screen showed it at that moment:
 - Not covered yet: a real person judging the feel, two real PCs, contact between the guest and the rivals beyond
   ordinary racing, different physics rates on the two PCs.
 
+## Stage 4 results (2026-12-15)
+
+Code: `src/game/runtime/coop_menu.c` (page, pointer, dealers' week), `CoopShow` in `src/hal/coop_net.cpp`, drawing in
+`src/host`. Test: `tools/coop_menus.ps1`, two copies with copies of two different saves.
+
+- The friend's pointer shows on the page both have open, at the same place on the world map however each has scrolled it.
+  A line at the bottom left says where they are.
+- Saves on 2 April and 21 April showed the same used cars. The guest bought one: sold out on their screen only, their own
+  date moved on as usual, and their save's dealer record (week and sold marks) was the same before and after.
+- The sold marks of a shared week are forgotten when the game closes.
+
 ## Details still to settle, with proposed answers
 
 | Question | Proposal |
@@ -112,7 +123,7 @@ other screen showed it at that moment:
 | Both players press start at about the same time | The first invite wins; the other is asked to join or carry on alone |
 | Friend is on a different menu page | No cursor; a small label says where they are ("Used cars", "Racing at Suzuka") |
 | Both want the same used car | Both can buy it: garages are separate |
-| Which dealer week is shared | The session creator's week when they connect |
+| Which dealer week is shared | Settled in stage 4: the session creator's own current week, so the stock still changes as they play |
 | Guest finishes first but the starter comes last | Counts as a win for both, as decided. Each player's own time goes in their own records |
 | Neither human wins | Each gets the credits for their own finishing place |
 | Guest has already won this event | Paid again, exactly as the game does for repeat wins |

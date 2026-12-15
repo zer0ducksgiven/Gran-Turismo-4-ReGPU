@@ -7,6 +7,7 @@
 //   GT4_COOP_SIM=delay,jitter,loss    (ms, ms, %) holds back or drops what this copy sends, to test a real
 //                                     connection on one PC; delay is one way
 //   GT4_COOP_CUT=from,to             this copy sends nothing between these seconds of its run (a lost connection)
+//   GT4_COOP_NAME=name                what the other player sees this one called (Player 1 or 2 otherwise)
 //   GT4_COOP_LOG=1                    the link's figures every five seconds
 //
 // Nothing is ever sent again: the cars are sent whole every step and the rest (who is ready, the start time,
@@ -28,17 +29,18 @@
 #include <thread>
 #include <vector>
 
+#include "hal/coop.h"
 #include "host/log.h"
 
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 1; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 2; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
 
-enum Type : uint8_t { kHello = 1, kPing, kPong, kStatus, kCars };
+enum Type : uint8_t { kHello = 1, kPing, kPong, kStatus, kCars, kMenu };
 
 #pragma pack(push, 1)
 struct Head
@@ -58,6 +60,16 @@ struct StatusMsg
     int32_t startAt;  // the starter's: when race `startSerial` starts (shared clock)
     uint32_t startSerial;
     char course[40], race[40], car[40];
+    char name[24];
+    int32_t week; // the used car dealers' week of the sender's save, -1 while there is none
+};
+struct MenuMsg // the page shown and the pointer on it (src/game/runtime/coop_menu.c)
+{
+    Head h;
+    uint32_t count; // (a late packet is old news)
+    char page[32];
+    uint8_t where;  // 0 no pointer, 1 x and y are a part of the picture, 2 of the world map
+    float x, y;
 };
 struct Car // = CoopCar in src/game/runtime/coop.c
 {
@@ -87,6 +99,9 @@ struct Link
     bool tell = false; // the status goes out at once
     Car cars[kMaxCars]{};
     bool fresh[kMaxCars]{};
+    MenuMsg menu{}, menuSent{}, theirMenu{};
+    int64_t menuAt = -100000, menuSentAt = 0, raceAt = -100000; // when the game last told of a menu page, of a race
+    float map[4]{}; // this copy's world map in the picture: x, y, w, h
     // the clock: theirs - ours, from the quickest of the recent pings
     struct Sample { int rtt, offset; };
     std::deque<Sample> samples;
@@ -192,6 +207,7 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from)
         g.haveTheirs = false;
         g.samples.clear();
         g.synced = false;
+        g.theirMenu = {};
         Log("co-op: the other copy is here");
     }
     g.lastHeard = Ticks();
@@ -232,9 +248,26 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from)
         if (n != int(sizeof(StatusMsg)))
             break;
         memcpy(&g.theirs, p, sizeof g.theirs);
-        g.theirs.course[39] = g.theirs.race[39] = g.theirs.car[39] = 0;
+        g.theirs.course[39] = g.theirs.race[39] = g.theirs.car[39] = g.theirs.name[23] = 0;
+        for (char* c = g.theirs.name; *c; c++)
+            if (*c < 32 || *c > 126)
+                *c = '?';
+        if (g.theirs.week < -1 || g.theirs.week >= 100)
+            g.theirs.week = -1;
         g.haveTheirs = true;
         break;
+    case kMenu:
+    {
+        MenuMsg q;
+        if (n != int(sizeof q))
+            break;
+        memcpy(&q, p, sizeof q);
+        q.page[31] = 0;
+        if (q.where > 2 || !(std::fabs(q.x) < 4.0f) || !(std::fabs(q.y) < 4.0f) || (g.theirMenu.h.session == h.session && int32_t(q.count - g.theirMenu.count) <= 0))
+            break;
+        g.theirMenu = q;
+        break;
+    }
     case kCars:
     {
         CarsMsg c;
@@ -310,6 +343,23 @@ void Run()
             s.h = MakeHead(kStatus);
             Send(&s, sizeof s);
         }
+        if (now - g.menuSentAt >= 100)
+        {
+            // the page and the pointer: 30 times a second while they change, three times otherwise
+            MenuMsg q = g.menu;
+            if (now - g.raceAt < 1500)
+                strcpy_s(q.page, "race"), q.where = 0;
+            else if (now - g.menuAt > 3000)
+                q.page[0] = 0, q.where = 0;
+            const MenuMsg& o = g.menuSent;
+            if (strcmp(q.page, o.page) || q.where != o.where || (q.where && (q.x != o.x || q.y != o.y)) || now - g.menuSentAt >= 1000)
+            {
+                q.h = MakeHead(kMenu);
+                q.count = o.count + 1;
+                Send(&q, sizeof q);
+                g.menuSent = q, g.menuSentAt = now;
+            }
+        }
         for (size_t i = 0; i < g.out.size();)
         {
             if (g.out[i].due > now)
@@ -366,6 +416,9 @@ void Start()
     if (const char* version = getenv("GT4_COOP_VERSION"))
         g_version = uint16_t(atoi(version));
     g.session = g.rng() | 1u;
+    const char* name = getenv("GT4_COOP_NAME");
+    strncpy_s(g.mine.name, name && *name ? name : g.role == 1 ? "Player 1" : "Player 2", _TRUNCATE);
+    g.mine.week = -1;
     for (Car& c : g.cars)
         c.time = kNone;
     if (const char* sim = getenv("GT4_COOP_SIM"))
@@ -448,7 +501,7 @@ extern "C" void gt4_coop_race_begin(int cars)
 extern "C" void gt4_coop_pause(int paused)
 {
     std::lock_guard lock(g.m);
-    g.pauseTold = Ticks();
+    g.pauseTold = g.raceAt = Ticks();
     if ((g.mine.paused != 0) == (paused != 0))
         return;
     Log("co-op: %s", paused ? "paused" : "running again");
@@ -521,4 +574,97 @@ extern "C" void gt4_coop_note(int frame, int cars, float mean, float worst, floa
 {
     if (g.log)
         Log("co-op: step %d, %d cars followed: %.2f m off on average, %.2f m at worst; states %.0f ms old", frame, cars, mean, worst, age);
+}
+
+// ---- The menus (src/game/runtime/coop_menu.c) ----
+extern "C" void gt4_coop_place(const char* page, float x, float y, int where)
+{
+    std::lock_guard lock(g.m);
+    if (!strcmp(page, "Dialog") && g.menu.page[0])
+        page = g.menu.page;
+    if (strncmp(g.menu.page, page, sizeof g.menu.page - 1))
+    {
+        strncpy_s(g.menu.page, page, _TRUNCATE);
+        if (g.log)
+            Log("co-op: page %s", g.menu.page);
+    }
+    g.menu.x = x, g.menu.y = y, g.menu.where = uint8_t(where);
+    g.menuAt = Ticks();
+}
+extern "C" void gt4_coop_map(float x, float y, float w, float h)
+{
+    std::lock_guard lock(g.m);
+    g.map[0] = x, g.map[1] = y, g.map[2] = w, g.map[3] = h;
+}
+extern "C" void gt4_coop_own_week(int week)
+{
+    std::lock_guard lock(g.m);
+    if (g.mine.week != week)
+        Log("co-op: the dealers' week here is %d", week);
+    g.mine.week = week;
+}
+extern "C" int gt4_coop_week(void)
+{
+    if (Role() != 2)
+        return -1;
+    std::lock_guard lock(g.m);
+    return Alive() && g.haveTheirs ? g.theirs.week : -1;
+}
+
+// Where a page is, in words; the pages are the GT Mode script's root windows.
+static const char* PageName(const char* page)
+{
+    static const struct { const char *page, *name; } kPages[] = {
+        { "race", "in a race" }, { "title", "main menu" }, { "TopRoot", "world map" }, { "HomeRoot", "home" }, { "GarageRoot", "garage" }, { "UsedCarRoot", "used cars" },
+        { "NationRoot", "car dealers" }, { "DealerRoot", "car dealer" }, { "BuyCarRoot", "looking at a car" }, { "BuyCarDialog", "buying a car" },
+        { "GetCarRoot", "new car" }, { "TuningRoot", "tuning shop" }, { "TuningApplyRoot", "tuning shop" }, { "TuningDialog", "tuning shop" },
+        { "LicenseRoot", "licence centre" }, { "LicenseDetailRoot", "licence centre" }, { "MissionRoot", "missions" }, { "EventHallRoot", "race events" },
+        { "EventCourseRoot", "race events" }, { "EventInfoDialog", "race events" }, { "CourseEntryRoot", "choosing a track" }, { "GTAutoRoot", "GT Auto" },
+        { "CarWashRoot", "GT Auto" }, { "OilChangeRoot", "GT Auto" }, { "WheelShopRoot", "GT Auto" }, { "WheelMakerRoot", "GT Auto" }, { "WingShopRoot", "GT Auto" },
+        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" },
+        { "AfterRoot", "race results" },
+    };
+    for (const auto& p : kPages)
+        if (!strcmp(p.page, page))
+            return p.name;
+    return "";
+}
+
+bool CoopShow(CoopView& v)
+{
+    if (!g.role)
+        return false;
+    static float sx, sy; // the pointer shown, easing to the one last heard of
+    static uint8_t swhere;
+    static int64_t sat;
+    std::lock_guard lock(g.m);
+    const int64_t now = Ticks();
+    const bool racing = now - g.raceAt < 1500, menu = !racing && now - g.menuAt < 1500;
+    const bool here = Alive() && g.haveTheirs;
+    const char* who = g.theirs.name;
+    if (racing && here && g.theirs.serial == g.mine.serial && g.theirs.paused)
+        v.banner = std::string(who) + " paused the race";
+    if (!menu)
+        return !v.banner.empty();
+    if (!here)
+        v.chip = g.haveTheirs ? std::string(who) + " has left" : g.role == 1 ? "Waiting for the other player" : "Looking for the other player";
+    else
+    {
+        const char* place = PageName(g.theirMenu.page);
+        v.chip = std::string(who) + (*place ? std::string(": ") + place : "");
+        const MenuMsg& q = g.theirMenu;
+        if (q.where && !strcmp(q.page, g.menu.page) && (q.where == 2) == (g.menu.where == 2))
+        {
+            const float dt = float(now - sat) / 3000.0f;
+            const float k = dt > 0.5f || swhere != q.where ? 1.0f : 1.0f - std::exp(-dt / 0.05f);
+            sx += (q.x - sx) * k, sy += (q.y - sy) * k;
+            swhere = q.where, sat = now;
+            v.x = sx, v.y = sy;
+            if (q.where == 2)
+                v.x = g.map[0] + sx * g.map[2], v.y = g.map[1] + sy * g.map[3];
+            v.name = who;
+            v.pointer = v.x > -0.02f && v.x < 1.0f && v.y > -0.02f && v.y < 1.0f;
+        }
+    }
+    return true;
 }

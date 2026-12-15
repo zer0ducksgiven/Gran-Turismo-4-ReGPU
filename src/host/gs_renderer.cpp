@@ -38,6 +38,7 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/coop.h"
 #include "hal/hud_art.h"
 #include "hal/texpack.h"
 #include "host/texpack_load.h"
@@ -2449,6 +2450,80 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     const UINT x = page ? UINT(px) + margin : UINT(px + (pw - o.w) / 2);
     const UINT y = page ? UINT(py + (ph - o.h) / 2) : UINT(py + std::min<uint32_t>(ph * 69 / 100, ph - o.h - margin / 2));
     CopyOverlay(list, o, bb, x, y);
+}
+
+// GT Mode co-op (hal/coop_net.cpp): where the other player is, at the bottom left, above GT4's line of help; their pointer on the
+// page both have open; and a notice in the middle when they pause the race.
+void DrawCoopLine(ID3D12GraphicsCommandList* list, OverlayPicture& o, std::string& shown, const std::string& text, bool large, float scale, uint32_t px, uint32_t py, uint32_t pw, uint32_t ph)
+{
+    if (text.empty())
+        return;
+    if (!o.have || scale != o.scale || text != shown)
+    {
+        uint32_t w, h;
+        CoopLineCompose(scale, text.c_str(), large, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, shown = text;
+    }
+    const uint32_t margin = uint32_t(16 * scale);
+    if (o.w + margin > pw || o.h + margin > ph)
+        return;
+    CopyOverlay(list, o, PresenterBackBuffer(), large ? px + (pw - o.w) / 2 : px + margin, large ? py + ph / 4 : py + ph * 9 / 10 - o.h);
+}
+
+void DrawCoop(ID3D12GraphicsCommandList* list)
+{
+    CoopView v;
+    if (!CoopShow(v))
+        return;
+    static OverlayPicture chip, banner, pointer;
+    static std::string chipText, bannerText, pointerName;
+    static std::vector<RowSpan> spans;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    DrawCoopLine(list, chip, chipText, v.chip, false, scale, px, py, pw, ph);
+    DrawCoopLine(list, banner, bannerText, v.banner, true, scale, px, py, pw, ph);
+    if (!v.pointer)
+        return;
+    if (!pointer.have || scale != pointer.scale || v.name != pointerName)
+    {
+        uint32_t w, h;
+        CoopPointerCompose(scale, v.name.c_str(), w, h, pointer.px, spans);
+        if (!UploadOverlay(list, pointer, w, h))
+            return;
+        pointer.scale = scale, pointer.have = true, pointerName = v.name;
+    }
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = bb;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    NoteBarrier(), list->ResourceBarrier(1, &b);
+    D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ pointer.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+    dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
+    const int x = int(px) + int(v.x * float(pw)), y = int(py) + int(v.y * float(ph));
+    for (uint32_t row = 0; row < pointer.h;)
+    {
+        uint32_t end = row + 1; // (the name's rows go as one)
+        while (end < pointer.h && spans[end].x0 == spans[row].x0 && spans[end].x1 == spans[row].x1)
+            end++;
+        // within the picture
+        const int x0 = std::max(x + int(spans[row].x0), int(px)), x1 = std::min(x + int(spans[row].x1), int(px + pw));
+        const int y0 = std::max(y + int(row), int(py)), y1 = std::min(y + int(end), int(py + ph));
+        if (x0 < x1 && y0 < y1)
+        {
+            const D3D12_BOX box{ UINT(x0 - x), UINT(y0 - y), 0, UINT(x1 - x), UINT(y1 - y), 1 };
+            g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, UINT(x0), UINT(y0), 0, &src, &box);
+        }
+        row = end;
+    }
+    std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+    NoteBarrier(), list->ResourceBarrier(1, &b);
 }
 
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
@@ -4949,6 +5024,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawCoop(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -5201,6 +5277,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawShaderPanel(list);
     DrawMouseToast(list);
     DrawChaseOverlay(list);
+    DrawCoop(list);
     PresenterEndFrame();
     SeqCollect();
     if (!shadow)

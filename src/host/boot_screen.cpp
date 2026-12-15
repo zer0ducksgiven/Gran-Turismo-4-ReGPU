@@ -876,3 +876,49 @@ void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected
     c.Text("Up/Down choose   Left/Right change   F / Square default   Esc / Circle back", w / 2.0f, fy, 12 * s, FW_NORMAL, 1, kGrey);
     c.Text("Pick the view while driving: V / Tab / View, one press after GT4's chase view", w / 2.0f, fy + 20 * s, 12 * s, FW_NORMAL, 1, kDim);
 }
+
+static uint32_t TextWidth(const char* text, float height, int weight, float spacing)
+{
+    std::vector<uint8_t> px(4, 0);
+    Canvas c{ 1, 1, px };
+    return uint32_t(std::max(1, c.Text(text, 0, 0, height, weight, 0, kWhite, 1.0f, spacing)));
+}
+
+static const float kFriend[3] = { 64, 200, 255 }; // the other player's colour
+
+void CoopLineCompose(float scale, const char* text, bool large, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale, size = (large ? 26 : 19) * s;
+    w = TextWidth(text, size, FW_SEMIBOLD, 0) + uint32_t((large ? 56 : 36) * s), h = uint32_t(std::lround((large ? 60 : 38) * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    PanelFrame(c, w, h, s);
+    c.Fill(0, 0, 4 * s, float(h), kFriend, 1.0f);
+    c.Text(text, (large ? 30 : 20) * s, (h - size) / 2 - size * 0.12f, size, FW_SEMIBOLD, 0, kWhite);
+}
+
+void CoopPointerCompose(float scale, const char* name, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba, std::vector<RowSpan>& spans)
+{
+    const float s = scale, size = 17 * s;
+    const uint32_t ah = uint32_t(std::lround(34 * s)), tagX = uint32_t(std::lround(12 * s)), tagY = ah - uint32_t(std::lround(2 * s));
+    const uint32_t tagW = TextWidth(name, size, FW_SEMIBOLD, 0) + uint32_t(std::lround(14 * s)), tagH = uint32_t(std::lround(25 * s));
+    w = tagX + tagW, h = tagY + tagH;
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    const float dark[3] = { 9, 12, 20 };
+    c.Fill(0, 0, float(w), float(h), dark, 1.0f);
+    spans.assign(h, { 0, 0 });
+    // an arrow pointing up left: its left side upright, its right side at 45 degrees, its foot cut back
+    const float edge = std::max(1.0f, 1.6f * s);
+    for (uint32_t y = 0; y < tagY; y++)
+    {
+        const float t = float(y) / ah;
+        const float right = t < 0.7f ? t * ah * 0.95f : (1.0f - t) / 0.3f * 0.665f * ah;
+        spans[y] = { 0, std::clamp(uint32_t(right + edge), 1u, w) };
+        c.Fill(edge, float(y), right - edge * 0.4f, float(y) + 1, kFriend, y > edge * 2 ? 1.0f : 0.0f);
+    }
+    for (uint32_t y = tagY; y < h; y++)
+        spans[y] = { tagX, w };
+    c.Fill(float(tagX), float(tagY), float(w), float(tagY) + std::max(1.0f, 2 * s), kFriend, 1.0f);
+    c.Text(name, tagX + 7 * s, tagY + 4 * s, size, FW_SEMIBOLD, 0, kWhite);
+}
