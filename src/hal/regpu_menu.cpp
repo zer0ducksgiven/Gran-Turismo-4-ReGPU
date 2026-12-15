@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "hal/vspec.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
@@ -49,7 +50,7 @@ struct Page
 
 Settings& S() { return GetSettings(); }
 // rows that take effect at the next start show what was chosen, not what runs
-double g_scale = -1, g_grid = -1;
+double g_scale = -1, g_grid = -1, g_vspecOn = -1;
 
 const std::vector<Choice> kOnOff{ { "On", 1, "true" }, { "Off", 0, "false" } };
 const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false" } };
@@ -102,6 +103,8 @@ const std::vector<Page>& Pages()
                 { { "60 Hz", 60, "60" }, { "120 Hz", 120, "120" }, { "180 Hz", 180, "180" }, { "240 Hz", 240, "240" }, { "360 Hz", 360, "360" } } },
               { "Sound filter", "The PS2's own soft sound, or a clearer one.", "sound_filter", [] { return double(S().clearSound); }, [](double v) { S().clearSound = v != 0; },
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
+              { "Vspec", "New rules and events for GT Mode. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
+                { { "On", 1, "true" }, { "Off", 0, "false" } } },
           } },
         { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Steering",
           {
@@ -317,6 +320,7 @@ bool AddPages(std::string& t)
 const void* g_reading = nullptr; // the hFileIO being served
 std::string g_text;
 size_t g_at = 0;
+std::string g_vspec; // a script or layout with Vspec's changes in, about to be read
 const Page* PageAt(int p) { return p >= 0 && p < int(Pages().size()) ? &Pages()[p] : nullptr; }
 const Row* RowAt(int p, int r)
 {
@@ -334,6 +338,11 @@ extern "C" int gt4_regpu_file(const void* io, const char* path, int start)
     const size_t n = path ? strlen(path) : 0, w = sizeof want - 1;
     if (n >= w && !strcmp(path + n - w, want))
         return 1;
+    if (std::string changed; hal::VspecFile(path, changed))
+    {
+        g_vspec.swap(changed);
+        return 1;
+    }
     if (io == g_reading)
         g_reading = nullptr;
     return 0;
@@ -347,6 +356,11 @@ extern "C" int gt4_regpu_read(const void* io, int start, char* buf, int (*read)(
         g_reading = io;
         g_text.clear();
         g_at = 0;
+        g_text.swap(g_vspec);
+        g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
+    }
+    if (start && g_text.empty())
+    {
         size_t close = 0;
         for (int sectors = 0; sectors < 2048; sectors++)
         {
@@ -362,6 +376,7 @@ extern "C" int gt4_regpu_read(const void* io, int start, char* buf, int (*read)(
         const size_t had = g_text.size();
         const bool ok = AddPages(g_text);
         Log("regpu options: the option screen's project (%u bytes) %s", unsigned(had), ok ? "with the ReGPU pages" : "not as expected: left as it is");
+        hal::VspecOptions(g_text);
         g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
     }
     const size_t n = std::min<size_t>(0x800, g_text.size() - g_at);
@@ -410,7 +425,7 @@ extern "C" void gt4_regpu_apply(int p, const int* index, int n)
         if (row->set)
             row->set(c.value);
         else
-            (strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
+            (!strcmp(row->key, "vspec") ? g_vspecOn : strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
         want.emplace_back(row->key, c.ini);
         Log("regpu options: %s = %s%s", row->key, c.ini, row->set ? "" : " (from the next start)");
     }

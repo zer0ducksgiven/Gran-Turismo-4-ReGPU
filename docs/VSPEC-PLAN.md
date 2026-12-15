@@ -1,0 +1,192 @@
+# Vspec: Spec II's features in the native GT4 build
+
+Working codename: **Vspec**. Written 2026-12-14. Status 2026-12-15: started, on the branch `vspec`.
+Everything is behind one switch, `vspec` in gt4.ini (off by default; Options > ReGPU > Enhancements > Vspec).
+
+What runs so far: the table overlay (F1: `src/hal/vspec.cpp`, our edits in `vspec_tables.h`), a patcher for GT4's menu scripts and
+layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 12, 20, 21 and the 1,000 miles part of 23.
+
+Goal: one build (our native port of retail 1.01, SCUS-97328) that does what Spec II 1.10 does, so that the
+separate `gt4pc-specii.exe` can be dropped. This replaces the advice in SPEC-II-PLAN.md sections 2 and 6.
+
+## Piracy is not tolerated
+
+Vspec ships nothing taken from another game. This is a fixed rule (user, 2026-12-14), and it is why Spec II's new engine
+sounds are not in Vspec. The notice below goes in the README, the release notes and the in-game Vspec page, from the first
+version that carries the name:
+
+> **Why doesn't Vspec have Spec II's engine sounds?**
+> Vspec does not include content taken from other games. Spec II's developer has said its new engine sounds come from a mixture
+> of games, including newer Gran Turismo and Forza titles, so we left them out. Vspec uses the sounds on your own GT4 disc,
+> and only adds audio we made or have permission to use.
+
+Before it is published, somebody must open the GTPlanet post (thread 413859) and confirm the wording: we have only seen it
+quoted in search results. Every asset added to Vspec needs its source and permission written down.
+
+## Ground rules
+
+- We write our own version from Spec II's **public feature list**. We do not copy its scripts, tables, art, text
+  or sounds, and no AI reads its source or OpenAdhoc (SPEC-II-PLAN.md has the authors' statements).
+- The numbers (event line-ups, prizes, physics corrections, stock lists) are therefore ours, and will differ from Spec II's.
+- Rows marked **P** are somebody's recorded or hand-made content. They need that person's permission, or our own replacement.
+- Spec II's author has said they will not support a mod made by pointing an AI at their code. Credit Spec II for the ideas,
+  do not call this Spec II, and write to them before anything ships.
+
+## What the retail disc gives us (measured from our ISO)
+
+| Finding | Why it matters |
+|---|---|
+| Cars, engines, gears, tyres, wings, events and rivals are plain tables in `specdb/GT4_US2560` | Most balance and event changes are table edits made as the file loads |
+| 722 car records, but 804 US car names and 807 car models | Some extra cars are already on the disc and need records, not models |
+| 6 Vauxhall models and the Vauxhall logo are there; no car with that name | The Vauxhalls are feasible from retail alone |
+| Found: a `Mini Cooper 1.3i '98` name with no matching record id; a no-stripe Ford GT '05 record | Likely easy; which model the Mini uses is not confirmed |
+| 82 cars (the Mini, S2000s, RX-7s, Altezzas...) have a name and a parts list but no record, and the parts on the list are not on the disc (`tools/specdb_hidden.py`) | Each needs a record, a sibling car's parts and the right model |
+| Not found by name: MX-5 '05, Tuscani, Click, IS200 GT-1, Esso variants beyond the Esso Supra | May need another region's disc, or a name on a model we do have |
+| 710 event rows, 58 allowed-car lists, 34 mission rows | Missions 35-40 have no rows: they have to be written |
+| 100 US used-car lists, as small scripts | Stock can be swapped when a list is read |
+| No Valencia among the 104 course names | Needs a Tourist Trophy disc and a course conversion |
+| Car names in 9 languages, but menus in US English only | Other menu languages need a PAL disc |
+| Menus are v5 scripts: gtmode 997 KB, arcade 380 KB | We can read them but cannot yet write them |
+
+## Foundations, to build first
+
+| | Piece | What it is | Size |
+|---|---|---|---|
+| F1 | Table overlay | Changes SpecDB rows as they load, from our own text files; also adds rows | M |
+| F2 | Vspec save file | A file beside each memory card, as `cheats.ini` is: seeds, new events, extra settings. The GT4 save stays valid | M |
+| F3 | Script and menu hooks | Extends the ReGPU Options method (layout patched at read, natives in C) to GT Mode screens | L |
+| F4 | Script writer | Our own v5 assembler, for changes hooks cannot make. Start only if F3 proves too weak | L |
+| F5 | Second-disc reader | Reads content from the user's own PAL, Korean or Tourist Trophy disc | M |
+
+## Feature list
+
+Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M** a few days · **L** one to three weeks ·
+**XL** longer, or may not work. "Needs" names the foundation.
+
+### Driving and options
+| # | Feature | Size | Needs | Notes |
+|---|---|---|---|---|
+| 1 | GT3 chase camera | Done | | |
+| 2 | Race length multiplier | Done | | In Options, 1.25x to 10x; not on the Entry button as in Spec II |
+| 3 | Show or hide each HUD item | Done | | |
+| 4 | Look back in every view | Done | | Right stick |
+| 5 | Better 16:9 | Done | | Ultrawide too |
+| 6 | Remember 480p | Done | | Does not apply: we draw at any resolution |
+| 7 | Trigger sensitivity | S | | Linear pressure is in; add a slider |
+| 8 | Analogue or digital gauge in all views | S | | Gauge exists for the chase view |
+| 9 | Global ASM and TCS setting | S | | Override the car setup when a race loads; not in licences or missions |
+| 10 | Turn off roof, bonnet and interior views | S | | Skip them in our view cycle |
+| 11 | Shift on R3 up/down | S | | Clashes with our right-stick look: make it a choice |
+| 12 | Arcade lap limit of 99 | **In** | | GT4 stops at 50. Options > Arcade and 2 Player |
+| 13 | Power limits include the exact value | S | | One comparison |
+| 14 | No bumper-camera lean, no crash blur | S | | |
+| 15 | Wider Monitor sliders, hidden options shown | S | | Our Options work already changes these lists |
+| 16 | More menu languages | L | F5 | Text from the user's PAL disc; fonts and layout to check |
+
+### Career rules
+| # | Feature | Size | Needs | Notes |
+|---|---|---|---|---|
+| 17 | All Arcade cars and tracks from the start | Done | | A launcher cheat per card; check that Citta di Aria races |
+| 18 | Pass licences without driving | Done | | Launcher cheat; add missions (S) |
+| 19 | Start with 10,000 Cr | S | | |
+| 20 | Extreme Events at International B, Endurance at 20% | **In** | | The refusal messages too, in English |
+| 21 | Rigidity Refresher at 25% of value, 35,000 cap | **In** | | Of the price the car sells for; the cap and a completed purchase are not tested |
+| 22 | Enter finished events with any car | M | F3 | |
+| 23 | Shorter "1,000 miles!", fewer repeat laps and races | Part | F1 | 1,000 miles is a third of its length; the rest to choose |
+| 24 | Changed tracks, prizes and entry rules in events | M | F1 | Edits are quick; choosing and testing them is the work |
+| 25 | Road cars start on road tyres | S | F1 | |
+| 26 | Dirt and snow tyres for rally cars | S | F1 | |
+| 27 | Used-car stock changes | S | F1 | Our own lists |
+| 28 | Dealership discount weeks | M | F3 | Price must match in list, dialog and payment |
+| 29 | Prize-only cars can be bought once earned | M | F3 | |
+| 30 | Full Restoration (condition, mileage, engine) | M | F3 | Values are in the save; needs a new shop row |
+| 31 | Repaint at GT Auto | M | F3 | Car colour can be set already; needs a shop page |
+| 32 | Maker and tuner wheels at GT Auto | M | F1 F3 | 1,159 wheel models are on the disc |
+| 33 | Rebalanced licences and missions | S | F1 | Only if wanted: Spec II did it for different physics |
+
+### New things to race
+| # | Feature | Size | Needs | Notes |
+|---|---|---|---|---|
+| 34 | Prize car randomizer | M | F2 | Same car for the same seed; hook where the prize is given |
+| 35 | Track randomizer | M | F1 F2 | Swap course by pool; check grid, laps and entry rules |
+| 36 | Event Synthesizer | L | F2 F3 | Builds on our race set-up code; the screens are most of it |
+| 37 | Its extras: mixed-class AI, 2-car races, Las Vegas drag | M | F2 | After 36 |
+| 38 | 15+ new events | L | F1 F2 F3 | Rows are easy; event lists, flyers and saved results are not |
+| 39 | Driving Missions 35-40 | L | F1 F2 F3 | Designed by us; results need our save file |
+| 40 | Circuit Valencia | XL | F5 | Tourist Trophy's course format against GT4's is not tested |
+
+### Cars, parts and sound
+| # | Feature | Size | Needs | Notes |
+|---|---|---|---|---|
+| 41 | Corrected weights, gears, torque, grip | M | F1 | Edits are quick; needs sourced figures. Not Spec II's numbers |
+| 42 | No-stripe Ford GT on sale | S | F1 | Car record exists |
+| 43 | Vauxhalls | M | F1 F2 | Models on the disc |
+| 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Names and parts lists on the disc, part rows not: see the findings |
+| 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | L | F1 F5 | Depends on which disc holds the models |
+| 46 | Extra colours | M | F1 | Paint data is inside each car model |
+| 47 | Rear wings for 8 more cars | M | F1 | Wing position has to be right on each car |
+| 48 | AWD swaps, superchargers, turbos for listed cars | M | F1 | Part tables exist; shop must offer them |
+| 49 | Spec II's new engine sounds | **Excluded** | | Taken from other games, by the developer's own account. See below |
+| 49a | Better-matched engine sounds from GT4's own recordings | M | F1 | Our own choices: give cars a more fitting sound the disc already has |
+| 50 | Transmission and tyre-skid sounds | M | P | Not Spec II's files, whose source is unknown. Only our own or freely licensed samples |
+
+#### Why the engine sounds are excluded (decided by the user, 2026-12-14)
+
+- In GTPlanet's "Gran Turismo 4 Modding Discussion" (thread 413859), the developer is reported as saying the sounds come from a
+  mixture of games, including newer Gran Turismo and Forza titles. We read this through search results: the site blocks automated reading.
+- Spec II's site calls them "new recordings" and names no source.
+- On the disc, 413 distinct engine sound files are not in retail, the beta or Prologue. 291 of them share no audio we could match with
+  those discs; the other 122 rearrange original samples.
+- We did not trace any single sound to a particular game. Do not ship, convert or read these files from a Spec II disc for Vspec.
+
+### Menus
+| # | Feature | Size | Needs | Notes |
+|---|---|---|---|---|
+| 51 | R3 zoom in dealers and garage | Done | | Plus free turning |
+| 52 | L1/R1 jump by 10 | S | | |
+| 53 | Fixed car names and spacing | S | F1 | |
+| 54 | Gear chart lines at 100 km/h | S | | |
+| 55 | Confirm before Replay Theater | S | | |
+| 56 | Makers A to Z in the garage | S | | |
+| 57 | Version text, week number, extra Home details | S | F3 | |
+| 58 | Mark cars already owned in dealers | M | F3 | |
+| 59 | Count and share of distinct cars owned | S | F3 | |
+| 60 | Length, engine type, displacement: show and sort | M | F3 | The game already has the sorts and values |
+| 61 | Engine names on the spec sheet | M | F1 F3 | About 700 names for us to source |
+| 62 | Typical Opponents on event pages | M | F3 | The rivals table has 2,558 rows |
+| 63 | Best A-spec points, paint name on the prize screen | S | F3 | |
+| 64 | Shortcuts: L2 GT Auto, R2 Tuner Village, garage buttons | M | F3 | |
+| 65 | Quick garage from the restrictions page | M | F3 | |
+| 66 | Quick Menu on SELECT | M | F3 | |
+| 67 | Longer names, better keyboard | M | F2 | Save field is short; we have PC keyboard entry |
+| 68 | Licence rankings menu, mission reward screen | M | F3 | |
+| 69 | Large brochure dealership layout | L | F3 P | Layout is ours to make; the pictures are not ours to take |
+| 70 | Car descriptions in dealers and garage | L | F3 P | Text written by us, one per car |
+
+RetroAchievements version detection is left out: it has no use in a native build.
+
+## Order
+
+1. **Quick wins** (no foundation): 7-15, 19-21, 52, 54-56. A release on its own.
+2. **F1**, then the table edits: 23-27, 33, 41, 42, 53.
+3. **F2**, then the randomizers: 34, 35.
+4. **F3**, then shops and menus: 22, 28-32, 57-68.
+5. **Event Synthesizer, new events, missions**: 36-39.
+6. **Extra cars and parts**: 43-48. Then F5: 16, 45.
+7. **Open-ended**: 40, 49a, 50, 69, 70.
+
+## Dropping the Spec II build
+
+- **Now:** freeze it. Crash fixes only, no new features.
+- **After step 4:** stop shipping it by default; keep the last version as a download.
+- **After step 5:** remove `src/specii`, its recompile step and its launcher page.
+- **Saves do not carry over.** Spec II careers cannot load in retail GT4. A converter for money, cars and results looks like L
+  and has not been studied. Players need to hear this early.
+
+## Not yet checked
+
+- Added rows **work in a race** (2026-12-14): a race ran with a car and an event the disc does not have. A new car also needs rows in
+  CAR_NAME_, CAR_VARIATION_ and ARCADEINFO_NORMAL; the overlay copies its source's. Not tested: buying, saving and reloading one.
+- How GT Mode finds its events: tables, the script, or both.
+- Whether hooks (F3) can add whole screens, or F4 is needed. The Synthesizer depends on the answer.
+- What a Tourist Trophy, PAL or Korean disc holds. None has been read.

@@ -3,10 +3,10 @@
 //   +0x00 ~"RoFS"; +0x0C pages before the files; +0x12 contents pages;
 //   +0x40 where each contents page starts, XOR (i + 1) * 0x14AC327A
 // A contents page is raw deflate, then every byte XOR 0x55. Those with a 0 first hold
-//   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
+//   keys { parent folder, big endian; name } and values 0 { folder }, 1 { page, time, size } or,
+// for a packed file, 2 { page, time, size, size unpacked }
 #include "hal/disc_volume.h"
 
-#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -33,7 +33,7 @@ uint32_t U32(const uint8_t* p)
     return v;
 }
 
-std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
+std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed, size_t most = 1 << 20)
 {
     std::vector<uint8_t> out;
     z_stream z{};
@@ -48,9 +48,9 @@ std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
         z.next_out = part, z.avail_out = sizeof part;
         rc = inflate(&z, Z_NO_FLUSH);
         out.insert(out.end(), part, part + (sizeof part - z.avail_out));
-    } while (rc == Z_OK && out.size() < 1 << 20);
+    } while (rc == Z_OK && out.size() < most);
     inflateEnd(&z);
-    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR) // the pages stop without deflate's end mark
+    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR && rc != Z_OK) // the pages stop without deflate's end mark
         out.clear();
     return out;
 }
@@ -100,19 +100,25 @@ std::vector<uint8_t> hal::DiscVolumeFile(const char* path)
         const char* end = strchr(name, '/');
         const size_t length = end ? size_t(end - name) : strlen(name);
         std::string key{ char(parent >> 24), char(parent >> 16), char(parent >> 8), char(parent) };
-        key.append(name, length).resize((4 + length + 3) & ~size_t(3));
+        key.append(name, length);
+        // a page ends with its index, last entry first: { key at, key bytes, value at, value bytes }, u16 each
         const uint8_t* node = nullptr;
         for (const std::vector<uint8_t>& page : volume->pages)
         {
-            const auto at = std::search(page.begin(), page.end(), key.begin(), key.end(), [](uint8_t a, char b) { return a == uint8_t(b); });
-            const size_t off = size_t(at - page.begin()) + key.size();
-            if (at != page.end() && off + 13 <= page.size())
+            const uint8_t* const p = page.data();
+            const auto half = [&](size_t at) { return size_t(p[at] | p[at + 1] << 8); };
+            for (size_t i = half(2) / 2; i-- && !node;)
             {
-                node = &page[off];
-                break;
+                if ((i + 1) * 8 > page.size())
+                    continue;
+                const size_t at = page.size() - (i + 1) * 8, from = half(at), bytes = half(at + 2), value = half(at + 4), size = half(at + 6);
+                if (bytes == key.size() && from + bytes <= page.size() && !memcmp(p + from, key.data(), bytes) && size >= (end ? 5u : 13u) && value + size <= page.size())
+                    node = p + value;
             }
+            if (node)
+                break;
         }
-        if (!node || node[0] != (end ? 0 : 1))
+        if (!node || (end ? node[0] != 0 : node[0] != 1 && node[0] != 2))
             return {};
         if (!end)
         {
@@ -120,6 +126,9 @@ std::vector<uint8_t> hal::DiscVolumeFile(const char* path)
             std::vector<uint8_t> d(size <= 16u << 20 ? size : 0);
             if (d.empty() || !hal::DiscRead(volume->files + uint64_t(U32(node + 1)) * kPage, d.data(), size))
                 return {};
+            // a packed file: C5 EE F7 FF, the size it unpacks to as a negative number, raw deflate
+            if (d.size() > 8 && U32(d.data()) == 0xFFF7EEC5)
+                return Inflate({ d.begin() + 8, d.end() }, size_t(0 - U32(&d[4])));
             return d;
         }
         parent = U32(node + 1);

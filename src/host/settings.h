@@ -77,6 +77,8 @@ struct Settings
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
     // nearest lap (gt4_career_laps, src/game/include/grid_ext.h); GT4_LAP_MULTIPLIER overrides it. 1 is GT4's own.
     float lapMultiplier = 1.0f;
+    // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
+    bool vspec = false;
     // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
     // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
     uint32_t raceGauge = 0;

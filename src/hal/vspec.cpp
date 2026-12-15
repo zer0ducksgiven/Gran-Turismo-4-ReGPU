@@ -1,0 +1,496 @@
+// Vspec (docs/VSPEC-PLAN.md): the game's own car and event tables, changed as they load. The disc is never written.
+//
+// The tables are specdb/GT4_US2560/*.dbt and *.idi. The game's loaders (the overrides of func_00448FF8, func_00449070,
+// func_00449898) hand each file here; a table with edits is unpacked, changed and given back in the format's own plain
+// form (flag bit 0 clear: func_004490F8, DatabaseTable::getRowN), so the game reads it with its own code.
+//
+//   .dbt  "GTDB", u16 flags (1: packed), u16, count, row size, { key, offset } sorted by key, rows
+//   .idi  "GTID", count, u32, table, { offset, key } sorted by name (length, then bytes), { u16 length + 1, name, 0 }
+//
+// Edits are lines of text, the built-in ones (vspec_tables.h) and those of the file in GT4_VSPEC_TABLES:
+//   TABLE name field=value ...            change a row; name is the row's own, or its key as a number
+//   TABLE +name from other field=value    a new row that starts as a copy of another
+// A field is a name from kFields or @offset:type (u8 s8 u16 s16 u32 s32). '#' starts a comment.
+#include "hal/vspec.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "hal/disc_volume.h"
+#include "hal/vspec_tables.h"
+#include "host/log.h"
+#include "host/settings.h"
+
+namespace
+{
+using Bytes = std::vector<uint8_t>;
+constexpr char kDir[] = "specdb/GT4_US2560/";
+
+uint32_t U32(const uint8_t* p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+void Put32(Bytes& b, uint32_t v)
+{
+    b.insert(b.end(), reinterpret_cast<uint8_t*>(&v), reinterpret_cast<uint8_t*>(&v) + 4);
+}
+
+struct Table
+{
+    uint16_t flags = 0, kind = 0;
+    uint32_t size = 0;
+    std::map<uint32_t, Bytes> rows;
+};
+
+// one packed row (func_00449440: Huffman codes, lowest bit first; func_00449600: a copy, or a change of a shared row)
+bool UnpackRow(const uint8_t* p, const uint8_t* end, const uint8_t* shortCodes, const std::map<uint64_t, uint8_t>& longCodes, const uint8_t* shared,
+    const uint8_t* sharedEnd, uint32_t size, Bytes& row)
+{
+    if (p >= end)
+        return false;
+    const uint32_t n = *p++;
+    Bytes b;
+    for (uint32_t bit = 0; b.size() < n;)
+    {
+        uint64_t v = 0;
+        for (uint32_t i = 0; i < 5 && p + bit / 8 + i < end; i++)
+            v |= uint64_t(p[bit / 8 + i]) << (8 * i);
+        v = v >> (bit % 8) & 0xFFFFFFFF;
+        uint8_t value = shortCodes[2 * (v & 255)], length = shortCodes[2 * (v & 255) + 1];
+        for (uint32_t l = 9; !length && l < 33; l++)
+            if (const auto at = longCodes.find(uint64_t(l) << 32 | (v & ((uint64_t(1) << l) - 1))); at != longCodes.end())
+                value = at->second, length = uint8_t(l);
+        if (!length || p + bit / 8 >= end)
+            return false;
+        b.push_back(value);
+        bit += length;
+    }
+    if (b.empty())
+        return false;
+    const uint32_t kind = b[0] >> 6, from = (b[0] & 63) * size;
+    if (kind == 1)
+    {
+        if (b.size() < 1 + size)
+            return false;
+        row.assign(b.begin() + 1, b.begin() + 1 + size);
+        return true;
+    }
+    if (kind == 3 || shared + from + size > sharedEnd)
+        return false;
+    row.assign(shared + from, shared + from + size);
+    if (kind == 2)
+    {
+        size_t next = 1 + (size + 7) / 8;
+        for (uint32_t i = 0; i < size; i++)
+            if (b[1 + i / 8] >> (i % 8) & 1)
+            {
+                if (next >= b.size())
+                    return false;
+                row[i] = b[next++];
+            }
+    }
+    return true;
+}
+
+bool ReadTable(const uint8_t* d, size_t n, Table& t)
+{
+    if (n < 16 || memcmp(d, "GTDB", 4))
+        return false;
+    const uint32_t flags = d[4] | d[5] << 8, count = U32(d + 8);
+    t.flags = uint16_t(flags & ~1u); // not packed any more
+    t.kind = uint16_t(d[6] | d[7] << 8);
+    t.size = U32(d + 12);
+    const size_t after = 16 + size_t(count) * 8;
+    if (!t.size || after > n)
+        return false;
+    const auto key = [&](uint32_t i) { return U32(d + 16 + i * 8); };
+    const auto offset = [&](uint32_t i) { return size_t(U32(d + 20 + i * 8)); };
+    if (!(flags & 1))
+    {
+        for (uint32_t i = 0; i < count; i++)
+        {
+            if (after + offset(i) + t.size > n || !t.rows.emplace(key(i), Bytes(d + after + offset(i), d + after + offset(i) + t.size)).second)
+                return false;
+        }
+        return true;
+    }
+    if (after + 0x208 > n)
+        return false;
+    const size_t sharedAt = after + U32(d + after), longCount = U32(d + after + 4);
+    if (sharedAt + 8 > n || after + 0x208 + longCount * 8 > sharedAt)
+        return false;
+    std::map<uint64_t, uint8_t> longCodes;
+    for (size_t i = 0; i < longCount; i++)
+    {
+        const uint8_t* e = d + after + 0x208 + i * 8;
+        longCodes[uint64_t(e[0]) << 32 | U32(e + 4)] = e[1];
+    }
+    const size_t rows = sharedAt + U32(d + sharedAt);
+    if (rows > n)
+        return false;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        Bytes row;
+        // (two rows with one key: no table with edits has them, and a map would drop one)
+        if (rows + offset(i) >= n || !UnpackRow(d + rows + offset(i), d + n, d + after + 8, longCodes, d + sharedAt + 8, d + rows, t.size, row) ||
+            !t.rows.emplace(key(i), std::move(row)).second)
+            return false;
+    }
+    return true;
+}
+
+Bytes WriteTable(const Table& t)
+{
+    Bytes b{ 'G', 'T', 'D', 'B', uint8_t(t.flags), uint8_t(t.flags >> 8), uint8_t(t.kind), uint8_t(t.kind >> 8) };
+    Put32(b, uint32_t(t.rows.size()));
+    Put32(b, t.size);
+    uint32_t at = 0;
+    for (const auto& r : t.rows)
+        Put32(b, r.first), Put32(b, at), at += t.size;
+    for (const auto& r : t.rows)
+        b.insert(b.end(), r.second.begin(), r.second.end());
+    return b;
+}
+
+struct ByName
+{
+    bool operator()(const std::string& a, const std::string& b) const { return a.size() != b.size() ? a.size() < b.size() : a < b; }
+};
+using Names = std::map<std::string, uint32_t, ByName>;
+
+bool ReadNames(const uint8_t* d, size_t n, Names& names)
+{
+    if (n < 16 || memcmp(d, "GTID", 4))
+        return false;
+    const uint32_t count = U32(d + 4);
+    const size_t text = 16 + size_t(count) * 8;
+    if (text > n)
+        return false;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const size_t at = text + U32(d + 16 + i * 8);
+        const uint32_t length = at + 2 <= n ? d[at] | d[at + 1] << 8 : 0;
+        if (!length || at + 2 + length > n)
+            return false;
+        names[std::string(reinterpret_cast<const char*>(d + at + 2), length - 1)] = U32(d + 20 + i * 8);
+    }
+    return true;
+}
+
+Bytes WriteNames(const Names& names, const uint8_t* head)
+{
+    Bytes b(head, head + 16), text;
+    const uint32_t count = uint32_t(names.size());
+    memcpy(&b[4], &count, 4);
+    for (const auto& e : names)
+    {
+        Put32(b, uint32_t(text.size()));
+        Put32(b, e.second);
+        const uint32_t length = uint32_t(e.first.size()) + 1;
+        text.push_back(uint8_t(length)), text.push_back(uint8_t(length >> 8));
+        text.insert(text.end(), e.first.begin(), e.first.end());
+        text.push_back(0);
+        if (text.size() & 1) // the game reads the lengths as u16
+            text.push_back(0);
+    }
+    b.insert(b.end(), text.begin(), text.end());
+    return b;
+}
+
+// The fields with names, found by reading the game's own getters and the values in its rows
+struct Field
+{
+    const char *table, *name;
+    uint32_t offset;
+    const char* type;
+};
+constexpr Field kFields[] = {
+    { "RACE", "laps", 0x43, "u8" }, // func_003B7850: course +0; 0 is a race without laps
+};
+
+struct Set
+{
+    uint32_t offset, bytes;
+    uint32_t value;
+};
+struct Edit
+{
+    std::string table, name, from; // from: a new row
+    std::vector<Set> sets;
+};
+
+std::vector<std::string> Words(const std::string& line)
+{
+    std::vector<std::string> w;
+    for (size_t i = 0; i < line.size();)
+    {
+        const size_t a = line.find_first_not_of(" \t\r", i);
+        if (a == std::string::npos || line[a] == '#')
+            break;
+        const size_t e = std::min(line.find_first_of(" \t\r", a), line.size());
+        w.push_back(line.substr(a, e - a));
+        i = e;
+    }
+    return w;
+}
+
+bool ParseSet(const std::string& table, const std::string& word, Set& s)
+{
+    const size_t eq = word.find('=');
+    if (eq == std::string::npos)
+        return false;
+    std::string field = word.substr(0, eq), type;
+    char* end = nullptr;
+    if (field[0] == '@')
+    {
+        const size_t colon = field.find(':');
+        if (colon == std::string::npos)
+            return false;
+        type = field.substr(colon + 1);
+        s.offset = strtoul(field.c_str() + 1, &end, 0);
+    }
+    else
+    {
+        const Field* f = std::find_if(std::begin(kFields), std::end(kFields), [&](const Field& k) { return table == k.table && field == k.name; });
+        if (f == std::end(kFields))
+            return false;
+        s.offset = f->offset, type = f->type;
+    }
+    s.bytes = type == "u8" || type == "s8" ? 1 : type == "u16" || type == "s16" ? 2 : type == "u32" || type == "s32" ? 4 : 0;
+    const long long v = strtoll(word.c_str() + eq + 1, &end, 0);
+    s.value = uint32_t(v);
+    const long long top = 1ll << (8 * s.bytes);
+    return s.bytes && end != word.c_str() + eq + 1 && !*end && (type[0] == 'u' ? v >= 0 && v < top : v >= -top / 2 && v < top / 2);
+}
+
+void Parse(const std::string& text, const char* where, std::vector<Edit>& edits)
+{
+    int number = 0;
+    for (size_t i = 0; i < text.size();)
+    {
+        const size_t e = std::min(text.find('\n', i), text.size());
+        const std::vector<std::string> w = Words(text.substr(i, e - i));
+        i = e + 1;
+        number++;
+        if (w.empty())
+            continue;
+        Edit d;
+        size_t sets = 2;
+        bool ok = w.size() >= 2;
+        if (ok)
+        {
+            d.table = w[0], d.name = w[1];
+            if (d.name[0] == '+')
+            {
+                ok = d.name.size() > 1 && w.size() >= 4 && w[2] == "from";
+                d.name.erase(0, 1);
+                if (ok)
+                    d.from = w[3], sets = 4;
+            }
+        }
+        for (size_t k = sets; ok && k < w.size(); k++)
+            if (d.sets.emplace_back(); !ParseSet(d.table, w[k], d.sets.back()))
+                ok = false;
+        if (ok)
+            edits.push_back(std::move(d));
+        else
+            Log("vspec: %s line %d is not an edit, left out", where, number);
+    }
+}
+
+std::string ReadTextFile(const char* path)
+{
+    std::string text;
+    const HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return text;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    text.resize(size_t(std::min<LONGLONG>(size.QuadPart, 4 << 20)));
+    DWORD got = 0;
+    if (!ReadFile(f, text.data(), DWORD(text.size()), &got, nullptr))
+        got = 0;
+    text.resize(got);
+    CloseHandle(f);
+    return text;
+}
+
+struct State
+{
+    std::vector<Edit> edits;
+    std::map<std::string, Names> names;      // per table with edits: its names, the new rows' keys among them
+    std::vector<std::pair<uint32_t, uint32_t>> newCars; // the new cars' keys and their sources'
+    std::map<uint64_t, uint32_t> fileCopies; // table << 32 | new key: the key whose CARS/ or RACES/ file it uses
+};
+std::mutex g_lock;
+
+// the table numbers in the game's 64-bit ids and file names (D_006234B0)
+uint32_t TableNumber(const std::string& t) { return t == "RACE" ? 35 : 0; }
+bool HasFiles(const std::string& t) { return t == "RACE" || t == "GENERIC_CAR"; }
+
+// The tables with a row per car (by the car's key) that a new car needs as well: it starts with its source's rows there
+constexpr const char* kPerCar[] = { "CAR_NAME_", "CAR_VARIATION_", "ARCADEINFO_NORMAL" };
+
+const State& Get()
+{
+    static const State state = [] {
+        State s;
+        if (hal::VspecOn())
+            Parse(kVspecTables, "the built-in table", s.edits);
+        char path[MAX_PATH];
+        if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
+            Parse(ReadTextFile(path), path, s.edits);
+        for (const Edit& e : s.edits)
+        {
+            Names& names = s.names[e.table];
+            if (names.empty())
+            {
+                const Bytes d = hal::DiscVolumeFile((kDir + e.table + ".idi").c_str());
+                if (!ReadNames(d.data(), d.size(), names))
+                    Log("vspec: no names for table %s", e.table.c_str());
+            }
+            if (e.from.empty())
+                continue;
+            const auto from = names.find(e.from);
+            if (from == names.end() || names.count(e.name))
+            {
+                Log("vspec: %s: cannot add %s from %s", e.table.c_str(), e.name.c_str(), e.from.c_str());
+                continue;
+            }
+            uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row
+            for (const char c : e.name)  // from the name, not from its place in the list: the list will grow
+                key = (key ^ uint8_t(c)) * 16777619u;
+            key = 0x40000000 | (key & 0x0FFFFFFF);
+            for (const auto& n : names)
+                if (n.second == key)
+                    Log("vspec: %s and %s share key %08X", n.first.c_str(), e.name.c_str(), unsigned(key));
+            names[e.name] = key;
+            uint32_t source = from->second;
+            if (const auto c = s.fileCopies.find(uint64_t(TableNumber(e.table)) << 32 | source); c != s.fileCopies.end())
+                source = c->second;
+            if (HasFiles(e.table))
+                s.fileCopies[uint64_t(TableNumber(e.table)) << 32 | key] = source;
+            if (e.table == "GENERIC_CAR")
+                s.newCars.emplace_back(key, from->second);
+        }
+        if (!s.edits.empty())
+            Log("vspec: %u table edits", unsigned(s.edits.size()));
+        return s;
+    }();
+    return state;
+}
+
+bool KeyOf(const State& s, const std::string& table, const std::string& name, uint32_t& key)
+{
+    if (const auto t = s.names.find(table); t != s.names.end())
+        if (const auto n = t->second.find(name); n != t->second.end())
+        {
+            key = n->second;
+            return true;
+        }
+    char* end = nullptr;
+    key = strtoul(name.c_str(), &end, 0);
+    return end != name.c_str() && !*end;
+}
+
+Bytes g_result;
+}
+
+bool hal::VspecOn()
+{
+    char e[8];
+    const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", e, sizeof e);
+    static const bool on = n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
+    return on;
+}
+extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
+
+// A table or name file has loaded from path: the size it takes with the edits (then gt4_vspec_table_copy), 0 to keep it
+extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
+{
+    std::lock_guard guard(g_lock);
+    const State& s = Get();
+    const char* file = strrchr(path, '/');
+    const char* dot = strrchr(path, '.');
+    if (s.edits.empty() || !file || !dot || dot < file || size <= 0)
+        return 0;
+    const std::string table(file + 1, dot);
+    const bool perCar = !s.newCars.empty() && !strcmp(dot, ".dbt") &&
+        std::any_of(std::begin(kPerCar), std::end(kPerCar), [&](const char* t) { return !table.compare(0, strlen(t), t); });
+    if (!perCar && std::none_of(s.edits.begin(), s.edits.end(), [&](const Edit& e) { return e.table == table; }))
+        return 0;
+    const uint8_t* d = static_cast<const uint8_t*>(data);
+    if (!strcmp(dot, ".idi"))
+    {
+        const auto names = s.names.find(table);
+        Names had;
+        if (names == s.names.end() || !ReadNames(d, size_t(size), had) || had.size() == names->second.size())
+            return 0;
+        g_result = WriteNames(names->second, d);
+        return int(g_result.size());
+    }
+    Table t;
+    if (strcmp(dot, ".dbt") || !ReadTable(d, size_t(size), t))
+    {
+        Log("vspec: %s is not a table this can change", path);
+        return 0;
+    }
+    unsigned done = 0, added = 0;
+    for (const Edit& e : s.edits)
+    {
+        if (e.table != table)
+            continue;
+        uint32_t key = 0, from = 0;
+        bool ok = KeyOf(s, table, e.name, key);
+        if (ok && !e.from.empty())
+        {
+            ok = KeyOf(s, table, e.from, from) && t.rows.count(from) && !t.rows.count(key);
+            if (ok)
+                t.rows[key] = Bytes(t.rows[from]), added++;
+        }
+        const auto row = t.rows.find(key);
+        ok = ok && row != t.rows.end() && std::all_of(e.sets.begin(), e.sets.end(), [&](const Set& x) { return x.offset + x.bytes <= t.size; });
+        if (!ok)
+        {
+            Log("vspec: %s %s: no such row or field", table.c_str(), e.name.c_str());
+            continue;
+        }
+        for (const Set& x : e.sets)
+            memcpy(&row->second[x.offset], &x.value, x.bytes);
+        done++;
+    }
+    for (const auto& car : s.newCars)
+        if (const auto from = t.rows.find(car.second); perCar && from != t.rows.end() && !t.rows.count(car.first))
+            t.rows[car.first] = Bytes(from->second), done++, added++;
+    if (!done)
+        return 0;
+    g_result = WriteTable(t);
+    Log("vspec: %s: %u edits, %u of them new rows (%d to %u bytes)", table.c_str(), done, added, size, unsigned(g_result.size()));
+    return int(g_result.size());
+}
+extern "C" void gt4_vspec_table_copy(void* to)
+{
+    std::lock_guard guard(g_lock);
+    memcpy(to, g_result.data(), g_result.size());
+    Bytes().swap(g_result);
+}
+
+// CARS/ and RACES/ hold a file per row, named by its 64-bit id: a new row reads the file of the row it came from
+extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
+{
+    if (key < 0x40000000 || key == 0xFFFFFFFF)
+        return key;
+    std::lock_guard guard(g_lock);
+    const State& s = Get();
+    const auto c = s.fileCopies.find(uint64_t(table) << 32 | key);
+    return c == s.fileCopies.end() ? key : c->second;
+}
