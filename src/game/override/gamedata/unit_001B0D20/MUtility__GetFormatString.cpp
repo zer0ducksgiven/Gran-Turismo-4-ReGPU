@@ -36,6 +36,28 @@ extern "C" void func_003285F8(s32);
 extern "C" struct S00659988 * func_005C11A8(...);
 extern "C" void func_00326798(void *, s32, s32, const char *);
 
+/* GT4 port: an event's possible opponents by name, one a line (as many as fit; "" when it has no list) */
+extern "C" void func_00448280(const char *, char *); /* a car's short name by its label */
+static const char *rivals(const char *race) {
+    static char text[2048];
+    s32 at = 0;
+    const char *label;
+    for (s32 n = 0; (label = gt4_vspec_rival(race, n)) != 0 && at < (s32)sizeof text - 258; n++) {
+        char name[256];
+        name[0] = 0;
+        func_00448280(label, name);
+        name[255] = 0;
+        if (name[0] == 0)
+            continue;
+        if (at != 0)
+            text[at++] = '\n';
+        for (const char *c = name; *c; c++)
+            text[at++] = *c;
+    }
+    text[at] = 0;
+    return text;
+}
+
 static inline void str_release(Str *s) {
     Rep *q = (Rep *)(s->p - 0x10);
     if (--q->ref == 0) {
@@ -59,16 +81,18 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         v_s1 = func_00314AD8(buf0[0]);
         func_00312318(buf0, 0x2);
         p_s2 = buf1;
-        /* GT4 port: "@owned", "@engine", "@about" or "@aboutlines" with a car's label, from Vspec's scripts (src/hal/vspec_script.cpp) */
+        /* GT4 port: "@owned", "@engine", "@about" or "@aboutlines" with a car's label, "@rivals" with a race's, "@number" with a text, from Vspec's scripts (src/hal/vspec_script.cpp) */
         const char *owned = 0;
         s32 lines = !strcmp((const char *)v_s1, "@aboutlines");
         s32 about = lines || !strcmp((const char *)v_s1, "@about");
         s32 engine = !strcmp((const char *)v_s1, "@engine");
-        if (about || engine || !strcmp((const char *)v_s1, "@owned")) {
+        s32 rival = !strcmp((const char *)v_s1, "@rivals");
+        s32 number = !strcmp((const char *)v_s1, "@number");
+        if (about || engine || rival || number || !strcmp((const char *)v_s1, "@owned")) {
             const char *label;
             func_00312370(buf0, arg2 + 0x4);
             label = (const char *)func_00314AD8(buf0[0]);
-            owned = about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
+            owned = rival ? rivals(label) : number ? gt4_vspec_number(label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
             func_00312318(buf0, 0x2);
         } else {
             func_002FC8C8(buf0, arg2 + 0x4);

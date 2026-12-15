@@ -197,7 +197,8 @@ bool SetCode(std::string& d, const char* function, const char* known, Op op, uin
 
 // lines put in a function before its instruction at, jumps moved to match; slot is the first of own variable slots
 // for them (a function's u32 before the one before its instruction count says how many it has), and lines() gets it
-bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::string> (*lines)(uint32_t slot, uint32_t at), uint32_t own = 1)
+// (a jump to at goes past them, or with reached to them)
+bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::string> (*lines)(uint32_t slot, uint32_t at), uint32_t own = 1, bool reached = false)
 {
     if (at > f.list.size())
         return false;
@@ -210,7 +211,7 @@ bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::strin
         {
             uint32_t to;
             memcpy(&to, &d[i.operands], 4);
-            if (to >= at)
+            if (to > at || (to == at && !reached))
                 to += n, memcpy(&d[i.operands], &to, 4);
         }
     std::string bytes;
@@ -615,6 +616,36 @@ bool BestPoints(std::string& d)
     }, 3);
 }
 
+// An event's page lists the cars you may race against, one a line as GT4 lists the cars allowed. Last of its rows, before
+// box.adjustSize():   rivals = main::menu::MUtility::GetFormatString("@rivals", code[0]);
+//   if (rivals != "") add_regulation_row(context, box, "Opponents", rivals);
+bool Opponents(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "getPrizeGC", f))
+        return false;
+    const std::string row = Word(2) + Text("add_regulation_row") + Text("add_regulation_row") + Word(32), box = Word(1) + Text("box") + Word(18), code = Word(1) + Text("code") + Word(7);
+    const auto has = [&](size_t i, Op op, const std::string& operands) { return f.list[i].op == op && !d.compare(f.list[i].operands, operands.size(), operands); };
+    size_t seen = 0, at = 0;
+    for (size_t i = 0; i + 2 < f.list.size(); i++)
+    {
+        seen |= has(i, kVariablePush, row) ? 1 : has(i, kVariablePush, code) ? 2 : 0;
+        if (has(i, kVariablePush, box) && has(i + 2, kAttributePush, Text("adjustSize")))
+            at = i;
+    }
+    return seen == 3 && at && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        const std::string rivals = Local("vspecRivals", slot), eval = Line(kEval);
+        Lines c{ rivals, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@rivals")), Local("code", 7), eval,
+            Line(kIntConst, Word(0)), Line(kBinaryOperator, Text("[]")), eval, Line(kCall, Word(2)), eval, Line(kAssign), Line(kPop),
+            rivals, eval, Line(kStringConst, Text("")), Line(kBinaryOperator, Text("!=")), {} };
+        const size_t none = c.size() - 1;
+        Add(c, { Line(kVariablePush, Word(2) + Text("add_regulation_row") + Text("add_regulation_row") + Word(32)), eval, Local("context", 0), eval, Local("box", 18), eval,
+            Line(kStringConst, Text("Opponents")), rivals, eval, Line(kCall, Word(4)), eval, Line(kPop) });
+        c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+        return c;
+    }, 2, true);
+}
+
 // An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
 // On its page, which is where GT4 checks them, after  regulation = getViolatedRegulatoin(riding_car, code[0]);
 //   won = 1;  for (i = 0; i < code.size; i++) if (main::game.race_record.getUnit(code[i]).result != "1") won = 0;
@@ -884,6 +915,70 @@ bool AboutInCarView(std::string& d)
             { Line(kVariablePush, Word(2) + Text("current_car") + Text("current_car") + Word(8)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) }, true);
     }, 2);
 }
+// The garage's two columns of your choice can also show (and sort by) the engine's size and the car's length: dispItem_
+// gets "Displacement" and "Length" as 10 and 11, with what they need in
+//   getItemText(context, car, item):  if (item >= 10) return item == 10 ? car.getCatDisplacement() : car.getCatLength();
+//   doSort():  if (column_ >= 3 && (column_ == 3 ? item0_ : item1_) >= 10) { list_.sort(vspecSizeLess); return; }
+//   function vspecSizeLess(a, b) { item = column_ == 3 ? item0_ : item1_;  text = main::menu::MUtility::GetFormatString;
+//     x = text("@number", getItemText(nil, a, item));  y = text("@number", getItemText(nil, b, item));  return sortUp_ ? x < y : y < x; }
+// ("@number" writes a text's number in eight digits, so that texts are in the numbers' order)
+bool MoreSortKeys(std::string& d)
+{
+    static const auto own = [](const char* name, uint32_t slot) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot)); };
+    // what the column being sorted shows, in slots from slot on; next is where the lines go
+    static const auto item = [](uint32_t slot, uint32_t next) {
+        const std::string eval = Line(kEval);
+        return Lines{ own("column_", slot), eval, Line(kIntConst, Word(3)), Line(kBinaryOperator, Text("==")), Line(kJumpZero, Word(next + 8)), own("item0_", slot + 1), eval, Line(kJump, Word(next + 10)),
+            own("item1_", slot + 2), eval };
+    };
+    static const std::string eval = Line(kEval), ten = Line(kIntConst, Word(10)), atLeast = Line(kBinaryOperator, Text(">=")), done = Line(kSetState, std::string(1, 1));
+    Function f;
+    if (!Find(d, "", "GTmodeProject::GarageRoot", f))
+        return false;
+    const auto has = [&](size_t i, Op op, const std::string& operands) { return i < f.list.size() && f.list[i].op == op && !d.compare(f.list[i].operands, operands.size(), operands); };
+    size_t items = 0;
+    while (items < f.list.size() && !has(items, kStaticDefine, Text("dispItem_")))
+        items++;
+    if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
+        return false;
+    memcpy(&d[f.list[items + 12].operands], Word(12).data(), 4);
+    if (!Insert(d, f, items + 12, [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")) }; }, 0))
+        return false;
+    // (the functions come after this place in the root's code, which holds theirs: each is found anew)
+    if (!Prepend(d, "getItemText", "getCurrentPWR", [](uint32_t, uint32_t) {
+            const std::string what = Local("item", 2), car = Local("car", 1);
+            return Lines{ what, eval, ten, atLeast, Line(kJumpZero, Word(25)), what, eval, ten, Line(kBinaryOperator, Text("==")), Line(kJumpZero, Word(17)),
+                car, eval, Line(kAttributePush, Text("getCatDisplacement")), eval, Line(kCall, Word(0)), eval, Line(kJump, Word(23)),
+                car, eval, Line(kAttributePush, Text("getCatLength")), eval, Line(kCall, Word(0)), eval, Line(kPop), done };
+        }))
+        return false;
+    if (!Find(d, "doSort", "sortByPWR", f) || !Insert(d, f, 0, [](uint32_t slot, uint32_t) {
+            Lines c{ own("column_", slot), eval, Line(kIntConst, Word(3)), atLeast, {} };
+            Lines shown = item(slot + 1, uint32_t(c.size()));
+            c.insert(c.end(), shown.begin(), shown.end());
+            Add(c, { ten, atLeast, {}, own("list_", slot + 4), eval, Line(kAttributePush, Text("sort")), eval, own("vspecSizeLess", slot + 5), eval, Line(kCall, Word(1)), eval, Line(kPop), done });
+            for (std::string& l : c)
+                if (l.empty())
+                    l = Line(kJumpZero, Word(uint32_t(c.size())));
+            return c;
+        }, 6))
+        return false;
+    if (!Find(d, "", "GTmodeProject::GarageRoot", f))
+        return false;
+    return Insert(d, f, items, [](uint32_t, uint32_t) {
+        const std::string what = Local("item", 3), x = Local("x", 7), y = Local("y", 8), set = Line(kAssign), end = Line(kPop), less = Line(kBinaryOperator, Text("<"));
+        Lines c{ what };
+        Lines shown = item(4, 1);
+        c.insert(c.end(), shown.begin(), shown.end());
+        Add(c, { set, end });
+        for (const bool second : { false, true })
+            Add(c, { second ? y : x, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, 9)), eval, Line(kStringConst, Text("@number")), own("getItemText", 10), eval,
+                Line(kNilConst), second ? Local("b", 1) : Local("a", 0), eval, what, eval, Line(kCall, Word(3)), eval, Line(kCall, Word(2)), eval, set, end });
+        Add(c, { own("sortUp_", 11), eval, Line(kJumpZero, Word(uint32_t(c.size()) + 10)), x, eval, y, eval, less, end, done, y, eval, x, eval, less, end, done, done });
+        return Lines{ Line(kFunctionDefine, CodeOf("vspecSizeLess", { "a", "b" }, 12, c)) };
+    }, 0);
+}
+
 // The sheet with a car's data (buying, selling and the garage's): the engine's name in the empty half of its heading "Engine"
 //   Pane::VBox::Line0::td.text = main::menu::MUtility::GetFormatString("@engine", cg.getCarLabel());  ...td.adjustScale();
 bool EngineOnSheet(std::string& d)
@@ -920,6 +1015,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint },
     { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints },
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
+    { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
+    { "projects/gtmode/gtmode.adc", "Garage columns for engine size and length", MoreSortKeys },
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },

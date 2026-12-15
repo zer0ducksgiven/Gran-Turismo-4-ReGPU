@@ -21,6 +21,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -501,6 +502,67 @@ extern "C" const char* gt4_vspec_engine(const char* label)
             if (Among(e.cars, label))
                 return e.code;
     return "";
+}
+
+// a text's first number in eight digits ("1998cc": 00001998), a rotary's "654x2cc" multiplied; 0 without one
+extern "C" const char* gt4_vspec_number(const char* text)
+{
+    static char number[16];
+    unsigned n = 0;
+    while (text && *text && !isdigit(uint8_t(*text)))
+        text++;
+    if (text && *text)
+    {
+        char* end;
+        n = strtoul(text, &end, 10);
+        if (*end == 'x' && isdigit(uint8_t(end[1])))
+            n *= strtoul(end + 1, nullptr, 10);
+    }
+    wsprintfA(number, "%08u", std::min(n, 99999999u));
+    return number;
+}
+
+// The cars a race can give you as opponents: the label of the n-th in the order of their labels, null past the last.
+// RACES/ has a file per race: how many, 0, then { ENEMY_CARS row, its table, colour } each; the row starts with the car
+extern "C" const char* gt4_vspec_rival(const char* race, int n)
+{
+    if (!race || !*race || n < 0 || !hal::VspecOn())
+        return nullptr;
+    struct Disc
+    {
+        Names races;
+        Table enemies;
+        std::map<uint32_t, std::string> cars;
+    };
+    static const Disc disc = [] {
+        Disc all;
+        Names cars;
+        const auto file = [](const char* name) { return hal::DiscVolumeFile((std::string(kDir) + name).c_str()); };
+        const Bytes r = file("RACE.idi"), c = file("GENERIC_CAR.idi"), e = file("ENEMY_CARS.dbt");
+        if (!ReadNames(r.data(), r.size(), all.races) || !ReadNames(c.data(), c.size(), cars) || !ReadTable(e.data(), e.size(), all.enemies))
+            Log("vspec: the opponents' tables did not read");
+        for (const auto& car : cars)
+            all.cars.emplace(car.second, car.first);
+        return all;
+    }();
+    static std::map<std::string, std::vector<std::string>> lists; // (an entry never changes)
+    std::lock_guard guard(g_lock);
+    const auto [entry, isNew] = lists.try_emplace(race);
+    std::vector<std::string>& list = entry->second;
+    if (const auto key = disc.races.find(race); isNew && key != disc.races.end())
+    {
+        char name[96];
+        wsprintfA(name, "%sRACES/%08X%08X", kDir, 35, key->second);
+        const Bytes d = hal::DiscVolumeFile(name);
+        const uint32_t count = d.size() >= 8 ? U32(d.data()) : 0;
+        std::set<std::string> labels;
+        for (uint32_t i = 0; i < count && 24 + size_t(i) * 16 <= d.size(); i++)
+            if (const auto row = disc.enemies.rows.find(U32(&d[8 + i * 16])); row != disc.enemies.rows.end())
+                if (const auto car = disc.cars.find(U32(row->second.data())); car != disc.cars.end())
+                    labels.insert(car->second);
+        list.assign(labels.begin(), labels.end());
+    }
+    return size_t(n) < list.size() ? list[n].c_str() : nullptr;
 }
 
 // what Vspec says of a car, in one line for the bottom of a page or in lines for the game's message window ("" when nothing)
