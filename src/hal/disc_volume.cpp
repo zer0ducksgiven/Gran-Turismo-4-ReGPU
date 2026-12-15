@@ -41,7 +41,7 @@ uint32_t U32(const uint8_t* p)
     return v;
 }
 
-std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
+std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed, size_t most = 1 << 20)
 {
     std::vector<uint8_t> out;
     z_stream z{};
@@ -56,9 +56,9 @@ std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
         z.next_out = part, z.avail_out = sizeof part;
         rc = inflate(&z, Z_NO_FLUSH);
         out.insert(out.end(), part, part + (sizeof part - z.avail_out));
-    } while (rc == Z_OK && out.size() < 1 << 20);
+    } while (rc == Z_OK && out.size() < most);
     inflateEnd(&z);
-    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR) // the pages stop without deflate's end mark
+    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR && rc != Z_OK) // the pages stop without deflate's end mark
         out.clear();
     return out;
 }
@@ -165,6 +165,9 @@ std::vector<uint8_t> hal::DiscVolumeFile(const char* path)
     std::vector<uint8_t> d(size <= 16u << 20 ? size : 0);
     if (d.empty() || !hal::DiscRead(at, d.data(), size))
         return {};
+    // a packed file comes out unpacked: C5 EE F7 FF, the size it unpacks to as a negative number, raw deflate
+    if (d.size() > 8 && U32(d.data()) == 0xFFF7EEC5)
+        return Inflate({ d.begin() + 8, d.end() }, size_t(0 - U32(&d[4])));
     return d;
 }
 

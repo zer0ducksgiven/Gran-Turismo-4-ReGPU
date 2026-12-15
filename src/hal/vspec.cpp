@@ -433,7 +433,7 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     {
         const auto names = s.names.find(table);
         Names had;
-        if (names == s.names.end() || !ReadNames(d, size_t(size), had) || had.size() == names->second.size())
+        if (names == s.names.end() || names->second.empty() || !ReadNames(d, size_t(size), had) || had.size() == names->second.size())
             return 0;
         g_result = WriteNames(names->second, d);
         return int(g_result.size());
