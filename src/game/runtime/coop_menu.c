@@ -57,6 +57,9 @@ extern void func_003C0700(void *course);               /* the paint of every car
 extern void gt4_dbg(const char *, ...);
 extern int gt4_coop_shared(void);
 extern int gt4_coop_race_role(void);
+extern int gt4_envflag(const char *);
+extern void gt4_part_test(void);
+extern void gt4_part_hurt(char *record);
 extern int gt4_coop_event_open(void);
 extern int gt4_coop_event_gone(void);
 extern int gt4_coop_event_start(void);
@@ -216,7 +219,7 @@ static void event_words(char *project) {
 
 /* each frame, with the window the pointer lives on (input_natives.c) */
 void gt4_coop_menu(void *win) {
-    static int frame;
+    static int frame, tested;
     const float *b;
     const char *name;
     char *page, *content = map, *f;
@@ -225,6 +228,10 @@ void gt4_coop_menu(void *win) {
     char race[40];
     int where = 1; /* 0 no pointer to show, 1 a part of the picture, 2 a part of the map */
 
+    if (!tested) {
+        tested = 1;
+        if (gt4_envflag("GT4_PART_TEST")) gt4_part_test(); /* part_test.c */
+    }
     map = 0;
     event_poll(); /* (without co-op as well: the world map's page is what its panel opens on) */
     page = cm_page(win);
@@ -235,6 +242,10 @@ void gt4_coop_menu(void *win) {
     if (name && same(name, "RaceEventRoot") && !held && !ending && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
         hud[0] = 2;
         ending = 1;
+    }
+    if (gtmode && tested == 1) {
+        tested = 2;
+        if (gt4_envflag("GT4_PART_HURT") && D_00622F4C) gt4_part_hurt(D_00622F4C + 0xBC30 + 0x7D08); /* (the car in use) */
     }
     if (gtmode) event_words(f);
     if (gtmode && gt4_coop_join(race, sizeof race)) join(race);

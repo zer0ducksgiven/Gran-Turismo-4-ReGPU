@@ -31,17 +31,17 @@ extern int cr_length(void *spec) __asm__("_func_00445D90");
 extern const char *cr_country(int which) __asm__("_func_00448E50");
 extern int snprintf(char *, unsigned, const char *, ...);
 
-/* A car's set-up that came from the other copy, before the game takes it: 31 rows of the car tables, each number's high
+/* A car's set-up that came from the other copy, before the game takes it: 34 rows of the car tables, each number's high
    word its table, then the settings. Every row must be one this game has, in the table its place is for. */
 extern int cr_exists(void *db, s64 id) __asm__("_SPEC_DATABASE__DatabaseStorage__IsExistID");
 extern int cr_colours(void *spec) __asm__("_func_00445808");
 int gt4_coop_spec_good(const void *spec, int kind) {
-    /* -1: a part a car may lack, seen in none so far: any table but the others' */
-    static const signed char table[31] = {0, 0x26, 0x2A, 0, 1, 2, 6, 0xC, 0xA, 0xB, 3, 0x18, 0x19, 0x1A, 9, -1,
-                                          7, -1, -1, -1, -1, -1, 0xE, -1, 0x15, -1, -1, -1, 4, 5, 0x1D};
-    int i, k;
+    /* the table each place's part is from (func_004468F8) */
+    static const signed char table[34] = {0, 0x26, 0x2A, 0, 1, 2, 6, 0xC, 0xA, 0xB, 3, 0x18, 0x19, 0x1A, 9, 8, 7,
+                                          0xF, 0x10, 0x11, 0x12, 0xD, 0xE, 0x16, 0x15, 0x17, 0x14, 0x13, 4, 5, 0x1D, 0x1B, 0x1E, 0x1C};
+    int i;
     if (kind & ~0xFFFF) return 0;
-    for (i = 0; i < 31; i++) {
+    for (i = 0; i < 34; i++) {
         const s64 id = ((const s64 *)spec)[i];
         const int t = (int)(id >> 32);
         if (id == -1) {
@@ -49,10 +49,7 @@ int gt4_coop_spec_good(const void *spec, int kind) {
             continue;
         }
         if (i == 3) continue; /* the paint's number and flags, below */
-        if (t < 0 || t > 0x2A) return 0;
-        if (table[i] >= 0 && t != table[i]) return 0;
-        for (k = 0; table[i] < 0 && k < 31; k++)
-            if (table[k] == t) return 0;
+        if (t != table[i]) return 0;
         if (!cr_exists(D_006235A8, id)) return 0;
     }
     return ((const unsigned char *)spec)[0x18] < cr_colours((void *)spec);
