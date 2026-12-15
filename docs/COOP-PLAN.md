@@ -1,6 +1,6 @@
 # GT Mode co-op: plan
 
-Written 2026-12-15. Status: stages 1, 2, 4, 5 and 6 built and tested on one PC (branch `coop`). Stage 3 (join codes) works on one PC and is not online yet: `COOP-JOIN-CODES.md`.
+Written 2026-12-15. Status: stages 1, 2, 4, 5 and 6 built and tested on one PC (branch `coop`). Stage 3 (join codes) works and its service is online; two homes not tried yet: `COOP-JOIN-CODES.md`.
 
 Two players go through GT Mode side by side. Each keeps their own save, garage, cars and progress, moves around
 the menus freely, and is invited whenever the other starts a race.

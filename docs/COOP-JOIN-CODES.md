@@ -1,6 +1,7 @@
 # Co-op join codes: stage 3
 
-Written 2026-12-15. Built and tested on one PC (branch `coop`). Not online yet, and not tried between two homes. The rest of
+Written 2026-12-15. Built (branch `coop`), and the service is online since 2026-12-15:
+`https://gt4-coop.fm2-reports.workers.dev`. Not tried between two homes. The rest of
 co-op is in `COOP-PLAN.md`.
 
 One player opens Co-op in GT Mode and gets a code such as `K7M-4QD`. The other types it in, and the two games are linked.
@@ -43,8 +44,9 @@ free limit makes requests fail; it does not create a bill on the free plan.
 - **Card backup:** `memcard/backups/<card> <date> <time> before co-op.zip`, before the first session of each day. The
   launcher's Saves page can restore it.
 
-## Checked (two copies on one PC, a local service)
+## Checked (two copies on one PC)
 
+- The service online: all of `room.mjs`, and a whole race linked by a code through it. The rest with a local service.
 - `server/coop/test/room.mjs`: every answer of the service. The 30-minute expiry was not waited for.
 - Linked in under a second. After a lost connection the link comes back by itself with a new key.
 - A whole two-lap race, same places on both.
@@ -52,11 +54,10 @@ free limit makes requests fail; it does not create a bill on the free plan.
   ended, no direct connection.
 - The backup unpacks to the same files. A damaged car, paint or part is refused, and both race alone at once.
 
-Not checked: the Copy button and pasting a code; a real router; Cloudflare's own STUN server.
+Not checked: the Copy button and pasting a code; a real router.
 
 **Test switches:** `GT4_COOP_SERVER`, `GT4_COOP_ROOM=host:file` or `join:file`, `GT4_COOP_PATH=blocked`, `GT4_COOP_BAD=N`.
 
 ## Left
 
-1. Put the service online: `npx wrangler deploy` in `server/coop`.
-2. Race between two homes (a second PC on a phone hotspot is a hard test). It needs its own copy of the game disc.
+Race between two homes (a second PC on a phone hotspot is a hard test). It needs its own copy of the game disc.

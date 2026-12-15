@@ -22,7 +22,7 @@ function connect(path) {
   return c;
 }
 async function status(path) { // of a refused upgrade
-  const { request } = await import("node:http");
+  const { request } = await import(base.startsWith("wss") ? "node:https" : "node:http");
   const u = new URL(base.replace("ws", "http") + path);
   return new Promise((r) => {
     const q = request(u, { headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==", "sec-websocket-version": "13" } });
