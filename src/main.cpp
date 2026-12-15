@@ -45,6 +45,7 @@
 #include "hal/dmac.h"
 #include "hal/gs.h"
 #include "hal/mp3_music.h"
+#include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/music_pack.h"
 #include "hal/texpack.h"
@@ -1464,6 +1465,8 @@ int wmain(int argc, wchar_t** argv)
     {
         const char* e = getenv("GT4_EVENTS_DIR"); // test runs: another folder of mod events
         hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
+        e = getenv("GT4_PATCHES_DIR"); // and of data patches
+        hal::DataPatchesFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "patches");
     }
 #endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini

@@ -31,6 +31,7 @@
 #include <mutex>
 
 #include "hal/cheats.h"
+#include "hal/ini_text.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -83,72 +84,14 @@ RecordMap g_records, g_saved; // by code: the game's record word (std::map: they
 bool g_read = false;
 constexpr uint32_t kNoResult = 0xFFF0; // func_00430958
 
-std::string Trim(const std::string& s)
-{
-    const size_t a = s.find_first_not_of(" \t\r\n\""), b = s.find_last_not_of(" \t\r\n\"");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
-std::string Lower(std::string s)
-{
-    for (char& c : s)
-        c = char(tolower(uint8_t(c)));
-    return s;
-}
-std::vector<std::string> List(const std::string& s)
-{
-    std::vector<std::string> v;
-    for (size_t i = 0; i < s.size();)
-    {
-        const size_t e = std::min(s.find(',', i), s.size());
-        if (const std::string w = Trim(s.substr(i, e - i)); !w.empty())
-            v.push_back(w);
-        i = e + 1;
-    }
-    return v;
-}
-
-std::string ReadText(const std::filesystem::path& p)
-{
-    std::string text;
-    const HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return text;
-    char buf[4096];
-    for (DWORD got = 0; text.size() < (1u << 20) && ReadFile(f, buf, sizeof buf, &got, nullptr) && got;)
-        text.append(buf, got);
-    CloseHandle(f);
-    if (!text.compare(0, 3, "\xEF\xBB\xBF"))
-        text.erase(0, 3);
-    return text;
-}
-
-bool WriteText(const std::filesystem::path& p, const std::string& text, DWORD how)
-{
-    const HANDLE f = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, how, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return false;
-    DWORD done = 0;
-    const bool ok = WriteFile(f, text.data(), DWORD(text.size()), &done, nullptr) && done == text.size();
-    CloseHandle(f);
-    return ok;
-}
-
 std::map<std::string, Section> ParseIni(const std::string& text)
 {
     std::map<std::string, Section> s;
-    std::string in;
-    for (size_t i = 0; i < text.size();)
-    {
-        const size_t e = std::min(text.find('\n', i), text.size());
-        std::string line = text.substr(i, e - i);
-        i = e + 1;
-        line = Trim(line.substr(0, line.find(';')));
-        if (line.empty() || line[0] == '#')
-            continue;
-        if (line[0] == '[')
-            in = Lower(Trim(line.substr(1, line.find(']') - 1)));
-        else if (const size_t eq = line.find('='); eq != std::string::npos)
-            s[in][Lower(Trim(line.substr(0, eq)))] = Trim(line.substr(eq + 1));
+    for (const hal::IniSection& i : hal::IniParse(text))
+        {
+        Section& to = s[i.name];
+        for (const auto& k : i.keys)
+            to[k.first] = k.second;
     }
     return s;
 }
@@ -173,18 +116,6 @@ uint32_t Get32(const std::vector<uint8_t>& r, size_t at)
     if (at + 4 <= r.size())
         memcpy(&v, &r[at], 4);
     return v;
-}
-
-int Choice(const std::string& v, std::initializer_list<const char*> names) // its place, or -1
-{
-    int i = 0;
-    for (const char* n : names)
-    {
-        if (v == n)
-            return i;
-        i++;
-    }
-    return -1;
 }
 
 struct Reader
@@ -212,22 +143,10 @@ struct Reader
         const std::string t = Text(section, key);
         return t.empty() ? none : int(std::clamp(strtol(t.c_str(), nullptr, 10), long(low), long(high)));
     }
-    // a key with a word of a list: its place, none without the key
-    int Word(const char* key, std::initializer_list<const char*> names, int none) const
-    {
-        const std::string t = Lower(Text("entry", key));
-        if (t.empty())
-            return none;
-        const int at = Choice(t, names);
-        if (at < 0)
-            Say("[entry] %s = %s is not known, left out", key, t.c_str());
-        return at < 0 ? none : at;
-    }
-
     std::vector<uint32_t> Pool(const std::string& text) const
     {
         std::vector<uint32_t> pool;
-        for (std::string w : List(text))
+        for (std::string w : hal::IniList(text))
         {
             if (!w.compare(0, 5, "tune:"))
             {
@@ -272,11 +191,11 @@ constexpr League kLeagues[] = {
 
 void Add(const Disc& disc, const std::filesystem::path& path)
 {
-    Reader r{ disc, path.filename().string(), ParseIni(ReadText(path)) };
+    Reader r{ disc, path.filename().string(), ParseIni(hal::IniRead(path)) };
     if (!r.ini.count("event") || !r.ini.count("race1"))
         return r.Say("no [event] or no [race1], left out");
 
-    std::string league = Lower(r.Text("event", "league")), list, base;
+    std::string league = hal::IniLower(r.Text("event", "league")), list, base;
     if (const size_t slash = league.rfind('/'); slash != std::string::npos)
         league.erase(0, slash + 1);
     if (league.empty())
@@ -300,7 +219,7 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         return r.Say("the disc has no race %s, left out", base.c_str());
 
     std::string id;
-    for (const char c : Lower(path.stem().string()))
+    for (const char c : hal::IniLower(path.stem().string()))
         id += isalnum(uint8_t(c)) ? c : '_';
     id.resize(std::min<size_t>(id.size(), 20));
     const std::string series = base.substr(0, 2) + "_zz" + id + "x"; // (the scripts take _e, _n and _h off a name's end)
@@ -308,7 +227,7 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         if (s.name == series)
             return r.Say("another event has that file name, left out");
 
-    const std::string yes = Lower(r.Text("event", "championship"));
+    const std::string yes = hal::IniLower(r.Text("event", "championship"));
     const bool series6 = yes == "yes" || yes == "true" || yes == "on" || yes == "1"; // (six drivers, each race)
     std::vector<int> races;
     for (int i = 1; i <= 10; i++)
@@ -335,20 +254,23 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         snprintf(b, sizeof b, " @%d:%s=%ld", at, type, v);
         to += b;
     };
-    const std::vector<std::string> prizes = List(r.Text("event", "prizes"));
+    const std::vector<std::string> prizes = hal::IniList(r.Text("event", "prizes"));
     for (size_t i = 0; i < 6 && !prizes.empty(); i++)
         set(rules, 0x20 + 2 * int(i), "u16", i < prizes.size() ? std::clamp(atol(prizes[i].c_str()) / 100, 0l, 65535l) : 0);
     if (const int v = r.Number("event", "bonus", 0, 3276700, -1); v >= 0)
         set(rules, 0x2C, "s16", v / 100);
-    if (const int v = r.Word("license", { "none", "b", "a", "ib", "ia", "s", "r" }, -1); v >= 0)
-        set(rules, 0x45, "u8", std::min(v, 5));
-    if (const int v = r.Word("drivetrain", { "any", "fr", "ff", "4wd", "mr", "rr" }, -1); v >= 0)
-        set(rules, 0x46, "u8", v);
-    if (const int v = r.Word("aspiration", { "any", "na", "turbo" }, -1); v >= 0)
-        set(rules, 0x48, "u8", v);
-    if (const int v = r.Word("cars", { "any", "stock", "race" }, -1); v >= 0)
-        set(rules, 0x49, "u8", v);
-    const int tires = r.Word("tires", { "any", "standard", "sports", "dirt", "snow" }, -1);
+    int tires = -1;
+    for (const hal::EventWord& w : hal::EventWords())
+    {
+        const std::string word = r.Text("entry", w.key);
+        const int v = hal::IniWord(word, w.words);
+        if (v < 0 && !word.empty())
+            r.Say("[entry] %s = %s is not known, left out", w.key, word.c_str());
+        else if (v >= 0 && w.at == 0x4A)
+            tires = v;
+        else if (v >= 0)
+            set(rules, w.at, "u8", v);
+    }
     if (const std::string y = r.Text("entry", "years"); !y.empty())
     {
         const size_t dash = y.find('-');
@@ -361,9 +283,7 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         set(rules, 0x94, "u8", v / 10);
     if (const int v = r.Number("entry", "max_length", 0, 25500, -1); v >= 0)
         set(rules, 0x95, "u8", v / 100);
-    if (const int v = r.Word("country", { "any", "japan", "usa", "uk", "italy", "france", "germany", "europe" }, -1); v >= 0)
-        set(rules, 0x96, "u8", v);
-    if (const std::vector<std::string> allowed = List(r.Text("entry", "allowed")); !allowed.empty())
+    if (const std::vector<std::string> allowed = hal::IniList(r.Text("entry", "allowed")); !allowed.empty())
     {
         std::string edit;
         int n = 0;
@@ -406,8 +326,8 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         set(e, 0x18, "u16", minutes);
         set(e, 0x43, "u8", minutes ? 0 : r.Number(section, "laps", 1, 255, 2));
         set(e, 0x3E, "u8", champ ? 6 : r.Number(section, "cars", 1, 5, 5) + 1); // (a championship has its six)
-        const std::string skill = Lower(r.Text(section, "skill"));
-        const int s = Choice(skill, { "easy", "normal", "hard", "professional" }); // the drivers' speed and braking, percent
+        const std::string skill = hal::IniLower(r.Text(section, "skill"));
+        const int s = hal::IniWord(skill, { "easy", "normal", "hard", "professional" }); // the drivers' speed and braking, percent
         for (int i = 0; s >= 0 && i < 8; i++)
             set(e, 0x57 + i, "u8", s == 0 ? 85 : s == 1 ? i < 4 ? 95 : 90 : 100);
         g_edits += e + "\n";
@@ -462,7 +382,7 @@ void WriteNames(const Disc& d)
     list("CARS (opponents, allowed)", d.car, [&](const std::string& n) { return d.drivers.count(d.car.at(n)) != 0; });
     list("CARS no opponent has (allowed)", d.car, [&](const std::string& n) { return d.drivers.count(d.car.at(n)) == 0; });
     list("RACES (base)", d.race, all);
-    WriteText(g_dir / "names.txt", text, CREATE_NEW);
+    hal::IniWrite(g_dir / "names.txt", text, CREATE_NEW);
 }
 
 std::filesystem::path RecordFile() { return hal::CardRoot() / hal::kModEventsFile; }
@@ -487,14 +407,9 @@ void hal::ModEventsStartOnce()
     }
     for (const auto& [key, pool] : SpecIIChangedPools()) // (the disc's races Spec II gave other opponents)
         g_pools[key] = pool;
-    std::error_code ec;
-    std::vector<std::filesystem::path> files;
-    for (const auto& e : std::filesystem::directory_iterator(g_dir, ec))
-        if (Lower(e.path().extension().string()) == ".ini")
-            files.push_back(e.path());
+    const std::vector<std::filesystem::path> files = hal::IniFiles(g_dir);
     if (files.empty())
         return;
-    std::sort(files.begin(), files.end());
     Disc d;
     const bool ok = VspecNames("RACE", d.race) && VspecNames("COURSE", d.course) && VspecNames("GENERIC_CAR", d.car) && VspecNames("ENEMY_CARS", d.enemy) &&
         VspecNames("ALLOW_ENTRY", d.allow) && VspecRows("RACE", d.races) && VspecRows("ENEMY_CARS", d.enemies);
@@ -528,7 +443,7 @@ static void ReadRecords() // (under g_lock)
     if (g_read)
         return;
     g_read = true;
-    const std::map<std::string, Section> file = ParseIni(ReadText(RecordFile()));
+    const std::map<std::string, Section> file = ParseIni(hal::IniRead(RecordFile()));
     if (const auto results = file.find("results"); results != file.end())
         for (const auto& k : results->second)
             g_records[k.first] = uint32_t(strtoul(k.second.c_str(), nullptr, 16));
@@ -575,7 +490,7 @@ void hal::ModEventsSave()
             snprintf(b, sizeof b, "%s=%08X\r\n", r.first.c_str(), r.second);
             text += b;
         }
-    if (WriteText(RecordFile(), text, CREATE_ALWAYS))
+    if (hal::IniWrite(RecordFile(), text, CREATE_ALWAYS))
         g_saved = g_records;
     else
         Log("events: the results were not written (error %lu)", GetLastError());

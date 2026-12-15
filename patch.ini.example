@@ -1,0 +1,44 @@
+; A data patch: changes to the numbers of GT4's cars and events. Copy this to a folder named patches beside gt4pc.exe,
+; as my_patch.ini (any name), and start the game. Take the file away and the numbers are the disc's again.
+; The first start writes names.txt there: the disc's cars and events, with their numbers.
+; Several files work together, in the order of their names.
+;
+; A number is the new value, or a change of the old one: +10%, -50, x1.5. Leave out what should stay.
+
+; a car, or several: [car:civic_r_97, civic_r_98], [car:civic_*], [car:*]
+[car:panda_super_ie_90]
+; credits, in the dealerships
+price = -20%
+; PS, at the engine's best; its torque goes with it
+power = 110
+; kg
+weight = 690
+; rpm
+rev_limit = 7200
+; the gears' ratios, up to 7
+gears = 3.4, 2.1, 1.5, 1.15, 0.92
+; makes every gear shorter or longer (GT4 keeps the final drive itself in your save, so the ratios take the change)
+final_drive = 4.1
+; or brakes_front, brakes_rear
+brakes = +20%
+; the car's grip, percent, 76.8 to 102.3; or grip_front, grip_rear
+;grip = +2%
+; the drag coefficient
+;drag = 0.35
+; how much of the weight is on the front wheels, percent
+;front_weight = 60
+;year = 1990
+
+; an event, all its races; [event:am_sunday_0001] is one of them
+[event:am_sunday]
+laps = x2
+; 1st to 6th, or one change for all of them
+prizes = +50%
+;bonus = 20000
+;license = none
+; also as in an event of your own (event.ini.example): drivetrain, aspiration, cars, tires, country, years, min_power,
+; max_weight, max_length, time_limit, and a race's course
+
+; any number of a table, for those who know them: @offset:type (u8 s8 u16 s16 u32 s32)
+;[table:engine:a_label]
+;@0x52:u8 = 90

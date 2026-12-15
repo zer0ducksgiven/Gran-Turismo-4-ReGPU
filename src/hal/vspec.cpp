@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "hal/data_patches.h"
 #include "hal/disc_volume.h"
 #include "hal/vspec_about.h"
 #include "hal/vspec_engines.h"
@@ -1455,6 +1456,7 @@ const State& Get()
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
         hal::ModEventsStart(); // (its rows must be in: without the Spec II image nothing has started it before the tables are made)
+        Parse(hal::DataPatchesEdits(), "the data patches", s.edits); // (before the mod events, which copy rows)
         Parse(hal::ModEventsEdits(), "the mod events", s.edits);
         for (const Edit& e : s.edits)
         {

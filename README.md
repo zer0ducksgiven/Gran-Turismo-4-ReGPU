@@ -130,6 +130,8 @@ their order. Use the launcher to replace the preset's values together in a fully
   Mode without changing every car. In the launcher's Racing panel and on the game's own Options screen.
 - **Your own events:** races and championships you write as small text files join GT Mode's event halls, with your
   choice of courses, cars, rules and prizes. See [Your own events](#your-own-events). Not in Spec II.
+- **Data patches:** small text files change the numbers of GT4's cars and events: power, weight, gears, prices, laps,
+  prizes and more. See [Data patches](#data-patches). Not in Spec II.
 - **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
   and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
   handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
@@ -277,7 +279,7 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   ([third_party/regpu](third_party/regpu)).
 - **[GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)** (MIT), the engine of
   [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited): the sound filters' table and design,
-  how PCSX2 names the pictures of a texture pack, the format of event files, what the DualSense's triggers do, the idea and settings of
+  how PCSX2 names the pictures of a texture pack, the format of event files, the columns of GT4's car tables, what the DualSense's triggers do, the idea and settings of
   your own race cameras
   ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
   code that reads them ([src/hal/gt4r](src/hal/gt4r)).
@@ -467,6 +469,30 @@ here: `icon`, `picture`, `prize_cars`, `points`, `grid`, `place`, `start`, and t
 Your save stays a normal GT4 save. Results of your events are kept beside it, in `modevents.ini` in the memory card's
 folder; they don't count towards the game's completion, and the diary has the races as ones at a family cup. Take an
 event's file away and the event is gone; if you were halfway through its championship, that championship is given up.
+
+### Data patches
+
+Make a folder named `patches` beside `gt4pc.exe`, copy [patch.ini.example](patch.ini.example) (in `docs` in a release)
+into it as `my_patch.ini`, and edit it:
+
+```ini
+[car:civic_r_97]
+power = +10%
+weight = 980
+
+[event:am_sunday]
+prizes = x2
+```
+
+A number is the new value, or a change of the old one (`+10%`, `-50`, `x1.5`). Files work together, in the order of their
+names. At its first start with a patch there, the game writes `names.txt` into the folder: every car and event of your
+disc, with its numbers. Changes show the next time you start the game, and the log says what it could not use.
+
+- A change to a car is for every one of that car: yours, the computer's and the dealer's.
+- Your save isn't changed: take a patch away and your cars are back to normal. What you won or spent stays. The garage
+  list keeps showing a parked car's old power until you get in it.
+- Replays hold what the driver did, not the car's numbers. One recorded with other numbers won't play back as it was
+  driven, GT4's own demonstrations of the licence tests and its title replays included.
 
 ### Controls
 

@@ -9,6 +9,7 @@
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
+#include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/game_abi.h"
@@ -424,6 +425,7 @@ bool LoadGame(const std::filesystem::path& disc)
     }
     Log("game: %d EE huge-float constants made finite for the host FPU", hugeFixed);
     CdvdInit(disc.c_str());
+    hal::DataPatchesStart();
     hal::ModEventsStart();
     PadInit();
     PdiInit();
