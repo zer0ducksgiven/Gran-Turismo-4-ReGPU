@@ -4,7 +4,7 @@ Working codename: **Vspec**. Written 2026-12-14. Status 2026-12-15: started, on 
 Everything is behind one switch, `vspec` in gt4.ini (off by default; Options > ReGPU > Enhancements > Vspec).
 
 What runs so far: the table overlay (F1: `src/hal/vspec.cpp`, our edits in `vspec_tables.h`), a patcher for GT4's menu scripts and
-layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 7, 10, 12, 20, 21, 52, 55, 56 and the 1,000 miles part of 23.
+layouts as they are read (`src/hal/vspec_script.cpp`, a small part of F4), and rows 7, 10, 12, 20, 21, 52, 54, 55, 56 and the 1,000 miles part of 23.
 
 Goal: one build (our native port of retail 1.01, SCUS-97328) that does what Spec II 1.10 does, so that the
 separate `gt4pc-specii.exe` can be dropped. This replaces the advice in SPEC-II-PLAN.md sections 2 and 6.
@@ -145,7 +145,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 51 | R3 zoom in dealers and garage | Done | | Plus free turning |
 | 52 | L1/R1 jump by 10 | **In** | | With Vspec on, L1/R1 move ten places, stopping at the ends: sliders (mSliderBar), select-box lists such as dealer cars and courses (mSelectBox), and focus lists such as option rows (the root window, along the last arrow axis). Only where the page does not use L1/R1 itself |
 | 53 | Fixed car names and spacing | S | F1 | |
-| 54 | Gear chart lines at 100 km/h | S | | |
+| 54 | Gear chart lines at 100 km/h | **In** | | Upright lines at 100, 200, 300 km/h in the Gear Ratios chart (its x is speed in m/s / 100), up to the top gear's speed; with Vspec on |
 | 55 | Confirm before Replay Theater | **In** | | GT4's own yes/no dialog; OK and Cancel both tested |
 | 56 | Makers A to Z in the garage | **In** | | GT4 orders them by maker number; sorted by label, which matches the names but for a few makers |
 | 57 | Version text, week number, extra Home details | S | F3 | |
