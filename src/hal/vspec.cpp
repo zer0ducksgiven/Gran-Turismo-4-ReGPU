@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "hal/disc_volume.h"
+#include "hal/vspec_about.h"
 #include "hal/vspec_tables.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -433,6 +434,18 @@ extern "C" const char* gt4_vspec_owned_text(int count)
     if (s.empty())
         s = count == 1 ? " (owned)" : " (" + std::to_string(count) + " owned)";
     return s.c_str();
+}
+
+extern "C" const char* gt4_vspec_about(const char* label)
+{
+    const size_t n = label ? strlen(label) : 0;
+    if (!n || !hal::VspecOn())
+        return "";
+    for (const CarAbout& a : kAbout)
+        for (const char* at = strstr(a.cars, label); at; at = strstr(at + 1, label))
+            if ((at == a.cars || at[-1] == ' ') && (!at[n] || at[n] == ' '))
+                return a.text;
+    return "";
 }
 
 // Car names: GT4's have runs of spaces ("3000GT    SL"), years and codes without one ("(J)`95"), the maker twice

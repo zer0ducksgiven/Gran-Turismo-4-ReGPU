@@ -656,6 +656,52 @@ bool WonAnyCar(std::string& d)
     }, 5);
 }
 
+// What Vspec says about a car (src/hal/vspec_about.h) on the line at the bottom, where the Japanese and Korean GT4 have
+// their descriptions and the US one nothing: in the showrooms (set_car_desc) and in the garage's car view (onInitialize)
+//   about = main::menu::MUtility::GetFormatString("@about", label);  if (about != "") { page.Common.ToolTip.tip.value = about; ...lock = 1; }
+// (lock keeps the buttons' own tips away, in the car view as GT4 does)
+Lines About(uint32_t slot, uint32_t index, const std::string& page, const Lines& label, bool lock)
+{
+    const std::string about = Local("vspecAbout", slot), eval = Line(kEval), child = Line(kBinaryOperator, Text("[]"));
+    Lines c{ about, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@about")) };
+    c.insert(c.end(), label.begin(), label.end());
+    Add(c, { Line(kCall, Word(2)), eval, Line(kAssign), Line(kPop), about, eval, Line(kStringConst, Text("")), Line(kBinaryOperator, Text("!=")), {} });
+    const size_t none = c.size() - 1;
+    for (const bool last : { false, true })
+    {
+        if (last && !lock)
+            break;
+        Add(c, { page, eval, Line(kStringConst, Text("Common")), child, eval, Line(kStringConst, Text("ToolTip")), child, eval, Line(kStringConst, Text("tip")), child, eval });
+        if (last)
+            Add(c, { Line(kAttributePush, Text("lock")), Line(kIntConst, Word(1)) });
+        else
+            Add(c, { Line(kAttributePush, Text("value")), about, eval });
+        Add(c, { Line(kAssign), Line(kPop) });
+    }
+    c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+    return c;
+}
+bool AboutInShowroom(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
+        return false;
+    return Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t index) { // the last line is its return
+        return About(slot, index, Line(kVariablePush, Word(2) + Text("BuyCarRoot") + Text("BuyCarRoot") + Word(7)), { Local("car", 3), Line(kEval) }, false);
+    }, 2);
+}
+bool AboutInCarView(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "GetDescriptionID", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("getCarLabel"), kPop); // past  did = GetDescriptionID(...);
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t slot, uint32_t index) {
+        return About(slot, index, Line(kVariablePush, Word(2) + Text("CarViewRoot") + Text("CarViewRoot") + Word(3)),
+            { Line(kVariablePush, Word(2) + Text("current_car") + Text("current_car") + Word(8)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) }, true);
+    }, 2);
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -676,6 +722,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint },
     { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints },
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
+    { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
+    { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },

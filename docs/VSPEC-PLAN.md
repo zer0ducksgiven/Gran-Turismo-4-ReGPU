@@ -148,7 +148,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 - Spec II's credits name nobody for writing them.
 - The wiki's CC BY-SA covers what its editors write. The transcripts are Polyphony Digital's and Sony's text, which the wiki cannot
   license, so they stay out of Vspec wherever they are copied from. Facts (years, engines, race results) are free to use in our own words.
-- GT4 itself has a place for a description on the car page (description/JP and KR, picture sheets), empty in the US version.
+- GT4 itself has a place for a description: the line at the bottom, in the garage's car view, for a used car, and for a new car once its color is picked. Only the Japanese and Korean versions have any (picture sheets); Vspec fills it.
 
 ### Menus
 | # | Feature | Size | Needs | Notes |
@@ -172,7 +172,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 67 | Longer names, better keyboard | M | F2 | Save field is short; we have PC keyboard entry |
 | 68 | Licence rankings menu, mission reward screen | M | F3 | |
 | 69 | Large brochure dealership layout | L | F3 P | Layout is ours to make; the pictures are not ours to take |
-| 70 | Car descriptions in dealers and garage | L | F3 P | Text written by us, one per car. Spec II's are GT5's: see "Car descriptions" below |
+| 70 | Car descriptions in dealers and garage | Part | | On the line at the bottom of the garage's car view and, once a color is picked, of the showrooms, where the Japanese and Korean GT4 have theirs. Our own words, 30 texts for 38 cars so far (src/hal/vspec_about.h); the other cars have none yet. Spec II's are GT5's: see "Car descriptions" |
 
 RetroAchievements version detection is left out: it has no use in a native build.
 
