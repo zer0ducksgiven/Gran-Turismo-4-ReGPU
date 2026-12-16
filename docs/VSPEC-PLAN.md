@@ -114,8 +114,8 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 35 | Track randomizer | **In** | F1 | By the same seed (gt4.ini random_tracks). Options, ReGPU, Enhancements, Event tracks: Original or Randomized. The 447 races of the events are dealt GT4's 59 tarmac circuits for six cars, each used 7 or 8 times: the same seed gives the same tracks, no race keeps its own, no event goes to one place twice, and the laps change so that a race is 0.67 to 1.6 times as long as it was. Takes effect on leaving the Options; event pages, previews, championships and replays follow. Keep their tracks: the endurance races and special conditions (named after them), Like the Wind, licences, missions, practice. Real Circuit Tours stays on real circuits (src/hal/vspec_tracks.cpp) |
 | 36 | Event Synthesizer | L | F2 F3 | Builds on our race set-up code; the screens are most of it |
 | 37 | Its extras: mixed-class AI, 2-car races, Las Vegas drag | M | F2 | After 36 |
-| 38 | 15+ new events | L | F1 F2 F3 | Rows are easy; event lists, flyers and saved results are not |
-| 39 | Driving Missions 35-40 | L | F1 F2 F3 | Designed by us; results need our save file |
+| 38 | 15+ new events | Dropped | | Not copied from Spec II (user, 2026-12-16): we design our own later, and event mods can add any |
+| 39 | Driving Missions 35-40 | Dropped | | As 38: our own later, or from mods |
 | 40 | Circuit Valencia | XL | F5 | Tourist Trophy's course format against GT4's is not tested |
 
 ### Cars, parts and sound
@@ -185,7 +185,7 @@ RetroAchievements version detection is left out: it has no use in a native build
 2. **F1**, then the table edits: 23-27, 33, 41, 42, 53.
 3. **F2**, then the randomizers: 34, 35.
 4. **F3**, then shops and menus: 22, 28-32, 57-68.
-5. **Event Synthesizer, new events, missions**: 36-39.
+5. **Event Synthesizer**: 36, 37.
 6. **Extra cars and parts**: 43-48. Then F5: 16, 45.
 7. **Open-ended**: 40, 49a, 50, 69, 70.
 
