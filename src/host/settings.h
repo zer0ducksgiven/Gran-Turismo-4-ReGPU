@@ -139,9 +139,10 @@ struct Settings
     // (src/game/override/race/unit_00343220/func_00345658.cpp); GT4_GT3_CAMERA overrides it
     bool gt3Camera = false;
     // co-op (the lobby on GT Mode's map sets these): coop_name, what the other player sees this one called;
-    // coop_invitations = ask | join; coop_pointer, the other player's pointer shown in the menus
+    // coop_invitations = ask | join; coop_pointer, the other player's pointer shown in the menus;
+    // coop_names, the other players' names above their cars in a race
     std::string coopName;
-    bool coopJoin = false, coopPointer = true;
+    bool coopJoin = false, coopPointer = true, coopNames = true;
     ChaseCamSettings chase;
     WheelSettings wheel;
     std::filesystem::path disc; // the user's own GT4 disc image (SCUS-97328)

@@ -262,3 +262,15 @@ empty with 32 MB and not always with 48. The programs are translated, so that lo
 
 Tests: `tools/coop_many.ps1` runs three to six hidden copies, in a direct race or an event (`-Open seconds:label -Opener seat`).
 Messages are version 8, so test build 7 and later do not connect to earlier ones.
+
+### Names over the cars (16 December 2026)
+
+Each car another player drives now has their name over it, in small white letters with a point in their lobby colour.
+`coop_names = false`, or Names in Races in the lobby's Session Setup, hides them. Computer cars and one's own have none,
+nor do replays and the course introduction, and a car the computer takes over loses its name.
+
+The race draw (`func_0033EAB8`) hands `coop_names.c` each picture's final projection and view, so the names move with
+the cars in the high frame rate's in-between pictures too. The HUD draws them first, under everything else
+(`func_0039F698`). They fade from 130 m to nothing at 260 m, and below 6 m; a name behind another is lifted over it. They are not
+hidden by scenery. The pictures are made by `src/hal/coop_names.cpp` and drawn through a TEX0 with PSM 0x3F, as the race
+gauges' are: its TW and TH must be the picture's real size, or nothing shows.

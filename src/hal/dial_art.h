@@ -13,7 +13,7 @@ namespace hal
 {
 inline bool DialTex0(uint64_t tex0) { return ((uint32_t(tex0) >> 20) & 0x3F) == 0x3F; }
 // What a dial TEX0 asks for: TBP0 = what | style << 3 | scale << 5, CBP = the red zone in 50 rpm
-enum DialWhat { kDialFace, kDialLit, kDialSprites, kDialCapture };
+enum DialWhat { kDialFace, kDialLit, kDialSprites, kDialCapture, kDialName }; // kDialName: a co-op player's name (coop_names.cpp), CBP which
 // The picture for tex0, or null. A kDialCapture one takes `before`, the texture of the primitive drawn just before it,
 // as lettering source (the style field: 0 the HUD's numerals, 1 and 2 the dials to 7000 and 9000, 3 the unit label).
 std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0, const std::shared_ptr<const GsTexture>& before);

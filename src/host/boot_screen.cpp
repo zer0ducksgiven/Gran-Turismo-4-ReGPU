@@ -896,3 +896,14 @@ void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, 
     c.Fill(0, 0, float(w), float(h), orange, 1.0f);
     c.Text(text, w / 2.0f, (h - size) / 2 - size * 0.12f, size, FW_SEMIBOLD, 1, black);
 }
+
+void CoopNameMask(const char* text, float height, uint32_t& w, uint32_t& h, std::vector<uint8_t>& cover)
+{
+    w = TextWidth(text, height, FW_SEMIBOLD, 0) + 1, h = uint32_t(std::ceil(height * 1.2f));
+    std::vector<uint8_t> rgba(size_t(w) * h * 4, 0);
+    Canvas c{ w, h, rgba };
+    c.Text(text, 0, 0, height, FW_SEMIBOLD, 0, kWhite);
+    cover.resize(size_t(w) * h);
+    for (size_t i = 0; i < cover.size(); i++)
+        cover[i] = rgba[i * 4];
+}

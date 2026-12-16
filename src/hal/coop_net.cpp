@@ -1765,14 +1765,16 @@ extern "C" void gt4_coop_lobby_typed(int mode)
         SaveSettings({ { "coop_name", t } }, "# co-op: what the other player sees this one called");
     }
 }
-// the pull-downs: 0 invitations (0 ask, 1 join), 1 the other's pointer (0 shown, 1 hidden)
-extern "C" int gt4_coop_option(int which) { return which == 0 ? GetSettings().coopJoin : !GetSettings().coopPointer; }
+// the pull-downs: 0 invitations (0 ask, 1 join), 1 the other's pointer, 2 the names in races (0 shown, 1 hidden)
+extern "C" int gt4_coop_option(int which) { return which == 0 ? GetSettings().coopJoin : which == 1 ? !GetSettings().coopPointer : !GetSettings().coopNames; }
 extern "C" void gt4_coop_option_set(int which, int v)
 {
     if (gt4_coop_option(which) == v)
         return;
     if (which == 0)
         GetSettings().coopJoin = v != 0, SaveSettings({ { "coop_invitations", v ? "join" : "ask" } }, "# co-op: the other player's races, asked about or joined");
+    else if (which == 2)
+        GetSettings().coopNames = !v, SaveSettings({ { "coop_names", v ? "false" : "true" } }, "# co-op: the other players' names above their cars in a race");
     else
         GetSettings().coopPointer = !v, SaveSettings({ { "coop_pointer", v ? "false" : "true" } }, "# co-op: the other player's pointer in the menus");
 }
@@ -1979,6 +1981,21 @@ bool CoopShow(CoopView& v)
         v.line = "Playing with " + Few(friends);
     if (!strncmp(g.menu.page, "Coop", 4)) // (the lobby says all this itself)
         v.line.clear();
+    return true;
+}
+// The name over a car in a shared race, and the colour its player has in the lobby's list
+bool CoopCarName(int id, std::string& name, uint32_t& colour)
+{
+    if (!GetSettings().coopNames)
+        return false;
+    std::lock_guard lock(g.m);
+    const int seat = Owner(id);
+    if (seat < 0 || seat == g.seat)
+        return false;
+    name = Name(seat);
+    for (int row = 1; row < kSeats; row++)
+        if (RowSeat(row) == seat)
+            colour = CoopColour(row);
     return true;
 }
 // Another player's pointer, by their row in the player list: 1 it is to be shown (both are on the same page)

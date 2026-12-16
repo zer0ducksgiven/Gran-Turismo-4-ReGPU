@@ -191,7 +191,7 @@ std::string ToolTip()
 std::string LobbyPage()
 {
     std::vector<std::string> in = Backdrop("Co-op");
-    in.push_back(Pane("Message", "Session Status", 300, 298, 320, 104,
+    in.push_back(Pane("Message", "Session Status", 300, 326, 320, 104,
                       { ColorFace("bg", Rect(0, 20, 320, 84), { "154 154 161 183" }), Text("line1", Rect(8, 26, 304, 28), "0 0 0 255", "hb_24", -1, 0.75, " "),
                         Text("line2", Rect(8, 54, 304, 22), "50 50 53 255", "hm_16", -1, 0.85, " "), Text("line3", Rect(8, 74, 304, 22), "50 50 53 255", "hm_16", -1, 0.85, " ") })); // (a face shows one line)
     std::vector<std::string> players;
@@ -200,8 +200,9 @@ std::string LobbyPage()
     players.push_back(ColorFace("foot", Rect(0, 20 + kRows * kRowHeight, 264, 28), { "171 171 178 205" }));
     players.push_back(Text("linked", Rect(12, 20 + kRows * kRowHeight, 240, 28), "50 50 53 255", "hm_16", -1, 0.85, " "));
     in.push_back(Pane("Players", "Players", 20, 78, 264, 48 + kRows * kRowHeight, players));
-    in.push_back(Pane("Session", "Session Setup", 300, 78, 320, 204,
-                      { Round("Foot", Rect(0, 148, 320, 56), "171 171 178 205"), Button("First", "Start Session", "Open a session and get a code for your friend.", 14, 160, 144), Button("Second", "Join Session", "Join your friend's session with their code.", 162, 160, 144),
+    in.push_back(Pane("Session", "Session Setup", 300, 78, 320, 236,
+                      { Round("Foot", Rect(0, 180, 320, 56), "171 171 178 205"), Button("First", "Start Session", "Open a session and get a code for your friend.", 14, 192, 144), Button("Second", "Join Session", "Join your friend's session with their code.", 162, 192, 144),
+                        OptionRow("Names", "Names in Races", "Show your friends' names above their cars.", { "Show", "Hide" }, 4, 148),
                         OptionRow("Pointer", "Friends' Pointers", "Show your friends' pointers when you are on the same screen.", { "Show", "Hide" }, 3, 116),
                         OptionRow("Invites", "Invitations", "What happens when a friend opens a race or an event.", { "Ask Me", "Always Join" }, 2, 84),
                         TextBox("Code", "Session Code", "The six letters and numbers that bring you together.", 1, 52), TextBox("Name", "Your Name", "The name your friends see.", 0, 20) }));
@@ -446,4 +447,10 @@ extern "C" void gt4_coop_keys_text(char* out, int n)
 {
     std::lock_guard lock(g_lock);
     strncpy_s(out, size_t(n), g_text.c_str(), _TRUNCATE);
+}
+
+uint32_t CoopColour(int row)
+{
+    const Colour& c = kColours[std::clamp(row, 0, kRows - 1)];
+    return uint32_t(c.r) | uint32_t(c.g) << 8 | uint32_t(c.b) << 16;
 }

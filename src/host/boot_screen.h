@@ -40,4 +40,6 @@ void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t
 void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected, bool active, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 
 // GT Mode co-op (hal/coop.h): a race's notice, as GT4's menu notices look
+// the letters of a name over a car: how much of each pixel they cover
+void CoopNameMask(const char* text, float height, uint32_t& w, uint32_t& h, std::vector<uint8_t>& cover);
 void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);

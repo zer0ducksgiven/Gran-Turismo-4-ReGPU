@@ -103,7 +103,7 @@ static char *part(char *root, int what)
     }
 }
 
-static char *option(char *root, int which) { return member(member(member(root, "Session"), which ? "Pointer" : "Invites"), "OptionMenu"); }
+static char *option(char *root, int which) { return member(member(member(root, "Session"), which == 2 ? "Names" : which ? "Pointer" : "Invites"), "OptionMenu"); }
 
 /* the help line of a button, and the line itself if it is that button's that shows */
 static void button_tip(char *root, char *button, const char *words, char *win)
@@ -273,7 +273,7 @@ void gt4_coop_page_init(char *root, char *context)
     if (named(root, "CoopRoot")) {
         lobby = root;
         lobby_words(root, 1, 0);
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < 3; i++) {
             char *menu = option(root, i);
             if (menu) g_ro_2C9898(menu, context, gt4_coop_option(i));
         }
@@ -498,7 +498,7 @@ void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
 
     if (lobby && page == lobby) {
         lobby_words(lobby, 0, win);
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < 3; i++) {
             char *menu = option(lobby, i);
             if (menu) gt4_coop_option_set(i, I32(menu, 0xD8));
         }

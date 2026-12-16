@@ -1,7 +1,10 @@
 // GT Mode co-op, between the link (hal/coop_net.cpp), its menu widgets (hal/coop_lobby.cpp) and the rest of the host.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
+
+namespace hal { struct GsTexture; }
 
 struct CoopView
 {
@@ -16,7 +19,12 @@ bool CoopInput(uint16_t pressed);
 uint16_t CoopFriendButtons(); // GT4_COOP_JOIN=play: what a player would press who joins and races by themself
 enum class CoopLink { Off, Calling, Waiting, Searching, Linked, Ended };
 
+// ---- the names over the cars (hal/coop_names.cpp) ----
+bool CoopCarName(int id, std::string& name, uint32_t& colour); // hal/coop_net.cpp; false: not to be shown
+std::shared_ptr<const hal::GsTexture> CoopNameTexture(uint32_t which);
+
 // ---- hal/coop_lobby.cpp ----
+uint32_t CoopColour(int row); // a player's, by their row in the list: red in the low byte
 void CoopArt(); // the lobby's pictures, off the disc: before DiscModsStart
 bool CoopMapPages(std::string& project);    // GT Mode's menu project, with the lobby; false: left as it is
 bool CoopCursorPages(std::string& project); // the pointer's, with what is drawn over every page

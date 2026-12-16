@@ -417,3 +417,13 @@ void gt4_coop_cars(char *conductor)
         g.notes = 0;
     }
 }
+
+/* the names over the cars (coop_names.c): the race's car i, 0 past the last; *id its number, -1 when no other player
+   drives it now */
+char *gt4_coop_other(char *conductor, char *own, int i, int *id)
+{
+    if (!g.on || i >= g.count || !conductor || (char *)car_at(conductor, 0) != own)
+        return 0;
+    *id = player(i) && followed(i) && STATE(car_at(conductor, i)) == FOLLOWED ? id_of(i) : -1;
+    return (char *)car_at(conductor, i);
+}
