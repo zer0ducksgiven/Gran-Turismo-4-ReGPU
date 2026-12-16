@@ -398,9 +398,13 @@ bool Vauxhall(std::string& d)
     size_t at = 0; // the end of the new cars' module
     while (at < f.list.size() && f.list[at].op != kSetState)
         at++;
-    if (at >= f.list.size() || !at || f.list[at - 1].op != kNop)
+    if (at >= f.list.size())
         return false;
-    return Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+    while (at && f.list[at].op != kNop) // (a mod's new cars come after it)
+        at--;
+    if (!at)
+        return false;
+    return Insert(d, f, at, [](uint32_t slot, uint32_t) {
         constexpr const char* kCars[] = { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00",
             "vauxhall_vx220_turbo_00", "vauxhall_calibra_race_94" };
         const auto variable = [](const std::string& name, uint32_t at) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(at)); };

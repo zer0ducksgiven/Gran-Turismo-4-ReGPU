@@ -807,8 +807,9 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
                             memcpy(&b[0x24], &p.color, 4);
                             added.emplace_back(car.first, std::move(b));
                         }
-        std::stable_sort(added.begin(), added.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         t.list.insert(t.list.end(), added.begin(), added.end());
+        // the game searches by key, and a mod's new cars have keys among ours
+        std::stable_sort(t.list.begin(), t.list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         g_result = WriteTable(t);
         Log("vspec: %s: %u paints of hidden cars (%d to %u bytes)", table.c_str(), unsigned(added.size()), size, unsigned(g_result.size()));
         return int(g_result.size());

@@ -6,8 +6,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It also runs the fan mod
 [Gran Turismo 4 Spec II](#gran-turismo-4-spec-ii).
 
-**Latest release: [0.6.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.6.6-beta)**
-(14 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+**Latest release: [0.7.3 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.7.3-beta)**
+(16 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
 
 Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with Claude Code.
 
@@ -71,11 +71,10 @@ What works:
 - **Texture packs made for PCSX2:** put a pack's folder (`SCUS-97328`, or its `replacements` folder) in a folder named
   `textures` beside `gt4pc.exe`. PNG, JPG and DDS pictures are read. **Texture packs** on the in-game ReGPU Graphics
   screen or in the launcher turns them off.
-- **Mods:** files in a folder named `mods` beside `gt4pc.exe` take the place of the files of the same path in the
-  disc's `GT4.VOL` archive (for example `mods/projects/slide/US/rtext.rt2`, the Jukebox's text), at any size. Give
-  files as they are unpacked; the port packs those the disc keeps packed. Your disc image is never changed: take a
-  file out and the game's own comes back. The log (`gt4.log`) lists each mod used, or why one was left out. Read
-  when the game starts. Not in Spec II.
+- **Mods:** replace GT4's own files (cars, courses, sounds, menus) without touching your disc image. Install them in
+  the launcher's Mods tab from a zip, a folder or loose files, and switch them on and off there.
+  [docs/MODS.md](docs/MODS.md) covers installing them, making one and packing it for others,
+  and the commands scripts and AI agents can use. Not in Spec II.
 - **Sharp UI:** the race HUD and the menus' lettering redrawn by hand to match GT4's, so they're sharp at any
   resolution. It's a remake, not an upscale. On by default; the launcher's Enhancements tab turns it off.
 - **Clarity mode** (full-resolution effects, filtered scaling) and an optional deflicker filter.
@@ -164,10 +163,11 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
 
 ## Known issues
 
-- **Crashes at high internal resolutions:** on some cards (reported on RTX 2060, 3070 and 4070) the graphics driver
-  resets above 2x, usually as a race starts
-  ([#3](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/3)). Lower the internal resolution, and
-  please send a report from the Report tab.
+- **Crashes at high internal resolutions:** on some NVIDIA cards (reported on GTX 1660 Ti, RTX 2060, 3050, 3070 and
+  4070) the graphics driver resets, usually above 2x as a race starts
+  ([#3](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/3)). Every log so far is from a driver older
+  than 621.01, so update yours first if you can; a lower internal resolution may help too. If it still crashes, play
+  until it happens a second time and send a report from the Report tab: that log names the command the card stopped at.
 - **Split screen:** reported not to work, with the cars missing
   ([#2](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/2)).
 - **The game closes straight after Play** ([#1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/1)):
@@ -202,9 +202,10 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   ([third_party/regpu](third_party/regpu)).
 - **[GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)** (MIT), the engine of
   [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited): the sound filters' table and design,
-  how PCSX2 names the pictures of a texture pack, what the DualSense's triggers do, and the idea and settings of
+  how PCSX2 names the pictures of a texture pack, what the DualSense's triggers do, the idea and settings of
   your own race cameras
-  ([third_party/gt3-revisited](third_party/gt3-revisited)).
+  ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
+  code that reads them ([src/hal/gt4r](src/hal/gt4r)).
 - **[Console Cheat Codes](https://github.com/CookiePLMonster/Console-Cheat-Codes)** by Silent (Adrian Zdanowicz, MIT):
   the GT3 camera's values ([third_party/silent-cheats](third_party/silent-cheats)).
 - [PCSX2](https://pcsx2.net/): the reference the picture and sound were checked against. No PCSX2 code is
@@ -362,7 +363,7 @@ Wheel, pedal, shifter and handbrake bindings are in `wheel_bindings.ini`, beside
 ### Your own cameras
 
 Race cameras of your own go in `cameras.ini` beside `gt4pc.exe`: copy
-[cameras.ini.example](cameras.ini.example) (in `docs` in a release) and edit it. Change view goes through GT4's
+[cameras.ini.example](cameras.ini.example) (beside `gt4pc.exe` in a release) and edit it. Change view goes through GT4's
 views as before; after GT4's chase view (and the Ultracam) come your cameras in the file's order. Each one is a
 `[camera]` section: a mount (`follow`: behind the car, level, eased after its heading; `body`: fixed to the car,
 pitching and rolling with it), the eye's place from the car's middle in metres (`x` right, `y` up, `z` back), the
