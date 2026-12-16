@@ -868,6 +868,18 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     Log("vspec: %s: %u edits, %u of them new rows (%d to %u bytes)", table.c_str(), done, added, size, unsigned(g_result.size()));
     return int(g_result.size());
 }
+extern "C" const char* gt4_vspec_menu(const char* what)
+{
+    static std::string text;
+    if (!strcmp(what, "version"))
+        text = "ReGPU " GT4PC_VERSION " Vspec";
+    else if (!strncmp(what, "Dealer", 6))
+        for (text = what + 6; char& c : text)
+            c = char(tolower(uint8_t(c)));
+    else
+        text = "tuners"; // TunerCar, the Tuner Village
+    return text.c_str();
+}
 // the text of a number past the disc's, its length before it (u16); null for the disc's own
 extern "C" const char* gt4_vspec_string(unsigned number)
 {

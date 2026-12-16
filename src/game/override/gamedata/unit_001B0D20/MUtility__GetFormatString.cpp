@@ -94,11 +94,12 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         s32 restore = !strcmp((const char *)v_s1, "@restore");
         s32 sale = !strcmp((const char *)v_s1, "@sale");
         s32 eligible = !strcmp((const char *)v_s1, "@eligible");
-        if (eligible || restore || sale || about || engine || rival || number || event || paint || wheel || !strcmp((const char *)v_s1, "@owned")) {
+        s32 menu = !strcmp((const char *)v_s1, "@menu");
+        if (menu || eligible || restore || sale || about || engine || rival || number || event || paint || wheel || !strcmp((const char *)v_s1, "@owned")) {
             const char *label;
             func_00312370(buf0, arg2 + 0x4);
             label = (const char *)func_00314AD8(buf0[0]);
-            owned = eligible ? gt4_vspec_eligible(label) : restore ? gt4_vspec_restore(label) : sale ? gt4_vspec_sale(label) : rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : paint ? gt4_vspec_paint(label) : wheel ? gt4_vspec_wheel((const char *)v_s1 + 6, label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
+            owned = menu ? gt4_vspec_menu(label) : eligible ? gt4_vspec_eligible(label) : restore ? gt4_vspec_restore(label) : sale ? gt4_vspec_sale(label) : rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : paint ? gt4_vspec_paint(label) : wheel ? gt4_vspec_wheel((const char *)v_s1 + 6, label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
             func_00312318(buf0, 0x2);
         } else {
             func_002FC8C8(buf0, arg2 + 0x4);

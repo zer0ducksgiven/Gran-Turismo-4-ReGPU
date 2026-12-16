@@ -1978,6 +1978,171 @@ bool WheelShop(std::string& d)
     return true;
 }
 
+// Select opens a menu of places to go on GT Mode's pages, over the page you are on (a page of ours, QuickMenu, in the look of
+// the Wheel Shop's strips). Each row does what the game's own button for the place does, after the questions that one asks
+// first. The pages keep where you came from in a list (menuPush), which is emptied on the way out.
+constexpr uint32_t kSelect = 0xFF63;
+const std::pair<const char*, const char*> kQuick[] = { { "Map", "World Map" }, { "Home", "Home" }, { "Garage", "Garage" }, { "Setting", "Car Settings" }, { "Auto", "GT Auto" },
+    { "Dealer", "Your Car's Maker" }, { "License", "License Center" }, { "Option", "Options" } };
+std::string QuickKey(const char* page) // the first lines of a page's onKeyPress
+{
+    return "if (event.keysym == " + std::to_string(kSelect) + ") { main::sound.play(\"ok\"); context.pushPage(QuickMenu); return " + page + "; }";
+}
+bool QuickLayout(std::string& t)
+{
+    Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 178}\n}\n"),
+        Node("TextFace", Box("title", "16 10 228 24", "text_color RGBA {255 255 255 255}\nfont string {\"hb_24\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Quick Menu\"}\n")) };
+    int y = 42;
+    for (const auto& [name, words] : kQuick)
+    {
+        rows.push_back(Node("Composite", Box(name, "12 " + std::to_string(y) + " 236 26", "can_focus digit {1}\ncursor_align digit {0}\n" +
+            Children({ Node("ColorFace", "name string {\"sw\"}\nvisible digit {0}\ncolor [1] {\nRGBA {230 134 0 192}\n}\n"),
+                Node("TextFace", Box("label", "16 3 212 22", "text_color RGBA {210 210 210 255}\nfont string {\"hc_20\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"" + std::string(words) + "\"}\n")) }))));
+        y += 30;
+    }
+    rows.push_back(Node("TextFace", Box("version", "12 " + std::to_string(y + 2) + " 236 14", "text_color RGBA {160 160 160 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
+    const std::string page = "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 70 260 306", Children(rows))) }) + "bgm string {\"keep\"}\n}\n";
+    // beside the wheel shop's own small page
+    const size_t at = t.find("name string {\"WheelPopup\"}"), start = at == std::string::npos ? at : t.rfind("RootWindow {", at), list = start == std::string::npos ? start : t.rfind("children [", start);
+    size_t pages = std::string::npos; // the list of pages: the children of the project itself, the first in the file
+    if (start != std::string::npos && list != std::string::npos)
+        pages = t.find("children [");
+    if (pages == std::string::npos)
+        return false;
+    const size_t count = pages + 10, end = t.find(']', count), first = t.find('{', end);
+    const int n = int(strtol(&t[count], nullptr, 10));
+    if (first == std::string::npos || first - end > 4 || t.find("RootWindow {", first) > first + 40)
+        return false;
+    t.insert(start, page);
+    t.replace(count, end - count, std::to_string(n + 1));
+    return true;
+}
+bool QuickMenu(std::string& d)
+{
+    const Lines page{
+        FunctionText("onInitialize", { "context" }, R"(
+            Pane::version.text = main::menu::MUtility::GetFormatString("@menu", "version");
+            QuickMenu.setFocus(Pane::Home);
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            context.closePage(QuickMenu);
+            return 2;
+        )"),
+        FunctionText("onKeyPress", { "context", "event" }, ("if (event.keysym == " + std::to_string(kSelect) + ") { return onCancel(context); } return 0;").c_str()),
+        FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
+        FunctionText("onFocusLeave", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 0; } return 2;)"),
+        FunctionText("vspecLeave", { "context" }, R"(
+            while (main::game.menuRef() != nil) { main::game.menuPop(); }
+            main::game.major_menu_widget = "";
+            HomeRoot::at_home = 0;
+        )"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            name = event.widget.name;
+            map = TopRoot::ScrollWindow::clip::space;
+            if (name == "Map") {
+                main::sound.play("ok");
+                vspecLeave(context);
+                TopRoot["onStart"](context);
+                start_page(context, TopRoot);
+                return 2;
+            }
+            if (name == "Home") {
+                vspecLeave(context);
+                return map["Home"]["onActivate"](context);
+            }
+            if (name == "Option") {
+                vspecLeave(context);
+                return HomeRoot::Buttons::Option["onActivate"](context);
+            }
+            if (!sureNoSuspended(context, 0)) { return 2; }
+            if (name == "License") {
+                vspecLeave(context);
+                return map["License"]["onActivate"](context);
+            }
+            if (name == "Garage") {
+                vspecLeave(context);
+                return HomeRoot::Buttons::Garage["onActivate"](context);
+            }
+            if (!sureRiding(context)) { return 2; }
+            if (name == "Setting") {
+                main::sound.play("return");
+                vspecLeave(context);
+                main::game.major_menu_project = "gtmode";
+                main::game.major_menu_page = HomeRoot.name;
+                exit_kick_project(context, "setting");
+                start_page(context, nil);
+                main::game.race_code = "";
+                main::game.course_code = "";
+                return 2;
+            }
+            if (!sureNoStrange(context)) { return 2; }
+            if (name == "Auto") {
+                vspecLeave(context);
+                return map["GTAuto"]["onActivate"](context);
+            }
+            maker = main::game.garage.riding_car.getTunerList()[0];
+            town = NationData[maker];
+            if (town == nil) { main::sound.play("disable"); return 2; }
+            main::sound.play("ok");
+            vspecLeave(context);
+            main::game.menuPush(main::menu::MUtility::GetFormatString("@menu", town));
+            main::game.menuPush(maker);
+            start_page(context, DealerRoot);
+            return 2;
+        )") };
+    std::string now = d;
+    // the map, the licence pages and the missions all ask craft() first (a list of keys to press one after another)
+    if (!InsertText(now, "craft", "craft_index", 0, { { "context", 0 }, { "event", 1 } }, QuickKey("1").c_str()) ||
+        !InsertText(now, "onKeyPress", "setting", 0, { { "context", 0 }, { "event", 1 } }, QuickKey("2").c_str()) ||
+        !AddFunctions(now, { "GTmodeProject", "QuickMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
+    for (const char* root : { "NationRoot", "DealerRoot", "GTAutoRoot", "UsedCarRoot", "EventHallRoot" })
+        if (!AddFunctions(now, { "GTmodeProject", root }, { FunctionText("onKeyPress", { "context", "event" }, (QuickKey("2") + " return 0;").c_str()) }, false))
+            return false;
+    // the garage's own onKeyPress does nothing, so ours goes after it, at the module's end, and takes its place
+    Function all;
+    if (!Find(now, "", "GTmodeProject::WingShopRoot", all))
+        return false;
+    const size_t next = ModuleAt(now, all, { "GTmodeProject", "GarageRoot", "Focus", "Nation", "OptionMenu" });
+    static std::string key;
+    key = FunctionText("onKeyPress", { "context", "event" }, ("if (trade_game_ == nil) { if (!Event.visible) { " + QuickKey("2") + " } } return 0;").c_str());
+    if (next >= all.list.size() || next < 2 || all.list[next - 1].op != kSetState || key.empty() ||
+        !Insert(now, all, next - (all.list[next - 2].op == kNop ? 2 : 1), [](uint32_t, uint32_t) { return Lines{ key }; }, 0))
+        return false;
+    d.swap(now);
+    return true;
+}
+
+// A licence's page has your three best times in the test you are at (the disc only shows them inside the test)
+bool LicenseTimesLayout(std::string& t)
+{
+    return AddChild(t, { "LicenseDetailRoot", "Pane" }, Node("TextFace", Box("Best", "135 222 370 18",
+        "text_color RGBA {255 220 120 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\n")));
+}
+bool LicenseTimes(std::string& d)
+{
+    std::string now = d;
+    if (!InsertText(now, "on_focus_enter", "LicenseCarData", 0, { { "context", 0 }, { "widget", 1 } }, R"(
+            Pane::Best.text = "";
+            if (widget["license"] != nil) {
+                times = main::game.license_record.getUnit(widget["license"]);
+                if (times != nil) {
+                    n = times.getRankNum();
+                    if (n > 0) {
+                        best = "Best times:  " + times.getBestTime(0);
+                        if (n > 1) { best = best + "   " + times.getBestTime(1); }
+                        if (n > 2) { best = best + "   " + times.getBestTime(2); }
+                        Pane::Best.text = best; Pane::Best.adjustScale();
+                    }
+                }
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -2018,6 +2183,10 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet },
+    { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout },
+    { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu },
+    { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
+    { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },

@@ -30,6 +30,7 @@ const char *gt4_vspec_paint(const char *number);
 /* the garage with only some cars in it, for an event (src/hal/vspec_script.cpp, EventGarage): "start" with none, a number: that
  * car too, "show": from now on only those (how many there are), "off": all again. The next car's place in the garage after i */
 const char *gt4_vspec_eligible(const char *what);
+const char *gt4_vspec_menu(const char *what); /* for the Quick Menu: "version", or a town's name in the pages' list from the map's ("DealerJapan") */
 int gt4_vspec_next_car(void *cars, int i);
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);
