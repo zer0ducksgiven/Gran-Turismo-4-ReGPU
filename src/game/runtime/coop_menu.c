@@ -73,7 +73,7 @@ extern void func_004307D0(long long *rec, const char *code); /* a car's key and 
 extern long long cm_row_id(void *db, const char *label, int table) __asm__("_func_00443E00");
 extern char D_006235A8[];
 extern int gt4_coop_test_event(char *race, int n);
-extern void gt4_coop_joining(const char *why_not);
+extern void gt4_coop_joining(const char *why_not, int another);
 extern long long cm_car_id(const char *code) __asm__("_func_00447BB8"); /* -1 none */
 extern void gt4_coop_event_field_put(int seed, int rivals, int i, const char *car, int colour);
 extern int gt4_coop_event_field_get(int *seed, int *rivals, int i, char *car, int n, int *colour);
@@ -97,6 +97,7 @@ static int take_entry(int index, int *count, int *laps, int *start, int *kind, v
 
 static int ending; /* the menus are to end */
 extern void gt4_coop_lobby_turn(void *context);
+extern void gt4_coop_tyres(char *context, char *page, const char *race, const char *course);
 extern void gt4_coop_lobby_frame(void *win, char *page, const float *bounds);
 extern char *cm_window(void *context, int i) __asm__("_func_00251BD8");
 static void *held; /* the menu project that ended with Start, kept on (its page has faded out) until the race begins */
@@ -123,11 +124,27 @@ static void event_poll(void) {
     }
 }
 
+static void join(const char *race, const char *course);
+int gt4_coop_may_enter(const char *race, const char *course, char *why, int n);
+/* a yes to an invitation, where the menus' scripts can be called */
+static void join_turn(void *context) {
+    static int busy; /* (its dialog has turns of its own) */
+    char race[40], course[40], why[64], *win = cm_window(context, 0), *page = win ? cm_page(win) : 0, *project;
+    const char *name = page && I32(page, 0x10) ? cm_sym_name(I32(page, 0x10)) : 0;
+    if (busy || ending || !name || dialog(name) || !(project = cm_project(page)) || !same(cm_module_name(project), "GTmodeProject")) return;
+    if (!gt4_coop_join(race, course, sizeof race)) return;
+    busy = 1;
+    if (gt4_coop_may_enter(race, course, why, sizeof why) > 0) gt4_coop_tyres(win, page, race, course);
+    busy = 0;
+    join(race, course); /* (which says so if the race is gone) */
+}
+
 /* each turn of the menus' event loop (func_00251EC8). As the menus' own way out: the page fades out, then they end */
 void gt4_coop_menu_end(void *context) {
     static int frames;
     char *win, *fade;
     gt4_coop_lobby_turn(context); /* coop_lobby.c */
+    join_turn(context);
     if (!ending) return;
     win = cm_window(context, 0);
     fade = win ? *(char **)(win + 0x6D8) : 0; /* mTransition: +0x18 nonzero once it is out */
@@ -170,12 +187,23 @@ static void open_event(const char *race, const char *course) {
     ending = 1;
 }
 
+/* may the car in use enter: 1, 0 not this car, -1 no car can; and why not */
+int gt4_coop_may_enter(const char *race, const char *course, char *why, int n) {
+    if (*course && cm_row_id(D_006235A8, course, 0x22) == -1) { /* (a track from a mod) */
+        snprintf(why, n, "this game does not have the track");
+        return -1;
+    }
+    if (I32(D_00622F4C + 0xBC30, 0x81C8) < 0) {
+        snprintf(why, n, "you need a car");
+        return -1;
+    }
+    return gt4_coop_car_fits(race, course, why, n);
+}
+
 static void join(const char *race, const char *course) {
     char why[64];
-    int fits = gt4_coop_car_fits(race, course, why, sizeof why);
-    if (*course && cm_row_id(D_006235A8, course, 0x22) == -1) /* (a track from a mod) */
-        fits = 0, snprintf(why, sizeof why, "this game does not have the track");
-    gt4_coop_joining(fits ? 0 : why);
+    const int may = gt4_coop_may_enter(race, course, why, sizeof why), fits = may > 0;
+    gt4_coop_joining(fits ? 0 : why, may == 0);
     if (fits) {
         char car[40], *b = D_00622F4C;
         int i, seed_, n = 0, colour;
@@ -374,7 +402,7 @@ void gt4_coop_menu(void *win) {
     char *page, *content = map, *f;
     float x, y, w, h, fx, fy;
     int gtmode;
-    char race[40], course[40], what[200];
+    char what[200];
     int where = 1; /* 0 no pointer to show, 1 a part of the picture, 2 a part of the map */
 
     if (!tested) {
@@ -398,8 +426,7 @@ void gt4_coop_menu(void *win) {
     }
     if (gtmode) event_words(f);
     gt4_coop_lobby_frame(win, page, cm_bounds(win));
-    if (gtmode && gt4_coop_join(race, course, sizeof race)) join(race, course);
-    else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(what, sizeof what)) test_event(what);
+    if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(what, sizeof what)) test_event(what);
     if (!name) name = "";
     else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "PracticeRoot") && !same(name, "ChampionshipRoot") && !same(name, "PrizeRoot") && !same(name, "AfterRoot")) {
         gt4_coop_place(dialog(name) ? "Dialog" : "title", 0.0f, 0.0f, 0); /* (a dialog is over some page) */

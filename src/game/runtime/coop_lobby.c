@@ -39,6 +39,14 @@ extern int gt4_coop_pointer(int row, char *name, int n, float *x, float *y); /* 
 extern int gt4_coop_ask(char *text, int n);
 extern int gt4_coop_asking(void);
 extern void gt4_coop_answer(int yes);
+extern int gt4_coop_asked(char *race, char *course, int n);
+extern void gt4_coop_picking(int how);
+extern int gt4_coop_may_enter(const char *race, const char *course, char *why, int n); /* coop_menu.c */
+extern int gt4_envflag(const char *);
+extern char *D_00622F4C; /* the save's contents; +0xBC30 the garage, its +0x7D08 the car in use, +0x81C8 which it is */
+extern char *cl_car_spec(void *record) __asm__("_func_00441248");
+extern const char *cl_car_name(void *spec) __asm__("_func_00445450");
+extern int snprintf(char *, unsigned, const char *, ...);
 /* the keyboard's (coop_lobby.cpp) */
 extern void gt4_coop_keys_open(int mode, const char *text);
 extern int gt4_coop_key(int c);
@@ -420,6 +428,111 @@ static void question_over(char *context, char *page)
     g_ro_309378(fn, 2);
 }
 
+/* ---- the car for another player's race ---- */
+
+/* obj's script function, called: its answer as a number, -1 it has none of that name */
+static int run(char *obj, const char *name, int n, int *args)
+{
+    int fn[4], ret[4], sym = symbol(name), r = -1;
+    if (!obj) return -1;
+    g_ro_30BB18(fn);
+    g_ro_3069F8(obj, fn, &sym);
+    if (fn[0]) {
+        r = 0;
+        call((char *)fn[0], ret, n, args);
+        if (ret[0]) {
+            char *o = (char *)ret[0];
+            VEntry *e = (VEntry *)(*(char **)(o + 4) + 0x58); /* toInt */
+            r = ((int (*)(void *))e->fn)(o + e->delta);
+        }
+        g_ro_309378(ret, 2);
+    } else
+        gt4_dbg("co-op: the menus have no %s", name);
+    g_ro_309378(fn, 2);
+    return r;
+}
+
+/* The tyres the race or its track asks for, put on the car if it has them, and the player told so: as at the events' own
+   buttons (checkEntryTire) */
+void gt4_coop_tyres(char *context, char *page, const char *race, const char *course)
+{
+    char *s;
+    int args[3], i;
+    if (gt4_envflag("GT4_COOP_ANYCAR")) return; /* test runs */
+    g_ro_309348(&args[0], &context);
+    str_init(&s, race), g_ro_314B20(&args[1], &s), str_release(&s);
+    if (*course) str_init(&s, course), g_ro_314B20(&args[2], &s), str_release(&s);
+    else g_ro_30BB18(&args[2]);
+    run(g_ro_25C110(page), "checkEntryTire", 3, args);
+    for (i = 2; i >= 0; i--) g_ro_309378(&args[i], 2);
+}
+
+static int picking;    /* 1 the garage is to open, 2 it has */
+static int pick_from;  /* the car in use before */
+
+static int car_in_use(void) { return I32(D_00622F4C + 0xBC30, 0x81C8); }
+
+/* GT4's garage, as its button at home opens it. 0: a championship is under way, and its car stays (the game says so) */
+static int garage(char *context, char *page)
+{
+    char *project = g_ro_25C110(page), *root = member(project, "GarageRoot");
+    int args[2], ok;
+    g_ro_309348(&args[0], &context);
+    g_ro_2FE278(&args[1], 0);
+    ok = run(project, "sureNoSuspended", 2, args) != 0;
+    if (ok) {
+        run(root, "resetCondition", 0, args);
+        run(root, "open", 1, args);
+        picking = 1, pick_from = car_in_use();
+        gt4_coop_picking(1);
+    }
+    g_ro_309378(&args[1], 2);
+    g_ro_309378(&args[0], 2);
+    return ok;
+}
+
+/* The player said yes to an invitation: in this car, or in another? picked: they have just picked it */
+static void which_car(char *context, char *page, int picked)
+{
+    char race[40], course[40], why[64], words[512];
+    const char *car;
+    int may, yes;
+    picking = 0;
+    if (!gt4_coop_asked(race, course, sizeof race)) {
+        gt4_coop_picking(-1);
+        return;
+    }
+    may = gt4_coop_may_enter(race, course, why, sizeof why);
+    if (may < 0 || (may && picked)) { /* (or join says why no car can) */
+        gt4_coop_answer(1);
+        return;
+    }
+    car = cl_car_name(cl_car_spec(D_00622F4C + 0xBC30 + 0x7D08));
+    if (may) snprintf(words, sizeof words, "Race in your %s?\nCancel to choose another car.", car);
+    else snprintf(words, sizeof words, "Your %s cannot enter:\n%s. Choose another car?", car, why);
+    yes = question(context, page, "Your Car", words);
+    if (!gt4_coop_asking()) gt4_coop_picking(-1);
+    else if (may && yes) gt4_coop_answer(1);
+    else if (may == 0 && !yes) gt4_coop_answer(0);
+    else if (picked) picking = 2, pick_from = car_in_use(); /* (the garage is open) */
+    else if (!garage(context, page)) gt4_coop_answer(0);
+}
+
+/* in the garage: its list comes back once the player is in another car and the game has saved */
+static void pick_turn(char *context, char *page)
+{
+    const char *name = I32(page, 0x10) ? g_ro_GetName(I32(page, 0x10)) : "";
+    const char *end = name;
+    while (*end) end++;
+    if (end - name >= 6 && same(end - 6, "Dialog")) return;
+    if (!gt4_coop_asking()) picking = 0, gt4_coop_picking(-1);
+    else if (same(name, "GarageRoot")) {
+        picking = 2;
+        if (car_in_use() >= 0 && car_in_use() != pick_from) which_car(context, page, 1);
+    } else if (picking == 2 && !same(name, "CarViewRoot"))
+        picking = 0, gt4_coop_picking(0);
+}
+
 /* each turn of the menus' event loop, where their scripts can be called */
 void gt4_coop_lobby_turn(char *context)
 {
@@ -433,6 +546,12 @@ void gt4_coop_lobby_turn(char *context)
     }
     at_page = cl_page(at_win); /* (asked for each time: a menu that ends takes its pages along) */
     if (!at_page) return;
+    if (picking) {
+        asked = at_page;
+        pick_turn(at_win, at_page);
+        asked = 0;
+        return;
+    }
     if (named(at_page, "CoopKeyRoot")) {
         char *page = at_page;
         const int enter = gt4_coop_keys_typed();
@@ -445,8 +564,9 @@ void gt4_coop_lobby_turn(char *context)
         asked = at_page;
         sound("ok");
         yes = question(at_win, at_page, "Invitation", words);
+        if (yes) which_car(at_win, at_page, 0);
+        else gt4_coop_answer(0);
         asked = 0;
-        gt4_coop_answer(yes);
     }
 }
 
@@ -504,6 +624,7 @@ void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
         }
     }
     gt4_coop_drawn(l, t, sizeof l);
+    if (page && named(page, "CarViewRoot")) *l = 0; /* (the car's figures are there) */
     if (!root || !named(root, "CursorRoot") || !member(root, "CoopStrip")) return;
     all = root != was; /* (the pointer's project was read anew) */
     was = root;

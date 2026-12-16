@@ -280,3 +280,20 @@ gauges' are: its TW and TH must be the picture's real size, or nothing shows.
 `coop = false` in gt4.ini (the launcher: Enhancements, Co-op; on by default) leaves co-op out. `CoopArt` makes none of the
 menus' pictures, so the map and the pointer's project stay as the disc has them and there is no way in; `Start` in
 `coop_net.cpp` opens no link; and the game's memory is not enlarged for the guests' cars.
+
+### The guest's licence and car (16 December 2026)
+
+Licence: an event's page asks for its licence as it opens (`func_00110498`, the scripts' `IsASpec`) and its Start button
+refuses without it. The invitation now stands in for it: the override gives a yes to a player who has accepted another's
+invitation. The one who opens an event still needs its licence, and so does anybody alone.
+
+Car: after Join Now the game asks "Race in your ...?". Cancel opens GT4's own garage, and once the player is in another
+car (Get In, saved) they join by themselves. A car that may not enter gets the reason and the same way to the garage.
+Leaving the garage without a new car leaves the invitation open: Select asks again. With Always Join the player is only
+asked when their car may not enter. During a championship of one's own the garage stays shut, as in GT4.
+The tyres an event asks for go through the script's own `checkEntryTire` now, as at the event's own button.
+
+Tests: `GT4_TEST_NO_LICENCE=1` empties the licences of that copy's save (use a copy of a card).
+Checked so: single events (beginner and licence 1), the GT World Championship (licence 4) and a Track Meet joined without
+licences and raced; another car picked in the garage and joined with; leaving the garage; Always Join; an unlicensed
+opener refused; three players. Not checked: `checkEntryTire` fitting a set of dirt or snow tyres.

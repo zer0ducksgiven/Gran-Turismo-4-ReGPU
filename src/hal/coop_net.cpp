@@ -196,6 +196,7 @@ struct Link
     bool series = false; // a championship with others in it has begun: each goes on alone when the rest are gone
     bool dialog = false, ask = false;   // a dialog covers the menu page; the question is to come up
     uint32_t asked = 0;                 // ... and is up, about this invite
+    bool picking = false;               // ... the player is in the garage, picking a car for it
     int64_t invitedAt = 0;
     uint32_t invitedId = 0;
     std::vector<EntryMsg> entries;      // what this copy sends of the field
@@ -1327,6 +1328,12 @@ extern "C" int gt4_coop_guest(void) // in (or on the way into) another's event
     std::lock_guard lock(g.m);
     return g.accepted || g.mine.joined;
 }
+// in the event by invitation, which stands in for its licence (to the end, when the starter leaves a championship)
+extern "C" int gt4_coop_invitee(void)
+{
+    std::lock_guard lock(g.m);
+    return g.accepted || g.mine.joined || (g.open && g.raceRole == 2);
+}
 extern "C" void gt4_coop_series_goes(int on)
 {
     std::lock_guard lock(g.m);
@@ -1569,8 +1576,8 @@ extern "C" int gt4_coop_test_event(char* race, int n)
     what = nullptr;
     return 1;
 }
-// ... and their car may enter it, or why it may not (the invitation stays)
-extern "C" void gt4_coop_joining(const char* whyNot)
+// ... and their car may enter it, or why it may not (the invitation stays). another: another car might
+extern "C" void gt4_coop_joining(const char* whyNot, int another)
 {
     std::lock_guard lock(g.m);
     if (whyNot)
@@ -1580,6 +1587,8 @@ extern "C" void gt4_coop_joining(const char* whyNot)
         g.resultAt = Ticks();
         g.refused = g.accepted;
         g.accepted = 0;
+        if (another && GetSettings().coopJoin)
+            g.ask = true; // (joining without being asked: now the player is, and can pick a car)
         return;
     }
     g.starter = int(g.accepted & 7);
@@ -1803,9 +1812,34 @@ extern "C" int gt4_coop_asking(void) // it still stands
         seen = Ticks();
     return Ticks() - seen < 3 * 3000; // (a hitch does not take it away)
 }
+// the event the question is about
+extern "C" int gt4_coop_asked(char* race, char* course, int n)
+{
+    std::lock_guard lock(g.m);
+    const int from = Standing(g.asked);
+    if (from < 0)
+        return 0;
+    strncpy_s(race, size_t(n), g.p[from].st.race, _TRUNCATE);
+    strncpy_s(course, size_t(n), g.p[from].st.course, _TRUNCATE);
+    return 1;
+}
+// The player is in the garage to pick a car for it: 1. 0 the garage was left without one (the invitation stays), -1 the
+// race has gone without them
+extern "C" void gt4_coop_picking(int how)
+{
+    std::lock_guard lock(g.m);
+    g.picking = how == 1;
+    if (how == 1)
+        return;
+    const int from = Standing(g.asked);
+    g.result = how < 0 ? Name(int(g.asked & 7)) + "'s Race Has Gone without You" : from >= 0 ? "Press Select to Join " + Name(from) + " after All" : "";
+    g.resultAt = Ticks();
+    g.asked = 0;
+}
 extern "C" void gt4_coop_answer(int yes)
 {
     std::lock_guard lock(g.m);
+    g.picking = false;
     if (Standing(g.asked) < 0)
     {
         g.asked = 0;
@@ -1955,6 +1989,8 @@ bool CoopShow(CoopView& v)
         v.line = g.state == CoopLink::Waiting ? "Waiting for Your Friends: " + Spaced(g.code) : g.state == CoopLink::Ended ? Friend() + " Has Ended the Session" : "Connecting to " + Friend();
     else if (!friends)
         v.line = Met() ? Friend() + " Has Left" : "Waiting for " + Friend();
+    else if (g.picking)
+        v.line = "Choose a Car"; // (short: the garage counts its cars beside it)
     else if (from >= 0)
         v.line = Name(from) + " Invites You, Press Select";
     else if (Count(friends) == 1)
