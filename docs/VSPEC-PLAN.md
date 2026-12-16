@@ -41,7 +41,7 @@ quoted in search results. Every asset added to Vspec needs its source and permis
 |---|---|
 | Cars, engines, gears, tyres, wings, events and rivals are plain tables in `specdb/GT4_US2560` | Most balance and event changes are table edits made as the file loads |
 | 722 car records, but 804 US car names and 807 car models | Some extra cars are already on the disc and need records, not models |
-| **85 complete car models have no car record** (menu and race model each, seen in the game 2026-12-16 for 42 of them): other regions' cars, left on the US disc. All 82 nameless-record cars below fit among them | The extra cars need records, not somebody else's files. See "Hidden cars" |
+| **85 complete car models have no car record** (menu and race model each, seen in the game 2026-12-16 for 35 of them): other regions' cars, left on the US disc. All 82 nameless-record cars below fit among them | The extra cars need records, not somebody else's files. See "Hidden cars" |
 | The `Mini Cooper 1.3i '98` is there whole: model `rov10001`, name, parts list, logo and picture | Needs a record |
 | 82 cars (the Mini, S2000s, RX-7s, Altezzas...) have a name and a parts list but no record, and the parts on the list are not on the disc (`tools/specdb_hidden.py`) | Each needs a record, a sibling car's parts and the right model |
 | No model on the disc: MX-5 '05 (no trace at all), Lexus IS200 GT-1, Hyundai Click, Vauxhall Astra race car (a logo and a thumbnail only) | Left out, unless the user's own disc of another region has them |
@@ -61,7 +61,7 @@ Looked for because nothing may come from another game or another person's files:
 | Vauxhall | vxhl0002 Calibra race car, 0003 Corsa, 0004 Tigra, 0005 VX220, 0006 VX220 Turbo, 0007 Vectra |
 | Toyota | toyt0018 GT-ONE (Esso), 0019 Aristo 3.0V, 0020 Aristo V300, 0021 bB, 0024 ist, 0031 MR-S, 0035 Esso Supra, 0038 Soarer 430SCV, 0041 Aristo Vertex, 0052 MR-S, 0057 Soarer 2.5GT-T, 0059 to 0061 Altezza (sedan, Gita, sedan) |
 | Others seen | rov10001 Mini 1.3i, hydi0001 Hyundai Coupe, chry0003 Viper GTS-R Oreca, peug0002 206 Rally Car, re__0010 to 0013 the Lutecias, hond0020 HSC, hond0053 and 0056 S2000, mazd0085 and 0088 Roadster '04, mits0003 GTO, niss0001 240ZG |
-| Not looked at | 43 more Hondas, Mazdas, Mitsubishis and Nissans: by their count and the disc's names, the Japanese S2000s, RX-7s, Roadsters, GTOs, Z cars, Silvia and so on |
+| Not looked at | 50 more Hondas, Mazdas, Mitsubishis and Nissans: by their count and the disc's names, the Japanese S2000s, RX-7s, Roadsters, GTOs, Z cars, Silvia and so on |
 
 Nearly all are a US car under its home name and badge. New to a US player are the Mini, the Altezza Gita's and the Vauxhalls' badges, and the
 two Esso cars' paint. No paints are hidden: each car's record lists as many as its model has.
