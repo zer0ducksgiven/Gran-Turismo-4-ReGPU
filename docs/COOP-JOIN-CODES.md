@@ -4,7 +4,7 @@ Written 2026-12-15. Built (branch `coop`), and the service is online since 2026-
 `https://gt4-coop.fm2-reports.workers.dev`. Not tried between two homes. The rest of
 co-op is in `COOP-PLAN.md`.
 
-One player opens Co-op in GT Mode and gets a code such as `K7M-4QD`. The other types it in, and the two games are linked.
+One player opens Co-op in GT Mode and gets a code such as `K7M-4QD`. Up to five others type it in, and the games are linked.
 No port forwarding, no accounts, and no address to look up.
 
 **Direct connections only** (decided 2026-12-15): no relay, through our Worker or anybody's. The race costs no Worker usage.
@@ -27,6 +27,12 @@ Two players whose routers block a direct connection can't play together, and are
 
 Published figures for direct connections run from about 70% to over 90% of pairs (arXiv 2510.27500; Tailscale's own).
 
+## Several guests (`/v2`, 16 December 2026)
+
+`/v2/...` gives each guest a seat from 1 to 5. Addresses and the key are passed between the host and one guest at a time,
+each pair with a key of its own, so guests do not see each other's addresses. `/v1/...` stays as it was for the two-player
+test builds up to 6. **Not online yet:** tested with a local service only (`test/many.mjs`).
+
 ## Cost
 
 Nothing. A session needs a few requests of the free plan's 100,000 a day, and STUN is free and unlimited. Going over the
@@ -35,7 +41,7 @@ free limit makes requests fail; it does not create a bill on the free plan.
 ## Rules
 
 - **Codes:** six characters without look-alikes. An unused code lasts 30 minutes. 10 tries a minute per address, and a room
-  is closed to others once two are in.
+  holds six (two on `/v1`).
 - **Lost connection:** the same pair reconnects by itself for up to 10 minutes. A race already handed to the computer is not rejoined.
 - **Encryption:** every message is encrypted and checked with AES-GCM, with a key per link. Anything else, or repeated, is dropped.
 - **Privacy:** each player's PC sees the other's internet address; the panel says so. The service keeps no names or logs of

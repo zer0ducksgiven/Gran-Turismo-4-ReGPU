@@ -45,7 +45,11 @@
 #include "host/log.h"
 #include "host/settings.h"
 
+#if GT4_SPECII
+static int gt4_grid_own() { return 6; } // (co-op is for GT4 itself so far)
+#else
 extern "C" int gt4_grid_own(void); // game.cpp
+#endif
 
 namespace
 {
@@ -186,6 +190,7 @@ struct Link
     bool direct = false; // the test hook's race, agreed by gt4_coop_setup
     // the event this copy has open (its own, or another's it joined)
     bool open = false, waiting = false, alone = false, leave = false, begun = false;
+    uint32_t refused = 0; // the invite this player's car did not fit: no longer accepted by itself
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
     uint32_t round = 0;
     bool series = false; // a championship with others in it has begun: each goes on alone when the rest are gone
@@ -1541,7 +1546,7 @@ extern "C" int gt4_coop_join(char* race, char* course, int n)
     std::lock_guard lock(g.m);
     static const bool always = getenv("GT4_COOP_JOIN") != nullptr; // tests: every invitation is accepted
     if ((always || GetSettings().coopJoin) && !g.dialog && !CoopTyping())
-        if (const int i = Inviter(); i >= 0)
+        if (const int i = Inviter(); i >= 0 && g.p[i].st.invite != g.refused)
             g.accepted = g.p[i].st.invite;
     const int from = Standing(g.accepted);
     if (from < 0 || g.open || g.mine.joined == g.accepted)
@@ -1571,6 +1576,7 @@ extern "C" void gt4_coop_joining(const char* whyNot)
         Log("co-op: the car may not enter: %s", whyNot);
         g.result = std::string("Your car cannot enter: ") + whyNot;
         g.resultAt = Ticks();
+        g.refused = g.accepted;
         g.accepted = 0;
         return;
     }
@@ -1918,7 +1924,7 @@ bool CoopShow(CoopView& v)
     const int64_t now = Ticks();
     const bool racing = now - g.raceAt < 1500, menu = !racing && now - g.menuAt < 1500;
     const unsigned friends = Friends();
-    v.menu = menu;
+    v.menu = menu && !g.waiting; // (once Start is pressed the page is black, and the menus' own words with it)
     if (racing)
     {
         unsigned paused = 0;
@@ -1960,7 +1966,7 @@ bool CoopShow(CoopView& v)
             v.line = t.want > g.round ? who + " Is Ready" : "Racing with " + who;
     }
     else if (g.open && g.mine.invite && !g.waiting)
-        v.line = crowd.joined ? std::to_string(Count(crowd.joined)) + " of " + std::to_string(Count(friends)) + " Friends Joined" + (crowd.ready ? ", " + std::to_string(Count(crowd.ready)) + " Ready" : "")
+        v.line = crowd.joined ? std::to_string(Count(crowd.ready ? crowd.ready : crowd.joined)) + " of " + std::to_string(Count(crowd.ready ? crowd.joined : friends)) + (crowd.ready ? " Friends Ready" : " Friends Joined")
                  : crowd.asked ? "Your Friends Are Invited" : "Nobody Can Race Now";
     else if (g.open && g.mine.joined && !g.waiting)
     {

@@ -2,7 +2,7 @@
 
 Written 2026-12-15. Status: stages 1, 2, 4, 5 and 6 built and tested on one PC (branch `coop`). Stage 3 (join codes) works and its service is online; two homes not tried yet: `COOP-JOIN-CODES.md`.
 
-Two players go through GT Mode side by side. Each keeps their own save, garage, cars and progress, moves around
+Two to six players go through GT Mode side by side (two until 16 December 2026; see "Up to six players"). Each keeps their own save, garage, cars and progress, moves around
 the menus freely, and is invited whenever the other starts a race.
 
 ## Decided (interview, 2026-12-15)
@@ -232,5 +232,33 @@ Tests: `GT4_COOP_CODE=file` has the lobby write its code there, and `~` typed at
 Messages are version 7 since Track Meets: test build 5 does not connect to earlier ones.
 
 The player list has six rows (`kRows` in coop_lobby.cpp, `ROWS` in coop_lobby.c), each with a helmet in its own colour,
-name, place and ping, filled by `gt4_coop_lobby_player(row, ...)`. Sessions still hold two; more players are planned (user,
-16 December), and then only that function has to name them for the list. `GT4_COOP_CROWD=1` fills the empty rows, to see a full one.
+name, place and ping, filled by `gt4_coop_lobby_player(row, ...)`. `GT4_COOP_CROWD=1` fills the empty rows, to see a full one.
+
+### Up to six players (16 December 2026)
+
+The decisions in the table above hold; "the other player" is now everybody else in the session.
+
+**Links.** Every guest is linked to the session's host only, directly, and the host's game passes the messages on. Guests
+never learn each other's addresses, and one blocked link costs only that guest. The price: guests hear each other a
+little later, through the host, and the host sends the most (about 1.9 Mbit/s in a six-player race). When the host leaves,
+the session is over, and each guest races on alone.
+
+**Seats.** The host has seat 0, guests 1 to 5 (`kSeats`, `kPathSeats`). Every message carries its sender's seat. An
+invitation's number holds the seat of whoever opened the event (`g.starter`), who need not be the host.
+
+**Cars.** Numbered as in the starter's game: the starter 0, then the computer's, then those who joined, by seat. Each copy
+keeps its own player as car 0 and swaps the two (`gt4_coop_own_id`). A field has one car more for each who joined, so six
+players in a six-car event are 11 cars, and the game's memory grows to 48 MB (`GuestRamSize`).
+
+**Starting.** The first of those present names the start once all are ready. Nobody waits for a player who has gone, races
+alone, or is not ready within 60 seconds.
+
+**Leaving.** The first player still in runs the cars of those gone, and the rivals too if the starter is among them
+(`Acting`). Any player's win still counts for everybody.
+
+**The freeze at start-up.** With more than 32 MB, one start in six stood still for seconds. The game loads its VU programs
+from a list on the thread's stack (`func_004A12B8`), which the DMA cannot reach here: it read the game's heap instead,
+empty with 32 MB and not always with 48. The programs are translated, so that load is now dropped.
+
+Tests: `tools/coop_many.ps1` runs three to six hidden copies, in a direct race or an event (`-Open seconds:label -Opener seat`).
+Messages are version 8, so test build 7 and later do not connect to earlier ones.
