@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <set>
@@ -29,6 +30,7 @@
 #include "hal/vspec_about.h"
 #include "hal/vspec_engines.h"
 #include "hal/vspec_cars.h"
+#include "hal/vspec_hidden.h"
 #include "hal/vspec_tables.h"
 #include "hal/vspec_wheels.h"
 #include "host/log.h"
@@ -55,6 +57,7 @@ struct Table
     uint16_t flags = 0, kind = 0;
     uint32_t size = 0;
     std::map<uint32_t, Bytes> rows;
+    std::vector<std::pair<uint32_t, Bytes>> list; // instead, for a table with several rows to a key (VARIATION: a row a paint)
 };
 
 // one packed row (func_00449440: Huffman codes, lowest bit first; func_00449600: a copy, or a change of a shared row)
@@ -107,8 +110,14 @@ bool UnpackRow(const uint8_t* p, const uint8_t* end, const uint8_t* shortCodes, 
     return true;
 }
 
-bool ReadTable(const uint8_t* d, size_t n, Table& t)
+bool ReadTable(const uint8_t* d, size_t n, Table& t, bool asList = false)
 {
+    const auto add = [&](uint32_t k, Bytes&& row) {
+        if (!asList)
+            return t.rows.emplace(k, std::move(row)).second;
+        t.list.emplace_back(k, std::move(row));
+        return true;
+    };
     if (n < 16 || memcmp(d, "GTDB", 4))
         return false;
     const uint32_t flags = d[4] | d[5] << 8, count = U32(d + 8);
@@ -124,7 +133,7 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t)
     {
         for (uint32_t i = 0; i < count; i++)
         {
-            if (after + offset(i) + t.size > n || !t.rows.emplace(key(i), Bytes(d + after + offset(i), d + after + offset(i) + t.size)).second)
+            if (after + offset(i) + t.size > n || !add(key(i), Bytes(d + after + offset(i), d + after + offset(i) + t.size)))
                 return false;
         }
         return true;
@@ -148,7 +157,7 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t)
         Bytes row;
         // (two rows with one key: no table with edits has them, and a map would drop one)
         if (rows + offset(i) >= n || !UnpackRow(d + rows + offset(i), d + n, d + after + 8, longCodes, d + sharedAt + 8, d + rows, t.size, row) ||
-            !t.rows.emplace(key(i), std::move(row)).second)
+            !add(key(i), std::move(row)))
             return false;
     }
     return true;
@@ -157,12 +166,16 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t)
 Bytes WriteTable(const Table& t)
 {
     Bytes b{ 'G', 'T', 'D', 'B', uint8_t(t.flags), uint8_t(t.flags >> 8), uint8_t(t.kind), uint8_t(t.kind >> 8) };
-    Put32(b, uint32_t(t.rows.size()));
+    Put32(b, uint32_t(t.rows.size() + t.list.size()));
     Put32(b, t.size);
     uint32_t at = 0;
     for (const auto& r : t.rows)
         Put32(b, r.first), Put32(b, at), at += t.size;
+    for (const auto& r : t.list)
+        Put32(b, r.first), Put32(b, at), at += t.size;
     for (const auto& r : t.rows)
+        b.insert(b.end(), r.second.begin(), r.second.end());
+    for (const auto& r : t.list)
         b.insert(b.end(), r.second.begin(), r.second.end());
     return b;
 }
@@ -347,10 +360,36 @@ bool HasFiles(const std::string& t) { return t == "RACE" || t == "GENERIC_CAR"; 
 // The tables with a row per car (by the car's key) that a new car needs as well: it starts with its source's rows there
 constexpr const char* kPerCar[] = { "CAR_NAME_", "CAR_VARIATION_", "ARCADEINFO_NORMAL" };
 
+// The texts that the disc has not: their numbers in the tables start here, and the game asks for them (gt4_vspec_string).
+// Each starts with its length and the 0 after it, as GT4's do.
+constexpr uint32_t kTexts = 0x50000000;
+std::deque<std::string> g_texts;
+uint32_t TextNumber(const char* text)
+{
+    const uint16_t n = uint16_t(strlen(text) + 1);
+    const std::string s = std::string(reinterpret_cast<const char*>(&n), 2) + text;
+    const auto at = std::find(g_texts.begin(), g_texts.end(), s);
+    const uint32_t i = uint32_t(at - g_texts.begin());
+    if (at == g_texts.end())
+        g_texts.push_back(s);
+    return kTexts + i;
+}
+const HiddenCar* Hidden(const State& s, uint32_t car)
+{
+    const auto names = s.names.find("GENERIC_CAR");
+    if (names != s.names.end() && car >= 0x40000000)
+        for (const HiddenCar& h : kHiddenCars)
+            if (const auto n = names->second.find(h.label); n != names->second.end() && n->second == car)
+                return &h;
+    return nullptr;
+}
+
 const State& Get()
 {
     static const State state = [] {
         State s;
+        // known with Vspec off too, where no showroom has them: a save with one in its garage must still load
+        Parse(kHiddenTables, "the hidden cars", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -725,9 +764,11 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     if (s.edits.empty() || !file || !dot || dot < file || size <= 0)
         return 0;
     const std::string table(file + 1, dot);
+    if (s.newCars.empty() && !table.compare(0, 9, "VARIATION"))
+        return 0;
     const bool perCar = !s.newCars.empty() && !strcmp(dot, ".dbt") &&
         std::any_of(std::begin(kPerCar), std::end(kPerCar), [&](const char* t) { return !table.compare(0, strlen(t), t); });
-    if (!perCar && std::none_of(s.edits.begin(), s.edits.end(), [&](const Edit& e) { return e.table == table; }))
+    if (!perCar && table.compare(0, 9, "VARIATION") && std::none_of(s.edits.begin(), s.edits.end(), [&](const Edit& e) { return e.table == table; }))
         return 0;
     const uint8_t* d = static_cast<const uint8_t*>(data);
     if (!strcmp(dot, ".idi"))
@@ -740,6 +781,33 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
         return int(g_result.size());
     }
     Table t;
+    if (!table.compare(0, 9, "VARIATION") && !strcmp(dot, ".dbt"))
+    {
+        // a row a paint: the model, the paint's number in it, the model, the paint's name; +0x24 its color. The rest is the same
+        // for all of a car's: from the car that the new one came from, whose rows CAR_VARIATION names
+        Table cars;
+        const Bytes c = hal::DiscVolumeFile((std::string(kDir) + "CAR_VARIATION_" + table.substr(9) + ".dbt").c_str());
+        if (s.newCars.empty() || !ReadTable(d, size_t(size), t, true) || t.size < 0x28 || !ReadTable(c.data(), c.size(), cars))
+            return 0;
+        std::vector<std::pair<uint32_t, Bytes>> added;
+        for (const auto& car : s.newCars)
+            if (const HiddenCar* h = Hidden(s, car.first))
+                if (const auto from = cars.rows.find(car.second); from != cars.rows.end())
+                    if (const auto row = std::find_if(t.list.begin(), t.list.end(), [&](const auto& r) { return r.first == U32(from->second.data()); }); row != t.list.end())
+                        for (const HiddenPaint& p : h->paints)
+                        {
+                            Bytes b = row->second;
+                            const uint32_t model = TextNumber(h->model), number = p.number, name = TextNumber(p.name);
+                            memcpy(&b[0], &model, 4), memcpy(&b[4], &number, 4), memcpy(&b[8], &model, 4), memcpy(&b[12], &name, 4);
+                            memcpy(&b[0x24], &p.color, 4);
+                            added.emplace_back(car.first, std::move(b));
+                        }
+        std::stable_sort(added.begin(), added.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        t.list.insert(t.list.end(), added.begin(), added.end());
+        g_result = WriteTable(t);
+        Log("vspec: %s: %u paints of hidden cars (%d to %u bytes)", table.c_str(), unsigned(added.size()), size, unsigned(g_result.size()));
+        return int(g_result.size());
+    }
     if (strcmp(dot, ".dbt") || !ReadTable(d, size_t(size), t))
     {
         Log("vspec: %s is not a table this can change", path);
@@ -782,12 +850,31 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     }
     for (const auto& car : s.newCars)
         if (const auto from = t.rows.find(car.second); perCar && from != t.rows.end() && !t.rows.count(car.first))
-            t.rows[car.first] = Bytes(from->second), done++, added++;
+        {
+            Bytes b = from->second;
+            if (const HiddenCar* h = Hidden(s, car.first))
+            {
+                const uint32_t name = TextNumber(h->name);
+                if (!table.compare(0, 9, "CAR_NAME_") && b.size() >= 12)
+                    memcpy(&b[0], &name, 4), memcpy(&b[4], &name, 4), memcpy(&b[8], &name, 4);
+                else if (!table.compare(0, 14, "CAR_VARIATION_")) // its own rows in VARIATION
+                    memcpy(&b[0], &car.first, 4);
+            }
+            t.rows[car.first] = std::move(b), done++, added++;
+        }
     if (!done)
         return 0;
     g_result = WriteTable(t);
     Log("vspec: %s: %u edits, %u of them new rows (%d to %u bytes)", table.c_str(), done, added, size, unsigned(g_result.size()));
     return int(g_result.size());
+}
+// the text of a number past the disc's, its length before it (u16); null for the disc's own
+extern "C" const char* gt4_vspec_string(unsigned number)
+{
+    if (number < kTexts)
+        return nullptr;
+    std::lock_guard guard(g_lock);
+    return number - kTexts < g_texts.size() ? g_texts[number - kTexts].c_str() : nullptr;
 }
 extern "C" void gt4_vspec_table_copy(void* to)
 {

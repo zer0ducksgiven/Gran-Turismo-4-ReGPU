@@ -9,6 +9,7 @@ int gt4_vspec_on(void);
 /* a table file has loaded: its size with the edits, or 0 to keep it; then copy puts it into a block of that size */
 int gt4_vspec_table(const char *path, const void *data, int size);
 void gt4_vspec_table_copy(void *to);
+const char *gt4_vspec_string(unsigned number); /* a text past the disc's own: u16 length, text; or 0 */
 /* the key whose CARS/ (table 0) or RACES/ (35) file a row uses: its own, or for a row of ours the one it came from */
 unsigned gt4_vspec_file_key(unsigned table, unsigned key);
 /* the key of grade to ('a' N1 ... 'c' N3 ... 'l' dirt, 'm' snow) of the tyres key is of; 0 if none, or key is not grade from */

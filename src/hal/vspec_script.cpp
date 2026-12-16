@@ -345,7 +345,7 @@ bool SavedCourses(std::string& d)
 }
 
 // a car more in a maker's new car showroom, after another one or (after null) at its end
-bool Sell(std::string& d, const std::string& maker, const char* label, const char* after = nullptr)
+bool Sell(std::string& d, const std::string& maker, const char* label, const char* after = nullptr, bool classic = false)
 {
     Function f;
     const std::string count = Text(maker + "_carnum"), list = Text(maker + "_carlist"), car = Text(after ? after : "");
@@ -356,6 +356,9 @@ bool Sell(std::string& d, const std::string& maker, const char* label, const cha
     size_t num = 0; // (the new cars are the first of the file's modules, the old ones have lists of the same names)
     while (num < f.list.size() && !has(num, kStaticDefine, count))
         num++;
+    if (classic)
+        for (num++; num < f.list.size() && !has(num, kStaticDefine, count);)
+            num++;
     num += 2; // past the variable: the number
     const size_t cars = num + 5; // past the assignment, the list's definition and its variable: the first car
     if (cars >= f.list.size() || f.list[num].op != kIntConst || !has(num + 3, kStaticDefine, list))
@@ -378,6 +381,37 @@ bool Sell(std::string& d, const std::string& maker, const char* label, const cha
 
 // The Ford GT without stripes in Ford's new car showroom, after the striped one (GT4 only gives it as a prize)
 bool PlainFordGT(std::string& d) { return Sell(d, "ford", "ford_gt_no_stripe_05", "ford_gt_05"); }
+
+// The hidden cars (vspec_hidden.h) at their makers'
+bool SellHidden(std::string& d)
+{
+    return Sell(d, "toyota", "esso_supra_01", "castrol_supra_01") && Sell(d, "toyota", "gt_one_race_99", "gt_one_race_exxon_99", true) &&
+        Sell(d, "toyota", "altezza_rs200_98") && Sell(d, "toyota", "altezza_as200_98") && Sell(d, "toyota", "altezza_gita_as300_01") &&
+        Sell(d, "hyundai", "coupe_27_v6_01", "tiburon_gt_v6_01") && Sell(d, "mini", "mini_cooper_13i_98", "mini_cooper_s_02");
+}
+// Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
+bool Vauxhall(std::string& d)
+{
+    Function f;
+    if (!Find(d, "", "volvo_carlist", f))
+        return false;
+    size_t at = 0; // the end of the new cars' module
+    while (at < f.list.size() && f.list[at].op != kSetState)
+        at++;
+    if (at >= f.list.size() || !at || f.list[at - 1].op != kNop)
+        return false;
+    return Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+        constexpr const char* kCars[] = { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00",
+            "vauxhall_vx220_turbo_00", "vauxhall_calibra_race_94" };
+        const auto variable = [](const std::string& name, uint32_t at) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(at)); };
+        std::vector<std::string> c{ Line(kStaticDefine, Text("vauxhall_carnum")), variable("vauxhall_carnum", slot), Line(kIntConst, Word(uint32_t(std::size(kCars)))),
+            Line(kAssign), Line(kPop), Line(kStaticDefine, Text("vauxhall_carlist")), variable("vauxhall_carlist", slot + 1) };
+        for (const char* car : kCars)
+            c.push_back(Line(kStringConst, Text(car)));
+        c.insert(c.end(), { Line(kArrayPush, Word(uint32_t(std::size(kCars)))), Line(kAssign), Line(kPop) });
+        return c;
+    }, 2);
+}
 
 // The prizes (PresentData): lists of strings, one a prize. Here the places of their strings in the script
 struct Prizes
@@ -1987,6 +2021,8 @@ constexpr Patch kPatches[] = {
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
+    { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden },
+    { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall },
     { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes },
     { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes },
 };

@@ -68,6 +68,10 @@ two Esso cars' paint. No paints are hidden: each car's record lists as many as i
 
 How it was looked at: a copy of `american_StrDB.sdb` in a mods folder with the Mazdas' model codes changed, and a walk through the Mazda showroom.
 
+**In the game since 2026-12-16** (13 of them): the six Vauxhalls, the Mini 1.3i, the three Altezzas, the Esso Supra and GT-ONE, the Hyundai Coupe.
+Their records are in the tables with Vspec off too, though no showroom sells them then: a save with one in its garage crashed at loading without them.
+For the same reason such a save does not open in versions before this one; that belongs in the release notes.
+
 ## Foundations, to build first
 
 | | Piece | What it is | Size |
@@ -140,9 +144,9 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 |---|---|---|---|---|
 | 41 | Corrected weights, balance, grip, downforce, torque, flywheels, engine braking | **In** | F1 | 185 cars (src/hal/vspec_cars.h), with Spec II 1.10's numbers from the public sheet; each is set only where the sheet's old number is the disc's. The sheet has no torque curves: ours are drawn to its peaks, and the US GS 300s and SC 300 have the non-turbo 2JZ-GE of the IS 300 and the Supra SZ-R. Not done: the Pennzoil GT-R's new curve (only "changed", same peaks) and three cars that the US tables lack. Replays carry a tag; one without it (GT4's licence and title demos, older saves) gets the disc's numbers, so it drives as recorded. A garage car keeps the downforce it was bought with. GT4_VSPEC_CARS=0 turns the changes off |
 | 42 | No-stripe Ford GT on sale | **In** | F1 | In Ford's new cars after the striped one, at the same price; bought in the game. An edit of the dealer list, not of a table |
-| 43 | Vauxhalls | M | F1 F2 | On the retail disc: Calibra race car, Corsa, Tigra, VX220, VX220 Turbo, Vectra. Each is the twin of an Opel that has a record, so its parts can be the Opel's; the names are ours to add. The Astra race car has no Vauxhall model |
-| 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Mini and all three Altezzas (RS200, AS200, Gita AS300): models, names and parts lists on the disc, records not. All 13 FPV GT paints have stripes: a plain one would be a paint of our own, with the stripe in the body's colour |
-| 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | M | F1 F2 | On the disc: the Esso Supra, the Esso GT-ONE and the other Hyundai Coupe (Coupe FX / Tuscani). **Not on it, so left out** (user, 2026-12-16): MX-5 '05, IS200 GT-1, Click |
+| 43 | Vauxhalls | M | F1 F2 | On the retail disc: Calibra race car, Corsa, Tigra, VX220, VX220 Turbo, Vectra. Each is the twin of an Opel that has a record, so its parts can be the Opel's; the names are ours to add. The Astra race car has no Vauxhall model. **DONE 2026-12-16** (src/hal/vspec_hidden.h): all six at their own dealership in the British showroom, with its tune shop, paints, own descriptions. All can be bought, the Calibra too (its Opel twin is a prize) |
+| 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Mini and all three Altezzas (RS200, AS200, Gita AS300): models, names and parts lists on the disc, records not. All 13 FPV GT paints have stripes: a plain one would be a paint of our own, with the stripe in the body's colour. **Mini and Altezzas DONE 2026-12-16: the Mini is on the Mini Marcos's engine and axles with its own size, weight and power; the plain FPV GT is open** |
+| 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | M | F1 F2 | On the disc: the Esso Supra, the Esso GT-ONE and the other Hyundai Coupe (Coupe FX / Tuscani). **Not on it, so left out** (user, 2026-12-16): MX-5 '05, IS200 GT-1, Click. **The three on the disc DONE 2026-12-16** |
 | 46 | Extra colours | M | F1 | Paint data is inside each car model |
 | 47 | Rear wings for 8 more cars | M | F1 | Wing position has to be right on each car |
 | 48 | AWD swaps, superchargers, turbos for listed cars | M | F1 | Part tables exist; shop must offer them |
