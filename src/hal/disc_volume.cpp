@@ -740,3 +740,11 @@ void PlaceFiles()
     Log("mods: %zu file(s) in place of the disc's", placed);
 }
 }
+
+// For the game: whether a path is a file in GT4.VOL (the disc's or a mod's)
+extern "C" int gt4_disc_has(const char* path)
+{
+    uint64_t at = 0;
+    uint32_t bytes = 0;
+    return hal::DiscVolumeWhere(*path == '/' ? path + 1 : path, at, bytes) ? 1 : 0;
+}

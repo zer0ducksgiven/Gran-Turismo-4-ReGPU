@@ -11,27 +11,40 @@ extern Ent D_006235A8;
 extern char D_006A7AA0[];
 
 /* GT4 port: the file lists the parts a car can have: their count, then 16 bytes for each, the row's id (its table in the top
- * half) and its stage, in order of the tables. A supercharger of Vspec's goes in between, in a list of our own. */
+ * half) and its stage, in order of the tables. Vspec's own go in between, in a list of our own. */
 extern "C" void *malloc(unsigned);
 extern "C" void free(void *);
-static void gt4_add_supercharger(Obj *self, unsigned car) {
-    unsigned row = gt4_vspec_supercharger(car);
-    if (!row || !self->f8) return;
+static int gt4_has_part(const s64 *list, unsigned table, unsigned stage, int any) {
+    s64 i;
+    for (i = 0; i < list[0]; i++)
+        if ((unsigned)(list[1 + i * 2] >> 32) == table && (any || (unsigned)(list[2 + i * 2] & 0xFF) == stage)) return 1;
+    return 0;
+}
+static void gt4_add_parts(Obj *self, unsigned car) {
+    const int kMore = 8;
+    unsigned table, row, stage;
+    int k;
+    s64 i, j, n;
+    if (!self->f8 || !gt4_vspec_part(car, 0, &table, &row, &stage)) return;
     s64 *old = (s64 *)self->f8;
-    s64 n = old[0];
-    s64 i = 0, j;
-    while (i < n && (old[1 + i * 2] >> 32) < 28) i++;
-    if (i < n && (old[1 + i * 2] >> 32) == 28) return;
-    s64 *list = (s64 *)malloc((unsigned)(8 + (n + 1) * 16));
+    s64 *list = (s64 *)malloc((unsigned)(8 + (old[0] + kMore) * 16));
     if (!list) return;
-    list[0] = n + 1;
-    for (j = 0; j < i * 2; j++) list[1 + j] = old[1 + j];
-    list[1 + i * 2] = ((s64)28 << 32) | row;
-    list[2 + i * 2] = 1;
-    for (j = i * 2; j < n * 2; j++) list[3 + j] = old[1 + j];
+    n = old[0];
+    for (i = 0; i < 1 + n * 2; i++) list[i] = old[i];
+    for (k = 0; k < kMore && gt4_vspec_part(car, k, &table, &row, &stage); k++) {
+        /* what the disc's car has stays; more displacement (17) is for engines that can be tuned (15, port polish) */
+        if (gt4_has_part(list, table, stage, 0) || (table == 17 && !gt4_has_part(list, 15, 0, 1))) continue;
+        i = 0;
+        while (i < n && ((unsigned)(list[1 + i * 2] >> 32) < table ||
+                         ((unsigned)(list[1 + i * 2] >> 32) == table && (unsigned)(list[2 + i * 2] & 0xFF) < stage))) i++;
+        for (j = n * 2; j > i * 2; j--) list[2 + j] = list[j];
+        list[1 + i * 2] = ((s64)table << 32) | row;
+        list[2 + i * 2] = stage;
+        list[0] = ++n;
+    }
     free(old);
     self->f8 = (s32)list;
-    self->fC = (s32)(8 + (n + 1) * 16);
+    self->fC = (s32)(8 + n * 16);
 }
 
 extern "C" s32 func_00449E10(Obj *self, s64 id) {
@@ -51,6 +64,6 @@ extern "C" s32 func_00449E10(Obj *self, s64 id) {
     self->f0 = id;
     self->fC = b;
     self->f8 = a;
-    gt4_add_supercharger(self, (unsigned)id);
+    gt4_add_parts(self, (unsigned)id);
     return 1;
 }

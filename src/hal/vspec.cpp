@@ -394,7 +394,10 @@ const State& Get()
         std::string superchargers; // (these too: a car in the garage may have one)
         for (const Supercharger& c : kSuperchargers)
             superchargers += std::string("SUPERCHARGER +sc_") + c.car + "_b from sc_" + c.from + "_b\n";
-        Parse(superchargers, "the superchargers", s.edits);
+        for (const TurboKit& t : kTurboKits)
+            for (const char stage : { 'b', 'c', 'd' })
+                superchargers += std::string("TURBINEKIT +tk_") + t.car + "_" + stage + " from tk_" + t.from + "_" + stage + " @0x0B:u8=" + std::to_string(t.rpm) + "\n";
+        Parse(superchargers, "the superchargers and turbo kits", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -929,25 +932,58 @@ extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
     return c == s.fileCopies.end() ? key : c->second;
 }
 
-// The row of the supercharger that Vspec's shops sell for a car (GENERIC_CAR's key), 0 for none
-extern "C" unsigned gt4_vspec_supercharger(unsigned car)
+// The parts that Vspec's shops sell for a car (GENERIC_CAR's key) beside the disc's own: the i-th one's table, row and
+// stage, in order of the tables and stages; 0 past the last. Turbo kits and superchargers are vspec_super.h's. The bigger
+// displacement, which GT4 has for the Skyline GT-Rs, some Civics and a few minis, is one row for them all: here for every car
+// but the rotaries (and the game's side leaves out those whose engine cannot be tuned).
+extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* row, unsigned* stage)
 {
     if (!hal::VspecOn())
         return 0;
     std::lock_guard guard(g_lock);
-    static const std::map<uint32_t, uint32_t> sold = [] {
-        std::map<uint32_t, uint32_t> m;
+    struct Part
+    {
+        uint32_t table, row, stage;
+    };
+    static const std::map<uint32_t, std::vector<Part>> sold = [] {
+        std::map<uint32_t, std::vector<Part>> m;
         const State& s = Get();
-        const auto parts = s.names.find("SUPERCHARGER"), cars = s.names.find("GENERIC_CAR");
-        if (parts != s.names.end() && cars != s.names.end())
-            for (const Supercharger& c : kSuperchargers)
-                if (const auto part = parts->second.find(std::string("sc_") + c.car + "_b"), car = cars->second.find(c.car); part != parts->second.end() && car != cars->second.end())
-                    m[car->second] = part->second;
-        Log("vspec: superchargers for %zu more cars", m.size());
+        const auto cars = s.names.find("GENERIC_CAR");
+        if (cars == s.names.end())
+            return m;
+        const auto add = [&](const char* table, uint32_t number, const std::string& part, const char* car, uint32_t stage) {
+            uint32_t row = 0;
+            if (const auto t = s.names.find(table); t != s.names.end())
+                if (const auto r = t->second.find(part); r != t->second.end())
+                    row = r->second;
+            const auto c = cars->second.find(car);
+            if (row && c != cars->second.end())
+                m[c->second].push_back({ number, row, stage });
+        };
+        for (const TurboKit& t : kTurboKits)
+            for (uint32_t stage = 1; stage <= 3; stage++)
+                add("TURBINEKIT", 14, std::string("tk_") + t.car + "_" + char('a' + stage), t.car, stage);
+        const Bytes d = hal::DiscVolumeFile((kDir + std::string("DISPLACEMENT.idi")).c_str());
+        Names displacement;
+        if (ReadNames(d.data(), d.size(), displacement) && displacement.count("ds_civic_r_97_b"))
+            for (const auto& [label, key] : cars->second)
+            {
+                const bool rotary = std::any_of(std::begin(kEngines), std::end(kEngines), [&](const CarEngine& e) {
+                    return (!strncmp(e.code, "13B", 3) || !strncmp(e.code, "08", 2) || !strncmp(e.code, "20B", 3) || !strncmp(e.code, "R26B", 4)) && Among(e.cars, label.c_str());
+                });
+                if (!rotary)
+                    m[key].push_back({ 17, displacement["ds_civic_r_97_b"], 1 });
+            }
+        for (const Supercharger& c : kSuperchargers)
+            add("SUPERCHARGER", 28, std::string("sc_") + c.car + "_b", c.car, 1);
         return m;
     }();
     const auto at = sold.find(car);
-    return at == sold.end() ? 0 : at->second;
+    if (at == sold.end() || i < 0 || size_t(i) >= at->second.size())
+        return 0;
+    const Part& p = at->second[i];
+    *table = p.table, *row = p.row, *stage = p.stage;
+    return 1;
 }
 
 // A tyre row's key for another grade of the same car's tyres. table is 25 (front) or 26 (rear); the rows are named after

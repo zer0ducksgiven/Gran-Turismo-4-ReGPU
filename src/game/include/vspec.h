@@ -12,7 +12,7 @@ void gt4_vspec_table_copy(void *to);
 const char *gt4_vspec_string(unsigned number); /* a text past the disc's own: u16 length, text; or 0 */
 /* the key whose CARS/ (table 0) or RACES/ (35) file a row uses: its own, or for a row of ours the one it came from */
 unsigned gt4_vspec_file_key(unsigned table, unsigned key);
-unsigned gt4_vspec_supercharger(unsigned car); /* the row of the supercharger we sell for a car, 0 for none */
+int gt4_vspec_part(unsigned car, int i, unsigned *table, unsigned *row, unsigned *stage); /* the i-th part our shops sell for a car beside the disc's; 0 past the last */
 /* the key of grade to ('a' N1 ... 'c' N3 ... 'l' dirt, 'm' snow) of the tyres key is of; 0 if none, or key is not grade from */
 unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to);
 /* a garage car has been made from the tables: its tyres by Vspec's rules (src/game/runtime/vspec_car.c) */
