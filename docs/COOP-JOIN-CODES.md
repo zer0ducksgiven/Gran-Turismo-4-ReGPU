@@ -31,7 +31,7 @@ Published figures for direct connections run from about 70% to over 90% of pairs
 
 `/v2/...` gives each guest a seat from 1 to 5. Addresses and the key are passed between the host and one guest at a time,
 each pair with a key of its own, so guests do not see each other's addresses. `/v1/...` stays as it was for the two-player
-test builds up to 6. **Not online yet:** tested with a local service only (`test/many.mjs`).
+test builds up to 6. Online since 16 December 2026: `many.mjs` and `room.mjs` both pass against it, and six copies linked by a code raced through it.
 
 ## Cost
 
