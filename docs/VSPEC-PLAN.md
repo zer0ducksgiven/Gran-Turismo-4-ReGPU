@@ -41,15 +41,32 @@ quoted in search results. Every asset added to Vspec needs its source and permis
 |---|---|
 | Cars, engines, gears, tyres, wings, events and rivals are plain tables in `specdb/GT4_US2560` | Most balance and event changes are table edits made as the file loads |
 | 722 car records, but 804 US car names and 807 car models | Some extra cars are already on the disc and need records, not models |
-| 6 Vauxhall models and the Vauxhall logo are there; no car with that name | The Vauxhalls are feasible from retail alone |
-| Found: a `Mini Cooper 1.3i '98` name with no matching record id; a no-stripe Ford GT '05 record | Likely easy; which model the Mini uses is not confirmed |
+| **85 complete car models have no car record** (menu and race model each, seen in the game 2026-12-16 for 42 of them): other regions' cars, left on the US disc. All 82 nameless-record cars below fit among them | The extra cars need records, not somebody else's files. See "Hidden cars" |
+| The `Mini Cooper 1.3i '98` is there whole: model `rov10001`, name, parts list, logo and picture | Needs a record |
 | 82 cars (the Mini, S2000s, RX-7s, Altezzas...) have a name and a parts list but no record, and the parts on the list are not on the disc (`tools/specdb_hidden.py`) | Each needs a record, a sibling car's parts and the right model |
-| Not found by name: MX-5 '05, Tuscani, Click, IS200 GT-1, Esso variants beyond the Esso Supra | May need another region's disc, or a name on a model we do have |
+| No model on the disc: MX-5 '05 (no trace at all), Lexus IS200 GT-1, Hyundai Click, Vauxhall Astra race car (a logo and a thumbnail only) | Left out, unless the user's own disc of another region has them |
 | 710 event rows, 58 allowed-car lists, 34 mission rows | Missions 35-40 have no rows: they have to be written |
 | 100 US used-car lists, as small scripts | Stock can be swapped when a list is read |
 | No Valencia among the 104 course names | Needs a Tourist Trophy disc and a course conversion |
 | Car names in 9 languages, but menus in US English only | Other menu languages need a PAL disc |
 | Menus are v5 scripts: gtmode 997 KB, arcade 380 KB | We can read them but cannot yet write them |
+
+## Hidden cars (2026-12-16)
+
+Looked for because nothing may come from another game or another person's files: what is not on the user's own disc stays out.
+`car/menu` and `car/lod` have 807 models; the 722 car records use 722 of them. The other 85 are the cars other regions got:
+
+| Maker | Models without a record |
+|---|---|
+| Vauxhall | vxhl0002 Calibra race car, 0003 Corsa, 0004 Tigra, 0005 VX220, 0006 VX220 Turbo, 0007 Vectra |
+| Toyota | toyt0018 GT-ONE (Esso), 0019 Aristo 3.0V, 0020 Aristo V300, 0021 bB, 0024 ist, 0031 MR-S, 0035 Esso Supra, 0038 Soarer 430SCV, 0041 Aristo Vertex, 0052 MR-S, 0057 Soarer 2.5GT-T, 0059 to 0061 Altezza (sedan, Gita, sedan) |
+| Others seen | rov10001 Mini 1.3i, hydi0001 Hyundai Coupe, chry0003 Viper GTS-R Oreca, peug0002 206 Rally Car, re__0010 to 0013 the Lutecias, hond0020 HSC, hond0053 and 0056 S2000, mazd0085 and 0088 Roadster '04, mits0003 GTO, niss0001 240ZG |
+| Not looked at | 43 more Hondas, Mazdas, Mitsubishis and Nissans: by their count and the disc's names, the Japanese S2000s, RX-7s, Roadsters, GTOs, Z cars, Silvia and so on |
+
+Nearly all are a US car under its home name and badge. New to a US player are the Mini, the Altezza Gita's and the Vauxhalls' badges, and the
+two Esso cars' paint. No paints are hidden: each car's record lists as many as its model has.
+
+How it was looked at: a copy of `american_StrDB.sdb` in a mods folder with the Mazdas' model codes changed, and a walk through the Mazda showroom.
 
 ## Foundations, to build first
 
@@ -123,9 +140,9 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 |---|---|---|---|---|
 | 41 | Corrected weights, balance, grip, downforce, torque, flywheels, engine braking | **In** | F1 | 185 cars (src/hal/vspec_cars.h), with Spec II 1.10's numbers from the public sheet; each is set only where the sheet's old number is the disc's. The sheet has no torque curves: ours are drawn to its peaks, and the US GS 300s and SC 300 have the non-turbo 2JZ-GE of the IS 300 and the Supra SZ-R. Not done: the Pennzoil GT-R's new curve (only "changed", same peaks) and three cars that the US tables lack. Replays carry a tag; one without it (GT4's licence and title demos, older saves) gets the disc's numbers, so it drives as recorded. A garage car keeps the downforce it was bought with. GT4_VSPEC_CARS=0 turns the changes off |
 | 42 | No-stripe Ford GT on sale | **In** | F1 | In Ford's new cars after the striped one, at the same price; bought in the game. An edit of the dealer list, not of a table |
-| 43 | Vauxhalls | M | F1 F2 | Models on the disc |
-| 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Names and parts lists on the disc, part rows not: see the findings |
-| 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | L | F1 F5 | Depends on which disc holds the models |
+| 43 | Vauxhalls | M | F1 F2 | On the retail disc: Calibra race car, Corsa, Tigra, VX220, VX220 Turbo, Vectra. Each is the twin of an Opel that has a record, so its parts can be the Opel's; the names are ours to add. The Astra race car has no Vauxhall model |
+| 44 | Mini 1.3i, no-stripe FPV GT, regional Altezzas | M | F1 F2 | Mini and all three Altezzas (RS200, AS200, Gita AS300): models, names and parts lists on the disc, records not. All 13 FPV GT paints have stripes: a plain one would be a paint of our own, with the stripe in the body's colour |
+| 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | M | F1 F2 | On the disc: the Esso Supra, the Esso GT-ONE and the other Hyundai Coupe (Coupe FX / Tuscani). **Not on it, so left out** (user, 2026-12-16): MX-5 '05, IS200 GT-1, Click |
 | 46 | Extra colours | M | F1 | Paint data is inside each car model |
 | 47 | Rear wings for 8 more cars | M | F1 | Wing position has to be right on each car |
 | 48 | AWD swaps, superchargers, turbos for listed cars | M | F1 | Part tables exist; shop must offer them |
