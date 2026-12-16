@@ -22,6 +22,8 @@ const char *gt4_vspec_car_name(const char *name);
 /* for a script: " (owned)" or " (2 owned)" when the garage has the car of that label, else "" (src/game/runtime/vspec_car.c) */
 const char *gt4_vspec_owned(const char *label);
 const char *gt4_vspec_owned_text(int count);
+/* the event of that code (am_sunday_0000) is won: its championship, or each of its races (src/game/runtime/vspec_car.c) */
+int gt4_vspec_event_won(const char *event);
 /* for a script: what Vspec says about the car of that label (src/hal/vspec_about.h), else "" */
 const char *gt4_vspec_about(const char *label, int lines);
 const char *gt4_vspec_engine(const char *label);

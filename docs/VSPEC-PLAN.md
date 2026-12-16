@@ -101,7 +101,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 26 | Dirt and snow tyres for rally cars | S | F1 | **In.** The 32 race cars with dirt tyres among their parts own a set of each from the start |
 | 27 | Used-car stock changes | S | F1 | **In.** Our own choice of 54 older cars (src/hal/vspec_used.h); everyday cars make room about every other week |
 | 28 | Dealership discount weeks | M | F3 | Price must match in list, dialog and payment |
-| 29 | Prize-only cars can be bought once earned | M | F3 | |
+| 29 | Prize-only cars can be bought once earned | **In** | F3 | 29 of the 32 prize cars no GT4 shop has are in their maker's new car showroom, last in the list, at the disc's price, once their event is won or one is in the garage (the licence and mission prizes: only the garage). Not in: the Formula Gran Turismo (its maker has no showroom) and two RX-8 prototypes without a price. The plain Ford GT is always there. GT4_VSPEC_EARNED=1 has them all |
 | 30 | Full Restoration (condition, mileage, engine) | M | F3 | Values are in the save; needs a new shop row |
 | 31 | Repaint at GT Auto | M | F3 | Car colour can be set already; needs a shop page |
 | 32 | Maker and tuner wheels at GT Auto | M | F1 F3 | 1,159 wheel models are on the disc |

@@ -14,6 +14,10 @@
 #include "hal/vspec_used.h"
 #include "host/log.h"
 
+// the game's side (src/game/runtime/vspec_car.c)
+extern "C" int gt4_vspec_event_won(const char* event);
+extern "C" const char* gt4_vspec_owned(const char* label);
+
 namespace
 {
 enum Op : uint8_t { kArrayPush = 0, kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNilConst = 22, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
@@ -334,16 +338,16 @@ bool SavedCourses(std::string& d)
     });
 }
 
-// The Ford GT without stripes in Ford's new car showroom, after the striped one (GT4 only gives it as a prize)
-bool PlainFordGT(std::string& d)
+// a car more in a maker's new car showroom, after another one or (after null) at its end
+bool Sell(std::string& d, const std::string& maker, const char* label, const char* after = nullptr)
 {
     Function f;
-    if (!Find(d, "", "ford_carlist", f))
+    const std::string count = Text(maker + "_carnum"), list = Text(maker + "_carlist"), car = Text(after ? after : "");
+    if (!Find(d, "", (maker + "_carlist").c_str(), f))
         return false;
-    const std::string count = Text("ford_carnum"), list = Text("ford_carlist"), car = Text("ford_gt_05");
     const auto has = [&](size_t i, Op op, const std::string& s) { return i < f.list.size() && f.list[i].op == op && !d.compare(f.list[i].operands, s.size(), s); };
     const auto number = [&](size_t i) { uint32_t v; memcpy(&v, &d[f.list[i].operands], 4); return v; };
-    size_t num = 0;
+    size_t num = 0; // (the new cars are the first of the file's modules, the old ones have lists of the same names)
     while (num < f.list.size() && !has(num, kStaticDefine, count))
         num++;
     num += 2; // past the variable: the number
@@ -352,14 +356,76 @@ bool PlainFordGT(std::string& d)
         return false;
     size_t end = cars, at = 0;
     for (; end < f.list.size() && f.list[end].op == kStringConst; end++)
-        if (has(end, kStringConst, car))
+        if (after && has(end, kStringConst, car))
             at = end + 1;
+    if (!after)
+        at = end;
     if (!at || end >= f.list.size() || f.list[end].op != kArrayPush || number(end) != end - cars || number(num) != end - cars)
         return false;
     const uint32_t n = uint32_t(end - cars) + 1;
     memcpy(&d[f.list[num].operands], &n, 4);
     memcpy(&d[f.list[end].operands], &n, 4);
-    return Insert(d, f, at, [](uint32_t, uint32_t) { return std::vector<std::string>{ Line(kStringConst, Text("ford_gt_no_stripe_05")) }; });
+    static std::string sold;
+    sold = label;
+    return Insert(d, f, at, [](uint32_t, uint32_t) { return std::vector<std::string>{ Line(kStringConst, Text(sold)) }; }, 0);
+}
+
+// The Ford GT without stripes in Ford's new car showroom, after the striped one (GT4 only gives it as a prize)
+bool PlainFordGT(std::string& d) { return Sell(d, "ford", "ford_gt_no_stripe_05", "ford_gt_05"); }
+
+// The prize cars that no shop of GT4's has are in their maker's new car showroom once you have earned one: its event is won
+// (src/game/runtime/vspec_car.c) or one is in the garage. The game reads this file each time it comes back to GT Mode.
+// Not here: the Formula Gran Turismo, which has no maker with a showroom, and two RX-8 prototypes without a price.
+// GT4_VSPEC_EARNED=1 has them all, for tests
+struct PrizeForSale
+{
+    const char *maker, *label, *event;
+};
+constexpr PrizeForSale kPrizesForSale[] = {
+    { "mazda", "_110s_67", "jp_mazda_rotary_0000" },
+    { "volvo", "_240_glt_estate_88", "eureuro_hatch_0500" },
+    { "nissan", "_350z_lm_us_02", "jprjapan_0500" },
+    { "toyota", "altezza_lm_race_00", "jp_toyota_altezza_0000" },
+    { "chevrolet", "camaro_race_00", "usrstar_0000" },
+    { "chevrolet", "corvette_z06_race_63", "us_chev_corvette_0000" },
+    { "mitsubishi", "cz3_tar_wrc_01", "rh_grandcanyon_n_0000" },
+    { "lotus", "elise_type72_01", "uk_lotus_elise_0500" },
+    { "ford", "escort_wrc_98", "rh_tahiti_maze_n_0000" },
+    { "ford", "ford_gt_concept_gulf_02", "en_infinion_alms_0000" },
+    { "ford", "ford_gt_lm_sp2_04", "pr_gtworld_1000" },
+    { "mitsubishi", "fto_lm_race_00", "en_r246_300_0000" },
+    { "nissan", "gtr_concept_lm_01", "ex_dream_1000" },
+    { "subaru", "impreza_lm_race_00", "jp_subaru_4wd_0500" },
+    { "mg_mini", "mgf_vvc_97", "uk_mg_0000" },
+    { "mazda", "murao_rx7_03", "pr_turbo_0000" },
+    { "honda", "nsx_r_proto_lm_01", "en_ssw150_0000" },
+    { "honda", "nsx_r_proto_lm_road_01", "en_motegi8h_0000" },
+    { "nissan", "r34_gtr_v_gtcolor_01", "" }, // a licence's
+    { "nissan", "r34_gtr_v_gtcolor_pc_01", "ex_real_circuit_0000" },
+    { "ford", "rs200_84", "rh_grandcanyon_e_0000" },
+    { "toyota", "rsc_tmv_lm_01", "rh_capri_e_0000" },
+    { "mazda", "rx7_lm_race_00", "en_roadster4h_0000" },
+    { "mazda", "rx8_lm_01", "jp_mazda_rx8_0500" },
+    { "nissan", "sileighty_xx", "jp_nissan_silvia_0000" },
+    { "daihatsu", "storia_x4_98", "jp_daihatsu_copen_0000" },
+    { "nissan", "stream_z_04", "pr_tuning_0500" },
+    { "jaguar", "xj220_gt_race_92", "eureurope_0500" },
+    { "pagani", "zonda_race_00", "" }, // the missions'
+};
+bool EarnedPrizes(std::string& d)
+{
+    const char* e = getenv("GT4_VSPEC_EARNED");
+    const bool all = e && e[0] == '1';
+    std::string names;
+    for (const PrizeForSale& p : kPrizesForSale)
+        if (all || gt4_vspec_event_won(p.event) || *gt4_vspec_owned(p.label))
+        {
+            if (!Sell(d, p.maker, p.label))
+                return false;
+            names += std::string(names.empty() ? "" : ", ") + p.label;
+        }
+    Log("vspec: prize cars on sale: %s", names.empty() ? "none earned yet" : names.c_str());
+    return true;
 }
 
 // The garage's maker list A to Z (GT4: the game's own order). A compare function goes into the garage's module, and the
@@ -1104,6 +1170,7 @@ constexpr Patch kPatches[] = {
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
+    { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes },
 };
 
 bool Same(const char* path, const char* file)

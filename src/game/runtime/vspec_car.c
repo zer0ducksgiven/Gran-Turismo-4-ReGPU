@@ -68,3 +68,39 @@ const char *gt4_vspec_owned(const char *label)
         count += (*(const s32 *)(garage + i * 0x20 + 8) & 1) && *(const s64 *)(garage + i * 0x20) == id;
     return gt4_vspec_owned_text(count);
 }
+
+/* The save's race records (game +0x13E28): a word per race, bits 0-3 what it was (0: never run), 4-7 the best result as a
+ * number that func_00431C60 has for its text. A championship has a row of its own, ending in 00 (the script's win()). */
+s64 func_00447C50(const char *race);                  /* a race's id, -1 without a row */
+u32 *func_00430D20(void *records, const char *race);
+s32 func_00431C60(const char *result);
+
+static s32 race_won(const char *race)
+{
+    const u32 *record = func_00430D20(g_vc_game + 0x13E28, race);
+    return record && (*record & 15) != 0 && (s32)(*record >> 4 & 15) == func_00431C60("1");
+}
+
+int gt4_vspec_event_won(const char *event)
+{
+    char race[64];
+    s32 n = 0, i;
+    if (!event || !g_vc_game)
+        return 0;
+    while (event[n] && n < 63)
+        race[n] = event[n], n++;
+    race[n] = 0;
+    if (n < 3 || event[n])
+        return 0;
+    if (func_00447C50(race) != -1)
+        return race_won(race);
+    for (i = 1; i < 99; i++) {
+        race[n - 2] = (char)('0' + i / 10);
+        race[n - 1] = (char)('0' + i % 10);
+        if (func_00447C50(race) == -1)
+            break;
+        if (!race_won(race))
+            return 0;
+    }
+    return i > 1;
+}
