@@ -149,7 +149,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 45 | MX-5 '05, Korean Hyundais, IS200 GT-1, Esso variants | M | F1 F2 | On the disc: the Esso Supra, the Esso GT-ONE and the other Hyundai Coupe (Coupe FX / Tuscani). **Not on it, so left out** (user, 2026-12-16): MX-5 '05, IS200 GT-1, Click. **The three on the disc DONE 2026-12-16** |
 | 46 | Extra colours | M | F1 | Paint data is inside each car model |
 | 47 | Rear wings for 8 more cars | M | F1 | Wing position has to be right on each car |
-| 48 | AWD swaps, superchargers, turbos for listed cars | M | F1 | Part tables exist; shop must offer them |
+| 48 | AWD swaps, superchargers, turbos for listed cars | M | F1 | **Superchargers DONE 2026-12-16** (src/hal/vspec_super.h, our own choice): 110 road cars, mostly ones GT4 has neither a turbo kit nor a supercharger for (every NSX, M3, G35, Golf R32), and some fours often fitted with one (S2000, Type R, Elise). Each is GT4's own part of a like engine, at its price. The shop takes a car's parts from the disc's CARS/ file (func_00449E10), so the part is added there too. AWD swaps and more turbos open |
 | 49 | Spec II's new engine sounds | **Excluded** | | Taken from other games, by the developer's own account. See below |
 | 49a | Better-matched engine sounds from GT4's own recordings | M | F1 | Our own choices: give cars a more fitting sound the disc already has |
 | 50 | Transmission and tyre-skid sounds | M | P | Not Spec II's files, whose source is unknown. Only our own or freely licensed samples |

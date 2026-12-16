@@ -10,6 +10,30 @@ struct Ent { s64 id; char name[1]; };
 extern Ent D_006235A8;
 extern char D_006A7AA0[];
 
+/* GT4 port: the file lists the parts a car can have: their count, then 16 bytes for each, the row's id (its table in the top
+ * half) and its stage, in order of the tables. A supercharger of Vspec's goes in between, in a list of our own. */
+extern "C" void *malloc(unsigned);
+extern "C" void free(void *);
+static void gt4_add_supercharger(Obj *self, unsigned car) {
+    unsigned row = gt4_vspec_supercharger(car);
+    if (!row || !self->f8) return;
+    s64 *old = (s64 *)self->f8;
+    s64 n = old[0];
+    s64 i = 0, j;
+    while (i < n && (old[1 + i * 2] >> 32) < 28) i++;
+    if (i < n && (old[1 + i * 2] >> 32) == 28) return;
+    s64 *list = (s64 *)malloc((unsigned)(8 + (n + 1) * 16));
+    if (!list) return;
+    list[0] = n + 1;
+    for (j = 0; j < i * 2; j++) list[1 + j] = old[1 + j];
+    list[1 + i * 2] = ((s64)28 << 32) | row;
+    list[2 + i * 2] = 1;
+    for (j = i * 2; j < n * 2; j++) list[3 + j] = old[1 + j];
+    free(old);
+    self->f8 = (s32)list;
+    self->fC = (s32)(8 + (n + 1) * 16);
+}
+
 extern "C" s32 func_00449E10(Obj *self, s64 id) {
     if ((id >> 32) == 0x26) return 0;
     if (id == self->f0) return 1;
@@ -27,5 +51,6 @@ extern "C" s32 func_00449E10(Obj *self, s64 id) {
     self->f0 = id;
     self->fC = b;
     self->f8 = a;
+    gt4_add_supercharger(self, (unsigned)id);
     return 1;
 }

@@ -31,6 +31,7 @@
 #include "hal/vspec_engines.h"
 #include "hal/vspec_cars.h"
 #include "hal/vspec_hidden.h"
+#include "hal/vspec_super.h"
 #include "hal/vspec_tables.h"
 #include "hal/vspec_wheels.h"
 #include "host/log.h"
@@ -390,6 +391,10 @@ const State& Get()
         State s;
         // known with Vspec off too, where no showroom has them: a save with one in its garage must still load
         Parse(kHiddenTables, "the hidden cars", s.edits);
+        std::string superchargers; // (these too: a car in the garage may have one)
+        for (const Supercharger& c : kSuperchargers)
+            superchargers += std::string("SUPERCHARGER +sc_") + c.car + "_b from sc_" + c.from + "_b\n";
+        Parse(superchargers, "the superchargers", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -921,6 +926,27 @@ extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
     const State& s = Get();
     const auto c = s.fileCopies.find(uint64_t(table) << 32 | key);
     return c == s.fileCopies.end() ? key : c->second;
+}
+
+// The row of the supercharger that Vspec's shops sell for a car (GENERIC_CAR's key), 0 for none
+extern "C" unsigned gt4_vspec_supercharger(unsigned car)
+{
+    if (!hal::VspecOn())
+        return 0;
+    std::lock_guard guard(g_lock);
+    static const std::map<uint32_t, uint32_t> sold = [] {
+        std::map<uint32_t, uint32_t> m;
+        const State& s = Get();
+        const auto parts = s.names.find("SUPERCHARGER"), cars = s.names.find("GENERIC_CAR");
+        if (parts != s.names.end() && cars != s.names.end())
+            for (const Supercharger& c : kSuperchargers)
+                if (const auto part = parts->second.find(std::string("sc_") + c.car + "_b"), car = cars->second.find(c.car); part != parts->second.end() && car != cars->second.end())
+                    m[car->second] = part->second;
+        Log("vspec: superchargers for %zu more cars", m.size());
+        return m;
+    }();
+    const auto at = sold.find(car);
+    return at == sold.end() ? 0 : at->second;
 }
 
 // A tyre row's key for another grade of the same car's tyres. table is 25 (front) or 26 (rear); the rows are named after
