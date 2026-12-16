@@ -30,6 +30,7 @@
 #include "hal/vspec_engines.h"
 #include "hal/vspec_cars.h"
 #include "hal/vspec_tables.h"
+#include "hal/vspec_wheels.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -502,6 +503,45 @@ extern "C" const char* gt4_vspec_engine(const char* label)
             if (Among(e.cars, label))
                 return e.code;
     return "";
+}
+
+// car makers' wheels, for the Wheel Shop (src/hal/vspec_wheels.h)
+extern "C" const char* gt4_vspec_wheel(const char* what, const char* text)
+{
+    static std::string answer;
+    if (!text || !hal::VspecOn())
+        return "";
+    if (!strcmp(what, "car") || !strcmp(what, "name"))
+    {
+        if (strlen(text) != 8)
+            return "";
+        for (const WheelMaker& m : kWheelMakers)
+        {
+            const char* car = m.cars;
+            for (const char* w = m.wheels; *w; w += 8, car = strchr(car, ' ') + 1)
+                if (!memcmp(w, text, 8))
+                {
+                    const size_t n = strchr(car, ' ') - car;
+                    const bool has = n != 1 || *car != '-';
+                    if (*what == 'c')
+                        answer = has ? std::string(car, n) : "";
+                    else // "Mazda 14", from the number in its code
+                        answer = has ? "" : m.name + (" " + std::to_string(strtoul(text + (text[7] == 'w' ? 5 : 4), nullptr, 10)));
+                    return answer.c_str();
+                }
+        }
+        return "";
+    }
+    const unsigned i = strtoul(text, nullptr, 10);
+    if (i >= std::size(kWheelMakers))
+        return *what == 's' ? "--------" : "";
+    if (!strcmp(what, "logo"))
+        return kWheelMakers[i].logo;
+    if (!strcmp(what, "maker"))
+        return kWheelMakers[i].name;
+    answer = kWheelMakers[i].wheels;
+    answer += "--------"; // the end
+    return answer.c_str();
 }
 
 // "1998cc" or "4675" in eight digits (00001998), a rotary's "654x2cc" multiplied; "----" is 0, any other text stays

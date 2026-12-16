@@ -1233,7 +1233,7 @@ bool EngineOnSheet(std::string& d)
 }
 
 // Script written as text, for whole pages of ours: statements  a = b;  a.b(c);  if (a) { } else { }  while (a) { }
-// return a;  and in expressions names (with ::), "texts", whole numbers, nil, . [ ] ( ) ! - + == != < > <= >=. A name is the
+// return a;  and in expressions names (with ::), "texts", whole numbers, nil, . [ ] ( ) ! - + * / == != < > <= >=. A name is the
 // function's own when it is one of its parameters or given a value as a bare name, and the project's otherwise.
 struct Compiler
 {
@@ -1332,11 +1332,27 @@ struct Compiler
             else
                 break;
     }
-    void Sum()
+    void Product()
     {
         Value();
-        while (ok && Is("+"))
-            Value(), out.push_back(Line(kBinaryOperator, Text("+")));
+        for (bool more = true; ok && more;)
+        {
+            more = false;
+            for (const char* op : { "*", "/" })
+                if (Is(op))
+                    Value(), out.push_back(Line(kBinaryOperator, Text(op))), more = true;
+        }
+    }
+    void Sum()
+    {
+        Product();
+        for (bool more = true; ok && more;)
+        {
+            more = false;
+            for (const char* op : { "+", "-" })
+                if (Is(op))
+                    Product(), out.push_back(Line(kBinaryOperator, Text(op))), more = true;
+        }
     }
     void Expression()
     {
@@ -1615,6 +1631,145 @@ Do you wish to give it up for this one?";
     return true;
 }
 
+// The Wheel Shop has car makers' and tuners' wheels too. The game sells those only as used wheels, a few a day, and some not at
+// all. A button on its first page opens the shop with a row of the makers' logos, starting at your car's maker; choosing one
+// shows its wheels, bought as any other. A wheel is named after the car that comes on it, among the used ones as well.
+// current_wheel_maker tells the page what it shows: "makers", "makerwheels" or what the game puts there.
+bool WheelLayout(std::string& t)
+{
+    const std::string back = "color [1] {\nRGBA {0 0 0 128}\n}\n";
+    const auto strip = [&](const char* name, const char* box, const char* words, const std::string& more) {
+        return Node("Composite", Box(name, box, "can_focus digit {1}\ntooltip digit {1}\ncursor_align digit {0}\n" + more +
+            Children({ Node("ColorFace", Box("sw", "0 0 273 28", back)),
+                Node("TextFace", Box("label", "0 4 273 24", "text_color RGBA {200 200 200 255}\nfont string {\"hb_24\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"" + std::string(words) + "\"}\n")) })));
+    };
+    const std::string tile = Node("Composite", Box("MakerItem", "0 0 138 96", "has_script digit {1}\n" + Children({ Node("ImageFace", Box("title", "5 6 128 84")) })));
+    std::string now = t;
+    if (!AddChild(now, { "WheelMakerRoot", "Pane" }, strip("makers", "287 198 273 24", "Maker Wheels", "tooltip_key string {\"Maker Wheels: Wheels from car makers and tuners, each named after the car it comes from.\"}\n")) ||
+        !AddChild(now, { "WheelShopRoot", "hidden" }, tile))
+        return false;
+    // the game's own strip, Used Wheels, gives up its right half
+    const size_t page = now.find("name string {\"WheelMakerRoot\"}"), used = now.find("name string {\"used\"}", page), end = now.find("name string {\"used_header\"}", used);
+    if (page == std::string::npos || used == std::string::npos || end == std::string::npos)
+        return false;
+    for (const auto& [from, to] : { std::pair<const char*, const char*>{ "{19 198 541 24}", "{19 198 254 24}" }, { "{-19 0 560 28}", "{-19 0 273 28}" }, { "{15 4 528 24}", "{15 4 236 24}" } })
+    {
+        const size_t at = now.find(from, used);
+        if (at == std::string::npos || at > end)
+            return false;
+        now.replace(at, strlen(from), to);
+    }
+    t.swap(now);
+    return true;
+}
+bool WheelShop(std::string& d)
+{
+    const Lines page{
+        FunctionText("vspecWheelMakers", { "context" }, R"(
+            WheelShopRoot::current_wheel_maker = "makers";
+            Logo.visible = 0;
+            ScrollBox::SelectBox.clearChildren(context);
+            last = WheelShopRoot::current_list;
+            yours = main::menu::MCarData::GetTuner(current_car.getCarLabel());
+            at = 0;
+            i = 0;
+            logo = main::menu::MUtility::GetFormatString("@wheellogo", "0");
+            while (logo != "") {
+                item = hidden::MakerItem.doCopy();
+                picture = item["title"];
+                picture.from_disk = 1;
+                picture.cache = 0;
+                picture.image_path = "piece/tuner_logo2/" + logo + ".img";
+                ScrollBox::SelectBox.appendChild(context, item);
+                item.defineStatic("maker", i);
+                if (last == nil) {
+                    if (logo == yours) { at = i; }
+                }
+                i = i + 1;
+                logo = main::menu::MUtility::GetFormatString("@wheellogo", i.toString());
+            }
+            if (last != nil) { at = last; }
+            ScrollBox::SelectBox.index = at;
+            ScrollBox::SelectBox.callFocus(WheelShopRoot);
+        )"),
+        FunctionText("vspecWheelList", { "context", "maker" }, R"(
+            WheelShopRoot::current_wheel_maker = "makerwheels";
+            WheelShopRoot::current_list = maker;
+            ScrollBox::SelectBox.clearChildren(context);
+            list = main::menu::MUtility::GetFormatString("@wheels", maker.toString());
+            at = 0;
+            wheel = list.substr(0, 8);
+            while (wheel != "--------") {
+                item = hidden::Item.doCopy();
+                picture = item["bg"];
+                picture.from_disk = 1;
+                picture.cache = 0;
+                picture.image_path = "piece/wheel_mini/" + wheel + ".img";
+                ScrollBox::SelectBox.appendChild(context, item);
+                item.defineStatic("wheel", wheel);
+                at = at + 8;
+                wheel = list.substr(at, 8);
+            }
+            ScrollBox::SelectBox.index = 0;
+            ScrollBox::SelectBox.callFocus(WheelShopRoot);
+        )"),
+        FunctionText("vspecWheelOpen", { "context" }, R"(
+            hidden.visible = 0;
+            enterPage(context, WheelShopRoot, "WheelShopTitle");
+            WheelShopRoot["Common"]["ToolTip"]["tip"].remove();
+            WheelShopRoot["Common"]["ToolTip"]["tip"].value = context.translate(WingShopRoot, "how to try this on");
+            UsedLabel.visible = 0;
+            car = main::game.garage.riding_car;
+            WheelShopRoot::current_car = car;
+            WheelShopRoot::current_list = nil;
+            car.setupPartsBuffer();
+            Price.text = main::menu::MUtility::GetMoneyString(500);
+            CarFace.car_garage = car;
+            CarFace.action_type = "normal";
+            CarFace.quality_level = 1;
+            CarFace.syncLoading();
+            CarFace.car_model.motion = 2;
+            CarFace.loadModelOptionMotion("image/gtmode/gtauto/wheelShop_camera.mot");
+            CarFace.car_model.tx = 0.0;
+            CarFace.car_model.tz = car.getLength().toFloat() / 1000.0 * 0.5 - 1.5;
+            CarFace.car_model.ry = 0.0;
+            CarFace.car_model.warp();
+            vspecWheelMakers(context);
+        )") };
+    const Lines tile{ FunctionText("onFocusEnter", { "context", "event" }, R"(
+            Name.text = main::menu::MUtility::GetFormatString("@wheelmaker", event.widget["maker"].toString());
+            return 2;
+        )") };
+    std::string now = d;
+    if (!InsertText(now, "onInitialize", "WheelShopTitle", 0, { { "context", 0 } }, R"(if (current_wheel_maker == "makers") { vspecWheelOpen(context); return; })") ||
+        !InsertText(now, "onActivate", "You have this wheel", 0, { { "context", 0 }, { "event", 1 } }, R"(
+            if (current_wheel_maker == "makers") {
+                main::sound.play("ok");
+                vspecWheelList(context, event.widget["maker"]);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "getWheelName", "WheelName", 0, { { "context", 0 }, { "name", 1 } }, R"(
+            vspecCar = main::menu::MUtility::GetFormatString("@wheelcar", name);
+            if (vspecCar != "") { return main::menu::MCarData::GetCarName(vspecCar); }
+            vspecCar = main::menu::MUtility::GetFormatString("@wheelname", name);
+            if (vspecCar != "") { return vspecCar; }
+        )") ||
+        !AddFunctions(now, { "GTmodeProject", "WheelShopRoot" }, page, false) ||
+        !AddFunctions(now, { "GTmodeProject", "WheelShopRoot", "hidden", "MakerItem" }, tile, true, { "GTmodeProject", "WheelShopRoot", "hidden", "Item" }))
+        return false;
+    if (!InsertText(now, "onCancel", "WheelMakerRoot", 0, { { "context", 0 } }, R"(
+            if (current_wheel_maker == "makerwheels") {
+                main::sound.play("cancel");
+                vspecWheelMakers(context);
+                return 2;
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -1642,6 +1797,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },
     { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop },
+    { "projects/gtmode/gtmode.mproject", "Maker wheels at the Wheel Shop, the pages", WheelLayout },
+    { "projects/gtmode/gtmode.adc", "Maker wheels at the Wheel Shop", WheelShop },
     { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar },
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },

@@ -26,6 +26,8 @@ const char *gt4_vspec_owned_text(int count);
 int gt4_vspec_event_won(const char *event);
 /* the car you are in gets its paint of that number, written as text: "1", or "0" where it has no such paint */
 const char *gt4_vspec_paint(const char *number);
+/* car makers' wheels: what is "logo", "maker" or "s" with a maker's number as text, "car" or "name" with a wheel; "" when there is none */
+const char *gt4_vspec_wheel(const char *what, const char *text);
 /* for a script: what Vspec says about the car of that label (src/hal/vspec_about.h), else "" */
 const char *gt4_vspec_about(const char *label, int lines);
 const char *gt4_vspec_engine(const char *label);
