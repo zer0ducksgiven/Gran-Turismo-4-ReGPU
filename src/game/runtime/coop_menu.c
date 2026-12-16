@@ -151,7 +151,7 @@ static void open_event(const char *race, const char *course) {
     func_0043A220(b + 4, race);
     func_0042FBF0(sequence, "gtmode");
     func_0042FC10(sequence, "TopRoot");
-    func_0042FBB0(sequence, "solo_event");
+    func_0042FBB0(sequence, same(race, "practice") ? "practice" : "solo_event"); /* (a Track Meet) */
     ending = 1;
 }
 
@@ -172,6 +172,7 @@ static void join(const char *race, const char *course) {
             I32(e, 0x48) = colour;
         }
         I32(b, 0xD4) = i == n ? n : 0;
+        if (same(race, "practice")) I32(b, 0xC4) = n + 1; /* (its field's size) */
     }
 }
 
@@ -197,10 +198,12 @@ static void test_event(char *what) {
         cars = more ? end + 1 : end;
     }
     I32(b, 0xD4) = i;
+    if (same(what, "practice")) I32(b, 0xC4) = i + 1;
 }
 
 /* The event's course is built twice when its race is shared: for the page with the event's own field, and before the
    race with a seventh car. The starter's field comes out the same from the same seed; the guest's is the starter's. */
+extern void gt4_coop_cars_set(int cars); /* coop.c */
 static int seed, seeded, guest_count, guest_laps;
 
 void gt4_coop_event_begin(void) {
@@ -231,6 +234,7 @@ void gt4_coop_event_field(char *course) {
     const int n = list[0], role = gt4_coop_race_role();
     int i, count, laps, start, kind;
     char spec[0x178];
+    gt4_coop_cars_set(role ? n : 0);
     if (!role) return;
     if (n > 2) { /* (the added car is some car, whatever comes) */
         func_004452F8(car[n - 1] + 0x20, car[1] + 0x20);
@@ -270,7 +274,7 @@ static void event_words(char *project) {
     for (n = 0; course[n]; n++) last_course[n] = course[n];
     last_course[n] = 0;
     if (*course) {
-        words = same(race, "family") ? "Family Car Cup" : 0; /* (its name is not in the menu's own words) */
+        words = same(race, "family") ? "Family Car Cup" : same(race, "practice") ? "Track Meet" : 0; /* (its name is not in the menu's own words) */
         track = cm_words(project + 0xB0, "CourseNameCaption", course);
         snprintf(both, sizeof both, "%s, %s", words ? words : race, track ? track : course);
         gt4_coop_event_name(last, both);
@@ -305,7 +309,7 @@ void gt4_coop_menu(void *win) {
     /* (other projects have pages of the same names: the title's is a TopRoot as well) */
     f = name ? cm_project(page) : 0;
     gtmode = f && same(cm_module_name(f), "GTmodeProject");
-    if (name && same(name, "RaceEventRoot") && !held && !ending && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
+    if (name && (same(name, "RaceEventRoot") || same(name, "PracticeRoot")) && !held && !ending && hud && !hud[0x120] && gt4_coop_event_gone()) { /* the starter left */
         hud[0] = 2;
         ending = 1;
     }
@@ -317,7 +321,7 @@ void gt4_coop_menu(void *win) {
     if (gtmode && gt4_coop_join(race, course, sizeof race)) join(race, course);
     else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(what, sizeof what)) test_event(what);
     if (!name) name = "";
-    else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "AfterRoot")) {
+    else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "PracticeRoot") && !same(name, "AfterRoot")) {
         gt4_coop_place(dialog(name) ? "Dialog" : "title", 0.0f, 0.0f, 0); /* (a dialog is over some page) */
         return;
     }

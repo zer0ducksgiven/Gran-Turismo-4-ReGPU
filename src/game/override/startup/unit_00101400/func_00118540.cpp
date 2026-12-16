@@ -16,6 +16,7 @@ s64 *func_00441248(void *);
 void func_004452F8(void *, void *);
 long long func_00447C78(void *);
 }
+extern "C" int gt4_coop_event_cars(int own); /* GT4 port: runtime/coop_menu.c */
 extern char D_0068D898[];
 extern G *D_00622F4C;
 extern "C" void func_00118540(Obj *self) {
@@ -30,8 +31,10 @@ extern "C" void func_00118540(Obj *self) {
     if (((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e < n) {
         n = ((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e;
     }
+    n = gt4_coop_event_cars(n); /* GT4 port: shared with another player: one car more */
     ((void (*)(void *, s32))(*(void *const *)(((const char *)(self)->gt4_vptr + 80) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 80), n);
-    ((s32 (*)(void *, s32))(*(void *const *)(((const char *)(self)->gt4_vptr + 32) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 32), func_00447C78(D_00622F4C->x4));
+    /* GT4 port: setCourseCode takes the 64-bit id (its table in the high word): cut to 32 bits every Track Meet ran on the race's own track, Tsukuba */
+    ((s32 (*)(void *, long long))(*(void *const *)(((const char *)(self)->gt4_vptr + 32) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 32), func_00447C78(D_00622F4C->x4));
     char *t = (char *)D_00622F4C + 0x13938;
     s32 eq = (~*func_00441248(t)) == 0;
     if (!eq) {

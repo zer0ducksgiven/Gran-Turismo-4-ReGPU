@@ -67,6 +67,12 @@ static int id_of(int i) /* this copy's car i in the starter's numbers, and back 
 }
 static int followed(int i) { return gt4_coop_race_role() == 2 ? i != 0 : i == g.count - 1; }
 
+static int cars_set; /* the shared field's size (gt4_coop_event_field) */
+void gt4_coop_cars_set(int cars) { cars_set = cars; }
+
+/* DynamicsConductor__initialize: car i is driven by the other copy's player (he starts as a player does) */
+int gt4_coop_player(int i) { return gt4_coop_race_role() && gt4_coop_alive() && cars_set && i == cars_set - 1; }
+
 /* a shared race is running: the frame loop (startup func_001016E8) then makes good every step it misses */
 int gt4_coop_racing(void) { return g.on; }
 

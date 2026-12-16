@@ -41,7 +41,7 @@
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 6; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 7; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
@@ -1300,7 +1300,7 @@ static const char* PageName(const char* page)
         { "LicenseRoot", "licence centre" }, { "LicenseDetailRoot", "licence centre" }, { "MissionRoot", "missions" }, { "EventHallRoot", "race events" },
         { "EventCourseRoot", "race events" }, { "EventInfoDialog", "race events" }, { "CourseEntryRoot", "choosing a track" }, { "GTAutoRoot", "GT Auto" },
         { "CarWashRoot", "GT Auto" }, { "OilChangeRoot", "GT Auto" }, { "WheelShopRoot", "GT Auto" }, { "WheelMakerRoot", "GT Auto" }, { "WingShopRoot", "GT Auto" },
-        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" },
+        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" }, { "PracticeRoot", "ready to race" },
         { "AfterRoot", "race results" },
     };
     for (const auto& p : kPages)
