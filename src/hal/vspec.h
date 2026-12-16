@@ -10,6 +10,9 @@ namespace hal
 {
 // gt4.ini vspec (GT4_VSPEC overrides it): the Vspec rules and tables, read once at the start
 bool VspecOn();
+// Whether the randomizer deals out "prizes" or "tracks", and then the number its seed gives for them. GT4_VSPEC_RANDOM
+// (any of the two words) and GT4_VSPEC_SEED override gt4.ini's random_prizes, random_tracks and random_seed
+bool VspecSeed(const char* what, uint64_t& number);
 // a table of the disc with Vspec's edits to its rows (not its new rows): the rows' names and what is in them, by key
 bool VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // The script or layout at path with Vspec's changes in; false when it has none, or the file is not as expected

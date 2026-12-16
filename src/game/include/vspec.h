@@ -38,7 +38,7 @@ const char *gt4_vspec_rival(const char *race, int n);
 /* the car changes (src/hal/vspec_cars.h): whether races have them, and the disc's numbers back into a row just read */
 int gt4_vspec_cars(void);
 void gt4_vspec_disc_car_row(unsigned table, unsigned key, void *row);
-/* a RACE row (table 35) just read: the track and laps of the track shuffle go into it (src/hal/vspec_tracks.cpp) */
+/* a RACE row (table 35) just read: the track and laps the randomizer gave it go into it (src/hal/vspec_tracks.cpp) */
 void gt4_vspec_race_row(unsigned key, void *row);
 #ifdef __cplusplus
 }

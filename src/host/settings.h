@@ -91,10 +91,10 @@ struct Settings
     bool stickShift = false;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
-    // prize_shuffle (with vspec): the events' prize cars dealt out again by this number; 0 leaves them GT4's
-    uint32_t prizeShuffle = 0;
-    // track_shuffle (with vspec): the events' tracks dealt out again by this number; 0 leaves them GT4's
-    uint32_t trackShuffle = 0;
+    // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
+    // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
+    bool randomPrizes = false, randomTracks = false;
+    std::string randomSeed;
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;

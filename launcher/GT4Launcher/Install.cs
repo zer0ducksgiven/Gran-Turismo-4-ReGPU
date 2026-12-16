@@ -127,6 +127,12 @@ public sealed class GameSettings
     public double FfbDamper { get; set; } = 100;
     public double FfbConstant { get; set; } = 100;
     public bool FfbInvert { get; set; }
+    /// <summary>Enhancements, Vspec (vspec) and its randomizer: the events' prize cars and tracks, dealt out by a seed,
+    /// any text (random_prizes, random_tracks, random_seed; src/host/settings.h).</summary>
+    public bool Vspec { get; set; }
+    public bool RandomPrizes { get; set; }
+    public bool RandomTracks { get; set; }
+    public string RandomSeed { get; set; } = "";
     public string Disc { get; set; } = "";
     /// <summary>The memory card played: a folder in memcard (memory_card; empty: port0). Picked on the Saves page.</summary>
     public string MemoryCard { get; set; } = "";
@@ -191,6 +197,10 @@ public sealed class GameSettings
                 case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
+                case "vspec": s.Vspec = Bool(v); break;
+                case "random_prizes": s.RandomPrizes = Bool(v); break;
+                case "random_tracks": s.RandomTracks = Bool(v); break;
+                case "random_seed": s.RandomSeed = Options.SeedOf(v); break;
                 case "disc": s.Disc = v; break;
                 case "memory_card": s.MemoryCard = v; break;
             }
@@ -260,6 +270,10 @@ public sealed class GameSettings
             ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
             ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
             ("ffb_invert", B(FfbInvert)),
+            ("vspec", B(Vspec)),
+            ("random_prizes", B(RandomPrizes)),
+            ("random_tracks", B(RandomTracks)),
+            ("random_seed", Options.SeedOf(RandomSeed)),
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
@@ -325,6 +339,12 @@ public static class Options
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] DrivingAids = [("original", "Each car's own"), ("tcs", "TCS only"), ("off", "Off")];
+    /// <summary>A randomizer seed as gt4.ini can hold it: no '#' (the game cuts a line there) and at most 32 characters.</summary>
+    public static string SeedOf(string? v)
+    {
+        var s = string.Concat((v ?? "").Where(c => c != '#' && !char.IsControl(c))).Trim();
+        return s.Length > 32 ? s[..32].Trim() : s;
+    }
     /// <summary>The choice v names, or the first (GT4's own).</summary>
     public static string OneOf((string Value, string Name)[] choices, string v) =>
         choices.Select(c => c.Value).FirstOrDefault(c => c == v.Trim().ToLowerInvariant()) ?? choices[0].Value;

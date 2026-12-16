@@ -132,6 +132,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .enh-body .hint { margin: 2px 0 0; }
 .enh-body .hint.lead { margin: 0 0 10px; }
 .enh-body .field { margin-bottom: 4px; }
+.seed-row { display: flex; gap: 8px; }
+.seed-row input { flex: 1; min-width: 0; }
 .enh-body .range-field { margin: 4px 14px 10px; }
 .enh-body .status { margin: 0 0 4px; }
 .enh-body .status:empty { display: none; }

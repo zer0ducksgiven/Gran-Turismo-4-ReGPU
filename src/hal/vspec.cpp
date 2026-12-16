@@ -436,6 +436,21 @@ bool hal::VspecOn()
 }
 extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
 
+bool hal::VspecSeed(const char* what, uint64_t& number)
+{
+    char e[64];
+    DWORD n = GetEnvironmentVariableA("GT4_VSPEC_RANDOM", e, sizeof e);
+    const bool on = n && n < sizeof e ? strstr(e, what) != nullptr : !strcmp(what, "prizes") ? GetSettings().randomPrizes : GetSettings().randomTracks;
+    if (!on || !VspecOn())
+        return false;
+    n = GetEnvironmentVariableA("GT4_VSPEC_SEED", e, sizeof e);
+    const std::string seed = (n && n < sizeof e ? std::string(e) : GetSettings().randomSeed) + "/" + what; // (each has its own order)
+    number = 0xCBF29CE484222325; // FNV-1a
+    for (const char c : seed)
+        number = (number ^ uint8_t(c >= 'A' && c <= 'Z' ? c + 32 : c)) * 0x100000001B3;
+    return true;
+}
+
 bool hal::VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows)
 {
     const std::string path = std::string(kDir) + table;

@@ -405,18 +405,13 @@ bool ReadPrizes(const std::string& d, Prizes& p)
     return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
 }
 
-// gt4.ini prize_shuffle (GT4_VSPEC_PRIZES overrides it): the cars the events give, dealt out again by that number. The
-// same number always gives the same list, every car can still be won, and no event keeps its own. A number after a car
+// The randomizer's prize cars (hal::VspecSeed): the cars the events give, dealt out again by the seed. The same seed
+// always gives the same list, every car can still be won, and no event keeps its own. A number after a car
 // is its colour and goes with it, a word (ending) belongs to the event. Licences, missions and the rest keep theirs
-uint32_t PrizeShuffle()
-{
-    const char* e = getenv("GT4_VSPEC_PRIZES");
-    return e ? uint32_t(strtoul(e, nullptr, 10)) : GetSettings().prizeShuffle;
-}
 bool ShufflePrizes(std::string& d)
 {
-    const uint32_t seed = PrizeShuffle();
-    if (!seed)
+    uint64_t state;
+    if (!hal::VspecSeed("prizes", state))
         return true;
     Prizes p;
     if (!ReadPrizes(d, p))
@@ -426,7 +421,6 @@ bool ShufflePrizes(std::string& d)
         if (StringAt(d, p.condition[i]) == "win")
             rows.push_back(i);
     std::vector<size_t> from = rows;
-    uint64_t state = seed;
     for (size_t i = from.size(); i-- > 1;) // (one cycle through them all: none stays)
     {
         uint64_t z = state += 0x9E3779B97F4A7C15;
@@ -457,7 +451,7 @@ bool ShufflePrizes(std::string& d)
     std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
     for (const auto& [at, text] : now)
         d.replace(at, 2 + StringAt(d, at).size(), Text(text));
-    Log("vspec: prize cars shuffled: number %u, %zu events", seed, rows.size());
+    Log("vspec: prize cars dealt out by the seed: %zu events", rows.size());
     return true;
 }
 

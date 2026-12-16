@@ -1,14 +1,11 @@
-// Vspec's track shuffle (docs/VSPEC-PLAN.md 35): gt4.ini track_shuffle, or GT4_VSPEC_TRACKS, deals the tracks of GT Mode's
-// events out again. The same number always gives the same tracks, and every race stays about as long as it was.
+// The randomizer's tracks (docs/VSPEC-PLAN.md 35, hal::VspecSeed): the tracks of GT Mode's events dealt out again by the
+// seed. The same seed always gives the same tracks, and every race stays about as long as it was.
 // Each time the game has copied a race's row (SPEC_DATABASE__DatabaseStorage__getRow_2) its track and laps are changed
 // there, so the event pages and the race follow a change in the Options at once.
 // Events that are named after their track or made for it keep it: the endurance races, the special conditions, "Like the
 // Wind" (the test course). So do the licences, the missions and everything that is not an event.
-#include <windows.h>
-
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -83,17 +80,7 @@ struct Race
 };
 std::mutex g_lock;
 
-uint32_t Number()
-{
-    static const int fixed = [] {
-        char e[16];
-        const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TRACKS", e, sizeof e);
-        return n && n < sizeof e ? int(strtoul(e, nullptr, 10) & 0x7FFFFFFF) : -1;
-    }();
-    return fixed >= 0 ? uint32_t(fixed) : GetSettings().trackShuffle;
-}
-
-std::map<uint32_t, Race> Deal(uint32_t number)
+std::map<uint32_t, Race> Deal(uint64_t state)
 {
     std::map<uint32_t, Race> dealt;
     std::map<std::string, uint32_t> races, tracks;
@@ -103,7 +90,6 @@ std::map<uint32_t, Race> Deal(uint32_t number)
         Log("vspec: the tracks stay: no race table");
         return dealt;
     }
-    uint64_t state = number;
     const auto below = [&](size_t n) {
         uint64_t z = state += 0x9E3779B97F4A7C15;
         z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
@@ -161,23 +147,18 @@ std::map<uint32_t, Race> Deal(uint32_t number)
             if (const auto whole = races.find(event + "00"); whole != races.end())
                 dealt[whole->second] = now;
     }
-    Log("vspec: tracks shuffled: number %u, %zu races", number, dealt.size());
+    Log("vspec: tracks dealt out by the seed: %zu races", dealt.size());
     return dealt;
 }
 }
 
 extern "C" void gt4_vspec_race_row(unsigned key, void* row)
 {
-    if (!hal::VspecOn())
+    uint64_t number;
+    if (!hal::VspecSeed("tracks", number))
         return;
-    const uint32_t number = Number();
-    if (!number)
-        return;
-    std::lock_guard guard(g_lock);
-    static uint32_t of = 0;
-    static std::map<uint32_t, Race> dealt;
-    if (of != number)
-        of = number, dealt = Deal(number);
+    std::lock_guard guard(g_lock); // (the seed is the same until the game closes)
+    static const std::map<uint32_t, Race> dealt = Deal(number);
     if (const auto r = dealt.find(key); r != dealt.end())
     {
         memcpy(row, &r->second.track, 4);

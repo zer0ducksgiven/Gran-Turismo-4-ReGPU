@@ -51,6 +51,12 @@ lap_multiplier = 1
 start_type = original
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
 skip_mission_wait = false
+# Vspec: new rules, cars and events for GT Mode. Its randomizer deals the events' prize cars and tracks out again by
+# random_seed: any text; the same seed always gives the same cars and tracks
+vspec = false
+random_prizes = false
+random_tracks = false
+random_seed =
 # ASM and TCS in GT Mode: original (each car's own settings), tcs (TCS only) or off
 driving_aids = original
 # GT4's own chase view follows the car's heading as loosely as GT3's did: the car turns further in front of the camera

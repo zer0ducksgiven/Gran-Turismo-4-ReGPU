@@ -53,9 +53,7 @@ Settings& S() { return GetSettings(); }
 double g_scale = -1, g_grid = -1, g_vspecOn = -1;
 
 const std::vector<Choice> kOnOff{ { "On", 1, "true" }, { "Off", 0, "false" } };
-const std::vector<Choice> kShuffles{ { "Original", 0, "0" }, { "Shuffle 1", 1, "1" }, { "Shuffle 2", 2, "2" }, { "Shuffle 3", 3, "3" },
-    { "Shuffle 4", 4, "4" }, { "Shuffle 5", 5, "5" }, { "Shuffle 6", 6, "6" }, { "Shuffle 7", 7, "7" }, { "Shuffle 8", 8, "8" }, { "Shuffle 9", 9, "9" },
-    { "Shuffle 10", 10, "10" } };
+const std::vector<Choice> kRandom{ { "Original", 0, "false" }, { "Randomized", 1, "true" } };
 const std::vector<Choice> kTriggerFeel{ { "Quick", 0.7, "0.7" }, { "Linear", 1, "1" }, { "Gentle", 1.5, "1.5" }, { "Very gentle", 2.2, "2.2" } };
 const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false" } };
 // a race HUD element's row (src/game/include/hud_show.h's ids; gt4.ini kHudKeys)
@@ -105,11 +103,10 @@ const std::vector<Page>& Pages()
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
               { "Vspec", "New rules and events for GT Mode. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
-              { "Prize cars", "The cars events give. Each shuffle deals them out in its own way.", "prize_shuffle", [] { return double(S().prizeShuffle); },
-                [](double v) { S().prizeShuffle = uint32_t(v); },
-                kShuffles },
-              { "Event tracks", "Where events race. Each shuffle deals the tracks out in its own way.", "track_shuffle", [] { return double(S().trackShuffle); },
-                [](double v) { S().trackShuffle = uint32_t(v); }, kShuffles },
+              { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
+                [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },
+              { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
+                [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },
           } },
         { "RegpuRace", "Races", "Bigger grids, longer races, race starts, driving aids and physics.", "Race",
           {
@@ -191,7 +188,7 @@ const std::vector<Page>& Pages()
     };
     if (!hal::VspecOn()) // Vspec's own rows
         for (Page& p : all)
-            std::erase_if(p.rows, [](const Row& r) { return !strcmp(r.key, "prize_shuffle") || !strcmp(r.key, "track_shuffle"); });
+            std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
     return all;
     }();
     return pages;

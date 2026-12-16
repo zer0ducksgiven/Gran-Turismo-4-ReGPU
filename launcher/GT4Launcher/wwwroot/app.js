@@ -211,7 +211,7 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "ultrawide", "ffbInvert"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert"]) $(k).classList.toggle("on", !!set[k])
   $("frameInterpolation").disabled = free
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
@@ -229,6 +229,13 @@ function render() {
     if (document.activeElement !== $(k)) $(k).value = v
     $(k + "-v").textContent = set[k] >= 0 ? v + " %" : "auto"
   }
+  for (const k of ["randomPrizes", "randomTracks"]) {
+    $(k).classList.toggle("on", set.vspec && set[k])
+    $(k).disabled = !set.vspec
+  }
+  $("random-off").hidden = set.vspec
+  $("seed-field").hidden = $("seed-hint").hidden = !set.vspec || !(set.randomPrizes || set.randomTracks)
+  if (document.activeElement !== $("randomSeed")) $("randomSeed").value = set.randomSeed
   const gauges = $("raceGauge")
   if (gauges.children.length !== o.raceGauges.length)
     gauges.replaceChildren(...o.raceGauges.map((g) => {
@@ -325,7 +332,21 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "ultrawide", "ffbInvert"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+
+// the randomizer's seed: typed, or eight letters and digits that are hard to mix up
+function newSeed() {
+  const from = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // (32 of them: each as likely as the next)
+  const s = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => from[n % 32]).join("")
+  return s.slice(0, 4) + "-" + s.slice(4)
+}
+for (const k of ["randomPrizes", "randomTracks"]) $(k).onclick = () => {
+  const s = state.settings
+  change({ [k]: !s[k], randomSeed: s.randomSeed || newSeed() })
+}
+$("randomSeed").oninput = (e) => change({ randomSeed: e.target.value })
+$("randomSeed").onblur = () => { if (!state.settings.randomSeed.trim()) change({ randomSeed: newSeed() }); else render() }
+$("seed-new").onclick = () => change({ randomSeed: newSeed() })
 
 // ---- wheel page
 
