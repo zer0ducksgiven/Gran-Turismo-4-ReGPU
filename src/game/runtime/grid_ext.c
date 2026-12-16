@@ -37,9 +37,11 @@ static int starts(const char *s, const char *with)
     return 1;
 }
 
+extern int gt4_test_laps_host(void);
 int gt4_career_laps(int laps, const char *label)
 {
-    int percent = gt4_lap_percent_host(), n;
+    int percent = gt4_lap_percent_host(), n = gt4_test_laps_host();
+    if (n > 0 && laps > 0) return n; /* test runs */
     if (laps <= 0 || percent <= 100 || !label || !label[0] || !label[1])
         return laps;
     if (label[2] == 'l' || starts(label, "en_") || starts(label, "mt") || starts(label, "sample_") || starts(label, "preview_"))

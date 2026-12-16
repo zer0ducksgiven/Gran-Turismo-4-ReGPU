@@ -552,6 +552,12 @@ extern "C" int gt4_lap_percent_host(void)
     return int(std::clamp(m, 1.0f, 10.0f) * 100.0f + 0.5f);
 }
 
+extern "C" int gt4_test_laps_host(void) // test runs: career races of so many laps
+{
+    static const char* n = getenv("GT4_TEST_LAPS");
+    return n ? atoi(n) : 0;
+}
+
 // The race options (src/game/include/race_options.h): gt4.ini or the game's own Options screen, read as each race is
 // set up; the variables are for test runs.
 static int RaceOption(const char* variable, uint32_t setting)

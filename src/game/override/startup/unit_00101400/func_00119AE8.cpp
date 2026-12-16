@@ -54,7 +54,7 @@ extern "C" void func_00119AE8(void *arg0) {
         s0->f178 = v;
     } while (i < 6);
     g_resumed = 0;
-    if (g_champ_extra > 6 && g_champ_extra == gt4_champ_slots && same_name(g_champ_name, (char *)base + 0x38C00)) {
+    if (g_champ_extra > 6 && g_champ_extra <= gt4_champ_slots && same_name(g_champ_name, (char *)base + 0x38C00)) {
         for (i = 6; i < g_champ_extra; i++) {
             Elem *s0 = func_003EEC70(arg0, i);
             func_00444440(s0, g_champ_extras[i].key);

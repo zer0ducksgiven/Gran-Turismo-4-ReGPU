@@ -87,7 +87,7 @@ struct EntryMsg // one car of the field of a shared race, each repeated until th
     Head h;
     uint32_t serial;
     uint8_t index, count, laps, pad; // index: the starter's numbering; kGuest: the guest's own car
-    int32_t start, kind;             // place on the grid; the word after the set-up
+    int32_t start, kind, points;     // place on the grid; the word after the set-up; a championship's points
     uint8_t spec[kSpec];
 };
 constexpr uint8_t kGuest = 255;
@@ -150,6 +150,7 @@ struct Link
     bool open = false, waiting = false, alone = false, leave = false, begun = false;
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
     uint32_t round = 0;
+    bool series = false; // a championship with both in it has begun: either goes on alone when the other is gone
     bool dialog = false, ask = false;   // a dialog covers the menu page; the question is up
     int64_t invitedAt = 0;
     uint32_t invitedId = 0;
@@ -971,11 +972,27 @@ extern "C" void gt4_coop_event_close(void)
     g.tell = true;
 }
 extern "C" int gt4_coop_event_open(void) { return g.open; }
+extern "C" int gt4_coop_guest(void) // in (or on the way into) the other's event
+{
+    std::lock_guard lock(g.m);
+    return g.accepted || g.mine.joined;
+}
+// the other player is in this event
+extern "C" int gt4_coop_event_friend(void)
+{
+    std::lock_guard lock(g.m);
+    return Alive() && (g.mine.joined ? g.theirs.invite == g.mine.joined : g.mine.invite && g.theirs.joined == g.mine.invite);
+}
+extern "C" void gt4_coop_series_goes(int on)
+{
+    std::lock_guard lock(g.m);
+    g.series = on != 0;
+}
 // the joined event is no longer there
 extern "C" int gt4_coop_event_gone(void)
 {
     std::lock_guard lock(g.m);
-    return g.open && g.mine.joined && !(Alive() && g.theirs.invite == g.mine.joined);
+    return g.open && g.mine.joined && !g.series && !(Alive() && g.theirs.invite == g.mine.joined);
 }
 
 // Start was pressed on the event's page; asked again each frame until it is not 0: 1 both start, 2 alone, 3 back to the menus
@@ -1001,7 +1018,14 @@ extern "C" int gt4_coop_event_start(void)
     if (g.mine.joined)
     {
         if (g.leave || !Alive() || g.theirs.invite != g.mine.joined)
-            return g.waiting = false, 3;
+        {
+            g.waiting = false;
+            if (!g.series || g.leave)
+                return 3;
+            g.mine.joined = g.mine.want = g.mine.go = 0; // the starter left a championship: the rest of it alone
+            g.tell = true;
+            return 2;
+        }
         return g.theirs.go > g.round ? agreed(g.theirs.go) : 0;
     }
     const bool here = Alive() && g.haveTheirs && g.mine.invite;
@@ -1048,13 +1072,13 @@ extern "C" void gt4_coop_result(int place, int friendWon)
 }
 
 // The field of a shared race. Each copy puts what it knows and waits for the rest.
-extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void* spec)
+extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, int points, const void* spec)
 {
     std::lock_guard lock(g.m);
     EntryMsg e{};
     e.serial = g.mine.serial;
     e.index = uint8_t(index < 0 ? kGuest : index), e.count = uint8_t(count), e.laps = uint8_t(laps);
-    e.start = start, e.kind = kind;
+    e.start = start, e.kind = kind, e.points = points;
     memcpy(e.spec, spec, kSpec);
     static const char* bad = getenv("GT4_COOP_BAD"); // a test: damaged cars, N the eight bytes damaged
     if (bad)
@@ -1063,7 +1087,7 @@ extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, in
     g.entriesAt = 0;
 }
 static bool Refused() { return g.mine.serial && g.theirs.alone == g.mine.serial; }
-extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, int* kind, void* spec)
+extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, int* kind, int* points, void* spec)
 {
     for (int i = 0; i < 1500; i++, Sleep(10))
     {
@@ -1071,7 +1095,7 @@ extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, 
         const EntryMsg& e = g.theirEntries[index < 0 ? kMaxCars : index];
         if (e.serial == g.mine.serial && e.count)
         {
-            *count = e.count, *laps = e.laps, *start = e.start, *kind = e.kind;
+            *count = e.count, *laps = e.laps, *start = e.start, *kind = e.kind, *points = e.points;
             memcpy(spec, e.spec, kSpec);
             return 1;
         }
@@ -1300,7 +1324,7 @@ static const char* PageName(const char* page)
         { "LicenseRoot", "licence centre" }, { "LicenseDetailRoot", "licence centre" }, { "MissionRoot", "missions" }, { "EventHallRoot", "race events" },
         { "EventCourseRoot", "race events" }, { "EventInfoDialog", "race events" }, { "CourseEntryRoot", "choosing a track" }, { "GTAutoRoot", "GT Auto" },
         { "CarWashRoot", "GT Auto" }, { "OilChangeRoot", "GT Auto" }, { "WheelShopRoot", "GT Auto" }, { "WheelMakerRoot", "GT Auto" }, { "WingShopRoot", "GT Auto" },
-        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" }, { "PracticeRoot", "ready to race" },
+        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" }, { "PracticeRoot", "ready to race" }, { "ChampionshipRoot", "ready to race" }, { "PrizeRoot", "race results" },
         { "AfterRoot", "race results" },
     };
     for (const auto& p : kPages)

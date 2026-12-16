@@ -97,15 +97,38 @@ extern "C" int func_00447F48(unsigned long long, void *);
 extern "C" int gt4_champ_resumed(void); /* func_00119AE8: the extra drivers came back */
 static GV *gslot(Info *self, int off) { return (GV *)(self->vtbl + off); }
 static void *gself(Info *self, GV *e) { return (char *)self + e->delta; }
-static void champ_grow(Info *info, int resumed) {
- if (gt4_champ_slots <= 6 || (resumed && !gt4_champ_resumed())) return;
+extern "C" s32 g_champ_extra;
+static void champ_count(Info *info, int n) {
+ GV *e = gslot(info, 0x50);
+ ((void (*)(void *, s32))e->fn)(gself(info, e), n);
+}
+static void champ_grow(Info *info, int resumed, int own) {
+ if (resumed) own = gt4_champ_resumed() ? g_champ_extra : 6;
+ if (own <= 6) return;
  char sp[0x20];
  GV *c = gslot(info, 0x18);
  func_00447F48(((long long (*)(void *))c->fn)(gself(info, c)), sp);
  GV *r = gslot(info, 0x98);
  if (*(unsigned char *)(sp + 0x11) < 6 || ((GRow *(*)(void *))r->fn)(gself(info, r))->count < 6) return;
- GV *e = gslot(info, 0x50);
- ((void (*)(void *, s32))e->fn)(gself(info, e), gt4_champ_slots);
+ champ_count(info, own);
+}
+/* GT4 port: a championship shared with another player (runtime/coop_menu.c). He joins before its first round and
+   has the last driver slot for the whole series, his car under the computer once he is gone. Before each round the
+   starter's grid and points go to the other copy, so both tables are the same. */
+extern "C" {
+int gt4_coop_role(void);
+int gt4_coop_shared(void);
+int gt4_coop_guest(void);
+void gt4_coop_event_begin(void);
+int gt4_coop_event_cars(int own);
+void gt4_coop_event_field(void *course);
+void gt4_coop_event_again(void *course);
+void gt4_coop_event_page(const char *label, const char *course, int cars);
+void gt4_coop_event_over(void);
+void gt4_coop_event_close(void);
+void gt4_coop_series(char *info);
+void gt4_coop_series_runs(void);
+int gt4_coop_series_friend(void *info);
 }
 struct Guard { int x; u32 a,b; Guard() {func_001103C8(this);a=0;b=0;} ~Guard(){func_001103E0(this,2);} };
 #define CAR(c) ((c)->p60->p8->p0)
@@ -113,30 +136,43 @@ struct Guard { int x; u32 a,b; Guard() {func_001103C8(this);a=0;b=0;} ~Guard(){f
 #define VCALLI(r,off,arg) { VEntryI *e=(VEntryI *)((r)->vtbl+(off)); e->fn((char *)(r)+e->delta,arg); }
 static inline s32 get(Info *r,int off) { VEntryR *e=(VEntryR *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
 static inline s64 getl(Info *r,int off) { VEntryL *e=(VEntryL *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
-extern "C" void func_00118EF0() {
+/* GT4 port: nonzero: run again, straight to the first round (the other player came or went) */
+static int champ_run(int start) {
+ int again=0;
+ gt4_coop_event_begin();
+ const int shared=gt4_coop_shared();
+ const int guest=gt4_coop_guest(); /* his own suspended series stays as it is */
  func_0010AF40(0);
  struct { Guard v; char pad[192]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
  Guard &guard = guard__gt4buf.v;
  func_0044CA98(0x30000,2,6,0xbc8000);
- gt4_champ_slots = gt4_grid_on() ? gt4_grid_own() : 6;
- int resumed = D_00622F4C->f38C20 != 0;
+ const int own = gt4_grid_on() ? gt4_grid_own() : 6;
+ const signed char suspended = D_00622F4C->f38C20;
+ const int resumed = suspended != 0 && !guest;
+ gt4_champ_slots = gt4_coop_role() && own < GT4_GRID_MAX ? own + 1 : own;
+ if (guest) D_00622F4C->f38C20 = 0;
  Info *info=(Info *)exception__structor_0(0x180 + gt4_champ_slots * 0x188);
  RaceChampionshipInformation__structor_0(info);
  func_001197B8(info);
- champ_grow(info, resumed);
+ D_00622F4C->f38C20 = suspended;
+ champ_grow(info, resumed, own);
+ if (shared) champ_count(info, gt4_coop_event_cars(*(s32 *)((char *)info + 0x118)));
+ int rounds=0; /* raced here */
  Hud *hud=(Hud *)exception__structor_0(0x4f8);
  func_00127E60(hud);
  func_001242B8(hud);
  Hud *mode=hud;
  Course *course=func_003B7850(info);
  course->f0=gt4_career_laps(course->f0,SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
+ gt4_coop_series((char *)info);
+ gt4_coop_event_field(course);
  CAR(course)->f345C=D_00622F4C->f3D0;
  void *mem=func_00575DC8(0x24140);
  Championship *initial=new(mem) Championship;
  initial->u6C=course;
  Run *run=initial;
  func_00447378(get(info,0x98));
- if(D_00622F4C->f38C20)func_003EE9F8(info,course);
+ if(resumed)func_003EE9F8(info,course);
  func_00387EF0(initial,0,1);
  VCALL(initial,0x2c0)
  func_00119918(hud,info,initial);
@@ -146,9 +182,18 @@ extern "C" void func_00118EF0() {
  int running=1;
  int flag=0;
  do {
+ int fresh=start;
+ if(start) {start=0;hud->f0=1;}
+ else {
+ if(gt4_coop_role()) gt4_coop_event_page((const char *)info+0x130,"",rounds||resumed ? 0 : *(s32 *)course->p60);
  func_00119890(run);
+ }
  switch(mode->f0) {
  case 1: {
+ if(!rounds && gt4_coop_shared()!=shared) {again=1;running=0;break;}
+ if(!fresh && gt4_coop_shared()) {gt4_coop_event_again(course);flag=1;}
+ if(gt4_coop_shared()) gt4_coop_series_runs();
+ rounds++;
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);
@@ -161,9 +206,11 @@ extern "C" void func_00118EF0() {
  func_00468AF0(car,func_004472A0(course->p70),dt);
  func_0010FA58(course,&guard.a,&guard.b);
  if(Automobile__GetImplicitCurrentLap(CAR(run->u6C)->f18)>=2) {VCALLI(run,0x328,2)}
- hud->f46C=1;hud->f480=1;break;
+ hud->f46C=1;hud->f480=1;gt4_coop_event_over();break;
  }
  case 14: {
+ if(gt4_coop_series_friend(info)) break; /* (the other player waits for this one to drive) */
+ rounds++;
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);
@@ -200,7 +247,7 @@ extern "C" void func_00118EF0() {
  break;
  }
  case 18:
- if(func_003EF330(info)) {func_00119BD8(info,0);running=0;}
+ if(func_003EF330(info)) {if(!guest)func_00119BD8(info,0);running=0;}
  else {
  func_003EF088(info);
  RaceCourse__clearData(course->p80);
@@ -231,9 +278,9 @@ extern "C" void func_00118EF0() {
  if(func_003EF330(info))end=0;
  else func_003EF088(info);
  }
- func_00119BD8(info,end);running=0;break;
+ if(!guest)func_00119BD8(info,end);running=0;break;
  }
- case 19:func_00119BD8(info,0);running=0;break;
+ case 19:if(!guest)func_00119BD8(info,0);running=0;break;
  case 22:func_003C0008(course);func_0010FE40("option");func_003BFFE8(course);func_00110460(&guard);break;
  default:running=0;break;
  }
@@ -247,6 +294,14 @@ extern "C" void func_00118EF0() {
  func_0044CB10();
  if(info) {VCALLI(info,8,3)}
  gt4_champ_slots = 6;
+ gt4_coop_series(0);
  {Stats *s=&D_00622F4C->f348;s->f70+=guard.a;}
  {Stats *s=&D_00622F4C->f348;s->f78+=guard.b;}
+ return again;
+}
+
+extern "C" void func_00118EF0() {
+ int start=0;
+ while((start=champ_run(start))!=0) {}
+ gt4_coop_event_close();
 }

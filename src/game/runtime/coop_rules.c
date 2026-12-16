@@ -71,8 +71,25 @@ static int tyres(void *car, int limit) {
     return 0;
 }
 
+static int race_fits(const char *label, const char *course, char *why, int n);
 /* 1 it may; else 0 and why not, in a few words. `course` is the track picked for the race ("" its own) */
 int gt4_coop_car_fits(const char *label, const char *course, char *why, int n) {
+    extern int gt4_envflag(const char *);
+    char round[40];
+    int len = 0, i, rounds;
+    if (gt4_envflag("GT4_COOP_ANYCAR")) return 1; /* test runs */
+    while (label[len] && len < 39) round[len] = label[len], len++;
+    round[len] = 0;
+    rounds = len > 5 && round[len - 5] == '_' && round[len - 1] == '0' && round[len - 2] == '0' ? (round[len - 4] - '0') * 10 + round[len - 3] - '0' : 0;
+    if (!rounds) return race_fits(label, course, why, n);
+    for (i = 1; i <= rounds; i++) { /* a championship: every round, each with its track */
+        round[len - 2] = (char)('0' + i / 10), round[len - 1] = (char)('0' + i % 10);
+        if (!race_fits(round, course, why, n)) return 0;
+    }
+    return 1;
+}
+
+static int race_fits(const char *label, const char *course, char *why, int n) {
     static const char *const drive[] = {"", "FR", "FF", "4WD", "MR", "RR"};
     static const char *const country[] = {"", "JP", "US", "GB", "IT", "FR", "DE"};
     static const char *const land[] = {"", "Japanese", "American", "British", "Italian", "French", "German", "European"};

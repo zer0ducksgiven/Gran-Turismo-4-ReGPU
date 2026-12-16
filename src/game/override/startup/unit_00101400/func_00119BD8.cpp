@@ -12,6 +12,7 @@ s64 func_004454C8(void *);
 s8 SPEC_DATABASE__CarEquipments__getVariationOrder(void *);
 }
 extern char *D_00622F4C;
+extern "C" int gt4_coop_series_seat(void *info); /* GT4 port: runtime/coop_menu.c */
 /* GT4 port: grid > 6 cars: the drivers past the sixth, kept for a resume in this session (func_00119AE8) */
 struct ChampExtra { s64 key; s32 id; s32 val; };
 extern "C" {
@@ -41,7 +42,7 @@ extern "C" void func_00119BD8(Sx *selfp, s32 a1) {
             e->c = s->f178;
             e++;
         } while (i < 6);
-        s32 n = *(s32 *)(self + 0x118);
+        s32 n = *(s32 *)(self + 0x118) - gt4_coop_series_seat(self); /* (not the other player of a shared series, the last) */
         g_champ_extra = 0;
         if (n > 6 && n <= gt4_champ_slots) {
             for (i = 6; i < n; i++) {
