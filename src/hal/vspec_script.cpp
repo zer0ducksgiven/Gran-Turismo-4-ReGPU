@@ -2143,6 +2143,124 @@ bool LicenseTimes(std::string& d)
     return true;
 }
 
+// The prize cars that GT4 tells nobody about before they are won, from its own list (PresentData): the licence hall has those
+// of the licence you are at, each mission says which car its group of missions wins, and Game Status what comes next
+const char kWonText[] = "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\n";
+bool LicensePrizesLayout(std::string& t)
+{
+    Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 94}\n}\n") };
+    int y = 6;
+    for (const auto& [name, words] : { std::pair{ "license", "All passed" }, std::pair{ "all_silver", "All silver" }, std::pair{ "all_gold", "All gold" } })
+    {
+        rows.push_back(Node("TextFace", Box((std::string(name) + "_label").c_str(), "10 " + std::to_string(y) + " 250 18",
+            "text_color RGBA {255 190 70 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"" + std::string(words) + "\"}\n")));
+        rows.push_back(Node("TextFace", Box(name, "10 " + std::to_string(y + 18) + " 250 18", kWonText)));
+        y += 40;
+    }
+    return AddChild(t, { "LicenseRoot" }, Node("Composite", Box("Prizes", "14 300 270 126", Children(rows))));
+}
+bool LicensePrizes(std::string& d)
+{
+    std::string now = d;
+    for (const char* category : { "l0b", "l0a", "lib", "lia", "l0s" })
+        if (!InsertText(now, "onFocusEnter", (std::string(category) + "::corn").c_str(), 0, { { "context", 0 }, { "event", 1 } }, ("vspecPrizes(\"" + std::string(category) + "\");").c_str()))
+            return false;
+    if (!AddFunctions(now, { "GTmodeProject", "LicenseRoot" }, { FunctionText("vspecPrizes", { "category" }, R"~(
+            i = 0;
+            while (i < PresentData::condition_carlist.size) {
+                if (PresentData::detail_carlist[i] == category) {
+                    if (PresentData::type_carlist[i] == "car") {
+                        line = Prizes[PresentData::condition_carlist[i]];
+                        if (line != nil) {
+                            car = main::menu::MCarData::GetCarName(PresentData::content_carlist[i]);
+                            if (main::game.present.getByRace(i)) { car = car + "  (won)"; }
+                            line.text = car;
+                            line.adjustScale();
+                        }
+                    }
+                }
+                i = i + 1;
+            }
+        )~") }, false))
+        return false;
+    d.swap(now);
+    return true;
+}
+bool MissionPrizesLayout(std::string& t)
+{
+    return AddChild(t, { "MissionRoot", "hidden", "Item" }, Node("TextFace", Box("Prize", "2 153 382 18", "scale_x digit {0.85}\nscale_y digit {0.85}\ntext_color RGBA {255 190 70 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\n")));
+}
+bool MissionPrizes(std::string& d)
+{
+    std::string now = d;
+    Function f;
+    if (!Find(now, "onInitialize", "Mission Hall", f))
+        return false;
+    const size_t at = After(now, f, kStringConst, Text("idx"), kPop);
+    if (at >= f.list.size() || !InsertText(now, "onInitialize", "Mission Hall", at, { { "item", 10 }, { "i", 9 } }, R"(item["Prize"].text = vspecPrize(i + 1); item["Prize"].adjustScale();)") ||
+        !AddFunctions(now, { "GTmodeProject", "MissionRoot" }, { FunctionText("vspecPrize", { "mission" }, R"~(
+            i = PresentData::condition_carlist.size - 1;
+            while (i >= 0) {
+                if (PresentData::condition_carlist[i] == "mission_1st") {
+                    group = PresentData::detail_carlist[i];
+                    if (group.substr(1, 1) == ",") { from = group.substr(0, 1); to = group.substr(2); }
+                    else { from = group.substr(0, 2); to = group.substr(3); }
+                    if (mission >= from.toInt()) {
+                        car = main::menu::MCarData::GetCarName(PresentData::content_carlist[i]);
+                        if (main::game.present.getByRace(i)) { car = car + "  (won)"; }
+                        return "Missions " + from + " to " + to + " win:  " + car;
+                    }
+                }
+                i = i - 1;
+            }
+            return "";
+        )~") }, false))
+        return false;
+    d.swap(now);
+    return true;
+}
+bool NextPrizesLayout(std::string& t)
+{
+    return AddChild(t, { "StatusRoot" }, Node("TextFace", Box("NextPrize", "24 58 375 18", kWonText))) &&
+        AddChild(t, { "StatusRoot" }, Node("TextFace", Box("NextCourse", "24 80 375 18", kWonText)));
+}
+bool NextPrizes(std::string& d)
+{
+    std::string now = d;
+    if (!InsertText(now, "init", "PlayerName::playername", 0, { { "context", 0 } }, "vspecNext(context);") ||
+        !AddFunctions(now, { "GTmodeProject", "StatusRoot" }, { FunctionText("vspecNext", { "context" }, R"(
+            NextPrize.text = "";
+            NextCourse.text = "";
+            i = PresentData::condition_carlist.size - 1;
+            while (i >= 0) {
+                if (PresentData::condition_carlist[i] == "achievement") {
+                    if (!main::game.present.getByRace(i)) {
+                        NextPrize.text = "At " + PresentData::detail_carlist[i] + "%% complete:  " + main::menu::MCarData::GetCarName(PresentData::content_carlist[i]);
+                    }
+                }
+                i = i - 1;
+            }
+            week = main::game.calendar.getElapsedWeek();
+            i = PresentTimeData::condition_carlist.size - 1;
+            while (i >= 0) {
+                if (!main::game.present.getByTime(i)) {
+                    left = PresentTimeData::detail_carlist[i].toInt() - week;
+                    if (left > 0) {
+                        when = " weeks:  ";
+                        if (left == 1) { when = " week:  "; }
+                        NextCourse.text = "New course in " + left.toString() + when + context.translate(GTmodeProject, "CourseNameCaption", PresentTimeData::content_carlist[i]);
+                    }
+                }
+                i = i - 1;
+            }
+            NextPrize.adjustScale();
+            NextCourse.adjustScale();
+        )") }, false))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -2187,6 +2305,12 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
+    { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout },
+    { "projects/gtmode/gtmode.adc", "Prize cars in the licence hall", LicensePrizes },
+    { "projects/gtmode/gtmode.mproject", "Prize cars of the missions, their line", MissionPrizesLayout },
+    { "projects/gtmode/gtmode.adc", "Prize cars of the missions", MissionPrizes },
+    { "projects/gtmode/gtmode.mproject", "The next prize car and course in Game Status, their lines", NextPrizesLayout },
+    { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
