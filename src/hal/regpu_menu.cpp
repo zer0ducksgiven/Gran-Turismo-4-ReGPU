@@ -18,6 +18,7 @@
 
 #include "hal/coop.h"
 #include "hal/menu_text.h"
+#include "host/events.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
@@ -251,6 +252,9 @@ extern "C" int gt4_regpu_file(const void* io, const char* path, int start)
     if (!start)
         return g_reading.count(io) != 0;
     g_reading.erase(io);
+    // a menu project's file opened ("/projects/us/arcade/arcade.mproject"): its name, for the crash log's recent events
+    if (const char* name = path ? strrchr(path, '/') : nullptr; name && strstr(name, ".mproject") && strcmp(name, "/cursor.mproject"))
+        Event("project", "%.*s", int(strlen(name) - sizeof "/.mproject" + 1), name + 1);
     g_starts = ProjectAt(path);
     return g_starts != nullptr;
 }
@@ -327,7 +331,7 @@ extern "C" void gt4_regpu_apply(int p, const int* index, int n)
         else
             (strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
         want.emplace_back(row->key, c.ini);
-        Log("regpu options: %s = %s%s", row->key, c.ini, row->set ? "" : " (from the next start)");
+        Event("option", "%s = %s%s", row->key, c.ini, row->set ? "" : " (from the next start)");
     }
     if (want.empty())
         return;

@@ -35,6 +35,7 @@
 #if GT4_HAVE_GAME
 #include "hal/game.h"
 #endif
+#include "host/events.h"
 #include "host/log.h"
 #include "host/audio.h"
 #include "host/presenter.h"
@@ -1100,6 +1101,7 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
             DWORD(info->ExceptionRecord->ExceptionInformation[1]));
     Log("crash: eax %08lX ebx %08lX ecx %08lX edx %08lX esi %08lX edi %08lX ebp %08lX esp %08lX", c->Eax, c->Ebx, c->Ecx, c->Edx,
         c->Esi, c->Edi, c->Ebp, c->Esp);
+    EventsDump();
     // the dumps below read through the registers and the stack and can fault again: keep these lines
     LogFlush();
     // Game memory around each register that points into EE RAM.
@@ -1223,6 +1225,7 @@ void AbortHandler(int)
             len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(t_throwFrames[k])));
         Log("%s", line);
     }
+    EventsDump();
     LogFlush();
 }
 
@@ -1337,14 +1340,26 @@ int wmain(int argc, wchar_t** argv)
                     if (quiet == 2)
                     {
                         Log("boot: the game has drawn almost nothing for 10 s (stuck?): its threads follow");
+                        EventsDump();
                         std::thread([] { gt4_heap_summary(); hal::KernelDescribe(); LogFlush(); }).detach();
                     }
                     gt4_heap_dump("5 s report");
+                }
+                // GT4_CRASH_TEST=segv|abort|fatal (test runs): stop that way at GT4_CRASH_AT game seconds
+                static const char* const crashTest = getenv("GT4_CRASH_TEST");
+                if (crashTest && hal::GameSeconds() >= (getenv("GT4_CRASH_AT") ? atof(getenv("GT4_CRASH_AT")) : 30))
+                {
+                    if (!strcmp(crashTest, "abort"))
+                        abort();
+                    if (!strcmp(crashTest, "fatal"))
+                        Fatal("GT4_CRASH_TEST");
+                    *reinterpret_cast<volatile int*>(uintptr_t(0x10)) = 1;
                 }
                 if (hal::GameSeconds() >= stopAt)
                 {
                     gt4_heap_summary();
                     hal::KernelDescribe();
+                    EventsDump();
                     Log("boot: stopping after GT4_RUN_SECONDS");
                     RoomQuit();
                     AudioStop(); // closes GT4_AUDIO_WAV
@@ -1398,6 +1413,46 @@ int wmain(int argc, wchar_t** argv)
             TerminateProcess(GetCurrentProcess(), UINT(rc));
             return rc;
         }
+#ifndef GT4_SPECII
+        // The disc's files, for mods (docs/MODS.md; the launcher asks for the list to know where a mod's files go):
+        // --list-files <image> <out.txt> writes every path in GT4.VOL, --get-files <image> <path> <folder> copies a
+        // file or a folder of them out, unpacked.
+        const bool list = wcscmp(argv[i], L"--list-files") == 0;
+        if (list || wcscmp(argv[i], L"--get-files") == 0)
+        {
+            if (i + (list ? 2 : 3) >= argc)
+            {
+                Log("usage: gt4pc --list-files <disc image> <out.txt>  or  gt4pc --get-files <disc image> <path in GT4.VOL> <folder>");
+                return 1;
+            }
+            hal::DiscModsFolder({});
+            hal::CdvdInit(argv[i + 1]);
+            int rc = 1;
+            if (list)
+            {
+                std::string text;
+                for (const std::string& path : hal::DiscVolumeList())
+                    text += path + "\n";
+                const HANDLE h = text.empty() ? INVALID_HANDLE_VALUE : CreateFileW(argv[i + 2], GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+                DWORD put = 0;
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    rc = WriteFile(h, text.data(), DWORD(text.size()), &put, nullptr) && put == text.size() ? 0 : 1;
+                    CloseHandle(h);
+                }
+                Log(rc ? "disc: no GT4.VOL files listed" : "disc: files listed");
+            }
+            else
+            {
+                const int made = hal::DiscVolumeCopyOut(std::filesystem::path(argv[i + 2]).string(), argv[i + 3]);
+                Log(made > 0 ? "disc: %d file(s) copied out" : "disc: nothing copied out (%d)", made);
+                rc = made > 0 ? 0 : 1;
+            }
+            LogFlush();
+            TerminateProcess(GetCurrentProcess(), UINT(rc)); // (as the wheel questions above)
+            return rc;
+        }
+#endif
         if (wcscmp(argv[i], L"--check-disc") == 0)
         {
             std::filesystem::path disc = i + 1 < argc ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;

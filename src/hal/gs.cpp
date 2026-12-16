@@ -1582,7 +1582,9 @@ void ReadbackRect(uint8_t* dst, uint32_t qwc, uint64_t bb, uint64_t pos, uint64_
     // read again (the sun's test, every frame) keep the copy from a few frames back: waiting for
     // the renderer every frame halved the race's frame rate.
     // (a car's picture is always a new one, the rectangle's place in memory or not)
-    if ((fresh || rect.Car()) && bytes != 1 && SyncReadback(lock, rect))
+    // (photo mode: a photo is 128 whole 640x480 pictures read from one place, summed: the copy from a few
+    // frames back put other tiles of the photo, or the one before, into it: ghosts, two pictures in one)
+    if ((fresh || rect.Car() || rect.Photo()) && bytes != 1 && SyncReadback(lock, rect))
         if (static int told = 0; told < 20) // (every frame in a race: the sun's test)
             told++, Log("gs readback: drawn this frame, waited for the renderer");
     const RbDrawn* drawn = nullptr;
@@ -1923,10 +1925,12 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // A renderer still starting (GsRendererAlive: ~1.5 s with no shader cache) counts as drawing:
     // the boot's frames merged unheld until it took its first, 1.8M primitives in 80 frames, and
     // the doubled array ran out of the 32-bit address space (bad_alloc, 1 cold boot in 3).
+    // (GT4_D3D12_DEBUG=2, GPU-based validation: one picture can take longer than that)
+    static const std::chrono::seconds patience(getenv("GT4_D3D12_DEBUG") && atoi(getenv("GT4_D3D12_DEBUG")) == 2 ? 300 : 10);
     if (g_haveDone && g_doneFrames >= 4)
     {
         GsBusyPause();
-        while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < std::chrono::seconds(10))
+        while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < patience)
             g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone; });
         GsBusyResume();
     }
@@ -2409,6 +2413,12 @@ extern "C" int gt4_race_free_wait(unsigned vs)
 // a race step with no high frame rate loop of ours (the Spec II build's race runs the game's own
 // loop): the renderer keeps its menu in-between pictures out of the race, as for retail's loop
 extern "C" void gt4_race_step_mark(void) { g_hfrRaceAt.store(SteadyNs(), std::memory_order_relaxed); }
+// seconds since the last race step or picture, -1 before the first (the crash log's recent events)
+extern "C" double gt4_race_step_ago(void)
+{
+    const int64_t at = g_hfrRaceAt.load(std::memory_order_relaxed);
+    return at ? double(SteadyNs() - at) / 1e9 : -1;
+}
 // a picture done: the step's first after its flip, the others as soon as they are drawn
 extern "C" void gt4_race_free_shown(int first)
 {
