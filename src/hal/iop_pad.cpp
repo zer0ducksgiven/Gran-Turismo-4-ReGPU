@@ -247,6 +247,8 @@ extern "C" int gt4_scripted_char()
     if (ScriptNow() < typed[next].at)
         return 0;
     Log("pad: scripted char '%c'", typed[next].ch);
+    if (CoopTyping()) // (the lobby's keyboard takes a PC keyboard's letters from the window; | is Enter)
+        return CoopChar(typed[next].ch == '|' ? 13u : unsigned(typed[next].ch)), next++, 0;
     return typed[next++].ch;
 }
 
@@ -456,9 +458,9 @@ uint16_t KeyboardButtons(int& steer)
     const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
     uint32_t keys = 0;
     const bool focused = Focused();
-    const bool typing = CoopTyping(); // (letters go to the co-op panel)
+    const bool typing = CoopTyping(); // (letters go to the co-op lobby's keyboard)
     for (size_t k = 0; k < count; k++)
-        if (typing && ((map[k].vk >= '0' && map[k].vk <= 'Z') || map[k].vk == VK_SPACE || map[k].vk == VK_BACK))
+        if (typing && ((map[k].vk >= '0' && map[k].vk <= 'Z') || map[k].vk == VK_SPACE || map[k].vk == VK_BACK || (map[k].vk == VK_RETURN && CoopTypedLast())))
             continue;
         else
         if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
@@ -472,7 +474,7 @@ uint16_t KeyboardButtons(int& steer)
     if (const double from = g_crossTapFrom; from >= 0 && ScriptNow() < from + 3 / 59.94)
         pressed |= 1u << 14;
     const unsigned mouse = PresenterMouseButtons();
-    if ((mouse & 1) && !PresenterGamePointerShown() && PresenterRaceMenuClick() && !CoopPanelOpen())
+    if ((mouse & 1) && !PresenterGamePointerShown() && PresenterRaceMenuClick())
         pressed |= 1u << 14; // left: Cross (with the menu pointer shown it clicks what is under it)
     if (mouse & 2)
         pressed |= 1u << 12; // right: Triangle (back)

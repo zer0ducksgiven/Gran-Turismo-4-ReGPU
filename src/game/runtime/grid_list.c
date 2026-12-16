@@ -5,7 +5,9 @@
    - GT Mode (_tmp_quick-event.ad, RaceEventProject): RaceEventRoot before the race, AfterRoot after
      it (with a Time column);
    - Arcade (_tmp_quick-arcade.ad, QuickArcadeProject): ArcadeRoot, before and after, with PS, KG
-     and Tire columns (MQuickWork.getPower / getWeight / getTireType, quick_tune.ad's setTireText).
+     and Tire columns (MQuickWork.getPower / getWeight / getTireType, quick_tune.ad's setTireText);
+   - championships (_tmp_quick-championship.ad): ChampionshipRoot with the points so far (Point, getPower), AfterRoot
+     with the race's (Point, getWeight) and all of them (Total, getPower).
    onInitialize fills row i + 1 from MQuickWork for i < numberOfEntries, which is at most six here
    (func_005C4368), and colours row playerGridNumber + 1 (at most the sixth, func_005C4660) with
    Hidden::MyGridColor.
@@ -144,6 +146,8 @@ static struct {
     char *root;                 /* the page (0: none) */
     char *grid[ROWS], *num[ROWS], *name[ROWS], *chip[ROWS], *time[ROWS];
     char *ps[ROWS], *kg[ROWS], *tire[ROWS];     /* Arcade: power, weight, tyres */
+    char *point[ROWS], *total[ROWS];            /* a championship's points */
+    float pointColor[4];
     float statColor[4], tireColor[3][4];        /* PS / KG as the page has them; normal, sports, racing tyres */
     int arcade;
     char *header;               /* Car_text: the column's title, with the rows in view after it */
@@ -218,6 +222,16 @@ static void render(void)
             set_chip(g_list.chip[r], gt4_grid_note_chip(k));
         if (g_list.arcade)
             render_stats(r, k, mine);
+        if (is(g_list.point[r], TEXT_VT)) {
+            char *face = g_list.point[r];
+            int which = g_list.total[r] ? 1 : 0;
+            for (; face; face = which && face != g_list.total[r] ? (which = 0, g_list.total[r]) : 0) {
+                const int v = gt4_grid_note_stat(k, which);
+                j = 0, put_int(buf, &j, v < 0 ? 0 : v), buf[j] = 0;
+                set_text(face, buf);
+                set_color(face, mine ? g_list.myColor : g_list.pointColor);
+            }
+        }
         if (is(g_list.time[r], TEXT_VT)) { /* MUtility.GetTimeString(getGridTime(k)) */
             g_gl_GetTimeString(gt4_grid_note_time_of(k), buf, 0x40);
             buf[0x3F] = 0;
@@ -278,6 +292,9 @@ void gt4_page_init(char *root)
         g_list.ps[r] = child(g_list.grid[r], "PS");
         g_list.kg[r] = child(g_list.grid[r], "KG");
         g_list.tire[r] = child(g_list.grid[r], "Tire");
+        g_list.point[r] = child(g_list.grid[r], "Point");
+        g_list.total[r] = child(g_list.grid[r], "Total");
+        if (!is(g_list.total[r], TEXT_VT)) g_list.total[r] = 0;
         if (!is(g_list.name[r], TEXT_VT) || !is(g_list.num[r], TEXT_VT)) {
             gt4_dbg("grid list: %s row %d not as expected", page, r + 1);
             return;
@@ -292,6 +309,7 @@ void gt4_page_init(char *root)
     get_color(g_list.name[other], g_list.nameColor);
     get_color(g_list.num[other], g_list.numColor);
     if (is(g_list.time[other], TEXT_VT)) get_color(g_list.time[other], g_list.timeColor);
+    if (is(g_list.point[other], TEXT_VT)) get_color(g_list.point[other], g_list.pointColor);
     get_color(g_list.name[mine >= 0 ? mine : other], g_list.myColor);
     g_list.arcade = is(g_list.ps[0], TEXT_VT); /* Arcade: PS, KG and Tire columns */
     if (g_list.arcade) {

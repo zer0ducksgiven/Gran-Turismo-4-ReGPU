@@ -39,10 +39,5 @@ void BootScreenPreview(const char* dir);
 void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected, bool active, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 
-// GT Mode co-op (hal/coop.h): a line of text in a frame, and the other player's pointer with their name under
-// it. The pointer's picture is copied row by row: spans holds each row's {first, last + 1}.
-void CoopLineCompose(float scale, const char* text, bool large, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
-struct CoopPanelView;
-void CoopPanelCompose(float scale, const CoopPanelView& v, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
-struct RowSpan { uint32_t x0, x1; };
-void CoopPointerCompose(float scale, const char* name, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba, std::vector<RowSpan>& spans);
+// GT Mode co-op (hal/coop.h): a race's notice, as GT4's menu notices look
+void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);

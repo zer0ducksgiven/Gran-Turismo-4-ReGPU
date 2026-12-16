@@ -2452,100 +2452,29 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, o, bb, x, y);
 }
 
-// GT Mode co-op (hal/coop_net.cpp): where the other player is, at the bottom left, above GT4's line of help; their pointer on the
-// page both have open; and a notice in the middle when they pause the race.
-void DrawCoopLine(ID3D12GraphicsCommandList* list, OverlayPicture& o, std::string& shown, const std::string& text, bool large, float scale, uint32_t px, uint32_t py, uint32_t pw, uint32_t ph)
-{
-    if (text.empty())
-        return;
-    if (!o.have || scale != o.scale || text != shown)
-    {
-        uint32_t w, h;
-        CoopLineCompose(scale, text.c_str(), large, w, h, o.px);
-        if (!UploadOverlay(list, o, w, h))
-            return;
-        o.scale = scale, o.have = true, shown = text;
-    }
-    const uint32_t margin = uint32_t(16 * scale);
-    if (o.w + margin > pw || o.h + margin > ph)
-        return;
-    CopyOverlay(list, o, PresenterBackBuffer(), large ? px + (pw - o.w) / 2 : px + margin, large ? py + ph / 4 : py + ph * 9 / 10 - o.h);
-}
-
+// GT Mode co-op (hal/coop_net.cpp) in a race: a notice near the top. (The menus show theirs themselves.)
 void DrawCoop(ID3D12GraphicsCommandList* list)
 {
     CoopView v;
-    if (!CoopShow(v))
+    if (!CoopShow(v) || v.menu || v.notice.empty())
         return;
-    static OverlayPicture chip, banner, pointer;
-    static std::string chipText, bannerText, pointerName;
-    static std::vector<RowSpan> spans;
+    static OverlayPicture o;
+    static std::string shown;
     ID3D12Resource* bb = PresenterBackBuffer();
     const D3D12_RESOURCE_DESC bd = bb->GetDesc();
     const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
     uint32_t px, py, pw, ph;
     GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
-    DrawCoopLine(list, chip, chipText, v.chip, false, scale, px, py, pw, ph);
-    DrawCoopLine(list, banner, bannerText, v.banner, true, scale, px, py, pw, ph);
-    if (v.panel)
-    {
-        static OverlayPicture panel;
-        static std::vector<uint8_t> last;
-        CoopPanelView view;
-        CoopPanelLook(view);
-        uint32_t w, h;
-        std::vector<uint8_t> now;
-        CoopPanelCompose(scale, view, w, h, now);
-        if (!panel.have || now != last || w != panel.w || h != panel.h)
-        {
-            panel.px = now;
-            if (!UploadOverlay(list, panel, w, h))
-                return;
-            last.swap(now), panel.have = true;
-        }
-        if (panel.w > pw || panel.h > ph)
-            return;
-        const uint32_t x = px + (pw - panel.w) / 2, y = py + (ph - panel.h) / 2;
-        CoopPanelDrawn(float(x), float(y), scale);
-        return CopyOverlay(list, panel, bb, x, y);
-    }
-    if (!v.pointer)
-        return;
-    if (!pointer.have || scale != pointer.scale || v.name != pointerName)
+    if (!o.have || scale != o.scale || v.notice != shown)
     {
         uint32_t w, h;
-        CoopPointerCompose(scale, v.name.c_str(), w, h, pointer.px, spans);
-        if (!UploadOverlay(list, pointer, w, h))
+        CoopNoticeCompose(scale, v.notice.c_str(), w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
             return;
-        pointer.scale = scale, pointer.have = true, pointerName = v.name;
+        o.scale = scale, o.have = true, shown = v.notice;
     }
-    D3D12_RESOURCE_BARRIER b{};
-    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    b.Transition.pResource = bb;
-    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-    NoteBarrier(), list->ResourceBarrier(1, &b);
-    D3D12_TEXTURE_COPY_LOCATION dst{ bb, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ pointer.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
-    dst.SubresourceIndex = 0, src.SubresourceIndex = 0;
-    const int x = int(px) + int(v.x * float(pw)), y = int(py) + int(v.y * float(ph));
-    for (uint32_t row = 0; row < pointer.h;)
-    {
-        uint32_t end = row + 1; // (the name's rows go as one)
-        while (end < pointer.h && spans[end].x0 == spans[row].x0 && spans[end].x1 == spans[row].x1)
-            end++;
-        // within the picture
-        const int x0 = std::max(x + int(spans[row].x0), int(px)), x1 = std::min(x + int(spans[row].x1), int(px + pw));
-        const int y0 = std::max(y + int(row), int(py)), y1 = std::min(y + int(end), int(py + ph));
-        if (x0 < x1 && y0 < y1)
-        {
-            const D3D12_BOX box{ UINT(x0 - x), UINT(y0 - y), 0, UINT(x1 - x), UINT(y1 - y), 1 };
-            g_cnt.worked = true, g_cnt.copies++, list->CopyTextureRegion(&dst, UINT(x0), UINT(y0), 0, &src, &box);
-        }
-        row = end;
-    }
-    std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
-    NoteBarrier(), list->ResourceBarrier(1, &b);
+    if (o.w <= pw && o.h + ph * 3 / 20 <= ph)
+        CopyOverlay(list, o, bb, px + (pw - o.w) / 2, py + ph * 3 / 20);
 }
 
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)

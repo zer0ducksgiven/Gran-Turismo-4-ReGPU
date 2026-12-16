@@ -1,6 +1,5 @@
 /* GT Mode co-op in the menus (docs/COOP-PLAN.md): tells the other copy which page this one shows and where its
-   pointer is, and draws nothing itself: the host shows the other player's pointer over the picture
-   (src/host/coop_screen.cpp). Also the used car dealers' week, the starter's for both while connected.
+   pointer is (what is shown of the other player is coop_lobby.c's). Also the used car dealers' week, the starter's for both while connected.
 
    A page is its root window's name (the GT Mode script's TopRoot, the world map, HomeRoot, UsedCarRoot...). The
    pointer goes as a part of the picture; on the world map, which scrolls, as a part of the map. */
@@ -94,6 +93,8 @@ static int take_entry(int index, int *count, int *laps, int *start, int *kind, v
 }
 
 static int ending; /* the menus are to end */
+extern void gt4_coop_lobby_turn(void *context);
+extern void gt4_coop_lobby_frame(void *win, char *page, const float *bounds);
 extern char *cm_window(void *context, int i) __asm__("_func_00251BD8");
 static void *held; /* the menu project that ended with Start, kept on (its page has faded out) until the race begins */
 
@@ -123,6 +124,7 @@ static void event_poll(void) {
 void gt4_coop_menu_end(void *context) {
     static int frames;
     char *win, *fade;
+    gt4_coop_lobby_turn(context); /* coop_lobby.c */
     if (!ending) return;
     win = cm_window(context, 0);
     fade = win ? *(char **)(win + 0x6D8) : 0; /* mTransition: +0x18 nonzero once it is out */
@@ -360,7 +362,7 @@ void gt4_coop_menu(void *win) {
         if (gt4_envflag("GT4_PART_TEST")) gt4_part_test(); /* part_test.c */
     }
     map = 0;
-    event_poll(); /* (without co-op as well: the world map's page is what its panel opens on) */
+    event_poll(); /* (without co-op as well: the world map has the lobby) */
     page = cm_page(win);
     name = page && I32(page, 0x10) ? cm_sym_name(I32(page, 0x10)) : 0;
     /* (other projects have pages of the same names: the title's is a TopRoot as well) */
@@ -375,6 +377,7 @@ void gt4_coop_menu(void *win) {
         if (gt4_envflag("GT4_PART_HURT") && D_00622F4C) gt4_part_hurt(D_00622F4C + 0xBC30 + 0x7D08); /* (the car in use) */
     }
     if (gtmode) event_words(f);
+    gt4_coop_lobby_frame(win, page, cm_bounds(win));
     if (gtmode && gt4_coop_join(race, course, sizeof race)) join(race, course);
     else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(what, sizeof what)) test_event(what);
     if (!name) name = "";

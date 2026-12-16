@@ -183,6 +183,7 @@ struct Patch
 };
 std::vector<Patch> g_patches; // set before the game reads, then only read
 std::filesystem::path g_modsDir;
+std::vector<std::pair<std::string, std::vector<uint8_t>>> g_made; // the port's own, before the user's mods
 
 void Overlay(uint64_t offset, void* out, size_t size)
 {
@@ -220,19 +221,27 @@ std::vector<uint8_t> Deflate(const std::vector<uint8_t>& plain)
 }
 }
 
+std::vector<uint8_t> hal::DiscVolumeUnpacked(const char* path)
+{
+    std::vector<uint8_t> d = DiscVolumeFile(path);
+    static const uint8_t kPacked[4] = { 0xC5, 0xEE, 0xF7, 0xFF };
+    return d.size() >= 8 && !memcmp(d.data(), kPacked, 4) ? Inflate({ d.begin() + 8, d.end() }) : d;
+}
+
+void hal::DiscModsMade(const char* path, std::vector<uint8_t> bytes) { g_made.emplace_back(path, std::move(bytes)); }
+
 void hal::DiscModsFolder(const std::filesystem::path& dir) { g_modsDir = dir; }
 
 void hal::DiscModsStart()
 {
     std::error_code ec;
-    if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))
-        return;
     std::vector<std::filesystem::path> files;
+    if (!g_modsDir.empty() && std::filesystem::is_directory(g_modsDir, ec))
     for (auto it = std::filesystem::recursive_directory_iterator(g_modsDir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec))
             files.push_back(it->path());
     std::sort(files.begin(), files.end());
-    if (files.empty())
+    if (files.empty() && g_made.empty())
         return;
 
     std::lock_guard guard(g_volumeLock);
@@ -248,6 +257,43 @@ void hal::DiscModsStart()
     std::vector<Patch> data;
     std::vector<std::string> names;
     std::vector<size_t> pageOf;
+    static const uint8_t kPacked[4] = { 0xC5, 0xEE, 0xF7, 0xFF };
+    // p's data in the place of the file at node. plain: its size unpacked
+    const auto put = [&](Patch p, uint8_t* node, size_t page, const std::string& path, bool packed, uint32_t plain) {
+        if (node[0] == 2 && !packed) // the game unpacks this one: pack it as the disc does
+        {
+            const uint32_t minus = 0u - plain;
+            std::vector<uint8_t> body = Deflate(p.bytes), head(kPacked, kPacked + 4);
+            head.insert(head.end(), reinterpret_cast<const uint8_t*>(&minus), reinterpret_cast<const uint8_t*>(&minus) + 4);
+            head.insert(head.end(), body.begin(), body.end());
+            p.bytes = std::move(head);
+        }
+        if (!p.file)
+            p.size = p.bytes.size();
+        const uint32_t was = U32(node + 9), place = next, bytes = uint32_t(p.size);
+        memcpy(node + 1, &place, 4);
+        memcpy(node + 9, &bytes, 4);
+        if (node[0] == 2) // its unpacked size
+            memcpy(node + 13, &plain, 4);
+        next += uint32_t((p.size + kPage - 1) / kPage) + 1;
+        data.push_back(std::move(p));
+        names.push_back(path + " (" + std::to_string(plain) + " bytes" + (node[0] == 2 ? ", packed " + std::to_string(bytes) : std::string()) +
+                        "; the disc's " + std::to_string(was) + ")");
+        pageOf.push_back(page);
+    };
+    for (auto& [path, bytes] : g_made)
+    {
+        size_t page = 0;
+        uint8_t* node = FindNode(*volume, path.c_str(), &page);
+        if (!node)
+        {
+            Log("mods: the port's %s has no place on this disc", path.c_str());
+            continue;
+        }
+        const uint32_t plain = uint32_t(bytes.size());
+        put(Patch{ volume->files + uint64_t(next) * kPage, std::move(bytes), nullptr, 0 }, node, page, path, false, plain);
+    }
+    g_made.clear();
     for (const std::filesystem::path& file : files)
     {
         const std::u8string rel = std::filesystem::relative(file, g_modsDir, ec).generic_u8string();
@@ -273,7 +319,6 @@ void hal::DiscModsStart()
             Log("mods: %s cannot be read, or is 4 GB or more: left out", path.c_str());
             continue;
         }
-        static const uint8_t kPacked[4] = { 0xC5, 0xEE, 0xF7, 0xFF };
         uint8_t first[8] = {};
         DWORD got = 0;
         OVERLAPPED zero = {};
@@ -291,29 +336,7 @@ void hal::DiscModsStart()
                 continue;
             }
         }
-        if (node[0] == 2 && !packed) // the game unpacks this one: pack it as the disc does
-        {
-            const uint32_t minus = 0u - uint32_t(size);
-            std::vector<uint8_t> body = Deflate(p.bytes), head(kPacked, kPacked + 4);
-            head.insert(head.end(), reinterpret_cast<const uint8_t*>(&minus), reinterpret_cast<const uint8_t*>(&minus) + 4);
-            head.insert(head.end(), body.begin(), body.end());
-            p.bytes = std::move(head);
-        }
-        if (!p.file)
-            p.size = p.bytes.size();
-        const uint32_t was = U32(node + 9), place = next, bytes = uint32_t(p.size);
-        memcpy(node + 1, &place, 4);
-        memcpy(node + 9, &bytes, 4);
-        if (node[0] == 2) // its unpacked size
-        {
-            const uint32_t plain = packed ? 0u - U32(first + 4) : uint32_t(size);
-            memcpy(node + 13, &plain, 4);
-        }
-        next += uint32_t((p.size + kPage - 1) / kPage) + 1;
-        data.push_back(std::move(p));
-        names.push_back(path + " (" + std::to_string(size) + " bytes" + (node[0] == 2 ? ", packed " + std::to_string(bytes) : std::string()) +
-                        "; the disc's " + std::to_string(was) + ")");
-        pageOf.push_back(page);
+        put(std::move(p), node, page, path, packed, packed ? 0u - U32(first + 4) : uint32_t(size));
     }
 
     // the changed contents pages, packed again into their room

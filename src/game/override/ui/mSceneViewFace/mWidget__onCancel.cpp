@@ -114,10 +114,11 @@ static inline void set_arg(Value *dst, s32 *p0, s32 *tv) {
 }
 #define SET_ARG(i, tv, v) tv = (v); set_arg(&args[i], tmp, &tv);
 
+extern "C" int gt4_coop_cancel(Obj *widget, s32 context); /* the co-op lobby (src/game/runtime/coop_lobby.c) */
 extern "C" int gt4_regpu_cancel(Obj *widget, s32 context); /* GT4 port: the ReGPU option pages (src/game/runtime/regpu_options.c) */
 
 extern "C" s32 mWidget__onCancel(Obj *self, s32 arg1, s32 arg2) {
-    if (gt4_regpu_cancel(self, arg1)) return 2;
+    if (gt4_regpu_cancel(self, arg1) || gt4_coop_cancel(self, arg1)) return 2;
     if (func_00265D00(self) != 0) {
         MethodHandle h;
         s32 ret[4];

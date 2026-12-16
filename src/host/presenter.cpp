@@ -621,7 +621,7 @@ extern "C" int gt4_mouse_moved(float* u, float* v)
 {
     static uint32_t seen = 0;
     const uint32_t moves = g_mouseMoves;
-    if (moves == seen || !g_p.width || !g_p.height || CoopPanelOpen())
+    if (moves == seen || !g_p.width || !g_p.height)
         return 0;
     seen = moves;
     const uint32_t xy = g_mouseXY;
@@ -655,7 +655,7 @@ extern "C" int gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
 // A race menu draws no pointer of its own: the Windows arrow shows there even while the menu UI
 // behind the race (GT Mode) says it draws one.
 static bool RaceMenuActive() { return GetTickCount64() - g_raceMenuAt < 250; }
-bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive() && !CoopPanelOpen(); }
+bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive(); }
 // Where the mouse is in the window, in pixels, while it drives the menus
 bool PresenterMouseAt(float& x, float& y)
 {
@@ -691,7 +691,7 @@ std::atomic<bool> g_nativeClick{};
 
 extern "C" int gt4_mouse_left_held()
 {
-    return CoopPanelOpen() ? 0 : int(g_mouseButtons & 1);
+    return int(g_mouseButtons & 1);
 }
 
 // Whether the widget under the pointer takes the left button as the UI's mouse button

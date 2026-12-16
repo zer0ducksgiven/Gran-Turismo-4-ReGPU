@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "disc/iso9660.h"
+#include "hal/coop.h"
 #include "hal/disc_volume.h"
 #include "hal/iop.h"
 #include "hal/spu2.h"
@@ -276,7 +277,12 @@ void CdvdInit(const wchar_t* disc)
     RegisterRpcServer(0x80000597, DiskReady);
     Log("cdvd: native server up on the disc image%s", g_open ? "" : " (image did not open)");
     if (g_open)
+    {
+#ifndef GT4_SPECII
+        CoopArt();
+#endif
         DiscModsStart();
+    }
 }
 }
 

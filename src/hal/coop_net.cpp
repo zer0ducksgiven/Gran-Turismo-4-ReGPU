@@ -9,6 +9,7 @@
 //   GT4_COOP_CUT=from,to             this copy sends nothing between these seconds of its run (a lost connection)
 //   GT4_COOP_NAME=name                what the other player sees this one called (Player 1 or 2 otherwise)
 //   GT4_COOP_ROOM=host:file           (or join:file) a session by a code, as from the panel; the file carries the code
+//   GT4_COOP_CODE=file               the lobby writes its code there, and a ~ typed at its keyboard (GT4_INPUT) types it
 //   GT4_COOP_BAD=N                    sends damaged cars (a test of coop_rules.c's check)
 //   GT4_COOP_LOG=1                    the link's figures every five seconds
 //
@@ -151,7 +152,8 @@ struct Link
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
     uint32_t round = 0;
     bool series = false; // a championship with both in it has begun: either goes on alone when the other is gone
-    bool dialog = false, ask = false;   // a dialog covers the menu page; the question is up
+    bool dialog = false, ask = false;   // a dialog covers the menu page; the question is to come up
+    uint32_t asked = 0;                 // ... and is up, about this invite
     int64_t invitedAt = 0;
     uint32_t invitedId = 0;
     std::vector<EntryMsg> entries;      // what this copy sends of the field
@@ -1127,7 +1129,7 @@ extern "C" int gt4_coop_join(char* race, char* course, int n)
 {
     std::lock_guard lock(g.m);
     static const bool always = getenv("GT4_COOP_JOIN") != nullptr; // tests: every invitation is accepted
-    if (always && Invited())
+    if ((always || GetSettings().coopJoin) && Invited() && !g.dialog && !CoopTyping())
         g.accepted = g.theirs.invite;
     if (!g.accepted || g.open || !Alive() || g.theirs.invite != g.accepted || g.mine.joined == g.accepted)
         return 0;
@@ -1168,93 +1170,174 @@ extern "C" void gt4_coop_joining(const char* whyNot)
 static bool Invited()
 {
     const bool menus = Ticks() - g.menuAt < 3000 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
-    g.mine.busy = !menus || g.open || CoopPanelOpen();
+    g.mine.busy = !menus || g.open || CoopTyping();
     return menus && !g.open && Alive() && g.haveTheirs && g.theirs.invite && g.theirs.invite != g.mine.declined && g.theirs.invite != g.accepted;
 }
 
-// (g.m held) the world map is there and nothing is over it
-static bool OnMap()
-{
-    const int64_t now = Ticks();
-    return now - g.menuAt < 1500 && now - g.raceAt > 1500 && !g.open && !g.dialog && !strcmp(g.menu.page, "TopRoot");
-}
-// (g.m held) what the panel shows of the link
-static CoopInfo Info()
-{
-    CoopInfo i;
-    i.link = g.state;
-    i.host = g.role == 1;
-    i.stuck = g.state == CoopLink::Searching && Ticks() - g.stateAt > 12 * 3000;
-    i.code = g.code, i.error = g.error;
-    i.friendName = g.theirs.name;
-    i.rtt = g.rtt / 3;
-    return i;
-}
-void CoopPanelLook(CoopPanelView& v)
+// ---- The lobby page (src/game/runtime/coop_lobby.c; its widgets hal/coop_lobby.cpp) ----
+static std::string g_codeTyped; // for Join Session
+static const char* PageName(const char* page);
+static std::string Friend() { return g.theirs.name[0] ? g.theirs.name : "Your Friend"; }
+static std::string Spaced(const std::string& code) { return code.size() == 6 ? code.substr(0, 3) + " " + code.substr(3) : code; }
+
+// the words of the page's parts (its order: enum in coop_lobby.c)
+extern "C" void gt4_coop_lobby(int what, char* out, int n)
 {
     std::lock_guard lock(g.m);
-    CoopPanelShow(Info(), v);
+    const CoopLink link = g.state;
+    const bool off = link == CoopLink::Off, host = g.role == 1, linked = link == CoopLink::Linked && Alive();
+    std::string t;
+    switch (what)
+    {
+    case 0: // the headline
+        t = off ? (g.error.empty() ? "Start a Session or Join a Friend" : "No Connection")
+            : link == CoopLink::Calling ? (host ? "Getting a Code" : "Looking for the Session")
+            : link == CoopLink::Waiting ? (g.theirs.name[0] ? Friend() + " Has Left" : "Give Your Friend the Code: " + Spaced(g.code))
+            : link == CoopLink::Ended ? Friend() + " Has Ended the Session"
+            : linked ? "Playing with " + Friend() : "Connecting to " + Friend();
+        break;
+    case 1:
+        t = off ? (g.error.empty() ? "The two PCs connect directly, so each sees the other's internet address." : g.error + ".")
+            : link == CoopLink::Calling ? "This takes a moment."
+            : link == CoopLink::Waiting ? (g.theirs.name[0] ? "The code still works: " + Spaced(g.code) : "You can play on while you wait. The session stays open.")
+            : link == CoopLink::Ended ? "Start a new session to play on together."
+            : linked ? "Open a race or an event, and your friend is invited to it."
+            : Ticks() - g.stateAt > 12 * 3000 ? "No direct connection so far: one of your routers may be blocking it." : "This can take up to a minute.";
+        break;
+    case 2: t = GetSettings().coopName.empty() ? "You" : GetSettings().coopName; break;
+    case 3: t = off ? "Not in a Session" : host ? "Session Host" : "Guest"; break;
+    case 4: t = g.theirs.name[0] && !off ? Friend() : "Your Friend"; break;
+    case 5: t = off ? "Not Here Yet" : linked ? PageName(g.theirMenu.page) : link == CoopLink::Waiting ? (g.theirs.name[0] ? "Left" : "Not Here Yet") : link == CoopLink::Ended ? "Left" : "Connecting";
+        if (linked && t.empty())
+            t = "In the Session";
+        break;
+    case 6: t = linked ? "Connected Directly, " + std::to_string(g.rtt / 3) + " ms" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;
+    case 7: t = off ? "Start Session" : link == CoopLink::Waiting ? "Copy Code" : ""; break;
+    case 8: t = off ? "Join Session" : link == CoopLink::Ended ? "OK" : linked || link == CoopLink::Waiting ? (host ? "End Session" : "Leave") : "Cancel"; break;
+    case 9: t = Spaced(off ? g_codeTyped : g.code); break;
+    case 10: t = GetSettings().coopName; break;
+    case 11: t = off ? "Open a session and get a code for your friend." : "Copy the code, to send it to your friend."; break; // the buttons' help
+    case 12: t = off ? "Join your friend's session with their code." : link == CoopLink::Ended ? "Back to the start." : linked || link == CoopLink::Waiting ? (host ? "Close the session for both of you." : "Leave your friend's session.") : "Stop connecting."; break;
+    case 13: t = linked ? (host ? "End the session with " : "Leave the session with ") + Friend() + "?" : ""; break; // asked before the second button's work
+    default: break;
+    }
+    strncpy_s(out, size_t(n), t.c_str(), _TRUNCATE);
+}
+// 0 the first button, 1 the second: 1 done, 2 a code must be typed first
+extern "C" int gt4_coop_lobby_press(int second)
+{
+    std::string copy;
+    {
+        std::lock_guard lock(g.m);
+        if (g.state == CoopLink::Off && !second)
+        {
+            if (const char* file = getenv("GT4_COOP_CODE"))
+                g.codeFile = file;
+            Begin(true, "");
+        }
+        else if (g.state == CoopLink::Off)
+        {
+            if (g_codeTyped.size() != 6)
+                return 2;
+            Begin(false, g_codeTyped);
+        }
+        else if (second)
+            Leave();
+        else
+            copy = g.code;
+    }
+    if (!copy.empty())
+        CoopCopy(copy);
+    return 1;
+}
+// the boxes can be typed in: before a session
+extern "C" int gt4_coop_lobby_free(void)
+{
+    std::lock_guard lock(g.m);
+    return g.state == CoopLink::Off;
+}
+// Enter on the keyboard: 1 a code, 2 a name
+extern "C" void gt4_coop_lobby_typed(int mode)
+{
+    std::string t = CoopTypedText();
+    while (!t.empty() && t.back() == ' ')
+        t.pop_back();
+    std::lock_guard lock(g.m);
+    if (mode == 1)
+        g_codeTyped = t;
+    else if (!t.empty())
+    {
+        GetSettings().coopName = t;
+        SaveSettings({ { "coop_name", t } }, "# co-op: what the other player sees this one called");
+    }
+}
+// the pull-downs: 0 invitations (0 ask, 1 join), 1 the other's pointer (0 shown, 1 hidden)
+extern "C" int gt4_coop_option(int which) { return which == 0 ? GetSettings().coopJoin : !GetSettings().coopPointer; }
+extern "C" void gt4_coop_option_set(int which, int v)
+{
+    if (gt4_coop_option(which) == v)
+        return;
+    if (which == 0)
+        GetSettings().coopJoin = v != 0, SaveSettings({ { "coop_invitations", v ? "join" : "ask" } }, "# co-op: the other player's races, asked about or joined");
+    else
+        GetSettings().coopPointer = !v, SaveSettings({ { "coop_pointer", v ? "false" : "true" } }, "# co-op: the other player's pointer in the menus");
+}
+// The invitation, as GT4's own question (coop_lobby.c): 1 once it is to be asked
+extern "C" int gt4_coop_ask(char* text, int n)
+{
+    std::lock_guard lock(g.m);
+    if (!g.ask)
+        return 0;
+    g.ask = false;
+    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? g.eventName : "a race";
+    strncpy_s(text, size_t(n), (Friend() + " invites you to " + event + ".\nJoin now?").c_str(), _TRUNCATE);
+    g.asked = g.theirs.invite;
+    return 1;
+}
+extern "C" int gt4_coop_asking(void) // it still stands
+{
+    std::lock_guard lock(g.m);
+    static int64_t seen = 0;
+    if (Alive() && g.theirs.invite == g.asked && g.asked)
+        seen = Ticks();
+    return Ticks() - seen < 3 * 3000; // (a hitch does not take it away)
+}
+extern "C" void gt4_coop_answer(int yes)
+{
+    std::lock_guard lock(g.m);
+    if (!g.asked || g.theirs.invite != g.asked)
+        return;
+    if (yes)
+        g.accepted = g.asked;
+    else
+        g.mine.declined = g.asked, g.tell = true, Log("co-op: not now");
+    g.asked = 0;
 }
 
-// The pad, before the game sees it (hal/iop_pad.cpp): Select opens the question, Cross and Circle answer it or the
-// wait for the other player. True: the game sees nothing pressed.
+// The pad, before the game sees it (hal/iop_pad.cpp): Select answers an invitation, and Cross and Circle end the wait
+// for the other player. True: the game sees nothing pressed.
 bool CoopInput(uint16_t pressed)
 {
-    constexpr uint16_t kSelect = 1, kCircle = 0x2000, kCross = 0x4000;
+    constexpr uint16_t kSelect = 1, kArrows = 0xF0, kCircle = 0x2000, kCross = 0x4000;
     static bool swallow = false;
     Role();
     const uint16_t down = uint16_t(pressed & ~g_held.exchange(pressed));
+    if (pressed & kArrows)
+        CoopTypedOver();
     std::lock_guard lock(g.m);
     const bool invited = Invited();
-    if (CoopPanelOpen())
-    {
-        if (!OnMap())
-            CoopPanelClose();
-        std::string arg;
-        switch (CoopPanelInput(Info(), pressed, down, arg))
-        {
-        case CoopAsk::Host: Begin(true, ""); break;
-        case CoopAsk::Join: Begin(false, arg); break;
-        case CoopAsk::Leave: Leave(); break;
-        case CoopAsk::Name:
-            GetSettings().coopName = arg;
-            SaveSettings({ { "coop_name", arg } }, "# co-op: what the other player sees this one called");
-            break;
-        default: break;
-        }
-        return swallow = true;
-    }
     if (!g.role)
-    {
-        if ((down & kSelect) && OnMap())
-            return CoopPanelToggle(), swallow = true;
         return swallow = swallow && pressed;
-    }
-    static int64_t asked = -100000; // when the question was last there
-    if (g.ask && !invited && (g.open || !g.theirs.invite || Ticks() - asked > 3 * 3000)) // (a hitch does not take it away)
-        g.ask = false;
-    if (g.ask && invited)
-        asked = Ticks();
     if (g.waiting)
     {
         if (g.mine.joined ? (down & kCircle) != 0 : (down & kCross) != 0)
             (g.mine.joined ? g.leave : g.alone) = true;
         return swallow = true;
     }
-    if (g.ask)
-    {
-        if (down & kCross)
-            g.accepted = g.theirs.invite, g.ask = false;
-        else if (down & kCircle)
-            g.mine.declined = g.theirs.invite, g.ask = false, g.tell = true, Log("co-op: not now");
-        return swallow = true;
-    }
-    if (invited && !g.dialog && (down & kSelect))
+    if (invited && !g.dialog && !g.asked && !CoopTyping() && (down & kSelect))
         return g.ask = swallow = true;
-    if (g.room && !g.dialog && (down & kSelect) && OnMap())
-        return CoopPanelToggle(), swallow = true;
-    if (pressed && (swallow || Ticks() - asked < 1200)) // (an answer to a question just gone is not for the menu under it)
-        return swallow = true;
+    if (swallow && pressed)
+        return true;
     return swallow = false;
 }
 
@@ -1318,14 +1401,14 @@ extern "C" int gt4_coop_week(void)
 static const char* PageName(const char* page)
 {
     static const struct { const char *page, *name; } kPages[] = {
-        { "race", "in a race" }, { "title", "main menu" }, { "TopRoot", "world map" }, { "HomeRoot", "home" }, { "GarageRoot", "garage" }, { "UsedCarRoot", "used cars" },
-        { "NationRoot", "car dealers" }, { "DealerRoot", "car dealer" }, { "BuyCarRoot", "looking at a car" }, { "BuyCarDialog", "buying a car" },
-        { "GetCarRoot", "new car" }, { "TuningRoot", "tuning shop" }, { "TuningApplyRoot", "tuning shop" }, { "TuningDialog", "tuning shop" },
-        { "LicenseRoot", "licence centre" }, { "LicenseDetailRoot", "licence centre" }, { "MissionRoot", "missions" }, { "EventHallRoot", "race events" },
-        { "EventCourseRoot", "race events" }, { "EventInfoDialog", "race events" }, { "CourseEntryRoot", "choosing a track" }, { "GTAutoRoot", "GT Auto" },
+        { "race", "In a Race" }, { "title", "Main Menu" }, { "TopRoot", "World Map" }, { "HomeRoot", "Home" }, { "GarageRoot", "Garage" }, { "UsedCarRoot", "Used Cars" },
+        { "NationRoot", "Car Dealers" }, { "DealerRoot", "Car Dealer" }, { "BuyCarRoot", "Looking at a Car" }, { "BuyCarDialog", "Buying a Car" },
+        { "GetCarRoot", "New Car" }, { "TuningRoot", "Tuning Shop" }, { "TuningApplyRoot", "Tuning Shop" }, { "TuningDialog", "Tuning Shop" },
+        { "LicenseRoot", "License Center" }, { "LicenseDetailRoot", "License Center" }, { "MissionRoot", "Missions" }, { "EventHallRoot", "Race Events" },
+        { "EventCourseRoot", "Race Events" }, { "EventInfoDialog", "Race Events" }, { "CourseEntryRoot", "Choosing a Track" }, { "GTAutoRoot", "GT Auto" },
         { "CarWashRoot", "GT Auto" }, { "OilChangeRoot", "GT Auto" }, { "WheelShopRoot", "GT Auto" }, { "WheelMakerRoot", "GT Auto" }, { "WingShopRoot", "GT Auto" },
-        { "PhotoTravelRoot", "photo travel" }, { "StatusRoot", "game status" }, { "LogRoot", "diary" }, { "PresentRoot", "prize car" }, { "RaceEventRoot", "ready to race" }, { "PracticeRoot", "ready to race" }, { "ChampionshipRoot", "ready to race" }, { "PrizeRoot", "race results" },
-        { "AfterRoot", "race results" },
+        { "PhotoTravelRoot", "Photo Travel" }, { "StatusRoot", "Game Status" }, { "LogRoot", "Diary" }, { "PresentRoot", "Prize Car" }, { "RaceEventRoot", "Ready to Race" }, { "PracticeRoot", "Ready to Race" }, { "ChampionshipRoot", "Ready to Race" }, { "PrizeRoot", "Race Results" },
+        { "CoopRoot", "Co-op Lobby" }, { "CoopKeyRoot", "Co-op Lobby" }, { "AfterRoot", "Race Results" },
     };
     for (const auto& p : kPages)
         if (!strcmp(p.page, page))
@@ -1335,22 +1418,8 @@ static const char* PageName(const char* page)
 
 bool CoopShow(CoopView& v)
 {
-    v.panel = CoopPanelOpen();
-    if (!g.role) // (a hint as the map comes up)
-    {
-        std::lock_guard lock(g.m);
-        static int64_t mapAt = 0;
-        static bool there = false;
-        const bool map = OnMap();
-        if (map && !there)
-            mapAt = Ticks();
-        there = map;
-        if (map && Ticks() - mapAt < 8 * 3000)
-            v.chip = "Select: co-op with a friend";
-        if (v.panel)
-            v.chip.clear();
-        return v.panel || !v.chip.empty();
-    }
+    if (!g.role)
+        return false;
     static float sx, sy; // the pointer shown, easing to the one last heard of
     static uint8_t swhere;
     static int64_t sat;
@@ -1358,44 +1427,42 @@ bool CoopShow(CoopView& v)
     const int64_t now = Ticks();
     const bool racing = now - g.raceAt < 1500, menu = !racing && now - g.menuAt < 1500;
     const bool here = Alive() && g.haveTheirs;
-    const char* who = g.theirs.name;
+    const std::string who = Friend();
+    v.menu = menu;
     if (racing && here && g.theirs.serial == g.mine.serial && g.theirs.paused)
-        v.banner = std::string(who) + " paused the race";
+        v.notice = who + " Paused the Race";
     if (!g.result.empty() && now - g.resultAt < 8 * 3000)
-        v.banner = g.result;
-    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? ": " + g.eventName : "";
-    const bool invited = Invited();
+        v.notice = g.result;
+    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? g.eventName : "a Race";
+    const bool invited = Invited() && !g.asked;
     if (invited && g.invitedId != g.theirs.invite)
         g.invitedId = g.theirs.invite, g.invitedAt = now;
-    if (g.ask)
-        v.banner = std::string("Race with ") + who + event + "?   Cross: join   Circle: not now";
-    else if (invited && v.banner.empty() && now - g.invitedAt < 6 * 3000)
-        v.banner = std::string(who) + " invites you to a race" + event + "   Select: answer";
+    if (invited && v.notice.empty() && now - g.invitedAt < 8 * 3000)
+        v.notice = who + " Invites You to " + event + ", Press Select";
     else if (g.waiting && g.mine.joined)
-        v.banner = std::string("Waiting for ") + who + " to start   Circle: leave";
+        v.notice = "Waiting for " + who + " to Start   Circle: Leave";
     else if (g.waiting)
-        v.banner = std::string("Waiting for ") + who + (g.theirs.joined == g.mine.invite ? "" : "'s answer") + "   Cross: start alone";
+        v.notice = "Waiting for " + who + (g.theirs.joined == g.mine.invite ? "" : "'s Answer") + "   Cross: Start Alone";
     if (!menu)
-        return !v.banner.empty();
+        return !v.notice.empty();
+    const bool lobby = !strncmp(g.menu.page, "Coop", 4); // (it says all this itself)
     if (!here && g.room)
-        v.chip = g.state == CoopLink::Waiting ? "Waiting for your friend: code " + g.code.substr(0, 3) + " " + g.code.substr(3)
-                 : g.state == CoopLink::Ended ? std::string(*who ? who : "Your friend") + " has ended the session"
-                                              : std::string("Connecting") + (*who ? std::string(" to ") + who : "");
+        v.line = g.state == CoopLink::Waiting ? "Waiting for Your Friend: " + Spaced(g.code) : g.state == CoopLink::Ended ? who + " Has Ended the Session" : "Connecting to " + who;
     else if (!here)
-        v.chip = g.haveTheirs ? std::string(who) + " has left" : g.role == 1 ? "Waiting for the other player" : "Looking for the other player";
+        v.line = g.haveTheirs ? who + " Has Left" : "Waiting for " + who;
     else
     {
-        const char* place = PageName(g.theirMenu.page);
-        v.chip = std::string(who) + (*place ? std::string(": ") + place : "");
+        const std::string place = PageName(g.theirMenu.page);
+        v.line = who + (place.empty() ? "" : ": " + place);
         if (invited)
-            v.chip = std::string(who) + " invites you to a race   Select: answer";
+            v.line = who + " Invites You, Press Select";
         else if (g.open && g.mine.invite && !g.waiting)
-            v.chip = std::string(who) + (g.theirs.joined == g.mine.invite ? g.theirs.want > g.round ? " is ready" : " has joined" : g.theirs.declined == g.mine.invite ? " can't race now"
-                                         : g.theirs.busy ? (*place ? std::string(": ") + place : std::string(" is busy")) : std::string(" is asked to join"));
+            v.line = g.theirs.joined == g.mine.invite ? who + (g.theirs.want > g.round ? " Is Ready" : " Has Joined") : g.theirs.declined == g.mine.invite ? who + " Can't Race Now"
+                     : g.theirs.busy ? (place.empty() ? who + " Is Busy" : who + ": " + place) : who + " Is Invited";
         else if (g.open && g.mine.joined && !g.waiting)
-            v.chip = std::string("Racing with ") + who + (g.theirs.want > g.round ? ", who is ready" : "");
+            v.line = g.theirs.want > g.round ? who + " Is Ready" : "Racing with " + who;
         const MenuMsg& q = g.theirMenu;
-        if (q.where && !strcmp(q.page, g.menu.page) && (q.where == 2) == (g.menu.where == 2))
+        if (GetSettings().coopPointer && q.where && !strcmp(q.page, g.menu.page) && (q.where == 2) == (g.menu.where == 2))
         {
             const float dt = float(now - sat) / 3000.0f;
             const float k = dt > 0.5f || swhere != q.where ? 1.0f : 1.0f - std::exp(-dt / 0.05f);
@@ -1408,5 +1475,18 @@ bool CoopShow(CoopView& v)
             v.pointer = v.x > -0.02f && v.x < 1.0f && v.y > -0.02f && v.y < 1.0f;
         }
     }
+    if (lobby)
+        v.line.clear();
     return true;
+}
+// ... in the menus, for their own widgets (coop_lobby.c): 1 the pointer is to be shown
+extern "C" int gt4_coop_drawn(char* line, char* notice, char* name, int n, float* x, float* y)
+{
+    CoopView v;
+    const bool any = CoopShow(v) && v.menu;
+    strncpy_s(line, size_t(n), any ? v.line.c_str() : "", _TRUNCATE);
+    strncpy_s(notice, size_t(n), any ? v.notice.c_str() : "", _TRUNCATE);
+    strncpy_s(name, size_t(n), any ? v.name.c_str() : "", _TRUNCATE);
+    *x = v.x, *y = v.y;
+    return any && v.pointer;
 }
