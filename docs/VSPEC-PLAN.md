@@ -170,7 +170,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 62 | Typical Opponents on event pages | **In** | F3 | Opponents, the last row of an event's page: every car its first race can give you, one a line, from the disc's RACES files. Where an event's races have different lists (some Arcade and mission ones do) only the first counts. Beyond Spec II's list: the row before it names the prize car |
 | 63 | Best A-spec points, paint name on the prize screen | **In** | | "Best A-spec: 5 points" on event pages, all the event's races together, once there are any; the paint after the prize car's name, "(Lancia Blue)", where GT4 has a name for it |
 | 64 | Shortcuts: L2 GT Auto, R2 Tuner Village, garage buttons | Part | F3 | L2 and R2 on the world map are in, next to GT4's own L1 (Home) and R1 (your car's maker). Garage buttons are not |
-| 65 | Quick garage from the restrictions page | **In** | F3 | An event that does not take your car offers your garage. Getting in a car there, or leaving it, brings the event's page back |
+| 65 | Quick garage from the restrictions page | **In** | F3 | An event that does not take your car offers your garage, with only the cars in it that the event takes: each is loaded from the save with its tuned parts and goes through the game's own rules (500 cars take about a second). With none, it says so and you stay. Getting in a car there, or leaving it, brings the event's page back |
 | 66 | Quick Menu on SELECT | M | F3 | |
 | 67 | Longer names, better keyboard | M | F2 | Save field is short; we have PC keyboard entry |
 | 68 | Licence rankings menu, mission reward screen | M | F3 | |

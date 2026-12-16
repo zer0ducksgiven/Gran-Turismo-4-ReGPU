@@ -26,6 +26,10 @@ const char *gt4_vspec_owned_text(int count);
 int gt4_vspec_event_won(const char *event);
 /* the car you are in gets its paint of that number, written as text: "1", or "0" where it has no such paint */
 const char *gt4_vspec_paint(const char *number);
+/* the garage with only some cars in it, for an event (src/hal/vspec_script.cpp, EventGarage): "start" with none, a number: that
+ * car too, "show": from now on only those (how many there are), "off": all again. The next car's place in the garage after i */
+const char *gt4_vspec_eligible(const char *what);
+int gt4_vspec_next_car(void *cars, int i);
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);
 /* this week's sale in the showrooms: a car's price with it (src/game/runtime/vspec_car.c); for a script " (was 14,500)" or

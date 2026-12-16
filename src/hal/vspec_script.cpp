@@ -1678,7 +1678,8 @@ It costs Cr. " + main::menu::MUtility::GetMoneyString(price) + ". Do you wish to
 }
 
 // An event that does not take your car asks whether to go to the garage for another, and the event's page is back once you are
-// in one, or leave the garage. Event, which is never to be seen, says in visible that the garage is open for that.
+// in one, or leave the garage. The garage then has only the cars the event takes: each is loaded from the save, as its tuned
+// parts are only there, and goes through the game's own rules (an event you have won has no rules but the tires, WonAnyCar). Event, which is never to be seen, says in visible that the garage is open for that.
 bool EventGarageLayout(std::string& t)
 {
     return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n")));
@@ -1703,6 +1704,7 @@ bool EventGarage(std::string& d)
     if (!InsertText(now, "onActivate", "cancel change car", riding, { { "context", 0 } }, R"(
             if (GarageRoot::Event.visible) {
                 GarageRoot::Event.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
                 start_page(context, EventHallRoot);
                 return 2;
             }
@@ -1713,9 +1715,39 @@ bool EventGarage(std::string& d)
                 if (openConfirmDialog(context, 1, context.translate(EventInfoDialog, "regulation violated") + "
 Do you wish to get another car from your garage?")) {
                     if (sureNoSuspended(context, 0)) {
-                        GarageRoot::Event.visible = 1;
-                        EventInfoDialog::result = 0;
-                        close(context);
+                        manager = checkGameData(context, 0, nil);
+                        if (manager != nil) {
+                            main::menu::MUtility::GetFormatString("@eligible", "start");
+                            code = extractSubRaceCode(event.race_code);
+                            won = 1;
+                            i = 0;
+                            while (i < code.size) {
+                                if (main::game.race_record.getUnit(code[i]).result != "1") { won = 0; }
+                                i = i + 1;
+                            }
+                            cars = main::game.garage.pickup("all", "all", "all");
+                            i = 0;
+                            while (i < cars.size) {
+                                car = cars[i];
+                                if (main::game.garage.popGarageCar(car.getGarageIndex(), car, manager) == "OK") {
+                                    rules = getViolatedRegulatoin(car, code[0]);
+                                    fits = 1;
+                                    if (rules.violated != nil) {
+                                        if (rules.violated) { fits = 0; }
+                                    }
+                                    if (won) { fits = rules.tiretype == nil; }
+                                    if (fits) { main::menu::MUtility::GetFormatString("@eligible", car.getGarageIndex().toString()); }
+                                }
+                                i = i + 1;
+                            }
+                            if (main::menu::MUtility::GetFormatString("@eligible", "show") == "0") {
+                                openConfirmDialog(context, 2, "None of the cars in your garage can enter this event.");
+                            } else {
+                                GarageRoot::Event.visible = 1;
+                                EventInfoDialog::result = 0;
+                                close(context);
+                            }
+                        }
                     }
                 }
                 return 2;
@@ -1724,12 +1756,13 @@ Do you wish to get another car from your garage?")) {
         !InsertText(now, "onCancel", "trade_game_", 0, { { "context", 0 } }, R"(
             if (Event.visible) {
                 Event.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
                 main::sound.play("cancel");
                 start_page(context, EventHallRoot);
                 return 2;
             }
         )") ||
-        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, "GarageRoot::Event.visible = 0;"))
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
         return false;
     d.swap(now);
     return true;

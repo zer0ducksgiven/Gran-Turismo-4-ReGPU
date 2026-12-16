@@ -254,3 +254,44 @@ const char *gt4_vspec_sale(const char *text)
     }
     return "";
 }
+
+/* The garage opened from an event's page shows the cars that event takes (EventGarage in src/hal/vspec_script.cpp finds them
+ * with the game's own rules). The garage's list and its menus of countries and makers go through the cars with this. */
+int func_00435958(void *cars, int i); /* the next place with a car after i, 1000 past the last */
+static u8 g_vc_shown[1000];
+static s32 g_vc_only;
+
+int gt4_vspec_next_car(void *cars, int i)
+{
+    do
+        i = func_00435958(cars, i);
+    while (g_vc_only && i >= 0 && i < 1000 && !g_vc_shown[i]);
+    return i;
+}
+const char *gt4_vspec_eligible(const char *what)
+{
+    static char text[8];
+    s32 i, n = 0, at = sizeof text - 1;
+    if (*what >= '0' && *what <= '9') {
+        while (*what >= '0' && *what <= '9' && n < 1000)
+            n = n * 10 + (*what++ - '0');
+        if (n < 1000)
+            g_vc_shown[n] = 1;
+        return "";
+    }
+    g_vc_only = what[0] == 's' && what[1] == 'h';
+    if (!g_vc_only) {
+        for (i = 0; i < 1000; i++)
+            g_vc_shown[i] = 0;
+        return "";
+    }
+    for (i = 0; i < 1000; i++)
+        n += g_vc_shown[i];
+    if (n == 0)
+        g_vc_only = 0;
+    text[at] = 0;
+    do
+        text[--at] = (char)('0' + n % 10);
+    while (n /= 10);
+    return text + at;
+}
