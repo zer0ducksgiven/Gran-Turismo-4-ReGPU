@@ -104,3 +104,28 @@ int gt4_vspec_event_won(const char *event)
     }
     return i > 1;
 }
+
+/* The garage (its 1000 records of 0x20 bytes at +8): the car you are in is whole at +0x7D08, with the paint in each of its
+ * three setup sheets (func_00441298), and its record's number at +0x81C8. A record has the paint too, bits 2 to 8 of the
+ * word at +8, which the lists show and the car is made from when the save has no more of it. */
+s32 func_00441298(void *car, s32 paint); /* 0: it has fewer paints */
+
+const char *gt4_vspec_paint(const char *number)
+{
+    char *garage, *car;
+    s32 paint = 0, index;
+    if (!gt4_vspec_on() || !number || *number < '0' || *number > '9' || !g_vc_game)
+        return "0";
+    while (*number >= '0' && *number <= '9' && paint < 0x80)
+        paint = paint * 10 + (*number++ - '0');
+    garage = g_vc_game + 0x348 + 0xB8E8;
+    car = garage + 0x7D08;
+    index = *(s32 *)(garage + 0x81C8);
+    if (*number || paint >= 0x80 || index < 0 || index >= 1000 || !(*(u32 *)(garage + 8 + index * 0x20 + 8) & 1) || !func_00441298(car, paint))
+        return "0";
+    {
+        u32 *record = (u32 *)(garage + 8 + index * 0x20 + 8);
+        *record = (*record & ~(0x7Fu << 2)) | (u32)paint << 2;
+    }
+    return "1";
+}

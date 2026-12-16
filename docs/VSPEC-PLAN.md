@@ -103,7 +103,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | 28 | Dealership discount weeks | M | F3 | Price must match in list, dialog and payment |
 | 29 | Prize-only cars can be bought once earned | **In** | F3 | 29 of the 32 prize cars no GT4 shop has are in their maker's new car showroom, last in the list, at the disc's price, once their event is won or one is in the garage (the licence and mission prizes: only the garage). Not in: the Formula Gran Turismo (its maker has no showroom) and two RX-8 prototypes without a price. The plain Ford GT is always there. GT4_VSPEC_EARNED=1 has them all |
 | 30 | Full Restoration (condition, mileage, engine) | M | F3 | Values are in the save; needs a new shop row |
-| 31 | Repaint at GT Auto | M | F3 | Car colour can be set already; needs a shop page |
+| 31 | Repaint at GT Auto | **In** | F3 | A Paint Shop at GT Auto, 5,000 credits: the wing shop's page with the car's own paints in a row, shown on the car as you go through them. Warns before a special (prize) paint goes, since the shop cannot paint it again. Cars sold in one paint (201 of 722) cannot be repainted. Its scripts are written as text: the small compiler in src/hal/vspec_script.cpp (Compiler, FunctionText, InsertText, AddFunctions) is there for more pages |
 | 32 | Maker and tuner wheels at GT Auto | M | F1 F3 | 1,159 wheel models are on the disc |
 | 33 | Rebalanced licences and missions | S | F1 | Only if wanted: Spec II did it for different physics |
 

@@ -89,11 +89,12 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         s32 rival = !strcmp((const char *)v_s1, "@rivals");
         s32 number = !strcmp((const char *)v_s1, "@number");
         s32 event = !strcmp((const char *)v_s1, "@event");
-        if (about || engine || rival || number || event || !strcmp((const char *)v_s1, "@owned")) {
+        s32 paint = !strcmp((const char *)v_s1, "@paint"); /* with a number: paints the car you are in */
+        if (about || engine || rival || number || event || paint || !strcmp((const char *)v_s1, "@owned")) {
             const char *label;
             func_00312370(buf0, arg2 + 0x4);
             label = (const char *)func_00314AD8(buf0[0]);
-            owned = rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
+            owned = rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : paint ? gt4_vspec_paint(label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
             func_00312318(buf0, 0x2);
         } else {
             func_002FC8C8(buf0, arg2 + 0x4);

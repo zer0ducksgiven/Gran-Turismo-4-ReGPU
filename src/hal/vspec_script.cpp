@@ -21,7 +21,7 @@ extern "C" const char* gt4_vspec_owned(const char* label);
 
 namespace
 {
-enum Op : uint8_t { kArrayPush = 0, kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNilConst = 22, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kVariablePush = 36 };
+enum Op : uint8_t { kArrayPush = 0, kAssign = 1, kAttributePush = 3, kBinaryOperator = 5, kCall = 6, kEval = 8, kFloatConst = 9, kFunctionDefine = 10, kIntConst = 12, kJump = 13, kJumpNotZero = 14, kJumpZero = 15, kLogicalAnd = 18, kLogicalOr = 19, kMethodDefine = 20, kModuleDefine = 21, kNilConst = 22, kNop = 23, kPop = 24, kSetState = 27, kStaticDefine = 28, kStringConst = 29, kTryCatch = 32, kUnaryOperator = 34, kVariablePush = 36 };
 
 // the operands of ops 0..36: u u32, s string, p a u32 count of strings, c code, b u8
 const char* const kOperands[37] = { "u", "", "s", "s", "s", "s", "u", "sp", "", "u", "sc", "ps", "u", "u", "u", "u", "u", "s", "u", "u", "sc", "p", "", "", "", "u", "", "b",
@@ -1232,6 +1232,389 @@ bool EngineOnSheet(std::string& d)
     }, 2);
 }
 
+// Script written as text, for whole pages of ours: statements  a = b;  a.b(c);  if (a) { } else { }  while (a) { }
+// return a;  and in expressions names (with ::), "texts", whole numbers, nil, . [ ] ( ) ! - + == != < > <= >=. A name is the
+// function's own when it is one of its parameters or given a value as a bare name, and the project's otherwise.
+struct Compiler
+{
+    const char* at;
+    uint32_t base = 0;               // where the first line goes in its function
+    uint32_t slots = 0;              // the function's variables so far
+    Lines out;
+    std::vector<std::string> own;    // the function's own names
+    std::vector<std::pair<std::string, uint32_t>> known{}; // a name and its slot
+    bool ok = true;
+
+    void Space()
+    {
+        while (*at == ' ' || *at == '\n')
+            at++;
+    }
+    bool Is(const char* token)
+    {
+        Space();
+        const size_t n = strlen(token);
+        if (strncmp(at, token, n) || (isalpha((unsigned char)*token) && (isalnum((unsigned char)at[n]) || at[n] == '_')))
+            return false;
+        at += n;
+        return true;
+    }
+    void Need(const char* token) { ok = Is(token) && ok; }
+    std::string Word_()
+    {
+        Space();
+        const char* from = at;
+        while (isalnum((unsigned char)*at) || *at == '_')
+            at++;
+        ok = ok && at != from;
+        return std::string(from, at);
+    }
+    void Name()
+    {
+        std::vector<std::string> parts{ Word_() };
+        while (ok && at[0] == ':' && at[1] == ':')
+            at += 2, parts.push_back(Word_());
+        std::string whole, p;
+        for (const std::string& k : parts)
+            p += Text(k), whole += (whole.empty() ? "" : "::") + k;
+        const bool mine = parts.size() == 1 && std::find(own.begin(), own.end(), whole) != own.end();
+        auto i = std::find_if(known.begin(), known.end(), [&](const auto& k) { return k.first == whole; });
+        if (i == known.end())
+            i = known.insert(known.end(), { whole, slots++ });
+        Add(out, { Line(kVariablePush, (mine ? Word(1) + p : Word(uint32_t(parts.size()) + 1) + p + Text(whole)) + Word(i->second)), Line(kEval) });
+    }
+    void Value()
+    {
+        if (Is("!"))
+            return Value(), out.push_back(Line(kUnaryOperator, Text("!")));
+        if (Is("-"))
+            return Value(), out.push_back(Line(kUnaryOperator, Text("-@")));
+        Space();
+        if (Is("nil"))
+            out.push_back(Line(kNilConst));
+        else if (isdigit((unsigned char)*at))
+        {
+            char* end;
+            const long n = strtol(at, &end, 10);
+            const bool whole = *end != '.';
+            out.push_back(whole ? Line(kIntConst, Word(uint32_t(n))) : Line(kFloatConst, Word(Bits(strtof(at, &end)))));
+            at = end;
+        }
+        else if (*at == '"')
+        {
+            const char* from = ++at;
+            while (*at && *at != '"')
+                at++;
+            out.push_back(Line(kStringConst, Text(std::string(from, at))));
+            ok = ok && *at++ == '"';
+        }
+        else if (Is("("))
+            Expression(), Need(")");
+        else
+            Name();
+        while (ok)
+            if (Is("."))
+                Add(out, { Line(kAttributePush, Text(Word_())), Line(kEval) });
+            else if (Is("["))
+                Expression(), Need("]"), Add(out, { Line(kBinaryOperator, Text("[]")), Line(kEval) });
+            else if (Is("("))
+            {
+                uint32_t n = 0;
+                if (!Is(")"))
+                {
+                    do
+                        Expression(), n++;
+                    while (ok && Is(","));
+                    Need(")");
+                }
+                Add(out, { Line(kCall, Word(n)), Line(kEval) });
+            }
+            else
+                break;
+    }
+    void Sum()
+    {
+        Value();
+        while (ok && Is("+"))
+            Value(), out.push_back(Line(kBinaryOperator, Text("+")));
+    }
+    void Expression()
+    {
+        Sum();
+        for (const char* op : { "==", "!=", "<=", ">=", "<", ">" })
+            if (Is(op))
+                return Sum(), out.push_back(Line(kBinaryOperator, Text(op)));
+    }
+    size_t Jump() { return out.push_back({}), out.size() - 1; }
+    void Here(size_t jump, Op op) { out[jump] = Line(op, Word(base + uint32_t(out.size()))); }
+    void Block()
+    {
+        Need("{");
+        while (ok && !Is("}"))
+            ok = *at != 0, Statement();
+    }
+    void Statement()
+    {
+        const std::string leave = Line(kSetState, std::string(1, 1));
+        if (Is("if"))
+        {
+            Need("("), Expression(), Need(")");
+            const size_t no = Jump();
+            Block();
+            if (!Is("else"))
+                return Here(no, kJumpZero);
+            const size_t done = Jump();
+            Here(no, kJumpZero);
+            Block();
+            Here(done, kJump);
+        }
+        else if (Is("while"))
+        {
+            const uint32_t again = base + uint32_t(out.size());
+            Need("("), Expression(), Need(")");
+            const size_t done = Jump();
+            Block();
+            out.push_back(Line(kJump, Word(again)));
+            Here(done, kJumpZero);
+        }
+        else if (Is("return"))
+        {
+            if (!Is(";"))
+                Expression(), Need(";"), out.push_back(Line(kPop));
+            out.push_back(leave);
+        }
+        else
+        {
+            const char* from = at;
+            Space();
+            const std::string name = Word_(); // a bare name that gets a value is the function's own from here on
+            Space();
+            if (*at == '=' && at[1] != '=')
+                own.push_back(name);
+            at = from;
+            Expression();
+            if (Is("="))
+                ok = ok && out.back() == Line(kEval), out.pop_back(), Expression(), out.push_back(Line(kAssign));
+            Need(";");
+            out.push_back(Line(kPop));
+        }
+    }
+    bool All()
+    {
+        for (Space(); ok && *at; Space())
+            Statement();
+        return ok;
+    }
+};
+// a function's definition, from text ({}: the text has a fault)
+std::string FunctionText(const char* name, std::initializer_list<const char*> parameters, const char* text)
+{
+    Compiler c{ text };
+    for (const char* p : parameters)
+        c.own.push_back(p), c.known.emplace_back(p, c.slots++);
+    c.slots++; // the module's
+    if (!c.All())
+        return {};
+    c.out.push_back(Line(kSetState, std::string(1, 1)));
+    return Line(kFunctionDefine, CodeOf(name, parameters, c.slots, c.out));
+}
+// text put in a function of the game's before its instruction at; own: its variables the text uses, with their slots
+bool InsertText(std::string& d, const char* function, const char* known, size_t at, std::vector<std::pair<std::string, uint32_t>> own, const char* text)
+{
+    Function f;
+    if (!Find(d, function, known, f) || at > f.list.size())
+        return false;
+    static Compiler c;
+    uint32_t slots;
+    memcpy(&slots, &d[f.count - 8], 4);
+    c = Compiler{ text, uint32_t(at), slots };
+    for (const auto& [name, slot] : own)
+        c.own.push_back(name), c.known.emplace_back(name, slot);
+    return c.All() && Insert(d, f, at, [](uint32_t, uint32_t) { return c.out; }, c.slots - slots, at == 0 ? false : true);
+}
+// a module's start in the project's own code: where it is, and where its first line goes
+size_t ModuleAt(const std::string& d, const Function& root, std::initializer_list<const char*> path)
+{
+    std::string p = Path(path, 0);
+    p.resize(p.size() - 4); // (no slot)
+    size_t at = 0;
+    while (at < root.list.size() && !(root.list[at].op == kModuleDefine && !d.compare(root.list[at].operands, p.size(), p)))
+        at++;
+    return at;
+}
+bool AddFunctions(std::string& d, std::initializer_list<const char*> path, const Lines& functions, bool newModule, std::initializer_list<const char*> before = {})
+{
+    Function root;
+    if (std::find(functions.begin(), functions.end(), std::string()) != functions.end() || !Find(d, "", "GTmodeProject::WingShopRoot", root))
+        return false;
+    static Lines lines;
+    lines.clear();
+    if (newModule)
+    {
+        std::string p = Path(path, 0);
+        p.resize(p.size() - 4);
+        Add(lines, { Line(kModuleDefine, p), Line(kNop) });
+    }
+    lines.insert(lines.end(), functions.begin(), functions.end());
+    if (newModule)
+        Add(lines, { Line(kNop), Line(kSetState, std::string(1, 0)) });
+    const size_t module = ModuleAt(d, root, newModule ? before : path), at = newModule ? module : module + 2; // (its Nop)
+    return module < root.list.size() && Insert(d, root, at, [](uint32_t, uint32_t) { return lines; }, 0);
+}
+
+// GT Auto paints your car: a fifth thing to choose on its page opens the wing shop's page with a row of the car's own
+// paints in the wings' place, as the showrooms show them. The paints are those the car was sold in.
+const char kWingPack[] = "projects/gtmode/US/WingShopRoot.gpb", kAutoPack[] = "projects/gtmode/US/GTAutoRoot.gpb";
+const char* const kChips[] = { "image/arcade/car/chip_metalic.png", "image/arcade/car/chip_solid.png" };
+bool g_chips = false; // both pages have the pictures of the paints
+
+bool PaintLayout(std::string& t)
+{
+    const std::string images = "image_path0 string {\"" + std::string(kChips[0]) + "\"}\nimage_path1 string {\"" + kChips[1] + "\"}\n";
+    const auto chip = [&](const char* name, const char* box, const std::string& more = {}) { return Node("ColorChipFace", Box(name, box, images + more)); };
+    const std::string label = "scale vector {1 1.1}\nrotate digit {-5}\nskew vector {-10 0}\ntext_color RGBA {0 0 0 255}\nfont string {\"hc_20\"}\nscale_x digit {0.95}\nscale_y digit {0.9}\n"
+                              "shadow digit {2}\nshadow_color RGBA {0 0 0 76}\ntext string {\"Paint Shop\"}\n";
+    const std::string button = Node("Composite", Box("Paint", "540 210 72 110", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {2}\n"
+        "tooltip_key string {\"Paint Shop: Have your car painted in another of its own colors.\"}\n" +
+        Children({ Node("Composite", Box("bg", "-6 8 72 60", "scale vector {1.6 1.6}\n" + Children({ chip("c0", "6 8 12 42"), chip("c1", "22 4 12 42"), chip("c2", "38 0 12 42"), chip("c3", "54 -4 12 42") }))),
+            Node("TextFace", Box("label", "6 92 60 20", label)) })));
+    const std::string row = Node("ScrollBox", Box("Paint", "36 336 572 50", "visible digit {0}\n" +
+        Children({ Node("SelectBox", Box("SelectBox", "0 0 572 50", "has_script digit {1}\nspacing digit {8}\n")) })));
+    const std::string item = Node("Composite", Box("ColItem", "0 32 12 42", Children({ Node("ColorFace", "name string {\"shadow\"}\ncolor [1] {\nRGBA {0 0 0 128}\n}\n"), chip("chip", "-2 -4 12 42") })));
+    const std::string title = Node("TextFace", Box("paint", "0 0 230 42", "visible digit {0}\ntext_color RGBA {255 255 255 255}\nfont string {\"hc_20\"}\nscale_x digit {1.5}\nscale_y digit {1.5}\n"
+        "skew vector {-10 0}\nshadow digit {2}\nshadow_color RGBA {0 0 0 152}\ntext string {\"Paint Shop\"}\n"));
+    std::string now = t;
+    if (!g_chips || !AddChild(now, { "GTAutoRoot" }, button) || !AddChild(now, { "WingShopRoot", "Title" }, title) || !AddChild(now, { "WingShopRoot", "hidden" }, item) ||
+        !AddChild(now, { "WingShopRoot" }, row))
+        return false;
+    t.swap(now);
+    return true;
+}
+bool PaintShop(std::string& d)
+{
+    if (!g_chips)
+        return false;
+    const Lines page{
+        FunctionText("vspecPaintShow", { "context" }, R"(
+            i = Paint::SelectBox.index;
+            CarFace.setColorIndex(i);
+            paint = main::game.garage.riding_car.getColorName(i);
+            if (paint == "-") { paint = ""; }
+            Name.text = paint;
+        )"),
+        FunctionText("vspecPaintOpen", { "context" }, R"(
+            hidden.visible = 0;
+            enterPage(context, WingShopRoot, "GT Auto", 1);
+            WingShopRoot["Common"]["ToolTip"]["tip"].remove();
+            ScrollBox.visible = 0;
+            Title::bg.visible = 0;
+            Title::paint.visible = 1;
+            car = main::game.garage.riding_car;
+            CarFace.car_garage = car;
+            CarFace.action_type = "normal";
+            CarFace.quality_level = 1;
+            CarFace.syncLoading();
+            CarFace.car_model.motion = 1;
+            CarFace.loadModelOptionMotion("image/gtmode/gtauto/wingShop_camera.mot");
+            CarFace.car_model.tx = 0.0;
+            CarFace.car_model.tz = 0.0;
+            CarFace.car_model.ry = 0.0;
+            CarFace.car_model.warp();
+            Price.text = main::menu::MUtility::GetMoneyString(5000);
+            i = 0;
+            count = car.getColorNum();
+            while (i < count) {
+                item = hidden::ColItem.doCopy();
+                item["chip"].setData(car, i);
+                Paint::SelectBox.appendChild(context, item);
+                i = i + 1;
+            }
+            i = car.getColorIndex();
+            if (i >= count) { i = 0; }
+            Paint::SelectBox.index = i;
+            Paint::SelectBox.callFocus(WingShopRoot);
+            vspecPaintShow(context);
+        )"),
+        FunctionText("vspecPaintBuy", { "context" }, R"(
+            i = Paint::SelectBox.index;
+            car = main::game.garage.riding_car;
+            if (i == car.getColorIndex()) {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "Your car is already this color.");
+                return 2;
+            }
+            if (!sureEnoughMoney(context, 5000)) { return 2; }
+            main::sound.play("ok");
+            question = "Do you wish to have your car painted this color?";
+            if (car.getColorIndex() >= car.getColorNum()) {
+                question = "Your car has a special color that GT Auto cannot paint.
+Do you wish to give it up for this one?";
+            }
+            if (openConfirmDialog(context, 1, question)) {
+                if (main::menu::MUtility::GetFormatString("@paint", i.toString()) == "1") {
+                    main::game.incMoney(-5000);
+                    refreshMoney(WingShopRoot);
+                    openConfirmDialog(context, 0, "Your car has been painted.");
+                }
+                start_page(context, GTAutoRoot);
+            }
+            return 2;
+        )") };
+    const Lines list{
+        FunctionText("onValueChanged", { "context", "index" }, "vspecPaintShow(context);"),
+        FunctionText("onActivate", { "context", "event" }, "return vspecPaintBuy(context);"),
+        FunctionText("onCancel", { "context", "event", "item" }, R"(
+            main::sound.play("cancel");
+            start_page(context, GTAutoRoot);
+            return 2;
+        )") };
+    const Lines button{
+        FunctionText("onActivate", { "context" }, R"(
+            if (!sureNoSuspended(context, 0)) { return 2; }
+            if (!main::game.garage.hasRidingCar()) {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "You have no car to paint.");
+                return 2;
+            }
+            car = main::game.garage.riding_car;
+            if (car.getColorNum() < 2) {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "This car only comes in one color.");
+                return 2;
+            }
+            main::sound.play("ok");
+            WingShopRoot::Paint.visible = 1;
+            start_page(context, WingShopRoot);
+            return 2;
+        )") };
+    std::string now = d;
+    if (!InsertText(now, "onInitialize", "WingShopTitle", 0, { { "context", 0 } }, "if (Paint.visible) { vspecPaintOpen(context); return; }") ||
+        !InsertText(now, "onFinalize", "last_tried_wing", 0, { { "context", 0 } }, R"(
+            if (Paint.visible) {
+                Paint::SelectBox.clearChildren(context);
+                Paint.visible = 0;
+                Title::paint.visible = 0;
+                Title::bg.visible = 1;
+                ScrollBox.visible = 1;
+            }
+        )") ||
+        !InsertText(now, "onInitialize", "image/gtmode/gtauto/gtauto_entrance_cam.mot", 0, { { "context", 0 } }, R"(
+            if (main::game.garage.hasRidingCar()) {
+                vspecCar = main::game.garage.riding_car;
+                Paint::bg::c0.setData(vspecCar, 0);
+                Paint::bg::c1.setData(vspecCar, 1);
+                Paint::bg::c2.setData(vspecCar, 2);
+                Paint::bg::c3.setData(vspecCar, 3);
+            }
+        )") ||
+        !AddFunctions(now, { "GTmodeProject", "WingShopRoot" }, page, false) ||
+        !AddFunctions(now, { "GTmodeProject", "WingShopRoot", "Paint", "SelectBox" }, list, true, { "GTmodeProject", "WingShopRoot", "ScrollBox", "SelectBox" }) ||
+        !AddFunctions(now, { "GTmodeProject", "GTAutoRoot", "Paint" }, button, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -1257,6 +1640,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size and length", CareerSortKeys },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size and length", ArcadeSortKeys },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
+    { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },
+    { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop },
     { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar },
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
@@ -1280,18 +1665,32 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
 {
     if (!VspecOn())
         return {};
+    std::vector<VspecVolumeFile> files;
     std::vector<Picture> showroom = Unpack(read(kShowroomPack));
+    const auto put = [](std::vector<Picture>& pack, const Picture& p) {
+        const auto at = std::lower_bound(pack.begin(), pack.end(), p.name, [](const Picture& a, const std::string& b) { return a.name < b; });
+        if (at == pack.end() || at->name != p.name)
+            pack.insert(at, p);
+    };
+    // GT Auto's two pages show paints with the showrooms' pictures
+    std::vector<Picture> wing = Unpack(read(kWingPack)), garage = Unpack(read(kAutoPack));
+    size_t chips = 0;
+    for (const Picture& p : showroom)
+        if (!wing.empty() && !garage.empty() && (p.name == kChips[0] || p.name == kChips[1]))
+            put(wing, p), put(garage, p), chips++;
+    if (g_chips = chips == 2; g_chips)
+        files.push_back({ kWingPack, Pack(wing) }), files.push_back({ kAutoPack, Pack(garage) });
     for (const Picture& p : Unpack(read(kGaragePack)))
         if (p.name == kSheet && !showroom.empty())
         {
-            const auto at = std::lower_bound(showroom.begin(), showroom.end(), p.name, [](const Picture& a, const std::string& b) { return a.name < b; });
-            if (at == showroom.end() || at->name != p.name)
-                showroom.insert(at, p);
+            put(showroom, p);
             g_sheet = true;
-            return { { kShowroomPack, Pack(showroom) } };
+            files.push_back({ kShowroomPack, Pack(showroom) });
+            break;
         }
-    Log("vspec: the showrooms' Description button goes without its picture");
-    return {};
+    if (!g_sheet)
+        Log("vspec: the showrooms' Description button goes without its picture");
+    return files;
 }
 
 bool hal::VspecFile(const char* path, std::string& text)
