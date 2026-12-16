@@ -1180,6 +1180,55 @@ static const char* PageName(const char* page);
 static std::string Friend() { return g.theirs.name[0] ? g.theirs.name : "Your Friend"; }
 static std::string Spaced(const std::string& code) { return code.size() == 6 ? code.substr(0, 3) + " " + code.substr(3) : code; }
 
+// broken near its middle when it is too long for one line of the Session Status pane
+static std::string TwoLines(std::string t)
+{
+    if (t.size() <= 42)
+        return t;
+    if (const size_t stop = t.find(". "); stop != std::string::npos && stop < 42 && t.size() - stop < 44) // (between its sentences)
+        return t.replace(stop + 1, 1, "\n");
+    const size_t before = t.rfind(' ', t.size() / 2), after = t.find(' ', t.size() / 2);
+    const size_t at = before == std::string::npos || (after != std::string::npos && after - t.size() / 2 < t.size() / 2 - before) ? after : before;
+    if (at != std::string::npos)
+        t[at] = '\n';
+    return t;
+}
+// The lobby's player list: row i's name (0), where they are (1) and ping (2). Nonzero: somebody is there. Row 0 is this
+// player, row 1 the other one; the rows after are for sessions of more than two.
+extern "C" int gt4_coop_lobby_player(int i, int what, char* out, int n)
+{
+    std::lock_guard lock(g.m);
+    const CoopLink link = g.state;
+    const bool off = link == CoopLink::Off, linked = link == CoopLink::Linked && Alive();
+    std::string t;
+    int here = 0;
+    if (i == 0)
+    {
+        here = 1;
+        t = what == 0 ? (GetSettings().coopName.empty() ? "You" : GetSettings().coopName) : what == 1 ? (off ? "Not in a Session" : g.role == 1 ? "Session Host" : "Guest") : "";
+    }
+    else if (i == 1 && !off)
+    {
+        here = linked;
+        if (what == 0)
+            t = g.theirs.name[0] ? Friend() : "Your Friend";
+        else if (what == 1)
+        {
+            t = linked ? PageName(g.theirMenu.page) : link == CoopLink::Waiting ? (g.theirs.name[0] ? "Left" : "Not Here Yet") : link == CoopLink::Ended ? "Left" : "Connecting";
+            if (linked && t.empty())
+                t = "In the Session";
+        }
+        else if (linked)
+            t = std::to_string(g.rtt / 3) + " ms";
+    }
+    else if (static const bool crowd = getenv("GT4_COOP_CROWD") != nullptr; crowd && i < 6) // (a test: how a full list looks)
+    {
+        here = 1;
+        t = what == 0 ? std::string("WWWWWWWWWWWW", size_t(i) * 2 + 2) : what == 1 ? "Championship Standings" : "999 ms";
+    }
+    strncpy_s(out, size_t(n), t.c_str(), _TRUNCATE);
+    return here;
+}
 // the words of the page's parts (its order: enum in coop_lobby.c)
 extern "C" void gt4_coop_lobby(int what, char* out, int n)
 {
@@ -1204,23 +1253,18 @@ extern "C" void gt4_coop_lobby(int what, char* out, int n)
             : linked ? "Open a race or an event, and your friend is invited to it."
             : Ticks() - g.stateAt > 12 * 3000 ? "No direct connection so far: one of your routers may be blocking it." : "This can take up to a minute.";
         break;
-    case 2: t = GetSettings().coopName.empty() ? "You" : GetSettings().coopName; break;
-    case 3: t = off ? "Not in a Session" : host ? "Session Host" : "Guest"; break;
-    case 4: t = g.theirs.name[0] && !off ? Friend() : "Your Friend"; break;
-    case 5: t = off ? "Not Here Yet" : linked ? PageName(g.theirMenu.page) : link == CoopLink::Waiting ? (g.theirs.name[0] ? "Left" : "Not Here Yet") : link == CoopLink::Ended ? "Left" : "Connecting";
-        if (linked && t.empty())
-            t = "In the Session";
-        break;
-    case 6: t = linked ? "Connected Directly, " + std::to_string(g.rtt / 3) + " ms" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;
-    case 7: t = off ? "Start Session" : link == CoopLink::Waiting ? "Copy Code" : ""; break;
-    case 8: t = off ? "Join Session" : link == CoopLink::Ended ? "OK" : linked || link == CoopLink::Waiting ? (host ? "End Session" : "Leave") : "Cancel"; break;
-    case 9: t = Spaced(off ? g_codeTyped : g.code); break;
-    case 10: t = GetSettings().coopName; break;
-    case 11: t = off ? "Open a session and get a code for your friend." : "Copy the code, to send it to your friend."; break; // the buttons' help
-    case 12: t = off ? "Join your friend's session with their code." : link == CoopLink::Ended ? "Back to the start." : linked || link == CoopLink::Waiting ? (host ? "Close the session for both of you." : "Leave your friend's session.") : "Stop connecting."; break;
-    case 13: t = linked ? (host ? "End the session with " : "Leave the session with ") + Friend() + "?" : ""; break; // asked before the second button's work
+    case 2: t = linked ? "Connected Directly" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;
+    case 3: t = off ? "Start Session" : link == CoopLink::Waiting ? "Copy Code" : ""; break;
+    case 4: t = off ? "Join Session" : link == CoopLink::Ended ? "OK" : linked || link == CoopLink::Waiting ? (host ? "End Session" : "Leave") : "Cancel"; break;
+    case 5: t = Spaced(off ? g_codeTyped : g.code); break;
+    case 6: t = GetSettings().coopName; break;
+    case 7: t = off ? "Open a session and get a code for your friend." : "Copy the code, to send it to your friend."; break; // the buttons' help
+    case 8: t = off ? "Join your friend's session with their code." : link == CoopLink::Ended ? "Back to the start." : linked || link == CoopLink::Waiting ? (host ? "Close the session for both of you." : "Leave your friend's session.") : "Stop connecting."; break;
+    case 9: t = linked ? (host ? "End the session with " : "Leave the session with ") + Friend() + "?" : ""; break; // asked before the second button's work
     default: break;
     }
+    if (what == 1)
+        t = TwoLines(t);
     strncpy_s(out, size_t(n), t.c_str(), _TRUNCATE);
 }
 // 0 the first button, 1 the second: 1 done, 2 a code must be typed first

@@ -28,6 +28,7 @@ extern void cl_w(char *widget, float v) __asm__("_mWidget__setWindowW");
 
 /* the link's side */
 extern void gt4_coop_lobby(int what, char *out, int n);
+extern int gt4_coop_lobby_player(int i, int what, char *out, int n); /* 0 name, 1 where, 2 ping; nonzero: somebody is there */
 extern int gt4_coop_lobby_press(int second);
 extern int gt4_coop_lobby_free(void);
 extern void gt4_coop_lobby_typed(int mode);
@@ -44,8 +45,9 @@ extern int gt4_coop_keys_typed(void);
 extern int gt4_coop_keys_full(void);
 extern void gt4_coop_keys_text(char *out, int n);
 
-enum { HEADLINE, DETAIL, YOU, YOUR_STATE, FRIEND, FRIEND_STATE, LINK, FIRST, SECOND, CODE, NAME, FIRST_TIP, SECOND_TIP, SURE };
+enum { HEADLINE, DETAIL, LINK, FIRST, SECOND, CODE, NAME, FIRST_TIP, SECOND_TIP, SURE };
 enum { BY_CODE = 1, BY_NAME };
+enum { ROWS = 6 }; /* of the player list (kRows in coop_lobby.cpp) */
 
 static int same(const char *a, const char *b)
 {
@@ -88,11 +90,6 @@ static char *part(char *root, int what)
     char *pane;
     switch (what) {
     case HEADLINE: return member(member(root, "Message"), "line1");
-    case DETAIL: return member(member(root, "Message"), "line2");
-    case YOU: return member(member(member(root, "Players"), "You"), "who");
-    case YOUR_STATE: return member(member(member(root, "Players"), "You"), "doing");
-    case FRIEND: return member(member(member(root, "Players"), "Friend"), "who");
-    case FRIEND_STATE: return member(member(member(root, "Players"), "Friend"), "doing");
     case LINK: return member(member(root, "Players"), "linked");
     default: break;
     }
@@ -116,10 +113,57 @@ static void button_tip(char *root, char *button, const char *words, char *win)
     if (win && cl_focused(win) == button) str_init(&s, words), cl_tip_shown(member(member(root, "ToolTip"), "tip"), &s), str_release(&s);
 }
 
+/* a name too wide for its place is cut, with dots */
+static void set_name(char *face, char *words)
+{
+    float w, h;
+    int n = 0;
+    set_text(face, words);
+    if (!face) return;
+    while (words[n]) n++;
+    for (cl_text_size(face, &w, &h); w > 146.0f && n > 4; n--) {
+        words[n - 4] = words[n - 3] = words[n - 2] = '.', words[n - 1] = 0;
+        set_text(face, words);
+        cl_text_size(face, &w, &h);
+    }
+}
+
+/* the status pane's smaller words, on one line or two */
+static void set_lines(char *pane, char *words)
+{
+    int i = 0;
+    while (words[i] && words[i] != '\n') i++;
+    set_text(member(pane, "line3"), words[i] ? words + i + 1 : "");
+    words[i] = 0;
+    set_text(member(pane, "line2"), words);
+}
+
+static void player_list(char *root, int all)
+{
+    static const char *const parts[] = { "who", "doing", "ping" };
+    static char was[ROWS][3][WORDS];
+    char now[WORDS], name[3] = "P0";
+    char *list = member(root, "Players"), *row;
+    int i, k, here = 0;
+    for (i = 0; i < ROWS; i++) {
+        name[1] = (char)('0' + i);
+        if (!(row = member(list, name))) continue;
+        for (k = 0; k < 3; k++) {
+            here = gt4_coop_lobby_player(i, k, now, sizeof now);
+            if (changed(was[i][k], now) || all) {
+                if (k) set_text(member(row, parts[k]), now);
+                else set_name(member(row, parts[k]), now);
+            }
+        }
+        show(member(row, "icon"), here), show(member(row, "nobody"), !here);
+    }
+}
+
 static void lobby_words(char *root, int all, char *win)
 {
     char now[WORDS];
     int i;
+    player_list(root, all);
     for (i = FIRST_TIP; i <= SECOND_TIP; i++) {
         gt4_coop_lobby(i, now, sizeof now);
         if (changed(shown[i], now) || all) button_tip(root, member(member(root, "Session"), i == FIRST_TIP ? "First" : "Second"), now, win);
@@ -127,7 +171,8 @@ static void lobby_words(char *root, int all, char *win)
     for (i = 0; i <= NAME; i++) {
         gt4_coop_lobby(i, now, sizeof now);
         if (!changed(shown[i], now) && !all) continue;
-        set_text(part(root, i), now);
+        if (i == DETAIL) set_lines(member(root, "Message"), now);
+        else set_text(part(root, i), now);
         if (i == FIRST) { /* (no words: no button) */
             char *pane = member(root, "Session"), *first = member(pane, "First");
             if (!*now && first && I32(first, 0x98) >> 14 & 1 && !all) g_ro_235C80(root, member(pane, "Second"));

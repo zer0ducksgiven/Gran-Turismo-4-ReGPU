@@ -29,6 +29,7 @@ namespace
 constexpr const char* kLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // the codes' (server/coop/src/index.js)
 constexpr const char* kNameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_.";
 constexpr size_t kCodeLength = 6, kNameLength = 12;
+constexpr int kRows = 6, kRowHeight = 46; // of the player list (ROWS in coop_lobby.c). A session holds two players so far
 constexpr const char* kBlue = "112 176 255 255"; // the other player's colour
 constexpr const char* kGold = "255 200 72 255";  // this one's
 bool g_art = false, g_cursorArt = false;
@@ -152,11 +153,14 @@ std::string TextBox(const std::string& name, const char* label, const char* tip,
                                                                              Round("in", Rect(1, 1, 158, 22), "232 232 236 255"),
                                                                              Text("typed", Rect(8, 1, 146, 23), "30 30 34 255", "hm_16", 3, 1, " ") })) }));
 }
-std::string Player(const char* name, int y, const char* color, bool odd)
+// a row of the player list: the helmet in the player's colour, grey while nobody is there
+std::string Player(int i)
 {
-    return Node("Composite", Name(name) + Rect(0, y, 264, 76) +
-                                 Children({ ColorFace("bg", "", { odd ? "144 144 150 183" : "154 154 161 183" }), Picture_("icon", Rect(12, 14, 48, 48), color, "gtmode/course/icon_freerun"),
-                                            Text("who", Rect(72, 10, 186, 28), "0 0 0 255", "hb_24", 3, 0.85, " "), Text("doing", Rect(72, 40, 186, 22), "50 50 53 255", "hm_16", 3, 0.9, " ") }));
+    static const char* const colours[kRows] = { kGold, kBlue, "120 220 120 255", "240 110 100 255", "200 140 240 255", "235 235 235 255" };
+    return Node("Composite", Name(("P" + std::to_string(i)).c_str()) + Rect(0, 20 + i * kRowHeight, 264, kRowHeight) +
+                                 Children({ ColorFace("bg", "", { i & 1 ? "144 144 150 183" : "154 154 161 183" }), Picture_("nobody", Rect(10, 7, 32, 32), "128 128 134 70", "gtmode/course/icon_freerun"),
+                                            Picture_("icon", Rect(10, 7, 32, 32), colours[i], "gtmode/course/icon_freerun"), Text("who", Rect(52, 3, 150, 23), "0 0 0 255", "hb_24", 3, 0.75, " "),
+                                            Text("doing", Rect(52, 24, 206, 18), "50 50 53 255", "hm_16", 3, 0.85, " "), Text("ping", Rect(196, 4, 60, 22), "50 50 53 255", "hm_16", 5, 0.8, " ") }));
 }
 std::string Pane(const char* name, const std::string& title, int x, int y, int w, int h, std::vector<std::string> in)
 {
@@ -183,12 +187,15 @@ std::string ToolTip()
 std::string LobbyPage()
 {
     std::vector<std::string> in = Backdrop("Co-op");
-    in.push_back(Pane("Message", "Session Status", 20, 298, 600, 104,
-                      { ColorFace("bg", Rect(0, 20, 600, 84), { "154 154 161 183" }), Text("line1", Rect(12, 26, 576, 34), "0 0 0 255", "hb_24", -1, 0.95, " "),
-                        Text("line2", Rect(12, 62, 576, 34), "50 50 53 255", "hm_16", -1, 0.9, " ") }));
-    in.push_back(Pane("Players", "Players", 20, 78, 264, 204,
-                      { Player("You", 20, kGold, false), Player("Friend", 96, kBlue, true), ColorFace("foot", Rect(0, 172, 264, 32), { "171 171 178 205" }),
-                        Text("linked", Rect(12, 172, 240, 32), "50 50 53 255", "hm_16", -1, 0.85, " ") }));
+    in.push_back(Pane("Message", "Session Status", 300, 298, 320, 104,
+                      { ColorFace("bg", Rect(0, 20, 320, 84), { "154 154 161 183" }), Text("line1", Rect(8, 26, 304, 28), "0 0 0 255", "hb_24", -1, 0.75, " "),
+                        Text("line2", Rect(8, 54, 304, 22), "50 50 53 255", "hm_16", -1, 0.85, " "), Text("line3", Rect(8, 74, 304, 22), "50 50 53 255", "hm_16", -1, 0.85, " ") })); // (a face shows one line)
+    std::vector<std::string> players;
+    for (int i = 0; i < kRows; i++)
+        players.push_back(Player(i));
+    players.push_back(ColorFace("foot", Rect(0, 20 + kRows * kRowHeight, 264, 28), { "171 171 178 205" }));
+    players.push_back(Text("linked", Rect(12, 20 + kRows * kRowHeight, 240, 28), "50 50 53 255", "hm_16", -1, 0.85, " "));
+    in.push_back(Pane("Players", "Players", 20, 78, 264, 48 + kRows * kRowHeight, players));
     in.push_back(Pane("Session", "Session Setup", 300, 78, 320, 204,
                       { Round("Foot", Rect(0, 148, 320, 56), "171 171 178 205"), Button("First", "Start Session", "Open a session and get a code for your friend.", 14, 160, 144), Button("Second", "Join Session", "Join your friend's session with their code.", 162, 160, 144),
                         OptionRow("Pointer", "Friend's Pointer", "Show your friend's pointer when you are both on the same screen.", { "Show", "Hide" }, 3, 116),

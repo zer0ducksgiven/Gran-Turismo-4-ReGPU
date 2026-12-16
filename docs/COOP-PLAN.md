@@ -230,3 +230,7 @@ where they are. The map's script sees Enter first, so a place without a script h
 Tests: `GT4_COOP_CODE=file` has the lobby write its code there, and `~` typed at the keyboard (`GT4_INPUT`,
 `38:text=~`) types it. An invitation is answered with Select, then OK.
 Messages are version 7 since Track Meets: test build 5 does not connect to earlier ones.
+
+The player list has six rows (`kRows` in coop_lobby.cpp, `ROWS` in coop_lobby.c), each with a helmet in its own colour,
+name, place and ping, filled by `gt4_coop_lobby_player(row, ...)`. Sessions still hold two; more players are planned (user,
+16 December), and then only that function has to name them for the list. `GT4_COOP_CROWD=1` fills the empty rows, to see a full one.
