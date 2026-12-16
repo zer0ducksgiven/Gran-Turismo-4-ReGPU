@@ -209,4 +209,24 @@ the track, the rivals and the number the field is picked with, so both event pag
 starter's copy also set its picked rivals after the fields were exchanged, over the guest's car; they come first now.
 The guest's car needs dirt or snow tyres where the track does. Messages are version 6: both need the same build.
 Test: `GT4_COOP_OPEN=6:family@nurburgring@today_g_85+...` (track, up to five car codes).
-Practice, Track Meet and Photo Drive run their own modes and are not shared: no invitation goes out.
+Photo Drive runs its own mode and is not shared: no invitation goes out. Track Meets and championships are shared since (below).
+
+### The lobby in the game (16 December 2026)
+
+Sessions are set up on a page of GT4's own: the Co-op place on the world map (`Coop` in the GT Mode project) opens
+`CoopRoot`, and its text boxes open `CoopKeyRoot`, the disc's own name keyboard. The widgets are written into the menu
+projects as they are read (`src/hal/coop_lobby.cpp`, with `menu_text.h`) and worked from `src/game/runtime/coop_lobby.c`;
+the words and what the buttons do are in `coop_net.cpp` (`gt4_coop_lobby`, `gt4_coop_lobby_press`). The pages' pictures
+come from the player's disc at run time (`CoopArt`): nothing of it is in the repository. The blue pointer is the disc's
+gold one with red and blue exchanged.
+
+The strip, the notices and the friend's pointer are widgets of the cursor's project. The window draws only the pointer
+itself from there, so `gt4_coop_overlay` (called by `ui_rootwindow.c`) draws the others. On the pages before and after a
+race the strip is at the top, as the icons are at the bottom.
+
+Places on the map are reached by the arrows through a grid of their own (`navigate_source`, `navigate_target`), not by
+where they are. The map's script sees Enter first, so a place without a script handler needs `gt4_coop_map_key`.
+
+Tests: `GT4_COOP_CODE=file` has the lobby write its code there, and `~` typed at the keyboard (`GT4_INPUT`,
+`38:text=~`) types it. An invitation is answered with Select, then OK.
+Messages are version 7 since Track Meets: test build 5 does not connect to earlier ones.
