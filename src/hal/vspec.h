@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,8 @@ namespace hal
 {
 // gt4.ini vspec (GT4_VSPEC overrides it): the Vspec rules and tables, read once at the start
 bool VspecOn();
+// a table of the disc with Vspec's edits to its rows (not its new rows): the rows' names and what is in them, by key
+bool VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // The script or layout at path with Vspec's changes in; false when it has none, or the file is not as expected
 bool VspecFile(const char* path, std::string& text);
 // Vspec's changes to the option screen's project, which src/hal/regpu_menu.cpp serves itself

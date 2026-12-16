@@ -436,6 +436,27 @@ bool hal::VspecOn()
 }
 extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
 
+bool hal::VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows)
+{
+    const std::string path = std::string(kDir) + table;
+    const Bytes n = DiscVolumeFile((path + ".idi").c_str()), d = DiscVolumeFile((path + ".dbt").c_str());
+    Names read;
+    Table t;
+    if (!ReadNames(n.data(), n.size(), read) || !ReadTable(d.data(), d.size(), t))
+        return false;
+    names.clear();
+    names.insert(read.begin(), read.end());
+    rows = std::move(t.rows);
+    std::lock_guard guard(g_lock);
+    for (const Edit& e : Get().edits)
+        if (const auto name = names.find(e.name); e.table == table && e.from.empty() && name != names.end())
+            if (const auto row = rows.find(name->second); row != rows.end())
+                for (const Set& x : e.sets)
+                    if (x.offset + x.bytes <= t.size)
+                        memcpy(&row->second[x.offset], &x.value, x.bytes);
+    return true;
+}
+
 // "14 cars (12 of 721)": the garage's cars, and how many different ones of all there are
 extern "C" void gt4_vspec_cars_text(char* out, int size, int count, int different, int all)
 {

@@ -111,7 +111,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
 | 34 | Prize car randomizer | **In** | F2 | Options, ReGPU, Enhancements: Prize cars, Original or Shuffle 1 to 10 (gt4.ini prize_shuffle takes any number). The 144 events' cars are dealt out again: the same number gives the same list, every car can still be won, none stays at its own event. Takes effect on leaving the Options. Event pages, the prize screen and the earned cars on sale (29) follow it. Licence, mission and completion prizes stay |
-| 35 | Track randomizer | M | F1 F2 | Swap course by pool; check grid, laps and entry rules |
+| 35 | Track randomizer | **In** | F1 | Options, ReGPU, Enhancements: Event tracks, Original or Shuffle 1 to 10 (gt4.ini track_shuffle takes any number). The 447 races of the events are dealt GT4's 59 tarmac circuits for six cars, each used 7 or 8 times: the same number gives the same tracks, no race keeps its own, no event goes to one place twice, and the laps change so that a race is 0.67 to 1.6 times as long as it was. Takes effect on leaving the Options; event pages, previews, championships and replays follow. Keep their tracks: the endurance races and special conditions (named after them), Like the Wind, licences, missions, practice. Real Circuit Tours stays on real circuits (src/hal/vspec_tracks.cpp) |
 | 36 | Event Synthesizer | L | F2 F3 | Builds on our race set-up code; the screens are most of it |
 | 37 | Its extras: mixed-class AI, 2-car races, Las Vegas drag | M | F2 | After 36 |
 | 38 | 15+ new events | L | F1 F2 F3 | Rows are easy; event lists, flyers and saved results are not |

@@ -21,5 +21,8 @@ extern "C" s32 SPEC_DATABASE__DatabaseStorage__getRow_2(struct func_00443F00_a0 
     if (gt4port_disc_cars && (idx == 6 || idx == 7 || idx == 10 || idx == 12)) {
         gt4_vspec_disc_car_row((unsigned)idx, (unsigned)arg1, (void *)arg3);
     }
+    if (idx == 35 && result) {
+        gt4_vspec_race_row((unsigned)arg1, (void *)arg3);
+    }
     return result;
 }
