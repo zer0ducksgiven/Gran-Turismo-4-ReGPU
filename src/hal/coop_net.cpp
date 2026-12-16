@@ -892,6 +892,8 @@ void Run()
 
 void Start()
 {
+    if (!GetSettings().coop)
+        return;
     if (const char* sim = getenv("GT4_COOP_SIM"))
         sscanf_s(sim, "%d,%d,%d", &g.delay, &g.jitter, &g.loss);
     if (const char* cut = getenv("GT4_COOP_CUT"))

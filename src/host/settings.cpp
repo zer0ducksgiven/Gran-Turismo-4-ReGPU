@@ -193,6 +193,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "coop_name") s.coopName = value.substr(0, 12);
         else if (key == "coop_invitations") s.coopJoin = value == "join";
+        else if (key == "coop") s.coop = ParseBool(value);
         else if (key == "coop_pointer") s.coopPointer = ParseBool(value);
         else if (key == "coop_names") s.coopNames = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);

@@ -141,6 +141,8 @@ struct Settings
     // co-op (the lobby on GT Mode's map sets these): coop_name, what the other player sees this one called;
     // coop_invitations = ask | join; coop_pointer, the other player's pointer shown in the menus;
     // coop_names, the other players' names above their cars in a race
+    // coop = false (the launcher's switch): no co-op at all, no place on the map and no connections
+    bool coop = true;
     std::string coopName;
     bool coopJoin = false, coopPointer = true, coopNames = true;
     ChaseCamSettings chase;

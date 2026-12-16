@@ -261,6 +261,8 @@ std::string CursorWidgets(int& count)
 
 void CoopArt()
 {
+    if (!GetSettings().coop) // (without its pictures the pages stay as the disc has them: no way in)
+        return Log("co-op: switched off");
     using hal::DiscVolumeUnpacked;
     Pictures page, cursor;
     const std::vector<uint8_t> option = DiscVolumeUnpacked("projects/option/US/RaceRoot.gpb"), keys = DiscVolumeUnpacked("projects/labomode/US/EntryRoot.gpb"),

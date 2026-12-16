@@ -274,3 +274,9 @@ the cars in the high frame rate's in-between pictures too. The HUD draws them fi
 (`func_0039F698`). They fade from 130 m to nothing at 260 m, and below 6 m; a name behind another is lifted over it. They are not
 hidden by scenery. The pictures are made by `src/hal/coop_names.cpp` and drawn through a TEX0 with PSM 0x3F, as the race
 gauges' are: its TW and TH must be the picture's real size, or nothing shows.
+
+### Switching co-op off (16 December 2026)
+
+`coop = false` in gt4.ini (the launcher: Enhancements, Co-op; on by default) leaves co-op out. `CoopArt` makes none of the
+menus' pictures, so the map and the pointer's project stay as the disc has them and there is no way in; `Start` in
+`coop_net.cpp` opens no link; and the game's memory is not enlarged for the guests' cars.

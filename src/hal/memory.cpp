@@ -29,11 +29,9 @@ struct View
 // the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
 // (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
 // game process through GT4_GUEST_RAM_MB.
-uint32_t GridCarsEarly()
+// A line of gt4.ini before the settings are read: false when it is not there
+bool IniEarly(const char* key, char (&value)[32])
 {
-    char buf[32];
-    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
-        return strtoul(buf, nullptr, 10);
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
     {
@@ -43,7 +41,7 @@ uint32_t GridCarsEarly()
     }
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE)
-        return 6;
+        return false;
     char text[16384];
     DWORD got = 0;
     ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
@@ -53,11 +51,31 @@ uint32_t GridCarsEarly()
     {
         while (*line == ' ' || *line == '\t')
             line++;
-        if (!strncmp(line, "grid_cars", 9))
-            if (const char* eq = strchr(line, '='))
-                return strtoul(eq + 1, nullptr, 10);
+        const size_t n = strlen(key);
+        if (strncmp(line, key, n) || (line[n] != ' ' && line[n] != '\t' && line[n] != '='))
+            continue;
+        if (const char* eq = strchr(line, '='))
+        {
+            strncpy_s(value, eq + 1 + strspn(eq + 1, " \t"), _TRUNCATE);
+            return true;
+        }
     }
+    return false;
+}
+uint32_t GridCarsEarly()
+{
+    char buf[32];
+    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)) || IniEarly("grid_cars", buf))
+        return strtoul(buf, nullptr, 10);
     return 6;
+}
+uint32_t CoopGuestsEarly() // the co-op guests' cars; none with co-op switched off
+{
+    char buf[32];
+    if (!IniEarly("coop", buf))
+        return 5;
+    buf[strcspn(buf, " \t")] = 0;
+    return !strcmp(buf, "true") || !strcmp(buf, "1") || !strcmp(buf, "yes") || !strcmp(buf, "on") ? 5 : 0; // (as settings.cpp reads it)
 }
 
 uint32_t g_ramSize = 0;
@@ -97,7 +115,7 @@ uint32_t GuestRamSize()
         if (GetEnvironmentVariableA("GT4_GUEST_RAM_MB", buf, sizeof(buf)))
             mb = strtoul(buf, nullptr, 10);
     }
-    else if (const uint32_t cars = GridCarsEarly() + 5; cars > 8) // (+ 5: the co-op guests')
+    else if (const uint32_t cars = GridCarsEarly() + CoopGuestsEarly(); cars > 8)
         mb = 32 + ((std::min(cars, 32u) - 8) * 2 + 15) / 16 * 16; // 2 MB a car past eight, in 16 MB steps
     if (mb < 32 || mb > 128)
         mb = 32;
