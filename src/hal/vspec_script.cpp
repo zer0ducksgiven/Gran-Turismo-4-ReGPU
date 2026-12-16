@@ -13,6 +13,7 @@
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
 #include "host/log.h"
+#include "host/settings.h"
 
 // the game's side (src/game/runtime/vspec_car.c)
 extern "C" int gt4_vspec_event_won(const char* event);
@@ -373,52 +374,146 @@ bool Sell(std::string& d, const std::string& maker, const char* label, const cha
 // The Ford GT without stripes in Ford's new car showroom, after the striped one (GT4 only gives it as a prize)
 bool PlainFordGT(std::string& d) { return Sell(d, "ford", "ford_gt_no_stripe_05", "ford_gt_05"); }
 
+// The prizes (PresentData): lists of strings, one a prize. Here the places of their strings in the script
+struct Prizes
+{
+    std::vector<size_t> condition, detail, content, content2;
+};
+std::string StringAt(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
+bool ReadPrizes(const std::string& d, Prizes& p)
+{
+    Function f;
+    if (!Find(d, "", "PresentData", f))
+        return false;
+    const std::pair<const char*, std::vector<size_t>*> lists[] = { { "condition_carlist", &p.condition }, { "detail_carlist", &p.detail },
+        { "content_carlist", &p.content }, { "content2_carlist", &p.content2 } };
+    std::vector<size_t>* list = nullptr;
+    bool here = false;
+    for (const Instruction& i : f.list)
+        if (i.op == kStaticDefine)
+        {
+            const std::string name = StringAt(d, i.operands);
+            here |= name == "condition_carnum"; // the module's first
+            list = nullptr;
+            for (const auto& [n, l] : lists)
+                if (here && name == n && l->empty())
+                    list = l;
+        }
+        else if (i.op == kStringConst && list)
+            list->push_back(i.operands);
+    const size_t n = p.condition.size();
+    return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
+}
+
+// gt4.ini prize_shuffle (GT4_VSPEC_PRIZES overrides it): the cars the events give, dealt out again by that number. The
+// same number always gives the same list, every car can still be won, and no event keeps its own. A number after a car
+// is its colour and goes with it, a word (ending) belongs to the event. Licences, missions and the rest keep theirs
+uint32_t PrizeShuffle()
+{
+    const char* e = getenv("GT4_VSPEC_PRIZES");
+    return e ? uint32_t(strtoul(e, nullptr, 10)) : GetSettings().prizeShuffle;
+}
+bool ShufflePrizes(std::string& d)
+{
+    const uint32_t seed = PrizeShuffle();
+    if (!seed)
+        return true;
+    Prizes p;
+    if (!ReadPrizes(d, p))
+        return false;
+    std::vector<size_t> rows;
+    for (size_t i = 0; i < p.condition.size(); i++)
+        if (StringAt(d, p.condition[i]) == "win")
+            rows.push_back(i);
+    std::vector<size_t> from = rows;
+    uint64_t state = seed;
+    for (size_t i = from.size(); i-- > 1;) // (one cycle through them all: none stays)
+    {
+        uint64_t z = state += 0x9E3779B97F4A7C15;
+        z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
+        z = (z ^ z >> 27) * 0x94D049BB133111EB;
+        std::swap(from[i], from[size_t((z ^ z >> 31) % i)]);
+    }
+    const auto colour = [&](size_t row) {
+        const std::string c = StringAt(d, p.content2[row]);
+        return !c.empty() && c.find_first_not_of("0123456789") == std::string::npos ? c : std::string();
+    };
+    for (size_t i = 0; i < rows.size(); i++) // a row has room for a colour or a word: a coloured car goes on to another event
+        if (colour(rows[i]).empty() && StringAt(d, p.content2[rows[i]]) != "-" && !colour(from[i]).empty())
+            for (size_t j = 0; j < rows.size(); j++)
+                if (j != i && colour(from[j]).empty() && from[j] != rows[i] && from[i] != rows[j] && (StringAt(d, p.content2[rows[j]]) == "-" || !colour(rows[j]).empty()))
+                {
+                    std::swap(from[i], from[j]);
+                    break;
+                }
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (size_t i = 0; i < rows.size(); i++)
+    {
+        now.emplace_back(p.content[rows[i]], StringAt(d, p.content[from[i]]));
+        const std::string own = colour(rows[i]), its = colour(from[i]);
+        if (!its.empty() || !own.empty())
+            now.emplace_back(p.content2[rows[i]], its.empty() ? "-" : its);
+    }
+    std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
+    for (const auto& [at, text] : now)
+        d.replace(at, 2 + StringAt(d, at).size(), Text(text));
+    Log("vspec: prize cars shuffled: number %u, %zu events", seed, rows.size());
+    return true;
+}
+
 // The prize cars that no shop of GT4's has are in their maker's new car showroom once you have earned one: its event is won
 // (src/game/runtime/vspec_car.c) or one is in the garage. The game reads this file each time it comes back to GT Mode.
 // Not here: the Formula Gran Turismo, which has no maker with a showroom, and two RX-8 prototypes without a price.
 // GT4_VSPEC_EARNED=1 has them all, for tests
 struct PrizeForSale
 {
-    const char *maker, *label, *event;
+    const char *maker, *label;
 };
 constexpr PrizeForSale kPrizesForSale[] = {
-    { "mazda", "_110s_67", "jp_mazda_rotary_0000" },
-    { "volvo", "_240_glt_estate_88", "eureuro_hatch_0500" },
-    { "nissan", "_350z_lm_us_02", "jprjapan_0500" },
-    { "toyota", "altezza_lm_race_00", "jp_toyota_altezza_0000" },
-    { "chevrolet", "camaro_race_00", "usrstar_0000" },
-    { "chevrolet", "corvette_z06_race_63", "us_chev_corvette_0000" },
-    { "mitsubishi", "cz3_tar_wrc_01", "rh_grandcanyon_n_0000" },
-    { "lotus", "elise_type72_01", "uk_lotus_elise_0500" },
-    { "ford", "escort_wrc_98", "rh_tahiti_maze_n_0000" },
-    { "ford", "ford_gt_concept_gulf_02", "en_infinion_alms_0000" },
-    { "ford", "ford_gt_lm_sp2_04", "pr_gtworld_1000" },
-    { "mitsubishi", "fto_lm_race_00", "en_r246_300_0000" },
-    { "nissan", "gtr_concept_lm_01", "ex_dream_1000" },
-    { "subaru", "impreza_lm_race_00", "jp_subaru_4wd_0500" },
-    { "mg_mini", "mgf_vvc_97", "uk_mg_0000" },
-    { "mazda", "murao_rx7_03", "pr_turbo_0000" },
-    { "honda", "nsx_r_proto_lm_01", "en_ssw150_0000" },
-    { "honda", "nsx_r_proto_lm_road_01", "en_motegi8h_0000" },
-    { "nissan", "r34_gtr_v_gtcolor_01", "" }, // a licence's
-    { "nissan", "r34_gtr_v_gtcolor_pc_01", "ex_real_circuit_0000" },
-    { "ford", "rs200_84", "rh_grandcanyon_e_0000" },
-    { "toyota", "rsc_tmv_lm_01", "rh_capri_e_0000" },
-    { "mazda", "rx7_lm_race_00", "en_roadster4h_0000" },
-    { "mazda", "rx8_lm_01", "jp_mazda_rx8_0500" },
-    { "nissan", "sileighty_xx", "jp_nissan_silvia_0000" },
-    { "daihatsu", "storia_x4_98", "jp_daihatsu_copen_0000" },
-    { "nissan", "stream_z_04", "pr_tuning_0500" },
-    { "jaguar", "xj220_gt_race_92", "eureurope_0500" },
-    { "pagani", "zonda_race_00", "" }, // the missions'
+    { "mazda", "_110s_67" },
+    { "volvo", "_240_glt_estate_88" },
+    { "nissan", "_350z_lm_us_02" },
+    { "toyota", "altezza_lm_race_00" },
+    { "chevrolet", "camaro_race_00" },
+    { "chevrolet", "corvette_z06_race_63" },
+    { "mitsubishi", "cz3_tar_wrc_01" },
+    { "lotus", "elise_type72_01" },
+    { "ford", "escort_wrc_98" },
+    { "ford", "ford_gt_concept_gulf_02" },
+    { "ford", "ford_gt_lm_sp2_04" },
+    { "mitsubishi", "fto_lm_race_00" },
+    { "nissan", "gtr_concept_lm_01" },
+    { "subaru", "impreza_lm_race_00" },
+    { "mg_mini", "mgf_vvc_97" },
+    { "mazda", "murao_rx7_03" },
+    { "honda", "nsx_r_proto_lm_01" },
+    { "honda", "nsx_r_proto_lm_road_01" },
+    { "nissan", "r34_gtr_v_gtcolor_01" },
+    { "nissan", "r34_gtr_v_gtcolor_pc_01" },
+    { "ford", "rs200_84" },
+    { "toyota", "rsc_tmv_lm_01" },
+    { "mazda", "rx7_lm_race_00" },
+    { "mazda", "rx8_lm_01" },
+    { "nissan", "sileighty_xx" },
+    { "daihatsu", "storia_x4_98" },
+    { "nissan", "stream_z_04" },
+    { "jaguar", "xj220_gt_race_92" },
+    { "pagani", "zonda_race_00" },
 };
 bool EarnedPrizes(std::string& d)
 {
     const char* e = getenv("GT4_VSPEC_EARNED");
     const bool all = e && e[0] == '1';
+    Prizes prizes;
+    if (!ReadPrizes(d, prizes))
+        return false;
+    std::vector<std::string> won; // the cars of the events won, as they are dealt out now
+    for (size_t i = 0; i < prizes.condition.size(); i++)
+        if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(StringAt(d, prizes.detail[i]).c_str()))
+            won.push_back(StringAt(d, prizes.content[i]));
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
-        if (all || gt4_vspec_event_won(p.event) || *gt4_vspec_owned(p.label))
+        if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(p.label))
         {
             if (!Sell(d, p.maker, p.label))
                 return false;
@@ -1170,6 +1265,7 @@ constexpr Patch kPatches[] = {
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
+    { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes },
     { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes },
 };
 

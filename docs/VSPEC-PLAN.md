@@ -110,7 +110,7 @@ Size, as a judgement and not a measurement: **Done** · **S** up to a day · **M
 ### New things to race
 | # | Feature | Size | Needs | Notes |
 |---|---|---|---|---|
-| 34 | Prize car randomizer | M | F2 | Same car for the same seed; hook where the prize is given |
+| 34 | Prize car randomizer | **In** | F2 | Options, ReGPU, Enhancements: Prize cars, Original or Shuffle 1 to 10 (gt4.ini prize_shuffle takes any number). The 144 events' cars are dealt out again: the same number gives the same list, every car can still be won, none stays at its own event. Takes effect on leaving the Options. Event pages, the prize screen and the earned cars on sale (29) follow it. Licence, mission and completion prizes stay |
 | 35 | Track randomizer | M | F1 F2 | Swap course by pool; check grid, laps and entry rules |
 | 36 | Event Synthesizer | L | F2 F3 | Builds on our race set-up code; the screens are most of it |
 | 37 | Its extras: mixed-class AI, 2-car races, Las Vegas drag | M | F2 | After 36 |

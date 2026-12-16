@@ -63,7 +63,8 @@ template <int I> Row HudRow(const char* label, const char* tip)
 
 const std::vector<Page>& Pages()
 {
-    static const std::vector<Page> pages{
+    static const std::vector<Page> pages = [] {
+    std::vector<Page> all{
         { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Color",
           {
               { "Display mode", "A window, or the whole screen.", "fullscreen", [] { return double(PresenterIsFullscreen()); },
@@ -101,6 +102,10 @@ const std::vector<Page>& Pages()
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
               { "Vspec", "New rules and events for GT Mode. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
+              { "Prize cars", "The cars events give. Each shuffle deals them out in its own way.", "prize_shuffle", [] { return double(S().prizeShuffle); },
+                [](double v) { S().prizeShuffle = uint32_t(v); },
+                { { "Original", 0, "0" }, { "Shuffle 1", 1, "1" }, { "Shuffle 2", 2, "2" }, { "Shuffle 3", 3, "3" }, { "Shuffle 4", 4, "4" }, { "Shuffle 5", 5, "5" },
+                  { "Shuffle 6", 6, "6" }, { "Shuffle 7", 7, "7" }, { "Shuffle 8", 8, "8" }, { "Shuffle 9", 9, "9" }, { "Shuffle 10", 10, "10" } } },
           } },
         { "RegpuRace", "Races", "Bigger grids, longer races, race starts, driving aids and physics.", "Race",
           {
@@ -180,6 +185,11 @@ const std::vector<Page>& Pages()
                 [](double v) { S().showroomRotate = v != 0; }, kOnOff },
           } },
     };
+    if (!hal::VspecOn()) // Vspec's own rows
+        for (Page& p : all)
+            std::erase_if(p.rows, [](const Row& r) { return !strcmp(r.key, "prize_shuffle"); });
+    return all;
+    }();
     return pages;
 }
 
