@@ -197,7 +197,7 @@ cars on autodrive, render scale 1. How far a followed car was from where its new
 It connected, and races were shared and won. Then the guest's car was refused ("a car this game does not know") after
 a tuning shop visit, with thousands of HP on its page. Not a co-op fault: the shop's part setters took the 64-bit part
 id as 32 bits, so the id lost its table and named a row of the car table. Turbo kits (2,219 of 2,260 gave wild powers,
-25,943 PS at most), suspension, transmissions, brake controllers and two more kinds, in every build up to 0.7.0; wheels
+25,943 PS at most), transmissions, LSDs, brake controllers, nitrous and ASM, in every build up to 0.7.0; wheels
 and wings bought by name lost theirs too. Fixed in eight functions, and a damaged car is mended when it is looked at
 (`func_00441248`). `GT4_PART_TEST=1` fits every part to all 722 cars and checks the id, the power, the co-op check and
 the mending; `GT4_PART_HURT=1` damages the player's car as the old builds did.
