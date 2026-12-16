@@ -26,6 +26,13 @@ const char *gt4_vspec_owned_text(int count);
 int gt4_vspec_event_won(const char *event);
 /* the car you are in gets its paint of that number, written as text: "1", or "0" where it has no such paint */
 const char *gt4_vspec_paint(const char *number);
+/* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
+const char *gt4_vspec_restore(const char *what);
+/* this week's sale in the showrooms: a car's price with it (src/game/runtime/vspec_car.c); for a script " (was 14,500)" or
+ * "" for a car's label, "1" or "" for a maker's name as in the car lists, and the makers' names for "". (No % in it: the
+ * game's texts are formats) */
+int gt4_vspec_sale_price(const char *label, int price);
+const char *gt4_vspec_sale(const char *text);
 /* car makers' wheels: what is "logo", "maker" or "s" with a maker's number as text, "car" or "name" with a wheel; "" when there is none */
 const char *gt4_vspec_wheel(const char *what, const char *text);
 /* for a script: what Vspec says about the car of that label (src/hal/vspec_about.h), else "" */

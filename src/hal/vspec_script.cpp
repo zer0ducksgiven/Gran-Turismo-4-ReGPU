@@ -200,6 +200,7 @@ bool SetCode(std::string& d, const char* function, const char* known, Op op, uin
     return true;
 }
 
+constexpr uint32_t kStack = 16; // enough values for any line of ours
 // lines put in a function before its instruction at, jumps moved to match; slot is the first of own variable slots
 // for them (a function's u32 before the one before its instruction count says how many it has), and lines() gets it
 // (a jump to at goes past them, or with reached to them)
@@ -224,7 +225,11 @@ bool Insert(std::string& d, const Function& f, size_t at, std::vector<std::strin
         bytes += l;
     d.insert(at < f.list.size() ? f.list[at].operands - 5 : f.end, bytes);
     const uint32_t count = uint32_t(f.list.size()) + n, more = slots + own;
+    uint32_t stack; // the most values the function has waiting at once: the game gives it room for that many and no more
+    memcpy(&stack, &d[f.count - 4], 4);
+    stack += kStack;
     memcpy(&d[f.count], &count, 4);
+    memcpy(&d[f.count - 4], &stack, 4);
     memcpy(&d[f.count - 8], &more, 4);
     return true;
 }
@@ -971,7 +976,7 @@ std::string CodeOf(const char* name, std::initializer_list<const char*> paramete
     std::string c = Text(name) + Text("vspec") + Word(uint32_t(parameters.size()));
     for (const char* p : parameters)
         c += Text(p);
-    c += Word(slots) + Word(16) + Word(uint32_t(lines.size()));
+    c += Word(slots) + Word(2 * kStack) + Word(uint32_t(lines.size()));
     for (const std::string& l : lines)
         c += l;
     return c;
@@ -1625,6 +1630,148 @@ Do you wish to give it up for this one?";
     return true;
 }
 
+// GT Auto's Full Restoration: the car as it left the factory, for a quarter of its price (gt4_vspec_restore). Its picture is
+// the tuning shops' Rigidity Refresher
+const char kRestoreImage[] = "image/gtmode/tuneshop/parts/STIFFNESS_REFRESH.png", kTunePack[] = "projects/gtmode/US/TuningApplyRoot.gpb";
+bool g_restoreImage = false;
+bool RestoreLayout(std::string& t)
+{
+    const std::string label = "scale vector {1 1.1}\nrotate digit {-5}\nskew vector {-10 0}\ntext_color RGBA {0 0 0 255}\nfont string {\"hc_20\"}\nscale_x digit {0.95}\nscale_y digit {0.9}\n"
+                              "shadow digit {2}\nshadow_color RGBA {0 0 0 76}\ntext string {\"Restoration\"}\n";
+    Lines parts{ Node("TextFace", Box("label", "6 92 60 20", label)) };
+    if (g_restoreImage)
+        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-9 0 90 90", "image_path string {\"" + std::string(kRestoreImage) + "\"}\n")));
+    return AddChild(t, { "GTAutoRoot" }, Node("Composite", Box("Restore", "540 74 72 110", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {2}\n"
+        "tooltip_key string {\"Full Restoration: The engine, the oil and the body as new, and no miles on the clock.\"}\n" + Children(parts))));
+}
+bool Restore(std::string& d)
+{
+    const Lines button{
+        FunctionText("onActivate", { "context" }, R"(
+            if (!sureNoSuspended(context, 0)) { return 2; }
+            if (!main::game.garage.hasRidingCar()) {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "You have no car to restore.");
+                return 2;
+            }
+            price = main::menu::MUtility::GetFormatString("@restore", "price").toInt();
+            if (price == 0) {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "Your car is as good as new.");
+                return 2;
+            }
+            main::sound.play("ok");
+            if (openConfirmDialog(context, 1, "Full Restoration: the engine, the oil and the body as new,
+and no miles on the clock.
+It costs Cr. " + main::menu::MUtility::GetMoneyString(price) + ". Do you wish to have it done?")) {
+                if (sureEnoughMoney(context, price)) {
+                    if (main::menu::MUtility::GetFormatString("@restore", "do") == "1") {
+                        main::game.incMoney(-price);
+                        refreshMoney(GTAutoRoot);
+                        openConfirmDialog(context, 0, "Your car has been restored.");
+                    }
+                }
+            }
+            return 2;
+        )") };
+    return AddFunctions(d, { "GTmodeProject", "GTAutoRoot", "Restore" }, button, true, { "GTmodeProject", "WheelPopup" });
+}
+
+// An event that does not take your car asks whether to go to the garage for another, and the event's page is back once you are
+// in one, or leave the garage. Event, which is never to be seen, says in visible that the garage is open for that.
+bool EventGarageLayout(std::string& t)
+{
+    return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n")));
+}
+bool EventGarage(std::string& d)
+{
+    std::string now = d;
+    Function hall, view;
+    if (!Find(now, "onActivate", "you cannot play GTW", hall))
+        return false;
+    const size_t answered = After(now, hall, kVariablePush, Word(1) + Text("result") + Word(18), kPop); // result = EventInfoDialog::open(context, event_info);
+    if (!InsertText(now, "onActivate", "you cannot play GTW", answered, { { "context", 0 } }, R"(
+            if (GarageRoot::Event.visible) {
+                context.cursor_visible = 1;
+                GarageRoot::resetCondition();
+                GarageRoot::open(context);
+                return 2;
+            }
+        )") || !Find(now, "onActivate", "cancel change car", view))
+        return false;
+    const size_t riding = After(now, view, kVariablePush, Word(2) + Text("refreshRideCar"), kPop); // refreshRideCar(CarViewRoot, context);
+    if (!InsertText(now, "onActivate", "cancel change car", riding, { { "context", 0 } }, R"(
+            if (GarageRoot::Event.visible) {
+                GarageRoot::Event.visible = 0;
+                start_page(context, EventHallRoot);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onActivate", "regulation violated", 0, { { "context", 0 } }, R"(
+            if (violated) {
+                main::sound.play("disable");
+                if (openConfirmDialog(context, 1, context.translate(EventInfoDialog, "regulation violated") + "
+Do you wish to get another car from your garage?")) {
+                    if (sureNoSuspended(context, 0)) {
+                        GarageRoot::Event.visible = 1;
+                        EventInfoDialog::result = 0;
+                        close(context);
+                    }
+                }
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onCancel", "trade_game_", 0, { { "context", 0 } }, R"(
+            if (Event.visible) {
+                Event.visible = 0;
+                main::sound.play("cancel");
+                start_page(context, EventHallRoot);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, "GarageRoot::Event.visible = 0;"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
+// This week's sales (gt4_vspec_sale_price): Home has the three makers, the showroom a car's usual price after the new one, and
+// a town says so under its makers' names
+bool SalesLayout(std::string& t)
+{
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("Sale", "32 232 352 20", "text_color RGBA {255 220 120 255}\nfont string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\nshadow digit {1}\n")));
+}
+bool Sales(std::string& d)
+{
+    std::string now = d;
+    Function car, maker;
+    if (!Find(now, "set_car", "NotForSell", car))
+        return false;
+    const std::string price = Path({ "Info", "Price" }, 0);
+    const size_t priced = After(now, car, kVariablePush, price.substr(0, price.size() - 4), kPop); // Info::Price.text = "Cr. " + ...GetMoneyString(price);
+    if (!InsertText(now, "set_car", "NotForSell", priced, {}, R"(
+            Info::Price.scale_x = 1.3;
+            sale = main::menu::MUtility::GetFormatString("@sale", current_car);
+            if (main::menu::MCarData::NotForSell(current_car)) { sale = ""; }
+            if (sale != "") {
+                Info::Price.text = Info::Price.text + sale;
+                Info::Price.adjustScale();
+            }
+        )") ||
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, {}, R"(Car::Sale.text = "Sale this week: " + main::menu::MUtility::GetFormatString("@sale", "");)") ||
+        !Find(now, "onFocusEnter", "TunerDoc", maker))
+        return false;
+    const size_t told = After(now, maker, kStringConst, Text("TunerDoc"), kPop);
+    if (!InsertText(now, "onFocusEnter", "TunerDoc", told, { { "context", 0 }, { "event", 1 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@sale", event.widget["dealer"]) != "") {
+                NationRoot["Common"]["ToolTip"]["tip"].value = "Sale this week: one fifth off every car!  " + context.translate(NationRoot, "TunerDoc", event.widget["dealer"]);
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 // The Wheel Shop has car makers' and tuners' wheels too. The game sells those only as used wheels, a few a day, and some not at
 // all. A button on its first page opens the shop with a row of the makers' logos, starting at your car's maker; choosing one
 // shows its wheels, bought as any other. A wheel is named after the car that comes on it, among the used ones as well.
@@ -1791,6 +1938,12 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },
     { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop },
+    { "projects/gtmode/gtmode.mproject", "GT Auto's Full Restoration, its button", RestoreLayout },
+    { "projects/gtmode/gtmode.adc", "GT Auto's Full Restoration", Restore },
+    { "projects/gtmode/gtmode.mproject", "To the garage from an event's page, its mark", EventGarageLayout },
+    { "projects/gtmode/gtmode.adc", "To the garage from an event's page", EventGarage },
+    { "projects/gtmode/gtmode.mproject", "This week's sales, Home's line", SalesLayout },
+    { "projects/gtmode/gtmode.adc", "This week's sales at the showrooms", Sales },
     { "projects/gtmode/gtmode.mproject", "Maker wheels at the Wheel Shop, the pages", WheelLayout },
     { "projects/gtmode/gtmode.adc", "Maker wheels at the Wheel Shop", WheelShop },
     { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar },
@@ -1829,6 +1982,9 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     for (const Picture& p : showroom)
         if (!wing.empty() && !garage.empty() && (p.name == kChips[0] || p.name == kChips[1]))
             put(wing, p), put(garage, p), chips++;
+    for (const Picture& p : Unpack(read(kTunePack)))
+        if (p.name == kRestoreImage && !garage.empty())
+            put(garage, p), g_restoreImage = true;
     if (g_chips = chips == 2; g_chips)
         files.push_back({ kWingPack, Pack(wing) }), files.push_back({ kAutoPack, Pack(garage) });
     for (const Picture& p : Unpack(read(kGaragePack)))

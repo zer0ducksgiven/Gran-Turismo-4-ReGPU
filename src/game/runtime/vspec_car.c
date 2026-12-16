@@ -129,3 +129,128 @@ const char *gt4_vspec_paint(const char *number)
     }
     return "1";
 }
+
+/* Full Restoration at GT Auto: the car's wear (at +0x4A0: metres driven, then the engine's, the oil's, the dirt and the
+ * body's) is as a new car's, its mileage with it. The record has the mileage too, at +0x14.
+ * A car sells for a quarter of its price, less with every 10,000 km or so (func_00441128), so this costs a quarter of the price:
+ * a car is never worth more for it than was paid. 10,000 Cr. at least. */
+void func_003434A8(void *wear, u32 metres);
+void func_003438A0(void *wear, float dirt);
+void func_00343658(void *wear); /* a new engine */
+void func_00343928(void *wear); /* new oil */
+void func_00343A58(void *wear); /* a new body */
+s32 func_00441128(void *car);
+
+const char *gt4_vspec_restore(const char *what)
+{
+    static char text[16];
+    char *garage, *car, *wear;
+    s32 index, i, price;
+    u32 driven;
+    if (!gt4_vspec_on() || !g_vc_game)
+        return "0";
+    garage = g_vc_game + 0x348 + 0xB8E8;
+    car = garage + 0x7D08;
+    wear = car + 0x4A0;
+    index = *(s32 *)(garage + 0x81C8);
+    if (index < 0 || index >= 1000 || !(*(u32 *)(garage + 8 + index * 0x20 + 8) & 1))
+        return "0";
+    driven = *(u32 *)wear;
+    if (*what == 'd') {
+        func_003434A8(wear, 0);
+        func_00343658(wear);
+        func_00343928(wear);
+        func_00343A58(wear);
+        func_003438A0(wear, 0.0f);
+        *(u32 *)(garage + 8 + index * 0x20 + 0x14) = 0;
+        return "1";
+    }
+    if (driven < 100000) /* 100 km at most */
+        return "0";
+    *(u32 *)wear = 0; /* the price without the mileage */
+    price = func_00441128(car) / 4;
+    *(u32 *)wear = driven;
+    if (price < 10000)
+        price = 10000;
+    for (i = sizeof text - 1, text[i] = 0; price > 0 && i > 0; price /= 10)
+        text[--i] = (char)('0' + price % 10);
+    return text + i;
+}
+
+/* Sales at the showrooms: every week of the calendar three makers sell their cars for a fifth less, and each has its turn every
+ * ten weeks. MCarData::GetPrice is where the showroom, its window and the payment all have the price from; the used car lots and
+ * what a car sells for are not from there. Three makers that are far apart are next to each other here. */
+s32 func_00448738(const char *label, s32 *country, s32 *maker);
+const char *func_00448DF0(s32 maker);
+s32 func_004487D8(const char *label, s32 *info); /* the car's row of GENERIC_CAR */
+s32 func_00448868(s32 *info);                    /* its price */
+s32 func_0042F530(void *calendar); /* weeks since the first day */
+
+static const char *const g_vc_sales[30][2] = {
+    { "nissan", "Nissan" }, { "volkswagen", "Volkswagen" }, { "dodge", "Dodge" }, { "honda", "Honda" }, { "alfaromeo", "Alfa Romeo" }, { "volvo", "Volvo" },
+    { "mazda", "Mazda" }, { "bmw", "BMW" }, { "tvr", "TVR" }, { "toyota", "Toyota" }, { "peugeot", "Peugeot" }, { "chevrolet", "Chevrolet" },
+    { "subaru", "Subaru" }, { "audi", "Audi" }, { "lotus", "Lotus" }, { "mitsubishi", "Mitsubishi" }, { "renault", "Renault" }, { "ford", "Ford" },
+    { "suzuki", "Suzuki" }, { "mercedes", "Mercedes-Benz" }, { "hyundai", "Hyundai" }, { "lexus", "Lexus" }, { "fiat", "Fiat" }, { "chrysler", "Chrysler" },
+    { "daihatsu", "Daihatsu" }, { "opel", "Opel" }, { "jaguar", "Jaguar" }, { "acura", "Acura" }, { "citroen", "Citroen" }, { "pontiac", "Pontiac" } };
+
+static s32 vc_same(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+static s32 vc_week_sale(void) /* the first of this week's three */
+{
+    const s32 week = func_0042F530(g_vc_game + 0x568);
+    return week < 0 ? 0 : week % 10 * 3;
+}
+static s32 vc_on_sale(const char *maker)
+{
+    const s32 first = vc_week_sale();
+    return maker && (vc_same(maker, g_vc_sales[first][0]) || vc_same(maker, g_vc_sales[first + 1][0]) || vc_same(maker, g_vc_sales[first + 2][0]));
+}
+int gt4_vspec_sale_price(const char *label, int price)
+{
+    s32 country = 0, maker = 0;
+    if (!gt4_vspec_on() || !g_vc_game || !label || price <= 0 || !func_00448738(label, &country, &maker) || !vc_on_sale(func_00448DF0(maker)))
+        return price;
+    return price - price / 5;
+}
+const char *gt4_vspec_sale(const char *text)
+{
+    s32 country = 0, maker = 0, i, at = 0;
+    if (!gt4_vspec_on() || !g_vc_game)
+        return "";
+    if (!*text) {
+        static char names[96];
+        for (i = 0; i < 3; i++) {
+            const char *c = i == 0 ? "" : i == 1 ? ", " : " and ";
+            while (*c)
+                names[at++] = *c++;
+            for (c = g_vc_sales[vc_week_sale() + i][1]; *c;)
+                names[at++] = *c++;
+        }
+        names[at] = 0;
+        return names;
+    }
+    if (vc_on_sale(text))
+        return "1";
+    if (func_00448738(text, &country, &maker) && vc_on_sale(func_00448DF0(maker))) {
+        static char was[32];
+        s32 info[8], price, digits = 0;
+        if (!func_004487D8(text, info) || (price = func_00448868(info)) <= 0)
+            return "";
+        was[i = sizeof was - 1] = 0;
+        was[--i] = ')';
+        for (; price > 0; price /= 10) {
+            if (digits && digits % 3 == 0)
+                was[--i] = ',';
+            was[--i] = (char)('0' + price % 10);
+            digits++;
+        }
+        for (at = 6; at--;)
+            was[--i] = " (was "[at];
+        return was + i;
+    }
+    return "";
+}
