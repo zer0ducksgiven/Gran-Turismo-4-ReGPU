@@ -41,7 +41,7 @@
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 5; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 6; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
@@ -68,7 +68,8 @@ struct StatusMsg
     char course[40], race[40], car[40];
     char name[24];
     int32_t week; // the used car dealers' week of the sender's save, -1 while there is none
-    // an event one of the two opened (below, "An event"); `race` is its label
+    // an event one of the two opened (below, "An event"); `race` is its label, `course` the
+    // track the player picked for it ("" the race's own: the Family Cup is one race for every track)
     uint32_t invite;  // the sender's open event, 0 none
     uint32_t joined, declined; // the other's event the sender joined, or said no to
     uint32_t want, go; // the round (a race of the event) whose Start the sender pressed; the starter's: the round agreed
@@ -76,6 +77,9 @@ struct StatusMsg
     uint8_t place;
     uint8_t busy;      // the sender can't answer an invite now (racing, or not in GT Mode's menus)
     uint32_t alone; // the shared race this copy will not run: it could not take the other's cars
+    int32_t seed;   // what the event's field is picked with, so its page lists the same cars on both
+    uint8_t rivals; // ... or the cars the Family Cup's menu picked
+    struct { char car[40]; int32_t colour; } rival[5];
 };
 constexpr int kSpec = 0x178; // a car's whole set-up: GT4's garage record, as every car of a race holds one
 struct EntryMsg // one car of the field of a shared race, each repeated until the race starts
@@ -875,6 +879,7 @@ extern "C" void gt4_coop_note(int frame, int cars, float mean, float worst, floa
 // may go without); both pressed is a round: both build the event's course again with a seventh car, the starter's
 // field and places for both. The page comes back after the race and the next Start is the next round.
 extern "C" int gt4_coop_shared(void) { return g.shared; }
+extern "C" int gt4_coop_direct(void) { return g.shared && g.direct; }
 extern "C" int gt4_coop_race_role(void) { return g.shared ? g.raceRole : 0; }
 
 // (g.m held)
@@ -886,37 +891,64 @@ static void Invite()
     g.tell = true;
 }
 
-// The event's page is about to show (again): label its race, cars its field
-extern "C" void gt4_coop_event_page(const char* label, int cars)
+// The event's page is about to show (again): label its race, course the track picked for it, cars its field
+extern "C" void gt4_coop_event_page(const char* label, const char* course, int cars)
 {
     if (!Role())
         return;
     std::lock_guard lock(g.m);
     g.waiting = g.alone = g.leave = false;
-    if (!g.open && g.accepted && Alive() && g.theirs.invite == g.accepted && !strcmp(g.theirs.race, label))
+    if (!g.open && g.accepted && Alive() && g.theirs.invite == g.accepted && !strcmp(g.theirs.race, label) && !strcmp(g.theirs.course, course))
     {
         g.mine.joined = g.accepted;
         g.mine.want = g.mine.go = g.round = 0;
         g.raceRole = 2;
-        Log("co-op: in %s's event %s", g.theirs.name, label);
+        Log("co-op: in %s's event %s%s%s", g.theirs.name, label, *course ? " on " : "", course);
     }
     else if (!g.mine.joined && !g.mine.invite && cars > 2) // (one against one has no room for a third)
     {
         strncpy_s(g.mine.race, label, _TRUNCATE);
+        strncpy_s(g.mine.course, course, _TRUNCATE);
         Invite();
-        Log("co-op: event %s open, the other player is asked", label);
+        Log("co-op: event %s%s%s open, the other player is asked", label, *course ? " on " : "", course);
     }
     g.open = true;
     g.accepted = 0;
     g.tell = true;
 }
-// The invitation: its race's label, then that event's name in the player's own language
-extern "C" int gt4_coop_invited(char* race, int n)
+// What the event's own field is made of (before its page shows), and the joined event's: 0 none is joined
+extern "C" void gt4_coop_event_field_put(int seed, int rivals, int i, const char* car, int colour)
+{
+    std::lock_guard lock(g.m);
+    g.mine.seed = seed;
+    g.mine.rivals = uint8_t(rivals);
+    if (i < 0 || i >= 5)
+        return;
+    strncpy_s(g.mine.rival[i].car, car, _TRUNCATE);
+    g.mine.rival[i].colour = colour;
+}
+extern "C" int gt4_coop_event_field_get(int* seed, int* rivals, int i, char* car, int n, int* colour)
+{
+    std::lock_guard lock(g.m);
+    if (!g.mine.joined || !Alive() || g.theirs.invite != g.mine.joined)
+        return 0;
+    *seed = g.theirs.seed;
+    *rivals = std::min<int>(g.theirs.rivals, 5);
+    if (i >= 0 && i < 5)
+    {
+        strncpy_s(car, size_t(n), std::string(g.theirs.rival[i].car, strnlen(g.theirs.rival[i].car, 39)).c_str(), _TRUNCATE);
+        *colour = g.theirs.rival[i].colour;
+    }
+    return 1;
+}
+// The invitation: its race's label and the track picked for it, then that event's name in the player's own language
+extern "C" int gt4_coop_invited(char* race, char* course, int n)
 {
     std::lock_guard lock(g.m);
     if (!Alive() || !g.haveTheirs || !g.theirs.invite)
         return 0;
     strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
+    strncpy_s(course, size_t(n), g.theirs.course, _TRUNCATE);
     return 1;
 }
 extern "C" void gt4_coop_event_name(const char* race, const char* name)
@@ -1067,7 +1099,7 @@ extern "C" void gt4_coop_entry_bad(int index)
 static bool Invited();
 
 // The menus: 1 when the player has just said yes to the other's event, whose race this is
-extern "C" int gt4_coop_join(char* race, int n)
+extern "C" int gt4_coop_join(char* race, char* course, int n)
 {
     std::lock_guard lock(g.m);
     static const bool always = getenv("GT4_COOP_JOIN") != nullptr; // tests: every invitation is accepted
@@ -1076,9 +1108,10 @@ extern "C" int gt4_coop_join(char* race, int n)
     if (!g.accepted || g.open || !Alive() || g.theirs.invite != g.accepted || g.mine.joined == g.accepted)
         return 0;
     strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
+    strncpy_s(course, size_t(n), g.theirs.course, _TRUNCATE);
     return 1;
 }
-// Tests: GT4_COOP_OPEN=seconds:label opens that event from the world map, once
+// Tests: GT4_COOP_OPEN=seconds:label[@track[@five rivals' codes, + between]] opens that event from the world map, once
 extern "C" int gt4_coop_test_event(char* race, int n)
 {
     static const char* what = getenv("GT4_COOP_OPEN");

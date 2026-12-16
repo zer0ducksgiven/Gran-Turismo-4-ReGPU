@@ -105,7 +105,7 @@ extern "C" int gt4_coop_role(void);
 extern "C" int gt4_coop_shared(void);
 extern "C" void gt4_coop_event_begin(void);
 extern "C" void gt4_coop_event_field(void *course);
-extern "C" void gt4_coop_event_page(const char *label, int cars);
+extern "C" void gt4_coop_event_page(const char *label, const char *course, int cars);
 extern "C" void gt4_coop_event_over(void);
 extern "C" void gt4_coop_event_close(void);
 
@@ -145,15 +145,15 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
     Hud *mode = hud;
     Course *course = func_003B7850(&info.i);
     course->laps = gt4_career_laps(course->laps, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
-    gt4_coop_event_field(course);
+    if (D_00622F4C->fD4 > 0) { /* (the Family Cup: the rivals the menu picked) */
+        func_00110938(course);
+    }
+    gt4_coop_event_field(course); /* (after them: what the other copy gets) */
     CAR(course)->f345C = D_00622F4C->f3D0;
     Run *run = (Run *)exception__structor_0(0x24100);
     RaceGTmode__structor_0(run);
     run->u6C = course;
     run->fCF44 = 0.5f;
-    if (D_00622F4C->fD4 > 0) {
-        func_00110938(course);
-    }
     func_00387EF0(run, 0, 1);
     VCALL(run, 0x2C0)
     func_00114250(hud, run);
@@ -170,7 +170,7 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
             start = 0;
             hud->f0 = 1;
         } else {
-            if (gt4_coop_role()) gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), *(s32 *)course->p60);
+            if (gt4_coop_role()) gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), (const char *)D_00622F4C + 4, *(s32 *)course->p60);
             func_001141C8(run);
         }
         switch (mode->f0) {

@@ -12,6 +12,9 @@ extern char *D_00622F4C; /* the save's contents; +0xBC30 the garage, its +0x7D08
 extern char D_006235A8[];
 extern void cr_race_init(void *race) __asm__("_func_00446F90");
 extern int cr_race_load(void *race, const char *label) __asm__("_func_00447188");
+extern int cr_race_course(void *race, const char *label) __asm__("_func_004471E0");
+extern s64 cr_race_course_id(void *race) __asm__("_SPEC_DATABASE__RaceSpec__getCourseCode");
+extern int cr_course_row(s64 id, void *row) __asm__("_func_00447F48"); /* +0x10 0 dry, 1 wet, 2 dirt, 3 snow */
 extern int cr_race_cars(void *race, s64 *ids) __asm__("_func_00448CD0"); /* up to 60, the rest -1 */
 extern char *cr_car_spec(void *record) __asm__("_func_00441248");
 extern s64 cr_car_id(void *spec) __asm__("_func_004454C0");
@@ -68,8 +71,8 @@ static int tyres(void *car, int limit) {
     return 0;
 }
 
-/* 1 it may; else 0 and why not, in a few words */
-int gt4_coop_car_fits(const char *label, char *why, int n) {
+/* 1 it may; else 0 and why not, in a few words. `course` is the track picked for the race ("" its own) */
+int gt4_coop_car_fits(const char *label, const char *course, char *why, int n) {
     static const char *const drive[] = {"", "FR", "FF", "4WD", "MR", "RR"};
     static const char *const country[] = {"", "JP", "US", "GB", "IT", "FR", "DE"};
     static const char *const land[] = {"", "Japanese", "American", "British", "Italian", "French", "German", "European"};
@@ -77,6 +80,7 @@ int gt4_coop_car_fits(const char *label, char *why, int n) {
     char race[0x100] __attribute__((aligned(16))), row[0x60] __attribute__((aligned(16)));
     char car[0x190] __attribute__((aligned(16)));
     char *garage = D_00622F4C + 0xBC30, *record = garage + 0x7D08, *spec;
+    char where[0x40] __attribute__((aligned(16)));
     s64 ids[64], id;
     int v, i, low, high;
 
@@ -102,6 +106,12 @@ int gt4_coop_car_fits(const char *label, char *why, int n) {
     if (v == 1 && !same(cr_category(row), "NORMAL")) NO("production cars only");
     if (v == 2 && !same(cr_category(row), "RACING")) NO("racing cars only");
     if (v == 3 && !cr_row_flag(row, 4)) NO("open cars only");
+    if (*course) cr_race_course(race, course);
+    for (i = 0; i < (int)sizeof where; i++) where[i] = 0;
+    if (cr_course_row(cr_race_course_id(race), where)) { /* the track's own need comes first (getLimitedTire) */
+        if (U8(where, 0x10) == 2 && !tyres(record, 11)) NO("it needs dirt tyres");
+        if (U8(where, 0x10) == 3 && !tyres(record, 12)) NO("it needs snow tyres");
+    }
     v = U8(race, 0x4A);
     if (v == 1 && !tyres(record, 2)) NO("it needs normal tyres");
     if (v == 2 && !tyres(record, 5)) NO("it needs sports tyres or lower");

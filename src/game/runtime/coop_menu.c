@@ -25,6 +25,8 @@ extern int gt4_coop_week(void); /* host: the starter's dealer week on the guest'
 extern char *cm_project(char *widget) __asm__("_func_0025C110");
 extern const char *cm_module_name(char *module) __asm__("_hModule__getName");
 
+extern int snprintf(char *, unsigned, const char *, ...);
+
 static int same(const char *a, const char *b) {
     while (*a && *a == *b) a++, b++;
     return *a == *b;
@@ -63,12 +65,18 @@ extern void gt4_part_hurt(char *record);
 extern int gt4_coop_event_open(void);
 extern int gt4_coop_event_gone(void);
 extern int gt4_coop_event_start(void);
-extern int gt4_coop_join(char *race, int n);
+extern int gt4_coop_join(char *race, char *course, int n);
+extern void func_004307D0(long long *rec, const char *code); /* a car's key and code */
+extern long long cm_row_id(void *db, const char *label, int table) __asm__("_func_00443E00");
+extern char D_006235A8[];
 extern int gt4_coop_test_event(char *race, int n);
 extern void gt4_coop_joining(const char *why_not);
-extern int gt4_coop_invited(char *race, int n);
+extern long long cm_car_id(const char *code) __asm__("_func_00447BB8"); /* -1 none */
+extern void gt4_coop_event_field_put(int seed, int rivals, int i, const char *car, int colour);
+extern int gt4_coop_event_field_get(int *seed, int *rivals, int i, char *car, int n, int *colour);
+extern int gt4_coop_invited(char *race, char *course, int n);
 extern void gt4_coop_event_name(const char *race, const char *name);
-extern int gt4_coop_car_fits(const char *race, char *why, int n); /* coop_rules.c */
+extern int gt4_coop_car_fits(const char *race, const char *course, char *why, int n); /* coop_rules.c */
 extern const char *cm_words(void *dictionary, const char *page, const char *key) __asm__("_func_00486028");
 extern void gt4_coop_entry_put(int index, int count, int laps, int start, int kind, const void *spec);
 extern int gt4_coop_entry_get(int index, int *count, int *laps, int *start, int *kind, void *spec);
@@ -130,11 +138,15 @@ void gt4_coop_menu_end(void *context) {
     cm_finish(context);
 }
 
-/* The question was answered with yes: what the race's own button does (gtmode's EventCourseRoot), licence aside */
-static void open_event(const char *race) {
+/* The question was answered with yes: what the race's own button does (gtmode's EventCourseRoot), licence aside. The
+   Family Cup is one race for all the tracks (CourseEntryRoot): the track picked goes along, "" the race's own. Its
+   rivals, which that menu picks too, are set by the caller. */
+static void open_event(const char *race, const char *course) {
     char *b = D_00622F4C, *sequence = b + 0x3A368;
-    gt4_dbg("co-op: opening event %s", race);
-    b[4] = 0;                 /* no course of its own */
+    int i;
+    gt4_dbg("co-op: opening event %s%s%s", race, *course ? " on " : "", course);
+    for (i = 0; i < 0x3F && course[i]; i++) b[4 + i] = course[i];
+    b[4 + i] = 0;
     I32(b, 0xD4) = 0;         /* nor rivals */
     func_0043A220(b + 4, race);
     func_0042FBF0(sequence, "gtmode");
@@ -143,11 +155,48 @@ static void open_event(const char *race) {
     ending = 1;
 }
 
-static void join(const char *race) {
+static void join(const char *race, const char *course) {
     char why[64];
-    const int fits = gt4_coop_car_fits(race, why, sizeof why);
+    int fits = gt4_coop_car_fits(race, course, why, sizeof why);
+    if (*course && cm_row_id(D_006235A8, course, 0x22) == -1) /* (a track from a mod) */
+        fits = 0, snprintf(why, sizeof why, "this game does not have the track");
     gt4_coop_joining(fits ? 0 : why);
-    if (fits) open_event(race);
+    if (fits) {
+        char car[40], *b = D_00622F4C;
+        int i, seed_, n = 0, colour;
+        open_event(race, course);
+        for (i = 0; gt4_coop_event_field_get(&seed_, &n, i, car, sizeof car, &colour) && i < n; i++) {
+            char *e = b + 0xD8 + (i + 1) * 0x68;
+            if (cm_car_id(car) == -1) break;
+            func_004307D0((long long *)e, car);
+            I32(e, 0x48) = colour;
+        }
+        I32(b, 0xD4) = i == n ? n : 0;
+    }
+}
+
+static void code_end(char **s) { while (**s && **s != '+') ++*s; }
+
+/* a test's event (GT4_COOP_OPEN): the Family Cup's menu leaves a track and five rivals */
+static void test_event(char *what) {
+    char *course = what, *cars, *b = D_00622F4C;
+    int i = 0;
+    while (*course && *course != '@') course++;
+    if (*course) *course++ = 0;
+    cars = course;
+    while (*cars && *cars != '@') cars++;
+    if (*cars) *cars++ = 0;
+    open_event(what, course);
+    while (*cars && i < 5) {
+        char *end = cars;
+        const int more = (code_end(&end), *end == '+');
+        *end = 0;
+        i++;
+        func_004307D0((long long *)(b + 0xD8 + i * 0x68), cars);
+        I32(b, 0xD8 + i * 0x68 + 0x48) = 0;
+        cars = more ? end + 1 : end;
+    }
+    I32(b, 0xD4) = i;
 }
 
 /* The event's course is built twice when its race is shared: for the page with the event's own field, and before the
@@ -156,10 +205,17 @@ static int seed, seeded, guest_count, guest_laps;
 
 void gt4_coop_event_begin(void) {
     char spec[0x178];
-    int start, kind;
+    char *b = D_00622F4C;
+    int start, kind, i, n, s;
     guest_count = 0;
     if (gt4_coop_race_role() == 1 && seeded) race_seed = seed;
-    else if (gt4_coop_role()) seed = race_seed, seeded = 1;
+    else if (gt4_coop_event_field_get(&s, &n, -1, 0, 0, 0)) race_seed = s; /* (so the page lists the starter's cars) */
+    else if (gt4_coop_role()) {
+        seed = race_seed, seeded = 1;
+        n = I32(b, 0xD4) > 5 ? 5 : I32(b, 0xD4);
+        gt4_coop_event_field_put(seed, n, -1, 0, 0);
+        for (i = 0; i < n; i++) gt4_coop_event_field_put(seed, n, i, b + 0xD8 + (i + 1) * 0x68 + 8, I32(b, 0xD8 + (i + 1) * 0x68 + 0x48));
+    }
     if (gt4_coop_race_role() == 2 && !take_entry(0, &guest_count, &guest_laps, &start, &kind, spec)) guest_count = 0;
 }
 
@@ -204,13 +260,23 @@ void gt4_coop_event_field(char *course) {
 
 /* The invitation's event in words, as the GT Mode script has it: by its label without the race's number */
 static void event_words(char *project) {
-    static char last[40];
-    char race[40];
-    const char *words;
+    static char last[40], last_course[40];
+    char race[40], course[40], both[96];
+    const char *words, *track;
     int n;
-    if (!gt4_coop_invited(race, sizeof race) || same(race, last)) return;
+    if (!gt4_coop_invited(race, course, sizeof race) || (same(race, last) && same(course, last_course))) return;
     for (n = 0; race[n]; n++) last[n] = race[n];
     last[n] = 0;
+    for (n = 0; course[n]; n++) last_course[n] = course[n];
+    last_course[n] = 0;
+    if (*course) {
+        words = same(race, "family") ? "Family Car Cup" : 0; /* (its name is not in the menu's own words) */
+        track = cm_words(project + 0xB0, "CourseNameCaption", course);
+        snprintf(both, sizeof both, "%s, %s", words ? words : race, track ? track : course);
+        gt4_coop_event_name(last, both);
+        return;
+    }
+    for (n = 0; race[n]; n++) {}
     if (n < 6) return;
     race[n - 5] = 0;
     words = cm_words(project + 0xB0, "EventName", race);
@@ -225,7 +291,7 @@ void gt4_coop_menu(void *win) {
     char *page, *content = map, *f;
     float x, y, w, h, fx, fy;
     int gtmode;
-    char race[40];
+    char race[40], course[40], what[200];
     int where = 1; /* 0 no pointer to show, 1 a part of the picture, 2 a part of the map */
 
     if (!tested) {
@@ -248,8 +314,8 @@ void gt4_coop_menu(void *win) {
         if (gt4_envflag("GT4_PART_HURT") && D_00622F4C) gt4_part_hurt(D_00622F4C + 0xBC30 + 0x7D08); /* (the car in use) */
     }
     if (gtmode) event_words(f);
-    if (gtmode && gt4_coop_join(race, sizeof race)) join(race);
-    else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(race, sizeof race)) open_event(race);
+    if (gtmode && gt4_coop_join(race, course, sizeof race)) join(race, course);
+    else if (gtmode && same(name, "TopRoot") && gt4_coop_test_event(what, sizeof what)) test_event(what);
     if (!name) name = "";
     else if (!gtmode && !same(name, "RaceEventRoot") && !same(name, "AfterRoot")) {
         gt4_coop_place(dialog(name) ? "Dialog" : "title", 0.0f, 0.0f, 0); /* (a dialog is over some page) */

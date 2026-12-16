@@ -201,3 +201,12 @@ id as 32 bits, so the id lost its table and named a row of the car table. Turbo 
 and wings bought by name lost theirs too. Fixed in eight functions, and a damaged car is mended when it is looked at
 (`func_00441248`). `GT4_PART_TEST=1` fits every part to all 722 cars and checks the id, the power, the co-op check and
 the mending; `GT4_PART_HURT=1` damages the player's car as the old builds did.
+
+The same evening a Family Cup put each player on their own track (one on Tsukuba, one on the Nurburgring). The Family
+Cup is one race (`family`, Tsukuba by default) for every track: the circuits' menu leaves the track's name (+4 of the
+set-up block) and five picked rivals (+0xD4) beside it, and the invitation carried only the race's label. It now carries
+the track, the rivals and the number the field is picked with, so both event pages list the same cars as well. The
+starter's copy also set its picked rivals after the fields were exchanged, over the guest's car; they come first now.
+The guest's car needs dirt or snow tyres where the track does. Messages are version 6: both need the same build.
+Test: `GT4_COOP_OPEN=6:family@nurburgring@today_g_85+...` (track, up to five car codes).
+Practice, Track Meet and Photo Drive run their own modes and are not shared: no invitation goes out.
