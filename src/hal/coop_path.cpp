@@ -1,4 +1,4 @@
-// The way between two games in a co-op room (hal/coop_path.h).
+// The way between the games in a co-op room (hal/coop_path.h): one between the host and each guest, all from one socket.
 //
 // A datagram between them: "G4CX", a counter (8 bytes), the message encrypted (AES-128-GCM, the counter and the side in
 // the nonce), its tag (16). The key is the room's and new with every "go", so a counter never comes twice with a key.
@@ -40,21 +40,25 @@ constexpr size_t kOver = 4 + 8 + 16;
 constexpr uint16_t kBinding = 1;
 enum : uint8_t { kProbe = 1, kAnswer = 2 };
 
-struct Path
+struct Way // to one other player (by seat)
 {
-    SOCKET s = INVALID_SOCKET;
-    bool six = true; // the socket takes IPv6 as well
-    bool host = false, going = false, blocked = false;
+    bool going = false, ready = false;
     BCRYPT_KEY_HANDLE key = nullptr;
     uint64_t counter = 0, newest = 0;
     uint64_t seen[16] = {}; // of the last 1024 counters
     std::vector<Candidate> found;
-    bool ready = false;
     Addr peer;
-    double goAt = 0, probeAt = 0, worksAt = 0;
-    std::deque<std::string> says;
-    std::vector<Addr> own;
+    double probeAt = 0, worksAt = 0;
     std::string told; // the addresses last told
+};
+struct Path
+{
+    SOCKET s = INVALID_SOCKET;
+    bool six = true; // the socket takes IPv6 as well
+    bool host = false, blocked = false;
+    Way way[kPathSeats];
+    std::deque<std::pair<int, std::string>> says;
+    std::vector<Addr> own;
     // STUN
     Addr stun, outside;
     uint8_t stunId[12] = {};
@@ -145,7 +149,7 @@ void Raw(const Addr& to, const void* data, size_t n)
 }
 
 // ---- the encryption ----
-void SetKey(const std::string& hex)
+void SetKey(Way& w, const std::string& hex)
 {
     static const BCRYPT_ALG_HANDLE alg = [] {
         BCRYPT_ALG_HANDLE a = nullptr;
@@ -153,16 +157,16 @@ void SetKey(const std::string& hex)
         BCryptSetProperty(a, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)), sizeof BCRYPT_CHAIN_MODE_GCM, 0);
         return a;
     }();
-    if (p.key)
-        BCryptDestroyKey(p.key), p.key = nullptr;
+    if (w.key)
+        BCryptDestroyKey(w.key), w.key = nullptr;
     uint8_t k[16] = {};
     if (hex.size() != 32)
         return;
     for (size_t i = 0; i < 16; i++)
         k[i] = uint8_t(strtoul(hex.substr(i * 2, 2).c_str(), nullptr, 16));
-    BCryptGenerateSymmetricKey(alg, &p.key, nullptr, 0, k, 16, 0);
-    p.counter = p.newest = 0;
-    memset(p.seen, 0, sizeof p.seen);
+    BCryptGenerateSymmetricKey(alg, &w.key, nullptr, 0, k, 16, 0);
+    w.counter = w.newest = 0;
+    memset(w.seen, 0, sizeof w.seen);
 }
 void Nonce(uint8_t nonce[12], bool host, uint64_t counter)
 {
@@ -170,10 +174,10 @@ void Nonce(uint8_t nonce[12], bool host, uint64_t counter)
     nonce[0] = host ? 1 : 2;
     memcpy(nonce + 4, &counter, 8);
 }
-Bytes Seal(const void* data, size_t n)
+Bytes Seal(Way& w, const void* data, size_t n)
 {
     Bytes out(n + kOver);
-    const uint64_t c = ++p.counter;
+    const uint64_t c = ++w.counter;
     memcpy(out.data(), &kMagic, 4);
     memcpy(out.data() + 4, &c, 8);
     uint8_t nonce[12];
@@ -184,18 +188,18 @@ Bytes Seal(const void* data, size_t n)
     info.pbAuthData = out.data(), info.cbAuthData = 12;
     info.pbTag = out.data() + 12 + n, info.cbTag = 16;
     ULONG got = 0;
-    if (!p.key || BCryptEncrypt(p.key, static_cast<PUCHAR>(const_cast<void*>(data)), ULONG(n), &info, nullptr, 0, out.data() + 12, ULONG(n), &got, 0) != 0)
+    if (!w.key || BCryptEncrypt(w.key, static_cast<PUCHAR>(const_cast<void*>(data)), ULONG(n), &info, nullptr, 0, out.data() + 12, ULONG(n), &got, 0) != 0)
         out.clear();
     return out;
 }
 // the message's length, -1: not from the other, or an old one again
-int Unseal(const uint8_t* d, int n, uint8_t* out, size_t room, bool& newest)
+int Unseal(Way& w, const uint8_t* d, int n, uint8_t* out, size_t room, bool& newest)
 {
-    if (!p.key || n <= int(kOver) || size_t(n) - kOver > room || memcmp(d, &kMagic, 4))
+    if (!w.key || n <= int(kOver) || size_t(n) - kOver > room || memcmp(d, &kMagic, 4))
         return -1;
     uint64_t c;
     memcpy(&c, d + 4, 8);
-    if (c == 0 || c + 1024 <= p.newest || (c <= p.newest && (p.seen[c / 64 % 16] >> (c % 64) & 1)))
+    if (c == 0 || c + 1024 <= w.newest || (c <= w.newest && (w.seen[c / 64 % 16] >> (c % 64) & 1)))
         return -1;
     uint8_t nonce[12];
     Nonce(nonce, !p.host, c);
@@ -205,19 +209,19 @@ int Unseal(const uint8_t* d, int n, uint8_t* out, size_t room, bool& newest)
     info.pbAuthData = const_cast<uint8_t*>(d), info.cbAuthData = 12;
     info.pbTag = const_cast<uint8_t*>(d) + n - 16, info.cbTag = 16;
     ULONG got = 0;
-    if (BCryptDecrypt(p.key, const_cast<uint8_t*>(d) + 12, ULONG(size_t(n) - kOver), &info, nullptr, 0, out, ULONG(room), &got, 0) != 0)
+    if (BCryptDecrypt(w.key, const_cast<uint8_t*>(d) + 12, ULONG(size_t(n) - kOver), &info, nullptr, 0, out, ULONG(room), &got, 0) != 0)
         return -1;
-    newest = c > p.newest;
+    newest = c > w.newest;
     if (newest)
     {
-        if (c - p.newest >= 1024)
-            memset(p.seen, 0, sizeof p.seen);
+        if (c - w.newest >= 1024)
+            memset(w.seen, 0, sizeof w.seen);
         else
-            for (uint64_t i = p.newest + 1; i <= c; i++)
-                p.seen[i / 64 % 16] &= ~(1ull << (i % 64));
-        p.newest = c;
+            for (uint64_t i = w.newest + 1; i <= c; i++)
+                w.seen[i / 64 % 16] &= ~(1ull << (i % 64));
+        w.newest = c;
     }
-    p.seen[c / 64 % 16] |= 1ull << (c % 64);
+    w.seen[c / 64 % 16] |= 1ull << (c % 64);
     return int(got);
 }
 
@@ -287,10 +291,10 @@ void SendTo(const Addr& to, const Bytes& b)
     if (!p.blocked)
         Raw(to, b.data(), b.size());
 }
-void SendSmall(const Addr& to, uint8_t what)
+void SendSmall(Way& w, const Addr& to, uint8_t what)
 {
     const uint8_t m[2] = { 'P', what };
-    SendTo(to, Seal(m, 2));
+    SendTo(to, Seal(w, m, 2));
 }
 
 void FindOwn()
@@ -319,23 +323,24 @@ void FindOwn()
     freeaddrinfo(got);
 }
 
-void TellAddresses()
+void TellAddresses(int i)
 {
-    std::string line = "addr ";
+    std::string line = "addr " + std::to_string(i) + " ";
+    const size_t head = line.size();
     if (p.outside.port && Usable(p.outside))
         line += Text(p.outside);
     for (const Addr& a : p.own)
-        line += (line.size() > 5 ? "," : "") + Text(a);
-    if (line.size() > 5 && line != p.told)
-        p.told = line, p.says.push_back(line);
+        line += (line.size() > head ? "," : "") + Text(a);
+    if (line.size() > head && line != p.way[i].told)
+        p.way[i].told = line, p.says.push_back({ i, line });
 }
 
-void Linked(const Addr& a)
+void Linked(Way& w, const Addr& a)
 {
-    p.peer = a;
-    if (!p.ready)
+    w.peer = a;
+    if (!w.ready)
         Log("co-op: linked %s", Rank(a) == 0 ? "directly, on the home network" : "directly");
-    p.ready = true;
+    w.ready = true;
 }
 
 void Tend()
@@ -349,51 +354,55 @@ void Tend()
         const Bytes b = Message(kBinding, p.stunId);
         Raw(p.stun, b.data(), b.size());
     }
-    if (!p.going || p.ready)
-        return;
-    TellAddresses();
-    if (now >= p.probeAt)
+    for (int i = 0; i < kPathSeats; i++)
     {
-        p.probeAt = now + 200;
-        for (const Candidate& c : p.found)
-            SendSmall(c.a, kProbe);
-    }
-    if (p.host && p.worksAt && now - p.worksAt > 250)
-    {
-        const Candidate* best = nullptr;
-        for (const Candidate& c : p.found)
-            if (c.works && (!best || Rank(c.a) < Rank(best->a)))
-                best = &c;
-        return Linked(Addr(best->a));
+        Way& w = p.way[i];
+        if (!w.going || w.ready)
+            continue;
+        TellAddresses(i);
+        if (now >= w.probeAt)
+        {
+            w.probeAt = now + 200;
+            for (const Candidate& c : w.found)
+                SendSmall(w, c.a, kProbe);
+        }
+        if (p.host && w.worksAt && now - w.worksAt > 250)
+        {
+            const Candidate* best = nullptr;
+            for (const Candidate& c : w.found)
+                if (c.works && (!best || Rank(c.a) < Rank(best->a)))
+                    best = &c;
+            Linked(w, Addr(best->a));
+        }
     }
 }
 
 // a message of the other's, unsealed: true when it is the game's
-bool Arrived(const Addr& from, const uint8_t* d, int n, bool newest)
+bool Arrived(Way& w, const Addr& from, const uint8_t* d, int n, bool newest)
 {
     if (n == 2 && d[0] == 'P')
     {
-        auto it = std::find_if(p.found.begin(), p.found.end(), [&](const Candidate& c) { return Same(c.a, from); });
-        if (it == p.found.end())
+        auto it = std::find_if(w.found.begin(), w.found.end(), [&](const Candidate& c) { return Same(c.a, from); });
+        if (it == w.found.end())
         {
-            if (p.found.size() >= 24)
+            if (w.found.size() >= 24)
                 return false;
             Candidate c;
             c.a = from;
-            p.found.push_back(c), it = p.found.end() - 1; // (its router gave it another port for us)
+            w.found.push_back(c), it = w.found.end() - 1; // (its router gave it another port for us)
         }
         if (d[1] == kProbe)
-            SendSmall(from, kAnswer);
+            SendSmall(w, from, kAnswer);
         else if (d[1] == kAnswer)
         {
             it->works = true;
-            if (!p.worksAt)
-                p.worksAt = Now();
+            if (!w.worksAt)
+                w.worksAt = Now();
         }
         return false;
     }
-    if (newest && !(p.ready && Same(from, p.peer)))
-        Linked(from); // the host's choice, or the other's address changed
+    if (newest && !(w.ready && Same(from, w.peer)))
+        Linked(w, from); // the host's choice, or the other's address changed
     return true;
 }
 
@@ -437,61 +446,70 @@ void PathOpen(const std::string& stun)
     FindOwn();
 }
 
-void PathGo(bool host, const std::string& key)
+void PathGo(int seat, bool host, const std::string& key)
 {
+    Way& w = p.way[seat];
     p.host = host;
-    SetKey(key);
-    p.found.clear();
-    p.ready = false, p.going = true;
-    p.goAt = Now(), p.probeAt = 0, p.worksAt = 0;
-    p.told.clear(), p.says.clear();
+    SetKey(w, key);
+    w.found.clear();
+    w.ready = false, w.going = true;
+    w.probeAt = 0, w.worksAt = 0;
+    w.told.clear();
+    p.says.erase(std::remove_if(p.says.begin(), p.says.end(), [&](const auto& o) { return o.first == seat; }), p.says.end());
     p.stunAt = 0;
     FindOwn();
 }
 
+void PathDrop(int seat)
+{
+    Way& w = p.way[seat];
+    w.going = w.ready = false;
+    w.found.clear();
+    SetKey(w, "");
+}
+
 void PathClose()
 {
-    p.going = p.ready = false;
+    for (int i = 0; i < kPathSeats; i++)
+        PathDrop(i);
     p.stun = {};
-    p.says.clear(), p.found.clear();
-    SetKey("");
+    p.says.clear();
     if (p.s != INVALID_SOCKET)
         closesocket(p.s), p.s = INVALID_SOCKET;
 }
 
-void PathHear(const std::string& what, const std::string& rest)
+void PathHear(int seat, const std::string& list)
 {
-    if (!p.going)
+    Way& w = p.way[seat];
+    if (!w.going)
         return;
-    if (what == "addr")
+    for (size_t at = 0; at < list.size();)
     {
-        for (size_t at = 0; at < rest.size();)
-        {
-            const size_t end = std::min(rest.find(',', at), rest.size());
-            Candidate c;
-            if (Parse(rest.substr(at, end - at), c.a) && Usable(c.a) && p.found.size() < 16 &&
-                std::none_of(p.found.begin(), p.found.end(), [&](const Candidate& o) { return Same(o.a, c.a); }))
-                p.found.push_back(c), p.probeAt = 0;
-            at = end + 1;
-        }
+        const size_t end = std::min(list.find(',', at), list.size());
+        Candidate c;
+        if (Parse(list.substr(at, end - at), c.a) && Usable(c.a) && w.found.size() < 16 &&
+            std::none_of(w.found.begin(), w.found.end(), [&](const Candidate& o) { return Same(o.a, c.a); }))
+            w.found.push_back(c), w.probeAt = 0;
+        at = end + 1;
     }
 }
 bool PathSays(std::string& line)
 {
     if (p.says.empty())
         return false;
-    line = p.says.front(), p.says.pop_front();
+    line = p.says.front().second, p.says.pop_front();
     return true;
 }
-bool PathReady() { return p.ready; }
+bool PathReady(int seat) { return p.way[seat].ready; }
 uintptr_t PathSocket() { return p.s; }
-void PathSend(const void* data, size_t n)
+void PathSend(int seat, const void* data, size_t n)
 {
-    if (p.ready)
-        SendTo(p.peer, Seal(data, n));
+    Way& w = p.way[seat];
+    if (w.ready)
+        SendTo(w.peer, Seal(w, data, n));
 }
 
-int PathReceive(uint8_t* out, size_t room)
+int PathReceive(int& seat, uint8_t* out, size_t room)
 {
     if (p.s == INVALID_SOCKET)
         return 0;
@@ -519,10 +537,22 @@ int PathReceive(uint8_t* out, size_t room)
         }
         else if (p.blocked)
             continue;
-        bool newest = false;
-        const int got = Unseal(d, size, out, room, newest);
-        if (got > 0 && Arrived(a, out, got, newest))
-            return got;
+        // whose it is: the one at that address, or (a router may give another port) the one whose key opens it
+        for (const bool known : { true, false })
+            for (seat = 0; seat < kPathSeats; seat++)
+            {
+                Way& w = p.way[seat];
+                if (!w.going || (w.ready && Same(w.peer, a)) != known)
+                    continue;
+                bool newest = false;
+                const int got = Unseal(w, d, size, out, room, newest);
+                if (got <= 0)
+                    continue;
+                if (Arrived(w, a, out, got, newest))
+                    return got;
+                goto next;
+            }
+    next:;
     }
     return 0;
 }

@@ -11,9 +11,10 @@ static int first(char *info, int who) { /* who (a driver slot) has more points t
         if (i != who && *(s32 *)(info + 0x2F8 + i * 0x188) >= lim) return 0;
     return 1;
 }
-int gt4_coop_series_friend(void *info); /* runtime/coop_menu.c: the other player's slot in a shared round, else 0 */
+int gt4_coop_series_slot(void *info, int i); /* runtime/coop_menu.c: driver slot i is a friend's in a shared series */
 s32 func_003EF298(char *arg0) {
-    const s32 friend = gt4_coop_series_friend(arg0); /* GT4 port: co-op: either player's championship is both's */
-    if (friend && first(arg0, friend)) return 1;
+    s32 i;
+    for (i = 1; i < gt4_champ_slots; i++) /* GT4 port: co-op: any player's championship is everybody's */
+        if (gt4_coop_series_slot(arg0, i) && first(arg0, i)) return 1;
     return first(arg0, 0);
 }

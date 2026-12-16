@@ -112,12 +112,14 @@ static void champ_grow(Info *info, int resumed, int own) {
  if (*(unsigned char *)(sp + 0x11) < 6 || ((GRow *(*)(void *))r->fn)(gself(info, r))->count < 6) return;
  champ_count(info, own);
 }
-/* GT4 port: a championship shared with another player (runtime/coop_menu.c). He joins before its first round and
-   has the last driver slot for the whole series, his car under the computer once he is gone. Before each round the
-   starter's grid and points go to the other copy, so both tables are the same. */
+/* GT4 port: a championship shared with other players (runtime/coop_menu.c). They join before its first round and
+   have the last driver slots for the whole series, a car under the computer once its player is gone. Before each round
+   the starter's grid and points go to the other copies, so all tables are the same. */
 extern "C" {
 int gt4_coop_role(void);
 int gt4_coop_shared(void);
+int gt4_coop_who(void);
+int gt4_coop_guests(void);
 int gt4_coop_guest(void);
 void gt4_coop_event_begin(void);
 int gt4_coop_event_cars(int own);
@@ -136,11 +138,11 @@ struct Guard { int x; u32 a,b; Guard() {func_001103C8(this);a=0;b=0;} ~Guard(){f
 #define VCALLI(r,off,arg) { VEntryI *e=(VEntryI *)((r)->vtbl+(off)); e->fn((char *)(r)+e->delta,arg); }
 static inline s32 get(Info *r,int off) { VEntryR *e=(VEntryR *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
 static inline s64 getl(Info *r,int off) { VEntryL *e=(VEntryL *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
-/* GT4 port: nonzero: run again, straight to the first round (the other player came or went) */
+/* GT4 port: nonzero: run again, straight to the first round (a player came or went) */
 static int champ_run(int start) {
  int again=0;
  gt4_coop_event_begin();
- const int shared=gt4_coop_shared();
+ const int shared=gt4_coop_who();
  const int guest=gt4_coop_guest(); /* his own suspended series stays as it is */
  func_0010AF40(0);
  struct { Guard v; char pad[192]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
@@ -149,7 +151,8 @@ static int champ_run(int start) {
  const int own = gt4_grid_on() ? gt4_grid_own() : 6;
  const signed char suspended = D_00622F4C->f38C20;
  const int resumed = suspended != 0 && !guest;
- gt4_champ_slots = gt4_coop_role() && own < GT4_GRID_MAX ? own + 1 : own;
+ gt4_champ_slots = own + (shared ? gt4_coop_guests() : 0);
+ if (gt4_champ_slots > GT4_GRID_MAX) gt4_champ_slots = GT4_GRID_MAX;
  if (guest) D_00622F4C->f38C20 = 0;
  Info *info=(Info *)exception__structor_0(0x180 + gt4_champ_slots * 0x188);
  RaceChampionshipInformation__structor_0(info);
@@ -190,7 +193,7 @@ static int champ_run(int start) {
  }
  switch(mode->f0) {
  case 1: {
- if(!rounds && gt4_coop_shared()!=shared) {again=1;running=0;break;}
+ if(!rounds && gt4_coop_who()!=shared) {again=1;running=0;break;}
  if(!fresh && gt4_coop_shared()) {gt4_coop_event_again(course);flag=1;}
  if(gt4_coop_shared()) gt4_coop_series_runs();
  rounds++;

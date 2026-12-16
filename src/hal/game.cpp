@@ -530,7 +530,8 @@ extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
 extern "C" int gt4_coop_role(void); // coop_net.cpp
 extern "C" int gt4_coop_shared(void);
-// this player's own grid; a race shared with another player has one car more
+extern "C" int gt4_coop_guests(void);
+// this player's own grid; a race shared with other players has a car more for each
 extern "C" int gt4_grid_own(void)
 {
     static const int own = [] {
@@ -540,7 +541,7 @@ extern "C" int gt4_grid_own(void)
     }(); // (read once: the guest RAM is sized by it as the game starts)
     return own;
 }
-extern "C" int gt4_grid_cars_host(void) { return gt4_grid_own() + (gt4_coop_role() ? 1 : 0); }
+extern "C" int gt4_grid_cars_host(void) { return std::min(gt4_grid_own() + (gt4_coop_shared() ? gt4_coop_guests() : gt4_coop_role() ? 1 : 0), 32); }
 
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the
 // game's own Options screen, read as each race is set up; GT4_LAP_MULTIPLIER for test runs.

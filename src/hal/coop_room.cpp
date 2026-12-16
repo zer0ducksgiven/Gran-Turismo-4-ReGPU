@@ -122,14 +122,14 @@ void Hear(unsigned run, std::string line)
         w.push_back(t);
     if (w.empty())
         return;
-    if (w[0] == "room" && w.size() >= 5)
+    if (w[0] == "room" && w.size() >= 6)
     {
         {
             std::lock_guard lock(r.m);
             if (run == r.run)
                 r.code = w[1], r.token = w[2];
         }
-        line = w[0] + " " + w[1] + " - " + w[3] + " " + Resolve(w[4]); // (the token stays here)
+        line = w[0] + " " + w[1] + " - " + w[3] + " " + Resolve(w[4]) + " " + w[5]; // (the token stays here)
     }
     std::lock_guard lock(r.m);
     if (run == r.run && r.heard.size() < 256)
@@ -140,7 +140,7 @@ void Listen(unsigned run, std::string what)
 {
     WSADATA wsa;
     (void)WSAStartup(MAKEWORD(2, 2), &wsa);
-    std::string path = "/v1/" + what + "?v=" + kCoopVersion;
+    std::string path = "/v2/" + what + "?v=" + kCoopVersion;
     bool in = false, away = false;
     ULONGLONG lostAt = 0;
     DWORD pause = 1000;
@@ -190,7 +190,7 @@ void Listen(unsigned run, std::string what)
             CloseAll();
             if (r.token.empty())
                 return r.heard.push_back("error 0");
-            path = "/v1/back/" + r.code + "?token=" + r.token;
+            path = "/v2/back/" + r.code + "?token=" + r.token;
         }
         if (!away)
             away = true, lostAt = GetTickCount64(), Hear(run, "away");

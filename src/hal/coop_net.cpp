@@ -1,9 +1,15 @@
-// GT Mode co-op, the link between two copies of the game (docs/COOP-PLAN.md): a UDP socket, a clock both
-// copies share, the race start agreed by both, and the latest state of every car the other copy runs.
+// GT Mode co-op, the link between the copies of the game (docs/COOP-PLAN.md): a UDP socket, a clock all copies share,
+// the race start agreed by all, and the latest state of every car the other copies run.
+//
+// Up to six players, each with a seat: the host 0, the guests 1 to 5. A guest is connected to the host alone; what a
+// guest sends, the host's copy passes on to the other guests as it is. So nobody but the host learns a guest's
+// address, and one good line is enough. The clock is the host's.
+//
+// Anybody may open an event: that player is its starter, whose copy runs the computer's cars.
 // The cars themselves are packed and followed in src/game/runtime/coop.c.
 //
 //   GT4_COOP=host[:address]:port      waits for the other copy (no address: 127.0.0.1, this PC only)
-//   GT4_COOP=join:address:port        connects to it
+//   GT4_COOP=join:address:port        connects to it, at seat GT4_COOP_SEAT (1 to 5; 1)
 //   GT4_COOP_SIM=delay,jitter,loss    (ms, ms, %) holds back or drops what this copy sends, to test a real
 //                                     connection on one PC; delay is one way
 //   GT4_COOP_CUT=from,to             this copy sends nothing between these seconds of its run (a lost connection)
@@ -39,11 +45,14 @@
 #include "host/log.h"
 #include "host/settings.h"
 
+extern "C" int gt4_grid_own(void); // game.cpp
+
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 7; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 8; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
 constexpr int kMaxCars = 32;
+constexpr int kSeats = kPathSeats;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
 
@@ -55,7 +64,7 @@ struct Head
     uint32_t magic;
     uint16_t version;
     uint8_t type;
-    uint8_t role; // the sender's: 1 the starter, 2 the guest
+    uint8_t seat; // the sender's
     uint32_t session; // the sender's run
 };
 struct PingMsg { Head h; int32_t t0, t1; };
@@ -63,7 +72,8 @@ struct StatusMsg
 {
     Head h;
     uint32_t serial;  // the sender's count of races set up
-    uint8_t ready, paused, cars, pad;
+    uint8_t ready, paused, cars;
+    uint8_t seats;    // the host's: who is in the session, a bit a seat
     int32_t startAt;  // the starter's: when race `startSerial` starts (shared clock)
     uint32_t startSerial;
     char course[40], race[40], car[40];
@@ -72,8 +82,13 @@ struct StatusMsg
     // an event one of the two opened (below, "An event"); `race` is its label, `course` the
     // track the player picked for it ("" the race's own: the Family Cup is one race for every track)
     uint32_t invite;  // the sender's open event, 0 none
-    uint32_t joined, declined; // the other's event the sender joined, or said no to
+    uint32_t joined;           // the event of another's the sender joined
+    uint32_t declined[kSeats]; // ... and those they said no to, by the starter's seat
     uint32_t want, go; // the round (a race of the event) whose Start the sender pressed; the starter's: the round agreed
+    uint8_t who, on;   // the starter's, of round `go`: whose cars are in it (a bit a seat), and who of them drives
+    uint8_t closed;    // the starter's championship has begun: nobody else can join
+    uint8_t grid;      // the sender's own grid (gt4_grid_own)
+    int32_t rtt;       // the sender's round trip to the host
     uint32_t over;     // the shared race the sender last finished, and where (0 the first)
     uint8_t place;
     uint8_t busy;      // the sender can't answer an invite now (racing, or not in GT Mode's menus)
@@ -87,7 +102,7 @@ struct EntryMsg // one car of the field of a shared race, each repeated until th
 {
     Head h;
     uint32_t serial;
-    uint8_t index, count, laps, pad; // index: the starter's numbering; kGuest: the guest's own car
+    uint8_t index, count, laps, pad; // index: the starter's numbering; kGuest: the sender's own car
     int32_t start, kind, points;     // place on the grid; the word after the set-up; a championship's points
     uint8_t spec[kSpec];
 };
@@ -112,52 +127,74 @@ struct CarsMsg { Head h; uint32_t serial; int32_t count; Car car[kMaxCars]; };
 #pragma pack(pop)
 static_assert(sizeof(Car) == 52);
 
-struct Out { int64_t due; std::vector<uint8_t> data; };
+struct Out { int64_t due; int seat; std::vector<uint8_t> data; };
 
-struct Link
+struct Peer // another player, by seat
 {
-    int role = 0;
-    SOCKET s = INVALID_SOCKET;
-    sockaddr_in peer{};
-    bool havePeer = false;
-    uint32_t session = 0, peerSession = 0;
-    std::mutex m;
-    StatusMsg mine{}, theirs{};
-    bool haveTheirs = false;
-    int64_t lastHeard = 0, pauseTold = 0;
-    bool tell = false; // the status goes out at once
-    Car cars[kMaxCars]{};
-    bool fresh[kMaxCars]{};
-    MenuMsg menu{}, menuSent{}, theirMenu{};
-    int64_t menuAt = -100000, menuSentAt = 0, raceAt = -100000; // when the game last told of a menu page, of a race
-    float map[4]{}; // this copy's world map in the picture: x, y, w, h
+    sockaddr_in addr{};  // (without a room)
+    bool way = false;    // can be sent to from here: the host for a guest, the guests for the host
+    uint32_t session = 0;
+    StatusMsg st{};
+    bool have = false;   // ... has come
+    int64_t lastHeard = 0;
+    MenuMsg menu{};
+    EntryMsg own{};      // their car in the race being set up
+    std::string name;    // kept after they left
     // the clock: theirs - ours, from the quickest of the recent pings
     struct Sample { int rtt, offset; };
     std::deque<Sample> samples;
-    std::atomic<int> offset{ 0 };
-    std::atomic<bool> synced{ false };
     int rtt = 0;
+    // the way to them, in a room
+    CoopLink state = CoopLink::Off; // Off, Searching or Linked
+    int64_t stateAt = 0, againAt = 0;
+    // their pointer as shown, easing to the one last heard of
+    float x = 0, y = 0;
+    uint8_t where = 0;
+    int64_t shownAt = 0;
+};
+
+struct Link
+{
+    int role = 0; // 1 the host, 2 a guest
+    int seat = 0;
+    SOCKET s = INVALID_SOCKET;
+    uint32_t session = 0;
+    std::mutex m;
+    StatusMsg mine{};
+    Peer p[kSeats];
+    int64_t pauseTold = 0;
+    bool tell = false; // the status goes out at once
+    Car cars[kMaxCars]{};
+    bool fresh[kMaxCars]{};
+    MenuMsg menu{}, menuSent{};
+    int64_t menuAt = -100000, menuSentAt = 0, raceAt = -100000; // when the game last told of a menu page, of a race
+    float map[4]{}; // this copy's world map in the picture: x, y, w, h
+    std::atomic<int> offset{ 0 }; // a guest's: the host's clock - ours
+    std::atomic<bool> synced{ false };
     // simulated connection
     int delay = 0, jitter = 0, loss = 0, cutFrom = 0, cutTo = 0;
     std::vector<Out> out;
     std::mt19937 rng{ std::random_device{}() };
     unsigned sent = 0, dropped = 0, received = 0, bad = 0;
+    uint64_t sentBytes = 0;
     bool log = false;
     // the race being set up or run
-    bool shared = false; // with the other copy
-    int raceRole = 0;    // 1 this copy runs the rivals, 2 the other does
+    bool shared = false; // with other copies
+    int raceRole = 0;    // 1 this copy is the starter's, 2 another is
+    int starter = 0;     // its seat
+    uint8_t who = 0, on = 0; // as the starter's status had them when the round was agreed
     bool direct = false; // the test hook's race, agreed by gt4_coop_setup
-    // the event this copy has open (its own, or the other's it joined)
+    // the event this copy has open (its own, or another's it joined)
     bool open = false, waiting = false, alone = false, leave = false, begun = false;
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
     uint32_t round = 0;
-    bool series = false; // a championship with both in it has begun: either goes on alone when the other is gone
+    bool series = false; // a championship with others in it has begun: each goes on alone when the rest are gone
     bool dialog = false, ask = false;   // a dialog covers the menu page; the question is to come up
     uint32_t asked = 0;                 // ... and is up, about this invite
     int64_t invitedAt = 0;
     uint32_t invitedId = 0;
     std::vector<EntryMsg> entries;      // what this copy sends of the field
-    EntryMsg theirEntries[kMaxCars + 1]{};
+    EntryMsg field[kMaxCars]{};         // ... and what the starter sent
     int64_t entriesAt = 0;
     int64_t resultAt = -100000; // a shared race just ended
     std::string result;
@@ -167,7 +204,7 @@ struct Link
     CoopLink state = CoopLink::Off;
     std::string code, error;
     std::string codeFile; // a test's
-    int64_t stateAt = 0, againAt = 0;
+    int64_t stateAt = 0;
 };
 Link g;
 std::atomic<uint32_t> g_held{ 0 }; // the pad as last seen (CoopInput)
@@ -183,20 +220,20 @@ int64_t Ticks()
     return d / freq.QuadPart * 3000 + d % freq.QuadPart * 3000 / freq.QuadPart;
 }
 
-void SendNow(const void* p, size_t n)
+void SendNow(int seat, const void* p, size_t n)
 {
     if (g.room)
-        return PathSend(p, n);
-    if (g.havePeer)
-        sendto(g.s, static_cast<const char*>(p), int(n), 0, reinterpret_cast<const sockaddr*>(&g.peer), sizeof g.peer);
+        return PathSend(seat, p, n);
+    const sockaddr_in& to = g.p[seat].addr;
+    sendto(g.s, static_cast<const char*>(p), int(n), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
 }
 
 // (g.m held)
-void Send(const void* p, size_t n)
+void SendTo(int seat, const void* p, size_t n)
 {
-    if (!g.havePeer)
+    if (!g.p[seat].way)
         return;
-    g.sent++;
+    g.sent++, g.sentBytes += n;
     const int64_t second = Ticks() / 3000;
     if (second >= g.cutFrom && second < g.cutTo)
         return;
@@ -206,15 +243,123 @@ void Send(const void* p, size_t n)
         return;
     }
     if (!g.delay && !g.jitter)
-        return SendNow(p, n);
+        return SendNow(seat, p, n);
     const int extra = g.jitter ? int(g.rng() % unsigned(g.jitter * 3 + 1)) : 0;
     const auto* b = static_cast<const uint8_t*>(p);
-    g.out.push_back({ Ticks() + g.delay * 3 + extra, std::vector<uint8_t>(b, b + n) });
+    g.out.push_back({ Ticks() + g.delay * 3 + extra, seat, std::vector<uint8_t>(b, b + n) });
 }
 
-bool Alive() { return g.havePeer && g.peerSession && Ticks() - g.lastHeard < kLost; }
+// ... from a guest to the host, whose copy passes it on
+void Send(const void* p, size_t n)
+{
+    for (int i = 0; i < kSeats; i++)
+        SendTo(i, p, n);
+}
+// the cars and entries of race `serial`: the host's go to those who are in it
+void SendRace(const void* p, size_t n, uint32_t serial, int from)
+{
+    for (int i = 0; i < kSeats; i++)
+        if (i != from && (g.role == 2 || (g.p[i].have && g.p[i].st.serial == serial)))
+            SendTo(i, p, n);
+}
 
-Head MakeHead(Type t) { return { kMagic, g_version, uint8_t(t), uint8_t(g.role), g.session }; }
+bool Alive(int seat)
+{
+    const Peer& p = g.p[seat];
+    if (seat == g.seat || !p.session || !p.have || Ticks() - p.lastHeard >= kLost)
+        return false;
+    return g.role == 1 ? p.way : g.p[0].way && Ticks() - g.p[0].lastHeard < kLost;
+}
+int Others() // how many are there
+{
+    int n = 0;
+    for (int i = 0; i < kSeats; i++)
+        n += Alive(i);
+    return n;
+}
+int First() // the first other player, -1 none
+{
+    for (int i = 0; i < kSeats; i++)
+        if (Alive(i))
+            return i;
+    return -1;
+}
+std::string Name(int seat) { return g.p[seat].name.empty() ? "Your Friend" : g.p[seat].name; }
+std::string Names(unsigned seats) // "Sam, Kim and Lee"
+{
+    std::string t;
+    for (int i = 0; i < kSeats; i++)
+        if (seats >> i & 1)
+        {
+            seats &= ~(1u << i);
+            t += (t.empty() ? "" : seats ? ", " : " and ") + Name(i);
+        }
+    return t;
+}
+int Count(unsigned seats) { return __popcnt(seats); }
+
+Head MakeHead(Type t) { return { kMagic, g_version, uint8_t(t), uint8_t(g.seat), g.session }; }
+
+// ---- The players of the shared race ----
+// Their cars: the starter's is 0, then come the computer's, then the guests', in the order of their seats. A place is
+// 0 for the starter, 1 for the first guest of the race and so on.
+int Guests() { return std::max(Count(g.who) - 1, 0); }
+int SeatOf(int place)
+{
+    if (place == 0)
+        return g.starter;
+    for (int i = 0; i < kSeats; i++)
+        if ((g.who >> i & 1) && i != g.starter && --place == 0)
+            return i;
+    return -1;
+}
+// who drives in it: as agreed, less those the starter's copy had to leave out
+unsigned On()
+{
+    const StatusMsg& t = g.p[g.starter].st;
+    return g.raceRole == 2 && !g.direct && Alive(g.starter) && t.go == g.round ? g.on & (t.on | 1u << g.seat) : g.on;
+}
+// this player is driving in it now (its race has begun there, and it has not left)
+bool Here(int seat)
+{
+    if (seat == g.seat)
+        return true;
+    if (seat < 0 || !(On() >> seat & 1) || !Alive(seat))
+        return false;
+    const StatusMsg& t = g.p[seat].st;
+    return g.direct || (t.serial == g.mine.serial && t.ready && t.alone != g.mine.serial);
+}
+int Owner(int car) // whose copy runs it while its player is there
+{
+    const int first = g.mine.cars - Guests();
+    return SeatOf(car < first ? 0 : car - first + 1);
+}
+int Acting() // whose copy runs the cars of those who are gone: the starter's, then the next one's
+{
+    for (int i = 0; i <= Guests(); i++)
+        if (Here(SeatOf(i)))
+            return SeatOf(i);
+    return g.seat;
+}
+bool Solo() // nobody else drives in it now
+{
+    for (int i = 0; i < kSeats; i++)
+        if (i != g.seat && Here(i))
+            return false;
+    return true;
+}
+// this player is in the same event (the one opened here, or the one joined)
+bool InEvent(int seat)
+{
+    if (seat == g.seat)
+        return true;
+    if (seat < 0 || !Alive(seat))
+        return false;
+    const StatusMsg& t = g.p[seat].st;
+    if (!g.mine.joined)
+        return g.mine.invite && t.joined == g.mine.invite;
+    return seat == g.starter ? t.invite == g.mine.joined : t.joined == g.mine.joined;
+}
 
 bool Good(const Car& c, int id)
 {
@@ -230,14 +375,34 @@ bool Good(const Car& c, int id)
     return c.id == id && c.gear < 16;
 }
 
-// (g.m held)
-void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its path knows who sent it)
+// (g.m held) the other player as if never heard of
+void Forget(int seat)
+{
+    Peer& p = g.p[seat];
+    const std::string name = p.name;
+    const bool way = p.way;
+    const CoopLink state = p.state;
+    const int64_t stateAt = p.stateAt, againAt = p.againAt;
+    const sockaddr_in addr = p.addr;
+    p = {};
+    p.name = name, p.way = way, p.state = state, p.stateAt = stateAt, p.againAt = againAt, p.addr = addr;
+    if (g.role == 2 && seat == 0)
+        g.synced = false;
+    for (size_t i = 0; i < g.out.size();)
+        if (g.out[i].seat == seat)
+            g.out.erase(g.out.begin() + ptrdiff_t(i));
+        else
+            i++;
+}
+
+// (g.m held) link: the seat it came from in a room, whose path knows; -1 an address
+void Receive(const uint8_t* p, int n, int link, const sockaddr_in& from)
 {
     Head h;
     if (n < int(sizeof h))
         return;
     memcpy(&h, p, sizeof h);
-    if (h.magic != kMagic || h.role != (g.role == 1 ? 2 : 1))
+    if (h.magic != kMagic || h.seat >= kSeats || h.seat == g.seat)
         return;
     if (h.version != g_version)
     {
@@ -249,28 +414,37 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
         }
         return;
     }
-    const bool same = g.room || (g.havePeer && from.sin_addr.s_addr == g.peer.sin_addr.s_addr && from.sin_port == g.peer.sin_port);
-    if (g.role == 2 && !same)
-        return; // only the copy we joined
-    if (g.role == 1 && !same)
+    if (link < 0)
     {
-        if (h.type != kHello || (g.havePeer && Ticks() - g.lastHeard < kLost))
-            return; // the first to say hello has the place until it goes quiet
-        g.peer = from;
-        g.havePeer = true;
-        g.peerSession = 0;
+        const auto same = [&](const Peer& o) { return o.way && from.sin_addr.s_addr == o.addr.sin_addr.s_addr && from.sin_port == o.addr.sin_port; };
+        for (int i = 0; i < kSeats && link < 0; i++)
+            if (same(g.p[i]))
+                link = i;
+        if (g.role == 1 && link < 0 && h.type == kHello && !Alive(h.seat)) // the first to say hello has the seat until it goes quiet
+        {
+            link = h.seat;
+            Forget(link);
+            g.p[link].addr = from;
+            g.p[link].way = true;
+        }
+        if (link < 0)
+            return;
     }
-    if (h.session != g.peerSession)
+    if (g.role == 1 && h.seat != link)
+        return; // (a guest speaks for itself alone)
+    Peer& o = g.p[h.seat];
+    if (h.session != o.session)
     {
-        g.peerSession = h.session;
-        g.haveTheirs = false;
-        g.samples.clear();
-        g.synced = false;
-        g.theirMenu = {};
-        Log("co-op: the other copy is here");
+        Forget(h.seat);
+        o.session = h.session;
+        Log("co-op: the copy at seat %d is here", h.seat);
     }
-    g.lastHeard = Ticks();
+    o.lastHeard = Ticks();
     g.received++;
+    if (g.role == 1 && (h.type == kStatus || h.type == kMenu)) // passed on
+        for (int i = 1; i < kSeats; i++)
+            if (i != h.seat)
+                SendTo(i, p, size_t(n));
     switch (h.type)
     {
     case kPing:
@@ -281,7 +455,7 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
         memcpy(&r, p, sizeof r);
         r.h = MakeHead(kPong);
         r.t1 = int32_t(Ticks());
-        Send(&r, sizeof r);
+        SendTo(link, &r, sizeof r);
         break;
     }
     case kPong:
@@ -293,27 +467,33 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
         const int now = int32_t(Ticks()), rtt = now - r.t0;
         if (rtt < 0 || rtt > 2 * 3000)
             break;
-        g.samples.push_back({ rtt, r.t1 - (r.t0 + rtt / 2) });
-        if (g.samples.size() > 40)
-            g.samples.pop_front();
-        const auto best = std::min_element(g.samples.begin(), g.samples.end(), [](auto& a, auto& b) { return a.rtt < b.rtt; });
-        g.rtt = best->rtt;
-        g.offset = best->offset;
-        if (g.samples.size() >= 8)
+        o.samples.push_back({ rtt, r.t1 - (r.t0 + rtt / 2) });
+        if (o.samples.size() > 40)
+            o.samples.pop_front();
+        const auto best = std::min_element(o.samples.begin(), o.samples.end(), [](auto& a, auto& b) { return a.rtt < b.rtt; });
+        o.rtt = best->rtt;
+        if (g.role == 2)
+            g.offset = best->offset, g.mine.rtt = o.rtt;
+        if (o.samples.size() >= 8)
             g.synced = true;
         break;
     }
     case kStatus:
         if (n != int(sizeof(StatusMsg)))
             break;
-        memcpy(&g.theirs, p, sizeof g.theirs);
-        g.theirs.course[39] = g.theirs.race[39] = g.theirs.car[39] = g.theirs.name[23] = 0;
-        for (char* c = g.theirs.name; *c; c++)
+        memcpy(&o.st, p, sizeof o.st);
+        o.st.course[39] = o.st.race[39] = o.st.car[39] = o.st.name[23] = 0;
+        for (char* c = o.st.name; *c; c++)
             if (*c < 32 || *c > 126)
                 *c = '?';
-        if (g.theirs.week < -1 || g.theirs.week >= 100)
-            g.theirs.week = -1;
-        g.haveTheirs = true;
+        if (o.st.week < -1 || o.st.week >= 100)
+            o.st.week = -1;
+        o.name = o.st.name;
+        o.have = true;
+        if (g.role == 2 && h.seat == 0) // (who has left the session)
+            for (int i = 1; i < kSeats; i++)
+                if (g.p[i].session && i != g.seat && !(o.st.seats >> i & 1))
+                    Log("co-op: %s left", Name(i).c_str()), Forget(i);
         break;
     case kMenu:
     {
@@ -322,9 +502,9 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
             break;
         memcpy(&q, p, sizeof q);
         q.page[31] = 0;
-        if (q.where > 2 || !(std::fabs(q.x) < 4.0f) || !(std::fabs(q.y) < 4.0f) || (g.theirMenu.h.session == h.session && int32_t(q.count - g.theirMenu.count) <= 0))
+        if (q.where > 2 || !(std::fabs(q.x) < 4.0f) || !(std::fabs(q.y) < 4.0f) || (o.menu.h.session == h.session && int32_t(q.count - o.menu.count) <= 0))
             break;
-        g.theirMenu = q;
+        o.menu = q;
         break;
     }
     case kEntry:
@@ -335,7 +515,12 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
         memcpy(&e, p, sizeof e);
         if (e.count < 2 || e.count > kMaxCars || (e.index != kGuest && e.index >= e.count) || e.start < 0 || e.start >= e.count)
             break;
-        g.theirEntries[e.index == kGuest ? kMaxCars : e.index] = e;
+        if (g.role == 1)
+            SendRace(p, size_t(n), e.serial, h.seat);
+        if (e.index == kGuest)
+            o.own = e;
+        else if (g.raceRole == 2 && h.seat == g.starter)
+            g.field[e.index] = e;
         break;
     }
     case kCars:
@@ -345,7 +530,11 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
         if (n < fixed)
             break;
         memcpy(&c, p, size_t(std::min(n, int(sizeof c))));
-        if (c.count < 0 || c.count > kMaxCars || n != fixed + c.count * int(sizeof(Car)) || c.serial != g.mine.serial)
+        if (c.count < 0 || c.count > kMaxCars || n != fixed + c.count * int(sizeof(Car)))
+            break;
+        if (g.role == 1)
+            SendRace(p, size_t(n), c.serial, h.seat);
+        if (c.serial != g.mine.serial || !g.shared)
             break;
         for (int i = 0; i < c.count; i++)
         {
@@ -356,6 +545,8 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
                     Log("co-op: a car's state made no sense, left out");
                 continue;
             }
+            if (const int owner = Owner(id); owner < 0 || h.seat != (Here(owner) ? owner : Acting()))
+                continue; // (not theirs to tell of)
             if (c.car[i].time - g.cars[id].time > 0 || g.cars[id].time == kNone) // (a late packet is old news)
             {
                 g.cars[id] = c.car[i];
@@ -370,32 +561,30 @@ void Receive(const uint8_t* p, int n, const sockaddr_in& from) // (a room's: its
 }
 
 // ---- A session by a code ----
-// (g.m held) the other copy as if never heard of
-void Forget()
-{
-    g.peerSession = 0;
-    g.haveTheirs = false;
-    g.samples.clear();
-    g.synced = false;
-    g.theirMenu = {};
-    g.out.clear();
-}
 void State(CoopLink s)
 {
     if (g.state != s)
         g.stateAt = Ticks();
     g.state = s;
 }
+void State(Peer& p, CoopLink s)
+{
+    if (p.state != s)
+        p.stateAt = Ticks();
+    p.state = s;
+}
 void Leave(const char* error = "")
 {
     RoomLeave();
     PathClose();
-    Forget();
-    g.room = g.havePeer = false;
-    g.role = 0;
+    for (int i = 0; i < kSeats; i++)
+        Forget(i), g.p[i] = {};
+    g.out.clear();
+    g.room = false;
+    g.role = g.seat = 0;
     g.code.clear();
-    g.theirs = {};
-    g.mine.invite = g.mine.joined = g.mine.declined = 0;
+    g.mine.invite = g.mine.joined = g.mine.seats = 0;
+    memset(g.mine.declined, 0, sizeof g.mine.declined);
     g.error = error;
     State(CoopLink::Off);
 }
@@ -404,7 +593,7 @@ const char* Refused(int status, bool host)
     switch (status)
     {
     case 404: return "There is no session with that code";
-    case 409: return "Somebody else has already joined that session";
+    case 409: return "That session is full";
     case 412: return "Your friend has a different version of ReGPU";
     case 429: return "Too many tries: wait a minute";
     default: return host ? "No code to be had: the co-op service does not answer" : "The co-op service does not answer";
@@ -412,6 +601,18 @@ const char* Refused(int status, bool host)
 }
 
 const char* const kNoWay = "No direct connection could be made: one of your routers blocks it";
+
+// (g.m held) the host: that seat is free again
+void Gone(int seat, const char* why)
+{
+    Log("co-op: %s %s", Name(seat).c_str(), why);
+    PathDrop(seat);
+    g.p[seat].way = false;
+    State(g.p[seat], CoopLink::Off);
+    Forget(seat);
+    g.mine.seats &= uint8_t(~(1u << seat));
+    g.tell = true;
+}
 
 // (g.m held) each turn of the link's thread: what the room says, and what it is told
 void RoomWork()
@@ -422,14 +623,20 @@ void RoomWork()
     {
         const size_t at = line.find(' ');
         const std::string what = line.substr(0, at), rest = at == std::string::npos ? "" : line.substr(at + 1);
-        if (what == "room") // CODE - host|join STUN
+        const int seat = atoi(rest.c_str());
+        const std::string more = rest.substr(std::min(rest.size(), rest.find(' ') == std::string::npos ? rest.size() : rest.find(' ') + 1));
+        if (what == "room") // CODE - host|join STUN SEAT
         {
             g.code = rest.substr(0, 6);
             if (g.state == CoopLink::Calling)
             {
-                PathOpen(rest.substr(rest.rfind(' ') + 1));
-                Log("co-op: in session %s as the %s", g.code.c_str(), g.role == 1 ? "host" : "guest");
+                const size_t last = rest.rfind(' '), before = rest.rfind(' ', last - 1);
+                g.seat = std::clamp(atoi(rest.c_str() + last + 1), 0, kSeats - 1);
+                PathOpen(rest.substr(before + 1, last - before - 1));
+                Log("co-op: in session %s as the %s, seat %d", g.code.c_str(), g.role == 1 ? "host" : "guest", g.seat);
                 State(g.role == 1 ? CoopLink::Waiting : CoopLink::Searching);
+                if (g.role == 2 && GetSettings().coopName.empty() && !getenv("GT4_COOP_NAME"))
+                    sprintf_s(g.mine.name, "Player %d", g.seat + 1);
                 if (g.role == 1 && !g.codeFile.empty())
                     if (HANDLE f = CreateFileA(g.codeFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); f != INVALID_HANDLE_VALUE)
                     {
@@ -439,31 +646,6 @@ void RoomWork()
                     }
             }
         }
-        else if (what == "go")
-        {
-            Log("co-op: both are in the session");
-            Forget();
-            g.havePeer = false;
-            PathGo(g.role == 1, rest);
-            State(CoopLink::Searching);
-        }
-        else if (what == "left" || what == "gone")
-        {
-            if (what == "gone" && Alive())
-                continue; // (the link lives on without its room)
-            if (g.role == 2 && g.state == CoopLink::Searching && !g.theirs.name[0] && now - g.stateAt > 30 * 3000)
-            {
-                Log("co-op: no direct connection");
-                return Leave(kNoWay); // (the other gave up a moment earlier)
-            }
-            Log("co-op: %s", what == "left" ? "the other player left the session" : "the session is gone");
-            g.havePeer = false;
-            g.haveTheirs = false;
-            if (g.role == 1 && what == "left")
-                State(CoopLink::Waiting);
-            else
-                RoomLeave(), State(CoopLink::Ended);
-        }
         else if (what == "error")
         {
             const int status = atoi(rest.c_str());
@@ -472,40 +654,88 @@ void RoomWork()
         }
         else if (what == "away")
             Log("co-op: the code service is gone for now");
-        else
-            PathHear(what, rest);
+        else if (what == "gone" || (what == "left" && g.role == 2))
+        {
+            if (what == "gone" && Others())
+                continue; // (the link lives on without its room)
+            if (g.role == 2 && g.p[0].name.empty() && g.p[0].state == CoopLink::Searching && now - g.stateAt > 30 * 3000)
+            {
+                Log("co-op: no direct connection");
+                return Leave(kNoWay); // (the host gave up a moment earlier)
+            }
+            Log("co-op: %s", what == "left" ? "the host ended the session" : "the session is gone");
+            for (int i = 0; i < kSeats; i++)
+                g.p[i].way = false, g.p[i].session = 0;
+            RoomLeave();
+            State(CoopLink::Ended);
+        }
+        else if (seat < 0 || seat >= kSeats || seat == g.seat)
+            continue;
+        else if (what == "go")
+        {
+            Log("co-op: both are in the session (seats %d and %d)", g.seat, seat);
+            Peer& p = g.p[seat];
+            p.way = false;
+            Forget(seat);
+            PathGo(seat, g.role == 1, more);
+            if (p.state != CoopLink::Searching) // (a try again does not start its time anew)
+                State(p, CoopLink::Searching), p.againAt = now;
+            g.mine.seats |= uint8_t(1u << seat);
+        }
+        else if (what == "left")
+            Gone(seat, "left the session");
+        else if (what == "addr")
+            PathHear(seat, more);
     }
     if (!g.room)
         return;
     while (PathSays(line))
         RoomSay(line);
-    if (PathReady())
-        g.havePeer = true;
-    if (g.state == CoopLink::Searching && Alive() && g.haveTheirs)
+    bool searching = false, linked = false;
+    for (int i = 0; i < kSeats; i++)
     {
-        Log("co-op: playing with %s", g.theirs.name);
-        State(CoopLink::Linked);
-        g.againAt = now;
+        Peer& p = g.p[i];
+        if (p.state == CoopLink::Off)
+            continue;
+        if (PathReady(i))
+            p.way = true;
+        if (p.state == CoopLink::Searching && Alive(i))
+        {
+            Log("co-op: playing with %s (seat %d)", p.st.name, i);
+            State(p, CoopLink::Linked);
+            p.againAt = now;
+            for (int k = 1; g.role == 1 && k < kSeats; k++) // one whose game stopped, back at another seat
+                if (k != i && g.p[k].state != CoopLink::Off && !Alive(k) && g.p[k].name == p.name)
+                    RoomSay("drop " + std::to_string(k)), Gone(k, "came back at another seat");
+        }
+        else if (p.state == CoopLink::Linked && !Alive(i))
+        {
+            Log("co-op: the link to %s is lost", Name(i).c_str());
+            State(p, CoopLink::Searching);
+            p.againAt = 0;
+        }
+        // never linked in a minute: their routers don't let it through
+        if (p.state == CoopLink::Searching && p.name.empty() && now - p.stateAt > 60 * 3000)
+        {
+            Log("co-op: no direct connection");
+            if (g.role == 2)
+                return Leave(kNoWay);
+            RoomSay("drop " + std::to_string(i));
+            Gone(i, "could not be reached");
+            g.result = "A Friend Could Not Connect: One of Your Routers Blocks It", g.resultAt = now;
+            continue;
+        }
+        // a lost link, or none found after fifteen seconds: from the start
+        if (p.state == CoopLink::Searching && (p.againAt == 0 || (now - p.stateAt > 15 * 3000 && now - p.againAt > 15 * 3000)))
+        {
+            p.againAt = now;
+            if (!p.name.empty() || now - p.stateAt > 15 * 3000)
+                RoomSay("again " + std::to_string(i));
+        }
+        searching |= p.state == CoopLink::Searching, linked |= p.state == CoopLink::Linked;
     }
-    else if (g.state == CoopLink::Linked && !Alive())
-    {
-        Log("co-op: the link is lost");
-        State(CoopLink::Searching);
-        g.againAt = 0;
-    }
-    // never linked in a minute: their routers don't let it through
-    if (g.state == CoopLink::Searching && !g.theirs.name[0] && now - g.stateAt > 60 * 3000)
-    {
-        Log("co-op: no direct connection");
-        return Leave(kNoWay);
-    }
-    // a lost link, or none found after fifteen seconds: from the start
-    if (g.state == CoopLink::Searching && (g.againAt == 0 || (now - g.stateAt > 15 * 3000 && now - g.againAt > 15 * 3000)))
-    {
-        g.againAt = now;
-        if (g.theirs.name[0] || now - g.stateAt > 15 * 3000)
-            RoomSay("again");
-    }
+    if (g.state == CoopLink::Waiting || g.state == CoopLink::Searching || g.state == CoopLink::Linked)
+        State(linked ? CoopLink::Linked : searching || g.role == 2 ? CoopLink::Searching : CoopLink::Waiting);
 }
 
 // (g.m held) host, or join with a code
@@ -521,10 +751,12 @@ void Begin(bool host, const std::string& code)
     g.mine.busy = 1;
     const std::string& name = GetSettings().coopName;
     strncpy_s(g.mine.name, !name.empty() ? name.c_str() : host ? "Player 1" : "Player 2", _TRUNCATE);
+    g.mine.seats = 1;
+    g.mine.grid = uint8_t(gt4_grid_own());
+    g.invites = g.rng() % 100000; // (an event is never taken for an older one)
     if (const char* test = getenv("GT4_COOP_NAME"); test && *test)
         strncpy_s(g.mine.name, test, _TRUNCATE);
     State(CoopLink::Calling);
-    g.againAt = Ticks();
     RoomOpen(host ? "host" : "join/" + code);
     if (!g.running)
         g.running = true, std::thread(Run).detach();
@@ -572,8 +804,9 @@ void Run()
             if (!g.room)
                 continue;
             uint8_t buf[2048];
-            for (int n; (n = PathReceive(buf, sizeof buf)) > 0;)
-                Receive(buf, n, {});
+            int seat = 0;
+            for (int n; (n = PathReceive(seat, buf, sizeof buf)) > 0;)
+                Receive(buf, n, seat, {});
         }
         for (int k = 0; !g.room && any && k < 64; k++)
         {
@@ -583,7 +816,7 @@ void Run()
             const int n = recvfrom(g.s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &len);
             if (n < 0)
                 break; // (nothing left, or the far end is not up yet: WSAECONNRESET)
-            Receive(buf, n, from);
+            Receive(buf, n, -1, from);
         }
         const int64_t now = Ticks();
         if (now >= pingAt)
@@ -602,16 +835,16 @@ void Run()
         if (now >= statusAt || g.tell)
         {
             g.tell = false;
-            statusAt = now + 300;
+            statusAt = now + (Others() < 2 || (g.shared && !g.begun) ? 300 : 750); // (more often while a race is being set up)
             StatusMsg s = g.mine;
             s.h = MakeHead(kStatus);
             Send(&s, sizeof s);
         }
-        if (!g.entries.empty() && now - g.entriesAt >= 300)
+        if (!g.entries.empty() && now - g.entriesAt >= (g.entries.size() > 7 ? 600 : 300))
         {
             g.entriesAt = now;
             for (EntryMsg& e : g.entries)
-                e.h = MakeHead(kEntry), Send(&e, sizeof e);
+                e.h = MakeHead(kEntry), SendRace(&e, sizeof e, e.serial, g.seat);
         }
         if (now - g.menuSentAt >= 100)
         {
@@ -637,14 +870,17 @@ void Run()
                 i++;
                 continue;
             }
-            SendNow(g.out[i].data.data(), g.out[i].data.size());
+            SendNow(g.out[i].seat, g.out[i].data.data(), g.out[i].data.size());
             g.out.erase(g.out.begin() + ptrdiff_t(i));
         }
         if (g.log && now >= logAt)
         {
+            static uint64_t bytes = 0;
             logAt = now + 5 * 3000;
-            Log("co-op: round trip %.1f ms, clocks %.1f ms apart, sent %u (%u dropped on purpose), received %u, bad %u", g.rtt / 3.0,
-                g.offset / 3.0, g.sent, g.dropped, g.received, g.bad);
+            const int f = std::max(First(), 0);
+            Log("co-op: %d others, round trip %.1f ms, clocks %.1f ms apart, sent %u (%u dropped on purpose), received %u, bad %u, sending %.0f KB/s", Others(), g.p[f].rtt / 3.0,
+                g.offset / 3.0, g.sent, g.dropped, g.received, g.bad, double(g.sentBytes - bytes) / 5120.0);
+            bytes = g.sentBytes;
         }
     }
 }
@@ -695,15 +931,23 @@ void Start()
     }
     else
     {
-        g.peer = addr;
-        g.havePeer = true;
+        const char* seat = getenv("GT4_COOP_SEAT");
+        g.seat = seat ? std::clamp(atoi(seat), 1, kSeats - 1) : 1;
+        g.p[0].addr = addr;
+        g.p[0].way = true;
         g.role = 2;
     }
+    g.mine.seats = 0xFF; // (nobody is told to have left: they go quiet)
     if (const char* version = getenv("GT4_COOP_VERSION"))
         g_version = uint16_t(atoi(version));
+    g.mine.grid = uint8_t(gt4_grid_own());
+    g.invites = g.rng() % 100000;
     g.session = g.rng() | 1u;
     const char* name = getenv("GT4_COOP_NAME");
-    strncpy_s(g.mine.name, name && *name ? name : g.role == 1 ? "Player 1" : "Player 2", _TRUNCATE);
+    if (name && *name)
+        strncpy_s(g.mine.name, name, _TRUNCATE);
+    else
+        sprintf_s(g.mine.name, "Player %d", g.seat + 1);
     g.mine.week = -1;
     Ticks();
     g.mine.busy = 1;
@@ -720,20 +964,20 @@ int Role()
     return g.role;
 }
 
-int Now() { return int32_t(Ticks()) + (g.role == 2 ? g.offset.load() : 0); } // the starter's clock
+int Now() { return int32_t(Ticks()) + (g.role == 2 ? g.offset.load() : 0); } // the host's clock
 
 }
 
-extern "C" int gt4_coop_role(void) { return Role(); } // 0 off, 1 the starter, 2 the guest
+extern "C" int gt4_coop_role(void) { return Role(); } // 0 off, 1 the session's host, 2 a guest
 extern "C" int gt4_coop_now(void) { return Now(); }
 extern "C" int gt4_coop_alive(void)
 {
     std::lock_guard lock(g.m);
-    return Role() && Alive();
+    return Role() && Others() > 0;
 }
 
-// The direct race (src/hal/game.cpp): tells the other copy this one's car (and the starter's race), waits for
-// it and hands the guest the starter's race. field: 0 course, 1 car, 2 race.
+// The direct race (src/hal/game.cpp): tells the other copies this one's car (and the host's race), waits until all are
+// there (GT4_COOP_PLAYERS, two) and hands the guests the host's race. field: 0 course, 2 race.
 extern "C" int gt4_coop_setup(const char* course, const char* car, const char* race)
 {
     if (!Role())
@@ -744,25 +988,71 @@ extern "C" int gt4_coop_setup(const char* course, const char* car, const char* r
         strncpy_s(g.mine.car, car, _TRUNCATE);
         strncpy_s(g.mine.race, race, _TRUNCATE);
     }
+    const char* players = getenv("GT4_COOP_PLAYERS");
+    const int all = players ? std::clamp(atoi(players), 2, kSeats) : 2;
     for (int i = 0; i < 6000; i++, Sleep(10))
     {
         std::lock_guard lock(g.m);
-        if (g.synced && g.haveTheirs && g.theirs.car[0] && Alive())
+        unsigned here = 1u << g.seat;
+        for (int k = 0; k < kSeats; k++)
+            if (Alive(k) && g.p[k].st.car[0])
+                here |= 1u << k;
+        if (g.synced && Count(here) >= all && (here & 1))
         {
-            Log("co-op: connected, round trip %.1f ms; the other player's car is %s", g.rtt / 3.0, g.theirs.car);
-            g.shared = g.direct = true, g.raceRole = g.role;
+            Log("co-op: connected with %s, round trip %.1f ms", Names(here & ~(1u << g.seat)).c_str(), g.p[std::max(First(), 0)].rtt / 3.0);
+            g.shared = g.direct = true, g.raceRole = g.role, g.starter = 0;
+            g.who = g.on = uint8_t(here);
             return 1;
         }
     }
-    Log("co-op: nobody came, racing alone");
+    Log("co-op: not everybody came, racing alone");
     return 0;
 }
 extern "C" const char* gt4_coop_theirs(int field)
 {
     static char s[3][40];
     std::lock_guard lock(g.m);
-    memcpy(s[field], field == 0 ? g.theirs.course : field == 1 ? g.theirs.car : g.theirs.race, 40);
+    memcpy(s[field], field == 0 ? g.p[0].st.course : g.p[0].st.race, 40);
     return s[field];
+}
+
+// ---- Who is in the shared race (the starter's numbering of its cars; see SeatOf) ----
+extern "C" int gt4_coop_guests(void) { return Guests(); }
+extern "C" int gt4_coop_own_id(int cars) // this player's car
+{
+    std::lock_guard lock(g.m);
+    for (int i = 1; i <= Guests(); i++)
+        if (SeatOf(i) == g.seat)
+            return std::max(cars - Guests() + i - 1, 0);
+    return 0;
+}
+extern "C" const char* gt4_coop_car_code(int id, int cars) // the direct race's: a player's car
+{
+    static char s[40];
+    std::lock_guard lock(g.m);
+    const int seat = SeatOf(id == 0 ? 0 : id - (cars - Guests()) + 1);
+    memcpy(s, seat < 0 || seat == g.seat ? g.mine.car : g.p[seat].st.car, 40);
+    return s;
+}
+// for each car: 1 this copy runs it, 2 its player drives it; returns 1 when no other player drives. start: as the race
+// begins, before the others have told of themselves
+extern "C" int gt4_coop_who_runs(uint8_t* flags, int cars, int start)
+{
+    std::lock_guard lock(g.m);
+    const int first = cars - Guests();
+    for (int id = 0; id < cars; id++)
+    {
+        const int owner = SeatOf(id < first ? 0 : id - first + 1);
+        const bool here = owner >= 0 && (start ? owner == g.seat || (g.on >> owner & 1) : Here(owner));
+        const int runs = here ? owner : start ? g.starter : Acting();
+        flags[id] = uint8_t((runs == g.seat ? 1 : 0) | (here && (id == 0 || id >= first) ? 2 : 0));
+    }
+    return !start && Solo();
+}
+extern "C" int gt4_coop_player_in(int id) // the player of that car is still in the event (a championship's later rounds)
+{
+    std::lock_guard lock(g.m);
+    return InEvent(Owner(id));
 }
 
 // A race was set up (DynamicsConductor__initialize): the cars' old states go.
@@ -784,7 +1074,7 @@ extern "C" void gt4_coop_race_begin(int cars)
 }
 
 // The race's pause, told every frame (RaceBase__update); a race left from its pause menu stops telling, and the
-// other copy then goes on without it.
+// other copies then go on without it.
 extern "C" void gt4_coop_pause(int paused)
 {
     std::lock_guard lock(g.m);
@@ -796,36 +1086,63 @@ extern "C" void gt4_coop_pause(int paused)
     g.tell = true;
 }
 
-// Before every race step: nonzero holds it (the other copy is loading, or its player has paused). The starter
-// names the start time once both are ready, half a second ahead, so both first steps fall together.
+// Before every race step: nonzero holds it (another copy is loading, or its player has paused). The starter (or the
+// first of the rest, should it be gone) names the start time once all are ready, half a second ahead, so that all first
+// steps fall together.
 extern "C" int gt4_coop_hold(void)
 {
     std::lock_guard lock(g.m);
     static uint32_t started = 0;
     static int64_t waitFrom = 0;
-    const bool alive = Alive();
     if (!g.shared)
         return 0;
     if (g.mine.serial == started)
-        return alive && g.theirs.serial == g.mine.serial && g.theirs.paused;
-    if (!g.mine.ready)
-        waitFrom = Ticks();
-    g.mine.ready = 1;
-    if (g.theirs.alone == g.mine.serial || (!alive && Ticks() - waitFrom > kLost) || Ticks() - waitFrom > 60 * 3000)
     {
-        Log("co-op: the other copy did not come to the start");
-        started = g.mine.serial;
+        for (int i = 0; i < kSeats; i++)
+            if (i != g.seat && Here(i) && g.p[i].st.serial == g.mine.serial && g.p[i].st.paused)
+                return 1;
         return 0;
     }
-    if (g.raceRole == 1 && g.mine.startSerial != g.mine.serial && g.haveTheirs && g.theirs.serial == g.mine.serial && g.theirs.ready)
+    const int64_t now = Ticks();
+    if (!g.mine.ready)
+        waitFrom = now, g.tell = true;
+    g.mine.ready = 1;
+    int lead = -1, rtt = 0, others = 0;
+    bool all = true;
+    for (int i = 0; i <= Guests(); i++)
+    {
+        const int s = SeatOf(i);
+        if (s != g.seat)
+        {
+            const StatusMsg& t = g.p[s].st;
+            const bool ready = t.serial == g.mine.serial && t.ready;
+            if (!(On() >> s & 1) || t.alone == g.mine.serial || (!Alive(s) && now - waitFrom > kLost) || (!ready && now - waitFrom > 60 * 3000))
+                continue; // (nobody waits for that one)
+            all &= ready;
+            others++;
+            rtt = std::max(rtt, g.role == 1 ? g.p[s].rtt : g.p[0].rtt + (s ? t.rtt : 0));
+        }
+        if (lead < 0)
+            lead = s;
+    }
+    if (!others)
+    {
+        Log("co-op: nobody else came to the start");
+        started = g.mine.serial;
+        g.begun = true;
+        g.entries.clear();
+        return 0;
+    }
+    if (lead == g.seat && g.mine.startSerial != g.mine.serial && all)
     {
         g.mine.startSerial = g.mine.serial;
-        g.mine.startAt = Now() + 1500 + g.rtt;
+        g.mine.startAt = Now() + 1500 + rtt;
+        g.tell = true;
     }
-    const StatusMsg& from = g.raceRole == 1 ? g.mine : g.theirs;
+    const StatusMsg& from = lead == g.seat ? g.mine : g.p[lead].st;
     if (from.startSerial != g.mine.serial || from.startAt - Now() > 0)
         return 1;
-    Log("co-op: race %u starts (%.1f ms after the agreed time)", g.mine.serial, (Now() - from.startAt) / 3.0);
+    Log("co-op: race %u starts with %d others (%.1f ms after the agreed time)", g.mine.serial, others, (Now() - from.startAt) / 3.0);
     started = g.mine.serial;
     g.begun = true;
     g.entries.clear();
@@ -840,7 +1157,7 @@ extern "C" void gt4_coop_send(const void* cars, int count)
     c.serial = g.mine.serial;
     c.count = std::clamp(count, 0, kMaxCars);
     memcpy(c.car, cars, sizeof(Car) * size_t(c.count));
-    Send(&c, offsetof(CarsMsg, car) + sizeof(Car) * size_t(c.count));
+    SendRace(&c, offsetof(CarsMsg, car) + sizeof(Car) * size_t(c.count), c.serial, g.seat);
 }
 
 // The newest state of car id (the starter's numbering): 1 when it has not been taken yet.
@@ -877,20 +1194,37 @@ extern "C" void gt4_coop_note(int frame, int cars, float mean, float worst, floa
 }
 
 // ---- An event ----
-// A player who opens an event of GT Mode (its own page, with Start) invites the other, who may join from the menus:
-// that copy then opens the same event with its own car. Start on either copy waits for the other's (the starter's
-// may go without); both pressed is a round: both build the event's course again with a seventh car, the starter's
-// field and places for both. The page comes back after the race and the next Start is the next round.
+// A player who opens an event of GT Mode (its own page, with Start) invites the others, who may join from the menus:
+// their copies then open the same event with their own cars. Start waits for everybody's who joined, and for the answers
+// of those asked; the starter may go without them. That is a round: all build the event's course again with a car more
+// for each who joined, the starter's field and places for all. The page comes back after the race and the next Start is
+// the next round.
 extern "C" int gt4_coop_shared(void) { return g.shared; }
+extern "C" int gt4_coop_who(void) { return g.shared ? g.who : 0; } // ... and whose cars are in it, a bit each
+extern "C" int gt4_coop_grid_limit(void) // the most cars, players' aside, that all in it have room for
+{
+    std::lock_guard lock(g.m);
+    int n = g.mine.grid;
+    for (int i = 0; i < kSeats; i++)
+        if (i != g.seat && (g.on >> i & 1) && g.p[i].st.grid >= 6)
+            n = std::min<int>(n, g.p[i].st.grid);
+    return std::max(n, 6);
+}
 extern "C" int gt4_coop_direct(void) { return g.shared && g.direct; }
 extern "C" int gt4_coop_race_role(void) { return g.shared ? g.raceRole : 0; }
 
-// (g.m held)
+// (g.m held) the seat of the player whose event that is, while it is open; -1
+static int Standing(uint32_t invite)
+{
+    const int seat = int(invite & 7);
+    return invite && seat < kSeats && Alive(seat) && g.p[seat].st.invite == invite ? seat : -1;
+}
 static void Invite()
 {
-    g.mine.invite = ++g.invites * 2 + uint32_t(g.role - 1);
+    g.mine.invite = ++g.invites * 8 + uint32_t(g.seat);
     g.mine.want = g.mine.go = g.round = 0;
-    g.raceRole = 1;
+    g.mine.closed = g.mine.who = g.mine.on = 0;
+    g.raceRole = 1, g.starter = g.seat;
     g.tell = true;
 }
 
@@ -901,19 +1235,21 @@ extern "C" void gt4_coop_event_page(const char* label, const char* course, int c
         return;
     std::lock_guard lock(g.m);
     g.waiting = g.alone = g.leave = false;
-    if (!g.open && g.accepted && Alive() && g.theirs.invite == g.accepted && !strcmp(g.theirs.race, label) && !strcmp(g.theirs.course, course))
+    const int from = Standing(g.accepted);
+    if (!g.open && from >= 0 && !strcmp(g.p[from].st.race, label) && !strcmp(g.p[from].st.course, course))
     {
+        g.starter = from;
         g.mine.joined = g.accepted;
         g.mine.want = g.mine.go = g.round = 0;
         g.raceRole = 2;
-        Log("co-op: in %s's event %s%s%s", g.theirs.name, label, *course ? " on " : "", course);
+        Log("co-op: in %s's event %s%s%s", Name(from).c_str(), label, *course ? " on " : "", course);
     }
     else if (!g.mine.joined && !g.mine.invite && cars > 2) // (one against one has no room for a third)
     {
         strncpy_s(g.mine.race, label, _TRUNCATE);
         strncpy_s(g.mine.course, course, _TRUNCATE);
         Invite();
-        Log("co-op: event %s%s%s open, the other player is asked", label, *course ? " on " : "", course);
+        Log("co-op: event %s%s%s open, the others are asked", label, *course ? " on " : "", course);
     }
     g.open = true;
     g.accepted = 0;
@@ -933,25 +1269,29 @@ extern "C" void gt4_coop_event_field_put(int seed, int rivals, int i, const char
 extern "C" int gt4_coop_event_field_get(int* seed, int* rivals, int i, char* car, int n, int* colour)
 {
     std::lock_guard lock(g.m);
-    if (!g.mine.joined || !Alive() || g.theirs.invite != g.mine.joined)
+    const int from = Standing(g.mine.joined);
+    if (from < 0)
         return 0;
-    *seed = g.theirs.seed;
-    *rivals = std::min<int>(g.theirs.rivals, 5);
+    const StatusMsg& t = g.p[from].st;
+    *seed = t.seed;
+    *rivals = std::min<int>(t.rivals, 5);
     if (i >= 0 && i < 5)
     {
-        strncpy_s(car, size_t(n), std::string(g.theirs.rival[i].car, strnlen(g.theirs.rival[i].car, 39)).c_str(), _TRUNCATE);
-        *colour = g.theirs.rival[i].colour;
+        strncpy_s(car, size_t(n), std::string(t.rival[i].car, strnlen(t.rival[i].car, 39)).c_str(), _TRUNCATE);
+        *colour = t.rival[i].colour;
     }
     return 1;
 }
+static int Inviter();
 // The invitation: its race's label and the track picked for it, then that event's name in the player's own language
 extern "C" int gt4_coop_invited(char* race, char* course, int n)
 {
     std::lock_guard lock(g.m);
-    if (!Alive() || !g.haveTheirs || !g.theirs.invite)
+    const int from = Inviter();
+    if (from < 0)
         return 0;
-    strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
-    strncpy_s(course, size_t(n), g.theirs.course, _TRUNCATE);
+    strncpy_s(race, size_t(n), g.p[from].st.race, _TRUNCATE);
+    strncpy_s(course, size_t(n), g.p[from].st.course, _TRUNCATE);
     return 1;
 }
 extern "C" void gt4_coop_event_name(const char* race, const char* name)
@@ -966,43 +1306,68 @@ extern "C" void gt4_coop_event_close(void)
         return;
     std::lock_guard lock(g.m);
     if (g.mine.joined)
-        g.mine.declined = g.mine.joined; // (leaving is a "not now": the starter need not wait)
+        g.mine.declined[g.starter] = g.mine.joined; // (leaving is a "not now": the starter need not wait)
     g.open = g.waiting = g.shared = g.begun = false;
     g.mine.invite = g.mine.joined = g.mine.want = g.mine.go = 0;
+    g.mine.closed = g.mine.who = g.mine.on = g.who = g.on = 0;
     g.mine.ready = 0;
     g.entries.clear();
     g.tell = true;
 }
 extern "C" int gt4_coop_event_open(void) { return g.open; }
-extern "C" int gt4_coop_guest(void) // in (or on the way into) the other's event
+extern "C" int gt4_coop_guest(void) // in (or on the way into) another's event
 {
     std::lock_guard lock(g.m);
     return g.accepted || g.mine.joined;
-}
-// the other player is in this event
-extern "C" int gt4_coop_event_friend(void)
-{
-    std::lock_guard lock(g.m);
-    return Alive() && (g.mine.joined ? g.theirs.invite == g.mine.joined : g.mine.invite && g.theirs.joined == g.mine.invite);
 }
 extern "C" void gt4_coop_series_goes(int on)
 {
     std::lock_guard lock(g.m);
     g.series = on != 0;
+    g.mine.closed = on && g.raceRole == 1; // (nobody can come in later)
+    g.tell = true;
 }
-// the joined event is no longer there
+// (g.m held) the event joined is there no more, or goes on without this player
+static bool Lost()
+{
+    const int from = Standing(g.mine.joined);
+    return from < 0 || (g.p[from].st.closed && !(g.p[from].st.who >> g.seat & 1));
+}
 extern "C" int gt4_coop_event_gone(void)
 {
     std::lock_guard lock(g.m);
-    return g.open && g.mine.joined && !g.series && !(Alive() && g.theirs.invite == g.mine.joined);
+    return g.open && g.mine.joined && !g.series && Lost();
 }
 
-// Start was pressed on the event's page; asked again each frame until it is not 0: 1 both start, 2 alone, 3 back to the menus
+// (g.m held) the event opened here: who has joined, who of them pressed Start, and who has yet to answer
+struct Crowd
+{
+    unsigned joined = 0, ready = 0, asked = 0;
+    unsigned Late() const { return (joined & ~ready) | asked; }
+};
+static Crowd Gathered()
+{
+    Crowd c;
+    for (int i = 0; i < kSeats && g.mine.invite; i++)
+    {
+        if (!Alive(i))
+            continue;
+        const StatusMsg& t = g.p[i].st;
+        if (t.joined == g.mine.invite && (!g.mine.closed || (g.who >> i & 1)))
+            c.joined |= 1u << i, c.ready |= unsigned(t.want > g.round) << i;
+        else if (!g.mine.closed && t.joined != g.mine.invite && t.declined[g.seat] != g.mine.invite && !t.busy)
+            c.asked |= 1u << i;
+    }
+    return c;
+}
+
+// Start was pressed on the event's page; asked again each frame until it is not 0: 1 a shared race, 2 alone, 3 back to the menus
 extern "C" int gt4_coop_event_start(void)
 {
     std::lock_guard lock(g.m);
-    const auto agreed = [&](uint32_t round) {
+    const auto agreed = [&](uint32_t round, unsigned who, unsigned on) {
         g.round = round;
+        g.who = uint8_t(who), g.on = uint8_t(on);
         g.waiting = false;
         g.shared = true;
         g.begun = false;
@@ -1010,16 +1375,18 @@ extern "C" int gt4_coop_event_start(void)
         g.mine.ready = 0;
         g.entries.clear();
         g.tell = true;
-        Log("co-op: both start, race %u", g.mine.serial);
+        Log("co-op: race %u with %s", g.mine.serial, Names(on & ~(1u << g.seat)).c_str());
         return 1;
     };
     g.shared = false;
     g.waiting = true;
-    if (g.mine.want != g.round + 1)
-        g.mine.want = g.round + 1, g.tell = true;
+    const auto want = [&](uint32_t round) { // the round this player is ready for
+        if (g.mine.want != round)
+            g.mine.want = round, g.tell = true;
+    };
     if (g.mine.joined)
     {
-        if (g.leave || !Alive() || g.theirs.invite != g.mine.joined)
+        if (g.leave || Lost())
         {
             g.waiting = false;
             if (!g.series || g.leave)
@@ -1028,18 +1395,23 @@ extern "C" int gt4_coop_event_start(void)
             g.tell = true;
             return 2;
         }
-        return g.theirs.go > g.round ? agreed(g.theirs.go) : 0;
-    }
-    const bool here = Alive() && g.haveTheirs && g.mine.invite;
-    if (here && !g.alone && g.theirs.joined == g.mine.invite)
-    {
-        if (g.theirs.want <= g.round)
-            return 0;
-        g.mine.go = g.round + 1;
-        return agreed(g.round + 1);
-    }
-    if (here && !g.alone && g.theirs.declined != g.mine.invite && !g.theirs.busy)
+        const StatusMsg& t = g.p[g.starter].st;
+        if (t.go > g.round && (t.on >> g.seat & 1))
+            return agreed(t.go, t.who, t.on);
+        want(std::max(g.round, t.go) + 1); // (one that began without this player is not waited out: the next)
         return 0;
+    }
+    want(g.round + 1);
+    const Crowd c = Gathered();
+    if (c.Late() && !g.alone)
+        return 0;
+    if (c.ready)
+    {
+        g.mine.go = g.round + 1;
+        g.mine.on = uint8_t(c.ready | 1u << g.seat);
+        g.mine.who = g.mine.closed ? g.who : g.mine.on;
+        return agreed(g.mine.go, g.mine.who, g.mine.on);
+    }
     g.waiting = false;
     g.mine.invite = g.mine.want = g.mine.go = 0; // (the next page asks anew)
     g.tell = true;
@@ -1056,20 +1428,33 @@ extern "C" void gt4_coop_event_over(void)
     g.entries.clear();
 }
 
-// The player finished the shared race: the other's place in it as their own copy has it, -1 while they have not
-extern "C" int gt4_coop_over(int place)
+// The player finished the shared race: 1 + the seat of the friend who won it, 0 none did. Their own copies' word comes
+// first; before that, the car (guess, -1 none) that was first over the line here
+extern "C" int gt4_coop_over(int place, int guess)
 {
     std::lock_guard lock(g.m);
     g.mine.over = g.mine.serial;
     g.mine.place = uint8_t(place);
     g.tell = true;
-    return g.haveTheirs && g.theirs.over == g.mine.serial ? g.theirs.place : -1;
+    int won = -1;
+    for (int i = 0; i < kSeats; i++)
+        if (i != g.seat && (On() >> i & 1) && g.p[i].st.over == g.mine.serial)
+        {
+            Log("co-op: %s finished %d", Name(i).c_str(), g.p[i].st.place + 1);
+            if (g.p[i].st.place == 0)
+                won = i;
+        }
+    if (won < 0 && guess >= 0)
+        if (const int i = Owner(guess); i >= 0 && i != g.seat && g.p[i].st.over != g.mine.serial)
+            won = i;
+    return place == 0 ? 0 : won + 1;
 }
 // What the player is told of it
-extern "C" void gt4_coop_result(int place, int friendWon)
+extern "C" void gt4_coop_result(int place, int winner)
 {
     std::lock_guard lock(g.m);
-    g.result = friendWon ? std::string(g.theirs.name) + " won: first place counts for both" : place == 0 ? "You won: first place counts for both" : "";
+    const std::string all = Guests() > 1 ? " won: first place counts for all" : " won: first place counts for both";
+    g.result = winner ? Name(winner - 1) + all : place == 0 ? "You" + all : "";
     g.resultAt = Ticks();
 }
 
@@ -1088,24 +1473,44 @@ extern "C" void gt4_coop_entry_put(int index, int count, int laps, int start, in
     g.entries.push_back(e);
     g.entriesAt = 0;
 }
-static bool Refused() { return g.mine.serial && g.theirs.alone == g.mine.serial; }
+// (g.m held) the race goes on without this friend: the computer drives
+static void LeftOut(int seat, const char* why)
+{
+    Log("co-op: %s %s, the computer drives that car", Name(seat).c_str(), why);
+    g.on &= uint8_t(~(1u << seat));
+    g.mine.on = g.on;
+    g.tell = true;
+}
+// index: a car of the starter's field, or -1, -2...: the own car of the first guest, the second...
 extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, int* kind, int* points, void* spec)
 {
+    int seat = -1;
     for (int i = 0; i < 1500; i++, Sleep(10))
     {
         std::lock_guard lock(g.m);
-        const EntryMsg& e = g.theirEntries[index < 0 ? kMaxCars : index];
+        seat = index < 0 ? SeatOf(-index) : g.starter;
+        if (seat < 0 || index >= kMaxCars || !(On() >> seat & 1))
+            break;
+        const EntryMsg& e = index < 0 ? g.p[seat].own : g.field[index];
         if (e.serial == g.mine.serial && e.count)
         {
             *count = e.count, *laps = e.laps, *start = e.start, *kind = e.kind, *points = e.points;
             memcpy(spec, e.spec, kSpec);
             return 1;
         }
-        if (!Alive() || Refused())
+        if (!Alive(seat) || g.p[seat].st.alone == g.mine.serial)
             break;
     }
     std::lock_guard lock(g.m);
-    Log("co-op: the other player's cars did not come, racing alone");
+    if (index < 0)
+    {
+        if (seat >= 0 && (g.on >> seat & 1))
+            LeftOut(seat, "did not send a car");
+        return 0;
+    }
+    Log("co-op: the starter's cars did not come, racing alone");
+    g.mine.alone = g.mine.serial;
+    g.tell = true;
     g.shared = false;
     return 0;
 }
@@ -1114,27 +1519,35 @@ extern "C" int gt4_coop_entry_get(int index, int* count, int* laps, int* start, 
 extern "C" void gt4_coop_entry_bad(int index)
 {
     std::lock_guard lock(g.m);
-    Log("co-op: the set-up of car %d is not one this game has, racing alone", index);
-    g.result = std::string(g.theirs.name) + " has a car this game does not know: racing alone";
+    const int seat = index < 0 ? SeatOf(-index) : g.starter;
     g.resultAt = Ticks();
+    if (index < 0 && seat >= 0)
+    {
+        LeftOut(seat, "has a set-up this game does not know");
+        g.result = Name(seat) + " has a car this game does not know: " + (Count(g.on) > 1 ? "the computer drives it" : "racing alone");
+        return;
+    }
+    Log("co-op: the set-up of car %d is not one this game has, racing alone", index);
+    g.result = Name(std::max(seat, 0)) + " has a car this game does not know: racing alone";
     g.mine.alone = g.mine.serial;
     g.tell = true;
     g.shared = false;
 }
 
-static bool Invited();
 
 // The menus: 1 when the player has just said yes to the other's event, whose race this is
 extern "C" int gt4_coop_join(char* race, char* course, int n)
 {
     std::lock_guard lock(g.m);
     static const bool always = getenv("GT4_COOP_JOIN") != nullptr; // tests: every invitation is accepted
-    if ((always || GetSettings().coopJoin) && Invited() && !g.dialog && !CoopTyping())
-        g.accepted = g.theirs.invite;
-    if (!g.accepted || g.open || !Alive() || g.theirs.invite != g.accepted || g.mine.joined == g.accepted)
+    if ((always || GetSettings().coopJoin) && !g.dialog && !CoopTyping())
+        if (const int i = Inviter(); i >= 0)
+            g.accepted = g.p[i].st.invite;
+    const int from = Standing(g.accepted);
+    if (from < 0 || g.open || g.mine.joined == g.accepted)
         return 0;
-    strncpy_s(race, size_t(n), g.theirs.race, _TRUNCATE);
-    strncpy_s(course, size_t(n), g.theirs.course, _TRUNCATE);
+    strncpy_s(race, size_t(n), g.p[from].st.race, _TRUNCATE);
+    strncpy_s(course, size_t(n), g.p[from].st.course, _TRUNCATE);
     return 1;
 }
 // Tests: GT4_COOP_OPEN=seconds:label[@track[@five rivals' codes, + between]] opens that event from the world map, once
@@ -1161,23 +1574,50 @@ extern "C" void gt4_coop_joining(const char* whyNot)
         g.accepted = 0;
         return;
     }
-    Log("co-op: joining %s", g.theirs.name);
+    g.starter = int(g.accepted & 7);
+    Log("co-op: joining %s", Name(g.starter).c_str());
     g.mine.joined = g.accepted;
     g.tell = true;
 }
 
-// (g.m held) the other's event this player may join now
-static bool Invited()
+// (g.m held) the seat of the player whose event this one may join now, -1 none
+static int Inviter()
 {
     const bool menus = Ticks() - g.menuAt < 3000 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
     g.mine.busy = !menus || g.open || CoopTyping();
-    return menus && !g.open && Alive() && g.haveTheirs && g.theirs.invite && g.theirs.invite != g.mine.declined && g.theirs.invite != g.accepted;
+    for (int i = 0; i < kSeats && menus && !g.open; i++)
+        if (const StatusMsg& t = g.p[i].st; Alive(i) && t.invite && !t.closed && t.invite != g.mine.declined[i] && t.invite != g.accepted)
+            return i;
+    return -1;
 }
+static bool Invited() { return Inviter() >= 0; }
 
 // ---- The lobby page (src/game/runtime/coop_lobby.c; its widgets hal/coop_lobby.cpp) ----
 static std::string g_codeTyped; // for Join Session
 static const char* PageName(const char* page);
-static std::string Friend() { return g.theirs.name[0] ? g.theirs.name : "Your Friend"; }
+static unsigned Friends() // who is there, a bit each
+{
+    unsigned m = 0;
+    for (int i = 0; i < kSeats; i++)
+        m |= unsigned(Alive(i)) << i;
+    return m;
+}
+static std::string Few(unsigned seats, const char* others = " Others") // "Sam", "Sam and Kim", "Sam and 3 Others"
+{
+    int first = 0;
+    while (first < kSeats - 1 && !(seats >> first & 1))
+        first++;
+    return Count(seats) <= 2 ? Names(seats) : Name(first) + " and " + std::to_string(Count(seats) - 1) + others;
+}
+static std::string Friend() // who a guest connects to; whom the host last had
+{
+    for (int i = 0; i < (g.role == 2 ? 1 : kSeats); i++)
+        if (i != g.seat && !g.p[i].name.empty())
+            return Name(i);
+    return "Your Friend";
+}
+static bool Met() { return Friend() != "Your Friend"; }
+static int RowSeat(int row) { return row <= g.seat ? row - 1 : row; } // the player list: this player first, then the rest by seat
 static std::string Spaced(const std::string& code) { return code.size() == 6 ? code.substr(0, 3) + " " + code.substr(3) : code; }
 
 // broken near its middle when it is too long for one line of the Session Status pane
@@ -1194,12 +1634,13 @@ static std::string TwoLines(std::string t)
     return t;
 }
 // The lobby's player list: row i's name (0), where they are (1) and ping (2). Nonzero: somebody is there. Row 0 is this
-// player, row 1 the other one; the rows after are for sessions of more than two.
+// player; each of the others keeps a row, and with it a colour.
 extern "C" int gt4_coop_lobby_player(int i, int what, char* out, int n)
 {
     std::lock_guard lock(g.m);
     const CoopLink link = g.state;
-    const bool off = link == CoopLink::Off, linked = link == CoopLink::Linked && Alive();
+    const bool off = link == CoopLink::Off;
+    const int seat = i > 0 && i < kSeats ? RowSeat(i) : -1;
     std::string t;
     int here = 0;
     if (i == 0)
@@ -1207,24 +1648,26 @@ extern "C" int gt4_coop_lobby_player(int i, int what, char* out, int n)
         here = 1;
         t = what == 0 ? (GetSettings().coopName.empty() ? "You" : GetSettings().coopName) : what == 1 ? (off ? "Not in a Session" : g.role == 1 ? "Session Host" : "Guest") : "";
     }
-    else if (i == 1 && !off)
-    {
-        here = linked;
-        if (what == 0)
-            t = g.theirs.name[0] ? Friend() : "Your Friend";
-        else if (what == 1)
-        {
-            t = linked ? PageName(g.theirMenu.page) : link == CoopLink::Waiting ? (g.theirs.name[0] ? "Left" : "Not Here Yet") : link == CoopLink::Ended ? "Left" : "Connecting";
-            if (linked && t.empty())
-                t = "In the Session";
-        }
-        else if (linked)
-            t = std::to_string(g.rtt / 3) + " ms";
-    }
-    else if (static const bool crowd = getenv("GT4_COOP_CROWD") != nullptr; crowd && i < 6) // (a test: how a full list looks)
+    else if (static const bool crowd = getenv("GT4_COOP_CROWD") != nullptr; crowd && i > 1 && i < 6) // (a test: how a full list looks)
     {
         here = 1;
         t = what == 0 ? std::string("WWWWWWWWWWWW", size_t(i) * 2 + 2) : what == 1 ? "Championship Standings" : "999 ms";
+    }
+    else if (seat >= 0 && !off && Alive(seat))
+    {
+        const Peer& p = g.p[seat];
+        here = 1;
+        t = what == 0 ? Name(seat) : what == 1 ? PageName(p.menu.page) : std::to_string((g.role == 1 ? p.rtt : g.p[0].rtt + (seat ? p.st.rtt : 0)) / 3) + " ms";
+        if (what == 1 && t.empty())
+            t = "In the Session";
+    }
+    else if (seat >= 0 && !off && (g.p[seat].state == CoopLink::Searching || (g.role == 2 && seat == 0) || (i == 1 && !Friends())))
+    {
+        const Peer& p = g.p[seat];
+        if (what == 0)
+            t = Name(seat);
+        else if (what == 1)
+            t = p.state == CoopLink::Searching || link == CoopLink::Calling || link == CoopLink::Searching ? "Connecting" : link == CoopLink::Ended || !p.name.empty() ? "Left" : "Not Here Yet";
     }
     strncpy_s(out, size_t(n), t.c_str(), _TRUNCATE);
     return here;
@@ -1234,33 +1677,34 @@ extern "C" void gt4_coop_lobby(int what, char* out, int n)
 {
     std::lock_guard lock(g.m);
     const CoopLink link = g.state;
-    const bool off = link == CoopLink::Off, host = g.role == 1, linked = link == CoopLink::Linked && Alive();
+    const bool off = link == CoopLink::Off, host = g.role == 1, linked = link == CoopLink::Linked && Friends();
+    const bool room = host && g.room && Count(Friends()) < kSeats - 1; // for another
     std::string t;
     switch (what)
     {
     case 0: // the headline
         t = off ? (g.error.empty() ? "Start a Session or Join a Friend" : "No Connection")
             : link == CoopLink::Calling ? (host ? "Getting a Code" : "Looking for the Session")
-            : link == CoopLink::Waiting ? (g.theirs.name[0] ? Friend() + " Has Left" : "Give Your Friend the Code: " + Spaced(g.code))
+            : link == CoopLink::Waiting ? (Met() ? Friend() + " Has Left" : "Give Your Friend the Code: " + Spaced(g.code))
             : link == CoopLink::Ended ? Friend() + " Has Ended the Session"
-            : linked ? "Playing with " + Friend() : "Connecting to " + Friend();
+            : linked ? "Playing with " + Few(Friends()) : "Connecting to " + Friend();
         break;
     case 1:
-        t = off ? (g.error.empty() ? "The two PCs connect directly, so each sees the other's internet address." : g.error + ".")
+        t = off ? (g.error.empty() ? "Up to six can play. Guests connect directly to the host's PC." : g.error + ".")
             : link == CoopLink::Calling ? "This takes a moment."
-            : link == CoopLink::Waiting ? (g.theirs.name[0] ? "The code still works: " + Spaced(g.code) : "You can play on while you wait. The session stays open.")
+            : link == CoopLink::Waiting ? (Met() ? "The code still works: " + Spaced(g.code) : "You can play on while you wait. The session stays open.")
             : link == CoopLink::Ended ? "Start a new session to play on together."
-            : linked ? "Open a race or an event, and your friend is invited to it."
+            : linked ? (room ? "Open a race to invite your friends. More can join with " + Spaced(g.code) + "." : "Open a race or an event, and your friends are invited to it.")
             : Ticks() - g.stateAt > 12 * 3000 ? "No direct connection so far: one of your routers may be blocking it." : "This can take up to a minute.";
         break;
-    case 2: t = linked ? "Connected Directly" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;
-    case 3: t = off ? "Start Session" : link == CoopLink::Waiting ? "Copy Code" : ""; break;
+    case 2: t = linked ? std::to_string(Count(Friends()) + 1) + " of " + std::to_string(kSeats) + " Players" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;
+    case 3: t = off ? "Start Session" : link == CoopLink::Waiting || (linked && room) ? "Copy Code" : ""; break;
     case 4: t = off ? "Join Session" : link == CoopLink::Ended ? "OK" : linked || link == CoopLink::Waiting ? (host ? "End Session" : "Leave") : "Cancel"; break;
     case 5: t = Spaced(off ? g_codeTyped : g.code); break;
     case 6: t = GetSettings().coopName; break;
     case 7: t = off ? "Open a session and get a code for your friend." : "Copy the code, to send it to your friend."; break; // the buttons' help
-    case 8: t = off ? "Join your friend's session with their code." : link == CoopLink::Ended ? "Back to the start." : linked || link == CoopLink::Waiting ? (host ? "Close the session for both of you." : "Leave your friend's session.") : "Stop connecting."; break;
-    case 9: t = linked ? (host ? "End the session with " : "Leave the session with ") + Friend() + "?" : ""; break; // asked before the second button's work
+    case 8: t = off ? "Join your friend's session with their code." : link == CoopLink::Ended ? "Back to the start." : linked || link == CoopLink::Waiting ? (host ? "Close the session for everybody." : "Leave your friend's session.") : "Stop connecting."; break;
+    case 9: t = linked ? (host ? "End the session with " : "Leave the session with ") + Few(Friends(), " others") + "?" : ""; break; // asked before the second button's work
     default: break;
     }
     if (what == 1)
@@ -1333,28 +1777,34 @@ extern "C" int gt4_coop_ask(char* text, int n)
     if (!g.ask)
         return 0;
     g.ask = false;
-    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? g.eventName : "a race";
-    strncpy_s(text, size_t(n), (Friend() + " invites you to " + event + ".\nJoin now?").c_str(), _TRUNCATE);
-    g.asked = g.theirs.invite;
+    const int from = Inviter();
+    if (from < 0)
+        return 0;
+    const std::string event = !g.eventName.empty() && g.eventRace == g.p[from].st.race ? g.eventName : "a race";
+    strncpy_s(text, size_t(n), (Name(from) + " invites you to " + event + ".\nJoin now?").c_str(), _TRUNCATE);
+    g.asked = g.p[from].st.invite;
     return 1;
 }
 extern "C" int gt4_coop_asking(void) // it still stands
 {
     std::lock_guard lock(g.m);
     static int64_t seen = 0;
-    if (Alive() && g.theirs.invite == g.asked && g.asked)
+    if (const int from = Standing(g.asked); from >= 0 && !g.p[from].st.closed)
         seen = Ticks();
     return Ticks() - seen < 3 * 3000; // (a hitch does not take it away)
 }
 extern "C" void gt4_coop_answer(int yes)
 {
     std::lock_guard lock(g.m);
-    if (!g.asked || g.theirs.invite != g.asked)
+    if (Standing(g.asked) < 0)
+    {
+        g.asked = 0;
         return;
+    }
     if (yes)
         g.accepted = g.asked;
     else
-        g.mine.declined = g.asked, g.tell = true, Log("co-op: not now");
+        g.mine.declined[g.asked & 7] = g.asked, g.tell = true, Log("co-op: not now");
     g.asked = 0;
 }
 
@@ -1438,7 +1888,7 @@ extern "C" int gt4_coop_week(void)
     if (Role() != 2)
         return -1;
     std::lock_guard lock(g.m);
-    return Alive() && g.haveTheirs ? g.theirs.week : -1;
+    return Alive(0) ? g.p[0].st.week : -1;
 }
 
 // Where a page is, in words; the pages are the GT Mode script's root windows.
@@ -1464,73 +1914,94 @@ bool CoopShow(CoopView& v)
 {
     if (!g.role)
         return false;
-    static float sx, sy; // the pointer shown, easing to the one last heard of
-    static uint8_t swhere;
-    static int64_t sat;
     std::lock_guard lock(g.m);
     const int64_t now = Ticks();
     const bool racing = now - g.raceAt < 1500, menu = !racing && now - g.menuAt < 1500;
-    const bool here = Alive() && g.haveTheirs;
-    const std::string who = Friend();
+    const unsigned friends = Friends();
     v.menu = menu;
-    if (racing && here && g.theirs.serial == g.mine.serial && g.theirs.paused)
-        v.notice = who + " Paused the Race";
+    if (racing)
+    {
+        unsigned paused = 0;
+        for (int i = 0; i < kSeats; i++)
+            paused |= unsigned(Alive(i) && g.p[i].st.serial == g.mine.serial && g.p[i].st.paused) << i;
+        if (paused)
+            v.notice = Few(paused) + " Paused the Race";
+    }
     if (!g.result.empty() && now - g.resultAt < 8 * 3000)
         v.notice = g.result;
-    const std::string event = !g.eventName.empty() && g.eventRace == g.theirs.race ? g.eventName : "a Race";
-    const bool invited = Invited() && !g.asked;
-    if (invited && g.invitedId != g.theirs.invite)
-        g.invitedId = g.theirs.invite, g.invitedAt = now;
-    if (invited && v.notice.empty() && now - g.invitedAt < 8 * 3000)
-        v.notice = who + " Invites You to " + event + ", Press Select";
+    const int inviter = Inviter(), from = g.asked ? -1 : inviter;
+    if (from >= 0 && g.invitedId != g.p[from].st.invite)
+        g.invitedId = g.p[from].st.invite, g.invitedAt = now;
+    const Crowd crowd = Gathered();
+    if (from >= 0 && v.notice.empty() && now - g.invitedAt < 8 * 3000)
+        v.notice = Name(from) + " Invites You to " + (!g.eventName.empty() && g.eventRace == g.p[from].st.race ? g.eventName : "a Race") + ", Press Select";
     else if (g.waiting && g.mine.joined)
-        v.notice = "Waiting for " + who + " to Start   Circle: Leave";
-    else if (g.waiting)
-        v.notice = "Waiting for " + who + (g.theirs.joined == g.mine.invite ? "" : "'s Answer") + "   Cross: Start Alone";
+        v.notice = "Waiting for " + Name(g.starter) + " to Start   Circle: Leave";
+    else if (g.waiting && crowd.Late())
+        v.notice = "Waiting for " + Few(crowd.Late()) + (crowd.Late() == crowd.asked && Count(crowd.asked) == 1 ? "'s Answer" : "") + (crowd.ready ? "   Cross: Start Now" : "   Cross: Start Alone");
     if (!menu)
         return !v.notice.empty();
-    const bool lobby = !strncmp(g.menu.page, "Coop", 4); // (it says all this itself)
-    if (!here && g.room)
-        v.line = g.state == CoopLink::Waiting ? "Waiting for Your Friend: " + Spaced(g.code) : g.state == CoopLink::Ended ? who + " Has Ended the Session" : "Connecting to " + who;
-    else if (!here)
-        v.line = g.haveTheirs ? who + " Has Left" : "Waiting for " + who;
-    else
+    if (!friends && g.room)
+        v.line = g.state == CoopLink::Waiting ? "Waiting for Your Friends: " + Spaced(g.code) : g.state == CoopLink::Ended ? Friend() + " Has Ended the Session" : "Connecting to " + Friend();
+    else if (!friends)
+        v.line = Met() ? Friend() + " Has Left" : "Waiting for " + Friend();
+    else if (from >= 0)
+        v.line = Name(from) + " Invites You, Press Select";
+    else if (Count(friends) == 1)
     {
-        const std::string place = PageName(g.theirMenu.page);
+        const int i = First();
+        const StatusMsg& t = g.p[i].st;
+        const std::string place = PageName(g.p[i].menu.page), who = Name(i);
         v.line = who + (place.empty() ? "" : ": " + place);
-        if (invited)
-            v.line = who + " Invites You, Press Select";
-        else if (g.open && g.mine.invite && !g.waiting)
-            v.line = g.theirs.joined == g.mine.invite ? who + (g.theirs.want > g.round ? " Is Ready" : " Has Joined") : g.theirs.declined == g.mine.invite ? who + " Can't Race Now"
-                     : g.theirs.busy ? (place.empty() ? who + " Is Busy" : who + ": " + place) : who + " Is Invited";
+        if (g.open && g.mine.invite && !g.waiting)
+            v.line = crowd.joined ? who + (crowd.ready ? " Is Ready" : " Has Joined") : t.declined[g.seat] == g.mine.invite ? who + " Can't Race Now"
+                     : t.busy ? (place.empty() ? who + " Is Busy" : v.line) : who + " Is Invited";
         else if (g.open && g.mine.joined && !g.waiting)
-            v.line = g.theirs.want > g.round ? who + " Is Ready" : "Racing with " + who;
-        const MenuMsg& q = g.theirMenu;
-        if (GetSettings().coopPointer && q.where && !strcmp(q.page, g.menu.page) && (q.where == 2) == (g.menu.where == 2))
-        {
-            const float dt = float(now - sat) / 3000.0f;
-            const float k = dt > 0.5f || swhere != q.where ? 1.0f : 1.0f - std::exp(-dt / 0.05f);
-            sx += (q.x - sx) * k, sy += (q.y - sy) * k;
-            swhere = q.where, sat = now;
-            v.x = sx, v.y = sy;
-            if (q.where == 2)
-                v.x = g.map[0] + sx * g.map[2], v.y = g.map[1] + sy * g.map[3];
-            v.name = who;
-            v.pointer = v.x > -0.02f && v.x < 1.0f && v.y > -0.02f && v.y < 1.0f;
-        }
+            v.line = t.want > g.round ? who + " Is Ready" : "Racing with " + who;
     }
-    if (lobby)
+    else if (g.open && g.mine.invite && !g.waiting)
+        v.line = crowd.joined ? std::to_string(Count(crowd.joined)) + " of " + std::to_string(Count(friends)) + " Friends Joined" + (crowd.ready ? ", " + std::to_string(Count(crowd.ready)) + " Ready" : "")
+                 : crowd.asked ? "Your Friends Are Invited" : "Nobody Can Race Now";
+    else if (g.open && g.mine.joined && !g.waiting)
+    {
+        unsigned in = 0;
+        for (int i = 0; i < kSeats; i++)
+            in |= unsigned(i != g.seat && InEvent(i)) << i;
+        v.line = in ? "Racing with " + Few(in) : "";
+    }
+    else
+        v.line = "Playing with " + Few(friends);
+    if (!strncmp(g.menu.page, "Coop", 4)) // (the lobby says all this itself)
         v.line.clear();
     return true;
 }
-// ... in the menus, for their own widgets (coop_lobby.c): 1 the pointer is to be shown
-extern "C" int gt4_coop_drawn(char* line, char* notice, char* name, int n, float* x, float* y)
+// Another player's pointer, by their row in the player list: 1 it is to be shown (both are on the same page)
+extern "C" int gt4_coop_pointer(int row, char* name, int n, float* x, float* y)
+{
+    if (!g.role || row < 1 || row >= kSeats)
+        return 0;
+    std::lock_guard lock(g.m);
+    const int64_t now = Ticks();
+    const int seat = RowSeat(row);
+    Peer& p = g.p[seat];
+    const MenuMsg& q = p.menu;
+    if (!GetSettings().coopPointer || now - g.menuAt > 1500 || !Alive(seat) || !q.where || strcmp(q.page, g.menu.page) || (q.where == 2) != (g.menu.where == 2))
+        return 0;
+    const float dt = float(now - p.shownAt) / 3000.0f;
+    const float k = dt > 0.5f || p.where != q.where ? 1.0f : 1.0f - std::exp(-dt / 0.05f);
+    p.x += (q.x - p.x) * k, p.y += (q.y - p.y) * k;
+    p.where = q.where, p.shownAt = now;
+    *x = p.x, *y = p.y;
+    if (q.where == 2)
+        *x = g.map[0] + p.x * g.map[2], *y = g.map[1] + p.y * g.map[3];
+    strncpy_s(name, size_t(n), Name(seat).c_str(), _TRUNCATE);
+    return *x > -0.02f && *x < 1.0f && *y > -0.02f && *y < 1.0f;
+}
+// ... in the menus, for their own widgets (coop_lobby.c)
+extern "C" void gt4_coop_drawn(char* line, char* notice, int n)
 {
     CoopView v;
     const bool any = CoopShow(v) && v.menu;
     strncpy_s(line, size_t(n), any ? v.line.c_str() : "", _TRUNCATE);
     strncpy_s(notice, size_t(n), any ? v.notice.c_str() : "", _TRUNCATE);
-    strncpy_s(name, size_t(n), any ? v.name.c_str() : "", _TRUNCATE);
-    *x = v.x, *y = v.y;
-    return any && v.pointer;
 }

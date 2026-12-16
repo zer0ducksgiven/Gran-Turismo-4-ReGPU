@@ -63,7 +63,10 @@ extern void gt4_part_test(void);
 extern void gt4_part_hurt(char *record);
 extern int gt4_coop_event_open(void);
 extern int gt4_coop_event_gone(void);
-extern int gt4_coop_event_friend(void); /* the other player is in this event */
+extern int gt4_coop_guests(void);             /* the players in the race besides its starter: the last cars of its field */
+extern int gt4_coop_own_id(int cars);         /* this player's car in the starter's numbers */
+extern int gt4_coop_player_in(int id);        /* that car's player is still in the event */
+extern int gt4_coop_grid_limit(void);
 extern int gt4_coop_event_start(void);
 extern int gt4_coop_join(char *race, char *course, int n);
 extern void func_004307D0(long long *rec, const char *code); /* a car's key and code */
@@ -214,7 +217,7 @@ static void test_event(char *what) {
 }
 
 /* The event's course is built twice when its race is shared: for the page with the event's own field, and before the
-   race with a seventh car. The starter's field comes out the same from the same seed; the guest's is the starter's. */
+   race with a car more for each guest. The starter's field comes out the same from the same seed; a guest's is the starter's. */
 extern void gt4_coop_cars_set(int cars); /* coop.c */
 static int seed, seeded, guest_count, guest_laps;
 
@@ -237,22 +240,32 @@ void gt4_coop_event_begin(void) {
 int gt4_coop_event_cars(int own) {
     if (!gt4_coop_shared()) return own;
     if (guest_count) return guest_count;
-    return own < GT4_GRID_MAX ? own + 1 : own;
+    if (own > gt4_coop_grid_limit()) own = gt4_coop_grid_limit(); /* (a friend's PC may have room for less) */
+    own += gt4_coop_guests();
+    return own < GT4_GRID_MAX ? own : GT4_GRID_MAX;
 }
 
 /* A championship (func_00118EF0): its information, with a driver slot a car (0x188 apart: the car's set-up at +0x180,
-   its points at +0x2F8, its grid place at +0x2FC). seat: the last slot is the other player's */
+   its points at +0x2F8, its grid place at +0x2FC). seats: the last slots are the other players' */
 static char *series;
-static int seat, later;
-extern void gt4_coop_series_goes(int on); /* host: from now on the race goes on without the other player */
+static int seats, later;
+extern void gt4_coop_series_goes(int on); /* host: from now on it goes on without those who leave */
 void gt4_coop_series(char *info) {
     series = info;
-    if (!info) seat = 0, gt4_coop_series_goes(0);
+    if (!info) seats = 0, gt4_coop_series_goes(0);
 }
-void gt4_coop_series_runs(void) { seat = 1, gt4_coop_series_goes(1); }
-int gt4_coop_series_seat(void *info) { return info == series && seat; }
-int gt4_coop_series_friend(void *info) {
-    return info && info == series && seat && (gt4_coop_shared() || gt4_coop_event_friend()) ? I32(series, 0x118) - 1 : 0;
+void gt4_coop_series_runs(void) { if (!seats) seats = gt4_coop_guests(); gt4_coop_series_goes(1); }
+int gt4_coop_series_seat(void *info) { return info == series ? seats : 0; } /* how many */
+/* driver slot i is another player's who is still in it */
+int gt4_coop_series_slot(void *info, int i) {
+    const int n = info ? I32(info, 0x118) : 0, own = gt4_coop_own_id(n);
+    return info && info == series && i < n && i >= n - seats && gt4_coop_player_in(i == own ? 0 : i);
+}
+int gt4_coop_series_friend(void *info) { /* any is */
+    int i;
+    for (i = info && info == series ? I32(info, 0x118) - seats : 0; seats && info == series && i < I32(info, 0x118); i++)
+        if (gt4_coop_series_slot(info, i)) return 1;
+    return 0;
 }
 #define SLOT(i) (series + 0x180 + (i) * 0x188)
 #define POINTS(i) (series ? I32(SLOT(i), 0x178) : 0)
@@ -266,35 +279,40 @@ static void slot_put(int i, char *car, int points) {
 void gt4_coop_event_field(char *course) {
     int *list = *(int **)(course + 0x60);
     char **car = (char **)list[2];
-    const int n = list[0], role = gt4_coop_race_role();
+    const int n = list[0], role = gt4_coop_race_role(), guests = role ? gt4_coop_guests() : 0, own = role ? gt4_coop_own_id(n) : 0;
     int i, count, laps, start, kind;
     char spec[0x178];
     gt4_coop_cars_set(role ? n : 0);
     if (!role) return;
-    if (n > 2 && !later) { /* (the added car is some car, whatever comes) */
-        func_004452F8(car[n - 1] + 0x20, car[1] + 0x20);
-        I32(car[n - 1], 0x198) = I32(car[1], 0x198);
+    for (i = n - guests; n - guests > 1 && i < n && !later; i++) { /* (the added cars are some car, whatever comes) */
+        func_004452F8(car[i] + 0x20, car[1] + 0x20);
+        I32(car[i], 0x198) = I32(car[1], 0x198);
     }
     if (role == 2) {
         if (!guest_count) return; /* nothing came: this race is its own */
         gt4_coop_entry_put(-1, n, I32(course, 0), I32(car[0], 0x3444), I32(car[0], 0x198), 0, car[0] + 0x20);
         I32(course, 0) = guest_laps;
         for (i = 0; i < n; i++) {
-            char *c = i == 0 ? car[n - 1] : i == n - 1 ? car[0] : car[i];
+            const int at = i == 0 ? own : i == own ? 0 : i;
+            char *c = car[at];
             if (!take_entry(i, &count, &laps, &start, &kind, spec)) return;
             I32(c, 0x3444) = start;
             if (c != car[0]) { /* (its own car as it is) */
                 func_004452F8(c + 0x20, spec);
                 I32(c, 0x198) = kind;
             }
-            slot_put(i == 0 ? n - 1 : i == n - 1 ? 0 : i, c, came);
+            slot_put(at, c, came);
         }
     } else {
-        for (i = 0; i < n; i++) gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), I32(car[i], 0x198), POINTS(i), car[i] + 0x20);
-        if (!take_entry(-1, &count, &laps, &start, &kind, spec)) return;
-        func_004452F8(car[n - 1] + 0x20, spec);
-        I32(car[n - 1], 0x198) = kind;
-        slot_put(n - 1, car[n - 1], POINTS(n - 1));
+        for (i = 0; i < n; i++) {
+            const int guest = i - (n - guests) + 1; /* (the first is 1) */
+            if (i && guest > 0 && take_entry(-guest, &count, &laps, &start, &kind, spec)) {
+                func_004452F8(car[i] + 0x20, spec);
+                I32(car[i], 0x198) = kind;
+                slot_put(i, car[i], POINTS(i));
+            }
+            gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), I32(car[i], 0x198), POINTS(i), car[i] + 0x20);
+        }
     }
     func_003C0700(course);
     for (i = 0; i < n; i++) gt4_dbg("co-op: car %d starts %d", i, I32(car[i], 0x3444));
@@ -302,16 +320,18 @@ void gt4_coop_event_field(char *course) {
 
 /* a championship's next round: the same cars, the grid and the points anew */
 void gt4_coop_event_again(char *course) {
-    int i, start, kind;
+    int i, k, start, kind;
     char spec[0x178];
     if (gt4_coop_race_role() == 2 && !take_entry(0, &guest_count, &guest_laps, &start, &kind, spec)) guest_count = 0;
-    if (gt4_coop_race_role() == 1) { /* GT4 grids the rivals by power and the player last: the other player next to him */
+    if (gt4_coop_race_role() == 1) { /* GT4 grids the rivals by power and the player last: the other players next to him */
         int *list = *(int **)(course + 0x60), n = list[0];
         char **car = (char **)list[2];
-        const int at = I32(car[n - 1], 0x3444);
-        for (i = 1; i < n - 1 && I32(car[0], 0x3444) == n - 1; i++)
-            if (I32(car[i], 0x3444) > at) I32(car[i], 0x3444)--;
-        if (I32(car[0], 0x3444) == n - 1) I32(car[n - 1], 0x3444) = n - 2;
+        for (k = n - gt4_coop_guests(); k > 0 && k < n && I32(car[0], 0x3444) == n - 1; k++) {
+            const int at = I32(car[k], 0x3444);
+            for (i = 1; i < n; i++)
+                if (I32(car[i], 0x3444) > at) I32(car[i], 0x3444)--;
+            I32(car[k], 0x3444) = n - 2;
+        }
         for (i = 0; series && i < n; i++) I32(SLOT(i), 0x17C) = I32(car[i], 0x3444);
         if (series && gt4_envflag("GT4_COOP_POINTS")) I32(SLOT(0), 0x178) = 50; /* a test: the starter leads */
     }

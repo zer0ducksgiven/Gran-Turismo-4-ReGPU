@@ -217,6 +217,7 @@ static void gt4_choose_start(Conductor *self) {
 }
 
 /* GT4 port: a race shared with another copy of the game (runtime/coop.c) */
+extern "C" int gt4_coop_own_id(int cars) throw(); /* (hal/coop_net.cpp) */
 extern "C" void gt4_coop_places(int *mine, int *theirs) throw();
 extern "C" void gt4_coop_race_setup(char *conductor, int live) throw();
 
@@ -272,7 +273,7 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     char *base = *(char **)((char *)owner + 0x84); /* GT4 port: RaceBase */
     const int live = base && *(unsigned *)(base + 0xCC8) < 2;
     if (live && self->count > 1)
-        gt4_coop_places(&owner->list->entries[0]->start, &owner->list->entries[self->count - 1]->start);
+        gt4_coop_places(&owner->list->entries[0]->start, &owner->list->entries[gt4_coop_own_id(self->count)]->start);
     for (i = 0; i < self->count; i++) {
         Entry *entry = owner->list->entries[i];
         Entrant *car = func_0034C190(self, i);

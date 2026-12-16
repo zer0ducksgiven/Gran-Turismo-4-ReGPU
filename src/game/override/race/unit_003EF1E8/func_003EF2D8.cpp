@@ -15,7 +15,7 @@ extern "C" s32 func_003EF2D8(struct Obj003EF2D8 *self)
     s32 count = 0;
     s32 n = *(s32 *)((char *)self + 0x118);
     s32 i;
-    if (gt4_coop_series_friend(self) && func_003EF298((char *)self)) return 0; /* GT4 port: co-op: won by both */
+    if (gt4_coop_series_friend(self) && func_003EF298((char *)self)) return 0; /* GT4 port: co-op: won by all */
     if (n > gt4_champ_slots) n = gt4_champ_slots;
     if (n < 6) n = 6;
     for (i = 0; i < n - 1; i++) {

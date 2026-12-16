@@ -141,6 +141,7 @@ static int direct_race(void)
         str_copy(course, gt4_coop_theirs(0), sizeof course);
         str_copy(race, gt4_coop_theirs(2), sizeof race);
     }
+    if (gt4_coop_role()) gt4_grid_refresh(); /* (the players are known now) */
     gt4_dbg("direct race %d: course %s car %s race %s camera %s", entry, course, car, race, cam);
     str_copy(b + 4, course, 0x40);
     func_0043A220(b + 4, race); /* (its buffer is at +0x40 of the object: the block's +0x44) */

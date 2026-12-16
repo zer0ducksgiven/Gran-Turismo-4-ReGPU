@@ -1,12 +1,15 @@
-/* GT Mode co-op: the cars of a race two copies share (docs/COOP-PLAN.md; the link is src/hal/coop_net.cpp).
+/* GT Mode co-op: the cars of a race several copies share (docs/COOP-PLAN.md; the link is src/hal/coop_net.cpp).
 
    Each copy runs its own player's car as ever, with no delay on it; the starter's also runs the computer's.
-   Every step it sends those cars' states, and the rest of its field follows the states the other copy sends:
+   Every step it sends those cars' states, and the rest of its field follows the states the other copies send:
    carried on from when they were true to now, and the car steered there through its speed and turn rate, its
    own physics running all the while (wheels, body, road height). GT4's cut online mode did the same (race
    func_003F12B0, func_003F0A48, func_003F05E0; control state 4 is its network car), for six cars at 60 Hz.
 
-   A player is car 0 in his own copy and the last car in the other's; messages use the starter's numbers. */
+   The starter's numbers, which messages use: the starter's car is 0, then the computer's, then the guests', one
+   each. A player is car 0 in their own copy, and the starter's car has their number there. When a player is gone
+   the computer drives that car, in the copy of the first player still in the race (the starter's, then the
+   first guest's...): which car is whose is the link's to say, gt4_coop_who_runs. */
 #include "../include/grid_ext.h"
 
 typedef unsigned char u8;
@@ -30,12 +33,15 @@ extern int gt4_coop_race_role(void); /* 0: the race is this player's alone */
 extern int gt4_coop_event_open(void);
 extern int gt4_coop_now(void);
 extern int gt4_coop_alive(void);
+extern int gt4_coop_guests(void);       /* the players in the race besides its starter */
+extern int gt4_coop_own_id(int cars);   /* this player's car */
+extern int gt4_coop_who_runs(unsigned char *flags, int cars, int start); /* a car: 1 this copy runs it, 2 its player drives; returns 1 if no other player drives */
 extern void gt4_coop_race_begin(int cars);
 extern void gt4_coop_send(const void *cars, int count);
 extern int gt4_coop_take(int id, void *out);
 extern int gt4_coop_tune(float *stiffness, float *damping);
-extern void gt4_coop_result(int place, int friend_won);
-extern int gt4_coop_over(int place);
+extern void gt4_coop_result(int place, int winner);
+extern int gt4_coop_over(int place, int guess);
 extern void gt4_coop_note(int frame, int cars, float mean, float worst, float age);
 extern void func_0036BEB8(void *car, int gear);
 extern float func_00348800(float);
@@ -52,7 +58,9 @@ static struct {
     float accel[GT4_GRID_MAX][3];     /* own cars' accelerations, smoothed */
     float sum, worst, age;
     int hard, ram;                    /* test runs: GT4_COOP_HARD (GT4's own contact), GT4_COOP_RAM (below) */
-    int won;                          /* 1 the other player was the first over the line, -1 another car was */
+    int won;                          /* the first over the line: 1 + its number if another player drove it, else -1 */
+    int own, alone;                   /* this player's number; no other player drives now */
+    u8 runs[GT4_GRID_MAX];            /* by number: gt4_coop_who_runs */
     int notes, leans;
     float deepest;
 } g;
@@ -61,20 +69,19 @@ static float g_k = 100.0f, g_c = 20.0f; /* pull towards the car's place, per sec
 static u8 *car_at(char *conductor, int i) { return (u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i); }
 static int id_of(int i) /* this copy's car i in the starter's numbers, and back */
 {
-    if (gt4_coop_race_role() != 2)
-        return i;
-    return i == 0 ? g.count - 1 : i == g.count - 1 ? 0 : i;
+    return i == 0 ? g.own : i == g.own ? 0 : i;
 }
-static int followed(int i) { return gt4_coop_race_role() == 2 ? i != 0 : i == g.count - 1; }
+static int followed(int i) { return i != 0 && !(g.runs[id_of(i)] & 1); }
+static int player(int i) { return i == 0 || g.runs[id_of(i)] & 2; } /* one drives it now */
 
 static int cars_set; /* the shared field's size (gt4_coop_event_field) */
 void gt4_coop_cars_set(int cars) { cars_set = cars; }
 
-/* DynamicsConductor__initialize: car i is driven by the other copy's player (he starts as a player does) */
-int gt4_coop_player(int i) { return gt4_coop_race_role() && gt4_coop_alive() && cars_set && i == cars_set - 1; }
+/* DynamicsConductor__initialize: car i is another player's (who starts as a player does) */
+int gt4_coop_player(int i) { return gt4_coop_race_role() && gt4_coop_alive() && i < cars_set && i >= cars_set - gt4_coop_guests(); }
 
 /* a shared race is running: the frame loop (startup func_001016E8) then makes good every step it misses */
-int gt4_coop_racing(void) { return g.on; }
+int gt4_coop_racing(void) { return g.on && !g.alone; }
 
 /* a car whose speed must not set the computer cars' pace: the computer's, or one that follows */
 int gt4_coop_follows(int state) { return g.on && state == FOLLOWED; }
@@ -84,7 +91,7 @@ void gt4_coop_places(int *mine, int *theirs)
 {
     static int a, b, done;
     int t;
-    if (gt4_coop_race_role() != 2 || !gt4_coop_alive() || gt4_coop_event_open()) /* (an event's field came with its places) */
+    if (mine == theirs || gt4_coop_race_role() != 2 || !gt4_coop_alive() || gt4_coop_event_open()) /* (an event's field came with its places) */
         return;
     if (done && *mine == a && *theirs == b)
         return; /* the same list again (a restart) */
@@ -103,10 +110,12 @@ void gt4_coop_race_setup(char *conductor, int live)
         return;
     g.count = *(int *)(conductor + 0xF8A0);
     gt4_coop_race_begin(g.count);
-    if (!gt4_coop_race_role() || !gt4_coop_alive() || g.count < 2)
+    if (!gt4_coop_race_role() || !gt4_coop_alive() || g.count < 2 || !gt4_coop_guests())
         return;
     g.on = 1;
-    g.frames = g.held = g.won = 0;
+    g.frames = g.held = g.won = g.alone = 0;
+    g.own = gt4_coop_own_id(g.count);
+    gt4_coop_who_runs(g.runs, g.count, 1);
     g.base = gt4_coop_now();
     g.clock = 0.0f;
     gt4_coop_tune(&g_k, &g_c);
@@ -118,7 +127,7 @@ void gt4_coop_race_setup(char *conductor, int live)
         if (followed(i))
             STATE(car_at(conductor, i)) = FOLLOWED;
     }
-    gt4_dbg("co-op: %d cars, this copy follows %s", g.count, gt4_coop_race_role() == 2 ? "all but its own" : "the last");
+    gt4_dbg("co-op: %d cars, %d guests, this player's is number %d", g.count, gt4_coop_guests(), g.own);
 }
 
 /* a step was held (a pause): the states known stay as old as they were */
@@ -140,20 +149,19 @@ void gt4_coop_held(int held)
     g.held = held;
 }
 
-static int trophy; /* a first place that is the other player's has not been shown yet */
+static int trophy; /* a first place that is a friend's has not been shown yet */
 
-/* the player finished `place` (0 the first) of a shared race: whether the other player won it */
+/* the player finished `place` (0 the first) of a shared race: whether another player won it */
 int gt4_coop_friend_won(int place)
 {
-    int theirs, yes;
+    int winner;
     trophy = 0;
     if (!gt4_coop_race_role()) return 0;
-    theirs = gt4_coop_over(place); /* (their own copy's word before this one's) */
-    yes = place != 0 && (theirs < 0 ? g.won == 1 : theirs == 0);
-    gt4_dbg("co-op: finished %d, the other player %d%s", place + 1, theirs + 1, yes ? ": first place for both" : "");
-    gt4_coop_result(place, yes);
-    trophy = yes;
-    return yes;
+    winner = gt4_coop_over(place, g.won - 1);
+    gt4_dbg("co-op: finished %d%s", place + 1, winner ? ", a friend won: first place for all" : "");
+    gt4_coop_result(place, winner);
+    trophy = winner != 0;
+    return winner != 0;
 }
 
 /* the player's place as the scripts see it (func_005C4660): the trophy page, the first to ask after the race, shows
@@ -296,11 +304,11 @@ static void follow(u8 *car, int i, int time)
     F(s, 0x57C) += (g_k * da + g_c * (c.angvel - F(s, 0x57C))) * DT;
 }
 
-/* The two players' cars. Each copy has the other's car where it must be now, give or take what its driver did
+/* The players' cars. Each copy has the others' where they must be now, give or take what their drivers did
    in the last tenth of a second, so GT4's hard contact would throw both about. The solver (engine
-   func_0045BB60) leaves this pair out, and each copy pushes its own car alone out of the other: softly, they
+   func_0045BB60) leaves such pairs out, and each copy pushes its own car alone out of the others: softly, they
    lean on each other and may overlap by some centimetres. The other car does the same in its own copy. */
-int gt4_coop_soft_pair(int i, int j) { return g.on && !g.hard && i + j == g.count - 1 && (i == 0 || j == 0); }
+int gt4_coop_soft_pair(int i, int j) { return g.on && !g.hard && i < g.count && j < g.count && player(i) && player(j); }
 
 static void lean(u8 *me, const u8 *other)
 {
@@ -360,18 +368,20 @@ void gt4_coop_cars(char *conductor)
     int i, n = 0, time;
     if (!g.on)
         return;
-    if (!gt4_coop_alive()) { /* the race goes on, the computer drives */
-        gt4_dbg("co-op: the other copy is gone, the computer takes its cars");
-        for (i = 0; i < g.count; i++)
-            if (followed(i))
-                STATE(car_at(conductor, i)) = COMPUTER;
-        g.on = 0;
-        return;
-    }
-    if (!g.won) /* (+0x5B6: the car has finished) */
-        for (i = 0; i < g.count; i++)
-            if (car_at(conductor, i)[0x5B6] && !(g.won == 1)) /* (not when the computer brought their car home) */
-                g.won = i == g.count - 1 && STATE(car_at(conductor, i)) == FOLLOWED ? 1 : -1;
+    i = g.alone;
+    g.alone = gt4_coop_who_runs(g.runs, g.count, 0);
+    if (g.alone && !i)
+        gt4_dbg("co-op: nobody else drives now");
+    for (i = 1; i < g.count; i++) /* a player is gone, and this copy is the one to run the car */
+        if (!followed(i) && STATE(car_at(conductor, i)) == FOLLOWED) {
+            gt4_dbg("co-op: the computer takes car %d (number %d)", i, id_of(i));
+            STATE(car_at(conductor, i)) = COMPUTER;
+            g.have[i] = 0;
+        }
+    if (!g.won) /* (+0x5B6: the car has finished; not when the computer brought a player's car home) */
+        for (i = 0; i < g.count && g.won <= 0; i++)
+            if (car_at(conductor, i)[0x5B6])
+                g.won = i && player(i) && STATE(car_at(conductor, i)) == FOLLOWED ? 1 + id_of(i) : -1;
     time = step_time();
     *(int *)(conductor + 0xF8BC) = time; /* where the online mode kept its clock: tools/coop_compare.py reads it */
     for (i = 0; i < g.count; i++)
@@ -379,7 +389,8 @@ void gt4_coop_cars(char *conductor)
             pack(car_at(conductor, i), &out[n], g.accel[i], time);
             out[n++].id = (u8)id_of(i);
         }
-    gt4_coop_send(out, n);
+    if (!g.alone)
+        gt4_coop_send(out, n);
     for (i = 0; i < g.count; i++)
         if (followed(i))
             follow(car_at(conductor, i), i, time);
@@ -393,8 +404,9 @@ void gt4_coop_cars(char *conductor)
             F(a, 0x548) += y * pull;
         }
     }
-    if (g.have[g.count - 1] && !g.hard)
-        lean(car_at(conductor, 0), car_at(conductor, g.count - 1));
+    for (i = 1; i < g.count && !g.hard; i++)
+        if (followed(i) && player(i) && g.have[i])
+            lean(car_at(conductor, 0), car_at(conductor, i));
     if (++g.frames % 300 == 0 && g.notes) {
         gt4_coop_note(g.frames, g.count - n, g.sum / (float)g.notes, g.worst, g.age / (float)g.notes / 3.0f);
         if (g.leans)

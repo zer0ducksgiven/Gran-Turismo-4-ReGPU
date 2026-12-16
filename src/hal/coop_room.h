@@ -2,7 +2,7 @@
 #pragma once
 #include <string>
 
-constexpr const char* kCoopVersion = "5-gt4"; // both games must say the same (coop_net.cpp's g_version)
+constexpr const char* kCoopVersion = "8-gt4"; // both games must say the same (coop_net.cpp's g_version)
 
 // what: "host", or "join/CODE". Any room held before is left.
 void RoomOpen(const std::string& what);

@@ -8,9 +8,6 @@ struct CoopView
     bool menu = false;   // a menu is up, which shows this itself (src/game/runtime/coop_lobby.c)
     std::string line;    // who, and where they are ("" none)
     std::string notice;  // ("" none)
-    std::string name;    // on their pointer
-    bool pointer = false;
-    float x = 0, y = 0;  // the pointer, as a part of the picture
 };
 // What to show now; false: co-op is off or there is nothing
 bool CoopShow(CoopView& v);

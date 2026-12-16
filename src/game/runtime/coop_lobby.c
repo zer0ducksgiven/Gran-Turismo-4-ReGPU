@@ -1,5 +1,5 @@
 /* GT Mode co-op in GT4's own menus: the Co-op place on the world map, its lobby page (CoopRoot) and keyboard
-   (CoopKeyRoot), and what is drawn over every page: the other player's pointer, where they are, and notices. The
+   (CoopKeyRoot), and what is drawn over every page: the other players' pointers, where they are, and notices. The
    widgets are written into the menu projects by src/hal/coop_lobby.cpp and have no script: they are worked from here,
    as the ReGPU option pages are (regpu_options.c). The words come from the link, src/hal/coop_net.cpp. */
 #include "../include/script_ui.h"
@@ -34,7 +34,8 @@ extern int gt4_coop_lobby_free(void);
 extern void gt4_coop_lobby_typed(int mode);
 extern int gt4_coop_option(int which);
 extern void gt4_coop_option_set(int which, int v);
-extern int gt4_coop_drawn(char *line, char *notice, char *name, int n, float *x, float *y);
+extern void gt4_coop_drawn(char *line, char *notice, int n);
+extern int gt4_coop_pointer(int row, char *name, int n, float *x, float *y); /* of the player in that row of the list: nonzero to be shown */
 extern int gt4_coop_ask(char *text, int n);
 extern int gt4_coop_asking(void);
 extern void gt4_coop_answer(int yes);
@@ -283,7 +284,7 @@ void gt4_coop_page_init(char *root, char *context)
         caps = keys == BY_CODE;
         letters(root);
         set_text(member(board, "what"), keys == BY_CODE ? "Session Code" : "Your Name");
-        set_text(member(root, "tip"), keys == BY_CODE ? "Enter the six letters and numbers of your friend's code." : "Up to 12 letters. This is the name your friend sees.");
+        set_text(member(root, "tip"), keys == BY_CODE ? "Enter the six letters and numbers of your friend's code." : "Up to 12 letters. This is the name your friends see.");
         key_text(root);
         g_ro_235C80(root, member(member(board, caps ? "UpperCase" : "LowerCase"), caps ? "key_Q" : "key_q"));
     }
@@ -449,38 +450,51 @@ void gt4_coop_lobby_turn(char *context)
     }
 }
 
+/* the pointer of the player in a row of the list: 0 the arrow, 1 the name's pane, 2 the name */
+static char *pointer_part(char *root, int what, int row)
+{
+    static const char *const parts[] = { "CoopPointer", "CoopTag", "CoopTagText" };
+    char name[16];
+    int n = 0;
+    while (parts[what][n]) name[n] = parts[what][n], n++;
+    name[n] = (char)('0' + row), name[n + 1] = 0;
+    return member(root, name);
+}
+
 /* what lies over the pages, drawn by the window's frame (ui_rootwindow.c) before its own pointer: of the pointer's page
    the game draws the pointer alone */
 void gt4_coop_overlay(char *win, void (*draw)(char *win, char *widget))
 {
-    static const char *const parts[] = { "CoopStrip", "CoopDot", "CoopWhere", "CoopToast", "CoopToastText", "CoopPointer", "CoopTag", "CoopTagText" };
+    static const char *const parts[] = { "CoopStrip", "CoopDot", "CoopWhere", "CoopToast", "CoopToastText" };
     char *root = *(char **)(win + 0x1D08), *w, *turn;
-    int i, held[4];
+    int i, k, held[4];
     if (!root || !named(root, "CursorRoot")) return;
-    for (i = 0; i < (int)(sizeof parts / sizeof parts[0]); i++) {
-        if (!(w = member(root, parts[i])) || !(I32(w, 0x98) >> 14 & 1)) continue;
-        if (i == 5) { /* (turned as the pointer rests) */
-            cl_turn_get(held, w);
-            turn = (char *)held[0];
-            cl_turn_none(turn), cl_turn_z(turn, -22.5f), cl_turn_move(turn, -16.0f, 0.0f);
-            cl_turn_set(w, held);
-            cl_turn_over(held, 2);
+    for (i = 0; i < (int)(sizeof parts / sizeof parts[0]); i++)
+        if ((w = member(root, parts[i])) && I32(w, 0x98) >> 14 & 1) draw(win, w);
+    for (i = 1; i < ROWS; i++)
+        for (k = 0; k < 3; k++) {
+            if (!(w = pointer_part(root, k, i)) || !(I32(w, 0x98) >> 14 & 1)) continue;
+            if (!k) { /* (turned as the pointer rests) */
+                cl_turn_get(held, w);
+                turn = (char *)held[0];
+                cl_turn_none(turn), cl_turn_z(turn, -22.5f), cl_turn_move(turn, -16.0f, 0.0f);
+                cl_turn_set(w, held);
+                cl_turn_over(held, 2);
+            }
+            draw(win, w);
         }
-        draw(win, w);
-    }
 }
 
 /* each frame, with the window the pointer lives on, its page, and where that is */
 void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
 {
-    static char line[WORDS], notice[WORDS], name[WORDS];
-    static float tag;
+    static char line[WORDS], notice[WORDS], name[ROWS][WORDS];
     static char *was;
     static int was_up;
     char l[WORDS], t[WORDS], n[WORDS];
     char *root = *(char **)(win + 0x1D08), *face;
     float x, y, w, h;
-    int i, pointer, all, up;
+    int i, all, up;
 
     if (lobby && page == lobby) {
         lobby_words(lobby, 0, win);
@@ -489,8 +503,8 @@ void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
             if (menu) gt4_coop_option_set(i, I32(menu, 0xD8));
         }
     }
-    pointer = gt4_coop_drawn(l, t, n, sizeof l, &x, &y);
-    if (!root || !named(root, "CursorRoot") || !member(root, "CoopPointer")) return;
+    gt4_coop_drawn(l, t, sizeof l);
+    if (!root || !named(root, "CursorRoot") || !member(root, "CoopStrip")) return;
     all = root != was; /* (the pointer's project was read anew) */
     was = root;
     up = page && (named(page, "RaceEventRoot") || named(page, "PracticeRoot") || named(page, "ChampionshipRoot") || named(page, "AfterRoot"));
@@ -515,19 +529,21 @@ void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
         }
         show(member(root, "CoopToast"), *t != 0), show(member(root, "CoopToastText"), *t != 0);
     }
-    if (pointer) {
-        char *arrow = member(root, "CoopPointer"), *pane = member(root, "CoopTag");
-        face = member(root, "CoopTagText");
-        if (changed(name, n) || all) {
-            set_text(face, n);
-            cl_text_size(face, &w, &h);
-            tag = w + 12.0f;
-            cl_w(pane, tag), cl_w(face, tag);
+    for (i = 1; i < ROWS; i++) {
+        char *arrow = pointer_part(root, 0, i), *pane = pointer_part(root, 1, i);
+        const int on = gt4_coop_pointer(i, n, sizeof n, &x, &y);
+        face = pointer_part(root, 2, i);
+        if (on && arrow && pane && face) {
+            if (changed(name[i], n) || all) {
+                set_text(face, n);
+                cl_text_size(face, &w, &h);
+                cl_w(pane, w + 12.0f), cl_w(face, w + 12.0f);
+            }
+            x = x * bounds[2], y = y * bounds[3];
+            cl_x(arrow, x), cl_y(arrow, y);
+            cl_x(pane, x + 12.0f), cl_y(pane, y + 28.0f);
+            cl_x(face, x + 12.0f), cl_y(face, y + 28.0f);
         }
-        x = x * bounds[2], y = y * bounds[3];
-        cl_x(arrow, x), cl_y(arrow, y);
-        cl_x(pane, x + 12.0f), cl_y(pane, y + 28.0f);
-        cl_x(face, x + 12.0f), cl_y(face, y + 28.0f);
+        show(arrow, on), show(pane, on), show(face, on);
     }
-    show(member(root, "CoopPointer"), pointer), show(member(root, "CoopTag"), pointer), show(member(root, "CoopTagText"), pointer);
 }

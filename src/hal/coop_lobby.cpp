@@ -1,5 +1,5 @@
 // GT Mode co-op in GT4's own menus: the Co-op place on the world map, its lobby page and keyboard, and what is drawn
-// over every page: the other player's pointer, where they are, and notices. Here are the widgets, written into the menu
+// over every page: the other players' pointers, where they are, and notices. Here are the widgets, written into the menu
 // projects as the game reads them (regpu_menu.cpp), their pictures, and the words; src/game/runtime/coop_lobby.c works
 // them. The link itself is hal/coop_net.cpp.
 //
@@ -29,9 +29,10 @@ namespace
 constexpr const char* kLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // the codes' (server/coop/src/index.js)
 constexpr const char* kNameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -_.";
 constexpr size_t kCodeLength = 6, kNameLength = 12;
-constexpr int kRows = 6, kRowHeight = 46; // of the player list (ROWS in coop_lobby.c). A session holds two players so far
-constexpr const char* kBlue = "112 176 255 255"; // the other player's colour
-constexpr const char* kGold = "255 200 72 255";  // this one's
+constexpr int kRows = 6, kRowHeight = 46; // of the player list (ROWS in coop_lobby.c): as many as a session holds
+struct Colour { uint8_t r, g, b; };
+constexpr Colour kColours[kRows] = { { 255, 200, 72 }, { 112, 176, 255 }, { 120, 220, 120 }, { 240, 110, 100 }, { 200, 140, 240 }, { 235, 235, 235 } }; // this player's, then the others'
+std::string Rgba(int i) { return std::to_string(kColours[i].r) + " " + std::to_string(kColours[i].g) + " " + std::to_string(kColours[i].b) + " 255"; }
 bool g_art = false, g_cursorArt = false;
 std::string g_keyboard; // the name keyboard's widgets
 
@@ -65,13 +66,14 @@ bool Unpack(const std::vector<uint8_t>& d, Pictures& out, const char* only = nul
     }
     return any;
 }
-// the game's own pointer in the other player's colour: red and blue change places (a gold arrow is a blue one then)
-bool BluePointer(Pictures& in)
+// the game's own gold pointer in another player's colour: what is white in it stays so
+bool PointerFor(Pictures& in, int row)
 {
     const auto gold = std::find_if(in.begin(), in.end(), [](const Picture& p) { return p.name == "image/cursor/cursor.png"; });
     if (gold == in.end())
         return false;
-    Picture blue{ "image/cursor/coop.png", gold->data };
+    Picture blue{ "image/cursor/coop" + std::to_string(row) + ".png", gold->data };
+    const Colour& c = kColours[row];
     std::vector<uint8_t>& t = blue.data;
     if (t.size() < 0x20 || memcmp(t.data(), "Tex1", 4))
         return false;
@@ -83,7 +85,10 @@ bool BluePointer(Pictures& in)
     if (at > t.size() || size > t.size() - at)
         return false;
     for (size_t i = at; i < at + size; i += 4)
-        std::swap(t[i], t[i + 2]), t[i + 1] = uint8_t(t[i + 1] * 7 / 8);
+    {
+        const int white = std::min({ t[i], t[i + 1], t[i + 2] }), hue = std::max({ t[i], t[i + 1], t[i + 2] }) - white;
+        t[i] = uint8_t(white + hue * c.r / 255), t[i + 1] = uint8_t(white + hue * c.g / 255), t[i + 2] = uint8_t(white + hue * c.b / 255);
+    }
     in.push_back(std::move(blue));
     return true;
 }
@@ -156,10 +161,9 @@ std::string TextBox(const std::string& name, const char* label, const char* tip,
 // a row of the player list: the helmet in the player's colour, grey while nobody is there
 std::string Player(int i)
 {
-    static const char* const colours[kRows] = { kGold, kBlue, "120 220 120 255", "240 110 100 255", "200 140 240 255", "235 235 235 255" };
     return Node("Composite", Name(("P" + std::to_string(i)).c_str()) + Rect(0, 20 + i * kRowHeight, 264, kRowHeight) +
                                  Children({ ColorFace("bg", "", { i & 1 ? "144 144 150 183" : "154 154 161 183" }), Picture_("nobody", Rect(10, 7, 32, 32), "128 128 134 70", "gtmode/course/icon_freerun"),
-                                            Picture_("icon", Rect(10, 7, 32, 32), colours[i], "gtmode/course/icon_freerun"), Text("who", Rect(52, 3, 150, 23), "0 0 0 255", "hb_24", 3, 0.75, " "),
+                                            Picture_("icon", Rect(10, 7, 32, 32), Rgba(i).c_str(), "gtmode/course/icon_freerun"), Text("who", Rect(52, 3, 150, 23), "0 0 0 255", "hb_24", 3, 0.75, " "),
                                             Text("doing", Rect(52, 24, 206, 18), "50 50 53 255", "hm_16", 3, 0.85, " "), Text("ping", Rect(196, 4, 60, 22), "50 50 53 255", "hm_16", 5, 0.8, " ") }));
 }
 std::string Pane(const char* name, const std::string& title, int x, int y, int w, int h, std::vector<std::string> in)
@@ -198,9 +202,9 @@ std::string LobbyPage()
     in.push_back(Pane("Players", "Players", 20, 78, 264, 48 + kRows * kRowHeight, players));
     in.push_back(Pane("Session", "Session Setup", 300, 78, 320, 204,
                       { Round("Foot", Rect(0, 148, 320, 56), "171 171 178 205"), Button("First", "Start Session", "Open a session and get a code for your friend.", 14, 160, 144), Button("Second", "Join Session", "Join your friend's session with their code.", 162, 160, 144),
-                        OptionRow("Pointer", "Friend's Pointer", "Show your friend's pointer when you are both on the same screen.", { "Show", "Hide" }, 3, 116),
-                        OptionRow("Invites", "Invitations", "What happens when your friend opens a race or an event.", { "Ask Me", "Always Join" }, 2, 84),
-                        TextBox("Code", "Session Code", "The six letters and numbers that bring you both together.", 1, 52), TextBox("Name", "Your Name", "The name your friend sees.", 0, 20) }));
+                        OptionRow("Pointer", "Friends' Pointers", "Show your friends' pointers when you are on the same screen.", { "Show", "Hide" }, 3, 116),
+                        OptionRow("Invites", "Invitations", "What happens when a friend opens a race or an event.", { "Ask Me", "Always Join" }, 2, 84),
+                        TextBox("Code", "Session Code", "The six letters and numbers that bring you together.", 1, 52), TextBox("Name", "Your Name", "The name your friends see.", 0, 20) }));
     in.push_back(ToolTip());
     return Node("RootWindow", Name("CoopRoot") + Children(in) + " bgm string {\"keep\"}\n");
 }
@@ -220,7 +224,7 @@ std::string Island()
     return Node("Composite",
                 Name("Coop") + " can_focus digit {1}\n tooltip digit {1}\n" + Rect(548, 766, 94, 124) +
                     " navigate_source region {214 -126 356 -62}\n navigate_target region {292 -126 356 -62}\n" // (the map's arrows go by a grid of their own: between the licence centre and the beginner events)
-                    " tooltip_key string {\"Race GT Mode's events together with a friend.\"}\n" +
+                    " tooltip_key string {\"Race GT Mode's events together with friends.\"}\n" +
                     Children({ Node("TextFace", Name("label") + Rect(0, 75, 94, 50) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {1}\n scale_x digit {0.75}\n scale_y digit {0.7}\n" + Words("Co-op")),
                                Node("ModelFace", Name("bg") + Rect(0, 0, 94, 77) +
                                                      " model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\n model_rotate vector3 {15 140 0}\n view_angle digit {7.3}\n"
@@ -233,14 +237,19 @@ std::string Island()
 std::string CursorWidgets(int& count)
 {
     const std::string off = " visible digit {0}\n is_face digit {0}\n";
-    const std::vector<std::string> in{ Round("CoopStrip", Rect(16, 404, 200, 24), "0 0 0 150", off),
-                                       Round("CoopDot", Rect(24, 411, 10, 10), kBlue, off),
+    std::vector<std::string> in{ Round("CoopStrip", Rect(16, 404, 200, 24), "0 0 0 150", off),
+                                       Round("CoopDot", Rect(24, 411, 10, 10), Rgba(1).c_str(), off),
                                        Text("CoopWhere", Rect(41, 405, 400, 24), "225 225 228 255", "hm_16", 3, 0.9, " ", off),
                                        Round("CoopToast", Rect(120, 66, 400, 34), "230 134 0 225", off),
                                        Text("CoopToastText", Rect(120, 67, 400, 34), "0 0 0 255", "hm_16", -1, 1, " ", off),
-                                       Round("CoopTag", Rect(0, 0, 80, 18), "0 0 0 150", off),
-                                       Text("CoopTagText", Rect(0, 0, 80, 18), "225 225 228 255", "hm_16", -1, 0.8, " ", off),
-                                       Picture_("CoopPointer", Rect(16, 176, 32, 32), "255 255 255 255", "cursor/coop", off) };
+                                 };
+    for (int i = 1; i < kRows; i++)
+    {
+        const std::string k = std::to_string(i);
+        in.push_back(Round(("CoopTag" + k).c_str(), Rect(0, 0, 80, 18), "0 0 0 150", off));
+        in.push_back(Text(("CoopTagText" + k).c_str(), Rect(0, 0, 80, 18), "225 225 228 255", "hm_16", -1, 0.8, " ", off));
+        in.push_back(Picture_(("CoopPointer" + k).c_str(), Rect(16, 176, 32, 32), "255 255 255 255", ("cursor/coop" + k).c_str(), off));
+    }
     count = int(in.size());
     std::string t;
     for (const std::string& s : in)
@@ -266,7 +275,9 @@ void CoopArt()
         hal::DiscModsMade("projects/gtmode/US/Template.gpb", Pack(std::move(page))), g_art = true;
     if (Unpack(pointer, cursor))
     {
-        bool all = BluePointer(cursor);
+        bool all = true;
+        for (int i = 1; i < kRows; i++)
+            all &= PointerFor(cursor, i);
         for (const char* p : { "4R_A", "4R_L1", "4R_L2", "4R_R1", "4R_R2" })
             all &= Unpack(option, cursor, (std::string("image/" DW) + p + ".png").c_str());
         if (all)

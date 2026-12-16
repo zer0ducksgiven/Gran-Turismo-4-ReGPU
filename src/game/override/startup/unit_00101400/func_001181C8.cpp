@@ -103,7 +103,7 @@ struct InfoObj {
 
 /* GT4 port: a Track Meet shared with another player (runtime/coop_menu.c), as func_00113B48 does an event */
 extern "C" int gt4_coop_role(void);
-extern "C" int gt4_coop_shared(void);
+extern "C" int gt4_coop_who(void); /* whose cars are in the shared race, 0 it is not shared */
 extern "C" void gt4_coop_event_begin(void);
 extern "C" void gt4_coop_event_field(void *course);
 extern "C" void gt4_coop_event_page(const char *label, const char *course, int cars);
@@ -115,11 +115,11 @@ extern "C" void gt4_coop_event_close(void);
 #define VCALL(r, off) { VEntry *e = (VEntry *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta); }
 #define VCALLI(r, off, arg) { VEntryI *e = (VEntryI *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta, (arg)); }
 
-/* GT4 port: nonzero: run again, straight to the track (the field changed: the other player came or went) */
+/* GT4 port: nonzero: run again, straight to the track (the field changed: a player came or went) */
 static int meet_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     int again = 0;
     gt4_coop_event_begin();
-    const int shared = gt4_coop_shared();
+    const int shared = gt4_coop_who();
     func_0010AF40(0);
     struct { Guard v; char pad[784]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
     Guard &guard = guard__gt4buf.v;
@@ -154,7 +154,7 @@ static int meet_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
         }
         switch (mode->f0) {
         case 1:
-            if (gt4_coop_shared() != shared) {
+            if (gt4_coop_who() != shared) {
                 again = 1;
                 running = 0;
                 break;
