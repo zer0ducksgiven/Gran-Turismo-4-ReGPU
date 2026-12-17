@@ -2034,7 +2034,8 @@ bool WheelShop(std::string& d)
 // first. The pages keep where you came from in a list (menuPush), which is emptied on the way out.
 constexpr uint32_t kSelect = 0xFF63;
 const std::pair<const char*, const char*> kQuick[] = { { "Map", "World Map" }, { "Home", "Home" }, { "Garage", "Garage" }, { "Setting", "Car Settings" }, { "Auto", "GT Auto" },
-    { "Dealer", "Your Car's Maker" }, { "License", "License Center" }, { "Option", "Options" } };
+    { "Dealer", "Your Car's Maker" }, { "Tuner", "Tuner Village" }, { "UsedJP", "Historic Showroom" }, { "UsedUS", "Used Cars 1990-95" }, { "UsedEU", "Used Cars 1996 on" },
+    { "License", "License Center" }, { "Option", "Options" } };
 std::string QuickKey(const char* page) // the first lines of a page's onKeyPress
 {
     return "if (event.keysym == " + std::to_string(kSelect) + ") { main::sound.play(\"ok\"); context.pushPage(QuickMenu); return " + page + "; }";
@@ -2049,10 +2050,10 @@ bool QuickLayout(std::string& t)
         rows.push_back(Node("Composite", Box(name, "12 " + std::to_string(y) + " 236 26", "can_focus digit {1}\ncursor_align digit {0}\n" +
             Children({ Node("ColorFace", "name string {\"sw\"}\nvisible digit {0}\ncolor [1] {\nRGBA {230 134 0 192}\n}\n"),
                 Node("TextFace", Box("label", "16 3 212 22", "text_color RGBA {210 210 210 255}\nfont string {\"hc_20\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"" + std::string(words) + "\"}\n")) }))));
-        y += 30;
+        y += 27;
     }
     rows.push_back(Node("TextFace", Box("version", "12 " + std::to_string(y + 2) + " 236 14", "text_color RGBA {160 160 160 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
-    const std::string page = "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 70 260 306", Children(rows))) }) + "bgm string {\"keep\"}\n}\n";
+    const std::string page = "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 44 260 382", Children(rows))) }) + "bgm string {\"keep\"}\n}\n";
     // beside the wheel shop's own small page
     const size_t at = t.find("name string {\"WheelPopup\"}"), start = at == std::string::npos ? at : t.rfind("RootWindow {", at), list = start == std::string::npos ? start : t.rfind("children [", start);
     size_t pages = std::string::npos; // the list of pages: the children of the project itself, the first in the file
@@ -2114,6 +2115,22 @@ bool QuickMenu(std::string& d)
             if (name == "Garage") {
                 vspecLeave(context);
                 return HomeRoot::Buttons::Garage["onActivate"](context);
+            }
+            if (name == "Tuner") {
+                vspecLeave(context);
+                return map["TunerCar"]["onActivate"](context);
+            }
+            if (name == "UsedUS") {
+                vspecLeave(context);
+                return map["UsedCarUSA"]["onActivate"](context);
+            }
+            if (name == "UsedJP") {
+                vspecLeave(context);
+                return map["UsedCarAsia"]["onActivate"](context);
+            }
+            if (name == "UsedEU") {
+                vspecLeave(context);
+                return map["UsedCarEU"]["onActivate"](context);
             }
             if (!sureRiding(context)) { return 2; }
             if (name == "Setting") {
