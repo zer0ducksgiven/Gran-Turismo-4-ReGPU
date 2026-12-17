@@ -400,7 +400,7 @@ const State& Get()
         for (const CloseGear& g : kCloseGears)
         {
             const std::string spread = std::to_string(g.spread);
-            superchargers += std::string("GEAR +ge_") + g.car + "_c from ge_" + g.car + "_b @0x22:u8=2 @0x24:u8=2 @0x26:u8=" + spread + " @0x27:u8=" + spread + " @0x28:u8=" + spread + "\n";
+            superchargers += std::string("GEAR +ge_") + g.car + "_c from ge_" + g.car + "_b @0x22:u8=2 @0x24:u8=6 @0x26:u8=" + spread + " @0x27:u8=" + spread + " @0x28:u8=" + spread + "\n";
         }
         for (const NaTune& n : kNaTunes)
         {

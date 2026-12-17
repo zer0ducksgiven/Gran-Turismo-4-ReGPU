@@ -303,7 +303,7 @@ inline constexpr PartTwin kPartTwins[] = {
 };
 
 // Super-close gearboxes for the road cars that GT4 sells only a close one for: that one with its gears closer, the step
-// GT4's own super-close boxes take (byte 0x26 to 0x28 two less). (made by t/gs.py)
+// GT4's own super-close boxes take (byte 0x26 to 0x28 two less), and six gears (0x24) as all of GT4's have. (made by t/gs.py)
 struct CloseGear
 {
     const char* car;
