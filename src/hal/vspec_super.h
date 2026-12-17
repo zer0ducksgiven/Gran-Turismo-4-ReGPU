@@ -275,7 +275,7 @@ inline constexpr const char* kNitrous[] = { "_300c_05", "eclipse_gt_06", "spirra
 // the C12, Saleen, Cizeta, Cien and W12 were simply left out): those parts of a twin, at the twin's prices. Two letters a
 // table: lw weight reduction (stages 1-3), pp port polish, eb engine balance, co computer, cl clutch and fw flywheel (1-3),
 // ls the 1-way, 1.5-way and 2-way limited-slip differentials (most of these cars have only the full customize one), ps the
-// carbon driveshaft (front-engined, rear-driven cars only, as GT4 sells it)
+// carbon driveshaft (front-engined, rear-driven cars only, as GT4 sells it), br the racing brakes
 struct PartTwin {
     const char* car;
     const char* twin;
@@ -296,9 +296,10 @@ inline constexpr PartTwin kPartTwins[] = {
     { "acura_hsc_04", "nsx_01", "lw" },
     { "amuse_s2000_04", "s2000_a_99", "ls" },
     { "amuse_s2000_circuit_04", "s2000_a_99", "ls" },
-    { "cien_dmv_02", "zonda_c12s_00", "ls" },
-    { "spoon_fit_03", "fit_w_ff_01", "ls" },
-    { "trial_celica_ss2_03", "celica_ss2_99", "ls" },
+    { "cien_dmv_02", "zonda_c12s_00", "br pp eb co cl fw ls" },
+    { "spoon_fit_03", "fit_w_ff_01", "br pp eb ls" },
+    { "trial_celica_ss2_03", "celica_ss2_99", "co fw ls" },
+    { "ford_gt_concept_dmv_02", "ford_gt_05", "br lw" },
 };
 
 // Super-close gearboxes for the road cars that GT4 sells only a close one for: that one with its gears closer, the step

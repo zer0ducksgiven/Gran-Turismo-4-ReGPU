@@ -1034,7 +1034,7 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
             static const struct { const char* code; const char* table; unsigned number; unsigned stages; } kTables[] = {
                 { "lw", "LIGHTWEIGHT", 8, 3 }, { "pp", "PORTPOLISH", 15, 1 }, { "eb", "ENGINEBALANCE", 16, 1 },
                 { "co", "COMPUTER", 18, 1 },   { "cl", "CLUTCH", 21, 3 },     { "fw", "FLYWHEEL", 22, 3 },
-                { "ls", "LSD", 24, 3 },        { "ps", "PROPELLERSHAFT", 23, 1 },
+                { "ls", "LSD", 24, 3 },        { "ps", "PROPELLERSHAFT", 23, 1 }, { "br", "BRAKE", 1, 1 },
             };
             for (const auto& k : kTables)
                 if (strstr(t.parts, k.code))
