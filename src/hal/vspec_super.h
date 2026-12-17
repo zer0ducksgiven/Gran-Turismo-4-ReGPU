@@ -256,3 +256,17 @@ inline constexpr TurboKit kTurboKits[] = {
     { "altezza_gita_as300_01", "alfa_gt_32_v6_24v_04", 40 },
     { "vauxhall_vectra_32v6_jp_03", "alfa_gt_32_v6_24v_04", 40 },
 };
+
+// Road cars that GT4 sells no dirt and snow tyres for
+inline constexpr const char* kDirtTyres[] = {
+    "m3_04", "m5_05", "db9_03", "_120i_04", "_300c_05", "_330i_05", "cl600_00", "clk55_00", "cobra_67",
+    "sl500_02", "sl500_98", "sl600_98", "m3_csl_03", "z4_30i_03", "e55_amg_02", "ford_gt_05", "m_coupe_98",
+    "s_type_r_02", "sl55_amg_02", "vanquish_04", "ac_427_sc_66", "dome_zero_78", "xkr_coupe_99",
+    "zonda_c12_00", "_190e_evo2_91", "m3_gtr_str_03", "series1_sc_03", "v8_vantage_99", "zonda_c12s_00",
+    "gsx_r_4_tmv_01", "mugen_s2000_00", "slk230_komp_98", "slr_mclaren_03", "_300sl_coupe_54",
+    "spirra_46_v8_04", "xkr_rperform_02", "zonda_c12s_gmv_02", "db7_vantage_coupe_00", "ford_gt_no_stripe_05",
+    "amuse_s2000_circuit_04", "ford_gt_concept_dmv_02",
+};
+
+// ... and no nitrous for (the hybrids and concepts stay without)
+inline constexpr const char* kNitrous[] = { "_300c_05", "eclipse_gt_06", "spirra_46_v8_04", "alfa_gt_32_v6_24v_04" };

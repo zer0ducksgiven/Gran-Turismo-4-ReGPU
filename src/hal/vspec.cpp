@@ -951,11 +951,18 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
         const auto cars = s.names.find("GENERIC_CAR");
         if (cars == s.names.end())
             return m;
+        std::map<std::string, Names> disc;
         const auto add = [&](const char* table, uint32_t number, const std::string& part, const char* car, uint32_t stage) {
             uint32_t row = 0;
-            if (const auto t = s.names.find(table); t != s.names.end())
-                if (const auto r = t->second.find(part); r != t->second.end())
-                    row = r->second;
+            const auto ours = s.names.find(table);
+            if (ours == s.names.end() && !disc.count(table)) // a table we do not edit
+            {
+                const Bytes d = hal::DiscVolumeFile((kDir + std::string(table) + ".idi").c_str());
+                ReadNames(d.data(), d.size(), disc[table]);
+            }
+            const Names& t = ours == s.names.end() ? disc[table] : ours->second;
+            if (const auto r = t.find(part); r != t.end())
+                row = r->second;
             const auto c = cars->second.find(car);
             if (row && c != cars->second.end())
                 m[c->second].push_back({ number, row, stage });
@@ -963,19 +970,30 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
         for (const TurboKit& t : kTurboKits)
             for (uint32_t stage = 1; stage <= 3; stage++)
                 add("TURBINEKIT", 14, std::string("tk_") + t.car + "_" + char('a' + stage), t.car, stage);
-        const Bytes d = hal::DiscVolumeFile((kDir + std::string("DISPLACEMENT.idi")).c_str());
-        Names displacement;
-        if (ReadNames(d.data(), d.size(), displacement) && displacement.count("ds_civic_r_97_b"))
-            for (const auto& [label, key] : cars->second)
-            {
-                const bool rotary = std::any_of(std::begin(kEngines), std::end(kEngines), [&](const CarEngine& e) {
-                    return (!strncmp(e.code, "13B", 3) || !strncmp(e.code, "08", 2) || !strncmp(e.code, "20B", 3) || !strncmp(e.code, "R26B", 4)) && Among(e.cars, label.c_str());
-                });
-                if (!rotary)
-                    m[key].push_back({ 17, displacement["ds_civic_r_97_b"], 1 });
-            }
+        for (const auto& [label, key] : cars->second)
+        {
+            const bool rotary = std::any_of(std::begin(kEngines), std::end(kEngines), [&](const CarEngine& e) {
+                return (!strncmp(e.code, "13B", 3) || !strncmp(e.code, "08", 2) || !strncmp(e.code, "20B", 3) || !strncmp(e.code, "R26B", 4)) && Among(e.cars, label.c_str());
+            });
+            if (!rotary)
+                add("DISPLACEMENT", 17, "ds_civic_r_97_b", label.c_str(), 1);
+        }
         for (const Supercharger& c : kSuperchargers)
             add("SUPERCHARGER", 28, std::string("sc_") + c.car + "_b", c.car, 1);
+        // dirt and snow tyres for the road cars GT4 sells none for, and nitrous for its four newest: the NSX's, so that a
+        // save with them loads without Vspec too
+        for (const char* car : kDirtTyres)
+            for (const auto& [end, stage] : { std::pair("_l", 11u), std::pair("_m", 12u) })
+                add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
+        for (const char* car : kNitrous)
+            add("NOS", 27, "no_nsx_01_b", car, 1);
+        // the sports and racing intercoolers: for every car, the game's side picks those that can be boosted and have none
+        for (const auto& [label, key] : cars->second)
+            add("INTERCOOLER", 19, "ic_s4_03_b", label.c_str(), 1), add("INTERCOOLER", 19, "ic_s4_03_c", label.c_str(), 2);
+        size_t parts = 0;
+        for (const auto& [car, list] : m)
+            parts += list.size();
+        Log("vspec: %zu more parts to sell, for %zu cars", parts, m.size());
         return m;
     }();
     const auto at = sold.find(car);

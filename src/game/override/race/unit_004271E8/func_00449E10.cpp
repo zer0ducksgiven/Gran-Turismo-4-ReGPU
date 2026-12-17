@@ -21,9 +21,9 @@ static int gt4_has_part(const s64 *list, unsigned table, unsigned stage, int any
     return 0;
 }
 static void gt4_add_parts(Obj *self, unsigned car) {
-    const int kMore = 8;
+    const int kMore = 16;
     unsigned table, row, stage;
-    int k;
+    int k, ours = 0;
     s64 i, j, n;
     if (!self->f8 || !gt4_vspec_part(car, 0, &table, &row, &stage)) return;
     s64 *old = (s64 *)self->f8;
@@ -34,6 +34,10 @@ static void gt4_add_parts(Obj *self, unsigned car) {
     for (k = 0; k < kMore && gt4_vspec_part(car, k, &table, &row, &stage); k++) {
         /* what the disc's car has stays; more displacement (17) is for engines that can be tuned (15, port polish) */
         if (gt4_has_part(list, table, stage, 0) || (table == 17 && !gt4_has_part(list, 15, 0, 1))) continue;
+        /* an intercooler (19): for a car that GT4 sells none, with a turbo kit (14, stage 1) or a supercharger (28) to buy */
+        if (table == 19 && (stage == 1 ? gt4_has_part(list, 19, 0, 1) : !ours)) continue;
+        if (table == 19 && !gt4_has_part(list, 14, 1, 0) && !gt4_has_part(list, 28, 1, 0)) continue;
+        if (table == 19) ours = 1;
         i = 0;
         while (i < n && ((unsigned)(list[1 + i * 2] >> 32) < table ||
                          ((unsigned)(list[1 + i * 2] >> 32) == table && (unsigned)(list[2 + i * 2] & 0xFF) < stage))) i++;
