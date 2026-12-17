@@ -680,6 +680,16 @@ extern "C" const char* gt4_vspec_oil(const char* rate)
     return text;
 }
 
+// "@awd": the tune shop's text for a car's AWD conversion (kAwdSwaps), "" for any other car
+extern "C" const char* gt4_vspec_awd(const char* label)
+{
+    if (!label || std::none_of(std::begin(kAwdSwaps), std::end(kAwdSwaps), [&](const char* c) { return !strcmp(c, label); }))
+        return "";
+    return "Converts the car to four-wheel drive: a centre differential sends 10 to 50 percent of the torque to the front wheels, "
+           "35 to start with, and the split is set in Car Settings like a VCD's. Grip out of corners improves, at the cost of some weight "
+           "and a car that turns in less sharply.";
+}
+
 // the code of a race's event, as the prizes' list has it: am_sunday_0003 is of am_sunday_0000, eurbritish_gt_0502 of ..._0500
 extern "C" const char* gt4_vspec_event(const char* race)
 {

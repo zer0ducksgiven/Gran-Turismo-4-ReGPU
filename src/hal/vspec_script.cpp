@@ -1245,6 +1245,36 @@ bool PrizeCar(std::string& d)
 //   car_garage.updateCurrentStatus();
 //   CarSpec.text = "%d%s".format(car_garage.getCurrentPower(), main::menu::MUnit::GetUnitOfPower())
 //     + "   " + car_garage.getCurrentMs("%d%s") + "   " + main::menu::MUtility::GetFormatString("@engine", car_garage.getCarLabel());
+// The tune shop names the AWD conversions of vspec_super.h as such: they are GT4's variable centre differential part, whose
+// name and text say it is for four-wheel drive cars. In the parts' onFocusEnter, after the name and the tip are set:
+//   if (name == "VALIABLE_CENTER_DEF_DRIVETRAIN") { doc = GetFormatString("@awd", current_car.getCarLabel());
+//     if (doc != "") { Name::label.text = "AWD Conversion"; TuningApplyRoot::Common::ToolTip::tip.value = doc; } }
+bool AwdName(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onFocusEnter", "parts_category", f) || f.list.empty() || f.list.back().op != kSetState)
+        return false;
+    return InsertText(d, "onFocusEnter", "parts_category", f.list.size() - 1, { { "context", 0 }, { "name", 6 } }, R"(
+        if (name == "VALIABLE_CENTER_DEF_DRIVETRAIN") {
+            vspecDoc = main::menu::MUtility::GetFormatString("@awd", TuningApplyRoot::current_car.getCarLabel());
+            if (vspecDoc != "") {
+                Name::label.text = "AWD Conversion";
+                TuningApplyRoot::Common::ToolTip::tip.value = vspecDoc;
+            }
+        })");
+}
+// and so does its buying dialog, after it writes the part's name in its title (TuningDialog's onInitialize, cg = the car)
+bool AwdTitle(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "current_price", f))
+        return false;
+    const size_t at = After(d, f, kVariablePush, Word(4) + Text("Pane") + Text("Title") + Text("label"), kPop);
+    return at < f.list.size() && InsertText(d, "onInitialize", "current_price", at, { { "context", 0 }, { "cg", 2 } }, R"(
+        if (getPartsShopName(current_type, current_category) == "VALIABLE_CENTER_DEF_DRIVETRAIN") {
+            if (main::menu::MUtility::GetFormatString("@awd", cg.getCarLabel()) != "") { Pane::Title::label.text = "AWD Conversion"; }
+        })");
+}
 bool HomeCarLayout(std::string& t)
 {
     return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
@@ -2332,6 +2362,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Prize cars of the missions", MissionPrizes },
     { "projects/gtmode/gtmode.mproject", "The next prize car and course in Game Status, their lines", NextPrizesLayout },
     { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
+    { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName },
+    { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
