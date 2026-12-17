@@ -407,7 +407,10 @@ const State& Get()
             const std::string p = std::to_string(n.power), r = std::to_string(n.revs);
             superchargers += std::string("NATUNE +nt_") + n.car + "_d from nt_" + n.car + "_c @0x00:u32=65000 @0x04:u16=" + p + " @0x06:u16=" + p + " @0x08:u8=3 @0x09:u8=" + r + " @0x0A:u8=" + r + "\n";
         }
-        Parse(superchargers, "the superchargers, turbo kits, gearboxes and engine tuning", s.edits);
+        for (const char* car : kAwdSwaps)
+            superchargers += std::string("DRIVETRAIN +dt_") + car + "_b from dt_" + car + "_a @0x04:u16=560 @0x06:u16=560 @0x08:u16=40 @0x0A:u16=300 @0x0C:u16=25000"
+                " @0x0E:u8=1 @0x0F:u8=1 @0x10:u8=2 @0x11:u8=2 @0x12:u8=10 @0x13:u8=50 @0x14:u8=35\n";
+        Parse(superchargers, "the superchargers, turbo kits, gearboxes, engine tuning and AWD conversions", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -1001,6 +1004,8 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
             add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)
             add("NOS", 27, "no_nsx_01_b", car, 1);
+        for (const char* car : kAwdSwaps)
+            add("DRIVETRAIN", 10, std::string("dt_") + car + "_b", car, 1);
         for (const PartTwin& t : kPartTwins) {
             static const struct { const char* code; const char* table; unsigned number; unsigned stages; } kTables[] = {
                 { "lw", "LIGHTWEIGHT", 8, 3 }, { "pp", "PORTPOLISH", 15, 1 }, { "eb", "ENGINEBALANCE", 16, 1 },
