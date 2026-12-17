@@ -21,17 +21,20 @@ static int gt4_has_part(const s64 *list, unsigned table, unsigned stage, int any
     return 0;
 }
 static void gt4_add_parts(Obj *self, unsigned car) {
-    const int kMore = 16;
+    const int kMore = 32;
     unsigned table, row, stage;
-    int k, ours = 0;
+    int k, pass, ours = 0;
     s64 i, j, n;
     if (!self->f8 || !gt4_vspec_part(car, 0, &table, &row, &stage)) return;
     s64 *old = (s64 *)self->f8;
-    s64 *list = (s64 *)malloc((unsigned)(8 + (old[0] + kMore) * 16));
+    s64 *list = (s64 *)malloc((unsigned)(8 + (old[0] + kMore + 1) * 16)); /* + the displacement of the second pass */
     if (!list) return;
     n = old[0];
     for (i = 0; i < 1 + n * 2; i++) list[i] = old[i];
+    /* more displacement (17) last, so that it sees the port polish (15) a twin's parts give */
+    for (pass = 0; pass < 2; pass++)
     for (k = 0; k < kMore && gt4_vspec_part(car, k, &table, &row, &stage); k++) {
+        if ((table == 17) != pass) continue;
         /* what the disc's car has stays; more displacement (17) is for engines that can be tuned (15, port polish) */
         if (gt4_has_part(list, table, stage, 0) || (table == 17 && !gt4_has_part(list, 15, 0, 1))) continue;
         /* an intercooler (19): for a car that GT4 sells none, with a turbo kit (14, stage 1) or a supercharger (28) to buy */

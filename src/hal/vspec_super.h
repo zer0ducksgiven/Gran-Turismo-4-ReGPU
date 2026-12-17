@@ -271,6 +271,29 @@ inline constexpr const char* kDirtTyres[] = {
 // ... and no nitrous for (the hybrids and concepts stay without)
 inline constexpr const char* kNitrous[] = { "_300c_05", "eclipse_gt_06", "spirra_46_v8_04", "alfa_gt_32_v6_24v_04" };
 
+// Road and tuner cars GT4 sells none of some ordinary parts for (the Spoon, Opera and Nismo cars come tuned; the C12,
+// Saleen, Cizeta and W12 were simply left out): those parts of a twin, at the twin's prices. Two letters a table:
+// lw weight reduction (stages 1-3), pp port polish, eb engine balance, co computer, cl clutch and fw flywheel (1-3).
+struct PartTwin {
+    const char* car;
+    const char* twin;
+    const char* parts;
+};
+inline constexpr PartTwin kPartTwins[] = {
+    { "c12_03", "corvette_z06_00", "pp eb co" },
+    { "cizeta_v16t_94", "zonda_c12s_00", "pp eb co cl fw" },
+    { "nismo_fairlady_z_ztune_03", "fairlady_z_st_02", "pp eb co cl fw" },
+    { "opera_s2000_04", "s2000_us_04", "pp eb co cl fw" },
+    { "opera_z_04", "fairlady_z_st_02", "pp eb co cl fw" },
+    { "saleen_s7_02", "ford_gt_05", "pp eb co cl fw" },
+    { "spoon_civic_00", "civic_r_97", "lw co" },
+    { "spoon_integra_r_99", "integra_r_98", "lw co" },
+    { "spoon_s2000_00", "s2000_a_99", "lw pp eb co" },
+    { "trueno_gt_apex_shigeno_00", "trueno_gt_apex_83", "pp eb co" },
+    { "w12_tmv_01", "zonda_c12s_00", "pp eb co cl fw" },
+    { "acura_hsc_04", "nsx_01", "lw" },
+};
+
 // Super-close gearboxes for the road cars that GT4 sells only a close one for: that one with its gears closer, the step
 // GT4's own super-close boxes take (byte 0x26 to 0x28 two less). (made by t/gs.py)
 struct CloseGear

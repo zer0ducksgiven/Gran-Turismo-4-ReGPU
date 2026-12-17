@@ -1001,6 +1001,16 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
             add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)
             add("NOS", 27, "no_nsx_01_b", car, 1);
+        for (const PartTwin& t : kPartTwins) {
+            static const struct { const char* code; const char* table; unsigned number; unsigned stages; } kTables[] = {
+                { "lw", "LIGHTWEIGHT", 8, 3 }, { "pp", "PORTPOLISH", 15, 1 }, { "eb", "ENGINEBALANCE", 16, 1 },
+                { "co", "COMPUTER", 18, 1 },   { "cl", "CLUTCH", 21, 3 },     { "fw", "FLYWHEEL", 22, 3 },
+            };
+            for (const auto& k : kTables)
+                if (strstr(t.parts, k.code))
+                    for (unsigned stage = 1; stage <= k.stages; stage++)
+                        add(k.table, k.number, std::string(k.code) + "_" + t.twin + "_" + char('a' + stage), t.car, stage);
+        }
         // the sports and racing intercoolers: for every car, the game's side picks those that can be boosted and have none
         for (const auto& [label, key] : cars->second)
             add("INTERCOOLER", 19, "ic_s4_03_b", label.c_str(), 1), add("INTERCOOLER", 19, "ic_s4_03_c", label.c_str(), 2);
