@@ -397,7 +397,12 @@ const State& Get()
         for (const TurboKit& t : kTurboKits)
             for (const char stage : { 'b', 'c', 'd' })
                 superchargers += std::string("TURBINEKIT +tk_") + t.car + "_" + stage + " from tk_" + t.from + "_" + stage + " @0x0B:u8=" + std::to_string(t.rpm) + "\n";
-        Parse(superchargers, "the superchargers and turbo kits", s.edits);
+        for (const CloseGear& g : kCloseGears)
+        {
+            const std::string spread = std::to_string(g.spread);
+            superchargers += std::string("GEAR +ge_") + g.car + "_c from ge_" + g.car + "_b @0x22:u8=2 @0x24:u8=2 @0x26:u8=" + spread + " @0x27:u8=" + spread + " @0x28:u8=" + spread + "\n";
+        }
+        Parse(superchargers, "the superchargers, turbo kits and gearboxes", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -985,6 +990,8 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
         for (const char* car : kDirtTyres)
             for (const auto& [end, stage] : { std::pair("_l", 11u), std::pair("_m", 12u) })
                 add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
+        for (const CloseGear& g : kCloseGears)
+            add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)
             add("NOS", 27, "no_nsx_01_b", car, 1);
         // the sports and racing intercoolers: for every car, the game's side picks those that can be boosted and have none
