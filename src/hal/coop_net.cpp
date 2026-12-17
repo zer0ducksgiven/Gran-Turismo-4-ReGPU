@@ -44,6 +44,7 @@
 #include "hal/coop_path.h"
 #include "hal/coop_room.h"
 #include "host/card_backup.h"
+#include "host/discord.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -746,6 +747,52 @@ void RoomWork()
         State(linked ? CoopLink::Linked : searching || g.role == 2 ? CoopLink::Searching : CoopLink::Waiting);
 }
 
+// (g.m held) each turn: Discord's status shows the session as a party, with a Join button that hands a friend's
+// game the code (src/host/discord.cpp). The secret says the co-op version too: another version can't join.
+void Begin(bool host, const std::string& code);
+void PartyWork()
+{
+    static std::string shown;
+    const bool open = g.room && g.code.size() == 6 && g.state != CoopLink::Off && g.state != CoopLink::Ended &&
+                      g.state != CoopLink::Calling;
+    int size = open ? 1 : 0;
+    for (int i = 0; open && i < kSeats; i++)
+        size += Alive(i); // (Friends()'s)
+    const std::string key = open ? g.code + "/" + std::to_string(size) : "";
+    if (key == shown)
+        return;
+    shown = key;
+    PresenceParty(open ? "gt4coop-" + g.code : "", size, kSeats, open ? std::string(kCoopVersion) + ":" + g.code : "");
+}
+
+// Join pressed in Discord (on a friend's status, or Discord started this game for it): the session by its code, as
+// typed in the lobby. Only from outside a session: a player in one leaves it first.
+void DiscordJoins()
+{
+    const std::string want = std::string(kCoopVersion) + ":";
+    for (;; Sleep(250))
+    {
+        std::string secret;
+        if (!PresenceTakeJoin(secret))
+            continue;
+        if (secret.rfind(want, 0) != 0 || secret.size() != want.size() + 6)
+        {
+            Log("co-op: Discord's Join is for another version of co-op (%s): both players need the same build", secret.c_str());
+            continue;
+        }
+        const std::string code = secret.substr(want.size());
+        std::lock_guard lock(g.m);
+        if (g.state != CoopLink::Off)
+        {
+            if (g.code != code)
+                Log("co-op: Discord's Join ignored: already in a session (leave it first)");
+            continue;
+        }
+        Log("co-op: joining session %s from Discord", code.c_str());
+        Begin(false, code);
+    }
+}
+
 // (g.m held) host, or join with a code
 void Run();
 void Begin(bool host, const std::string& code)
@@ -809,6 +856,7 @@ void Run()
         if (g.running) // (by codes)
         {
             RoomWork();
+            PartyWork();
             if (!g.room)
                 continue;
             uint8_t buf[2048];
@@ -897,6 +945,8 @@ void Start()
 {
     if (!GetSettings().coop)
         return;
+    PresenceAllowJoin();
+    std::thread(DiscordJoins).detach();
     if (const char* sim = getenv("GT4_COOP_SIM"))
         sscanf_s(sim, "%d,%d,%d", &g.delay, &g.jitter, &g.loss);
     if (const char* cut = getenv("GT4_COOP_CUT"))
