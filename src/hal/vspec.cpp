@@ -402,7 +402,12 @@ const State& Get()
             const std::string spread = std::to_string(g.spread);
             superchargers += std::string("GEAR +ge_") + g.car + "_c from ge_" + g.car + "_b @0x22:u8=2 @0x24:u8=2 @0x26:u8=" + spread + " @0x27:u8=" + spread + " @0x28:u8=" + spread + "\n";
         }
-        Parse(superchargers, "the superchargers, turbo kits and gearboxes", s.edits);
+        for (const NaTune& n : kNaTunes)
+        {
+            const std::string p = std::to_string(n.power), r = std::to_string(n.revs);
+            superchargers += std::string("NATUNE +nt_") + n.car + "_d from nt_" + n.car + "_c @0x00:u32=65000 @0x04:u16=" + p + " @0x06:u16=" + p + " @0x08:u8=3 @0x09:u8=" + r + " @0x0A:u8=" + r + "\n";
+        }
+        Parse(superchargers, "the superchargers, turbo kits, gearboxes and engine tuning", s.edits);
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -990,6 +995,8 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
         for (const char* car : kDirtTyres)
             for (const auto& [end, stage] : { std::pair("_l", 11u), std::pair("_m", 12u) })
                 add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
+        for (const NaTune& n : kNaTunes)
+            add("NATUNE", 13, std::string("nt_") + n.car + "_d", n.car, 3);
         for (const CloseGear& g : kCloseGears)
             add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)

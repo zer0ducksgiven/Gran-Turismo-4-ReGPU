@@ -426,3 +426,25 @@ inline constexpr CloseGear kCloseGears[] = {
     { "corvette_convertible_54", 14 },
     { "_1100_standard_type11_49", 9 },
 };
+
+// Stage 3 engine tuning for the road cars that GT4 stops at stage 2: their stage 2 with the step from stage 1 to 2 again
+// and a fifth more (7 % at least), at 65,000 credits as most of GT4's. (made by t/na.py)
+struct NaTune
+{
+    const char* car;
+    int power; // % of the engine's own
+    int revs;  // byte 9 and 10, as GT4's stage 3 rows: stage 2's and 2 more
+};
+inline constexpr NaTune kNaTunes[] = {
+    { "rsc_tmv_01", 122, 3 },
+    { "will_vs_01", 134, 3 },
+    { "elise_190_98", 122, 3 },
+    { "concept_s2_03", 143, 3 },
+    { "elise_111r_04", 127, 3 },
+    { "gsx_r_4_tmv_01", 129, 3 },
+    { "silvia_240rs_83", 125, 3 },
+    { "prelude_si_vtec_91", 134, 3 },
+    { "motersport_elise_99", 119, 3 },
+    { "trd_celica_sportm_00", 136, 3 },
+    { "runx_z_aero_tourer_02", 136, 3 },
+};
