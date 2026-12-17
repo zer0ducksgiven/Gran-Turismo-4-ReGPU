@@ -542,3 +542,29 @@ inline constexpr const char* kAwdSwaps[] = {
     "xa_15s_2wd_03", "xantia_30i_v6_exclusive_00", "xb_15z_x_2wd_03", "xkr_coupe_99", "xkr_rperform_02", "xsara_vtr_03",
     "z4_30i_03", "z_act_70", "zonda_c12_00", "zonda_c12s_00", "zonda_c12s_gmv_02", "zzs_00",
 };
+
+// The power and torque a car's sheets show (and the revs of each), where GT4 leaves them blank and the showrooms, Tuner
+// Village and the car view print "----": the Opera, Spoon and Mugen cars, the Z-tune, Trueno Shigeno and some concepts.
+// Worked out from each car's own engine curve up to its rev limit, times its factor, as GT4's own shown numbers are; where
+// the peak's revs have no text in GT4 (10000), the best point that has one
+// (the NSX's comes to its 280 PS and 31.0 kgfm). Only the sheets: the engine is not changed. (made by t/pw.py)
+inline constexpr const char* kShownPower = R"(
+ENGINE en_acura_dnx_02_a @0x1C:u16=3550 @0x10:u32=132 @0x14:u32=43
+ENGINE en_acura_hsc_04_a @0x1A:u16=330 @0x1C:u16=3600 @0x10:u32=21 @0x14:u32=45
+ENGINE en_alpine_a110_16s_73_a @0x1C:u16=1580 @0x14:u32=25
+ENGINE en_concept_s2_03_a @0x1A:u16=180 @0x1C:u16=2000 @0x10:u32=29 @0x14:u32=45
+ENGINE en_dome_zero_78_a @0x1C:u16=2300 @0x10:u32=29 @0x14:u32=64
+ENGINE en_fairlady_z_aero_02_a @0x1A:u16=278 @0x1C:u16=3350 @0x10:u32=9 @0x14:u32=64
+ENGINE en_hcd6_concept_01_a @0x1C:u16=2327 @0x10:u32=12 @0x14:u32=9
+ENGINE en_land_range_stormer_04_a @0x1C:u16=5640 @0x10:u32=45 @0x14:u32=5
+ENGINE en_mazda_suv_concept_05_a @0x1A:u16=260 @0x1C:u16=3870 @0x10:u32=9 @0x14:u32=23
+ENGINE en_mugen_s2000_00_a @0x1C:u16=2220 @0x14:u32=21
+ENGINE en_nismo_fairlady_z_ztune_03_a @0x1A:u16=390 @0x1C:u16=4426 @0x10:u32=29 @0x14:u32=25
+ENGINE en_opera_s2000_04_a @0x1A:u16=274 @0x1C:u16=2454 @0x10:u32=157 @0x14:u32=157
+ENGINE en_opera_z_04_a @0x1A:u16=350 @0x1C:u16=3550 @0x10:u32=21 @0x14:u32=45
+ENGINE en_rsc_tmv_01_a @0x1A:u16=280 @0x1C:u16=4600 @0x10:u32=45 @0x14:u32=5
+ENGINE en_spoon_integra_r_99_a @0x1A:u16=218 @0x1C:u16=1903 @0x10:u32=93 @0x14:u32=21
+ENGINE en_spoon_s2000_00_a @0x1C:u16=2240 @0x14:u32=157
+ENGINE en_sunfire_gxp_02_a @0x1C:u16=2700 @0x10:u32=45 @0x14:u32=26
+ENGINE en_trueno_gt_apex_shigeno_00_a @0x1A:u16=210 @0x1C:u16=1750 @0x10:u32=93 @0x14:u32=21
+)";

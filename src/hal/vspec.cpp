@@ -414,6 +414,7 @@ const State& Get()
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
+            Parse(kShownPower, "the power and torque shown", s.edits);
             char off[8];
             const DWORD o = GetEnvironmentVariableA("GT4_VSPEC_CARS", off, sizeof off); // 0: GT4's cars as they were
             const size_t before = s.edits.size();
