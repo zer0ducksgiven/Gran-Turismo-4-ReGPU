@@ -275,7 +275,8 @@ inline constexpr const char* kNitrous[] = { "_300c_05", "eclipse_gt_06", "spirra
 // the C12, Saleen, Cizeta, Cien and W12 were simply left out): those parts of a twin, at the twin's prices. Two letters a
 // table: lw weight reduction (stages 1-3), pp port polish, eb engine balance, co computer, cl clutch and fw flywheel (1-3),
 // ls the 1-way, 1.5-way and 2-way limited-slip differentials (most of these cars have only the full customize one), ps the
-// carbon driveshaft (front-engined, rear-driven cars only, as GT4 sells it), br the racing brakes
+// carbon driveshaft (front-engined, rear-driven cars only, as GT4 sells it), br the racing brakes, ge the close and super-close
+// gearboxes (the super-close one of vspec's own rows where GT4 has none)
 struct PartTwin {
     const char* car;
     const char* twin;
@@ -283,21 +284,20 @@ struct PartTwin {
 };
 inline constexpr PartTwin kPartTwins[] = {
     { "c12_03", "corvette_z06_00", "pp eb co" },
-    { "cizeta_v16t_94", "zonda_c12s_00", "pp eb co cl fw ls" },
-    { "nismo_fairlady_z_ztune_03", "fairlady_z_st_02", "pp eb co cl fw ls ps" },
+    { "cizeta_v16t_94", "zonda_c12s_00", "pp eb co cl fw ls ge" },
+    { "nismo_fairlady_z_ztune_03", "fairlady_z_st_02", "pp eb co cl fw ls ps ge" },
     { "opera_s2000_04", "s2000_us_04", "pp eb co cl fw ls ps" },
     { "opera_z_04", "fairlady_z_st_02", "pp eb co cl fw ls ps" },
-    { "saleen_s7_02", "ford_gt_05", "pp eb co cl fw ls" },
+    { "saleen_s7_02", "ford_gt_05", "pp eb co cl fw ls ge" },
     { "spoon_civic_00", "civic_r_97", "lw co ls" },
     { "spoon_integra_r_99", "integra_r_98", "lw co ls" },
     { "spoon_s2000_00", "s2000_a_99", "lw pp eb co ls ps" },
-    { "trueno_gt_apex_shigeno_00", "trueno_gt_apex_83", "pp eb co ls ps" },
-    { "w12_tmv_01", "zonda_c12s_00", "pp eb co cl fw ls" },
+    { "trueno_gt_apex_shigeno_00", "trueno_gt_apex_83", "pp eb co ls ps ge" },
+    { "w12_tmv_01", "zonda_c12s_00", "pp eb co cl fw ls ge" },
     { "acura_hsc_04", "nsx_01", "lw" },
     { "amuse_s2000_04", "s2000_a_99", "ls" },
     { "amuse_s2000_circuit_04", "s2000_a_99", "ls" },
-    { "cien_dmv_02", "zonda_c12s_00", "br pp eb co cl fw ls" },
-    { "spoon_fit_03", "fit_w_ff_01", "br pp eb ls" },
+    { "cien_dmv_02", "zonda_c12s_00", "br pp eb co cl fw ls ge" },
     { "trial_celica_ss2_03", "celica_ss2_99", "co fw ls" },
     { "ford_gt_concept_dmv_02", "ford_gt_05", "br lw" },
 };
@@ -534,7 +534,7 @@ inline constexpr const char* kAwdSwaps[] = {
     "silvia_240rs_83", "silvia_65", "silvia_varietta_00", "skyline_1500dx_63", "skyline_2000gtb_67", "skyline_300gt_01",
     "skyline_350gt8_02", "skyline_sport_coupe_60", "sl500_02", "sl500_98", "sl55_amg_02", "sl600_98", "slk230_komp_98",
     "slr_mclaren_03", "solstice_dmv_02", "spider_duetto_66", "spirra_46_v8_04", "spitfire_1500_74", "spoon_civic_00",
-    "spoon_fit_03", "spoon_integra_r_99", "spoon_s2000_00", "sports_800_65", "ss_commodore_04", "ssr_03", "storia_cx_2wd_98",
+    "spoon_integra_r_99", "spoon_s2000_00", "sports_800_65", "ss_commodore_04", "ssr_03", "storia_cx_2wd_98",
     "stratos_73", "sunfire_gxp_02", "supra_szr_97", "svt_f150_lightning_03", "t350c_03", "tacoma_x_runner_04", "tamora_02",
     "taurus_sho_98", "tf160_03", "tiburon_gt_v6_01", "today_g_85", "trd_celica_sportm_00", "trial_celica_ss2_03", "trueno_bzr_98",
     "trueno_gt_apex_83", "trueno_gt_apex_shigeno_00", "tuscan_speed6_00", "v8_vantage_99", "v8s_91", "vanquish_04",
