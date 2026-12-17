@@ -32,6 +32,7 @@
 #include "hal/vspec_cars.h"
 #include "hal/vspec_hidden.h"
 #include "hal/vspec_super.h"
+#include "hal/mod_events.h"
 #include "hal/vspec_tables.h"
 #include "hal/vspec_wheels.h"
 #include "host/log.h"
@@ -427,6 +428,7 @@ const State& Get()
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
+        Parse(hal::ModEventsEdits(), "the mod events", s.edits);
         for (const Edit& e : s.edits)
         {
             Names& names = s.names[e.table];
@@ -444,10 +446,7 @@ const State& Get()
                 Log("vspec: %s: cannot add %s from %s", e.table.c_str(), e.name.c_str(), e.from.c_str());
                 continue;
             }
-            uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row
-            for (const char c : e.name)  // from the name, not from its place in the list: the list will grow
-                key = (key ^ uint8_t(c)) * 16777619u;
-            key = 0x40000000 | (key & 0x0FFFFFFF);
+            const uint32_t key = hal::VspecNewKey(e.name);
             for (const auto& n : names)
                 if (n.second == key)
                     Log("vspec: %s and %s share key %08X", n.first.c_str(), e.name.c_str(), unsigned(key));
@@ -486,6 +485,32 @@ Bytes g_result;
 std::map<uint64_t, std::vector<Set>> g_discCars;
 // the tables' numbers among a car's parts (DEFAULT_PARTS) and in the game's ids
 uint32_t CarTable(const std::string& t) { return t == "CHASSIS" ? 6 : t == "RACINGMODIFY" ? 7 : t == "DRIVETRAIN" ? 10 : t == "ENGINE" ? 12 : 0; }
+}
+
+uint32_t hal::VspecNewKey(const std::string& name)
+{
+    uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row
+    for (const char c : name)  // from the name, not from its place in the list: the list will grow
+        key = (key ^ uint8_t(c)) * 16777619u;
+    return 0x40000000 | (key & 0x0FFFFFFF);
+}
+bool hal::VspecNames(const char* table, std::map<std::string, uint32_t>& names)
+{
+    Names n;
+    const Bytes d = DiscVolumeFile((kDir + std::string(table) + ".idi").c_str());
+    if (!ReadNames(d.data(), d.size(), n))
+        return false;
+    names.insert(n.begin(), n.end());
+    return true;
+}
+bool hal::VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows)
+{
+    Table t;
+    const Bytes d = DiscVolumeFile((kDir + std::string(table) + ".dbt").c_str());
+    if (!ReadTable(d.data(), d.size(), t))
+        return false;
+    rows = std::move(t.rows);
+    return true;
 }
 
 bool hal::VspecOn()

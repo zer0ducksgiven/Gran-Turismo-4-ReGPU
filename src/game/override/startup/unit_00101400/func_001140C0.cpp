@@ -1,5 +1,6 @@
 #include "types.h"
 #include "grid_ext.h"
+#include "mod_events.h"
 /* GT-mode event race information set-up (func_00113B48): base set-up from the set-up block's race code,
  * the course key, the car count from the course's row (byte +0x11, through vtable +0x50, the entry-car
  * setter), then the player's car record.
@@ -40,6 +41,13 @@ extern "C" void func_001140C0(S *self) {
         V *r = slot(self, 0x98);
         if (((R *(*)(void *))r->fn)(self_at(self, r))->count >= GT4_GRID_GAME)
             n = gt4_grid_cars();
+    }
+    /* GT4 port: a mod event (hal/mod_events.cpp) may ask for fewer cars than the course takes: its row's count */
+    if (gt4_modevent_is(*gp + 0x44)) {
+        V *r = slot(self, 0x98);
+        s32 want = ((R *(*)(void *))r->fn)(self_at(self, r))->count;
+        if (want >= 2 && want < n)
+            n = want;
     }
     V *e9 = slot(self, 0x50);
     ((void (*)(void *, s32))e9->fn)(self_at(self, e9), n);

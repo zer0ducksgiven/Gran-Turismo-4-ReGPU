@@ -97,6 +97,8 @@ What works:
 - **Race options,** each GT4's own way unless you choose otherwise: every race with a rolling or a standing start,
   the long waits in missions 25 to 34 skipped (the other cars keep their head start), and ASM and TCS off in GT
   Mode without changing every car. In the launcher's Racing panel and on the game's own Options screen.
+- **Your own events:** races and championships you write as small text files join GT Mode's event halls, with your
+  choice of courses, cars, rules and prizes. See [Your own events](#your-own-events). Not in Spec II.
 - **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
   and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
   handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
@@ -202,7 +204,7 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   ([third_party/regpu](third_party/regpu)).
 - **[GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)** (MIT), the engine of
   [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited): the sound filters' table and design,
-  how PCSX2 names the pictures of a texture pack, what the DualSense's triggers do, the idea and settings of
+  how PCSX2 names the pictures of a texture pack, the format of event files, what the DualSense's triggers do, the idea and settings of
   your own race cameras
   ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
   code that reads them ([src/hal/gt4r](src/hal/gt4r)).
@@ -369,6 +371,19 @@ views as before; after GT4's chase view (and the Ultracam) come your cameras in 
 pitching and rolling with it), the eye's place from the car's middle in metres (`x` right, `y` up, `z` back), the
 view's `yaw`, `pitch` and `roll` in degrees, and its `fov`. The game reads the file again when it changes, so you
 can edit a camera with a race running. The idea comes from GT3 Revisited's race cameras.
+### Your own events
+
+Make a folder named `events` beside `gt4pc.exe`, copy [event.ini.example](event.ini.example) (in `docs` in a release)
+into it as `my_event.ini`, and edit it. One file is one event: up to ten single races, or a championship. It goes to
+the end of the list in the hall it names. At its first start with an event there, the game writes `names.txt` into the
+folder, with the names of your disc's courses, cars and races. Changes show the next time you start the game.
+
+The files use [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)'s format. These of its keys do nothing
+here: `icon`, `picture`, `prize_cars`, `points`, `grid`, `place`, `start`, and tunes for opponents.
+
+Your save stays a normal GT4 save. Results of your events are kept beside it, in `modevents.ini` in the memory card's
+folder; they don't count towards the game's completion, and the diary has the races as ones at a family cup. Take an
+event's file away and the event is gone; if you were halfway through its championship, that championship is given up.
 
 ### Controls
 
