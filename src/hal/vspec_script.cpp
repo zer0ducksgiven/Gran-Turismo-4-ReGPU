@@ -1145,11 +1145,15 @@ bool MoreSortKeys(std::string& d, const char* garage, bool career)
         items++;
     if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
         return false;
-    memcpy(&d[f.list[items + 12].operands], Word(career ? 15 : 13).data(), 4);
-    // in GT Mode also "Mileage" and "Oil" (13 and 14): the odometer as the used car lots write it, and the oil's life left
-    static const auto names = [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")) }; };
+    memcpy(&d[f.list[items + 12].operands], Word(career ? 16 : 14).data(), 4);
+    // and "Year" (13), the model year as GT4 has it; in GT Mode also "Mileage" and "Oil" (14 and 15): the odometer as the used
+    // car lots write it, and the oil's life left
+    static const auto names = [](uint32_t, uint32_t) {
+        return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")) };
+    };
     static const auto more = [](uint32_t, uint32_t) {
-        return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil")) };
+        return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")),
+            Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil")) };
     };
     if (!(career ? Insert(d, f, items + 12, more, 0) : Insert(d, f, items + 12, names, 0)))
         return false;
@@ -1168,8 +1172,11 @@ bool MoreSortKeys(std::string& d, const char* garage, bool career)
         }))
         return false;
     if (career && !InsertText(d, "getItemText", "getCurrentPWR", 0, { { "car", 1 }, { "item", 2 } }, R"(
-            if (item == 13) { return car.getOdometer("%.1t%s"); }
-            if (item == 14) { return main::menu::MUtility::GetFormatString("@oil", car.getOilLifeRate().toString()); })"))
+            if (item == 14) { return car.getOdometer("%.1t%s"); }
+            if (item == 15) { return main::menu::MUtility::GetFormatString("@oil", car.getOilLifeRate().toString()); })"))
+        return false;
+    if (!InsertText(d, "getItemText", "getCurrentPWR", 0, { { "car", 1 }, { "item", 2 } }, R"(
+            if (item == 13) { return main::menu::MCarData::GetModelYear(car.getCarLabel()).toString(); })"))
         return false;
     if (!Find(d, "doSort", "sortByPWR", f) || !Insert(d, f, 0, [](uint32_t slot, uint32_t) {
             Lines c{ own("column_", slot), eval, Line(kIntConst, Word(3)), atLeast, {} };
@@ -2297,8 +2304,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
-    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, mileage and oil", CareerSortKeys },
-    { "projects/arcade/arcade.adc", "Garage columns for engine, its size and length", ArcadeSortKeys },
+    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys },
+    { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },
     { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop },
