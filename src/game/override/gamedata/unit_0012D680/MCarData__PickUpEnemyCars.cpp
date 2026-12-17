@@ -214,7 +214,7 @@ extern "C" void MCarData__PickUpEnemyCars(s32 *arg0, s32 argc, VObj **args) {
         if (dirt) func_001307E8(indices, count, entries, excluded);
         g_extraCount = 0;
         if (gt4_grid_on() && count == 5) {
-            s32 extra = gt4_grid_cars() - GT4_GRID_GAME, all = count + extra;
+            s32 extra = gt4_grid_own() - GT4_GRID_GAME, all = count + extra;
             s32 picks[GT4_GRID_MAX], lo = low, hi = high, sp = high - low;
             while (sp < all + 1 && hi < kept - 1) { ++sp; ++hi; }
             while (sp < all + 1 && lo > 0) { --lo; ++sp; }

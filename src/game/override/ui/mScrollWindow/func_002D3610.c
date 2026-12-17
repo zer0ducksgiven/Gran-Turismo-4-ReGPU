@@ -12,6 +12,7 @@ void func_0025B500(s32, f32 *, f32 *, f32 *, f32 *);
 void func_0025BAA0(s32, f32 *, f32 *, f32 *, f32 *);
 const f32 *func_002314A8(void *); /* the root window's rect */
 extern void *gt4_ui_pointer_window; /* runtime/input_natives.c: the window the PC mouse points on */
+void gt4_coop_scroll(void *content, void *root); /* runtime/coop_menu.c */
 extern int gt4_mouse_mode(void); /* host: the mouse moved since the last key or pad button */
 
 struct func_002D3610_arg0 {
@@ -94,6 +95,8 @@ s32 func_002D3610(struct func_002D3610_arg0 *arg0, s32 arg1, s32 arg2) {
     s32 temp_v0;
     s32 temp_v0_2;
 
+    if (arg0->unkC0 != 0)
+        gt4_coop_scroll((void *)arg0->unkC0, (void *)mWidget__getRootWindow(arg0));
     if (gt4_mouse_mode()) {
         const s32 focusIn = func_00266088(arg0->unkBC) != 0;
         temp_v0 = mWidget__getRootWindow(arg0);

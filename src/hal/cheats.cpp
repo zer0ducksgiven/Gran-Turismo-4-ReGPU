@@ -48,6 +48,12 @@ extern "C" void GT4_GAME_ABI gt4_cheat_licence_record(const char* name, unsigned
         return;
     if (!(name[1] == '0' ? name[2] == 'b' || name[2] == 'a' || name[2] == 's' : name[2] == 'b' || name[2] == 'a'))
         return; /* l0b l0a lib lia l0s: the licences (l0m is the missions) */
+    static const bool none = getenv("GT4_TEST_NO_LICENCE") != nullptr; // a test, on a copy of a card: none was ever passed
+    if (none)
+    {
+        *rec = 0xFFF0;
+        return;
+    }
     r = *rec;
     best = r >> 4 & 15;
     if (Get().licences)

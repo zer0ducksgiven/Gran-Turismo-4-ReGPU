@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "hal/coop.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -248,6 +249,8 @@ extern "C" int GT4_GAME_ABI gt4_scripted_char()
     if (ScriptNow() < typed[next].at)
         return 0;
     Log("pad: scripted char '%c'", typed[next].ch);
+    if (CoopTyping()) // (the lobby's keyboard takes a PC keyboard's letters from the window; | is Enter)
+        return CoopChar(typed[next].ch == '|' ? 13u : unsigned(typed[next].ch)), next++, 0;
     return typed[next++].ch;
 }
 
@@ -457,7 +460,11 @@ uint16_t KeyboardButtons(int& steer)
     const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
     uint32_t keys = 0;
     const bool focused = Focused();
+    const bool typing = CoopTyping(); // (letters go to the co-op lobby's keyboard)
     for (size_t k = 0; k < count; k++)
+        if (typing && ((map[k].vk >= '0' && map[k].vk <= 'Z') || map[k].vk == VK_SPACE || map[k].vk == VK_BACK || (map[k].vk == VK_RETURN && CoopTypedLast())))
+            continue;
+        else
         if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
             keys |= 1u << map[k].bit;
     static uint32_t lastKeys = 0;
@@ -879,7 +886,11 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
-    if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
+    if (socket == 0)
+        pressed |= CoopFriendButtons();
+    if (socket == 0 && CoopInput(pressed))
+        pressed = 0, sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0x80;
+    else if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;

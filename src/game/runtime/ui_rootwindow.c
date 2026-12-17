@@ -87,6 +87,7 @@ static void post_focus_event(char *self, unsigned int vtbl, void **slot, int whi
         func_0028D8F0(hold, 2);
 }
 
+void gt4_coop_overlay(char *win, void (*draw)(char *, char *)); /* coop_lobby.c */
 void game_22FFD0(char *self) __asm__("_func_0022FFD0");
 void game_22FFD0(char *self)
 {
@@ -169,6 +170,8 @@ void game_22FFD0(char *self)
                 I32(self, 0x1D40) = 0;
         }
     }
+
+    gt4_coop_overlay(self, update_child); /* port: co-op's strip, notices and the other player's pointer */
 
     /* Port: while the PC mouse is in use the cursor shows on every screen with a cursor model, also
      * where the game keeps it hidden (+0x1D48), and keeps the arrow's resting tilt, which the game

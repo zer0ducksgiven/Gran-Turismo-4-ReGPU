@@ -24,6 +24,7 @@ void func_0045E570(void *);
 void func_0045ECB0(void *,int);
 void func_0045F340(void *);
 void func_0045FAD0(void *,int);
+int gt4_coop_soft_pair(int i,int j) throw(); /* port: runtime/coop.c: the two players of a shared race */
 extern int gt4port_phys_tick, gt4port_phys_last, gt4port_phys_div; /* func_0034DB30 */
 extern int gt4port_phys_ai_div; /* func_0034DB30: the computer cars' ticks this frame (grid > 6 cars: fewer) */
 static float g_impact[GT4_GRID_MAX]; /* the frame's impact so far, per item */
@@ -50,7 +51,7 @@ void func_0045BB60(Obj *p) {
   func_0045C530(gt4_item(p,i),func_00343BF0(func_0045B8A8(p,i))==0);
  }
  for(int pass=0;pass<2;pass++) {
-  for(i=0;i<count;i++) for(j=0;j<count;j++) if(i!=j) func_0045FAD0(gt4_item(p,i),j);
+  for(i=0;i<count;i++) for(j=0;j<count;j++) if(i!=j && !gt4_coop_soft_pair(i,j)) func_0045FAD0(gt4_item(p,i),j);
   for(i=0;i<count;i++) func_0045C578(gt4_item(p,i));
   for(i=0;i<count;i++) func_0045C5A8(gt4_item(p,i));
   int selected=-1; float time=2.0f;
@@ -60,7 +61,7 @@ void func_0045BB60(Obj *p) {
     float t=gt4_item(p,i)->time;
     if(t<time) {time=t;selected=i+0x200;}
    }
-   for(j=0;j<count;j++) if(i!=j) func_0045ECB0(gt4_item(p,i),j);
+   for(j=0;j<count;j++) if(i!=j && !gt4_coop_soft_pair(i,j)) func_0045ECB0(gt4_item(p,i),j);
    if(gt4_item(p,i)->hit) {
     float t=gt4_item(p,i)->time;
     if(t<time) {time=t;selected=i;}

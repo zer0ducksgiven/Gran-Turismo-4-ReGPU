@@ -8,7 +8,7 @@
    shown (gt4_hfr_shown).
    Later pictures are drawn only when the last frame drew the race world and the update stepped the
    simulation (a paused race has nothing between two steps); outside races the loop is the PS2's.
-   A missed VBLANK in a race gets a catch-up step (the update list alone), as fixed-step loops do.
+   A missed VBLANK in a race gets a catch-up step (the update list alone), as fixed-step loops do (catch_up).
    Uncapped races (physics above 60 Hz, gt4_race_free; frame_interpolation is off then) draw the later
    pictures one after another until the next VBLANK instead of n a step, each at its own t: as far
    through the step as the screen will be when the picture is shown (gt4_race_free_t), so the frame
@@ -157,8 +157,33 @@ static int skip_wait(void) {
     return ran;
 }
 
+extern "C" int gt4_coop_racing(void); /* runtime/coop.c */
+extern "C" void gt4_coop_test_slow(void); /* hal/coop_net.cpp */
+
+/* Catch-up steps for the VBLANKs a race frame missed: the update list alone, nothing drawn. At most two, the rest
+   is game time lost. A race shared with another copy keeps to the same clock on both PCs, so there what is left
+   is owed and made good over the next frames (up to four steps a frame, and for a moment's hitch only: a fifth of a
+   second, as coop.c's step_time, beyond which both clocks are set anew). Returns whether any ran. */
+static int g_owed = 0;
+static int catch_up(int missed) {
+    int most = 2, ran = 0;
+    if (!gt4_coop_racing()) {
+        g_owed = missed;
+    } else {
+        g_owed += missed;
+        most = 4;
+        if (g_owed > 12) g_owed = 12;
+    }
+    while (g_owed > 0 && ran < most && D_00617D84 == 0) {
+        func_00100E40((s32)D_00617CB8);
+        g_owed--, ran++;
+    }
+    return ran;
+}
+
 #define HFR_MAX 16
 static int g_n = 1, g_fit = 0, g_shown = 1;
+static unsigned g_coopVs = 0; /* the same of a shared race at one picture a step */
 static unsigned g_freeVs = 0; /* the uncapped loop's last VBLANK (0: not in a race) */
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
@@ -289,6 +314,7 @@ extern "C" void func_001016E8(void) {
                 D_00617D48 = 0;
             }
             func_005767C0(D_006D67B0);
+            if (gt4port_hfr_steps != 0 && gt4_coop_racing()) gt4_coop_test_slow();
             const unsigned waitFrom = gt4_hfr_now_us();
             v = func_00107878(D_00617D84);
             if (hfr) {
@@ -297,18 +323,19 @@ extern "C" void func_001016E8(void) {
                 const int missed = hfr_learn(vs, slack) + (gt4port_hfr_steps != 0 && gt4_hfr_test_miss());
                 const int stepped = gt4port_hfr_steps;
                 gt4_hfr_shown(0, n);
-                if (missed && stepped && D_00617D84 == 0) {
+                int caught = 0;
+                if (!stepped) g_owed = 0;
+                if ((missed || g_owed) && stepped && D_00617D84 == 0) {
                     /* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step
-                       of its own (the update list again, nothing drawn; at most two) and race time
+                       of its own (the update list again, nothing drawn; catch_up) and race time
                        keeps to real time; the later pictures are left out to win the time back */
-                    for (int k = 0; k < missed && k < 2; k++)
-                        func_00100E40((s32)D_00617CB8);
+                    caught = catch_up(missed);
                 }
                 /* the later pictures of the step, each shown k/n of a frame on; none once the
                    next VBLANK has come (they would be late) */
                 int shown = 1;
                 gt4port_hfr_between = 1;
-                for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs && gt4_hfr_render_wait(k, n); k++) {
+                for (int k = 1; k < n && !missed && !caught && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs && gt4_hfr_render_wait(k, n); k++) {
                     gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : (float)(n - 1 - k) / (float)n;
                     func_004A0690();
                     func_001077F8();
@@ -332,12 +359,13 @@ extern "C" void func_001016E8(void) {
                 g_freeVs = vs;
                 const int stepped = gt4port_hfr_steps;
                 gt4_race_free_shown(1);
-                if (missed && stepped && D_00617D84 == 0)
-                    for (int k = 0; k < missed && k < 2; k++) /* catch-up steps, as above */
-                        func_00100E40((s32)D_00617CB8);
+                int caught = 0;
+                if (!stepped) g_owed = 0;
+                if ((missed || g_owed) && stepped && D_00617D84 == 0)
+                    caught = catch_up(missed); /* as above */
                 int shown = 1;
                 gt4port_hfr_between = 1;
-                while (stepped && !missed && D_00617D84 == 0 && gt4_race_free_wait(vs)) {
+                while (stepped && !missed && !caught && D_00617D84 == 0 && gt4_race_free_wait(vs)) {
                     gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : gt4_race_free_t();
                     func_004A0690();
                     func_001077F8();
@@ -352,6 +380,18 @@ extern "C" void func_001016E8(void) {
                 }
                 gt4port_hfr_between = 0;
                 gt4_hfr_stats(shown, slack, missed, gt4_hfr_load_us(), gt4port_hfr_steps);
+            }
+            if (!hfr && !fr) {
+                /* one picture a step (a 60 Hz screen with vsync): the PS2's loop, where a slow PC runs a race in slow
+                   motion. A shared race cannot: the other PC's goes on */
+                const unsigned vs = gt4_hfr_vsyncs();
+                if (gt4port_hfr_steps != 0 && gt4_coop_racing())
+                    catch_up(g_coopVs != 0 && vs - g_coopVs > 1u ? (int)(vs - g_coopVs - 1u) : 0);
+                else
+                    g_owed = 0;
+                g_coopVs = gt4port_hfr_steps != 0 && gt4_coop_racing() ? vs : 0;
+            } else {
+                g_coopVs = 0;
             }
             if (!hfr) g_lastVs = 0, g_shown = 1; /* a gap outside the race world is no miss */
             if (!fr) g_freeVs = 0;

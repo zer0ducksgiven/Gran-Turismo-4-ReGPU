@@ -127,6 +127,8 @@ void func_00365E80(Conductor *);
 void func_00366588(Conductor *);
 void func_00369888(Entrant *);
 int func_003C0E78(Race *);
+void gt4_coop_cars(char *) throw(); /* port: runtime/coop.c: sends this copy's cars, steers the other's */
+int gt4_coop_follows(int) throw();
 void func_003F1148(Conductor *);
 void func_003F12B0(Conductor *);
 void func_003F1368(Conductor *);
@@ -339,6 +341,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 func_003F12B0(self);
             if (func_003C0E78(self->race))
                 func_003F1368(self);
+            if (!solitary)
+                gt4_coop_cars((char *)self);
             for (i = first; i < n; i++) {
                 Info *info = &func_0034C190(self, i)->info;
                 if (info->timer != 0) {
@@ -405,7 +409,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 int leader = -1;
                 for (i = 0; i < self->count; i++) {
                     int idx = ORDER(self, i);
-                    if (func_0034C190(self, idx)->info.state != 2) {
+                    if (func_0034C190(self, idx)->info.state != 2 && !gt4_coop_follows(func_0034C190(self, idx)->info.state)) {
                         if (leader == -1)
                             leader = idx;
                         last = idx;

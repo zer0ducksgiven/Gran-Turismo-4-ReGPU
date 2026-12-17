@@ -28,4 +28,8 @@ void DiscModsFolder(const std::filesystem::path& dir);
 void DiscModsStart();
 // The files the mods add to the volume (new cars' and so on) written to a folder, to look at. Their paths.
 std::vector<std::string> DiscModsCopyOut(const std::filesystem::path& outDir);
+// The same file unpacked, if it is one the game unpacks (its menus' widgets and pictures).
+std::vector<uint8_t> DiscVolumeUnpacked(const char* path);
+// A file of the port's own making in the place of one of the volume's: before DiscModsStart. The user's mods win.
+void DiscModsMade(const char* path, std::vector<uint8_t> bytes);
 }

@@ -5,16 +5,25 @@ extern int gt4_grid_cars_host(void); /* src/hal/game.cpp: gt4.ini grid_cars / GT
 extern int gt4_lap_percent_host(void); /* src/hal/game.cpp: gt4.ini lap_multiplier / GT4_LAP_MULTIPLIER */
 extern void gt4_dbg(const char *, ...);
 
+static int n_cars;
+/* The menus or an event begin (func_0044CA98, before its pools are made): the other player of a co-op session, who may
+   have come or gone since, has a seat */
+void gt4_grid_refresh(void)
+{
+    n_cars = 0;
+}
 int gt4_grid_cars(void)
 {
-    static int n = 0;
+    int n = n_cars;
     if (!n) {
         n = gt4_grid_cars_host();
         if (n < GT4_GRID_GAME)
             n = GT4_GRID_GAME;
         if (n > GT4_GRID_MAX)
             n = GT4_GRID_MAX;
-        if (n > GT4_GRID_GAME)
+        n_cars = n;
+        static int told = GT4_GRID_GAME;
+        if (n != told && (told = n))
             gt4_dbg("grid: races hold up to %d cars", n);
     }
     return n;
@@ -28,9 +37,11 @@ static int starts(const char *s, const char *with)
     return 1;
 }
 
+extern int gt4_test_laps_host(void);
 int gt4_career_laps(int laps, const char *label)
 {
-    int percent = gt4_lap_percent_host(), n;
+    int percent = gt4_lap_percent_host(), n = gt4_test_laps_host();
+    if (n > 0 && laps > 0) return n; /* test runs */
     if (laps <= 0 || percent <= 100 || !label || !label[0] || !label[1])
         return laps;
     if (label[2] == 'l' || starts(label, "en_") || starts(label, "mt") || starts(label, "sample_") || starts(label, "preview_"))

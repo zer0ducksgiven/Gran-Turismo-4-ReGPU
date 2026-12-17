@@ -32,6 +32,11 @@ static inline Entry *entry(G *g, s32 i) { return &g->e[i]; }
 
 extern "C" void func_003C0700(Self *);
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour);
+extern "C" int gt4_coop_direct(void); /* hal/coop_net.cpp */
+extern "C" int gt4_coop_alive(void);
+extern "C" int gt4_coop_guests(void);
+extern "C" int gt4_coop_own_id(int cars);
+extern "C" const char *gt4_coop_car_code(int id, int cars);
 extern "C" s32 func_004443A8(void *, void *);
 extern "C" s32 func_00445880(void *, s32);
 
@@ -63,6 +68,13 @@ extern "C" void func_00110938(Self *self) {
                 func_004443A8(c, (void *)label);
                 func_00445880(c, colour);
             }
+    }
+    /* GT4 port: a race all copies were started into (GT4_DIRECT_RACE): the last cars are the other players'. An
+       event's field comes after this (gt4_coop_event_field) */
+    if (gt4_coop_direct() && gt4_coop_alive()) {
+        const s32 cars = self->list->count, own = gt4_coop_own_id(cars);
+        for (i = cars - gt4_coop_guests(); i > 0 && i < cars; i++)
+            func_004443A8(self->list->items[i] + 0x20, (void *)gt4_coop_car_code(i == own ? 0 : i, cars));
     }
     func_003C0700(self);
 }

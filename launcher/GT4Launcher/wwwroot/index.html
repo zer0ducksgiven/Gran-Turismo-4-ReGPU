@@ -379,6 +379,7 @@
     <nav class="enh-nav" id="enh-nav">
       <button class="item pick on" data-enh="display"><span class="main"><span class="title">Race display</span><span class="meta">Sharp UI, race gauge</span></span></button>
       <button class="item pick" data-enh="racing"><span class="main"><span class="title">Racing</span><span class="meta">Cameras, starts, aids, grid</span></span></button>
+      <button class="item pick" data-enh="coop"><span class="main"><span class="title">Co-op</span><span class="meta">GT Mode with friends</span></span></button>
       <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI and mp3 songs</span></span></button>
       <button class="item pick" data-enh="controller"><span class="main"><span class="title">Controller</span><span class="meta">Triggers, showroom, deadzones</span></span></button>
       <p class="hint">Changes take effect the next time the game starts. Point at a setting to read more about it.</p>
@@ -427,6 +428,14 @@
           <select id="lapMultiplier" aria-label="Career race laps"></select>
         </div>
         <p class="hint">You always start last, so a bigger grid is a harder race. More laps give you more time to work up from the back.</p>
+      </section>
+      <section class="panel" data-enh="coop" hidden>
+        <div class="panel-head"><h2>Co-op</h2></div>
+        <div class="toggle-row" data-tip="Adds a Co-op place to GT Mode's World Map. Start a session there and give your friends the code, or join with theirs. Off: the place is gone, invitations can't reach you and the game makes no co-op connections. Takes effect the next time the game starts. Not in Spec II.">
+          <div><div class="toggle-title">GT Mode co-op</div><div class="toggle-sub">Race GT Mode's events together, up to six players</div></div>
+          <button class="switch" id="coop" role="switch"></button>
+        </div>
+        <p class="hint">Your name, the session code and the other co-op settings are in the game, at the Co-op place on the World Map. Guests connect directly to the host's PC.</p>
       </section>
       <section class="panel" data-enh="sound" hidden>
         <div class="panel-head"><h2>Sound</h2></div>

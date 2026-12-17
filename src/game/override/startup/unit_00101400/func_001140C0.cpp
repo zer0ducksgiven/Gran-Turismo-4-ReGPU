@@ -19,6 +19,7 @@ s32 func_0057F260(char *);
 }
 extern char *D_00622F4C;
 extern "C" void gt4_grid_extra_reset(void);
+extern "C" int gt4_coop_event_cars(int own); /* runtime/coop_menu.c */
 static inline V *slot(S *self, int off) { return (V *)((char *)self->table + off); }
 static inline void *self_at(S *self, V *e) { return (char *)self + e->delta; }
 extern "C" void func_001140C0(S *self) {
@@ -39,8 +40,9 @@ extern "C" void func_001140C0(S *self) {
     if (gt4_grid_on() && n >= GT4_GRID_GAME) {
         V *r = slot(self, 0x98);
         if (((R *(*)(void *))r->fn)(self_at(self, r))->count >= GT4_GRID_GAME)
-            n = gt4_grid_cars();
+            n = gt4_grid_own();
     }
+    n = gt4_coop_event_cars(n); /* GT4 port: a race shared with another player: one car more */
     V *e9 = slot(self, 0x50);
     ((void (*)(void *, s32))e9->fn)(self_at(self, e9), n);
     char *t = *gp + 0x13938;

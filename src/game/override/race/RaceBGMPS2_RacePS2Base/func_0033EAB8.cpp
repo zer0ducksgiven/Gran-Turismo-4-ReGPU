@@ -359,6 +359,9 @@ static void chase_projection(char *cam) {
     func_004A74B4(p);
 }
 
+/* port: GT Mode co-op: the names over the other players' cars (src/game/runtime/coop_names.c), by this picture's camera */
+extern "C" void gt4_coop_names_view(const f32 *p, const f32 *v, char *own, f32 t);
+
 extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t, s32 car) {
     /* port: the high frame rate loop (startup func_001016E8) draws the world n times a step, k/n of
        a step back. t is the game's own: 0 the current step, 1 the one before (the car and camera
@@ -385,17 +388,18 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     chase_projection(cam);
     wide_projection();
     func_004A7698(self + 0xE36C);
-    if (gt4port_view >= 0) { /* port: triple screen: the screen matrix, to scale the projection's units */
-        f32 m[16];
-        func_004A7550(m);
-        gt4_triple_screen((const f32 *)(self + 0xE36C), m);
-    }
+    f32 proj[16], view[16];
+    func_004A7550(proj);
+    if (gt4port_view >= 0) /* port: triple screen: the screen matrix, to scale the projection's units */
+        gt4_triple_screen((const f32 *)(self + 0xE36C), proj);
     func_00456918(one);
     RaceEntryCar__update(0);
     func_004A7454(self, buf, cur, aux);
     hfr_view(cam, t, t - gt4port_hfr_t);
     look_view(cam, t);
-    { f32 vm[16]; func_004A7550(vm); gt4_sun_view(gt4port_view, vm, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800)); }
+    func_004A7550(view);
+    gt4_sun_view(gt4port_view, view, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800));
+    gt4_coop_names_view(proj, view, look_car(cam), t);
     func_00397CE0(scene);
     if (I(self, 0xE340)) {
         func_00396B80(course, P(course, 0x54), -1, one, 1000.0f);

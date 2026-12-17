@@ -463,3 +463,5 @@ void McInit()
 }
 
 std::filesystem::path hal::CardRoot() { return Root(); }
+
+std::filesystem::path MemoryCardFolder() { return Root(); }

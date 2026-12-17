@@ -9,6 +9,7 @@ extern "C" void func_003ED948(int slot);
 extern "C" void func_00462E10(...);
 
 extern "C" void func_0044CA98(int arg0, int arg1, int arg2, int arg3) {
+    gt4_grid_refresh();
     /* GT4 port: grid > 6 cars: one driver/crew arena unit per car of the grid */
     if (gt4_grid_on() && arg2 < gt4_grid_cars())
         arg2 = gt4_grid_cars();

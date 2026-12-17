@@ -9,6 +9,7 @@
 // { magic, u32 -size, raw deflate }. Tex1: { "Tex1", ..., u16 textures @14, u16 transfers @16,
 // u32 their offsets @18 @1C }, a texture 0x28 bytes from its TEX0, a transfer { u32 data offset,
 // u16 dbp, u16 dbw, u16 w, u16 h } of PSMCT32 words into GS memory.
+#include "hal/coop.h"
 #include "boot_screen.h"
 
 #include <windows.h>
@@ -910,4 +911,34 @@ void TriplePageCompose(float scale, const ChasePageRow* rows, int n, int selecte
                        "Up/Down choose   Left/Right change   F / Square undo row   Esc / F7 close",
                        "Screens: your monitors' real size, angles and gaps. Simple: one field of view", true, true };
     SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);
+}
+
+static uint32_t TextWidth(const char* text, float height, int weight, float spacing)
+{
+    std::vector<uint8_t> px(4, 0);
+    Canvas c{ 1, 1, px };
+    return uint32_t(std::max(1, c.Text(text, 0, 0, height, weight, 0, kWhite, 1.0f, spacing)));
+}
+
+// a race's notice, as GT4's menu notices look: black words on its orange
+void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale, size = 28 * s;
+    const float orange[3] = { 218, 130, 12 }, black[3] = { 0, 0, 0 };
+    w = TextWidth(text, size, FW_SEMIBOLD, 0) + uint32_t(64 * s), h = uint32_t(std::lround(62 * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    c.Fill(0, 0, float(w), float(h), orange, 1.0f);
+    c.Text(text, w / 2.0f, (h - size) / 2 - size * 0.12f, size, FW_SEMIBOLD, 1, black);
+}
+
+void CoopNameMask(const char* text, float height, uint32_t& w, uint32_t& h, std::vector<uint8_t>& cover)
+{
+    w = TextWidth(text, height, FW_SEMIBOLD, 0) + 1, h = uint32_t(std::ceil(height * 1.2f));
+    std::vector<uint8_t> rgba(size_t(w) * h * 4, 0);
+    Canvas c{ w, h, rgba };
+    c.Text(text, 0, 0, height, FW_SEMIBOLD, 0, kWhite);
+    cover.resize(size_t(w) * h);
+    for (size_t i = 0; i < cover.size(); i++)
+        cover[i] = rgba[i * 4];
 }

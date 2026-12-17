@@ -1,4 +1,5 @@
 #include "hal/game_abi.h"
+#include "hal/coop.h"
 #include "presenter.h"
 
 #include <algorithm>
@@ -584,6 +585,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         break;
+    case WM_CHAR:
+        CoopChar(unsigned(wp));
+        return 0;
     case WM_KEYDOWN:
         if (wp == VK_F5 && !(lp & (1 << 30)) && !OldRenderer()) // the scene's lines: 2, 1.5, 1 in turn, kept in gt4.ini
         {
@@ -876,6 +880,13 @@ extern "C" int GT4_GAME_ABI gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 
 // behind the race (GT Mode) says it draws one.
 static bool RaceMenuActive() { return GetTickCount64() - g_raceMenuAt < 250; }
 bool PresenterGamePointerShown() { return GetTickCount64() - g_gamePointerAt < 250 && !RaceMenuActive(); }
+// Where the mouse is in the window, in pixels, while it drives the menus
+bool PresenterMouseAt(float& x, float& y)
+{
+    const uint32_t xy = g_mouseXY;
+    x = float(int16_t(xy & 0xFFFF)), y = float(int16_t(xy >> 16));
+    return g_mouseMode;
+}
 bool PresenterRaceMenuClick() { return !RaceMenuActive() || !g_mouseMode || g_raceMenuOver; }
 bool PresenterRaceMenuUp() { return RaceMenuActive(); }
 

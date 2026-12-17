@@ -39,6 +39,7 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/coop.h"
 #include "hal/hud_art.h"
 #include "hal/texpack.h"
 #include "host/texpack_load.h"
@@ -3582,6 +3583,31 @@ void DrawTripleOverlay(ID3D12GraphicsCommandList* list)
     if (!o.told)
         o.told = true, Log("gs renderer: triple screen layout page shown");
     CopyOverlay(list, o, bb, left + margin, UINT((bd.Height - o.h) / 2));
+}
+
+// GT Mode co-op (hal/coop_net.cpp) in a race: a notice near the top. (The menus show theirs themselves.)
+void DrawCoop(ID3D12GraphicsCommandList* list)
+{
+    CoopView v;
+    if (!CoopShow(v) || v.menu || v.notice.empty())
+        return;
+    static OverlayPicture o;
+    static std::string shown;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    if (!o.have || scale != o.scale || v.notice != shown)
+    {
+        uint32_t w, h;
+        CoopNoticeCompose(scale, v.notice.c_str(), w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, shown = v.notice;
+    }
+    if (o.w <= pw && o.h + ph * 3 / 20 <= ph)
+        CopyOverlay(list, o, bb, px + (pw - o.w) / 2, py + ph * 3 / 20);
 }
 
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
@@ -9019,6 +9045,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
                 DrawTripleOverlay(list);
+                DrawCoop(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -9274,6 +9301,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawMouseToast(list);
     DrawChaseOverlay(list);
     DrawTripleOverlay(list);
+    DrawCoop(list);
     PhaseMark("shown picture");
     PresenterEndFrame();
     g_slotFence[g_r.frame] = PresenterLastFence();

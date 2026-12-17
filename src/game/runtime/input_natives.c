@@ -247,6 +247,7 @@ static void *NewEvent(int size, void *win, void *target, u32 vtbl, u32 stamp, fl
  * of the pad's button word against the copy kept at self+0x4C+idx*16. Returns 1 when anything
  * was posted / a pad was present. */
 void gt4_page_poll(char *focused); /* grid_list.c */
+void gt4_coop_menu(void *win);   /* coop_menu.c */
 int game_252A50(char *self, int idx, void *win, void *target) __asm__("_mButtonPressEvent__structor_0");
 int game_252A50(char *self, int idx, void *win, void *target)
 {
@@ -300,6 +301,7 @@ int game_252A50(char *self, int idx, void *win, void *target)
     }
     func_00230EC0(win, &x, &y);
     gt4_ui_pointer_window = win;
+    if (idx == 0) gt4_coop_menu(win); /* port: co-op tells the other player's copy */
     list = (int *)VCall(self, 0x1F0, idx); /* a1 is junk on the PS2 here */
     stamp = (u32)list[0x88 / 4];
 

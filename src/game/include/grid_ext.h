@@ -22,6 +22,10 @@ extern "C" {
 
 /* The race's car count: 6 normally; the grid option (gt4.ini grid_cars, GT4_GRID_CARS) up to GT4_GRID_MAX */
 int gt4_grid_cars(void);
+void gt4_grid_refresh(void);
+/* The grid this player chose: gt4_grid_cars() without the seat kept for the other player of a shared race (co-op) */
+int gt4_grid_own(void);
+int gt4_coop_shared(void); /* hal/coop_net.cpp: this race is run with the other player */
 /* nonzero when a race may hold more than the game's six cars */
 static inline int gt4_grid_on(void) { return gt4_grid_cars() > GT4_GRID_GAME; }
 

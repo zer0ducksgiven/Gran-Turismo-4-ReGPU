@@ -41,3 +41,8 @@ void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected
 // the triple screen layout's page (hal/triple.h), as the chase camera's
 void VrHudPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 void TriplePageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+
+// GT Mode co-op (hal/coop.h): a race's notice, as GT4's menu notices look
+// the letters of a name over a car: how much of each pixel they cover
+void CoopNameMask(const char* text, float height, uint32_t& w, uint32_t& h, std::vector<uint8_t>& cover);
+void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);

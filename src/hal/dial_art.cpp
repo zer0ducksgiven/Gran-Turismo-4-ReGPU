@@ -12,6 +12,7 @@
 #include <string_view>
 #include <thread>
 
+#include "hal/coop.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -548,6 +549,8 @@ namespace hal
 std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0, const std::shared_ptr<const GsTexture>& before)
 {
     const uint32_t lo = uint32_t(tex0), what = lo & 7, style = (lo >> 3) & 3, scale = (lo >> 5) & 15, red50 = uint32_t(tex0 >> 37) & 0x3FFF;
+    if (what == kDialName)
+        return CoopNameTexture(red50);
     std::lock_guard lock(g_mu);
     if (what == kDialCapture)
     {

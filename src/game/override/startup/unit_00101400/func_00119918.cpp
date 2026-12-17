@@ -73,6 +73,7 @@ extern "C" void func_00119918(Self *self, Run *run, W *w) {
             VEntryI *e = (VEntryI *)(run->vtbl + 0x60);
             Car *c2 = course->p60->p8[i];
             c2->f3460 = e->fn((char *)run + e->delta, i);
+            gt4_grid_note_stats(car->f3444, c2->f3460, -1, -1); /* GT4 port: the points so far */
         }
     }
     self->f484 = run->f170;

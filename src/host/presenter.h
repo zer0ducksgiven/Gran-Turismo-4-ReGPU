@@ -83,6 +83,7 @@ void* PresenterWindow();
 // Borderless fullscreen on or off (Alt+Enter's), from any thread
 bool PresenterIsFullscreen();
 void PresenterSetFullscreen(bool on);
+bool PresenterMouseAt(float& x, float& y); // in the window, in pixels; false: the mouse does not drive the menus
 unsigned PresenterMouseButtons();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
