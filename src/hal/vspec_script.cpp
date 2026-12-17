@@ -1125,7 +1125,8 @@ bool AboutInCarView(std::string& d)
 //   function vspecSizeLess(a, b) { item = column_ == 3 ? item0_ : item1_;  text = main::menu::MUtility::GetFormatString;
 //     x = text("@number", getItemText(nil, a, item));  y = text("@number", getItemText(nil, b, item));  return sortUp_ ? x < y : y < x; }
 // ("@number" writes a size or a length in eight digits, so that texts are in the numbers' order)
-bool MoreSortKeys(std::string& d, const char* garage)
+bool InsertText(std::string& d, const char* function, const char* known, size_t at, std::vector<std::pair<std::string, uint32_t>> own, const char* text);
+bool MoreSortKeys(std::string& d, const char* garage, bool career)
 {
     static const auto own = [](const char* name, uint32_t slot) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot)); };
     // what the column being sorted shows, in slots from slot on; next is where the lines go
@@ -1144,8 +1145,13 @@ bool MoreSortKeys(std::string& d, const char* garage)
         items++;
     if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
         return false;
-    memcpy(&d[f.list[items + 12].operands], Word(13).data(), 4);
-    if (!Insert(d, f, items + 12, [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")) }; }, 0))
+    memcpy(&d[f.list[items + 12].operands], Word(career ? 15 : 13).data(), 4);
+    // in GT Mode also "Mileage" and "Oil" (13 and 14): the odometer as the used car lots write it, and the oil's life left
+    static const auto names = [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")) }; };
+    static const auto more = [](uint32_t, uint32_t) {
+        return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil")) };
+    };
+    if (!(career ? Insert(d, f, items + 12, more, 0) : Insert(d, f, items + 12, names, 0)))
         return false;
     // (the functions come after this place in the root's code, which holds theirs: each is found anew)
     if (!Prepend(d, "getItemText", "getCurrentPWR", [](uint32_t, uint32_t) {
@@ -1160,6 +1166,10 @@ bool MoreSortKeys(std::string& d, const char* garage)
             return Lines{ what, eval, Line(kIntConst, Word(12)), atLeast, Line(kJumpZero, Word(18)), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), eval,
                 Line(kStringConst, Text("@engine")), Local("car", 1), eval, Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kPop), done };
         }))
+        return false;
+    if (career && !InsertText(d, "getItemText", "getCurrentPWR", 0, { { "car", 1 }, { "item", 2 } }, R"(
+            if (item == 13) { return car.getOdometer("%.1t%s"); }
+            if (item == 14) { return main::menu::MUtility::GetFormatString("@oil", car.getOilLifeRate().toString()); })"))
         return false;
     if (!Find(d, "doSort", "sortByPWR", f) || !Insert(d, f, 0, [](uint32_t slot, uint32_t) {
             Lines c{ own("column_", slot), eval, Line(kIntConst, Word(3)), atLeast, {} };
@@ -1188,8 +1198,8 @@ bool MoreSortKeys(std::string& d, const char* garage)
     }, 0);
 }
 
-bool CareerSortKeys(std::string& d) { return MoreSortKeys(d, "GTmodeProject::GarageRoot"); }
-bool ArcadeSortKeys(std::string& d) { return MoreSortKeys(d, "ArcadeProject::GarageRoot"); }
+bool CareerSortKeys(std::string& d) { return MoreSortKeys(d, "GTmodeProject::GarageRoot", true); }
+bool ArcadeSortKeys(std::string& d) { return MoreSortKeys(d, "ArcadeProject::GarageRoot", false); }
 
 // An event's page names the car it gives for winning all of it, from the showrooms' list (PresentData, a row per event
 // under its races' code with 00 at its end), before box.adjustSize():
@@ -2287,7 +2297,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
-    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size and length", CareerSortKeys },
+    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, mileage and oil", CareerSortKeys },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size and length", ArcadeSortKeys },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },

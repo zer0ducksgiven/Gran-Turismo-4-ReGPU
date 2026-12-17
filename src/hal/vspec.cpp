@@ -640,7 +640,8 @@ extern "C" const char* gt4_vspec_wheel(const char* what, const char* text)
     return answer.c_str();
 }
 
-// "1998cc" or "4675" in eight digits (00001998), a rotary's "654x2cc" multiplied; "----" is 0, any other text stays
+// "1998cc" or "4675" in eight digits (00001998), a rotary's "654x2cc" multiplied; "----" is 0, any other text stays.
+// A mileage, "12,345.6 miles" or "km", in tenths (00123456), and the oil's "85%%"
 extern "C" const char* gt4_vspec_number(const char* text)
 {
     static char number[16];
@@ -650,10 +651,33 @@ extern "C" const char* gt4_vspec_number(const char* text)
     unsigned n = isdigit(uint8_t(*text)) ? strtoul(text, &end, 10) : 0;
     if (end != text && *end == 'x' && isdigit(uint8_t(end[1])))
         n *= strtoul(end + 1, &end, 10);
+    if (end != text && (*end == ',' || *end == '.')) // a mileage: thousands, then one decimal
+    {
+        while (*end == ',' && isdigit(uint8_t(end[1])))
+            n = n * 1000 + strtoul(end + 1, &end, 10);
+        n *= 10;
+        if (*end == '.' && isdigit(uint8_t(end[1])))
+            n += end[1] - '0', end += 2;
+        while (*end == ' ')
+            end++;
+        if (strcmp(end, "miles") && strcmp(end, "mi") && strcmp(end, "km"))
+            return text;
+    }
+    else if (end != text && !strcmp(end, "%%"))
+        end += 2;
     if (*end && strcmp(end, "cc") && strspn(text, "-") != strlen(text))
         return text;
     wsprintfA(number, "%08u", std::min(n, 99999999u));
     return number;
+}
+
+// the oil's life left, "0.85" from the script's float, as "85%%" (GT4's own shows it only as a colour on Home)
+extern "C" const char* gt4_vspec_oil(const char* rate)
+{
+    static char text[16];
+    const double r = rate ? atof(rate) : 0;
+    wsprintfA(text, "%d%%%%", int(std::clamp(r, 0.0, 1.0) * 100 + 0.5)); // the list's texts are printf formats: "85%%" shows "85%"
+    return text;
 }
 
 // the code of a race's event, as the prizes' list has it: am_sunday_0003 is of am_sunday_0000, eurbritish_gt_0502 of ..._0500
