@@ -45,13 +45,14 @@ std::map<std::string, uint32_t> g_enemies, g_courses; // ENEMY_CARS and COURSE k
 // the choices: course 0 random, else 1 + its place in kSynthCourses
 int g_course = 0, g_laps = 3, g_level = 5;
 bool g_mixed = false;
+int g_cars = 6; // the field on a circuit (a rally stage or the drag strip is always two)
 int g_grid = 0; // how the race starts: 0 as the Options screen says, 1 rolling, 2 standing (GT4_START_* in race_options.h)
 std::string g_car;
 int g_power = 0, g_weight = 0;
 
 // the race as started
 int g_raced = -1; // its course's place in kSynthCourses
-int g_racedLaps = 0, g_racedLevel = 0, g_racedGrid = 0;
+int g_racedLaps = 0, g_racedLevel = 0, g_racedGrid = 0, g_racedCars = 6;
 std::atomic<bool> g_live{ false }; // the last race row the game read was ours
 std::vector<uint32_t> g_pool;
 
@@ -76,6 +77,8 @@ std::string Text(const std::string& what)
         return snprintf(b, sizeof b, "%d", g_level), b;
     if (what == "Field")
         return g_mixed ? "Any class" : "Like your car";
+    if (what == "Cars")
+        return g_course && kSynthCourses[g_course - 1].grid < 6 ? std::string("2 on this course") : (snprintf(b, sizeof b, "%d", g_cars), b);
     if (what == "Grid")
         return g_grid == 1 ? "Rolling" : g_grid == 2 ? "Standing" : "As in Options";
     return {};
@@ -92,6 +95,8 @@ void Change(const std::string& what, int by)
         g_level = g_level + by < 1 ? 10 : g_level + by > 10 ? 1 : g_level + by;
     else if (what == "Field")
         g_mixed = !g_mixed;
+    else if (what == "Cars")
+        g_cars = g_cars + by < 2 ? 6 : g_cars + by > 6 ? 2 : g_cars + by;
     else if (what == "Grid")
         g_grid = (g_grid + by + 3) % 3;
 }
@@ -130,6 +135,8 @@ void LoadChoices()
             g_level = atoi(value.c_str());
         if (key == "opponents")
             g_mixed = value == "any";
+        if (key == "cars" && atoi(value.c_str()) >= 2 && atoi(value.c_str()) <= 6)
+            g_cars = atoi(value.c_str());
         if (key == "start")
             g_grid = value == "rolling" ? 1 : value == "standing" ? 2 : 0;
         line = end + strspn(end, "\r\n");
@@ -139,7 +146,7 @@ void SaveChoices()
 {
     const std::string text = "; The Event Synthesizer's last choices\r\ncourse=" + std::string(g_course ? kSynthCourses[g_course - 1].course : "random") +
         "\r\nlaps=" + std::to_string(g_laps) + "\r\nlevel=" + std::to_string(g_level) + "\r\nopponents=" + (g_mixed ? "any" : "like") +
-        "\r\nstart=" + (g_grid == 1 ? "rolling" : g_grid == 2 ? "standing" : "options") + "\r\n";
+        "\r\ncars=" + std::to_string(g_cars) + "\r\nstart=" + (g_grid == 1 ? "rolling" : g_grid == 2 ? "standing" : "options") + "\r\n";
     const HANDLE f = CreateFileW(ChoicesFile().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return;
@@ -165,7 +172,7 @@ std::string Start()
     const SynthCourse& c = kSynthCourses[course];
     if (!g_courses.count(c.course))
         return "That course is not on the disc";
-    const int others = c.grid >= 6 ? 5 : 1;
+    const int others = c.grid >= 6 ? g_cars - 1 : 1;
 
     // the opponents: power to weight nearest the player's car's, scaled by the level
     const SynthCar* mine = Car(g_car);
@@ -191,7 +198,7 @@ std::string Start()
         g_pool.push_back(n.second);
 
     SaveChoices();
-    g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level, g_racedGrid = g_grid; // (a drag race is one run down the strip)
+    g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level, g_racedGrid = g_grid, g_racedCars = others + 1; // (a drag race is one run down the strip)
     Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_racedLaps, g_level,
         g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
     return {};
@@ -228,7 +235,7 @@ bool hal::SynthRow(uint32_t key, void* row)
     const uint16_t none = 0;
     memcpy(r + 0x18, &none, 2); // no time limit
     r[0x43] = uint8_t(g_racedLaps);
-    r[0x3E] = uint8_t(c.grid >= 6 ? 6 : 2);
+    r[0x3E] = uint8_t(g_racedCars);
     r[0x4A] = c.tire;
     for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
         r[0x57 + i] = uint8_t(80 + 2 * g_racedLevel);
@@ -239,7 +246,7 @@ bool hal::SynthRow(uint32_t key, void* row)
     const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
     for (int i = 0; i < 6; i++)
     {
-        const uint16_t p = i < (c.grid >= 6 ? 6 : 2) ? uint16_t(std::lround(first * share[i] / 100.0)) : 0;
+        const uint16_t p = i < g_racedCars ? uint16_t(std::lround(first * share[i] / 100.0)) : 0;
         memcpy(r + 0x20 + 2 * i, &p, 2);
     }
     memcpy(r + 0x2C, &none, 2); // no bonus
