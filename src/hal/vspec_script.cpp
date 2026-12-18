@@ -2591,7 +2591,22 @@ bool ChampLayout(std::string& t)
         cal.push_back(m::ColorFace((std::string(r.name) + "_plate").c_str(), m::Rect(lx + 32, y + 2, 62, rowH - 4), { "238 238 240 240", "238 238 240 240", "214 214 218 240", "214 214 218 240" }));
         cal.back().insert(cal.back().rfind('}'), " visible digit {0}\n");
         cal.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 34, y + 3, 58, rowH - 6) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
-        cal.push_back(ChampDrop(r, lx + lw - kChampRoundDrop - 6, y + (rowH - 24) / 2, kChampRoundDrop, kChampRoundList));
+        // the round's course: the drop-down's own bar, as a button that opens GT4's own course screen for it
+        {
+            const int bw = kChampRoundDrop, bx = lx + lw - bw - 6, by = y + (rowH - 24) / 2;
+            const std::string W = std::to_string(bw);
+            const auto bar = [&](const char* n, const char* cond, const char* image, const char* tr, const char* br) {
+                return m::Node("FrameImageFace", m::Name(n) + m::Rect(0, 0, bw, 24) + cond + " image_path string {\"image/arcade/common/" + image + ".png\"}\n"
+                    " t_image_path string {\"image/DesignWork/txtarea_3.png\"}\n b_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
+                    " tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\n tr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
+                    " bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\n br_image_path string {\"image/DesignWork/" + br + ".png\"}\n frame_width digit {21}\n frame_height digit {12}\n");
+            };
+            cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, 24) +
+                " tooltip_key string {\"Choose this round's course on the course screen (L2/R2 there: the other groups).  R1: a course drawn at random.\"}\n" +
+                m::Children({ bar("bg", "", "popup_item_button", "popup_pulldown1", "popup_pulldown2"),
+                    bar("bga", " visible_condition digit {2}\n visible_compare digit {2}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2"),
+                    m::Node("TextFace", m::Name("label") + m::Rect(10, 1, bw - 34, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") })));
+        }
         y += step, i++;
     }
 
@@ -2663,6 +2678,8 @@ bool Champ(std::string& d)
             Pane::note.text = "";
             vspecShow(context, "");
             if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); } else { ChampMenu.setFocus(Pane::Start); }
+            ed = main::menu::MUtility::GetFormatString("@synth", "cb:editing");
+            if (ed != "") { ChampMenu.setFocus(Pane::Cal[ed]); }
             vspecSlide(Pane::Cal, -360, 0);
             vspecSlide(Pane::Side, 320, 0);
         )"),
@@ -2670,6 +2687,16 @@ bool Champ(std::string& d)
             main::sound.play("cancel");
             TopRoot["onStart"](context);
             start_page(context, TopRoot);
+            return 2;
+        )"),
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            if (event.keysym != 65490) { return 0; }
+            w = ChampMenu.getFocusedWidget();
+            if (w == nil) { return 0; }
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + w.name) != "1") { return 0; }
+            main::sound.play("ok");
+            main::menu::MUtility::GetFormatString("@synth", "cb:random|" + w.name);
+            vspecShow(context, "");
             return 2;
         )"),
         FunctionText("vspecSlide", { "w", "dx", "dy" }, R"(
@@ -2741,7 +2768,9 @@ bool Champ(std::string& d)
             r = 1;
             while (r <= 10) {
                 row = "Round" + r.toString();
-                if (skip != row) { vspecFill(context, row); }
+                label = Pane::Cal[row]["label"];
+                label.text = vspecItem(context, row, main::menu::MUtility::GetFormatString("@synth", "cb:item|" + row + "|" + main::menu::MUtility::GetFormatString("@synth", "cb:index|" + row)));
+                label.adjustScale();
                 shown = 0;
                 if (main::menu::MUtility::GetFormatString("@synth", "cb:shown|" + row) == "1") { shown = 1; }
                 Pane::Cal[row].visible = shown;
@@ -2801,6 +2830,16 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") {
+                main::sound.play("ok");
+                main::menu::MUtility::GetFormatString("@synth", "cb:edit|" + name);
+                cat = main::menu::MUtility::GetFormatString("@synth", "cb:roundcat|" + name);
+                while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                main::game.menuPush("ChampRound");
+                main::game.menuPush(cat);
+                start_page(context, CourseEntryRoot);
+                return 2;
+            }
             if (name == "Rules") {
                 main::sound.play("ok");
                 Pane::note.text = "";
@@ -2922,13 +2961,61 @@ bool Champ(std::string& d)
     std::vector<const char*> names;
     for (const ChampRow& row : kChampSeason)
         names.push_back(row.name);
-    for (const ChampRow& row : kChampRounds)
-        names.push_back(row.name);
     for (const char* name : names)
         if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", strncmp(name, "Round", 5) || !isdigit(uint8_t(name[5])) ? "Side" : "Cal", name },
                 { FunctionText("onValueChanged", { "context", "index" }, (std::string("ChampMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
                 { "GTmodeProject", "WheelPopup" }))
             return false;
+    // GT4's own course screen, opened for a round: a course picked goes to the round; L1/R1 the map's other groups
+    if (!InsertText(now, "onActivate", " selected\n|lasvegas", 0, { { "context", 0 }, { "event", 1 }, { "object", 2 } }, R"(
+            if (main::game.menuRef(1) == "ChampRound") {
+                it = CourseEntryRoot.getFocusedWidget();
+                if (it == nil) { return 2; }
+                j = it["ScrollBox"]["SelectBox"].index;
+                code = it["name" + j.toString()];
+                why = main::menu::MUtility::GetFormatString("@synth", "cb:setcourse|" + code);
+                if (why != "") { main::sound.play("disable"); return 2; }
+                main::sound.play("ok");
+                while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                start_page(context, ChampMenu);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "start_course_menu", "reselect ", 0, { { "context", 0 } }, R"(
+            if (main::game.menuRef(1) == "ChampRound") {
+                if (last_select_course == nil) {
+                    c = main::menu::MUtility::GetFormatString("@synth", "cb:roundcode");
+                    if (c != "") { last_select_course = c; }
+                }
+            }
+        )") ||
+        !InsertText(now, "onCancel", "set_last_focus|init_mode", 0, { { "context", 0 } }, R"(
+            if (main::game.menuRef(1) == "ChampRound") {
+                if (menu_mode == 0) {
+                    main::sound.play("cancel");
+                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                    start_page(context, ChampMenu);
+                    return 2;
+                }
+            }
+        )") ||
+        !InsertText(now, "onKeyPress", "keysym|CourseEntryRoot", 0, { { "context", 0 }, { "event", 1 } }, R"(
+            if (main::game.menuRef(1) == "ChampRound") {
+                k = event.keysym;
+                step = 0;
+                if (k == 65481) { step = 0 - 1; }
+                if (k == 65491) { step = 1; }
+                if (step != 0) {
+                    main::sound.play("ok");
+                    cat = main::menu::MUtility::GetFormatString("@synth", "cb:nextcat|" + main::game.menuRef() + "|" + step.toString());
+                    main::game.menuPop();
+                    main::game.menuPush(cat);
+                    start_page(context, CourseEntryRoot);
+                    return 2;
+                }
+            }
+        )"))
+        return false;
     if (
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Championship" }, place, true,
             { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||

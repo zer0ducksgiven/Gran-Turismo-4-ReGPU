@@ -76,6 +76,11 @@ once; any round can change its own laps or start type.
   closes with GT4's own page change (start_page, as the map's places do); the Calendar and Side groups slide in with
   MMoveActor, and the Entry Rules popup slides up from the foot as the Vspec car descriptions do. MMoveActor wants
   floats: an int argument crashes it.
+- **Rounds on GT4's course screen:** a round is a button (the drop-down's bar) that opens CourseEntryRoot, the page
+  the map's World Circuits / Original Circuits / City Courses places open, for the group with the round's course in it
+  (menu stack ChampRound, group). Inserts there: start_course_menu starts on the round's course, the carousel's
+  onActivate sends the pick back (cb:setcourse) and opens the builder again, onCancel goes back, L2/R2 change the
+  group (L1/R1 are the carousel's own page jumps). R1 on a round draws it at random.
 - **Classes in categories:** a Category row (Open, Power, Weight, Drivetrain, Engine, Country, Era, Body Style, Special)
   narrows the Class row to its own classes. Each round shows its course's logo (piece/crs_logo from the disc), a summary
   line under the heading says what the season is, and the event page is headed by the class's short name.
