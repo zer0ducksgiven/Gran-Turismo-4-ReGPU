@@ -21,7 +21,10 @@ extern void gt4_dbg(const char *, ...);
 extern int gt4_envflag(const char *);
 
 #define MOST 8
-#define ABOVE 1.55f /* metres over the car's own point */
+#define ABOVE 1.55f /* metres over the car's own point, far away; just clear of a roof (the point is some 0.4 m off the */
+#define CLOSE 1.15f /* road) close up, where half a metre more would be a good part of the screen; eased between these: */
+#define EASE0 6.0f
+#define EASE1 30.0f
 #define NEAR 3.0f   /* metres from the eye: gone below this, all there at twice it */
 #define FAR 260.0f  /* ... gone from here, fading from half of it */
 #define F(p, o) (*(float *)((p) + (o)))
@@ -39,10 +42,15 @@ void gt4_coop_names_view(const float *p, const float *v, char *own, float t)
     if (!own) return;
     for (i = 1; (car = gt4_coop_other(*(char **)(own + 4), own, i, &id)) != 0; i++) {
         struct Tag a;
-        float at[4], e[4], c[4];
+        float at[4], e[4], c[4], up;
         if (id < 0) continue;
-        at[0] = func_00344798(car, t), at[1] = func_003447F8(car, t) + ABOVE, at[2] = func_00344828(car, t);
+        at[0] = func_00344798(car, t), at[1] = func_003447F8(car, t), at[2] = func_00344828(car, t);
         for (j = 0; j < 4; j++) e[j] = at[0] * v[j] + at[1] * v[4 + j] + at[2] * v[8 + j] + v[12 + j];
+        for (j = 0; j < 4; j++) c[j] = e[0] * p[j] + e[1] * p[4 + j] + e[2] * p[8 + j] + e[3] * p[12 + j];
+        up = (c[3] - EASE0) / (EASE1 - EASE0); /* (the view only turns and moves: up is its second row) */
+        up = up < 0.0f ? 0.0f : up > 1.0f ? 1.0f : up;
+        up = CLOSE + (ABOVE - CLOSE) * up * up * (3.0f - 2.0f * up);
+        for (j = 0; j < 4; j++) e[j] += up * v[4 + j];
         for (j = 0; j < 4; j++) c[j] = e[0] * p[j] + e[1] * p[4 + j] + e[2] * p[8 + j] + e[3] * p[12 + j];
         a.id = id, a.w = c[3];
         if (!(a.w > NEAR && a.w < FAR)) continue;
