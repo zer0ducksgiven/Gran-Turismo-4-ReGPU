@@ -116,6 +116,9 @@ lines += ['', '// the courses of the disc\'s races: the most cars a race there h
 for c in sorted(courses):
     if courses[c][0] >= 2:
         lines.append('    { "%s", %d, %d },' % (c, courses[c][0], courses[c][1]))
+# Las Vegas' drag strip: on the disc, in no race of more than one car; a straight for two cars, last so it is next to Random
+if 'lasvegas' in ci and courses.get('lasvegas', (0, 0))[0] < 2:
+    lines.append('    { "lasvegas", 2, 0 }, // (the drag strip)')
 lines.append('};')
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'hal', 'vspec_synth_cars.h'), 'w', newline='\r\n').write('\n'.join(lines) + '\n')
 print(len(out), 'cars;', sum(1 for o in out if o[3]), 'race;', sum(1 for o in out if o[4]), 'tarmac;', sum(1 for o in out if o[5]), 'dirt;', sum(1 for o in out if o[6]), 'snow')

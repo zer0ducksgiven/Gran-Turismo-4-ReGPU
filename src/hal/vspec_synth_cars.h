@@ -793,4 +793,5 @@ inline constexpr SynthCourse kSynthCourses[] = {
     { "yosemite", 6, 0 },
     { "yosemite_dirt", 2, 3 },
     { "yosemite_dirt_short", 2, 3 },
+    { "lasvegas", 2, 0 }, // (the drag strip)
 };

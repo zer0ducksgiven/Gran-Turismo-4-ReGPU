@@ -2265,9 +2265,13 @@ bool Synth(std::string& d)
             } else {
                 Pane::Course::value.text = context.translate(GTmodeProject, "CourseNameCaption", course);
             }
+            if (course == "lasvegas") {
+                Pane::Course::value.text = "Las Vegas Drag Strip";
+            }
             Pane::Laps::value.text = main::menu::MUtility::GetFormatString("@synth", "Laps");
             Pane::Level::value.text = main::menu::MUtility::GetFormatString("@synth", "Level") + " / 10";
             Pane::Field::value.text = main::menu::MUtility::GetFormatString("@synth", "Field");
+            if (course == "lasvegas") { Pane::Laps::value.text = "1: a drag race"; }
         )"),
         FunctionText("vspecChange", { "context", "name", "way" }, R"(
             if (name == "Start") { return 0; }

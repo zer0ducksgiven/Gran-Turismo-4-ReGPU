@@ -56,6 +56,7 @@ const SynthCar* Car(const std::string& label)
             return &c;
     return nullptr;
 }
+bool Drag(const char* course) { return !strcmp(course, "lasvegas"); } // the drag strip
 const char* Opponent(const SynthCar& c, int tire) { return tire == 3 ? c.dirt : tire == 4 ? c.snow : c.tarmac; }
 
 std::string Text(const std::string& what)
@@ -93,7 +94,7 @@ std::string Start()
     {
         std::vector<int> any;
         for (int i = 0; i < int(std::size(kSynthCourses)); i++)
-            if (strcmp(kSynthCourses[i].course, "testcourse") && g_courses.count(kSynthCourses[i].course))
+            if (strcmp(kSynthCourses[i].course, "testcourse") && !Drag(kSynthCourses[i].course) && g_courses.count(kSynthCourses[i].course))
                 any.push_back(i);
         if (any.empty())
             return "There are no courses";
@@ -127,8 +128,8 @@ std::string Start()
     for (const auto& n : near)
         g_pool.push_back(n.second);
 
-    g_raced = course, g_racedLaps = g_laps, g_racedLevel = g_level;
-    Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_laps, g_level,
+    g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level; // (a drag race is one run down the strip)
+    Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_racedLaps, g_level,
         g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
     return {};
 }
@@ -168,7 +169,7 @@ bool hal::SynthRow(uint32_t key, void* row)
     for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
         r[0x57 + i] = uint8_t(80 + 2 * g_racedLevel);
     // prizes: by the race's kilometres and the level, in hundreds of credits
-    const uint32_t metres = VspecLapMetres(c.course);
+    const uint32_t metres = Drag(c.course) ? 402 : VspecLapMetres(c.course); // (the drag strip: a quarter mile)
     const double km = (metres ? metres : 4000) / 1000.0 * g_racedLaps;
     const double first = std::clamp(km * (600.0 + 160.0 * g_racedLevel), 1000.0, 500000.0);
     const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
