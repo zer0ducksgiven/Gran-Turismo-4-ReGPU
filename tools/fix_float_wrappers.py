@@ -8,6 +8,8 @@ import os
 import re
 from pathlib import Path
 
+import port_source
+
 ROOT = Path(__file__).resolve().parent.parent
 _INDEX = None
 FL = re.compile(r"^\s*(?:const\s+)?(float|f32|double|f64)\b(?![^*]*\*)")
@@ -20,8 +22,9 @@ def _index():
         for base in (ROOT / "third_party" / "gt4-decomp" / "src", ROOT / "src" / "game" / "override"):
             for dp, _, fs in os.walk(base):
                 for f in fs:
-                    if f.startswith("func_") and f.endswith((".c", ".cpp")):
-                        _INDEX[f.rsplit(".", 1)[0]] = os.path.join(dp, f)  # overrides win
+                    native = port_source.native_path(f)
+                    if native.startswith("func_") and native.endswith((".c", ".cpp")):
+                        _INDEX[native.rsplit(".", 1)[0]] = os.path.join(dp, f)  # overrides win
     return _INDEX
 
 
@@ -30,7 +33,7 @@ def callee_sig(name):
     p = _index().get(name)
     if not p:
         return None
-    t = Path(p).read_text(errors="replace")
+    t = port_source.native_text(Path(p).read_text(errors="replace"))
     m = re.search(r'^[ \t]*(?:extern[ \t]+"C"[ \t]+)?(?:static[ \t]+)?([\w \t*]+?)[ \t*]*\b' + name + r"[ \t]*\(([^()]*)\)[ \t\r\n]*\{", t, re.M)
     if not m:
         return None

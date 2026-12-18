@@ -16,6 +16,7 @@ Rewrites:
 Usage: py -3 tools/port_import.py [--check] [--full]   (--check: verify the pin only; --full: rewrite every
        source, not only those whose bytes or rewriting code changed)
 """
+import port_source
 import fix_dtor_virtuals
 import fix_pmf
 import fix_free
@@ -770,13 +771,14 @@ def _tool_modules():
 
 def _import_one(job):
     """Rewrite one source into build/game/src (a worker process, or inline for a few files)."""
-    rel, is_c, is_override = job
+    rel, source, is_override = job
+    is_c = rel.endswith(".c")
     stats = {}
     if is_override:
         text = (OVERRIDES / rel).read_text(encoding="utf-8", errors="replace")
     else:
-        raw = (UPSTREAM / "src" / rel).read_bytes()
-        text, stats = transform(raw.decode("utf-8", errors="replace"), is_c, rel)
+        raw = Path(source).read_bytes().decode("utf-8", errors="replace")
+        text, stats = transform(port_source.native_text(raw), is_c, rel)
         if "--no-asm-args" not in sys.argv:
             text, n = asm_args().fix_text(text, is_c, rel)
             if n:
@@ -844,9 +846,13 @@ def main():
     overrides = {rel for rel, _ in walk(str(OVERRIDES))}
     have_out = {rel: e.path for rel, e in walk(str(src_out))}
     held = held_sources()
-    listing = [(rel, e) for rel, e in walk(str(UPSTREAM / "src"))
-               if rel.endswith((".c", ".cpp")) and (rel not in held or rel in overrides)]
+    listing = [(port_source.native_path(rel), e) for rel, e in walk(str(UPSTREAM / "src"))
+               if rel.endswith((".c", ".cpp"))]
     for rel, dirent in sorted(listing, key=lambda x: x[0]):
+        if rel in held and rel not in overrides:
+            continue
+        if rel in seen:
+            raise ValueError(f"duplicate native source path {rel}")
         path = Path(dirent.path)
         seen.add(rel)
         st = dirent.stat()
@@ -867,7 +873,7 @@ def main():
             reused += 1
             continue
         files[rel] = entry
-        jobs.append((rel, path.suffix == ".c", bool(entry.get("override"))))
+        jobs.append((rel, dirent.path, bool(entry.get("override"))))
     # The rewrites are per file and independent: a full re-import (any tools/ change) runs them
     # on every core. Each worker builds its own lookup tables once.
     worker_code, conflicts = set(), set()
@@ -902,7 +908,8 @@ def main():
     # the code the rewrites ran: this script, the decomp pin and every tools/ module now loaded
     # (a run that reused everything loaded few: keep what the last run recorded)
     loaded = _tool_modules() | worker_code
-    manifest["code"] = {f: file_sha(f) for f in sorted(set(code if same_code else {}) | loaded | {str(LOCK)})}
+    inputs = set(code if same_code else {}) | loaded | {str(LOCK), str(port_source.SYMBOLS)}
+    manifest["code"] = {f: file_sha(f) for f in sorted(inputs)}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
     if _asm_args is not None:
         conflicts |= set(asm_args().WIDE_CONFLICTS)

@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import port_link  # noqa: E402
+import port_source  # noqa: E402
 
 ram = (ROOT / "build" / "core" / "ram.bin").read_bytes()
 CODE_LO, CODE_HI = 0x00100000, 0x00617A14
@@ -121,11 +122,10 @@ for a in range(CODE_LO, CODE_HI, 4):
         STARTS.add(((a + 4) & 0xF0000000) | ((i & 0x03FFFFFF) << 2))
 # a function only ever reached by a tail `j` is in neither list: the decomp's own files name it
 # (func_0036CED0 ends `j func_0036CDF8`, which takes the caller's a1..t0)
-for _p in (ROOT / "third_party" / "gt4-decomp" / "src").rglob("func_????????.c*"):
-    try:
-        STARTS.add(int(_p.stem[5:], 16))
-    except ValueError:
-        pass
+for _p in (port_link.UPSTREAM / "src").rglob("*.c*"):
+    _stem = port_source.aliases().get(_p.stem, _p.stem)
+    if re.fullmatch(r"func_[0-9A-Fa-f]{8}", _stem):
+        STARTS.add(int(_stem[5:], 16))
 _reads, _busy = {}, set()
 # call sites: F -> list of (call address, callee, mask of untouched incoming arg registers)
 SITES = {}
@@ -255,7 +255,7 @@ def adhoc_addrs():
         src = port_link.UPSTREAM / "src"
         where = {}
         for f in src.rglob("*.c*"):
-            where.setdefault(f.stem, f.parent.relative_to(src).as_posix())
+            where.setdefault(port_source.aliases().get(f.stem, f.stem), f.parent.relative_to(src).as_posix())
         for line in (port_link.UPSTREAM / "config" / "adhoc_methods.txt").read_text(errors="replace").splitlines():
             parts = line.split()
             if len(parts) == 3 and not line.startswith("#") and parts[2].startswith("0x") and parts[0] in where:
@@ -624,7 +624,7 @@ def wide_defs():
     src = port_link.UPSTREAM / "src"
     for f in src.rglob("*.c*"):
         try:
-            clean = strip_comments(f.read_text(encoding="utf-8", errors="replace"))
+            clean = strip_comments(port_source.native_text(f.read_text(encoding="utf-8", errors="replace")))
         except OSError:
             continue
         for name, params, b0, b1 in bodies(clean):

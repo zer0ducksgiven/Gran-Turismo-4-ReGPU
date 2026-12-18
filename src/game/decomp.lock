@@ -1,3 +1,3 @@
 # The gt4-decomp revision this port builds from (tools/port_import.py).
 repository = https://github.com/RygarNelson/gt4-decomp.git
-commit = 89e085b5afbc0ecc88ebdc51a48f69ce9fdfcbf7
+commit = a091aee3c9177e5f34c3749031b9542d46fc676f
