@@ -2061,20 +2061,69 @@ std::string QuickKey(const char* page) // the first lines of a page's onKeyPress
     return "if (event.keysym == " + std::to_string(kSelect) + ") { main::sound.play(\"ok\"); context.pushPage(QuickMenu); return " + page + "; }";
 }
 bool AddPage(std::string& t, const std::string& page);
+// Our pages are drawn in the look of the game's own settings popup (GT Mode's SettingPopup), with its pictures: the page art of
+// QuickMenu and SynthMenu is SettingPopup.gpb (mUpdateContextPS2__virtual_53.cpp). A title bar, grey rows, framed buttons
+// that light when chosen, and the OK button's strip.
+std::string PopupFrame(const char* name, const std::string& rect, bool lit, bool slide)
+{
+    const std::string o = lit ? "_o" : "";
+    return Node("FrameImageFace", Box(name, rect, std::string(lit ? "visible_condition digit {2}\n" : "") + "visible_compare digit {2}\n"
+        "image_path string {\"image/arcade/common/popup_item_button2" + o + ".png\"}\n"
+        "t_image_path string {\"image/DesignWork/txtarea_3.png\"}\nb_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
+        "tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\nbl_image_path string {\"image/DesignWork/txtarea_2.png\"}\n" +
+        (slide ? std::string("tr_image_path string {\"image/DesignWork/popup_slide") + (lit ? "_o_1" : "1") + ".png\"}\nbr_image_path string {\"image/DesignWork/popup_slide" + (lit ? "_o2" : "2") + ".png\"}\n"
+               : std::string("tr_image_path string {\"image/DesignWork/txtarea_1.png\"}\nbr_image_path string {\"image/DesignWork/txtarea_2.png\"}\n")) +
+        "frame_width digit {21}\nframe_height digit {12}\n"));
+}
+std::string PopupText(const char* name, const std::string& rect, const char* align, const std::string& text = {})
+{
+    return Node("TextFace", Box(name, rect, "text_color RGBA {0 0 0 255}\nfont string {\"hm_16\"}\nalign digit {" + std::string(align) + "}\n" +
+        (text.empty() ? "" : "text string {\"" + text + "\"}\n")));
+}
+std::string PopupGrey(const char* name, const std::string& rect)
+{
+    return Node("ColorFace", Box(name, rect, "color [1] {\nRGBA {141 141 148 179}\n}\n"));
+}
+std::string PopupSpacer(const char* name, int y)
+{
+    return Node("ColorFace", Box(name, "0 " + std::to_string(y) + " 336 4", "color [1] {\nRGBA {154 154 161 183}\n}\n"));
+}
+// the page: its shade, title bar and the rows, then the OK strip (ok: the button's name and words, or none)
+std::string PopupPage(const char* page, int x, int y, const std::string& title, Lines rows, int h, const char* ok = nullptr, const char* okWords = nullptr)
+{
+    const int height = h + (ok ? 38 : 4);
+    Lines in{ Node("ImageFace", Box("shade", "2 2 338 " + std::to_string(height + 2), "image_path string {\"image/arcade/common/drivingop_shade.png\"}\n")),
+        Node("ImageFace", Box("titlebg", "0 0 336 20", "image_path string {\"image/arcade/common/drivingop_head.png\"}\n")),
+        Node("TextFace", Box("title", "0 0 336 20", "text_color RGBA {122 122 128 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\ntext string {\"" + title + "\"}\n")),
+        PopupSpacer("spacer1", 20) };
+    for (std::string& r : rows)
+        in.push_back(std::move(r));
+    in.push_back(PopupSpacer("spacer2", h));
+    if (ok)
+        in.push_back(Node("ImageFace", Box("okbg", "0 " + std::to_string(h + 4) + " 336 34", "image_path string {\"image/arcade/common/ok_area.png\"}\n"))),
+        in.push_back(Node("Composite", Box(ok, "101 " + std::to_string(h + 8) + " 134 27", "can_focus digit {1}\n" + Children({
+            Node("ImageFace", Box("bg", "3 0 132 27", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
+            Node("ImageFace", Box("bga", "3 0 132 27", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
+            PopupText("label", "4 4 126 20", "4", okWords) }))));
+    return "RootWindow {\nname string {\"" + std::string(page) + "\"}\nhas_script digit {1}\n" +
+        Children({ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " 338 " + std::to_string(height), Children(in))) }) + "bgm string {\"keep\"}\n}\n";
+}
 bool QuickLayout(std::string& t)
 {
-    Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 178}\n}\n"),
-        Node("TextFace", Box("title", "16 10 228 24", "text_color RGBA {255 255 255 255}\nfont string {\"hb_24\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Quick Menu\"}\n")) };
-    int y = 42;
+    Lines rows;
+    int y = 24;
     for (const auto& [name, words] : kQuick)
     {
-        rows.push_back(Node("Composite", Box(name, "12 " + std::to_string(y) + " 236 26", "can_focus digit {1}\ncursor_align digit {0}\n" +
-            Children({ Node("ColorFace", "name string {\"sw\"}\nvisible digit {0}\ncolor [1] {\nRGBA {230 134 0 192}\n}\n"),
-                Node("TextFace", Box("label", "16 3 212 22", "text_color RGBA {210 210 210 255}\nfont string {\"hc_20\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"" + std::string(words) + "\"}\n")) }))));
-        y += 27;
+        rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 26"));
+        rows.push_back(Node("Composite", Box(name, "48 " + std::to_string(y + 1) + " 240 25", "can_focus digit {1}\n" + Children({ // (the OK button's pictures)
+            Node("ImageFace", Box("bg", "0 0 240 25", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
+            Node("ImageFace", Box("bga", "0 0 240 25", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
+            PopupText("label", "0 2 240 21", "4", words) }))));
+        y += 26;
     }
-    rows.push_back(Node("TextFace", Box("version", "12 " + std::to_string(y + 2) + " 236 14", "text_color RGBA {160 160 160 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
-    return AddPage(t, "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 44 260 382", Children(rows))) }) + "bgm string {\"keep\"}\n}\n");
+    rows.push_back(PopupGrey("version_bg", "0 " + std::to_string(y) + " 336 18"));
+    rows.push_back(Node("TextFace", Box("version", "8 " + std::to_string(y + 2) + " 320 14", "text_color RGBA {40 40 44 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
+    return AddPage(t, PopupPage("QuickMenu", 151, 48, "Quick Menu", std::move(rows), y + 18));
 }
 // a page of ours in the project's list, beside the wheel shop's own small page
 bool AddPage(std::string& t, const std::string& page)
@@ -2213,22 +2262,21 @@ bool QuickMenu(std::string& d)
 const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Cars", "Cars" }, { "Grid", "Start type" }, { "Start", "Start" } };
 bool SynthLayout(std::string& t)
 {
-    const std::string shadow = "shadow digit {2}\nshadow_color RGBA {0 0 0 153}\n";
-    Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 178}\n}\n"),
-        Node("TextFace", Box("title", "16 10 388 24", "text_color RGBA {255 255 255 255}\nfont string {\"hb_24\"}\n" + shadow + "text string {\"Event Synthesizer\"}\n")) };
-    int y = 46;
+    Lines rows;
+    int y = 24;
     for (const auto& [name, words] : kSynth)
     {
-        const bool start = !strcmp(name, "Start");
-        Lines in{ Node("ColorFace", "name string {\"sw\"}\nvisible digit {0}\ncolor [1] {\nRGBA {230 134 0 192}\n}\n"),
-            Node("TextFace", Box("label", start ? "16 3 356 22" : "16 3 130 22", "text_color RGBA {210 210 210 255}\nfont string {\"hc_20\"}\n" + shadow +
-                (start ? "align digit {4}\n" : "align digit {3}\n") + "text string {\"" + std::string(words) + "\"}\n")) };
-        if (!start)
-            in.push_back(Node("TextFace", Box("value", "140 3 228 22", "text_color RGBA {255 255 255 255}\nfont string {\"hc_20\"}\n" + shadow + "align digit {5}\n")));
-        rows.push_back(Node("Composite", Box(name, "12 " + std::to_string(start ? y + 10 : y) + " 380 26", "can_focus digit {1}\ncursor_align digit {0}\n" + Children(in))));
-        y += 30;
+        if (!strcmp(name, "Start"))
+            continue;
+        rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 32"));
+        rows.push_back(PopupText((std::string(name) + "_label").c_str(), "6 " + std::to_string(y + 8) + " 126 17", "3", words));
+        rows.push_back(Node("Composite", Box(name, "138 " + std::to_string(y + 4) + " 187 24", "can_focus digit {1}\n" +
+            Children({ PopupFrame("bg", "0 0 187 24", false, true), PopupFrame("bga", "0 0 187 24", true, true), PopupText("value", "10 0 160 24", "3") }))));
+        y += 32;
     }
-    rows.push_back(Node("TextFace", Box("note", "12 " + std::to_string(y + 14) + " 380 20", "text_color RGBA {255 200 120 255}\nfont string {\"hm_16\"}\n" + shadow + "align digit {5}\n")));
+    rows.push_back(PopupGrey("note_bg", "0 " + std::to_string(y) + " 336 20"));
+    rows.push_back(Node("TextFace", Box("note", "8 " + std::to_string(y + 2) + " 320 16", "text_color RGBA {150 20 20 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\nalign digit {4}\n")));
+    y += 20;
     // its place on the map, top right, a hall of the game's own
     const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
@@ -2239,8 +2287,7 @@ bool SynthLayout(std::string& t)
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
-        !AddPage(now, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "120 110 404 " + std::to_string(y + 46), Children(rows))) }) +
-        "bgm string {\"keep\"}\n}\n"))
+        !AddPage(now, PopupPage("SynthMenu", 151, 60, "Event Synthesizer", std::move(rows), y, "Start", "Start")))
         return false;
     t.swap(now);
     return true;
