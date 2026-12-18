@@ -1283,6 +1283,17 @@ bool AwdTitle(std::string& d)
             if (main::menu::MUtility::GetFormatString("@awd", cg.getCarLabel()) != "") { Pane::Title::label.text = "AWD Conversion"; }
         })");
 }
+// the Synthesizer's event page says so in its heading, not the borrowed hall's name (EventCourseRoot's onInitialize, after
+// its enterPage call writes the hall's)
+bool SynthTitle(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f))
+        return false;
+    const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
+    return at < f.list.size() && InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
+        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); })");
+}
 bool HomeCarLayout(std::string& t)
 {
     return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
@@ -2738,6 +2749,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle },
+    { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
