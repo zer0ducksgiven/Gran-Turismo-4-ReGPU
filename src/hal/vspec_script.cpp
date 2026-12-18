@@ -2075,6 +2075,22 @@ std::string PopupFrame(const char* name, const std::string& rect, bool lit, bool
                : std::string("tr_image_path string {\"image/DesignWork/txtarea_1.png\"}\nbr_image_path string {\"image/DesignWork/txtarea_2.png\"}\n")) +
         "frame_width digit {21}\nframe_height digit {12}\n"));
 }
+// a drop-down: the Arcade settings popup's OptionMenu (its list is filled by the page's script)
+std::string PopupDropDown(const char* name, const std::string& rect)
+{
+    const auto frame = [](const char* n, const char* cond, const char* image, const char* tr, const char* br, const char* colour) {
+        return Node("FrameImageFace", Box(n, "0 0 187 24", std::string(cond) + colour + "image_path string {\"image/arcade/common/" + image + ".png\"}\n"
+            "t_image_path string {\"image/DesignWork/txtarea_3.png\"}\nb_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
+            "tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\ntr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
+            "bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\nbr_image_path string {\"image/DesignWork/" + br + ".png\"}\nframe_width digit {21}\nframe_height digit {12}\n"));
+    };
+    return Node("OptionMenu", Box(name, rect, "has_script digit {1}\ncursor_align digit {3}\n" + Children({
+        frame("bg", "visible_compare digit {10}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", ""),
+        frame("bga", "visible_condition digit {2}\nvisible_compare digit {10}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2", ""),
+        frame("bgi", "visible_condition digit {8}\nvisible_compare digit {8}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", "color [1] {\nRGBA {141 141 148 255}\n}\n"),
+        Node("Composite", Box("popup", "0 0 187 24", Children({ Node("ColorFace", Box("shadow", "2.41 2 187 24", "color [1] {\nRGBA {0 0 0 120}\n}\n")),
+            Node("VBox", Box("vbox", "0 0 187 24", "clip digit {0}\n" + Children({ Node("ColorFace", Box("bg", "-2.41 0 189.41 24", "color [1] {\nRGBA {191 191 191 210}\n}\n")) }))) }))) })));
+}
 std::string PopupText(const char* name, const std::string& rect, const char* align, const std::string& text = {})
 {
     return Node("TextFace", Box(name, rect, "text_color RGBA {0 0 0 255}\nfont string {\"hm_16\"}\nalign digit {" + std::string(align) + "}\n" +
@@ -2089,7 +2105,7 @@ std::string PopupSpacer(const char* name, int y)
     return Node("ColorFace", Box(name, "0 " + std::to_string(y) + " 336 4", "color [1] {\nRGBA {154 154 161 183}\n}\n"));
 }
 // the page: its shade, title bar and the rows, then the OK strip (ok: the button's name and words, or none)
-std::string PopupPage(const char* page, int x, int y, const std::string& title, Lines rows, int h, const char* ok = nullptr, const char* okWords = nullptr)
+std::string PopupPage(const char* page_, int x, int y, const std::string& title, Lines rows, int h, const char* ok = nullptr, const char* okWords = nullptr, bool items = false)
 {
     const int height = h + (ok ? 38 : 4);
     Lines in{ Node("ImageFace", Box("shade", "2 2 338 " + std::to_string(height + 2), "image_path string {\"image/arcade/common/drivingop_shade.png\"}\n")),
@@ -2105,8 +2121,14 @@ std::string PopupPage(const char* page, int x, int y, const std::string& title, 
             Node("ImageFace", Box("bg", "3 0 132 27", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
             Node("ImageFace", Box("bga", "3 0 132 27", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
             PopupText("label", "4 4 126 20", "4", okWords) }))));
-    return "RootWindow {\nname string {\"" + std::string(page) + "\"}\nhas_script digit {1}\n" +
-        Children({ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " 338 " + std::to_string(height), Children(in))) }) + "bgm string {\"keep\"}\n}\n";
+    Lines page{ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " 338 " + std::to_string(height), Children(in))) };
+    if (items) // the drop-downs' list item, as the Arcade popup's
+        page.push_back(Node("Composite", Box("hidden", "0 0 640 480", "visible digit {0}\n" + Children({ Node("Composite", Box("Item", "0 0 187 24", Children({
+            Node("ColorFace", Box("bgf", "-1 0 188 24", "visible_condition digit {2}\nvisible_compare digit {2}\ncolor [1] {\nRGBA {184 132 46 222}\n}\n")),
+            Node("ColorFace", Box("bgi", "-1 0 188 24", "visible_condition digit {8}\nvisible_compare digit {8}\ncolor [1] {\nRGBA {128 128 128 222}\n}\n")),
+            Node("ImageFace", Box("dot", "4 10 4 4", "visible_condition digit {1}\nvisible_compare digit {1}\ncolor [1] {\nRGBA {71 71 80 255}\n}\nimage_path string {\"image/system/dot.png\"}\n")),
+            PopupText("label", "10 1 176 24", "3") }))) }))));
+    return "RootWindow {\nname string {\"" + std::string(page_) + "\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n";
 }
 bool QuickLayout(std::string& t)
 {
@@ -2270,8 +2292,7 @@ bool SynthLayout(std::string& t)
             continue;
         rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 32"));
         rows.push_back(PopupText((std::string(name) + "_label").c_str(), "6 " + std::to_string(y + 8) + " 126 17", "3", words));
-        rows.push_back(Node("Composite", Box(name, "138 " + std::to_string(y + 4) + " 187 24", "can_focus digit {1}\n" +
-            Children({ PopupFrame("bg", "0 0 187 24", false, true), PopupFrame("bga", "0 0 187 24", true, true), PopupText("value", "10 0 160 24", "3") }))));
+        rows.push_back(PopupDropDown(name, "138 " + std::to_string(y + 4) + " 187 24"));
         y += 32;
     }
     rows.push_back(PopupGrey("note_bg", "0 " + std::to_string(y) + " 336 20"));
@@ -2287,7 +2308,7 @@ bool SynthLayout(std::string& t)
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
-        !AddPage(now, PopupPage("SynthMenu", 151, 60, "Event Synthesizer", std::move(rows), y, "Start", "Start")))
+        !AddPage(now, PopupPage("SynthMenu", 151, 60, "Event Synthesizer", std::move(rows), y, "Start", "Start", true)))
         return false;
     t.swap(now);
     return true;
@@ -2297,7 +2318,7 @@ bool Synth(std::string& d)
     const Lines page{
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
-            vspecShow(context);
+            vspecShow(context, "");
             SynthMenu.setFocus(Pane::Start);
         )"),
         FunctionText("onCancel", { "context" }, R"(
@@ -2305,46 +2326,50 @@ bool Synth(std::string& d)
             context.closePage(SynthMenu);
             return 2;
         )"),
-        FunctionText("vspecShow", { "context" }, R"(
-            course = main::menu::MUtility::GetFormatString("@synth", "Course");
-            if (course == "random") {
-                Pane::Course::value.text = "Random";
-            } else {
-                Pane::Course::value.text = context.translate(GTmodeProject, "CourseNameCaption", course);
-            }
-            if (course == "lasvegas") {
-                Pane::Course::value.text = "Las Vegas Drag Strip";
-            }
-            Pane::Laps::value.text = main::menu::MUtility::GetFormatString("@synth", "Laps");
-            Pane::Level::value.text = main::menu::MUtility::GetFormatString("@synth", "Level") + " / 10";
-            Pane::Field::value.text = main::menu::MUtility::GetFormatString("@synth", "Field");
-            Pane::Grid::value.text = main::menu::MUtility::GetFormatString("@synth", "Grid");
-            Pane::Cars::value.text = main::menu::MUtility::GetFormatString("@synth", "Cars");
-            if (course == "lasvegas") { Pane::Grid::value.text = "Standing"; }
-            if (course == "lasvegas") { Pane::Laps::value.text = "1: a drag race"; }
+        FunctionText("vspecItem", { "context", "name", "t" }, R"(
+            if (name != "Course") { return t; }
+            if (t == "random") { return "Random"; }
+            if (t == "lasvegas") { return "Las Vegas Drag Strip"; }
+            return context.translate(GTmodeProject, "CourseNameCaption", t);
         )"),
-        FunctionText("vspecChange", { "context", "name", "way" }, R"(
-            if (name == "Start") { return 0; }
-            main::sound.play("cursor");
-            main::menu::MUtility::GetFormatString("@synth", name + way);
+        FunctionText("vspecFill", { "context", "name" }, R"(
+            om = Pane[name];
+            vbox = om["popup"]["vbox"];
+            vbox.clearWindow(context);
+            cur = main::menu::MUtility::GetFormatString("@synth", "index|" + name);
+            index = 0;
+            i = 0;
+            t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|0");
+            while (t != "") {
+                item = hidden::Item.doCopy();
+                item["label"].text = vspecItem(context, name, t);
+                item["label"].adjustScale();
+                vbox.appendChild(context, item);
+                if (i.toString() == cur) { index = i; }
+                i = i + 1;
+                t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|" + i.toString());
+            }
+            om.applyAppend(context);
+            om.setIndex(context, index);
+        )"),
+        FunctionText("vspecShow", { "context", "skip" }, R"(
+            if (skip != "Course") { vspecFill(context, "Course"); }
+            if (skip != "Laps") { vspecFill(context, "Laps"); }
+            if (skip != "Level") { vspecFill(context, "Level"); }
+            if (skip != "Field") { vspecFill(context, "Field"); }
+            if (skip != "Cars") { vspecFill(context, "Cars"); }
+            if (skip != "Grid") { vspecFill(context, "Grid"); }
+        )"),
+        FunctionText("vspecPick", { "context", "name", "index" }, R"(
+            main::menu::MUtility::GetFormatString("@synth", "pick|" + name + "|" + index.toString());
             Pane::note.text = "";
-            vspecShow(context);
-            return 2;
-        )"),
-        FunctionText("onKeyPress", { "context", "event" }, R"(
-            w = SynthMenu.getFocusedWidget();
-            if (w == nil) { return 0; }
-            if (event.keysym == 65361) { return vspecChange(context, w.name, "-"); }
-            if (event.keysym == 65430) { return vspecChange(context, w.name, "-"); }
-            if (event.keysym == 65363) { return vspecChange(context, w.name, "+"); }
-            if (event.keysym == 65432) { return vspecChange(context, w.name, "+"); }
-            return 0;
+            vspecShow(context, name);
         )"),
         FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
         FunctionText("onFocusLeave", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 0; } return 2;)"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
-            if (name != "Start") { return vspecChange(context, name, "+"); }
+            if (name != "Start") { return 0; }
             why = main::menu::MUtility::GetFormatString("@synth", "start");
             if (why != "") {
                 main::sound.play("disable");
@@ -2386,7 +2411,14 @@ bool Synth(std::string& d)
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
         FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
     std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
+    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
+    for (const auto& [name, words] : kSynth)
+        if (strcmp(name, "Start") && !AddFunctions(now, { "GTmodeProject", "SynthMenu", "Pane", name },
+                { FunctionText("onValueChanged", { "context", "index" }, (std::string("SynthMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
+                { "GTmodeProject", "WheelPopup" }))
+            return false;
+    if (
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
             { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
         !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(

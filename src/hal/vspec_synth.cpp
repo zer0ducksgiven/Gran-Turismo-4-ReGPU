@@ -101,6 +101,91 @@ void Change(const std::string& what, int by)
         g_grid = (g_grid + by + 3) % 3;
 }
 
+// The page's drop-downs: each row's list, the place of its choice, a pick from it
+constexpr int kLapChoices[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 75, 99 };
+bool TwoCars() { return g_course && kSynthCourses[g_course - 1].grid < 6; }
+std::vector<std::string> Items(const std::string& row)
+{
+    std::vector<std::string> list;
+    char b[32];
+    if (row == "Course")
+    {
+        list.push_back("random");
+        for (const SynthCourse& c : kSynthCourses)
+            list.push_back(c.course);
+    }
+    else if (row == "Laps")
+    {
+        if (g_course && Drag(kSynthCourses[g_course - 1].course))
+            list.push_back("1: a drag race");
+        else
+            for (const int n : kLapChoices)
+                list.push_back(std::to_string(n));
+    }
+    else if (row == "Level")
+        for (int i = 1; i <= 10; i++)
+            list.push_back((snprintf(b, sizeof b, "%d / 10", i), b));
+    else if (row == "Field")
+        list = { "Like your car", "Any class" };
+    else if (row == "Cars")
+    {
+        if (TwoCars())
+            list.push_back("2 on this course");
+        else
+            for (int i = 2; i <= 6; i++)
+                list.push_back(std::to_string(i));
+    }
+    else if (row == "Grid")
+    {
+        if (g_course && Drag(kSynthCourses[g_course - 1].course))
+            list.push_back("Standing");
+        else
+            list = { "As in Options", "Rolling", "Standing" };
+    }
+    return list;
+}
+int Index(const std::string& row)
+{
+    if (row == "Course")
+        return g_course;
+    if (row == "Laps")
+    {
+        if (g_course && Drag(kSynthCourses[g_course - 1].course))
+            return 0;
+        int at = 0; // (the nearest when synth.ini has another number)
+        for (int i = 0; i < int(std::size(kLapChoices)); i++)
+            if (std::abs(kLapChoices[i] - g_laps) < std::abs(kLapChoices[at] - g_laps))
+                at = i;
+        return at;
+    }
+    if (row == "Level")
+        return g_level - 1;
+    if (row == "Field")
+        return g_mixed ? 1 : 0;
+    if (row == "Cars")
+        return TwoCars() ? 0 : g_cars - 2;
+    if (row == "Grid")
+        return g_course && Drag(kSynthCourses[g_course - 1].course) ? 0 : g_grid;
+    return 0;
+}
+void Pick(const std::string& row, int i)
+{
+    if (i < 0 || i >= int(Items(row).size()))
+        return;
+    if (row == "Course")
+        g_course = i;
+    else if (row == "Laps" && !(g_course && Drag(kSynthCourses[g_course - 1].course)))
+        g_laps = kLapChoices[i];
+    else if (row == "Level")
+        g_level = i + 1;
+    else if (row == "Field")
+        g_mixed = i == 1;
+    else if (row == "Cars" && !TwoCars())
+        g_cars = i + 2;
+    else if (row == "Grid" && !(g_course && Drag(kSynthCourses[g_course - 1].course)))
+        g_grid = i;
+}
+
 // The choices are kept from one game to the next in synth.ini, beside the memory cards (written at each Start)
 std::filesystem::path ChoicesFile() { return hal::CardRoot() / "synth.ini"; }
 void LoadChoices()
@@ -290,6 +375,21 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     }
     else if (w == "start")
         text = Start();
+    else if (!w.compare(0, 5, "item|") || !w.compare(0, 5, "pick|"))
+    {
+        const size_t bar = w.find('|', 5);
+        const std::string row = w.substr(5, bar - 5);
+        const int i = bar == std::string::npos ? -1 : atoi(w.c_str() + bar + 1);
+        if (w[0] == 'p')
+            Pick(row, i), text.clear();
+        else
+        {
+            const std::vector<std::string> list = Items(row);
+            text = i >= 0 && i < int(list.size()) ? list[i] : std::string();
+        }
+    }
+    else if (!w.compare(0, 6, "index|"))
+        text = std::to_string(Index(w.substr(6)));
     else
     {
         const char last = w.empty() ? 0 : w.back();
