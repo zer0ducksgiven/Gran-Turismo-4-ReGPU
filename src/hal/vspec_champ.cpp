@@ -1141,6 +1141,11 @@ const char* hal::ChampCommand(const char* what)
         text = atoi(w.c_str() + 11) >= 1 && atoi(w.c_str() + 11) <= g_rounds ? "1" : "";
     else if (w == "list") // the script's list for the season's championship or events
         text = g_season.rounds ? "ChampEvents" + std::string(g_season.format ? "E" : "") + std::to_string(g_season.rounds) : "";
+    else if (!w.compare(0, 4, "log|")) // a line for the log, from the script
+    {
+        Log("champ: %s", w.c_str() + 4);
+        text.clear();
+    }
     else if (!w.compare(0, 3, "is|")) // whether a list of the script's is one of those
         text = !w.compare(3, 11, "ChampEvents") ? "1" : "";
     else if (!w.compare(0, 8, "isround|"))

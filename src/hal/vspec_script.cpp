@@ -1291,6 +1291,22 @@ bool SynthTitle(std::string& d)
     Function f;
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f))
         return false;
+    // the lists are made when Start is pressed, and a race reloads the project, which forgets them: the way back to this
+    // page after the race would read no title and crash, so they are made again here, first
+    if (!InsertText(d, "onInitialize", "piece/event_flyer/ts_", 0, { { "context", 0 } }, R"(
+        if (main::game.menuRef(1) == "SynthEvents") {
+            if (!EventData.defined("SynthEvents")) {
+                main::menu::MUtility::GetFormatString("@synth", "cb:log|SynthEvents made again");
+                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
+            }
+        }
+        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
+            if (!EventData.defined(main::game.menuRef(1))) {
+                main::menu::MUtility::GetFormatString("@synth", "cb:log|the season's list made again");
+                EventData.defineStatic(main::game.menuRef(1), [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
+            }
+        })") || !Find(d, "onInitialize", "piece/event_flyer/ts_", f))
+        return false;
     const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
     if (at >= f.list.size() || !InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
         if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); }
