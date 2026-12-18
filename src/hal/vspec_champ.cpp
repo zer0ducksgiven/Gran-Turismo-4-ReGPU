@@ -349,17 +349,17 @@ std::string g_note;
 
 std::string g_editRound; // the round GT4's course screen was opened for
 // the map's groups of courses, as its places open GT4's course screen (EventData's <name>List)
-struct CourseGroup { const char* name; const char* codes[40]; };
+struct CourseGroup { const char* name; const char* codes[40]; const char* title = ""; };
 constexpr CourseGroup kCourseGroups[] = {
     { "RealCircuit", { "tsukuba", "fisco", "fisco_old", "infineon", "infineon_nascar", "laguna", "motegi", "motegi_east", "motegi_west", "oval", "suzuka", "suzuka_east",
-                         "suzuka_west", "new_fisco", "new_fisco_gt", "tsukuba_wet", "nurburgring", "sarthe", "sarthe_old" } },
+                         "suzuka_west", "new_fisco", "new_fisco_gt", "tsukuba_wet", "nurburgring", "sarthe", "sarthe_old" }, "World Circuits" },
     { "RoadTrack", { "highspeedring", "r_highspeedring", "midfield", "r_midfield", "grandvalley_east", "r_grandvalley_east", "grandvalley", "r_grandvalley", "deepforest",
-                       "r_deepforest", "trialmt", "r_trialmt", "yosemite", "r_yosemite", "mini", "r_mini", "autumn", "r_autumn", "apricot", "r_apricot" } },
+                       "r_deepforest", "trialmt", "r_trialmt", "yosemite", "r_yosemite", "mini", "r_mini", "autumn", "r_autumn", "apricot", "r_apricot" }, "Original Circuits" },
     { "CityCourse", { "seoul", "r_seoul", "akasaka", "r_akasaka", "hongkong", "r_hongkong", "route5_club", "r_route5_club", "route5", "r_route5", "newyork", "r_newyork",
-                        "seattle", "r_seattle", "montecarlo", "paris_tarmac", "r_paris_tarmac", "paris_rally", "r_paris_rally", "assisi", "r_assisi", "capri", "r_capri" } },
+                        "seattle", "r_seattle", "montecarlo", "paris_tarmac", "r_paris_tarmac", "paris_rally", "r_paris_rally", "assisi", "r_assisi", "capri", "r_capri" }, "City Courses" },
     { "DirtAndSnow", { "smtsouth", "r_smtsouth", "yosemite_dirt_short", "r_yosemite_dirt_short", "yosemite_dirt", "r_yosemite_dirt", "tahiti_maze", "r_tahiti_maze",
-                         "grandcanyon", "r_grandcanyon", "icerace", "r_icerace", "nursnow", "r_nursnow" } },
-    { "PowerAndSpeed", { "lasvegas" } },
+                         "grandcanyon", "r_grandcanyon", "icerace", "r_icerace", "nursnow", "r_nursnow" }, "Dirt & Snow" },
+    { "PowerAndSpeed", { "lasvegas" }, "Power & Speed" },
 };
 constexpr const char* kPrefix = "am_zzcb"; // all the builder's codes
 std::string SeriesName(int rounds, bool events = false)
@@ -1173,11 +1173,30 @@ const char* hal::ChampCommand(const char* what)
         text = g_editRound, g_editRound.clear();
     else if (w == "editround")
         text = g_editRound;
-    else if (w == "roundcode") // the course of the round the course screen is open for ("" random)
+    else if (!w.compare(0, 10, "roundcode|")) // the course of the round the course screen is open for, if it's in this group
     {
         const int r = g_editRound.size() > 5 ? atoi(g_editRound.c_str() + 5) - 1 : -1;
         const std::vector<const char*> all = Courses();
-        text = r >= 0 && r < kMostRounds && g_round[r] > 0 && g_round[r] <= int(all.size()) ? all[g_round[r] - 1] : "";
+        const std::string code = r >= 0 && r < kMostRounds && g_round[r] > 0 && g_round[r] <= int(all.size()) ? all[g_round[r] - 1] : "", group = w.substr(10);
+        text.clear();
+        for (const CourseGroup& g : kCourseGroups)
+            if (group == g.name)
+                for (const char* c : g.codes)
+                    if (c && code == c)
+                        text = code;
+        Log("vspec: championship builder: %s on the course screen's %s: %s", g_editRound.c_str(), group.c_str(), text.empty() ? "(not in it)" : text.c_str());
+    }
+    else if (!w.compare(0, 8, "cathint|")) // the course screen's line about L2/R2: "cathint|<group>|-1" or "|1"
+    {
+        const size_t bar = w.find('|', 8);
+        const std::string now = w.substr(8, bar - 8);
+        const int step = bar == std::string::npos ? 1 : atoi(w.c_str() + bar + 1), n = int(std::size(kCourseGroups));
+        int at = 0;
+        for (int i = 0; i < n; i++)
+            if (now == kCourseGroups[i].name)
+                at = i;
+        const char* title = kCourseGroups[((at + step) % n + n) % n].title;
+        text = step < 0 ? std::string("L2  ") + title : std::string(title) + "  R2";
     }
     else if (!w.compare(0, 9, "roundcat|")) // the group with the round's course in it
     {
@@ -1210,11 +1229,11 @@ const char* hal::ChampCommand(const char* what)
         text = "This course can't be raced in a championship.";
         for (int i = 0; i < int(all.size()); i++)
             if (code == all[i] && !g_editRound.empty())
-                Pick(g_editRound, i + 1), text.clear();
+                Pick(g_editRound, i + 1), text.clear(), SaveChoices();
         Log("vspec: championship builder: %s from the course screen: %s%s", g_editRound.c_str(), code.c_str(), text.empty() ? "" : " (not one it races)");
     }
     else if (!w.compare(0, 7, "random|")) // a round's course drawn at the start
-        Pick(w.substr(7), 0), text.clear();
+        Pick(w.substr(7), 0), text.clear(), SaveChoices();
     else
         text.clear();
     return text.c_str();

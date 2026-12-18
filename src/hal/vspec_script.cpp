@@ -1303,6 +1303,14 @@ bool SynthTitle(std::string& d)
         if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
 }
+// GT4's course screen opened for a Championship Builder round: which groups L2/R2 go to, under the course's picture
+bool CourseHintLayout(std::string& t)
+{
+    const auto hint = [](const char* name, const char* rect, const char* align) {
+        return Node("TextFace", Box(name, rect, "visible digit {0}\ntext_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.85}\nscale_y digit {0.85}\nshadow digit {2}\nalign digit {" + std::string(align) + "}\n"));
+    };
+    return AddChild(t, { "CourseEntryRoot" }, hint("VspecL2", "34 266 280 18", "3")) && AddChild(t, { "CourseEntryRoot" }, hint("VspecR2", "326 266 280 18", "5"));
+}
 bool HomeCarLayout(std::string& t)
 {
     return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
@@ -2578,7 +2586,7 @@ bool ChampLayout(std::string& t)
         text("prize", 350, 50, 274, 18, 5, "255 210 120 255", 0.85), text("note", 350, 50, 274, 18, 5, "255 130 110 255", 0.85) };
 
     // the calendar, on the left: a row a round, its number, its course's logo and its course
-    const int lx = 16, lw = 318, step = 33, rowH = 29, top = 78;
+    const int lx = 16, lw = 318, step = 35, rowH = 32, top = 78;
     Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, 20 + 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, 20 + 10 * step + 4, "10 10 14 115"),
         title("rounds", lx, top, lw, "Calendar") };
     int y = top + 22, i = 0;
@@ -2591,21 +2599,15 @@ bool ChampLayout(std::string& t)
         cal.push_back(m::ColorFace((std::string(r.name) + "_plate").c_str(), m::Rect(lx + 32, y + 2, 62, rowH - 4), { "238 238 240 240", "238 238 240 240", "214 214 218 240", "214 214 218 240" }));
         cal.back().insert(cal.back().rfind('}'), " visible digit {0}\n");
         cal.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 34, y + 3, 58, rowH - 6) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
-        // the round's course: the drop-down's own bar, as a button that opens GT4's own course screen for it
+        // the round's course: a button of the game's (as Entry Rules) that opens GT4's own course screen for it
         {
-            const int bw = kChampRoundDrop, bx = lx + lw - bw - 6, by = y + (rowH - 24) / 2;
-            const std::string W = std::to_string(bw);
-            const auto bar = [&](const char* n, const char* cond, const char* image, const char* tr, const char* br) {
-                return m::Node("FrameImageFace", m::Name(n) + m::Rect(0, 0, bw, 24) + cond + " image_path string {\"image/arcade/common/" + image + ".png\"}\n"
-                    " t_image_path string {\"image/DesignWork/txtarea_3.png\"}\n b_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
-                    " tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\n tr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
-                    " bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\n br_image_path string {\"image/DesignWork/" + br + ".png\"}\n frame_width digit {21}\n frame_height digit {12}\n");
-            };
-            cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, 24) +
-                " tooltip_key string {\"Choose this round's course on the course screen (L2/R2 there: the other groups).  R1: a course drawn at random.\"}\n" +
-                m::Children({ bar("bg", "", "popup_item_button", "popup_pulldown1", "popup_pulldown2"),
-                    bar("bga", " visible_condition digit {2}\n visible_compare digit {2}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2"),
-                    m::Node("TextFace", m::Name("label") + m::Rect(10, 1, bw - 34, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") })));
+            const int bw = kChampRoundDrop, bx = lx + lw - bw - 6, by = y;
+            cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, 33) +
+                " tooltip_key string {\"Choose this round's course on the course screen.  R1: a course drawn at random.\"}\n" +
+                m::Children({ m::Frame(m::Name("bg") + m::Rect(0, 0, bw, 32), { nullptr, DW "bt_3", DW "bt_4", nullptr, nullptr, DW "bt_1", DW "bt_5", DW "bt_2", DW "bt_6" }, 0, 0),
+                    m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, bw, 32),
+                        { nullptr, DW "bt_o3", DW "bt_o4", nullptr, nullptr, DW "bt_o1", DW "bt_o5", DW "bt_o2", DW "bt_o6" }, 0, 0),
+                    m::Node("TextFace", m::Name("label") + m::Rect(12, 1, bw - 24, 32) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n") })));
         }
         y += step, i++;
     }
@@ -2983,10 +2985,18 @@ bool Champ(std::string& d)
         )") ||
         !InsertText(now, "start_course_menu", "reselect ", 0, { { "context", 0 } }, R"(
             if (main::game.menuRef(1) == "ChampRound") {
-                if (last_select_course == nil) {
-                    c = main::menu::MUtility::GetFormatString("@synth", "cb:roundcode");
-                    if (c != "") { last_select_course = c; }
-                }
+                g = main::game.menuRef();
+                c = main::menu::MUtility::GetFormatString("@synth", "cb:roundcode|" + g);
+                if (last_select_course != c) { last_select_course = c; }
+                if (c == "") { last_select_course = nil; }
+                CourseEntryRoot::VspecL2.text = main::menu::MUtility::GetFormatString("@synth", "cb:cathint|" + g + "|-1");
+                CourseEntryRoot::VspecR2.text = main::menu::MUtility::GetFormatString("@synth", "cb:cathint|" + g + "|1");
+                CourseEntryRoot::VspecL2.visible = 1;
+                CourseEntryRoot::VspecR2.visible = 1;
+            }
+            if (main::game.menuRef(1) != "ChampRound") {
+                CourseEntryRoot::VspecL2.visible = 0;
+                CourseEntryRoot::VspecR2.visible = 0;
             }
         )") ||
         !InsertText(now, "onCancel", "set_last_focus|init_mode", 0, { { "context", 0 } }, R"(
@@ -3305,6 +3315,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout },
     { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth },
     { "projects/gtmode/gtmode.mproject", "Championship Builder, its page", ChampLayout },
+    { "projects/gtmode/gtmode.mproject", "Championship Builder, L2/R2 on the course screen", CourseHintLayout },
     { "projects/gtmode/gtmode.adc", "Championship Builder", Champ },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
