@@ -600,7 +600,7 @@ void PlaceFiles()
     if (!g_patches.empty())
         hal::DiscSetOverlay(Overlay);
     const size_t before_ = g_patches.size();
-    if (wanted.empty())
+    if (wanted.empty() && data.empty()) // (the port's own files are in data already)
         return;
     for (const auto& [path, w] : wanted)
     {
