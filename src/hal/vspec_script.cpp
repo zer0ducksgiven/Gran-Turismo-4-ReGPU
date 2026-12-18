@@ -2506,7 +2506,8 @@ const ChampRow kChampLeft[] = { { "Slot", "Season", "Your saved seasons: each ke
     { "Round5", "5", "The course of this round: Random draws one when the season starts." }, { "Round6", "6", "The course of this round: Random draws one when the season starts." },
     { "Round7", "7", "The course of this round: Random draws one when the season starts." }, { "Round8", "8", "The course of this round: Random draws one when the season starts." },
     { "Round9", "9", "The course of this round: Random draws one when the season starts." }, { "Round10", "10", "The course of this round: Random draws one when the season starts." } };
-const ChampRow kChampRight[] = { { "Type", "Event type", "The kind of event: a class of cars, by power, drivetrain, country, years, body and more." },
+const ChampRow kChampRight[] = { { "Cat", "Category", "The kind of class: power, weight, drivetrain, engine, country, era, body style or special." },
+    { "Type", "Class", "The class of cars this event is for, from the category above." },
     { "Era", "Years", "The years the cars come from: yours and your rivals'." },
     { "Maker", "Maker", "Only cars of this maker may enter." }, { "Country", "Country", "Only cars from this country may enter." },
     { "Power", "Power", "The most power a car may have." }, { "Drive", "Drivetrain", "Only cars with this drivetrain may enter." },
@@ -2515,7 +2516,7 @@ const ChampRow kChampRaces[] = { { "Format", "Format", "Championship: points ove
     { "Laps", "Laps", "The laps of every race of the season." },
     { "Level", "Difficulty", "How quick your rivals' cars and drivers are, against your car." },
     { "Grid", "Start type", "How every race of the season starts." } };
-constexpr int kChampLeftList = 224, kChampRightList = 176; // (a drop-down's lit bar is as wide as its list: each button is too)
+constexpr int kChampLeftList = 222, kChampRightList = 166; // (a drop-down's lit bar is as wide as its list: each button is too)
 std::string ChampDrop(const ChampRow& r, int x, int y, int w)
 {
     std::string d = PopupDropDown(r.name, x, y, w, w);
@@ -2530,7 +2531,7 @@ std::string ChampItem(const char* name, int w) // a drop-down's list line, as th
         m::Children({ m::Node("ColorFace", m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(-1, 0, w + 1, 24) + m::Color({ "184 132 46 222" })),
             m::Node("ColorFace", m::Name("bgi") + " visible_condition digit {8}\n visible_compare digit {8}\n" + m::Rect(-1, 0, w + 1, 24) + m::Color({ "128 128 128 222" })),
             m::Node("ImageFace", m::Name("dot") + " visible_condition digit {1}\n visible_compare digit {1}\n" + m::Rect(4, 10, 4, 4) + m::Color({ "71 71 80 255" }) + " image_path string {\"image/system/dot.png\"}\n"),
-            m::Node("TextFace", m::Name("label") + m::Rect(10, 1, w - 11, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") }));
+            m::Node("TextFace", m::Name("label") + m::Rect(10, 1, w - 34, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") }));
 }
 bool ChampLayout(std::string& t)
 {
@@ -2554,11 +2555,12 @@ bool ChampLayout(std::string& t)
         m::ColorFace("ColorFace2", m::Rect(0, 400, 640, 42), { "0 0 0 0", "0 0 0 0", "0 0 0 38", "0 0 0 38" }), m::ColorFace("ColorFace0", m::Rect(0, 0, 640, 54), { "212 212 212 25" }),
         m::ColorFace("ColorFace", m::Rect(0, 0, 640, 70), { "0 0 0 50", "0 0 0 50", "0 0 0 0", "0 0 0 0" }),
         m::ColorFace("ColorFace3", "", { "0 0 0 101", "0 0 0 0", "212 212 212 76", "255 255 255 76" }),
-        m::Node("TextFace", m::Name("heading") + m::Rect(22, 12, 500, 40) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
-            m::Words("Championship Builder")) };
+        m::Node("TextFace", m::Name("heading") + m::Rect(22, 8, 300, 36) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
+            m::Words("Championship Builder")),
+        m::Node("TextFace", m::Name("summary") + m::Rect(24, 44, 310, 20) + " text_color RGBA {60 60 66 255}\n font string {\"hm_16\"}\n align digit {3}\n scale_x digit {0.85}\n scale_y digit {0.85}\n") };
 
     // the rounds, on the left: a theme and how many, then a course for each round
-    const int lx = 20, lw = 300, step = 24, top = 3; // (the season, the theme, the rounds; then a row a round)
+    const int lx = 16, lw = 318, step = 24, top = 3; // (the season, the theme, the rounds; then a row a round)
     int y = 78;
     in.push_back(round("rounds_shadow", lx + 2, y + 2, lw, 20 + top * 26 + 10 * step + 8, "0 0 0 127"));
     in.push_back(title("rounds", lx, y, lw, "Rounds"));
@@ -2568,7 +2570,9 @@ bool ChampLayout(std::string& t)
     {
         const int h = i < top ? 26 : step;
         in.push_back(rowBg(std::string(r.name) + "_bg", lx, y, lw, h, i));
-        in.push_back(label(std::string(r.name) + "_label", lx + 8, y, i < top ? 62 : 52, h, i < top ? 3 : 5, r.words));
+        in.push_back(label(std::string(r.name) + "_label", lx + 8, y, i < top ? 62 : 18, h, i < top ? 3 : 5, r.words));
+        if (i >= top) // the round's course logo, the game's own (piece/crs_logo, set by the script)
+            in.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 28, y + 1, 58, h - 2) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
         in.push_back(ChampDrop(r, lx + lw - kChampLeftList - 6, y + (h - 24) / 2, kChampLeftList));
         y += h, i++;
     }
@@ -2576,30 +2580,30 @@ bool ChampLayout(std::string& t)
     const int leftEnd = y + 8;
 
     // the rules and the races, on the right
-    const int rx = 332, rw = 288;
+    const int rx = 344, rw = 280;
     const auto pane = [&](const char* name, const char* words, const ChampRow* rows, size_t n, int top) {
-        in.push_back(round((std::string(name) + "_shadow").c_str(), rx + 2, top + 2, rw, 20 + int(n) * 26 + 6, "0 0 0 127"));
+        in.push_back(round((std::string(name) + "_shadow").c_str(), rx + 2, top + 2, rw, 20 + int(n) * 24 + 6, "0 0 0 127"));
         in.push_back(title(name, rx, top, rw, words));
         int yy = top + 20, k = 0;
         for (size_t j = 0; j < n; j++, k++)
         {
-            in.push_back(rowBg(std::string(rows[j].name) + "_bg", rx, yy, rw, 26, k));
-            in.push_back(label(std::string(rows[j].name) + "_label", rx + 8, yy, rw - kChampRightList - 14, 26, 3, rows[j].words));
-            in.push_back(ChampDrop(rows[j], rx + rw - kChampRightList - 6, yy + 1, kChampRightList));
-            yy += 26;
+            in.push_back(rowBg(std::string(rows[j].name) + "_bg", rx, yy, rw, 24, k));
+            in.push_back(label(std::string(rows[j].name) + "_label", rx + 8, yy, rw - kChampRightList - 14, 24, 3, rows[j].words));
+            in.push_back(ChampDrop(rows[j], rx + rw - kChampRightList - 6, yy, kChampRightList));
+            yy += 24;
         }
         in.push_back(rowBg((std::string(name) + "_foot").c_str(), rx, yy, rw, 6, 1));
         return yy + 6;
     };
     const int rulesEnd = pane("rules", "Entry Rules", kChampRight, std::size(kChampRight), 78);
-    const int racesEnd = pane("races", "Races", kChampRaces, std::size(kChampRaces), rulesEnd + 10);
+    const int racesEnd = pane("races", "Races", kChampRaces, std::size(kChampRaces), rulesEnd + 8);
 
     // the season's prizes, what stops it, and Start
     (void)racesEnd, (void)leftEnd;
-    in.push_back(m::Node("TextFace", m::Name("prize") + m::Rect(300, 52, 320, 18) + " text_color RGBA {50 50 53 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
-    in.push_back(m::Node("TextFace", m::Name("note") + m::Rect(240, 52, 380, 18) + " text_color RGBA {150 20 20 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
-    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 330, 16, 140)); // (in the heading's bar)
-    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 480, 16, 140));
+    in.push_back(m::Node("TextFace", m::Name("prize") + m::Rect(344, 50, 280, 18) + " text_color RGBA {50 50 53 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
+    in.push_back(m::Node("TextFace", m::Name("note") + m::Rect(344, 50, 280, 18) + " text_color RGBA {150 20 20 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
+    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 14, 136)); // (in the heading's bar)
+    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 14, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
             m::Children({ ChampItem("Item", kChampRightList), ChampItem("MidItem", kChampLeftList), ChampItem("WideItem", kChampLeftList) })),
@@ -2670,6 +2674,18 @@ bool Champ(std::string& d)
             om.applyAppend(context);
             om.setIndex(context, index);
         )"),
+        FunctionText("vspecLogo", { "context", "row" }, R"(
+            code = main::menu::MUtility::GetFormatString("@synth", "cb:logo|" + row);
+            logo = Pane[row + "_logo"];
+            logo.visible = 0;
+            if (code != "") {
+                logo.from_disk = 1;
+                logo.cache = 0;
+                logo.image_path = "piece/crs_logo/" + code + ".img";
+                logo.doInitialize(context);
+                logo.visible = 1;
+            }
+        )"),
         FunctionText("vspecRounds", { "context", "skip" }, R"(
             if (skip != "Slot") { vspecFill(context, "Slot"); }
             if (skip != "Theme") { vspecFill(context, "Theme"); }
@@ -2682,11 +2698,13 @@ bool Champ(std::string& d)
                 if (main::menu::MUtility::GetFormatString("@synth", "cb:shown|" + row) == "1") { shown = 1; }
                 Pane[row].visible = shown;
                 Pane[row + "_label"].visible = shown;
+                vspecLogo(context, row);
                 r = r + 1;
             }
         )"),
         FunctionText("vspecShow", { "context", "skip" }, R"(
             vspecRounds(context, skip);
+            if (skip != "Cat") { vspecFill(context, "Cat"); }
             if (skip != "Type") { vspecFill(context, "Type"); }
             if (skip != "Format") { vspecFill(context, "Format"); }
             if (skip != "Era") { vspecFill(context, "Era"); }
@@ -2699,16 +2717,21 @@ bool Champ(std::string& d)
             if (skip != "Level") { vspecFill(context, "Level"); }
             if (skip != "Grid") { vspecFill(context, "Grid"); }
             Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
+            Pane::summary.text = main::menu::MUtility::GetFormatString("@synth", "cb:summary");
+            Pane::summary.adjustScale();
             Pane::Continue.visible = main::menu::MUtility::GetFormatString("@synth", "cb:begun") == "1";
         )"),
         FunctionText("vspecPick", { "context", "name", "index" }, R"(
             main::menu::MUtility::GetFormatString("@synth", "cb:pick|" + name + "|" + index.toString());
             Pane::note.text = "";
             if (name == "Slot") { vspecShow(context, name); return 0; }
+            if (name == "Cat") { vspecFill(context, "Type"); }
             if (name == "Theme") { vspecRounds(context, name); }
             if (name == "Rounds") { vspecRounds(context, name); }
-            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { vspecFill(context, "Theme"); }
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { vspecFill(context, "Theme"); vspecLogo(context, name); }
             Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
+            Pane::summary.text = main::menu::MUtility::GetFormatString("@synth", "cb:summary");
+            Pane::summary.adjustScale();
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;

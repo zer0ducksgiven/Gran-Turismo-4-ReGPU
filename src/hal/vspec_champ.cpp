@@ -231,14 +231,18 @@ struct EventType
     unsigned notBody = 0; // none of these
     int race = 0;         // 1 road cars, 2 race cars
     bool lemons = false;  // the player's car: high mileage and a tired engine (the rivals: road cars, picked a little slower)
+    int cat = 0;          // its category (kCategories)
 };
+const char* const kCategories[] = { "Open", "Power", "Weight", "Drivetrain", "Engine", "Country", "Era", "Body Style", "Special" };
 const std::vector<EventType>& Types()
 {
     static const std::vector<EventType> t = [] {
         std::vector<EventType> v;
-        const auto add = [&](EventType e) { v.push_back(e); };
-        EventType e{ "Open: any car" };
+        int cat = 0;
+        const auto add = [&](EventType e) { e.cat = cat, v.push_back(e); };
+        EventType e{ "Any car" };
         add(e);
+        cat = 1;
         for (const int ps : { 100, 150, 200, 250, 300, 400 })
         {
             static std::string names[6];
@@ -249,16 +253,20 @@ const std::vector<EventType>& Types()
             add(p);
         }
         e = { "Supercars: 450 PS and up" }, e.minPs = 450, e.race = 1, add(e);
+        cat = 2;
         e = { "Lightweights: under 1000 kg" }, e.maxKg = 999, add(e);
         e = { "Heavyweights: 1500 kg and up" }, e.minKg = 1500, e.race = 1, add(e);
+        cat = 3;
         e = { "FF Challenge" }, e.drive = 1, add(e);
         e = { "FR Challenge" }, e.drive = 0, add(e);
         e = { "MR Challenge" }, e.drive = 3, add(e);
         e = { "RR Challenge" }, e.drive = 4, add(e);
         e = { "4WD Challenge" }, e.drive = 2, add(e);
+        cat = 4;
         e = { "Turbo Cup" }, e.asp = 2, add(e);
         e = { "Natural Breath: no turbos" }, e.asp = 1, add(e);
         e = { "Supercharged Cup" }, e.asp = 3, add(e);
+        cat = 5;
         e = { "Japanese Cars" }, e.country = 2, add(e);
         e = { "American Cars" }, e.country = 3, add(e);
         e = { "British Cars" }, e.country = 4, add(e);
@@ -267,22 +275,25 @@ const std::vector<EventType>& Types()
         e = { "Italian Cars" }, e.country = 7, add(e);
         e = { "European Cars" }, e.country = 99, add(e);
         e = { "Australian Muscle" }, e.body = kAussie, add(e);
+        cat = 6;
         e = { "Classics: before 1970" }, e.from = 1900, e.to = 1969, add(e);
         e = { "1970s Cars" }, e.from = 1970, e.to = 1979, add(e);
         e = { "1980s Cars" }, e.from = 1980, e.to = 1989, add(e);
         e = { "1990s Cars" }, e.from = 1990, e.to = 1999, add(e);
         e = { "2000s Cars" }, e.from = 2000, e.to = 2010, add(e);
         e = { "Japanese 90s Heroes" }, e.country = 2, e.from = 1989, e.to = 2002, e.minPs = 200, e.race = 1, add(e);
+        cat = 7;
         e = { "Kei Cars" }, e.body = kKei, add(e);
         e = { "Hot Hatches" }, e.body = kHatch, e.notBody = kRally, e.race = 1, add(e);
         e = { "Saloons" }, e.body = kSaloon, e.notBody = kRally, e.race = 1, add(e);
         e = { "Wagons" }, e.body = kWagon, add(e);
-        e = { "Roadsters and Convertibles" }, e.body = kRoadster, add(e);
+        e = { "Open-Top Cars" }, e.body = kRoadster, add(e);
         e = { "Muscle Cars" }, e.body = kMuscle, add(e);
         e = { "Trucks and SUVs" }, e.body = kTruck, add(e);
         e = { "Pickup Trucks" }, e.body = kPickup, add(e);
         e = { "Vans and Boxy Cars" }, e.body = kVan, add(e);
         e = { "Concept Cars" }, e.body = kConcept, add(e);
+        cat = 8;
         e = { "Rally Cars" }, e.body = kRally, add(e);
         e = { "Road Cars Only" }, e.race = 1, add(e);
         e = { "Race Cars Only" }, e.race = 2, add(e);
@@ -403,9 +414,14 @@ std::vector<std::string> Items(const std::string& row)
     if (row == "Theme")
         for (const Theme& t : Themes())
             list.push_back(t.name);
+    else if (row == "Cat")
+        list.assign(std::begin(kCategories), std::end(kCategories));
     else if (row == "Type")
+    {
         for (const EventType& t : Types())
-            list.push_back(t.name);
+            if (t.cat == Types()[g_type].cat)
+                list.push_back(t.name);
+    }
     else if (row == "Format")
         list = { "Championship", "Single events" };
     else if (row == "Slot")
@@ -458,8 +474,15 @@ int Index(const std::string& row)
 {
     if (row == "Theme")
         return g_theme;
+    if (row == "Cat")
+        return Types()[g_type].cat;
     if (row == "Type")
-        return g_type;
+    {
+        int n = 0;
+        for (int i = 0; i < g_type; i++)
+            n += Types()[i].cat == Types()[g_type].cat;
+        return n;
+    }
     if (row == "Format")
         return g_format;
     if (row == "Slot")
@@ -515,8 +538,25 @@ void Pick(const std::string& row, int i)
         if (i)
             Fill(i);
     }
+    else if (row == "Cat")
+    {
+        for (int t = 0; t < int(Types().size()); t++)
+            if (Types()[t].cat == i)
+            {
+                g_type = t; // (the category's first)
+                break;
+            }
+    }
     else if (row == "Type")
-        g_type = i;
+    {
+        const int cat = Types()[g_type].cat;
+        for (int t = 0, n = 0; t < int(Types().size()); t++)
+            if (Types()[t].cat == cat && n++ == i)
+            {
+                g_type = t;
+                break;
+            }
+    }
     else if (row == "Format")
         g_format = i;
     else if (row == "Slot")
@@ -1024,8 +1064,22 @@ const char* hal::ChampCommand(const char* what)
         text = g_season.rounds ? "1" : "";
     else if (w == "code")
         text = g_season.rounds ? SeriesName(g_season.rounds, g_season.format == 1) + "_0000" : "";
+    else if (!w.compare(0, 10, "logo|Round")) // a round's course, for its logo ("" none: random, or not in the season)
+    {
+        const int r = atoi(w.c_str() + 10) - 1;
+        const std::vector<const char*> all = Courses();
+        text = r >= 0 && r < g_rounds && g_round[r] > 0 && g_round[r] <= int(all.size()) ? all[g_round[r] - 1] : "";
+    }
+    else if (w == "summary") // the line under the heading: what the season is
+        text = std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
+            std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(g_level);
     else if (w == "title")
-        text = g_season.format ? std::string("Custom Events: ") + Types()[g_season.type].name : std::string("Custom Championship: ") + Types()[g_season.type].name;
+    {
+        // the class's own short name ("Lemons", "Classics"): a longer heading runs under the money bar
+        text = g_season.type ? Types()[g_season.type].name : (g_season.format ? "Custom Events" : "Custom Championship");
+        if (text.find(':') != std::string::npos)
+            text.erase(text.find(':'));
+    }
     else if (!w.compare(0, 11, "shown|Round")) // a round's row is shown: the season has it
         text = atoi(w.c_str() + 11) >= 1 && atoi(w.c_str() + 11) <= g_rounds ? "1" : "";
     else if (w == "list") // the script's list for the season's championship or events

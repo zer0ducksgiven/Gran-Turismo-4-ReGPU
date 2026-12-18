@@ -66,9 +66,12 @@ once; any round can change its own laps or start type.
   Difficulty, Start type). Continue and New Season sit in the heading's bar with the prize line under them.
 - **Format:** Championship (GT4's points, the season's bonus of half a win per round) or Single events (each race on its
   own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus).
+- **Classes in categories:** a Category row (Open, Power, Weight, Drivetrain, Engine, Country, Era, Body Style, Special)
+  narrows the Class row to its own classes. Each round shows its course's logo (piece/crs_logo from the disc), a summary
+  line under the heading says what the season is, and the event page is headed by the class's short name.
 - **Event types (46):** open; under 100/150/200/250/300/400 PS; supercars; light and heavy cars; FF/FR/MR/RR/4WD; turbo,
   NA, supercharged; Japanese, American, British, German, French, Italian, European cars; Australian muscle; before 1970,
-  1970s-2000s; Japanese 90s heroes; kei cars, hot hatches, saloons, wagons, roadsters and convertibles, muscle cars,
+  1970s-2000s; Japanese 90s heroes; kei cars, hot hatches, saloons, wagons, open-top cars, muscle cars,
   trucks and SUVs, pickup trucks, vans and boxy cars, concept cars, rally cars; road cars only, race cars only; Lemons.
   Bodies and concepts come from our own lists by car name (BodyOf in vspec_champ.cpp). Where GT4's race row can ask a
   rule (years, drivetrain, NA/turbo, country) it is set there too, so GT4 checks the car you change to between rounds.
