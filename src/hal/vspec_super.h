@@ -309,7 +309,20 @@ struct CloseGear
     const char* car;
     int spread;
 };
+// Close gearboxes for the four road cars GT4 sells none for: the stock box at a close box's price (Cr. 5,500), stage 1, and
+// the spacing GT4's close boxes have against their fully customisable ones (about nine tenths of its byte 0x28). Their
+// super-close boxes are the first four of kCloseGears, below.
+inline constexpr CloseGear kNewCloseGears[] = {
+    { "_360_58", 7 },
+    { "_190e_evo2_91", 24 },
+    { "_2cv_typea_54", 8 },
+    { "life_step_van_72", 9 },
+};
 inline constexpr CloseGear kCloseGears[] = {
+    { "_360_58", 5 },
+    { "_190e_evo2_91", 22 },
+    { "_2cv_typea_54", 6 },
+    { "life_step_van_72", 7 },
     { "m3_04", 26 },
     { "m5_05", 29 },
     { "db9_03", 28 },

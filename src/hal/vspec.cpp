@@ -398,6 +398,11 @@ const State& Get()
         for (const TurboKit& t : kTurboKits)
             for (const char stage : { 'b', 'c', 'd' })
                 superchargers += std::string("TURBINEKIT +tk_") + t.car + "_" + stage + " from tk_" + t.from + "_" + stage + " @0x0B:u8=" + std::to_string(t.rpm) + "\n";
+        for (const CloseGear& g : kNewCloseGears) // (before the super-close boxes made from them)
+        {
+            const std::string spread = std::to_string(g.spread);
+            superchargers += std::string("GEAR +ge_") + g.car + "_b from ge_" + g.car + "_a @0x20:u16=5500 @0x22:u8=1 @0x25:u8=1 @0x26:u8=" + spread + " @0x27:u8=" + spread + " @0x28:u8=" + spread + "\n";
+        }
         for (const CloseGear& g : kCloseGears)
         {
             const std::string spread = std::to_string(g.spread);
@@ -1060,6 +1065,8 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
                 add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
         for (const NaTune& n : kNaTunes)
             add("NATUNE", 13, std::string("nt_") + n.car + "_d", n.car, 3);
+        for (const CloseGear& g : kNewCloseGears)
+            add("GEAR", 11, std::string("ge_") + g.car + "_b", g.car, 1);
         for (const CloseGear& g : kCloseGears)
             add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)

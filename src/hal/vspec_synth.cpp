@@ -23,6 +23,9 @@
 #include <string>
 #include <vector>
 
+#include <windows.h>
+
+#include "hal/cheats.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/vspec_synth_cars.h"
@@ -86,6 +89,55 @@ void Change(const std::string& what, int by)
         g_mixed = !g_mixed;
 }
 
+// The choices are kept from one game to the next in synth.ini, beside the memory cards (written at each Start)
+std::filesystem::path ChoicesFile() { return hal::CardRoot() / "synth.ini"; }
+void LoadChoices()
+{
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    const HANDLE f = CreateFileW(ChoicesFile().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    char b[1024];
+    DWORD got = 0;
+    const bool ok = ReadFile(f, b, sizeof b - 1, &got, nullptr);
+    CloseHandle(f);
+    if (!ok)
+        return;
+    b[got] = 0;
+    for (const char* line = b; *line;)
+    {
+        const char* end = line + strcspn(line, "\r\n");
+        const std::string l(line, end);
+        const size_t eq = l.find('=');
+        const std::string key = l.substr(0, eq), value = eq == std::string::npos ? "" : l.substr(eq + 1);
+        if (key == "course")
+            for (int i = 0; i < int(std::size(kSynthCourses)); i++)
+                if (value == kSynthCourses[i].course)
+                    g_course = i + 1;
+        if (key == "laps" && atoi(value.c_str()) >= 1 && atoi(value.c_str()) <= kMostLaps)
+            g_laps = atoi(value.c_str());
+        if (key == "level" && atoi(value.c_str()) >= 1 && atoi(value.c_str()) <= 10)
+            g_level = atoi(value.c_str());
+        if (key == "opponents")
+            g_mixed = value == "any";
+        line = end + strspn(end, "\r\n");
+    }
+}
+void SaveChoices()
+{
+    const std::string text = "; The Event Synthesizer's last choices\r\ncourse=" + std::string(g_course ? kSynthCourses[g_course - 1].course : "random") +
+        "\r\nlaps=" + std::to_string(g_laps) + "\r\nlevel=" + std::to_string(g_level) + "\r\nopponents=" + (g_mixed ? "any" : "like") + "\r\n";
+    const HANDLE f = CreateFileW(ChoicesFile().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    DWORD done = 0;
+    WriteFile(f, text.data(), DWORD(text.size()), &done, nullptr);
+    CloseHandle(f);
+}
+
 std::string Start()
 {
     std::mt19937 random{ std::random_device{}() };
@@ -110,24 +162,25 @@ std::string Start()
     const bool race = mine && mine->race;
     const double ratio = g_power > 0 && g_weight > 0 ? double(g_weight) / (g_power / 0.98632) : 10.0; // (the script's power is in HP, the table's in PS)
     const double target = ratio * (1.30 - 0.055 * (g_level - 1));
-    std::vector<std::pair<double, uint32_t>> near;
+    std::vector<std::pair<double, uint32_t>> closest;
     for (const SynthCar& o : kSynthCars)
     {
         const char* name = Opponent(o, c.tire);
         const auto e = *name ? g_enemies.find(name) : g_enemies.end();
         if (e == g_enemies.end() || (!g_mixed && o.race != race) || !o.ps)
             continue;
-        near.push_back({ std::fabs(std::log(double(o.kg) / o.ps / target)), e->second });
+        closest.push_back({ std::fabs(std::log(double(o.kg) / o.ps / target)), e->second });
     }
-    if (near.size() < size_t(others))
+    if (closest.size() < size_t(others))
         return "Not enough cars to race here";
-    std::sort(near.begin(), near.end());
-    near.resize(std::min(near.size(), size_t(others * 2 + 2))); // a few more than the race takes, in a new order each time
-    std::shuffle(near.begin(), near.end(), random);
+    std::sort(closest.begin(), closest.end());
+    closest.resize(std::min(closest.size(), size_t(others * 2 + 2))); // a few more than the race takes, in a new order each time
+    std::shuffle(closest.begin(), closest.end(), random);
     g_pool.clear();
-    for (const auto& n : near)
+    for (const auto& n : closest)
         g_pool.push_back(n.second);
 
+    SaveChoices();
     g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level; // (a drag race is one run down the strip)
     Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_racedLaps, g_level,
         g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
@@ -203,6 +256,7 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     static std::string text;
     std::lock_guard guard(g_lock);
     std::string w = what ? what : "";
+    LoadChoices();
     if (!w.compare(0, 4, "car|"))
     {
         const size_t a = w.find('|', 4), b = a == std::string::npos ? a : w.find('|', a + 1);
