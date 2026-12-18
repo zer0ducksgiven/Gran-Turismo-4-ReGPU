@@ -440,7 +440,8 @@ std::filesystem::path RecordFile() { return hal::CardRoot() / hal::kModEventsFil
 void hal::ModEventsFolder(const std::filesystem::path& dir) { g_dir = dir; }
 void hal::ModEventsStart()
 {
-    SynthStart(); // (Vspec's own event, with or without files)
+    SynthStart(); // (Vspec's own events, with or without files)
+    ChampStart();
     std::error_code ec;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(g_dir, ec))
@@ -477,6 +478,40 @@ void hal::ModEventsOwn(const std::string& series, const std::string& title, cons
     Log("events: %s, in %s (%s_0000, from %s)", title.c_str(), list.c_str(), series.c_str(), base.c_str());
 }
 bool hal::ModEventsAny() { return !g_series.empty(); }
+static void ReadRecords() // (under g_lock)
+{
+    if (g_read)
+        return;
+    g_read = true;
+    const std::map<std::string, Section> file = ParseIni(ReadText(RecordFile()));
+    if (const auto results = file.find("results"); results != file.end())
+        for (const auto& k : results->second)
+            g_records[k.first] = uint32_t(strtoul(k.second.c_str(), nullptr, 16));
+    g_saved = g_records;
+}
+std::vector<std::pair<std::string, uint32_t>> hal::ModEventsTake(const std::string& series)
+{
+    std::lock_guard guard(g_lock);
+    ReadRecords();
+    std::vector<std::pair<std::string, uint32_t>> out;
+    for (const auto& r : g_records)
+        if (!r.first.compare(0, series.size(), series) && r.second != kNoResult)
+            out.push_back(r);
+    return out;
+}
+void hal::ModEventsPut(const std::string& code, uint32_t word)
+{
+    std::lock_guard guard(g_lock);
+    ReadRecords();
+    g_records[code] = word;
+}
+void hal::ModEventsForget(const std::string& series)
+{
+    std::lock_guard guard(g_lock);
+    ReadRecords();
+    for (auto r = g_records.begin(); r != g_records.end();)
+        r = !r->first.compare(0, series.size(), series) ? g_records.erase(r) : std::next(r);
+}
 const std::string& hal::ModEventsEdits() { return g_edits; }
 const std::vector<hal::ModEventList>& hal::ModEventsLists() { return g_lists; }
 
@@ -509,15 +544,7 @@ extern "C" unsigned* gt4_modevent_record(const char* code)
     if (!Find(code))
         return nullptr;
     std::lock_guard guard(g_lock);
-    if (!g_read)
-    {
-        g_read = true;
-        const std::map<std::string, Section> file = ParseIni(ReadText(RecordFile()));
-        if (const auto results = file.find("results"); results != file.end())
-            for (const auto& k : results->second)
-                g_records[k.first] = uint32_t(strtoul(k.second.c_str(), nullptr, 16));
-        g_saved = g_records;
-    }
+    ReadRecords();
     uint32_t& word = g_records.try_emplace(code, kNoResult).first->second;
     // A single race's place waits at bit 8, and the event's page shows the best at bit 12 (15: none). The script carries it
     // over as it looks for the event's prize car (the function "win"), which ours do not have
@@ -565,6 +592,8 @@ extern "C" const char* gt4_modevent_path(const char* path)
 extern "C" int gt4_modevent_pool(unsigned key, void* to)
 {
     if (const int n = hal::SynthPool(key, to))
+        return n;
+    if (const int n = hal::ChampPool(key, to))
         return n;
     const auto p = g_pools.find(key);
     if (p == g_pools.end())

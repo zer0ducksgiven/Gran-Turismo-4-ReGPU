@@ -16,6 +16,10 @@ void ModEventsStart();
 void ModEventsOwn(const std::string& series, const std::string& title, const std::string& about, const std::string& base, const std::string& list,
     const std::string& edits);
 bool ModEventsAny();
+// The results of a series of ours forgotten (the Championship Builder's new season)
+void ModEventsForget(const std::string& series);
+std::vector<std::pair<std::string, uint32_t>> ModEventsTake(const std::string& series); // the results of a series' races
+void ModEventsPut(const std::string& code, uint32_t word);
 // Their rows as Vspec table edits (src/hal/vspec.cpp)
 const std::string& ModEventsEdits();
 // The events of a list of the GT Mode script's EventData ("BeginnerHallEvents"): the codes it gets

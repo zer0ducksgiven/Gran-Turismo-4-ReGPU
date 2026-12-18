@@ -41,4 +41,11 @@ bool SynthRow(uint32_t key, void* row);
 int SynthPool(uint32_t key, void* to);
 // The start the player chose for the Synthesizer's race (GT4_START_*), when the race being set up is it; else -1
 int SynthStartType();
+// The Championship Builder (src/hal/vspec_champ.cpp): its championships among the mod events' (with Vspec on), their rows as the
+// game copies them, the season's rivals (as SynthPool), its start type (as SynthStartType), and its page's questions ("cb:...")
+void ChampStart();
+bool ChampRow(uint32_t key, void* row);
+int ChampPool(uint32_t key, void* to);
+int ChampStartType();
+const char* ChampCommand(const char* what);
 }

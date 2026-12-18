@@ -560,7 +560,9 @@ static int RaceOption(const char* variable, uint32_t setting)
 }
 extern "C" int gt4_start_type(void)
 {
-    const int synth = hal::SynthStartType(); // (the Event Synthesizer's race starts as its page says, or as the option does)
+    int synth = hal::SynthStartType(); // (the Event Synthesizer's or a built championship's race starts as its page says, or as the option does)
+    if (synth < 0)
+        synth = hal::ChampStartType();
     return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
 }
 extern "C" int gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }

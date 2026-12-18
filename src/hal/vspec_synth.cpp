@@ -370,6 +370,8 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     static std::string text;
     std::lock_guard guard(g_lock);
     std::string w = what ? what : "";
+    if (!w.compare(0, 3, "cb:")) // the Championship Builder's page (src/hal/vspec_champ.cpp)
+        return hal::ChampCommand(w.c_str() + 3);
     LoadChoices();
     if (!w.compare(0, 4, "car|"))
     {

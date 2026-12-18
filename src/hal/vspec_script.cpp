@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "hal/disc_volume.h"
+#include "hal/menu_text.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
@@ -1292,13 +1293,15 @@ bool SynthTitle(std::string& d)
         return false;
     const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
     if (at >= f.list.size() || !InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); })"))
+        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); }
+        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { setPageTitle(context, EventCourseRoot, main::menu::MUtility::GetFormatString("@synth", "cb:title")); })"))
         return false;
     // and no borrowed Sunday Cup flyer (FG1::flyer, the hall event's picture), hidden at the function's end
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
         return false;
     return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; })");
+        if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; }
+        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
 }
 bool HomeCarLayout(std::string& t)
 {
@@ -2119,28 +2122,30 @@ std::string PopupGrey(const char* name, const std::string& rect)
 {
     return Node("ColorFace", Box(name, rect, "color [1] {\nRGBA {141 141 148 179}\n}\n"));
 }
-std::string PopupSpacer(const char* name, int y)
+std::string PopupSpacer(const char* name, int y, int w = 336)
 {
-    return Node("ColorFace", Box(name, "0 " + std::to_string(y) + " 336 4", "color [1] {\nRGBA {154 154 161 183}\n}\n"));
+    return Node("ColorFace", Box(name, "0 " + std::to_string(y) + " " + std::to_string(w) + " 4", "color [1] {\nRGBA {154 154 161 183}\n}\n"));
 }
 // the page: its shade, title bar and the rows, then the OK strip (ok: the button's name and words, or none)
-std::string PopupPage(const char* page_, int x, int y, const std::string& title, Lines rows, int h, const char* ok = nullptr, const char* okWords = nullptr, bool items = false)
+std::string PopupPage(const char* page_, int x, int y, const std::string& title, Lines rows, int h, const char* ok = nullptr, const char* okWords = nullptr, bool items = false,
+    int w = 336, int mid = 0)
 {
     const int height = h + (ok ? 38 : 4);
-    Lines in{ Node("ImageFace", Box("shade", "2 2 338 " + std::to_string(height + 2), "image_path string {\"image/arcade/common/drivingop_shade.png\"}\n")),
-        Node("ImageFace", Box("titlebg", "0 0 336 20", "image_path string {\"image/arcade/common/drivingop_head.png\"}\n")),
-        Node("TextFace", Box("title", "0 0 336 20", "text_color RGBA {122 122 128 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\ntext string {\"" + title + "\"}\n")),
-        PopupSpacer("spacer1", 20) };
+    const std::string W = std::to_string(w);
+    Lines in{ Node("ImageFace", Box("shade", "2 2 " + std::to_string(w + 2) + " " + std::to_string(height + 2), "image_path string {\"image/arcade/common/drivingop_shade.png\"}\n")),
+        Node("ImageFace", Box("titlebg", "0 0 " + W + " 20", "image_path string {\"image/arcade/common/drivingop_head.png\"}\n")),
+        Node("TextFace", Box("title", "0 0 " + W + " 20", "text_color RGBA {122 122 128 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\ntext string {\"" + title + "\"}\n")),
+        PopupSpacer("spacer1", 20, w) };
     for (std::string& r : rows)
         in.push_back(std::move(r));
-    in.push_back(PopupSpacer("spacer2", h));
+    in.push_back(PopupSpacer("spacer2", h, w));
     if (ok)
-        in.push_back(Node("ImageFace", Box("okbg", "0 " + std::to_string(h + 4) + " 336 34", "image_path string {\"image/arcade/common/ok_area.png\"}\n"))),
-        in.push_back(Node("Composite", Box(ok, "101 " + std::to_string(h + 8) + " 134 27", "can_focus digit {1}\n" + Children({
+        in.push_back(Node("ImageFace", Box("okbg", "0 " + std::to_string(h + 4) + " " + W + " 34", "image_path string {\"image/arcade/common/ok_area.png\"}\n"))),
+        in.push_back(Node("Composite", Box(ok, std::to_string(w / 2 - 67) + " " + std::to_string(h + 8) + " 134 27", "can_focus digit {1}\n" + Children({
             Node("ImageFace", Box("bg", "3 0 132 27", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
             Node("ImageFace", Box("bga", "3 0 132 27", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
             PopupText("label", "4 4 126 20", "4", okWords) }))));
-    Lines page{ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " 338 " + std::to_string(height), Children(in))) };
+    Lines page{ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(w + 2) + " " + std::to_string(height), Children(in))) };
     const auto item = [](const char* name, int w) { // the drop-downs' list item, as the Arcade popup's
         const std::string W = std::to_string(w);
         return Node("Composite", Box(name, "0 0 " + W + " 24", Children({
@@ -2150,7 +2155,8 @@ std::string PopupPage(const char* page_, int x, int y, const std::string& title,
             PopupText("label", "10 1 " + std::to_string(w - 11) + " 24", "3") })));
     };
     if (items)
-        page.push_back(Node("Composite", Box("hidden", "0 0 640 480", "visible digit {0}\n" + Children({ item("Item", kDropWidth), item("WideItem", kWideList) }))));
+        page.push_back(Node("Composite", Box("hidden", "0 0 640 480", "visible digit {0}\n" +
+            Children(mid ? Lines{ item("Item", kDropWidth), item("WideItem", kWideList), item("MidItem", mid) } : Lines{ item("Item", kDropWidth), item("WideItem", kWideList) }))));
     return "RootWindow {\nname string {\"" + std::string(page_) + "\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n";
 }
 bool QuickLayout(std::string& t)
@@ -2479,6 +2485,312 @@ bool Synth(std::string& d)
     return true;
 }
 
+// The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map, beside the Event Synthesizer's,
+// opens our page: the rounds on the left (a theme fills them, each can be changed), the entry rules and the race settings
+// on the right, every one a drop-down. Start picks the season's rivals and goes to the championship's page, as a hall's
+// OK does; its list is one of ours, EventData::ChampEvents<rounds>, and backing out of its page goes to the map.
+// The page is a whole screen, as GT4's option pages and the co-op lobby are: their backdrop and heading, rounded panes with
+// title bars, the tooltip strip at the bottom, and every choice a drop-down. Its pictures are the option pages' own
+// (RaceRoot.gpb: mUpdateContextPS2__virtual_53.cpp). Every widget the script works is a child of the one "Pane".
+struct ChampRow
+{
+    const char* name;
+    const char* words;
+    const char* tip;
+};
+const ChampRow kChampLeft[] = { { "Slot", "Season", "Your saved seasons: each keeps its choices, its rivals and its results, to go on with later." },
+    { "Theme", "Theme", "Fill the rounds from a theme, or pick each round's course yourself." },
+    { "Rounds", "Rounds", "How many races the championship has." },
+    { "Round1", "1", "The course of this round: Random draws one when the season starts." }, { "Round2", "2", "The course of this round: Random draws one when the season starts." },
+    { "Round3", "3", "The course of this round: Random draws one when the season starts." }, { "Round4", "4", "The course of this round: Random draws one when the season starts." },
+    { "Round5", "5", "The course of this round: Random draws one when the season starts." }, { "Round6", "6", "The course of this round: Random draws one when the season starts." },
+    { "Round7", "7", "The course of this round: Random draws one when the season starts." }, { "Round8", "8", "The course of this round: Random draws one when the season starts." },
+    { "Round9", "9", "The course of this round: Random draws one when the season starts." }, { "Round10", "10", "The course of this round: Random draws one when the season starts." } };
+const ChampRow kChampRight[] = { { "Type", "Event type", "The kind of event: a class of cars, by power, drivetrain, country, years, body and more." },
+    { "Era", "Years", "The years the cars come from: yours and your rivals'." },
+    { "Maker", "Maker", "Only cars of this maker may enter." }, { "Country", "Country", "Only cars from this country may enter." },
+    { "Power", "Power", "The most power a car may have." }, { "Drive", "Drivetrain", "Only cars with this drivetrain may enter." },
+    { "Asp", "Aspiration", "Only cars whose engine breathes this way may enter." } };
+const ChampRow kChampRaces[] = { { "Format", "Format", "Championship: points over every round and a bonus. Single events: each race on its own." },
+    { "Laps", "Laps", "The laps of every race of the season." },
+    { "Level", "Difficulty", "How quick your rivals' cars and drivers are, against your car." },
+    { "Grid", "Start type", "How every race of the season starts." } };
+constexpr int kChampLeftList = 224, kChampRightList = 176; // (a drop-down's lit bar is as wide as its list: each button is too)
+std::string ChampDrop(const ChampRow& r, int x, int y, int w)
+{
+    std::string d = PopupDropDown(r.name, x, y, w, w);
+    const std::string head = "has_script digit {1}\n";
+    d.insert(d.find(head) + head.size(), "tooltip digit {1}\ntooltip_key string {\"" + std::string(r.tip) + "\"}\n");
+    return d;
+}
+std::string ChampItem(const char* name, int w) // a drop-down's list line, as the option pages'
+{
+    namespace m = menu_text;
+    return m::Node("Composite", m::Name(name) + m::Rect(0, 0, w, 24) +
+        m::Children({ m::Node("ColorFace", m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(-1, 0, w + 1, 24) + m::Color({ "184 132 46 222" })),
+            m::Node("ColorFace", m::Name("bgi") + " visible_condition digit {8}\n visible_compare digit {8}\n" + m::Rect(-1, 0, w + 1, 24) + m::Color({ "128 128 128 222" })),
+            m::Node("ImageFace", m::Name("dot") + " visible_condition digit {1}\n visible_compare digit {1}\n" + m::Rect(4, 10, 4, 4) + m::Color({ "71 71 80 255" }) + " image_path string {\"image/system/dot.png\"}\n"),
+            m::Node("TextFace", m::Name("label") + m::Rect(10, 1, w - 11, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") }));
+}
+bool ChampLayout(std::string& t)
+{
+    namespace m = menu_text;
+    const auto round = [](const char* name, int x, int y, int w, int h, const char* colour) {
+        return m::Frame(m::Name(name) + m::Rect(x, y, w, h) + m::Color({ colour }), { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4);
+    };
+    const auto title = [](const char* name, int x, int y, int w, const char* words) {
+        return m::Frame(m::Name(std::string(name) + "_title") + m::Rect(x, y, w, 20) + m::Color({ "41 34 29 255" }),
+                   { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4) +
+            m::Node("TextFace", m::Name(std::string(name) + "_titletext") + m::Rect(x, y + 2, w, 18) +
+                " text_color RGBA {121 121 127 255}\n font string {\"hm_16\"}\n scale_x digit {0.875}\n scale_y digit {0.875}\n" + m::Words(words));
+    };
+    const auto label = [](const std::string& name, int x, int y, int w, int h, int align, const char* words) {
+        return m::Node("TextFace", m::Name(name) + m::Rect(x, y, w, h) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {" + std::to_string(align) +
+            "}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" + m::Words(words));
+    };
+    const auto rowBg = [](const std::string& name, int x, int y, int w, int h, int i) { return m::ColorFace(name.c_str(), m::Rect(x, y, w, h), { i & 1 ? "144 144 150 183" : "154 154 161 183" }); };
+
+    Lines in{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "235 235 235 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
+        m::ColorFace("ColorFace2", m::Rect(0, 400, 640, 42), { "0 0 0 0", "0 0 0 0", "0 0 0 38", "0 0 0 38" }), m::ColorFace("ColorFace0", m::Rect(0, 0, 640, 54), { "212 212 212 25" }),
+        m::ColorFace("ColorFace", m::Rect(0, 0, 640, 70), { "0 0 0 50", "0 0 0 50", "0 0 0 0", "0 0 0 0" }),
+        m::ColorFace("ColorFace3", "", { "0 0 0 101", "0 0 0 0", "212 212 212 76", "255 255 255 76" }),
+        m::Node("TextFace", m::Name("heading") + m::Rect(22, 12, 500, 40) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
+            m::Words("Championship Builder")) };
+
+    // the rounds, on the left: a theme and how many, then a course for each round
+    const int lx = 20, lw = 300, step = 24, top = 3; // (the season, the theme, the rounds; then a row a round)
+    int y = 78;
+    in.push_back(round("rounds_shadow", lx + 2, y + 2, lw, 20 + top * 26 + 10 * step + 8, "0 0 0 127"));
+    in.push_back(title("rounds", lx, y, lw, "Rounds"));
+    y += 20;
+    int i = 0;
+    for (const ChampRow& r : kChampLeft)
+    {
+        const int h = i < top ? 26 : step;
+        in.push_back(rowBg(std::string(r.name) + "_bg", lx, y, lw, h, i));
+        in.push_back(label(std::string(r.name) + "_label", lx + 8, y, i < top ? 62 : 52, h, i < top ? 3 : 5, r.words));
+        in.push_back(ChampDrop(r, lx + lw - kChampLeftList - 6, y + (h - 24) / 2, kChampLeftList));
+        y += h, i++;
+    }
+    in.push_back(rowBg("rounds_foot", lx, y, lw, 8, 1));
+    const int leftEnd = y + 8;
+
+    // the rules and the races, on the right
+    const int rx = 332, rw = 288;
+    const auto pane = [&](const char* name, const char* words, const ChampRow* rows, size_t n, int top) {
+        in.push_back(round((std::string(name) + "_shadow").c_str(), rx + 2, top + 2, rw, 20 + int(n) * 26 + 6, "0 0 0 127"));
+        in.push_back(title(name, rx, top, rw, words));
+        int yy = top + 20, k = 0;
+        for (size_t j = 0; j < n; j++, k++)
+        {
+            in.push_back(rowBg(std::string(rows[j].name) + "_bg", rx, yy, rw, 26, k));
+            in.push_back(label(std::string(rows[j].name) + "_label", rx + 8, yy, rw - kChampRightList - 14, 26, 3, rows[j].words));
+            in.push_back(ChampDrop(rows[j], rx + rw - kChampRightList - 6, yy + 1, kChampRightList));
+            yy += 26;
+        }
+        in.push_back(rowBg((std::string(name) + "_foot").c_str(), rx, yy, rw, 6, 1));
+        return yy + 6;
+    };
+    const int rulesEnd = pane("rules", "Entry Rules", kChampRight, std::size(kChampRight), 78);
+    const int racesEnd = pane("races", "Races", kChampRaces, std::size(kChampRaces), rulesEnd + 10);
+
+    // the season's prizes, what stops it, and Start
+    (void)racesEnd, (void)leftEnd;
+    in.push_back(m::Node("TextFace", m::Name("prize") + m::Rect(300, 52, 320, 18) + " text_color RGBA {50 50 53 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
+    in.push_back(m::Node("TextFace", m::Name("note") + m::Rect(240, 52, 380, 18) + " text_color RGBA {150 20 20 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
+    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 330, 16, 140)); // (in the heading's bar)
+    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 480, 16, 140));
+    Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
+        m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
+            m::Children({ ChampItem("Item", kChampRightList), ChampItem("MidItem", kChampLeftList), ChampItem("WideItem", kChampLeftList) })),
+        m::Node("Composite", m::Name("ToolTip") + m::Rect(0, 438, 640, 42) +
+            m::Children({ m::ColorFace("bg", "", { "0 0 0 255" }), m::Node("ToolTipFace", m::Name("tip") + m::Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {1.15}\n scale_y digit {1.15}\n") })) };
+
+    // its place on the map, under the Event Synthesizer's
+    const std::string model = "model_set_path string {\"image/gtmode/map/hall_2.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
+    const std::string place = Node("Composite", Box("Championship", "1310 118 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+        "tooltip_key string {\"Championship Builder: a championship of your own making.\"}\n" +
+        Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
+            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+    std::string now = t;
+    if (!AddChild(now, { "TopRoot", "space" }, place) ||
+        !AddPage(now, "RootWindow {\nname string {\"ChampMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n"))
+        return false;
+    t.swap(now);
+    return true;
+}
+bool Champ(std::string& d)
+{
+    const Lines page{
+        FunctionText("onInitialize", { "context" }, R"(
+            Pane::note.text = "";
+            vspecShow(context, "");
+            if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); } else { ChampMenu.setFocus(Pane::Start); }
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            context.closePage(ChampMenu);
+            return 2;
+        )"),
+        FunctionText("vspecItem", { "context", "name", "t" }, R"(
+            if (name == "Maker") {
+                if (t == "any") { return "Any"; }
+                return context.translate(TopRoot, "TunerName", t);
+            }
+            if (name == "Theme") { return t; }
+            if (name == "Rounds") { return t; }
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) != "1") { return t; }
+            if (t == "-") { return t; }
+            if (t == "random") { return "Random"; }
+            if (t == "sarthe24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
+            if (t == "sarthe_old24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
+            return context.translate(GTmodeProject, "CourseNameCaption", t);
+        )"),
+        FunctionText("vspecFill", { "context", "name" }, R"(
+            om = Pane[name];
+            vbox = om["popup"]["vbox"];
+            vbox.clearWindow(context);
+            cur = main::menu::MUtility::GetFormatString("@synth", "cb:index|" + name);
+            wide = main::menu::MUtility::GetFormatString("@synth", "cb:wide|" + name);
+            index = 0;
+            i = 0;
+            t = main::menu::MUtility::GetFormatString("@synth", "cb:item|" + name + "|0");
+            while (t != "") {
+                item = hidden::Item.doCopy();
+                if (wide == "1") { item = hidden::MidItem.doCopy(); }
+                item["label"].text = vspecItem(context, name, t);
+                item["label"].adjustScale();
+                vbox.appendChild(context, item);
+                if (i.toString() == cur) { index = i; }
+                i = i + 1;
+                t = main::menu::MUtility::GetFormatString("@synth", "cb:item|" + name + "|" + i.toString());
+            }
+            om.applyAppend(context);
+            om.setIndex(context, index);
+        )"),
+        FunctionText("vspecRounds", { "context", "skip" }, R"(
+            if (skip != "Slot") { vspecFill(context, "Slot"); }
+            if (skip != "Theme") { vspecFill(context, "Theme"); }
+            if (skip != "Rounds") { vspecFill(context, "Rounds"); }
+            r = 1;
+            while (r <= 10) {
+                row = "Round" + r.toString();
+                if (skip != row) { vspecFill(context, row); }
+                shown = 0;
+                if (main::menu::MUtility::GetFormatString("@synth", "cb:shown|" + row) == "1") { shown = 1; }
+                Pane[row].visible = shown;
+                Pane[row + "_label"].visible = shown;
+                r = r + 1;
+            }
+        )"),
+        FunctionText("vspecShow", { "context", "skip" }, R"(
+            vspecRounds(context, skip);
+            if (skip != "Type") { vspecFill(context, "Type"); }
+            if (skip != "Format") { vspecFill(context, "Format"); }
+            if (skip != "Era") { vspecFill(context, "Era"); }
+            if (skip != "Maker") { vspecFill(context, "Maker"); }
+            if (skip != "Country") { vspecFill(context, "Country"); }
+            if (skip != "Power") { vspecFill(context, "Power"); }
+            if (skip != "Drive") { vspecFill(context, "Drive"); }
+            if (skip != "Asp") { vspecFill(context, "Asp"); }
+            if (skip != "Laps") { vspecFill(context, "Laps"); }
+            if (skip != "Level") { vspecFill(context, "Level"); }
+            if (skip != "Grid") { vspecFill(context, "Grid"); }
+            Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
+            Pane::Continue.visible = main::menu::MUtility::GetFormatString("@synth", "cb:begun") == "1";
+        )"),
+        FunctionText("vspecPick", { "context", "name", "index" }, R"(
+            main::menu::MUtility::GetFormatString("@synth", "cb:pick|" + name + "|" + index.toString());
+            Pane::note.text = "";
+            if (name == "Slot") { vspecShow(context, name); return 0; }
+            if (name == "Theme") { vspecRounds(context, name); }
+            if (name == "Rounds") { vspecRounds(context, name); }
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { vspecFill(context, "Theme"); }
+            Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
+        )"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            name = event.widget.name;
+            why = "-";
+            if (name == "Start") { why = main::menu::MUtility::GetFormatString("@synth", "cb:start"); }
+            if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
+            if (why == "-") { return 0; }
+            if (why != "") {
+                main::sound.play("disable");
+                Pane::note.text = why;
+                Pane::prize.text = "";
+                return 2;
+            }
+            main::sound.play("ok");
+            context.closePage(ChampMenu);
+            list = main::menu::MUtility::GetFormatString("@synth", "cb:list");
+            if (!EventData.defined(list)) {
+                EventData.defineStatic(list, [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
+            }
+            while (main::game.menuRef() != nil) { main::game.menuPop(); }
+            main::game.menuPush(TopRoot.name);
+            main::game.menuPush("Championship");
+            main::game.menuPush("hall.swf");
+            main::game.menuPush(list);
+            main::game.menuPush("0");
+            start_page(context, EventCourseRoot);
+            return 2;
+        )"),
+        FunctionText("vspecOpen", { "context" }, R"(
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            main::menu::MUtility::GetFormatString("@synth", "cb:car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
+                "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString());
+            main::sound.play("ok");
+            context.pushPage(ChampMenu);
+            return 1;
+        )") };
+    const Lines place{
+        FunctionText("onActivate", { "context", "event", "object" }, R"(
+            if (!sureNoSuspended(context, 1)) { return 2; }
+            if (!sureNoOpenModel(context)) { return 2; }
+            if (!sureNoTestCar(context)) { return 2; }
+            if (!sureRiding(context)) { return 2; }
+            ChampMenu::vspecOpen(context);
+            return 2;
+        )"),
+        FunctionText("onEnter", { "context" }, R"(on_enter(context, Championship); return 1;)"),
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship, 1); return 1;)") };
+    std::string now = d;
+    if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
+    std::vector<const char*> names;
+    for (const ChampRow& row : kChampLeft)
+        names.push_back(row.name);
+    for (const ChampRow& row : kChampRight)
+        names.push_back(row.name);
+    for (const ChampRow& row : kChampRaces)
+        names.push_back(row.name);
+    for (const char* name : names)
+        if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", name },
+                { FunctionText("onValueChanged", { "context", "index" }, (std::string("ChampMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
+                { "GTmodeProject", "WheelPopup" }))
+            return false;
+    if (
+        !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Championship" }, place, true,
+            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
+        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
+                if (menu_mode == 0) {
+                    main::sound.play("cancel");
+                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                    TopRoot["onStart"](context);
+                    start_page(context, TopRoot);
+                    return 2;
+                }
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 // A licence's page has your three best times in the test you are at (the disc only shows them inside the test)
 bool LicenseTimesLayout(std::string& t)
 {
@@ -2748,6 +3060,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu },
     { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout },
     { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth },
+    { "projects/gtmode/gtmode.mproject", "Championship Builder, its page", ChampLayout },
+    { "projects/gtmode/gtmode.adc", "Championship Builder", Champ },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
     { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout },
@@ -2821,6 +3135,11 @@ bool hal::VspecFile(const char* path, std::string& text)
     {
         if (!VspecOn() || !Same(path, p.file))
             continue;
+        if (const char* skip = getenv("GT4_VSPEC_SKIP"); skip && *skip && strstr(p.what, skip)) // (tests: leave out the changes whose names have this in)
+        {
+            Log("vspec: %s: left out (GT4_VSPEC_SKIP)", p.what);
+            continue;
+        }
         if (text.empty())
         {
             const std::vector<uint8_t> d = DiscVolumeFile(p.file);

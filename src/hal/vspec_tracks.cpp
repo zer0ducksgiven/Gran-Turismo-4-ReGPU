@@ -162,7 +162,8 @@ uint32_t hal::VspecLapMetres(const char* course)
 
 extern "C" void gt4_vspec_race_row(unsigned key, void* row)
 {
-    if (hal::SynthRow(key, row)) // the Event Synthesizer's race (src/hal/vspec_synth.cpp)
+    const bool champ = hal::ChampRow(key, row); // a Championship Builder's race (src/hal/vspec_champ.cpp)
+    if (hal::SynthRow(key, row) || champ) // the Event Synthesizer's race (src/hal/vspec_synth.cpp)
         return;
     uint64_t number;
     if (!hal::VspecSeed("tracks", number))
