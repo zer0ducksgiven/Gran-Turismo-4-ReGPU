@@ -2054,7 +2054,7 @@ bool WheelShop(std::string& d)
 // first. The pages keep where you came from in a list (menuPush), which is emptied on the way out.
 constexpr uint32_t kSelect = 0xFF63;
 const std::pair<const char*, const char*> kQuick[] = { { "Map", "World Map" }, { "Home", "Home" }, { "Garage", "Garage" }, { "Setting", "Car Settings" }, { "Auto", "GT Auto" },
-    { "Dealer", "Your Car's Maker" }, { "Tuner", "Tuner Village" }, { "UsedJP", "Historic Showroom" }, { "UsedUS", "Used Cars 1990-95" }, { "UsedEU", "Used Cars 1996 on" },
+    { "Dealer", "Dealer" }, { "Tuner", "Tuner Village" }, { "UsedUS", "Used Car Showroom I" }, { "UsedEU", "Used Car Showroom II" }, { "UsedJP", "Historic Showroom" },
     { "License", "License Center" }, { "Option", "Options" } };
 std::string QuickKey(const char* page) // the first lines of a page's onKeyPress
 {
@@ -2132,20 +2132,25 @@ std::string PopupPage(const char* page_, int x, int y, const std::string& title,
 }
 bool QuickLayout(std::string& t)
 {
+    // two columns of the OK button at its own size (132 x 27), on the popup's grey rows
     Lines rows;
-    int y = 24;
+    const int perColumn = int(std::size(kQuick) + 1) / 2, top = 24, step = 32;
+    for (int r = 0; r < perColumn; r++)
+        rows.push_back(PopupGrey(("row" + std::to_string(r)).c_str(), "0 " + std::to_string(top + r * step) + " 336 " + std::to_string(step)));
+    int i = 0;
     for (const auto& [name, words] : kQuick)
     {
-        rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 26"));
-        rows.push_back(Node("Composite", Box(name, "48 " + std::to_string(y + 1) + " 240 25", "can_focus digit {1}\n" + Children({ // (the OK button's pictures)
-            Node("ImageFace", Box("bg", "0 0 240 25", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
-            Node("ImageFace", Box("bga", "0 0 240 25", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
-            PopupText("label", "0 2 240 21", "4", words) }))));
-        y += 26;
+        const int x = i < perColumn ? 22 : 182, y = top + (i % perColumn) * step + 3;
+        rows.push_back(Node("Composite", Box(name, std::to_string(x) + " " + std::to_string(y) + " 132 27", "can_focus digit {1}\n" + Children({ // (the OK button's pictures)
+            Node("ImageFace", Box("bg", "0 0 132 27", "visible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase.png\"}\n")),
+            Node("ImageFace", Box("bga", "0 0 132 27", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
+            Node("TextFace", Box("label", "11 4 110 20", "text_color RGBA {0 0 0 255}\nfont string {\"hm_16\"}\nalign digit {4}\nscale_x digit {0.72}\nscale_y digit {0.85}\ntext string {\"" + std::string(words) + "\"}\n")) }))));
+        i++;
     }
+    const int y = top + perColumn * step;
     rows.push_back(PopupGrey("version_bg", "0 " + std::to_string(y) + " 336 18"));
     rows.push_back(Node("TextFace", Box("version", "8 " + std::to_string(y + 2) + " 320 14", "text_color RGBA {40 40 44 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
-    return AddPage(t, PopupPage("QuickMenu", 151, 48, "Quick Menu", std::move(rows), y + 18));
+    return AddPage(t, PopupPage("QuickMenu", 151, 110, "Quick Menu", std::move(rows), y + 18));
 }
 // a page of ours in the project's list, beside the wheel shop's own small page
 bool AddPage(std::string& t, const std::string& page)
@@ -2169,6 +2174,14 @@ bool QuickMenu(std::string& d)
     const Lines page{
         FunctionText("onInitialize", { "context" }, R"(
             Pane::version.text = main::menu::MUtility::GetFormatString("@menu", "version");
+            car = main::game.garage.riding_car;
+            if (car != nil) {
+                Pane::Dealer::label.text = context.translate(TopRoot, "TunerName", car.getTunerList()[0]) + " Dealer";
+                Pane::Dealer::label.adjustScale();
+            }
+            Pane::UsedUS::label.adjustScale();
+            Pane::UsedEU::label.adjustScale();
+            Pane::UsedJP::label.adjustScale();
             QuickMenu.setFocus(Pane::Home);
         )"),
         FunctionText("onCancel", { "context" }, R"(
