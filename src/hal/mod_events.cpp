@@ -468,6 +468,8 @@ void hal::ModEventsOwn(const std::string& series, const std::string& title, cons
 {
     g_edits += edits;
     g_series.push_back({ series, title, about, base.substr(0, base.size() - 5) });
+    if (list.empty()) // an event shown by a page of ours, in no hall
+        return Log("events: %s, in no hall (%s_0000, from %s)", title.c_str(), series.c_str(), base.c_str());
     auto at = std::find_if(g_lists.begin(), g_lists.end(), [&](const hal::ModEventList& l) { return l.list == list; });
     if (at == g_lists.end())
         at = g_lists.insert(at, { list, {} });

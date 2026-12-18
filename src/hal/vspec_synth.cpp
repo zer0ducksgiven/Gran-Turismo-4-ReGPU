@@ -145,7 +145,7 @@ void hal::SynthStart()
     g_key = VspecNewKey(race);
     // anyone may enter: no licence, drivetrain, aspiration, kind of car, years, power, weight, length, country or tyres asked
     ModEventsOwn(kSeries, "Event Synthesizer", "A race of your own making: choose the course, the laps, how hard it is, and the kind of cars you race.",
-        kBase, "BeginnerHallEvents",
+        kBase, "", // (in no hall: the map has a place of its own for it, vspec_script.cpp)
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 

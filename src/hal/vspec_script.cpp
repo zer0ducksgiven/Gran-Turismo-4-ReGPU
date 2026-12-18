@@ -110,7 +110,7 @@ std::string Word(uint32_t v) { return std::string(reinterpret_cast<const char*>(
 std::string Text(const std::string& s) { return std::string{ char(s.size()), char(s.size() >> 8) } + s; }
 std::string Line(Op op, const std::string& operands = {}) { return Word(0) + char(op) + operands; }
 
-// the one function of that name that has known (a string or a name path's last part) in it
+// the one function of that name that has known (a string or a name path's last part) in it; "a|b": both a and b
 bool Find(const std::string& d, const char* name, const char* known, Function& f)
 {
     if (d.size() < 8 || memcmp(d.data(), "ADCH005", 8))
@@ -118,8 +118,15 @@ bool Find(const std::string& d, const char* name, const char* known, Function& f
     Reader r{ d, 8 };
     std::vector<Function> all;
     Code(r, "", name, all);
-    const std::string k = Text(known);
-    std::erase_if(all, [&](const Function& a) { return d.find(k, a.body) >= a.end; });
+    for (std::string_view rest = known;;)
+    {
+        const size_t bar = rest.find('|');
+        const std::string k = Text(std::string(rest.substr(0, bar)));
+        std::erase_if(all, [&](const Function& a) { return d.find(k, a.body) >= a.end; });
+        if (bar == std::string_view::npos)
+            break;
+        rest.remove_prefix(bar + 1);
+    }
     if (!r.ok || all.size() != 1)
         return false;
     f = std::move(all[0]);
@@ -1395,6 +1402,18 @@ struct Compiler
         }
         else if (Is("("))
             Expression(), Need(")");
+        else if (Is("[")) // a list: its items, then how many
+        {
+            uint32_t n = 0;
+            if (!Is("]"))
+            {
+                do
+                    Expression(), n++;
+                while (ok && Is(","));
+                Need("]");
+            }
+            out.push_back(Line(kArrayPush, Word(n)));
+        }
         else
             Name();
         while (ok)
@@ -2187,9 +2206,10 @@ bool QuickMenu(std::string& d)
     return true;
 }
 
-// The Event Synthesizer (src/hal/vspec_synth.cpp): its event in the Beginner Hall opens our page, in the Quick Menu's look,
-// in place of the event's own box. Left and right (or Cross) change a row; Start goes to the event's page as the hall's own
-// OK does, with the race as chosen.
+// The Event Synthesizer (src/hal/vspec_synth.cpp): a place of its own at the World Map's top right opens our page, in the
+// Quick Menu's look. Left and right (or Cross) change a row; Start goes to the event's page as a hall's OK does, with the race
+// as chosen. Its event is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its
+// page goes to the map.
 const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Start", "Start" } };
 bool SynthLayout(std::string& t)
 {
@@ -2209,8 +2229,21 @@ bool SynthLayout(std::string& t)
         y += 30;
     }
     rows.push_back(Node("TextFace", Box("note", "12 " + std::to_string(y + 14) + " 380 20", "text_color RGBA {255 200 120 255}\nfont string {\"hm_16\"}\n" + shadow + "align digit {5}\n")));
-    return AddPage(t, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "120 110 404 " + std::to_string(y + 46), Children(rows))) }) +
-        "bgm string {\"keep\"}\n}\n");
+    // its place on the map, top right, a hall of the game's own
+    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
+    const std::string place = Node("Composite", Box("Synthesizer", "1290 40 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+        "tooltip_key string {\"Event Synthesizer: a race of your own making.\"}\n" +
+        Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
+            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+    std::string now = t;
+    if (!AddChild(now, { "TopRoot", "space" }, place) ||
+        !AddPage(now, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "120 110 404 " + std::to_string(y + 46), Children(rows))) }) +
+        "bgm string {\"keep\"}\n}\n"))
+        return false;
+    t.swap(now);
+    return true;
 }
 bool Synth(std::string& d)
 {
@@ -2266,7 +2299,15 @@ bool Synth(std::string& d)
             }
             main::sound.play("ok");
             context.closePage(SynthMenu);
-            main::game.menuPush(EventHallRoot::last_select_index.toString());
+            if (!EventData.defined("SynthEvents")) {
+                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
+            }
+            while (main::game.menuRef() != nil) { main::game.menuPop(); }
+            main::game.menuPush(TopRoot.name);
+            main::game.menuPush("Synthesizer");
+            main::game.menuPush("hall.swf");
+            main::game.menuPush("SynthEvents");
+            main::game.menuPush("0");
             start_page(context, EventCourseRoot);
             return 2;
         )"),
@@ -2278,11 +2319,33 @@ bool Synth(std::string& d)
             context.pushPage(SynthMenu);
             return 1;
         )") };
+    // the map's place, as the halls' are
+    const Lines place{
+        FunctionText("onActivate", { "context", "event", "object" }, R"(
+            if (!sureNoSuspended(context, 1)) { return 2; }
+            if (!sureNoOpenModel(context)) { return 2; }
+            if (!sureNoTestCar(context)) { return 2; }
+            if (!sureRiding(context)) { return 2; }
+            SynthMenu::vspecOpen(context);
+            return 2;
+        )"),
+        FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
     std::string now = d;
-    // in the hall's onActivate, once it has the event (event_info, slot 7) and kept its place in the list
     if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
-        !InsertText(now, "onActivate", "you cannot play GTW", 61, { { "context", 0 }, { "event_info", 7 } },
-            R"(if (event_info != nil) { if (event_info.race_code == "am_zzsynthx_0000") { if (SynthMenu::vspecOpen(context)) { return 2; } } })"))
+        !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
+            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
+        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
+            if (main::game.menuRef(1) == "SynthEvents") {
+                if (menu_mode == 0) {
+                    main::sound.play("cancel");
+                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                    TopRoot["onStart"](context);
+                    start_page(context, TopRoot);
+                    return 2;
+                }
+            }
+        )"))
         return false;
     d.swap(now);
     return true;
