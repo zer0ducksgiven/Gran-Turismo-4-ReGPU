@@ -71,6 +71,11 @@ once; any round can change its own laps or start type.
   class's own GT4 event flyer (piece/event_flyer, Flyer() in vspec_champ.cpp) with its rules over the foot, an Entry
   Rules... button, and the Season pane (season, theme, rounds, format, laps, difficulty, start type). The entry rules
   are a popup of the Arcade settings popup's look (page ChampRules) over the dimmed page.
+- **Look and motion:** behind it one of GT4's Photo Lab photographs (piece/labo_bg, the lighter nine, a class each:
+  "cb:photo"), lifted with a white wash, under smoked-glass panels; course logos sit on light cards. The page opens and
+  closes with GT4's own page change (start_page, as the map's places do); the Calendar and Side groups slide in with
+  MMoveActor, and the Entry Rules popup slides up from the foot as the Vspec car descriptions do. MMoveActor wants
+  floats: an int argument crashes it.
 - **Classes in categories:** a Category row (Open, Power, Weight, Drivetrain, Engine, Country, Era, Body Style, Special)
   narrows the Class row to its own classes. Each round shows its course's logo (piece/crs_logo from the disc), a summary
   line under the heading says what the season is, and the event page is headed by the class's short name.

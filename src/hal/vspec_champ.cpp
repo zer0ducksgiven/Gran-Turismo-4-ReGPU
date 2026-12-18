@@ -1092,6 +1092,13 @@ const char* hal::ChampCommand(const char* what)
     else if (w == "summary") // the line under the heading: what the season is
         text = std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
             std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(g_level);
+    else if (w == "photo") // the page's background: one of the Photo Lab's own dark photographs (piece/labo_bg), a class each
+    {
+        static constexpr int kBright[] = { 8, 15, 10, 11, 9, 3, 12, 5, 7 }; // (the lighter ones: the rest are near black behind the panels)
+        char name[48];
+        snprintf(name, sizeof name, "piece/labo_bg/pa_bg%02d.img", kBright[g_type % std::size(kBright)]);
+        text = name;
+    }
     else if (w == "flyer") // the class's picture: one of GT4's own event flyers (piece/event_flyer)
         text = Flyer(Types()[g_type].name);
     else if (w == "rules1")
