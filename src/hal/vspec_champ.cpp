@@ -16,6 +16,7 @@
 // The script asks through MUtility::GetFormatString("@synth", "cb:...") (gt4_vspec_synth passes those on):
 //   "cb:car|<label>|<power>|<weight>", "cb:item|Row|i", "cb:index|Row", "cb:pick|Row|i", "cb:start" ("" or why not),
 //   "cb:code" (the season's first code), "cb:note" (the page's line under the rows)
+#include <cctype>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1122,9 +1123,9 @@ const char* hal::ChampCommand(const char* what)
     else if (!w.compare(0, 3, "is|")) // whether a list of the script's is one of those
         text = !w.compare(3, 11, "ChampEvents") ? "1" : "";
     else if (!w.compare(0, 8, "isround|"))
-        text = !w.compare(8, 5, "Round") && w.size() > 13 ? "1" : "";
+        text = !w.compare(8, 5, "Round") && w.size() > 13 && isdigit(uint8_t(w[13])) ? "1" : ""; // (not "Rounds", the season's count)
     else if (!w.compare(0, 5, "wide|")) // a row whose list has courses' names
-        text = w == "wide|Theme" || w == "wide|Slot" || (!w.compare(5, 5, "Round") && w.size() > 10) ? "1" : "";
+        text = w == "wide|Theme" || w == "wide|Slot" || (!w.compare(5, 5, "Round") && w.size() > 10 && isdigit(uint8_t(w[10]))) ? "1" : "";
     else if (w == "note")
         text = g_note;
     else if (w == "prize")
