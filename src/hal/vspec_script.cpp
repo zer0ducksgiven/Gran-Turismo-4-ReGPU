@@ -2498,10 +2498,14 @@ struct ChampRow
     const char* words;
     const char* tip;
 };
-const ChampRow kChampLeft[] = { { "Slot", "Season", "Your saved seasons: each keeps its choices, its rivals and its results, to go on with later." },
+const ChampRow kChampSeason[] = { { "Slot", "Season", "Your saved seasons: each keeps its choices, its rivals and its results, to go on with later." },
     { "Theme", "Theme", "Fill the rounds from a theme, or pick each round's course yourself." },
     { "Rounds", "Rounds", "How many races the championship has." },
-    { "Round1", "1", "The course of this round: Random draws one when the season starts." }, { "Round2", "2", "The course of this round: Random draws one when the season starts." },
+    { "Format", "Format", "Championship: points over every round and a bonus. Single events: each race on its own." },
+    { "Laps", "Laps", "The laps of every race of the season." },
+    { "Level", "Difficulty", "How quick your rivals' cars and drivers are, against your car." },
+    { "Grid", "Start type", "How every race of the season starts." } };
+const ChampRow kChampRounds[] = { { "Round1", "1", "The course of this round: Random draws one when the season starts." }, { "Round2", "2", "The course of this round: Random draws one when the season starts." },
     { "Round3", "3", "The course of this round: Random draws one when the season starts." }, { "Round4", "4", "The course of this round: Random draws one when the season starts." },
     { "Round5", "5", "The course of this round: Random draws one when the season starts." }, { "Round6", "6", "The course of this round: Random draws one when the season starts." },
     { "Round7", "7", "The course of this round: Random draws one when the season starts." }, { "Round8", "8", "The course of this round: Random draws one when the season starts." },
@@ -2512,14 +2516,10 @@ const ChampRow kChampRight[] = { { "Cat", "Category", "The kind of class: power,
     { "Maker", "Maker", "Only cars of this maker may enter." }, { "Country", "Country", "Only cars from this country may enter." },
     { "Power", "Power", "The most power a car may have." }, { "Drive", "Drivetrain", "Only cars with this drivetrain may enter." },
     { "Asp", "Aspiration", "Only cars whose engine breathes this way may enter." } };
-const ChampRow kChampRaces[] = { { "Format", "Format", "Championship: points over every round and a bonus. Single events: each race on its own." },
-    { "Laps", "Laps", "The laps of every race of the season." },
-    { "Level", "Difficulty", "How quick your rivals' cars and drivers are, against your car." },
-    { "Grid", "Start type", "How every race of the season starts." } };
-constexpr int kChampLeftList = 222, kChampRightList = 166; // (a drop-down's lit bar is as wide as its list: each button is too)
-std::string ChampDrop(const ChampRow& r, int x, int y, int w)
+constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172; // (a drop-down's lit bar is as wide as its list)
+std::string ChampDrop(const ChampRow& r, int x, int y, int w, int list = 0)
 {
-    std::string d = PopupDropDown(r.name, x, y, w, w);
+    std::string d = PopupDropDown(r.name, x, y, w, list ? list : w);
     const std::string head = "has_script digit {1}\n";
     d.insert(d.find(head) + head.size(), "tooltip digit {1}\ntooltip_key string {\"" + std::string(r.tip) + "\"}\n");
     return d;
@@ -2532,6 +2532,14 @@ std::string ChampItem(const char* name, int w) // a drop-down's list line, as th
             m::Node("ColorFace", m::Name("bgi") + " visible_condition digit {8}\n visible_compare digit {8}\n" + m::Rect(-1, 0, w + 1, 24) + m::Color({ "128 128 128 222" })),
             m::Node("ImageFace", m::Name("dot") + " visible_condition digit {1}\n visible_compare digit {1}\n" + m::Rect(4, 10, 4, 4) + m::Color({ "71 71 80 255" }) + " image_path string {\"image/system/dot.png\"}\n"),
             m::Node("TextFace", m::Name("label") + m::Rect(10, 1, w - 34, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n") }));
+}
+// a popup page with the page under it dimmed, as the game's own dialogs over a busy screen
+std::string Dimmed(std::string page)
+{
+    const size_t at = page.find("Composite {");
+    if (at != std::string::npos)
+        page.insert(at, Node("ColorFace", Box("dim", "0 0 640 480", "color [1] {\nRGBA {0 0 0 140}\n}\n")));
+    return page;
 }
 bool ChampLayout(std::string& t)
 {
@@ -2551,64 +2559,75 @@ bool ChampLayout(std::string& t)
     };
     const auto rowBg = [](const std::string& name, int x, int y, int w, int h, int i) { return m::ColorFace(name.c_str(), m::Rect(x, y, w, h), { i & 1 ? "144 144 150 183" : "154 154 161 183" }); };
 
-    Lines in{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "235 235 235 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
-        m::ColorFace("ColorFace2", m::Rect(0, 400, 640, 42), { "0 0 0 0", "0 0 0 0", "0 0 0 38", "0 0 0 38" }), m::ColorFace("ColorFace0", m::Rect(0, 0, 640, 54), { "212 212 212 25" }),
-        m::ColorFace("ColorFace", m::Rect(0, 0, 640, 70), { "0 0 0 50", "0 0 0 50", "0 0 0 0", "0 0 0 0" }),
-        m::ColorFace("ColorFace3", "", { "0 0 0 101", "0 0 0 0", "212 212 212 76", "255 255 255 76" }),
-        m::Node("TextFace", m::Name("heading") + m::Rect(22, 8, 300, 36) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
-            m::Words("Championship Builder")),
-        m::Node("TextFace", m::Name("summary") + m::Rect(24, 44, 310, 20) + " text_color RGBA {60 60 66 255}\n font string {\"hm_16\"}\n align digit {3}\n scale_x digit {0.85}\n scale_y digit {0.85}\n") };
-
-    // the rounds, on the left: a theme and how many, then a course for each round
-    const int lx = 16, lw = 318, step = 24, top = 3; // (the season, the theme, the rounds; then a row a round)
-    int y = 78;
-    in.push_back(round("rounds_shadow", lx + 2, y + 2, lw, 20 + top * 26 + 10 * step + 8, "0 0 0 127"));
-    in.push_back(title("rounds", lx, y, lw, "Rounds"));
-    y += 20;
-    int i = 0;
-    for (const ChampRow& r : kChampLeft)
-    {
-        const int h = i < top ? 26 : step;
-        in.push_back(rowBg(std::string(r.name) + "_bg", lx, y, lw, h, i));
-        in.push_back(label(std::string(r.name) + "_label", lx + 8, y, i < top ? 62 : 18, h, i < top ? 3 : 5, r.words));
-        if (i >= top) // the round's course logo, the game's own (piece/crs_logo, set by the script)
-            in.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 28, y + 1, 58, h - 2) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
-        in.push_back(ChampDrop(r, lx + lw - kChampLeftList - 6, y + (h - 24) / 2, kChampLeftList));
-        y += h, i++;
-    }
-    in.push_back(rowBg("rounds_foot", lx, y, lw, 8, 1));
-    const int leftEnd = y + 8;
-
-    // the rules and the races, on the right
-    const int rx = 344, rw = 280;
-    const auto pane = [&](const char* name, const char* words, const ChampRow* rows, size_t n, int top) {
-        in.push_back(round((std::string(name) + "_shadow").c_str(), rx + 2, top + 2, rw, 20 + int(n) * 24 + 6, "0 0 0 127"));
-        in.push_back(title(name, rx, top, rw, words));
-        int yy = top + 20, k = 0;
-        for (size_t j = 0; j < n; j++, k++)
-        {
-            in.push_back(rowBg(std::string(rows[j].name) + "_bg", rx, yy, rw, 24, k));
-            in.push_back(label(std::string(rows[j].name) + "_label", rx + 8, yy, rw - kChampRightList - 14, 24, 3, rows[j].words));
-            in.push_back(ChampDrop(rows[j], rx + rw - kChampRightList - 6, yy, kChampRightList));
-            yy += 24;
-        }
-        in.push_back(rowBg((std::string(name) + "_foot").c_str(), rx, yy, rw, 6, 1));
-        return yy + 6;
+    const auto text = [](const std::string& name, int x, int y, int w, int h, int align, const char* colour, double scale, const char* font = "hm_16") {
+        return m::Node("TextFace", m::Name(name) + m::Rect(x, y, w, h) + " text_color RGBA {" + colour + "}\n font string {\"" + font + "\"}\n align digit {" + std::to_string(align) +
+            "}\n scale_x digit {" + std::to_string(scale) + "}\n scale_y digit {" + std::to_string(scale) + "}\n");
     };
-    const int rulesEnd = pane("rules", "Entry Rules", kChampRight, std::size(kChampRight), 78);
-    const int racesEnd = pane("races", "Races", kChampRaces, std::size(kChampRaces), rulesEnd + 8);
+    Lines in{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "235 235 235 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
+        m::ColorFace("ColorFace2", m::Rect(0, 400, 640, 42), { "0 0 0 0", "0 0 0 0", "0 0 0 38", "0 0 0 38" }), m::ColorFace("ColorFace0", m::Rect(0, 0, 640, 44), { "212 212 212 25" }),
+        m::ColorFace("ColorFace3", "", { "0 0 0 101", "0 0 0 0", "212 212 212 76", "255 255 255 76" }),
+        m::Node("TextFace", m::Name("heading") + m::Rect(22, 6, 300, 36) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
+            m::Words("Championship Builder")),
+        // the strip under the heading, as the event pages': what the season is, and its prizes
+        m::ColorFace("band", m::Rect(0, 46, 640, 22), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
+        text("summary", 22, 48, 318, 18, 3, "235 235 235 255", 0.85),
+        text("prize", 350, 48, 274, 18, 5, "255 210 120 255", 0.85), text("note", 350, 48, 274, 18, 5, "255 130 110 255", 0.85) };
 
-    // the season's prizes, what stops it, and Start
-    (void)racesEnd, (void)leftEnd;
-    in.push_back(m::Node("TextFace", m::Name("prize") + m::Rect(344, 50, 280, 18) + " text_color RGBA {50 50 53 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
-    in.push_back(m::Node("TextFace", m::Name("note") + m::Rect(344, 50, 280, 18) + " text_color RGBA {150 20 20 255}\n font string {\"hm_16\"}\n align digit {5}\n scale_x digit {0.85}\n scale_y digit {0.85}\n"));
-    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 14, 136)); // (in the heading's bar)
-    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 14, 136));
+    // the calendar, on the left: a row a round, its number, its course's logo and its course
+    const int lx = 16, lw = 318, step = 33, rowH = 29, top = 78;
+    in.push_back(round("rounds_shadow", lx + 2, top + 2, lw, 20 + 10 * step + 4, "0 0 0 127"));
+    in.push_back(round("rounds_back", lx, top, lw, 20 + 10 * step + 4, "60 60 66 200"));
+    in.push_back(title("rounds", lx, top, lw, "Calendar"));
+    int y = top + 22, i = 0;
+    for (const ChampRow& r : kChampRounds)
+    {
+        in.push_back(rowBg(std::string(r.name) + "_bg", lx + 2, y, lw - 4, rowH, i));
+        in.push_back(text(std::string(r.name) + "_label", lx + 6, y, 26, rowH, 4, "50 50 53 255", 1.1, "tr_30"));
+        in.back().insert(in.back().rfind('}'), m::Words(r.words));
+        in.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 32, y + 2, 58, rowH - 4) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
+        in.push_back(ChampDrop(r, lx + lw - kChampRoundDrop - 6, y + (rowH - 24) / 2, kChampRoundDrop, kChampRoundList));
+        y += step, i++;
+    }
+
+    // on the right: the class's own flyer, its rules and the button to change them, then the season
+    const int rx = 344, rw = 280, fy = 78, fh = 120;
+    in.push_back(round("flyer_shadow", rx + 3, fy + 3, rw, fh, "0 0 0 140"));
+    in.push_back(m::Node("ImageFace", m::Name("flyer") + m::Rect(rx, fy, rw, fh) + m::Color({ "255 255 255 255" })));
+    in.push_back(m::ColorFace("flyer_band", m::Rect(rx, fy + fh - 34, rw, 34), { "0 0 0 60", "0 0 0 60", "0 0 0 190", "0 0 0 190" }));
+    in.push_back(text("rules1", rx + 8, fy + fh - 33, rw - 16, 17, 3, "255 255 255 255", 0.85));
+    in.push_back(text("rules2", rx + 8, fy + fh - 17, rw - 16, 16, 3, "205 205 210 255", 0.7));
+    in.push_back(m::Button("Rules", "Entry Rules...", "The class of cars and the other rules for entering: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 6, rw));
+    const int sy = fy + fh + 46;
+    in.push_back(round("season_shadow", rx + 2, sy + 2, rw, 20 + int(std::size(kChampSeason)) * 24 + 4, "0 0 0 127"));
+    in.push_back(title("season", rx, sy, rw, "Season"));
+    int yy = sy + 20, k = 0;
+    for (const ChampRow& r : kChampSeason)
+    {
+        in.push_back(rowBg(std::string(r.name) + "_bg", rx, yy, rw, 24, k++));
+        in.push_back(label(std::string(r.name) + "_label", rx + 8, yy, rw - kChampSeasonDrop - 14, 24, 3, r.words));
+        in.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 6, yy, kChampSeasonDrop));
+        yy += 24;
+    }
+    in.push_back(rowBg("season_foot", rx, yy, rw, 4, 1));
+
+    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 8, 136)); // (in the heading's bar)
+    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 8, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
-            m::Children({ ChampItem("Item", kChampRightList), ChampItem("MidItem", kChampLeftList), ChampItem("WideItem", kChampLeftList) })),
+            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList) })),
         m::Node("Composite", m::Name("ToolTip") + m::Rect(0, 438, 640, 42) +
             m::Children({ m::ColorFace("bg", "", { "0 0 0 255" }), m::Node("ToolTipFace", m::Name("tip") + m::Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {1.15}\n scale_y digit {1.15}\n") })) };
+
+    // the entry rules: a popup of the game's own over the page
+    Lines rules{ Node("ColorFace", Box("solid", "0 20 336 " + std::to_string(30 * int(std::size(kChampRight)) + 8), "color [1] {\nRGBA {112 112 118 255}\n}\n")) };
+    int ry = 24;
+    for (const ChampRow& r : kChampRight)
+    {
+        rules.push_back(PopupGrey((std::string(r.name) + "_bg").c_str(), "0 " + std::to_string(ry) + " 336 30"));
+        rules.push_back(PopupText((std::string(r.name) + "_label").c_str(), "6 " + std::to_string(ry + 7) + " 98 17", "3", r.words));
+        rules.push_back(PopupDropDown(r.name, 110, ry + 3, kDropWidth, kDropWidth));
+        ry += 30;
+    }
 
     // its place on the map, under the Event Synthesizer's
     const std::string model = "model_set_path string {\"image/gtmode/map/hall_2.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
@@ -2620,7 +2639,8 @@ bool ChampLayout(std::string& t)
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
-        !AddPage(now, "RootWindow {\nname string {\"ChampMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n"))
+        !AddPage(now, "RootWindow {\nname string {\"ChampMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n") ||
+        !AddPage(now, Dimmed(PopupPage("ChampRules", 151, 50, "Entry Rules", std::move(rules), ry, "Done", "OK", true))))
         return false;
     t.swap(now);
     return true;
@@ -2663,7 +2683,7 @@ bool Champ(std::string& d)
             t = main::menu::MUtility::GetFormatString("@synth", "cb:item|" + name + "|0");
             while (t != "") {
                 item = hidden::Item.doCopy();
-                if (wide == "1") { item = hidden::MidItem.doCopy(); }
+                if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { item = hidden::WideItem.doCopy(); }
                 item["label"].text = vspecItem(context, name, t);
                 item["label"].adjustScale();
                 vbox.appendChild(context, item);
@@ -2704,28 +2724,37 @@ bool Champ(std::string& d)
         )"),
         FunctionText("vspecShow", { "context", "skip" }, R"(
             vspecRounds(context, skip);
-            if (skip != "Cat") { vspecFill(context, "Cat"); }
-            if (skip != "Type") { vspecFill(context, "Type"); }
             if (skip != "Format") { vspecFill(context, "Format"); }
-            if (skip != "Era") { vspecFill(context, "Era"); }
-            if (skip != "Maker") { vspecFill(context, "Maker"); }
-            if (skip != "Country") { vspecFill(context, "Country"); }
-            if (skip != "Power") { vspecFill(context, "Power"); }
-            if (skip != "Drive") { vspecFill(context, "Drive"); }
-            if (skip != "Asp") { vspecFill(context, "Asp"); }
             if (skip != "Laps") { vspecFill(context, "Laps"); }
             if (skip != "Level") { vspecFill(context, "Level"); }
             if (skip != "Grid") { vspecFill(context, "Grid"); }
             Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
+            Pane::prize.adjustScale();
             Pane::summary.text = main::menu::MUtility::GetFormatString("@synth", "cb:summary");
             Pane::summary.adjustScale();
             Pane::Continue.visible = main::menu::MUtility::GetFormatString("@synth", "cb:begun") == "1";
+            vspecRules(context);
+        )"),
+        FunctionText("vspecRules", { "context" }, R"(
+            flyer = main::menu::MUtility::GetFormatString("@synth", "cb:flyer");
+            Pane::flyer.from_disk = 1;
+            Pane::flyer.cache = 0;
+            Pane::flyer.image_path = "piece/event_flyer/" + flyer + ".img";
+            Pane::flyer.doInitialize(context);
+            Pane::rules1.text = main::menu::MUtility::GetFormatString("@synth", "cb:rules1");
+            Pane::rules1.adjustScale();
+            rules = main::menu::MUtility::GetFormatString("@synth", "cb:rules2");
+            maker = main::menu::MUtility::GetFormatString("@synth", "cb:index|Maker");
+            if (maker != "0") {
+                rules = vspecItem(context, "Maker", main::menu::MUtility::GetFormatString("@synth", "cb:item|Maker|" + maker)) + " only.  " + rules;
+            }
+            Pane::rules2.text = rules;
+            Pane::rules2.adjustScale();
         )"),
         FunctionText("vspecPick", { "context", "name", "index" }, R"(
             main::menu::MUtility::GetFormatString("@synth", "cb:pick|" + name + "|" + index.toString());
             Pane::note.text = "";
             if (name == "Slot") { vspecShow(context, name); return 0; }
-            if (name == "Cat") { vspecFill(context, "Type"); }
             if (name == "Theme") { vspecRounds(context, name); }
             if (name == "Rounds") { vspecRounds(context, name); }
             if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { vspecFill(context, "Theme"); vspecLogo(context, name); }
@@ -2735,6 +2764,12 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
+            if (name == "Rules") {
+                main::sound.play("ok");
+                Pane::note.text = "";
+                context.pushPage(ChampRules);
+                return 2;
+            }
             why = "-";
             if (name == "Start") { why = main::menu::MUtility::GetFormatString("@synth", "cb:start"); }
             if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
@@ -2783,12 +2818,70 @@ bool Champ(std::string& d)
     std::string now = d;
     if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
         return false;
-    std::vector<const char*> names;
-    for (const ChampRow& row : kChampLeft)
-        names.push_back(row.name);
+    // the entry rules' popup
+    const Lines rules{
+        FunctionText("onInitialize", { "context" }, R"(
+            vspecShow(context);
+            ChampRules.setFocus(Pane::Type);
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            context.closePage(ChampRules);
+            ChampMenu::vspecShow(context, "");
+            return 2;
+        )"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            if (event.widget.name != "Done") { return 0; }
+            main::sound.play("ok");
+            context.closePage(ChampRules);
+            ChampMenu::vspecShow(context, "");
+            return 2;
+        )"),
+        FunctionText("vspecFill", { "context", "name" }, R"(
+            om = Pane[name];
+            vbox = om["popup"]["vbox"];
+            vbox.clearWindow(context);
+            cur = main::menu::MUtility::GetFormatString("@synth", "cb:index|" + name);
+            index = 0;
+            i = 0;
+            t = main::menu::MUtility::GetFormatString("@synth", "cb:item|" + name + "|0");
+            while (t != "") {
+                item = hidden::Item.doCopy();
+                item["label"].text = ChampMenu::vspecItem(context, name, t);
+                item["label"].adjustScale();
+                vbox.appendChild(context, item);
+                if (i.toString() == cur) { index = i; }
+                i = i + 1;
+                t = main::menu::MUtility::GetFormatString("@synth", "cb:item|" + name + "|" + i.toString());
+            }
+            om.applyAppend(context);
+            om.setIndex(context, index);
+        )"),
+        FunctionText("vspecShow", { "context" }, R"(
+            vspecFill(context, "Cat");
+            vspecFill(context, "Type");
+            vspecFill(context, "Era");
+            vspecFill(context, "Maker");
+            vspecFill(context, "Country");
+            vspecFill(context, "Power");
+            vspecFill(context, "Drive");
+            vspecFill(context, "Asp");
+        )"),
+        FunctionText("vspecPick", { "context", "name", "index" }, R"(
+            main::menu::MUtility::GetFormatString("@synth", "cb:pick|" + name + "|" + index.toString());
+            if (name == "Cat") { vspecFill(context, "Type"); }
+        )") };
+    if (!AddFunctions(now, { "GTmodeProject", "ChampRules" }, rules, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
     for (const ChampRow& row : kChampRight)
+        if (!AddFunctions(now, { "GTmodeProject", "ChampRules", "Pane", row.name },
+                { FunctionText("onValueChanged", { "context", "index" }, (std::string("ChampRules::vspecPick(context, \"") + row.name + "\", index);").c_str()) }, true,
+                { "GTmodeProject", "WheelPopup" }))
+            return false;
+    std::vector<const char*> names;
+    for (const ChampRow& row : kChampSeason)
         names.push_back(row.name);
-    for (const ChampRow& row : kChampRaces)
+    for (const ChampRow& row : kChampRounds)
         names.push_back(row.name);
     for (const char* name : names)
         if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", name },

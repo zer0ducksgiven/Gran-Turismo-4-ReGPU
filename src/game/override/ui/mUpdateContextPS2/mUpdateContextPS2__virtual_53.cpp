@@ -27,7 +27,7 @@ extern "C" void mUpdateContextPS2__virtual_53(void *self, Str *a, Str *b) {
     const char *project = c_str(a);
     if (!strcmp(page, "ChampMenu"))
         project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder, a whole screen in the option pages' look */
-    else if (!strcmp(page, "QuickMenu") || !strcmp(page, "SynthMenu"))
+    else if (!strcmp(page, "QuickMenu") || !strcmp(page, "SynthMenu") || !strcmp(page, "ChampRules"))
         project = "/projects/arcade", page = "SettingPopup"; /* Vspec: our pages (src/hal/vspec_script.cpp) are drawn with the Arcade settings popup's pictures */
     func_0057DA20(buf, D_00697AA0, project, middle, page);
     func_0048F320(obj, buf);

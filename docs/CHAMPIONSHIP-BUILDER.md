@@ -66,6 +66,11 @@ once; any round can change its own laps or start type.
   Difficulty, Start type). Continue and New Season sit in the heading's bar with the prize line under them.
 - **Format:** Championship (GT4's points, the season's bonus of half a win per round) or Single events (each race on its
   own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus).
+- **Layout (after GT4's event pages):** a dark strip under the heading with the season's summary and prize; the
+  Calendar on the left, a 30-high row a round with its number, its course's logo and its course; on the right the
+  class's own GT4 event flyer (piece/event_flyer, Flyer() in vspec_champ.cpp) with its rules over the foot, an Entry
+  Rules... button, and the Season pane (season, theme, rounds, format, laps, difficulty, start type). The entry rules
+  are a popup of the Arcade settings popup's look (page ChampRules) over the dimmed page.
 - **Classes in categories:** a Category row (Open, Power, Weight, Drivetrain, Engine, Country, Era, Body Style, Special)
   narrows the Class row to its own classes. Each round shows its course's logo (piece/crs_logo from the disc), a summary
   line under the heading says what the season is, and the event page is headed by the class's short name.

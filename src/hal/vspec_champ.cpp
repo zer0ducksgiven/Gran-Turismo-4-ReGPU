@@ -233,6 +233,24 @@ struct EventType
     bool lemons = false;  // the player's car: high mileage and a tired engine (the rivals: road cars, picked a little slower)
     int cat = 0;          // its category (kCategories)
 };
+// a class's picture, GT4's own flyer for its nearest event
+const char* Flyer(const std::string& name)
+{
+    static const std::pair<const char*, const char*> kFlyers[] = { { "Any car", "pr_gtworld" }, { "Under 100", "am_sunday" }, { "Under 150", "pr_clubman" },
+        { "Under 200", "s_jprjp_compact" }, { "Under 250", "pr_compact" }, { "Under 300", "ex_roadgoing" }, { "Under 400", "ex_gtallstar" }, { "Supercars", "pr_supercar" },
+        { "Lightweights", "s_eurbritish_light" }, { "Heavyweights", "ex_premium" }, { "FF", "am_ff" }, { "FR", "am_fr" }, { "MR", "am_mr" }, { "RR", "pr_boxer" },
+        { "4WD", "am_4wd" }, { "Turbo", "pr_turbo" }, { "Natural", "pr_na" }, { "Supercharged", "pr_tuning" }, { "Japanese 90s", "s_jp_nissan_gtr" },
+        { "Japanese", "s_jprjapan" }, { "American", "s_usrusa" }, { "British", "s_eurbritish_gt" }, { "German", "s_eurdeu_touring" }, { "French", "s_eurfrench" },
+        { "Italian", "s_euritaly" }, { "European", "s_eureurope" }, { "Australian", "s_usrmuscle" }, { "Classics", "pr_classic" }, { "1970s", "s_jprjp_70" },
+        { "1980s", "s_jprjp_80" }, { "1990s", "s_jprjp_90" }, { "2000s", "ex_dream" }, { "Kei", "am_kcar" }, { "Hot Hatches", "s_eureuro_hatch" },
+        { "Saloons", "s_eurschvartz_a" }, { "Wagons", "ex_wind" }, { "Open-Top", "am_spider" }, { "Muscle", "s_usrmuscle_old" }, { "Trucks", "am_pickup" },
+        { "Pickup", "am_pickup" }, { "Vans", "s_jp_suzuki_k" }, { "Concept", "s_jp_suzuki_concept" }, { "Rally", "rh_yosemite_e" }, { "Road Cars", "ex_roadgoing" },
+        { "Race Cars", "ex_formula" }, { "Lemons", "s_eureuro_classic" } };
+    for (const auto& [start, flyer] : kFlyers)
+        if (!name.compare(0, strlen(start), start))
+            return flyer;
+    return "pr_gtworld";
+}
 const char* const kCategories[] = { "Open", "Power", "Weight", "Drivetrain", "Engine", "Country", "Era", "Body Style", "Special" };
 const std::vector<EventType>& Types()
 {
@@ -1073,6 +1091,23 @@ const char* hal::ChampCommand(const char* what)
     else if (w == "summary") // the line under the heading: what the season is
         text = std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
             std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(g_level);
+    else if (w == "flyer") // the class's picture: one of GT4's own event flyers (piece/event_flyer)
+        text = Flyer(Types()[g_type].name);
+    else if (w == "rules1")
+        text = std::string(Types()[g_type].name) + "   (" + kCategories[Types()[g_type].cat] + ")";
+    else if (w == "rules2") // the other rules that are set, or that there are none
+    {
+        text.clear();
+        for (const auto& [row, words] : { std::pair{ "Era", "Years" }, { "Country", "From" }, { "Power", "Power" }, { "Drive", "Drivetrain" }, { "Asp", "Engine" } })
+        {
+            const std::vector<std::string> list = Items(row);
+            const int i = Index(row);
+            if (i > 0 && i < int(list.size()))
+                text += std::string(text.empty() ? "" : ",  ") + words + ": " + list[i];
+        }
+        if (text.empty())
+            text = "No other rules: press Entry Rules to add some.";
+    }
     else if (w == "title")
     {
         // the class's own short name ("Lemons", "Classics"): a longer heading runs under the money bar
