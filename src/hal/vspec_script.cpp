@@ -1291,8 +1291,14 @@ bool SynthTitle(std::string& d)
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f))
         return false;
     const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
-    return at < f.list.size() && InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); })");
+    if (at >= f.list.size() || !InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
+        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); })"))
+        return false;
+    // and no borrowed Sunday Cup flyer (FG1::flyer, the hall event's picture), hidden at the function's end
+    if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
+        return false;
+    return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
+        if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; })");
 }
 bool HomeCarLayout(std::string& t)
 {
