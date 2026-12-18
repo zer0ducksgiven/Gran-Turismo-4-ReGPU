@@ -1141,6 +1141,46 @@ const char* hal::ChampCommand(const char* what)
         text = atoi(w.c_str() + 11) >= 1 && atoi(w.c_str() + 11) <= g_rounds ? "1" : "";
     else if (w == "list") // the script's list for the season's championship or events
         text = g_season.rounds ? "ChampEvents" + std::string(g_season.format ? "E" : "") + std::to_string(g_season.rounds) : "";
+    else if (!w.compare(0, 4, "nav|")) // the d-pad on the builder's page: nav|<focused>|<l r u d> -> "C:Round3", "S:Laps", "P:Start", or "" (not ours)
+    {
+        // two columns, as laid out in ChampLayout: the calendar's rounds, and New Season, Entry Rules and the season's rows on
+        // the right; left and right go across to the button at the nearest height. (The game's own moves go by distance, so
+        // from most of the right column they never reached the calendar.)
+        const size_t bar = w.find('|', 4);
+        const std::string from = w.substr(4, bar == std::string::npos ? std::string::npos : bar - 4);
+        const char dir = bar == std::string::npos ? 0 : w[bar + 1];
+        struct Spot { std::string name; int y; };
+        std::vector<Spot> cal, side;
+        for (int r = 0; r < g_rounds; r++)
+            cal.push_back({ "C:Round" + std::to_string(r + 1), 78 + 20 + r * 35 + 16 });
+        side.push_back({ "P:Start", 24 });
+        side.push_back({ "S:Rules", 78 + 120 + 6 + 16 });
+        const char* rows[] = { "Slot", "Theme", "Rounds", "Format", "Laps", "Level", "Grid" };
+        for (int i = 0; i < int(std::size(rows)); i++)
+            side.push_back({ std::string("S:") + rows[i], 78 + 120 + 46 + 20 + i * 24 + 12 });
+        const auto find = [&](const std::vector<Spot>& v) {
+            for (size_t i = 0; i < v.size(); i++)
+                if (v[i].name.substr(2) == from)
+                    return int(i);
+            return -1;
+        };
+        const auto nearest = [](const std::vector<Spot>& v, int y) {
+            size_t best = 0;
+            for (size_t i = 1; i < v.size(); i++)
+                if (abs(v[i].y - y) < abs(v[best].y - y))
+                    best = i;
+            return v[best].name;
+        };
+        const int c = find(cal), sd = find(side);
+        text.clear();
+        if (from == "Continue")
+            text = dir == 'r' ? "P:Start" : dir == 'd' ? "S:Rules" : dir == 'l' && !cal.empty() ? cal[0].name : "-";
+        else if (c >= 0)
+            text = dir == 'u' ? (c > 0 ? cal[c - 1].name : "-") : dir == 'd' ? (c + 1 < int(cal.size()) ? cal[c + 1].name : "-") : dir == 'r' ? nearest(side, cal[c].y) : "-";
+        else if (sd >= 0)
+            text = dir == 'u' ? (sd > 0 ? side[sd - 1].name : "-") : dir == 'd' ? (sd + 1 < int(side.size()) ? side[sd + 1].name : "-")
+                : dir == 'l' ? (from == "Start" && g_season.rounds ? "P:Continue" : cal.empty() ? "-" : nearest(cal, side[sd].y)) : "-";
+    }
     else if (!w.compare(0, 4, "log|")) // a line for the log, from the script
     {
         Log("champ: %s", w.c_str() + 4);

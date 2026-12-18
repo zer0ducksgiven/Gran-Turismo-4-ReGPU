@@ -2708,6 +2708,30 @@ bool Champ(std::string& d)
             return 2;
         )"),
         FunctionText("onKeyPress", { "context", "event" }, R"(
+            d = "";
+            if (event.keysym == 65361) { d = "l"; }
+            if (event.keysym == 65363) { d = "r"; }
+            if (event.keysym == 65362) { d = "u"; }
+            if (event.keysym == 65364) { d = "d"; }
+            if (d != "") {
+                w = ChampMenu.getFocusedWidget();
+                if (w == nil) { return 0; }
+                t = main::menu::MUtility::GetFormatString("@synth", "cb:nav|" + w.name + "|" + d);
+                if (t == "") { return 0; }
+                if (t == "-") { return 2; }
+                main::sound.play("cursor");
+                p = t.substr(0, 1);
+                t = t.substr(2);
+                if (p == "C") { ChampMenu.setFocus(Pane::Cal[t]); }
+                if (p == "S") { ChampMenu.setFocus(Pane::Side[t]); }
+                if (p == "P") {
+                    if (t == "Continue") {
+                        if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); }
+                    }
+                    if (t == "Start") { ChampMenu.setFocus(Pane::Start); }
+                }
+                return 2;
+            }
             if (event.keysym != 65490) { return 0; }
             w = ChampMenu.getFocusedWidget();
             if (w == nil) { return 0; }
