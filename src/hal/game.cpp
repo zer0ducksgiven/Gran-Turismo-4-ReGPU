@@ -10,6 +10,7 @@
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
 #include "hal/mod_events.h"
+#include "hal/vspec.h"
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -557,7 +558,11 @@ static int RaceOption(const char* variable, uint32_t setting)
     DWORD n = GetEnvironmentVariableA(variable, num, sizeof num);
     return n > 0 && n < sizeof num ? atoi(num) : int(setting);
 }
-extern "C" int gt4_start_type(void) { return RaceOption("GT4_START_TYPE", GetSettings().startType); }
+extern "C" int gt4_start_type(void)
+{
+    const int synth = hal::SynthStartType(); // (the Event Synthesizer's race starts as its page says, or as the option does)
+    return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
+}
 extern "C" int gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
 extern "C" int gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
 

@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <atomic>
 #include <mutex>
 #include <random>
 #include <string>
@@ -44,12 +45,14 @@ std::map<std::string, uint32_t> g_enemies, g_courses; // ENEMY_CARS and COURSE k
 // the choices: course 0 random, else 1 + its place in kSynthCourses
 int g_course = 0, g_laps = 3, g_level = 5;
 bool g_mixed = false;
+int g_grid = 0; // how the race starts: 0 as the Options screen says, 1 rolling, 2 standing (GT4_START_* in race_options.h)
 std::string g_car;
 int g_power = 0, g_weight = 0;
 
 // the race as started
 int g_raced = -1; // its course's place in kSynthCourses
-int g_racedLaps = 0, g_racedLevel = 0;
+int g_racedLaps = 0, g_racedLevel = 0, g_racedGrid = 0;
+std::atomic<bool> g_live{ false }; // the last race row the game read was ours
 std::vector<uint32_t> g_pool;
 
 const SynthCar* Car(const std::string& label)
@@ -73,6 +76,8 @@ std::string Text(const std::string& what)
         return snprintf(b, sizeof b, "%d", g_level), b;
     if (what == "Field")
         return g_mixed ? "Any class" : "Like your car";
+    if (what == "Grid")
+        return g_grid == 1 ? "Rolling" : g_grid == 2 ? "Standing" : "As in Options";
     return {};
 }
 
@@ -87,6 +92,8 @@ void Change(const std::string& what, int by)
         g_level = g_level + by < 1 ? 10 : g_level + by > 10 ? 1 : g_level + by;
     else if (what == "Field")
         g_mixed = !g_mixed;
+    else if (what == "Grid")
+        g_grid = (g_grid + by + 3) % 3;
 }
 
 // The choices are kept from one game to the next in synth.ini, beside the memory cards (written at each Start)
@@ -123,13 +130,16 @@ void LoadChoices()
             g_level = atoi(value.c_str());
         if (key == "opponents")
             g_mixed = value == "any";
+        if (key == "start")
+            g_grid = value == "rolling" ? 1 : value == "standing" ? 2 : 0;
         line = end + strspn(end, "\r\n");
     }
 }
 void SaveChoices()
 {
     const std::string text = "; The Event Synthesizer's last choices\r\ncourse=" + std::string(g_course ? kSynthCourses[g_course - 1].course : "random") +
-        "\r\nlaps=" + std::to_string(g_laps) + "\r\nlevel=" + std::to_string(g_level) + "\r\nopponents=" + (g_mixed ? "any" : "like") + "\r\n";
+        "\r\nlaps=" + std::to_string(g_laps) + "\r\nlevel=" + std::to_string(g_level) + "\r\nopponents=" + (g_mixed ? "any" : "like") +
+        "\r\nstart=" + (g_grid == 1 ? "rolling" : g_grid == 2 ? "standing" : "options") + "\r\n";
     const HANDLE f = CreateFileW(ChoicesFile().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return;
@@ -181,7 +191,7 @@ std::string Start()
         g_pool.push_back(n.second);
 
     SaveChoices();
-    g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level; // (a drag race is one run down the strip)
+    g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level, g_racedGrid = g_grid; // (a drag race is one run down the strip)
     Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_racedLaps, g_level,
         g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
     return {};
@@ -205,7 +215,8 @@ void hal::SynthStart()
 
 bool hal::SynthRow(uint32_t key, void* row)
 {
-    if (!g_key || key != g_key)
+    g_live = g_key && key == g_key;
+    if (!g_live)
         return false;
     std::lock_guard guard(g_lock);
     if (g_raced < 0)
@@ -233,6 +244,11 @@ bool hal::SynthRow(uint32_t key, void* row)
     }
     memcpy(r + 0x2C, &none, 2); // no bonus
     return true;
+}
+
+int hal::SynthStartType()
+{
+    return g_live && g_raced >= 0 ? g_racedGrid : -1;
 }
 
 int hal::SynthPool(uint32_t key, void* to)

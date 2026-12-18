@@ -2210,7 +2210,7 @@ bool QuickMenu(std::string& d)
 // Quick Menu's look. Left and right (or Cross) change a row; Start goes to the event's page as a hall's OK does, with the race
 // as chosen. Its event is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its
 // page goes to the map.
-const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Start", "Start" } };
+const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Grid", "Start type" }, { "Start", "Start" } };
 bool SynthLayout(std::string& t)
 {
     const std::string shadow = "shadow digit {2}\nshadow_color RGBA {0 0 0 153}\n";
@@ -2271,6 +2271,8 @@ bool Synth(std::string& d)
             Pane::Laps::value.text = main::menu::MUtility::GetFormatString("@synth", "Laps");
             Pane::Level::value.text = main::menu::MUtility::GetFormatString("@synth", "Level") + " / 10";
             Pane::Field::value.text = main::menu::MUtility::GetFormatString("@synth", "Field");
+            Pane::Grid::value.text = main::menu::MUtility::GetFormatString("@synth", "Grid");
+            if (course == "lasvegas") { Pane::Grid::value.text = "Standing"; }
             if (course == "lasvegas") { Pane::Laps::value.text = "1: a drag race"; }
         )"),
         FunctionText("vspecChange", { "context", "name", "way" }, R"(

@@ -39,4 +39,6 @@ uint32_t VspecLapMetres(const char* course);
 void SynthStart();
 bool SynthRow(uint32_t key, void* row);
 int SynthPool(uint32_t key, void* to);
+// The start the player chose for the Synthesizer's race (GT4_START_*), when the race being set up is it; else -1
+int SynthStartType();
 }
