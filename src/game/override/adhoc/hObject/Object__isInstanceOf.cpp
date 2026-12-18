@@ -25,7 +25,7 @@ extern "C" void func_003285F8(s32);
 extern "C" void func_002FC870(void *, s32);
 extern "C" void func_002F2A08(void *, s32);
 
-extern "C" void adhoc__global_0083F758(s32 *arg0, void *arg1, s32 arg2, char **arg3) {
+extern "C" void Object__isInstanceOf(s32 *arg0, void *arg1, s32 arg2, char **arg3) {
     s32 buf0[4];
     s32 buf1[4];
     s32 v_s1;

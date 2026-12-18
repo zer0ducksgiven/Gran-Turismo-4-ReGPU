@@ -23,26 +23,26 @@ extern "C" void func_003285F8(s32);
 extern "C" void func_0020D1B8(void *, s32);
 extern "C" void func_002F9B38(void *, s32);
 
-extern "C" void MFunctionEvent__global_0082AFC8(s32 *arg0) {
-    s32 buf0[4 * 2]; /* one buffer: the decomp split it into 2 pieces */
+extern "C" void MFunctionEvent__script_new(s32 *result) {
+    s32 temporaryHandle[4 * 2]; /* one buffer: the decomp split it into 2 pieces */
     s32 buf2[4];
     s32 *p_s2;
-    s32 newVal;
-    s32 oldVal;
+    s32 newObject;
+    s32 oldObject;
     p_s2 = buf2;
     func_002FA120(p_s2);
-    func_0020D738(buf0, p_s2, 0);
-    if (arg0 != buf0) {
-        newVal = buf0[0];
-        if (newVal != 0) {
-            func_003285A8(newVal);
+    func_0020D738(temporaryHandle, p_s2, 0);
+    if (result != temporaryHandle) {
+        newObject = temporaryHandle[0];
+        if (newObject != 0) {
+            func_003285A8(newObject);
         }
-        oldVal = *arg0;
-        if (oldVal != 0) {
-            func_003285F8(oldVal);
+        oldObject = *result;
+        if (oldObject != 0) {
+            func_003285F8(oldObject);
         }
-        *arg0 = newVal;
+        *result = newObject;
     }
-    func_0020D1B8(buf0, 0x2);
+    func_0020D1B8(temporaryHandle, 0x2);
     func_002F9B38(p_s2, 0x2);
 }
