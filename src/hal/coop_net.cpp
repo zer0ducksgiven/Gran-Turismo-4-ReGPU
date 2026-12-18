@@ -1436,6 +1436,27 @@ static Crowd Gathered()
     return c;
 }
 
+// (g.m held) a guest's view of the starter's wait, as Gathered works it out there: whom it waits for once its Start is
+// pressed (its round then is its last agreed one, go), 0 before that
+static unsigned StarterWaits()
+{
+    const StatusMsg& s = g.p[g.starter].st;
+    if (!Alive(g.starter) || !s.invite || s.invite != g.mine.joined || s.want <= s.go)
+        return 0;
+    unsigned late = 0;
+    for (int i = 0; i < kSeats; i++)
+    {
+        const StatusMsg& t = g.p[i].st;
+        if (i == g.seat || i == g.starter || !Alive(i))
+            continue;
+        if (t.joined == s.invite && (!s.closed || (s.who >> i & 1)))
+            late |= unsigned(t.want <= s.go) << i;
+        else if (!s.closed && t.joined != s.invite && t.declined[g.starter] != s.invite && !t.busy)
+            late |= 1u << i;
+    }
+    return late;
+}
+
 // Start was pressed on the event's page; asked again each frame until it is not 0: 1 a shared race, 2 alone, 3 back to the menus
 extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
 {
@@ -2038,12 +2059,16 @@ bool CoopShow(CoopView& v)
     if (from >= 0 && g.invitedId != g.p[from].st.invite)
         g.invitedId = g.p[from].st.invite, g.invitedAt = now;
     const Crowd crowd = Gathered();
-    if (from >= 0 && v.notice.empty() && now - g.invitedAt < 8 * 3000)
+    if (from >= 0 && v.notice.empty() && (now - g.invitedAt) % (30 * 3000) < 8 * 3000) // (again every 30 s till answered)
         v.notice = Name(from) + " Invites You to " + (!g.eventName.empty() && g.eventRace == g.p[from].st.race ? g.eventName : "a Race") + ", Press Select";
     else if (g.waiting && g.mine.joined)
-        v.notice = "Waiting for " + Name(g.starter) + " to Start   Circle: Leave";
+    {
+        const unsigned late = StarterWaits();
+        v.notice = (late ? Name(g.starter) + " Is Waiting for " + Few(late) : "Waiting for " + Name(g.starter) + " to Start") + "   Circle: Leave";
+    }
     else if (g.waiting && crowd.Late())
-        v.notice = "Waiting for " + Few(crowd.Late()) + (crowd.Late() == crowd.asked && Count(crowd.asked) == 1 ? "'s Answer" : "") + (crowd.ready ? "   Cross: Start Now" : "   Cross: Start Alone");
+        v.notice = "Waiting for " + Few(crowd.Late()) + (crowd.Late() != crowd.asked ? "" : Count(crowd.asked) == 1 ? "'s Answer" : " to Answer") +
+                   (crowd.ready ? "   Cross: Start Now" : "   Cross: Start Alone");
     if (!menu)
         return !v.notice.empty();
     if (!friends && g.room)

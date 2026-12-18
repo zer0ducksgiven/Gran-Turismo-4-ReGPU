@@ -621,7 +621,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             const uint32_t a = g_anchorXY;
             const int dx = int16_t(xy & 0xFFFF) - int16_t(a & 0xFFFF), dy = int16_t(xy >> 16) - int16_t(a >> 16);
             if (std::abs(dx) + std::abs(dy) >= 8)
-                g_toastUntil = GetTickCount64() + 2500;
+                g_toastUntil = GetTickCount64() + 2500, g_anchorXY = xy; // (and again only after as big a move)
         }
         return 0;
     }
@@ -871,7 +871,8 @@ void PresenterKeyInput()
         Log("presenter: a key or pad button hands the menus back from the mouse");
     }
 }
-bool PresenterMouseToast() { return !g_mouseMode && GetTickCount64() < g_toastUntil; }
+bool DrivingNow(); // (hal/iop_pad.cpp: a race is being driven: no menus to hand to the mouse)
+bool PresenterMouseToast() { return !g_mouseMode && GetTickCount64() < g_toastUntil && !DrivingNow(); }
 extern "C" int GT4_GAME_ABI gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
 // The pointer shows on every screen while the mouse is in use (from a confirming click until a key is pressed).
 extern "C" int GT4_GAME_ABI gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }

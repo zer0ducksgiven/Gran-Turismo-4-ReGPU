@@ -268,13 +268,15 @@ void CoopArt()
     Pictures page, cursor;
     const std::vector<uint8_t> option = DiscVolumeUnpacked("projects/option/US/RaceRoot.gpb"), keys = DiscVolumeUnpacked("projects/labomode/US/EntryRoot.gpb"),
                                entry = DiscVolumeUnpacked("projects/gtmode/US/CourseEntryRoot.gpb"), pointer = DiscVolumeUnpacked("projects/cursor/US/CursorRoot.gpb"),
-                               labo = DiscVolumeUnpacked("projects/labomode/labomode.mproject");
+                               labo = DiscVolumeUnpacked("projects/labomode/labomode.mproject"),
+                               own = DiscVolumeUnpacked("projects/gtmode/US/Template.gpb");
     const std::string text(labo.begin(), labo.end());
     g_keyboard = Cut(text, "Composite", "Keyboard", text.find("name string {\"EntryRoot\"}"));
     Swap(g_keyboard, "name string {\"name\"}", "name string {\"what\"}"); // (a widget's `name` is its own)
     Swap(g_keyboard, "key string {\"ENTER NAME\"}", "text string {\" \"}");
     Swap(g_keyboard, "key string {\"backspace\"}", "text string {\"Back\"}");
     Swap(g_keyboard, "key string {\"enter\"}", "text string {\"Enter\"}");
+    Unpack(own, page); // (the disc's own pictures first: the top bar's shade and credits coin are among them)
     if (!g_keyboard.empty() && Unpack(option, page) && Unpack(keys, page) && Unpack(entry, page, "image/gtmode/course/icon_freerun.png"))
         hal::DiscModsMade("projects/gtmode/US/Template.gpb", Pack(std::move(page))), g_art = true;
     if (Unpack(pointer, cursor))
