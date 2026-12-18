@@ -838,6 +838,37 @@ void UseSlot(int slot)
     SaveChoices();
 }
 
+// whether a car can race the season as chosen: "" when it can, else why not (power in the script's HP, km, oil life)
+std::string CarProblem(const std::string& car, int hp, int weight, double km, double oil)
+{
+    // the player's car keeps the rules GT4's row cannot ask (the maker, the most power) and, for a clear word now, the rest
+    const auto mine = g_facts.find(car);
+    const int ps = int(std::lround(hp / 0.98632));
+    if (mine == g_facts.end())
+        return "Your car is not known here";
+    const SynthCar* known = nullptr;
+    for (const SynthCar& c : kSynthCars)
+        if (car == c.car)
+            known = &c;
+    const bool race = known && known->race;
+    const EventType& type = Types()[g_type];
+    if (!Keeps(car, mine->second, ps, weight, race))
+        return KeepsType(type, car, mine->second, ps, weight, race) ? "Your car does not keep the rules" : std::string("Your car is not one for ") + type.name;
+    if (type.lemons && km < kLemonKm)
+        return "A lemon has done 50,000 km or more: yours has " + std::to_string(int(km)) + " km";
+    if (type.lemons && oil > kLemonOil)
+        return "A lemon's engine is tired: yours has had its oil changed";
+    return "";
+}
+// a distance as the game shows it ("12,345.6 km", or miles), in km
+double Km(const std::string& shown)
+{
+    std::string km;
+    for (const char c : shown)
+        if (isdigit(uint8_t(c)) || c == '.')
+            km += c;
+    return atof(km.c_str()) * (shown.find("mi") != std::string::npos ? 1.609344 : 1.0);
+}
 // the season from the choices: "" when it can go, else why not
 std::string Start()
 {
@@ -845,23 +876,15 @@ std::string Start()
     const std::vector<const char*> all = Courses();
     if (all.empty())
         return "There are no courses";
-    // the player's car keeps the rules GT4's row cannot ask (the maker, the most power) and, for a clear word now, the rest
-    const auto mine = g_facts.find(g_car);
+    const std::string why = CarProblem(g_car, g_carPower, g_carWeight, g_carKm, g_carOil);
+    if (!why.empty())
+        return why;
     const int myPs = int(std::lround(g_carPower / 0.98632)); // (the script's power is in HP)
-    if (mine == g_facts.end())
-        return "Your car is not known here";
-    const SynthCar* myCar = nullptr;
+    const EventType& type = Types()[g_type];
+    bool race = false;
     for (const SynthCar& c : kSynthCars)
         if (g_car == c.car)
-            myCar = &c;
-    const bool race = myCar && myCar->race;
-    const EventType& type = Types()[g_type];
-    if (!Keeps(g_car, mine->second, myPs, g_carWeight, race))
-        return KeepsType(type, g_car, mine->second, myPs, g_carWeight, race) ? "Your car does not keep the rules" : std::string("Your car is not one for ") + type.name;
-    if (type.lemons && g_carKm < kLemonKm)
-        return "A lemon has done 50,000 km or more: yours has " + std::to_string(int(g_carKm)) + " km";
-    if (type.lemons && g_carOil > kLemonOil)
-        return "A lemon's engine is tired: yours has had its oil changed";
+            race = c.race;
 
     Season s;
     s.rounds = g_rounds, s.format = g_format, s.type = g_type;
@@ -1081,13 +1104,21 @@ const char* hal::ChampCommand(const char* what)
         }
         f.resize(5);
         g_car = f[0], g_carPower = atoi(f[1].c_str()), g_carWeight = atoi(f[2].c_str());
-        std::string km; // (as the game shows it: "12,345.6 km", or miles)
-        for (const char c : f[3])
-            if (isdigit(uint8_t(c)) || c == '.')
-                km += c;
-        g_carKm = atof(km.c_str()) * (f[3].find("mi") != std::string::npos ? 1.609344 : 1.0);
+        g_carKm = Km(f[3]);
         g_carOil = f[4].empty() ? 1 : atof(f[4].c_str());
         text.clear();
+    }
+    else if (!w.compare(0, 5, "fits|")) // fits|label|power|weight|km|oil life: "1" when a garage car can race the season as chosen
+    {
+        std::vector<std::string> f;
+        for (size_t at = 5; at <= w.size();)
+        {
+            const size_t bar = std::min(w.find('|', at), w.size());
+            f.push_back(w.substr(at, bar - at));
+            at = bar + 1;
+        }
+        f.resize(5);
+        text = CarProblem(f[0], atoi(f[1].c_str()), atoi(f[2].c_str()), Km(f[3]), f[4].empty() ? 1 : atof(f[4].c_str())).empty() ? "1" : "";
     }
     else if (w == "start")
         text = Start();
@@ -1152,12 +1183,12 @@ const char* hal::ChampCommand(const char* what)
         struct Spot { std::string name; int y; };
         std::vector<Spot> cal, side;
         for (int r = 0; r < g_rounds; r++)
-            cal.push_back({ "C:Round" + std::to_string(r + 1), 78 + 20 + r * 35 + 16 });
-        side.push_back({ "P:Start", 24 });
-        side.push_back({ "S:Rules", 78 + 120 + 6 + 16 });
+            cal.push_back({ "C:Round" + std::to_string(r + 1), 96 + r * 34 + 16 });
+        side.push_back({ "P:Start", 72 });
+        side.push_back({ "S:Rules", 94 + 108 + 4 + 16 }); // (and the Garage beside it)
         const char* rows[] = { "Slot", "Theme", "Rounds", "Format", "Laps", "Level", "Grid" };
         for (int i = 0; i < int(std::size(rows)); i++)
-            side.push_back({ std::string("S:") + rows[i], 78 + 120 + 46 + 20 + i * 24 + 12 });
+            side.push_back({ std::string("S:") + rows[i], 94 + 108 + 42 + 20 + i * 24 + 12 });
         const auto find = [&](const std::vector<Spot>& v) {
             for (size_t i = 0; i < v.size(); i++)
                 if (v[i].name.substr(2) == from)
@@ -1173,7 +1204,11 @@ const char* hal::ChampCommand(const char* what)
         };
         const int c = find(cal), sd = find(side);
         text.clear();
-        if (from == "Continue")
+        if (from == "Garage")
+            text = dir == 'l' ? "S:Rules" : dir == 'u' ? "P:Start" : dir == 'd' ? "S:Slot" : "-";
+        else if (from == "Rules" && dir == 'r')
+            text = "S:Garage";
+        else if (from == "Continue")
             text = dir == 'r' ? "P:Start" : dir == 'd' ? "S:Rules" : dir == 'l' && !cal.empty() ? cal[0].name : "-";
         else if (c >= 0)
             text = dir == 'u' ? (c > 0 ? cal[c - 1].name : "-") : dir == 'd' ? (c + 1 < int(cal.size()) ? cal[c + 1].name : "-") : dir == 'r' ? nearest(side, cal[c].y) : "-";

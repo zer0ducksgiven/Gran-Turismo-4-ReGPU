@@ -1831,7 +1831,8 @@ It costs Cr. " + main::menu::MUtility::GetMoneyString(price) + ". Do you wish to
 // parts are only there, and goes through the game's own rules (an event you have won has no rules but the tires, WonAnyCar). Event, which is never to be seen, says in visible that the garage is open for that.
 bool EventGarageLayout(std::string& t)
 {
-    return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n")));
+    return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n"))) &&
+        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))); // (the same, from the Championship Builder)
 }
 bool EventGarage(std::string& d)
 {
@@ -1855,6 +1856,12 @@ bool EventGarage(std::string& d)
                 GarageRoot::Event.visible = 0;
                 main::menu::MUtility::GetFormatString("@eligible", "off");
                 start_page(context, EventHallRoot);
+                return 2;
+            }
+            if (GarageRoot::Champ.visible) {
+                GarageRoot::Champ.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                start_page(context, ChampMenu);
                 return 2;
             }
         )") ||
@@ -1910,8 +1917,15 @@ Do you wish to get another car from your garage?")) {
                 start_page(context, EventHallRoot);
                 return 2;
             }
+            if (Champ.visible) {
+                Champ.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                main::sound.play("cancel");
+                start_page(context, ChampMenu);
+                return 2;
+            }
         )") ||
-        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; GarageRoot::Champ.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
         return false;
     d.swap(now);
     return true;
@@ -2592,20 +2606,17 @@ bool ChampLayout(std::string& t)
         m::Node("ImageFace", m::Name("photo") + m::Rect(0, 0, 640, 480) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
         m::ColorFace("lift", m::Rect(0, 0, 640, 480), { "255 255 255 46", "255 255 255 46", "255 255 255 20", "255 255 255 20" }), // (the photographs are dark)
         m::ColorFace("shade", m::Rect(0, 300, 640, 180), { "0 0 0 0", "0 0 0 0", "0 0 0 90", "0 0 0 90" }),
-        m::ColorFace("head", m::Rect(0, 0, 640, 46), { "0 0 0 190", "0 0 0 190", "0 0 0 150", "0 0 0 150" }),
-        m::Node("TextFace", m::Name("heading") + m::Rect(22, 6, 300, 36) + " text_color RGBA {240 240 240 255}\n font string {\"tr_30\"}\n align digit {3}\n scale_x digit {0.9}\n scale_y digit {0.9}\n" +
-            m::Words("Championship Builder")),
-        m::ColorFace("rule", m::Rect(0, 46, 640, 2), { "184 132 46 255", "184 132 46 255", "184 132 46 255", "184 132 46 255" }),
-        // the strip under the heading, as the event pages': what the season is, and its prizes
-        m::ColorFace("band", m::Rect(0, 48, 640, 22), { "0 0 0 120", "0 0 0 120", "0 0 0 90", "0 0 0 90" }),
-        text("summary", 22, 50, 318, 18, 3, "235 235 235 255", 0.85),
-        text("prize", 350, 50, 274, 18, 5, "255 210 120 255", 0.85), text("note", 350, 50, 274, 18, 5, "255 130 110 255", 0.85) };
+        // (the heading is the game's own, Common's Header: the page's name, your car, money and the date, put on by enterPage)
+        // the strip under it, as the event pages': what the season is and its prizes, and the buttons that start it
+        m::ColorFace("band", m::Rect(0, 54, 640, 36), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
+        m::ColorFace("rule", m::Rect(0, 89, 640, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
+        text("summary", 18, 56, 318, 16, 3, "235 235 235 255", 0.85),
+        text("prize", 18, 72, 318, 16, 3, "255 210 120 255", 0.8), text("note", 18, 72, 318, 16, 3, "255 130 110 255", 0.8) };
 
     // the calendar, on the left: a row a round, its number, its course's logo and its course
-    const int lx = 16, lw = 318, step = 35, rowH = 32, top = 78;
-    Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, 20 + 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, 20 + 10 * step + 4, "10 10 14 115"),
-        title("rounds", lx, top, lw, "Calendar") };
-    int y = top + 22, i = 0;
+    const int lx = 16, lw = 318, step = 34, rowH = 32, top = 94; // (between the strip and the game's tip line at 438)
+    Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, 10 * step + 4, "10 10 14 115") };
+    int y = top + 2, i = 0;
     for (const ChampRow& r : kChampRounds)
     {
         cal.push_back(rowBg(std::string(r.name) + "_bg", lx + 2, y, lw - 4, rowH, i));
@@ -2631,15 +2642,16 @@ bool ChampLayout(std::string& t)
     in.push_back(m::Node("Composite", m::Name("Cal") + m::Rect(0, 0, 640, 480) + m::Children(cal)));
 
     // on the right: the class's own flyer, its rules and the button to change them, then the season
-    const int rx = 344, rw = 280, fy = 78, fh = 120;
+    const int rx = 344, rw = 280, fy = 94, fh = 108;
     Lines side;
     side.push_back(round("flyer_shadow", rx + 3, fy + 3, rw, fh, "0 0 0 140"));
     side.push_back(m::Node("ImageFace", m::Name("flyer") + m::Rect(rx, fy, rw, fh) + m::Color({ "255 255 255 255" })));
     side.push_back(m::ColorFace("flyer_band", m::Rect(rx, fy + fh - 34, rw, 34), { "0 0 0 60", "0 0 0 60", "0 0 0 190", "0 0 0 190" }));
     side.push_back(text("rules1", rx + 8, fy + fh - 33, rw - 16, 17, 3, "255 255 255 255", 0.85));
     side.push_back(text("rules2", rx + 8, fy + fh - 17, rw - 16, 16, 3, "205 205 210 255", 0.7));
-    side.push_back(m::Button("Rules", "Entry Rules...", "The class of cars and the other rules for entering: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 6, rw));
-    const int sy = fy + fh + 46;
+    side.push_back(m::Button("Rules", "Entry Rules...", "The class of cars and the other rules for entering: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 4, rw / 2 - 3));
+    side.push_back(m::Button("Garage", "Garage...", "Change to another car from your garage: it lists only the cars this season takes.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
+    const int sy = fy + fh + 42;
     side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + int(std::size(kChampSeason)) * 24 + 4, "0 0 0 110"));
     side.push_back(round("season_back", rx, sy, rw, 20 + int(std::size(kChampSeason)) * 24 + 4, "10 10 14 115"));
     side.push_back(title("season", rx, sy, rw, "Season"));
@@ -2654,13 +2666,11 @@ bool ChampLayout(std::string& t)
     side.push_back(rowBg("season_foot", rx, yy, rw, 4, 1));
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
 
-    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 8, 136)); // (in the heading's bar)
-    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 8, 136));
+    in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 56, 136)); // (in the strip)
+    in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 56, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
-            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList) })),
-        m::Node("Composite", m::Name("ToolTip") + m::Rect(0, 438, 640, 42) +
-            m::Children({ m::ColorFace("bg", "", { "0 0 0 255" }), m::Node("ToolTipFace", m::Name("tip") + m::Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {1.15}\n scale_y digit {1.15}\n") })) };
+            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList) })) }; // (the tip line is Common's)
 
     // the entry rules: a popup of the game's own over the page
     Lines rules{ Node("ColorFace", Box("solid", "0 20 336 " + std::to_string(30 * int(std::size(kChampRight)) + 8), "color [1] {\nRGBA {112 112 118 255}\n}\n")) };
@@ -2694,12 +2704,20 @@ bool Champ(std::string& d)
     const Lines page{
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            main::menu::MUtility::GetFormatString("@synth", "cb:car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
+                "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString());
+            enterPage(context, ChampMenu, "Championship Builder", 1);
             vspecShow(context, "");
             if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); } else { ChampMenu.setFocus(Pane::Start); }
             ed = main::menu::MUtility::GetFormatString("@synth", "cb:editing");
             if (ed != "") { ChampMenu.setFocus(Pane::Cal[ed]); }
             vspecSlide(Pane::Cal, -360, 0);
             vspecSlide(Pane::Side, 320, 0);
+        )"),
+        FunctionText("onFinalize", { "context" }, R"(
+            leavePage(context, ChampMenu);
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
@@ -2886,6 +2904,37 @@ bool Champ(std::string& d)
                 main::sound.play("ok");
                 Pane::note.text = "";
                 context.pushPage(ChampRules);
+                return 2;
+            }
+            if (name == "Garage") {
+                if (!sureNoSuspended(context, 0)) { return 2; }
+                manager = checkGameData(context, 0, nil);
+                if (manager == nil) { return 2; }
+                main::menu::MUtility::GetFormatString("@eligible", "start");
+                cars = main::game.garage.pickup("all", "all", "all");
+                i = 0;
+                while (i < cars.size) {
+                    car = cars[i];
+                    if (main::game.garage.popGarageCar(car.getGarageIndex(), car, manager) == "OK") {
+                        car.updateCurrentStatus();
+                        if (main::menu::MUtility::GetFormatString("@synth", "cb:fits|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
+                            "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString()) == "1") {
+                            main::menu::MUtility::GetFormatString("@eligible", car.getGarageIndex().toString());
+                        }
+                    }
+                    i = i + 1;
+                }
+                if (main::menu::MUtility::GetFormatString("@eligible", "show") == "0") {
+                    main::menu::MUtility::GetFormatString("@eligible", "off");
+                    main::sound.play("disable");
+                    Pane::note.text = "None of the cars in your garage can race this season.";
+                    Pane::prize.text = "";
+                    return 2;
+                }
+                main::sound.play("ok");
+                GarageRoot::Champ.visible = 1;
+                GarageRoot::resetCondition();
+                GarageRoot::open(context);
                 return 2;
             }
             why = "-";
