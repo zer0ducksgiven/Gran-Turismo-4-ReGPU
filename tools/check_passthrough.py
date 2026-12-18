@@ -672,7 +672,7 @@ def fix_wide_protos(text, is_c, rel=""):
     clean = strip_comments(text)
     defs = wide_defs_overrides()
     edits = []
-    for m in re.finditer(r"\b(func_[0-9A-Fa-f]{8}|\w+__\w+)\s*\(", clean):
+    for m in re.finditer(r"\b(func_[0-9A-Fa-f]{8}|pglu?[A-Z]\w*|\w+__\w+)\s*\(", clean):
         name = m.group(1)
         d = defs.get(name)
         if not d or not any(d[0]):

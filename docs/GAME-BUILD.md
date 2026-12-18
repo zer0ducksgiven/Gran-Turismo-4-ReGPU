@@ -1,11 +1,12 @@
 # Building the game code
 
-The game's own code is gt4-decomp's C/C++, compiled natively for x86-32. Nothing from the decomp is
-edited or forked: a pinned checkout is imported through mechanical rewrites, and anything that needs
-more than that gets an override file in this repository.
+This branch pins the gt4-decomp naming fork in `src/game/decomp.lock`. The importer
+reads that checkout and rewrites a copy for native compilation. Port-specific fixes
+live in `src/game/override`. An existing checkout can fetch the pinned commit from
+the repository in the lock file without changing its origin.
 
 ```bat
-git clone https://github.com/gustavocanepa/gt4-decomp third_party\gt4-decomp
+git clone https://github.com/RygarNelson/gt4-decomp.git third_party\gt4-decomp
 git -C third_party\gt4-decomp checkout <commit in src\game\decomp.lock>
 py -3 tools\port_import.py     :: -> build\game\src, build\game\include, manifest.json
 py -3 tools\port_build.py      :: -> build\game\obj, triage.json, triage.md

@@ -35,8 +35,8 @@ extern "C" s32 func_00107878(s32);
 extern "C" int gt4_hfr_render_behind(void);
 extern "C" int gt4_hfr_render_wait(int k, int n); /* src/hal/gs.cpp */
 extern "C" int gt4_hfr_limit(int which);
-extern "C" void func_004A0690(void);
-extern "C" void func_004A06F0(void);
+extern "C" void pglLock(void);
+extern "C" void pglUnlock(void);
 extern "C" void func_00576788(void *);
 extern "C" void func_005767C0(void *);
 extern "C" void func_00578B10(s32);
@@ -59,19 +59,19 @@ extern "C" void func_00105510(void *, s32);
 extern "C" void func_00105608(char *);
 extern "C" void func_00107368(void *);
 extern "C" void func_00107AD8(int);
-extern "C" void func_004A11F8(s32);
+extern "C" void pglExecute(s32);
 extern "C" void func_004A1C98(void);
-extern "C" void func_004A20C8(void);
-extern "C" void func_004AA4A0(void);
+extern "C" void pglFinish(void);
+extern "C" void pglFlushCache(void);
 extern "C" s32 func_005ADB30(s32, s32);
 extern "C" s32 func_005ADB90(void);
 static void hfr_flip(s32 arg0) {
-    func_004AA4A0();
+    pglFlushCache();
     func_004A1C98();
     func_00105510(D_0061850C.e + D_0061850C.cur, D_006186E0 ^ 1);
     s32 s2 = func_005ADB90();
     s32 s3 = func_005ADB30(s2, 1);
-    func_004A20C8();
+    pglFinish();
     char *b = (char *)&D_006184D0;
     func_00107368(b);
     func_00107AD8(*(s32 *)(b + 0x28) > 0);
@@ -81,7 +81,7 @@ static void hfr_flip(s32 arg0) {
     b = b + 0xB8;
     func_00105608(v1 + t * 0x3C);
     *(s32 *)(b + 0x78) = 1 - *(s32 *)(b + 0x78);
-    if (arg0 == 0) func_004A11F8(0);
+    if (arg0 == 0) pglExecute(0);
     func_005ADB30(s2, s3);
 }
 
@@ -236,7 +236,7 @@ extern "C" void func_001016E8(void) {
     func_00107788();
     if (D_00617D84 == 0) {
         do {
-            func_004A0690();
+            pglLock();
             func_001077F8();
             if (v != 0) func_00578B10(1000);
             /* triple screen / VR stereo (src/hal/triple.h): in races the render list runs once a
@@ -269,7 +269,7 @@ extern "C" void func_001016E8(void) {
             gt4port_hfr_t = 0.0f;
             const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
             func_00107840();
-            func_004A06F0();
+            pglUnlock();
             func_00101430();
             func_001015B8();
             func_00576788(D_006D67B0);
@@ -310,12 +310,12 @@ extern "C" void func_001016E8(void) {
                 gt4port_hfr_between = 1;
                 for (int k = 1; k < n && !missed && D_00617D84 == 0 && gt4_hfr_vsyncs() == vs && gt4_hfr_render_wait(k, n); k++) {
                     gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : (float)(n - 1 - k) / (float)n;
-                    func_004A0690();
+                    pglLock();
                     func_001077F8();
                     func_00100EA0(D_00617CF8);
                     gt4port_hfr_t = 0.0f;
                     func_00107840();
-                    func_004A06F0();
+                    pglUnlock();
                     func_00101430();
                     hfr_flip(D_00617D84);
                     gt4_hfr_shown(k, n);
@@ -339,12 +339,12 @@ extern "C" void func_001016E8(void) {
                 gt4port_hfr_between = 1;
                 while (stepped && !missed && D_00617D84 == 0 && gt4_race_free_wait(vs)) {
                     gt4port_hfr_t = gt4_hfr_test_flat() ? 0.0f : gt4_race_free_t();
-                    func_004A0690();
+                    pglLock();
                     func_001077F8();
                     func_00100EA0(D_00617CF8);
                     gt4port_hfr_t = 0.0f;
                     func_00107840();
-                    func_004A06F0();
+                    pglUnlock();
                     func_00101430();
                     hfr_flip(D_00617D84);
                     gt4_race_free_shown(0);
@@ -367,13 +367,13 @@ extern "C" void func_001016E8(void) {
                 for (int view = 1; view < views && D_00617D84 == 0; view++) {
                     gt4port_view = view;
                     gt4port_hfr_t = triT;
-                    func_004A0690();
+                    pglLock();
                     func_001077F8();
                     func_00100EA0(D_00617CF8);
                     gt4port_hfr_t = 0.0f;
                     gt4port_view = -1;
                     func_00107840();
-                    func_004A06F0();
+                    pglUnlock();
                     func_00101430();
                     hfr_flip(D_00617D84);
                     gt4_triple_shown(view, 0);
@@ -391,13 +391,13 @@ extern "C" void func_001016E8(void) {
                     for (int view = 0; view < views && D_00617D84 == 0; view++) {
                         gt4port_view = view;
                         gt4port_hfr_t = t;
-                        func_004A0690();
+                        pglLock();
                         func_001077F8();
                         func_00100EA0(D_00617CF8);
                         gt4port_hfr_t = 0.0f;
                         gt4port_view = -1;
                         func_00107840();
-                        func_004A06F0();
+                        pglUnlock();
                         func_00101430();
                         hfr_flip(D_00617D84);
                         gt4_triple_shown(view, 0);

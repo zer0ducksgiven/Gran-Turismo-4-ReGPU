@@ -22,7 +22,7 @@ extern "C" void func_00454C58__gt4ford(s32, float, s32) __asm__("_func_00454C58"
 static inline void func_00454C58(s32 gt4_f0, s32 gt4_f1, float gt4_f2) { func_00454C58__gt4ford(gt4_f0, gt4_f2, gt4_f1); }
 extern "C" void pglPushAttrib(s32);
 extern "C" void func_004A5688(...);
-extern "C" void func_004AA4A0(...);
+extern "C" void pglFlushCache(...);
 extern "C" void func_00105250(Buf *);
 extern "C" void func_00105280(Buf *, s32);
 extern "C" void func_003E1FF0(Obj *, Buf *);
@@ -62,7 +62,7 @@ extern "C" void func_003E0E38(Obj *self, s32 a1, s32 a2, Data *data) {
         pglPushAttrib(0x8C7);
         func_00105250(&buf);
         func_003E1FF0(self, &buf);
-        func_004AA4A0(self, a1, a2, data);
+        pglFlushCache(self, a1, a2, data);
         if (D_00622F4C->f3A360 == 0) func_003E0FF8(self, &buf);
         else func_003E13E8(self, &buf);
         func_00105280(&buf, 2);

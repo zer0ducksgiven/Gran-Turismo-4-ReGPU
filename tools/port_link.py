@@ -263,6 +263,11 @@ def main():
     for o in rt_objs:
         if o.stem != "rt_unimplemented":
             native |= {sym for sym in nm(o)[0] if sym.startswith(("_func_", "__Z"))}
+    # The boot dispatchers and PolyphonyGL overrides export _func_ADDR.
+    # Their imported counterparts now define the reviewed names instead.
+    native.update("_" + name for name, (addr, kind) in named.items()
+                  if kind == "func" and name.startswith(("adhocStatics_", "pgl"))
+                  and f"_func_{addr:08X}" in native)
     defined, undefined = set(), Counter()
     per_obj = {}
     kept = []

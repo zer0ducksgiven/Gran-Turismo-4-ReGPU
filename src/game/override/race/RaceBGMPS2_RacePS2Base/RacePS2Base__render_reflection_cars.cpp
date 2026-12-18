@@ -14,7 +14,7 @@ struct Ctx { char x[0x250]; };
 extern "C" {
 void GSBuffer__getTexture(char *,View *); void func_0038E7F8(Ctx *,char *,char *,f32); void func_0038EFF8(Ctx *); s32 RaceEntryBase__sortEntryCar(char *,f32,f32,f32);
 void ModelSet2__farClip(s32); void func_004A1638(s32); void pglFrontFace(s32); void func_004A53F8(); void func_004A5400(); void func_004A7550(Mat *);
-void func_004A7774(Mat *); void func_004A7A54();void func_004A7B18(Mat *);void func_004AB040(s32);
+void func_004A7774(Mat *); void func_004A7A54();void pglCounterMatrix(Mat *);void func_004AB040(s32);
 }
 /* port: the car model virtuals take their ints before the float natively (RaceCarModel__virtual_29
    (self, p, q, t), __virtual_22 (self, n, t)); the decomp wrote the MIPS's f12 first, so the
@@ -51,7 +51,7 @@ extern "C" void RacePS2Base__render_reflection_cars(char *p,char *camera,f32 rat
                     func_004A53F8();
                     char *car=F(n,char *,0x2880);
                     EVF *vf=(EVF *)(F(car,char *,8)+0x118); vf->fn(car+vf->delta,loopzero);
-                    func_004A53F8();func_004A7A54();func_004A7774(&m);func_004A7550(pm);func_004A7B18(pm);func_004A5400();
+                    func_004A53F8();func_004A7A54();func_004A7774(&m);func_004A7550(pm);pglCounterMatrix(pm);func_004A5400();
                     EVP *vp=(EVP *)(F(car,char *,8)+0xA8); vp->fn(car+vp->delta,(char *)pv);
                     func_0038EFF8(pc);
                     if(F(F(F(p,char *,0x6C),char *,0x60),s32,0)<3) {
