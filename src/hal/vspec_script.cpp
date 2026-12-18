@@ -2041,6 +2041,7 @@ std::string QuickKey(const char* page) // the first lines of a page's onKeyPress
 {
     return "if (event.keysym == " + std::to_string(kSelect) + ") { main::sound.play(\"ok\"); context.pushPage(QuickMenu); return " + page + "; }";
 }
+bool AddPage(std::string& t, const std::string& page);
 bool QuickLayout(std::string& t)
 {
     Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 178}\n}\n"),
@@ -2054,8 +2055,11 @@ bool QuickLayout(std::string& t)
         y += 27;
     }
     rows.push_back(Node("TextFace", Box("version", "12 " + std::to_string(y + 2) + " 236 14", "text_color RGBA {160 160 160 255}\nfont string {\"hm_16\"}\nscale_x digit {0.75}\nscale_y digit {0.75}\nalign digit {5}\n")));
-    const std::string page = "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 44 260 382", Children(rows))) }) + "bgm string {\"keep\"}\n}\n";
-    // beside the wheel shop's own small page
+    return AddPage(t, "RootWindow {\nname string {\"QuickMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "190 44 260 382", Children(rows))) }) + "bgm string {\"keep\"}\n}\n");
+}
+// a page of ours in the project's list, beside the wheel shop's own small page
+bool AddPage(std::string& t, const std::string& page)
+{
     const size_t at = t.find("name string {\"WheelPopup\"}"), start = at == std::string::npos ? at : t.rfind("RootWindow {", at), list = start == std::string::npos ? start : t.rfind("children [", start);
     size_t pages = std::string::npos; // the list of pages: the children of the project itself, the first in the file
     if (start != std::string::npos && list != std::string::npos)
@@ -2178,6 +2182,107 @@ bool QuickMenu(std::string& d)
     key = FunctionText("onKeyPress", { "context", "event" }, ("if (trade_game_ == nil) { if (!Event.visible) { " + QuickKey("2") + " } } return 0;").c_str());
     if (next >= all.list.size() || next < 2 || all.list[next - 1].op != kSetState || key.empty() ||
         !Insert(now, all, next - (all.list[next - 2].op == kNop ? 2 : 1), [](uint32_t, uint32_t) { return Lines{ key }; }, 0))
+        return false;
+    d.swap(now);
+    return true;
+}
+
+// The Event Synthesizer (src/hal/vspec_synth.cpp): its event in the Beginner Hall opens our page, in the Quick Menu's look,
+// in place of the event's own box. Left and right (or Cross) change a row; Start goes to the event's page as the hall's own
+// OK does, with the race as chosen.
+const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Start", "Start" } };
+bool SynthLayout(std::string& t)
+{
+    const std::string shadow = "shadow digit {2}\nshadow_color RGBA {0 0 0 153}\n";
+    Lines rows{ Node("ColorFace", "name string {\"bg\"}\ncolor [1] {\nRGBA {0 0 0 178}\n}\n"),
+        Node("TextFace", Box("title", "16 10 388 24", "text_color RGBA {255 255 255 255}\nfont string {\"hb_24\"}\n" + shadow + "text string {\"Event Synthesizer\"}\n")) };
+    int y = 46;
+    for (const auto& [name, words] : kSynth)
+    {
+        const bool start = !strcmp(name, "Start");
+        Lines in{ Node("ColorFace", "name string {\"sw\"}\nvisible digit {0}\ncolor [1] {\nRGBA {230 134 0 192}\n}\n"),
+            Node("TextFace", Box("label", start ? "16 3 356 22" : "16 3 130 22", "text_color RGBA {210 210 210 255}\nfont string {\"hc_20\"}\n" + shadow +
+                (start ? "align digit {4}\n" : "align digit {3}\n") + "text string {\"" + std::string(words) + "\"}\n")) };
+        if (!start)
+            in.push_back(Node("TextFace", Box("value", "140 3 228 22", "text_color RGBA {255 255 255 255}\nfont string {\"hc_20\"}\n" + shadow + "align digit {5}\n")));
+        rows.push_back(Node("Composite", Box(name, "12 " + std::to_string(start ? y + 10 : y) + " 380 26", "can_focus digit {1}\ncursor_align digit {0}\n" + Children(in))));
+        y += 30;
+    }
+    rows.push_back(Node("TextFace", Box("note", "12 " + std::to_string(y + 14) + " 380 20", "text_color RGBA {255 200 120 255}\nfont string {\"hm_16\"}\n" + shadow + "align digit {5}\n")));
+    return AddPage(t, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children({ Node("Composite", Box("Pane", "120 110 404 " + std::to_string(y + 46), Children(rows))) }) +
+        "bgm string {\"keep\"}\n}\n");
+}
+bool Synth(std::string& d)
+{
+    const Lines page{
+        FunctionText("onInitialize", { "context" }, R"(
+            Pane::note.text = "";
+            vspecShow(context);
+            SynthMenu.setFocus(Pane::Start);
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            context.closePage(SynthMenu);
+            return 2;
+        )"),
+        FunctionText("vspecShow", { "context" }, R"(
+            course = main::menu::MUtility::GetFormatString("@synth", "Course");
+            if (course == "random") {
+                Pane::Course::value.text = "Random";
+            } else {
+                Pane::Course::value.text = context.translate(GTmodeProject, "CourseNameCaption", course);
+            }
+            Pane::Laps::value.text = main::menu::MUtility::GetFormatString("@synth", "Laps");
+            Pane::Level::value.text = main::menu::MUtility::GetFormatString("@synth", "Level") + " / 10";
+            Pane::Field::value.text = main::menu::MUtility::GetFormatString("@synth", "Field");
+        )"),
+        FunctionText("vspecChange", { "context", "name", "way" }, R"(
+            if (name == "Start") { return 0; }
+            main::sound.play("cursor");
+            main::menu::MUtility::GetFormatString("@synth", name + way);
+            Pane::note.text = "";
+            vspecShow(context);
+            return 2;
+        )"),
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            w = SynthMenu.getFocusedWidget();
+            if (w == nil) { return 0; }
+            if (event.keysym == 65361) { return vspecChange(context, w.name, "-"); }
+            if (event.keysym == 65430) { return vspecChange(context, w.name, "-"); }
+            if (event.keysym == 65363) { return vspecChange(context, w.name, "+"); }
+            if (event.keysym == 65432) { return vspecChange(context, w.name, "+"); }
+            return 0;
+        )"),
+        FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
+        FunctionText("onFocusLeave", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 0; } return 2;)"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            name = event.widget.name;
+            if (name != "Start") { return vspecChange(context, name, "+"); }
+            why = main::menu::MUtility::GetFormatString("@synth", "start");
+            if (why != "") {
+                main::sound.play("disable");
+                Pane::note.text = why;
+                return 2;
+            }
+            main::sound.play("ok");
+            context.closePage(SynthMenu);
+            main::game.menuPush(EventHallRoot::last_select_index.toString());
+            start_page(context, EventCourseRoot);
+            return 2;
+        )"),
+        FunctionText("vspecOpen", { "context" }, R"(
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            main::menu::MUtility::GetFormatString("@synth", "car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString());
+            main::sound.play("ok");
+            context.pushPage(SynthMenu);
+            return 1;
+        )") };
+    std::string now = d;
+    // in the hall's onActivate, once it has the event (event_info, slot 7) and kept its place in the list
+    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
+        !InsertText(now, "onActivate", "you cannot play GTW", 61, { { "context", 0 }, { "event_info", 7 } },
+            R"(if (event_info != nil) { if (event_info.race_code == "am_zzsynthx_0000") { if (SynthMenu::vspecOpen(context)) { return 2; } } })"))
         return false;
     d.swap(now);
     return true;
@@ -2450,6 +2555,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu },
+    { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout },
+    { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
     { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout },

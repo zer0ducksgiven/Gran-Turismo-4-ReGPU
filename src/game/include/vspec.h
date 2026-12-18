@@ -31,6 +31,7 @@ const char *gt4_vspec_paint(const char *number);
 /* the garage with only some cars in it, for an event (src/hal/vspec_script.cpp, EventGarage): "start" with none, a number: that
  * car too, "show": from now on only those (how many there are), "off": all again. The next car's place in the garage after i */
 const char *gt4_vspec_eligible(const char *what);
+const char *gt4_vspec_synth(const char *what); /* the Event Synthesizer's page: a choice's text, "car|...", "start" (src/hal/vspec_synth.cpp) */
 const char *gt4_vspec_menu(const char *what); /* for the Quick Menu: "version", or a town's name in the pages' list from the map's ("DealerJapan") */
 const char *gt4_vspec_awd(const char *label); /* "@awd": the tune shop's text for a car's AWD conversion, "" for others */
 const char *gt4_vspec_oil(const char *rate); /* "@oil": the oil's life left, "0.85", as "85%" for the garage list */

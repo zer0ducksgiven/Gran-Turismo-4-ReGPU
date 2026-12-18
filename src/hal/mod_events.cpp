@@ -440,6 +440,7 @@ std::filesystem::path RecordFile() { return hal::CardRoot() / hal::kModEventsFil
 void hal::ModEventsFolder(const std::filesystem::path& dir) { g_dir = dir; }
 void hal::ModEventsStart()
 {
+    SynthStart(); // (Vspec's own event, with or without files)
     std::error_code ec;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(g_dir, ec))
@@ -461,6 +462,17 @@ void hal::ModEventsStart()
     WriteNames(d);
     for (const auto& f : files)
         Add(d, f);
+}
+void hal::ModEventsOwn(const std::string& series, const std::string& title, const std::string& about, const std::string& base, const std::string& list,
+    const std::string& edits)
+{
+    g_edits += edits;
+    g_series.push_back({ series, title, about, base.substr(0, base.size() - 5) });
+    auto at = std::find_if(g_lists.begin(), g_lists.end(), [&](const hal::ModEventList& l) { return l.list == list; });
+    if (at == g_lists.end())
+        at = g_lists.insert(at, { list, {} });
+    at->codes.push_back(series + "_0000");
+    Log("events: %s, in %s (%s_0000, from %s)", title.c_str(), list.c_str(), series.c_str(), base.c_str());
 }
 bool hal::ModEventsAny() { return !g_series.empty(); }
 const std::string& hal::ModEventsEdits() { return g_edits; }
@@ -550,6 +562,8 @@ extern "C" const char* gt4_modevent_path(const char* path)
 // The opponents of race key: the size of its RACES file made here (0: the base race's), and the file
 extern "C" int gt4_modevent_pool(unsigned key, void* to)
 {
+    if (const int n = hal::SynthPool(key, to))
+        return n;
     const auto p = g_pools.find(key);
     if (p == g_pools.end())
         return 0;

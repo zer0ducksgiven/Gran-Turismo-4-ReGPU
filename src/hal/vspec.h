@@ -32,4 +32,11 @@ bool VspecNames(const char* table, std::map<std::string, uint32_t>& names);
 bool VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // The key a new row of that name gets
 uint32_t VspecNewKey(const std::string& name);
+// The metres of a lap of a tarmac circuit for six cars (src/hal/vspec_tracks.cpp), 0 when it is not one of them
+uint32_t VspecLapMetres(const char* course);
+// The Event Synthesizer (src/hal/vspec_synth.cpp): its event among the mod events' (with Vspec on), the race's row as the
+// game copies it, the race's opponents (a RACES file, as gt4_modevent_pool; 0 for another race)
+void SynthStart();
+bool SynthRow(uint32_t key, void* row);
+int SynthPool(uint32_t key, void* to);
 }

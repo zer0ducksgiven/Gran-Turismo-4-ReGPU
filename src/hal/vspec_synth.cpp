@@ -1,0 +1,223 @@
+// The Event Synthesizer (docs/VSPEC-PLAN.md 36): a race of the player's own making, in the Beginner Hall. Its page asks the
+// course (or a random one), the laps, how hard, and whether the other cars are like the player's (road or race cars) or
+// of any class; the race is the one row of an event of ours (src/hal/mod_events.cpp, ModEventsOwn), filled in each time
+// the game copies it (SynthRow), with opponents picked here (SynthPool).
+//
+// Opponents: GT4's stock opponents of each car (tools/vspec_synth_gen.py, vspec_synth_cars.h), those whose power to weight
+// is nearest the player's car's times the level's factor: level 1 gives cars 30% slower for their weight, level 10 20%
+// quicker. Their drivers' speed and braking go from 82% to 100% with the level. Prizes go by the race's length and level.
+// The dirt and snow courses are for two cars and want their own tyres, as GT4's own races there do.
+//
+// The script's side (src/hal/vspec_script.cpp, SynthMenu) asks through MUtility::GetFormatString("@synth", ...):
+//   "car|<label>|<power>|<weight>"  the car the player is in (its power as the game shows it, in HP)
+//   "Course", "Laps", "Level", "Field"  a choice's text; with "+" or "-" after it, the next or the one before first
+//   "start"  the race as chosen: "" when it can go, else why not
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "hal/mod_events.h"
+#include "hal/vspec.h"
+#include "hal/vspec_synth_cars.h"
+#include "host/log.h"
+
+namespace
+{
+constexpr const char* kSeries = "am_zzsynthx"; // (a mod event's code: _zz marks ours)
+constexpr const char* kBase = "am_sunday_0001";
+constexpr int kMostLaps = 99;
+
+std::mutex g_lock;
+uint32_t g_key = 0; // the race's row
+std::map<std::string, uint32_t> g_enemies, g_courses; // ENEMY_CARS and COURSE keys by name
+
+// the choices: course 0 random, else 1 + its place in kSynthCourses
+int g_course = 0, g_laps = 3, g_level = 5;
+bool g_mixed = false;
+std::string g_car;
+int g_power = 0, g_weight = 0;
+
+// the race as started
+int g_raced = -1; // its course's place in kSynthCourses
+int g_racedLaps = 0, g_racedLevel = 0;
+std::vector<uint32_t> g_pool;
+
+const SynthCar* Car(const std::string& label)
+{
+    for (const SynthCar& c : kSynthCars)
+        if (label == c.car)
+            return &c;
+    return nullptr;
+}
+const char* Opponent(const SynthCar& c, int tire) { return tire == 3 ? c.dirt : tire == 4 ? c.snow : c.tarmac; }
+
+std::string Text(const std::string& what)
+{
+    char b[64];
+    if (what == "Course")
+        return g_course ? kSynthCourses[g_course - 1].course : "random";
+    if (what == "Laps")
+        return snprintf(b, sizeof b, "%d", g_laps), b;
+    if (what == "Level")
+        return snprintf(b, sizeof b, "%d", g_level), b;
+    if (what == "Field")
+        return g_mixed ? "Any class" : "Like your car";
+    return {};
+}
+
+void Change(const std::string& what, int by)
+{
+    const int courses = int(std::size(kSynthCourses)) + 1;
+    if (what == "Course")
+        g_course = (g_course + by + courses) % courses;
+    else if (what == "Laps")
+        g_laps = g_laps + by < 1 ? kMostLaps : g_laps + by > kMostLaps ? 1 : g_laps + by;
+    else if (what == "Level")
+        g_level = g_level + by < 1 ? 10 : g_level + by > 10 ? 1 : g_level + by;
+    else if (what == "Field")
+        g_mixed = !g_mixed;
+}
+
+std::string Start()
+{
+    std::mt19937 random{ std::random_device{}() };
+    int course = g_course - 1;
+    if (course < 0) // random: a circuit for six cars, or a rally stage when the car has dirt or snow opponents
+    {
+        std::vector<int> any;
+        for (int i = 0; i < int(std::size(kSynthCourses)); i++)
+            if (strcmp(kSynthCourses[i].course, "testcourse") && g_courses.count(kSynthCourses[i].course))
+                any.push_back(i);
+        if (any.empty())
+            return "There are no courses";
+        course = any[std::uniform_int_distribution<size_t>(0, any.size() - 1)(random)];
+    }
+    const SynthCourse& c = kSynthCourses[course];
+    if (!g_courses.count(c.course))
+        return "That course is not on the disc";
+    const int others = c.grid >= 6 ? 5 : 1;
+
+    // the opponents: power to weight nearest the player's car's, scaled by the level
+    const SynthCar* mine = Car(g_car);
+    const bool race = mine && mine->race;
+    const double ratio = g_power > 0 && g_weight > 0 ? double(g_weight) / (g_power / 0.98632) : 10.0; // (the script's power is in HP, the table's in PS)
+    const double target = ratio * (1.30 - 0.055 * (g_level - 1));
+    std::vector<std::pair<double, uint32_t>> near;
+    for (const SynthCar& o : kSynthCars)
+    {
+        const char* name = Opponent(o, c.tire);
+        const auto e = *name ? g_enemies.find(name) : g_enemies.end();
+        if (e == g_enemies.end() || (!g_mixed && o.race != race) || !o.ps)
+            continue;
+        near.push_back({ std::fabs(std::log(double(o.kg) / o.ps / target)), e->second });
+    }
+    if (near.size() < size_t(others))
+        return "Not enough cars to race here";
+    std::sort(near.begin(), near.end());
+    near.resize(std::min(near.size(), size_t(others * 2 + 2))); // a few more than the race takes, in a new order each time
+    std::shuffle(near.begin(), near.end(), random);
+    g_pool.clear();
+    for (const auto& n : near)
+        g_pool.push_back(n.second);
+
+    g_raced = course, g_racedLaps = g_laps, g_racedLevel = g_level;
+    Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_laps, g_level,
+        g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
+    return {};
+}
+}
+
+void hal::SynthStart()
+{
+    if (!VspecOn())
+        return;
+    std::map<std::string, uint32_t> races;
+    if (!VspecNames("ENEMY_CARS", g_enemies) || !VspecNames("COURSE", g_courses) || !VspecNames("RACE", races) || !races.count(kBase))
+        return Log("vspec: synthesizer: the disc's tables did not read, no Event Synthesizer");
+    const std::string race = std::string(kSeries) + "_0001";
+    g_key = VspecNewKey(race);
+    // anyone may enter: no licence, drivetrain, aspiration, kind of car, years, power, weight, length, country or tyres asked
+    ModEventsOwn(kSeries, "Event Synthesizer", "A race of your own making: choose the course, the laps, how hard it is, and the kind of cars you race.",
+        kBase, "BeginnerHallEvents",
+        "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
+}
+
+bool hal::SynthRow(uint32_t key, void* row)
+{
+    if (!g_key || key != g_key)
+        return false;
+    std::lock_guard guard(g_lock);
+    if (g_raced < 0)
+        return false;
+    const SynthCourse& c = kSynthCourses[g_raced];
+    uint8_t* r = static_cast<uint8_t*>(row);
+    const uint32_t course = g_courses.at(c.course);
+    memcpy(r, &course, 4);
+    const uint16_t none = 0;
+    memcpy(r + 0x18, &none, 2); // no time limit
+    r[0x43] = uint8_t(g_racedLaps);
+    r[0x3E] = uint8_t(c.grid >= 6 ? 6 : 2);
+    r[0x4A] = c.tire;
+    for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
+        r[0x57 + i] = uint8_t(80 + 2 * g_racedLevel);
+    // prizes: by the race's kilometres and the level, in hundreds of credits
+    const uint32_t metres = VspecLapMetres(c.course);
+    const double km = (metres ? metres : 4000) / 1000.0 * g_racedLaps;
+    const double first = std::clamp(km * (600.0 + 160.0 * g_racedLevel), 1000.0, 500000.0);
+    const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
+    for (int i = 0; i < 6; i++)
+    {
+        const uint16_t p = i < (c.grid >= 6 ? 6 : 2) ? uint16_t(std::lround(first * share[i] / 100.0)) : 0;
+        memcpy(r + 0x20 + 2 * i, &p, 2);
+    }
+    memcpy(r + 0x2C, &none, 2); // no bonus
+    return true;
+}
+
+int hal::SynthPool(uint32_t key, void* to)
+{
+    if (!g_key || key != g_key)
+        return 0;
+    std::lock_guard guard(g_lock);
+    if (g_pool.empty())
+        return 0;
+    if (uint32_t* w = static_cast<uint32_t*>(to))
+    {
+        *w++ = uint32_t(g_pool.size()), *w++ = 0;
+        for (const uint32_t row : g_pool)
+            *w++ = row, *w++ = 38, *w++ = ~0u, *w++ = ~0u;
+    }
+    return int(8 + 16 * g_pool.size());
+}
+
+extern "C" const char* gt4_vspec_synth(const char* what)
+{
+    static std::string text;
+    std::lock_guard guard(g_lock);
+    std::string w = what ? what : "";
+    if (!w.compare(0, 4, "car|"))
+    {
+        const size_t a = w.find('|', 4), b = a == std::string::npos ? a : w.find('|', a + 1);
+        g_car = w.substr(4, a - 4);
+        g_power = a == std::string::npos ? 0 : atoi(w.c_str() + a + 1);
+        g_weight = b == std::string::npos ? 0 : atoi(w.c_str() + b + 1);
+        text.clear();
+    }
+    else if (w == "start")
+        text = Start();
+    else
+    {
+        const char last = w.empty() ? 0 : w.back();
+        if (last == '+' || last == '-')
+            w.pop_back(), Change(w, last == '+' ? 1 : -1);
+        text = Text(w);
+    }
+    return text.c_str();
+}

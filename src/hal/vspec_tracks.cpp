@@ -152,8 +152,18 @@ std::map<uint32_t, Race> Deal(uint64_t state)
 }
 }
 
+uint32_t hal::VspecLapMetres(const char* course)
+{
+    for (const Track& t : kTracks)
+        if (!strcmp(t.name, course))
+            return t.metres;
+    return 0;
+}
+
 extern "C" void gt4_vspec_race_row(unsigned key, void* row)
 {
+    if (hal::SynthRow(key, row)) // the Event Synthesizer's race (src/hal/vspec_synth.cpp)
+        return;
     uint64_t number;
     if (!hal::VspecSeed("tracks", number))
         return;
