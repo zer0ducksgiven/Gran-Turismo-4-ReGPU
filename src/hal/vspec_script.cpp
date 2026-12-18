@@ -1578,7 +1578,11 @@ std::string FunctionText(const char* name, std::initializer_list<const char*> pa
         c.own.push_back(p), c.known.emplace_back(p, c.slots++);
     c.slots++; // the module's
     if (!c.All())
+    {
+        const size_t done = size_t(c.at - text);
+        Log("vspec: script text for %s has a fault %zu characters in, at \"%.40s\" (no // notes in it)", name, done, c.at);
         return {};
+    }
     c.out.push_back(Line(kSetState, std::string(1, 1)));
     return Line(kFunctionDefine, CodeOf(name, parameters, c.slots, c.out));
 }
@@ -2639,6 +2643,11 @@ bool ChampLayout(std::string& t)
         y += step, i++;
     }
 
+    // under the calendar, while there is room: the car you are in, and whether it can race the season (the script places it)
+    cal.push_back(m::Node("Composite", m::Name("CarCard") + m::Rect(lx, 380, lw, 56) + " visible digit {0}\n" +
+        m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
+            text("name", 10, 21, lw - 20, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
+            text("fits", 150, 38, lw - 160, 16, 5, "140 220 120 255", 0.75), text("unfit", 150, 38, lw - 160, 16, 5, "255 130 110 255", 0.75) })));
     in.push_back(m::Node("Composite", m::Name("Cal") + m::Rect(0, 0, 640, 480) + m::Children(cal)));
 
     // on the right: the class's own flyer, its rules and the button to change them, then the season
@@ -2708,7 +2717,7 @@ bool Champ(std::string& d)
             car.updateCurrentStatus();
             main::menu::MUtility::GetFormatString("@synth", "cb:car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
                 "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString());
-            enterPage(context, ChampMenu, "Championship Builder", 1);
+            enterPage(context, ChampMenu, "Championships", 1);
             vspecShow(context, "");
             if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); } else { ChampMenu.setFocus(Pane::Start); }
             ed = main::menu::MUtility::GetFormatString("@synth", "cb:editing");
@@ -2826,19 +2835,36 @@ bool Champ(std::string& d)
             if (skip != "Theme") { vspecFill(context, "Theme"); }
             if (skip != "Rounds") { vspecFill(context, "Rounds"); }
             r = 1;
+            n = 0;
             while (r <= 10) {
                 row = "Round" + r.toString();
                 label = Pane::Cal[row]["label"];
                 label.text = vspecItem(context, row, main::menu::MUtility::GetFormatString("@synth", "cb:item|" + row + "|" + main::menu::MUtility::GetFormatString("@synth", "cb:index|" + row)));
                 label.adjustScale();
                 shown = 0;
-                if (main::menu::MUtility::GetFormatString("@synth", "cb:shown|" + row) == "1") { shown = 1; }
+                if (main::menu::MUtility::GetFormatString("@synth", "cb:shown|" + row) == "1") { shown = 1; n = r; }
                 Pane::Cal[row].visible = shown;
                 Pane::Cal[row + "_bg"].visible = shown;
                 Pane::Cal[row + "_label"].visible = shown;
                 vspecLogo(context, row);
                 r = r + 1;
             }
+            Pane::Cal["rounds_back"].h = n * 34 + 4.0;
+            Pane::Cal["rounds_shadow"].h = n * 34 + 4.0;
+            card = Pane::Cal["CarCard"];
+            card.y = 94 + n * 34 + 12.0;
+            card.visible = n <= 8;
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            card["name"].text = car.short_name;
+            card["name"].adjustScale();
+            card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
+            why = main::menu::MUtility::GetFormatString("@synth", "cb:carwhy");
+            card["fits"].text = "";
+            card["unfit"].text = "";
+            if (why == "") { card["fits"].text = "It can race this season"; }
+            if (why != "") { card["unfit"].text = why; }
+            card["unfit"].adjustScale();
         )"),
         FunctionText("vspecShow", { "context", "skip" }, R"(
             vspecRounds(context, skip);

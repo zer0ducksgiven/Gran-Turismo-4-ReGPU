@@ -1108,6 +1108,8 @@ const char* hal::ChampCommand(const char* what)
         g_carOil = f[4].empty() ? 1 : atof(f[4].c_str());
         text.clear();
     }
+    else if (w == "carwhy") // whether the car you are in can race the season as chosen: "" or why not
+        text = CarProblem(g_car, g_carPower, g_carWeight, g_carKm, g_carOil);
     else if (!w.compare(0, 5, "fits|")) // fits|label|power|weight|km|oil life: "1" when a garage car can race the season as chosen
     {
         std::vector<std::string> f;
