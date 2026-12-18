@@ -2075,21 +2075,23 @@ std::string PopupFrame(const char* name, const std::string& rect, bool lit, bool
                : std::string("tr_image_path string {\"image/DesignWork/txtarea_1.png\"}\nbr_image_path string {\"image/DesignWork/txtarea_2.png\"}\n")) +
         "frame_width digit {21}\nframe_height digit {12}\n"));
 }
+constexpr int kDropWidth = 217, kWideList = 300; // a drop-down's button, and the Course list (long names)
 // a drop-down: the Arcade settings popup's OptionMenu (its list is filled by the page's script)
-std::string PopupDropDown(const char* name, const std::string& rect)
+std::string PopupDropDown(const char* name, int x, int y, int w, int list)
 {
-    const auto frame = [](const char* n, const char* cond, const char* image, const char* tr, const char* br, const char* colour) {
-        return Node("FrameImageFace", Box(n, "0 0 187 24", std::string(cond) + colour + "image_path string {\"image/arcade/common/" + image + ".png\"}\n"
+    const std::string W = std::to_string(w), L = std::to_string(list);
+    const auto frame = [&](const char* n, const char* cond, const char* image, const char* tr, const char* br, const char* colour) {
+        return Node("FrameImageFace", Box(n, "0 0 " + W + " 24", std::string(cond) + colour + "image_path string {\"image/arcade/common/" + image + ".png\"}\n"
             "t_image_path string {\"image/DesignWork/txtarea_3.png\"}\nb_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
             "tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\ntr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
             "bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\nbr_image_path string {\"image/DesignWork/" + br + ".png\"}\nframe_width digit {21}\nframe_height digit {12}\n"));
     };
-    return Node("OptionMenu", Box(name, rect, "has_script digit {1}\ncursor_align digit {3}\n" + Children({
+    return Node("OptionMenu", Box(name, std::to_string(x) + " " + std::to_string(y) + " " + W + " 24", "has_script digit {1}\ncursor_align digit {3}\n" + Children({
         frame("bg", "visible_compare digit {10}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", ""),
         frame("bga", "visible_condition digit {2}\nvisible_compare digit {10}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2", ""),
         frame("bgi", "visible_condition digit {8}\nvisible_compare digit {8}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", "color [1] {\nRGBA {141 141 148 255}\n}\n"),
-        Node("Composite", Box("popup", "0 0 187 24", Children({ Node("ColorFace", Box("shadow", "2.41 2 187 24", "color [1] {\nRGBA {0 0 0 120}\n}\n")),
-            Node("VBox", Box("vbox", "0 0 187 24", "clip digit {0}\n" + Children({ Node("ColorFace", Box("bg", "-2.41 0 189.41 24", "color [1] {\nRGBA {191 191 191 210}\n}\n")) }))) }))) })));
+        Node("Composite", Box("popup", "0 0 " + L + " 24", Children({ Node("ColorFace", Box("shadow", "2.41 2 " + L + " 24", "color [1] {\nRGBA {0 0 0 120}\n}\n")),
+            Node("VBox", Box("vbox", "0 0 " + L + " 24", "clip digit {0}\n" + Children({ Node("ColorFace", Box("bg", "-2.41 0 " + std::to_string(list + 2.41) + " 24", "color [1] {\nRGBA {191 191 191 210}\n}\n")) }))) }))) })));
 }
 std::string PopupText(const char* name, const std::string& rect, const char* align, const std::string& text = {})
 {
@@ -2122,12 +2124,16 @@ std::string PopupPage(const char* page_, int x, int y, const std::string& title,
             Node("ImageFace", Box("bga", "3 0 132 27", "visible_condition digit {2}\nvisible_compare digit {2}\nimage_path string {\"image/arcade/common/ok_buttonbase_o.png\"}\n")),
             PopupText("label", "4 4 126 20", "4", okWords) }))));
     Lines page{ Node("Composite", Box("Pane", std::to_string(x) + " " + std::to_string(y) + " 338 " + std::to_string(height), Children(in))) };
-    if (items) // the drop-downs' list item, as the Arcade popup's
-        page.push_back(Node("Composite", Box("hidden", "0 0 640 480", "visible digit {0}\n" + Children({ Node("Composite", Box("Item", "0 0 187 24", Children({
-            Node("ColorFace", Box("bgf", "-1 0 188 24", "visible_condition digit {2}\nvisible_compare digit {2}\ncolor [1] {\nRGBA {184 132 46 222}\n}\n")),
-            Node("ColorFace", Box("bgi", "-1 0 188 24", "visible_condition digit {8}\nvisible_compare digit {8}\ncolor [1] {\nRGBA {128 128 128 222}\n}\n")),
+    const auto item = [](const char* name, int w) { // the drop-downs' list item, as the Arcade popup's
+        const std::string W = std::to_string(w);
+        return Node("Composite", Box(name, "0 0 " + W + " 24", Children({
+            Node("ColorFace", Box("bgf", "-1 0 " + std::to_string(w + 1) + " 24", "visible_condition digit {2}\nvisible_compare digit {2}\ncolor [1] {\nRGBA {184 132 46 222}\n}\n")),
+            Node("ColorFace", Box("bgi", "-1 0 " + std::to_string(w + 1) + " 24", "visible_condition digit {8}\nvisible_compare digit {8}\ncolor [1] {\nRGBA {128 128 128 222}\n}\n")),
             Node("ImageFace", Box("dot", "4 10 4 4", "visible_condition digit {1}\nvisible_compare digit {1}\ncolor [1] {\nRGBA {71 71 80 255}\n}\nimage_path string {\"image/system/dot.png\"}\n")),
-            PopupText("label", "10 1 176 24", "3") }))) }))));
+            PopupText("label", "10 1 " + std::to_string(w - 11) + " 24", "3") })));
+    };
+    if (items)
+        page.push_back(Node("Composite", Box("hidden", "0 0 640 480", "visible digit {0}\n" + Children({ item("Item", kDropWidth), item("WideItem", kWideList) }))));
     return "RootWindow {\nname string {\"" + std::string(page_) + "\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n";
 }
 bool QuickLayout(std::string& t)
@@ -2304,8 +2310,8 @@ bool SynthLayout(std::string& t)
         if (!strcmp(name, "Start"))
             continue;
         rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 32"));
-        rows.push_back(PopupText((std::string(name) + "_label").c_str(), "6 " + std::to_string(y + 8) + " 126 17", "3", words));
-        rows.push_back(PopupDropDown(name, "138 " + std::to_string(y + 4) + " 187 24"));
+        rows.push_back(PopupText((std::string(name) + "_label").c_str(), "6 " + std::to_string(y + 8) + " 98 17", "3", words));
+        rows.push_back(PopupDropDown(name, 110, y + 4, kDropWidth, strcmp(name, "Course") ? kDropWidth : kWideList));
         y += 32;
     }
     rows.push_back(PopupGrey("note_bg", "0 " + std::to_string(y) + " 336 20"));
@@ -2343,6 +2349,8 @@ bool Synth(std::string& d)
             if (name != "Course") { return t; }
             if (t == "random") { return "Random"; }
             if (t == "lasvegas") { return "Las Vegas Drag Strip"; }
+            if (t == "sarthe24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
+            if (t == "sarthe_old24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
             return context.translate(GTmodeProject, "CourseNameCaption", t);
         )"),
         FunctionText("vspecFill", { "context", "name" }, R"(
@@ -2355,6 +2363,7 @@ bool Synth(std::string& d)
             t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|0");
             while (t != "") {
                 item = hidden::Item.doCopy();
+                if (name == "Course") { item = hidden::WideItem.doCopy(); }
                 item["label"].text = vspecItem(context, name, t);
                 item["label"].adjustScale();
                 vbox.appendChild(context, item);
