@@ -2332,6 +2332,7 @@ bool SynthLayout(std::string& t)
         y += 32;
     }
     rows.push_back(PopupGrey("note_bg", "0 " + std::to_string(y) + " 336 20"));
+    rows.push_back(Node("TextFace", Box("prize", "8 " + std::to_string(y + 2) + " 320 16", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\nalign digit {5}\n")));
     rows.push_back(Node("TextFace", Box("note", "8 " + std::to_string(y + 2) + " 320 16", "text_color RGBA {150 20 20 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\nalign digit {4}\n")));
     y += 20;
     // its place on the map, top right, a hall of the game's own
@@ -2398,6 +2399,7 @@ bool Synth(std::string& d)
             if (skip != "Field") { vspecFill(context, "Field"); }
             if (skip != "Cars") { vspecFill(context, "Cars"); }
             if (skip != "Grid") { vspecFill(context, "Grid"); }
+            Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "prize");
         )"),
         FunctionText("vspecPick", { "context", "name", "index" }, R"(
             main::menu::MUtility::GetFormatString("@synth", "pick|" + name + "|" + index.toString());
@@ -2413,6 +2415,7 @@ bool Synth(std::string& d)
             if (why != "") {
                 main::sound.play("disable");
                 Pane::note.text = why;
+                Pane::prize.text = "";
                 return 2;
             }
             main::sound.play("ok");

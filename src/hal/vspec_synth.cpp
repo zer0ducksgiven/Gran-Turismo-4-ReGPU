@@ -305,6 +305,14 @@ void hal::SynthStart()
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 
+// first place's prize in credits: by the race's kilometres and the level
+double FirstPrize(const char* course, int laps, int level)
+{
+    const uint32_t metres = Drag(course) ? 402 : hal::VspecLapMetres(course); // (the drag strip: a quarter mile)
+    const double km = (metres ? metres : 4000) / 1000.0 * laps;
+    return std::clamp(km * (600.0 + 160.0 * level), 1000.0, 500000.0);
+}
+
 bool hal::SynthRow(uint32_t key, void* row)
 {
     g_live = g_key && key == g_key;
@@ -325,9 +333,7 @@ bool hal::SynthRow(uint32_t key, void* row)
     for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
         r[0x57 + i] = uint8_t(80 + 2 * g_racedLevel);
     // prizes: by the race's kilometres and the level, in hundreds of credits
-    const uint32_t metres = Drag(c.course) ? 402 : VspecLapMetres(c.course); // (the drag strip: a quarter mile)
-    const double km = (metres ? metres : 4000) / 1000.0 * g_racedLaps;
-    const double first = std::clamp(km * (600.0 + 160.0 * g_racedLevel), 1000.0, 500000.0);
+    const double first = FirstPrize(c.course, g_racedLaps, g_racedLevel);
     const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
     for (int i = 0; i < 6; i++)
     {
@@ -375,6 +381,19 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     }
     else if (w == "start")
         text = Start();
+    else if (w == "prize") // the page's prize line, for the race as chosen
+    {
+        if (!g_course)
+            text = "1st prize: by the course drawn";
+        else
+        {
+            const char* course = kSynthCourses[g_course - 1].course;
+            const long cr = std::lround(FirstPrize(course, Drag(course) ? 1 : g_laps, g_level) / 100.0) * 100;
+            char b[64];
+            snprintf(b, sizeof b, "1st prize: Cr. %ld,%03ld", cr / 1000, cr % 1000);
+            text = cr >= 1000 ? b : "1st prize: Cr. " + std::to_string(cr);
+        }
+    }
     else if (!w.compare(0, 5, "item|") || !w.compare(0, 5, "pick|"))
     {
         const size_t bar = w.find('|', 5);
