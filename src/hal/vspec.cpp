@@ -57,6 +57,7 @@ void Put32(Bytes& b, uint32_t v)
 struct Table
 {
     uint16_t flags = 0, kind = 0;
+    bool packed = false; // as the disc has it (written packed again: PackTable)
     uint32_t size = 0;
     std::map<uint32_t, Bytes> rows;
     std::vector<std::pair<uint32_t, Bytes>> list; // instead, for a table with several rows to a key (VARIATION: a row a paint)
@@ -124,6 +125,7 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t, bool asList = false)
         return false;
     const uint32_t flags = d[4] | d[5] << 8, count = U32(d + 8);
     t.flags = uint16_t(flags & ~1u); // not packed any more
+    t.packed = flags & 1;
     t.kind = uint16_t(d[6] | d[7] << 8);
     t.size = U32(d + 12);
     const size_t after = 16 + size_t(count) * 8;
@@ -165,8 +167,188 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t, bool asList = false)
     return true;
 }
 
+// A table in the disc's packed form (what ReadTable and func_00449440/func_00449600 read): each row a copy of one of 64
+// shared rows, that with some bytes changed, or itself, as bytes in Huffman codes. The game holds its tables on its own
+// heap, and RACE unpacked is three times its packed size: with the Championship Builder's and the events folder's rows
+// that crowded out the World Map. Empty if this table cannot be packed (then it goes plain).
+Bytes PackTable(const Table& t)
+{
+    const uint32_t size = t.size;
+    if (!t.list.empty() || t.rows.empty() || size + 1 > 255)
+        return {};
+    // the shared rows: each row that is far from all those so far, while there is room
+    std::vector<const Bytes*> shared;
+    const auto differ = [&](const Bytes& a, const Bytes& b) {
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < size; i++)
+            n += a[i] != b[i];
+        return n;
+    };
+    for (const auto& r : t.rows)
+    {
+        uint32_t best = size + 1;
+        for (const Bytes* s : shared)
+            best = std::min(best, differ(*s, r.second));
+        if (best > size / 6 && shared.size() < 64)
+            shared.push_back(&r.second);
+    }
+    // each row as bytes before the codes
+    std::vector<Bytes> plain;
+    std::array<uint64_t, 256> count{};
+    for (const auto& r : t.rows)
+    {
+        uint32_t best = size + 1, at = 0;
+        for (uint32_t i = 0; i < shared.size(); i++)
+            if (const uint32_t n = differ(*shared[i], r.second); n < best)
+                best = n, at = i;
+        Bytes b;
+        if (best == 0)
+            b.push_back(uint8_t(at));
+        else if (1 + (size + 7) / 8 + best < 1 + size)
+        {
+            b.push_back(uint8_t(0x80 | at));
+            b.resize(1 + (size + 7) / 8, 0);
+            for (uint32_t i = 0; i < size; i++)
+                if (r.second[i] != (*shared[at])[i])
+                    b[1 + i / 8] |= uint8_t(1 << (i % 8));
+            for (uint32_t i = 0; i < size; i++)
+                if (r.second[i] != (*shared[at])[i])
+                    b.push_back(r.second[i]);
+        }
+        else
+        {
+            b.push_back(0x40);
+            b.insert(b.end(), r.second.begin(), r.second.end());
+        }
+        if (b.size() > 255)
+            return {};
+        for (const uint8_t c : b)
+            count[c]++;
+        plain.push_back(std::move(b));
+    }
+    // Huffman code lengths (no longer than 24: the game reads 25 bits at a time)
+    std::array<int, 256> length{};
+    {
+        struct Node
+        {
+            uint64_t weight;
+            int left, right;
+        };
+        std::vector<Node> nodes;
+        std::vector<std::pair<uint64_t, int>> heap;
+        for (int c = 0; c < 256; c++)
+            if (count[c])
+                nodes.push_back({ count[c], -1, c }), heap.push_back({ count[c], int(nodes.size()) - 1 });
+        if (heap.size() == 1)
+            length[nodes[0].right] = 1;
+        const auto greater = [](const auto& a, const auto& b) { return a.first > b.first; };
+        std::make_heap(heap.begin(), heap.end(), greater);
+        while (heap.size() > 1)
+        {
+            std::pop_heap(heap.begin(), heap.end(), greater);
+            const auto a = heap.back();
+            heap.pop_back();
+            std::pop_heap(heap.begin(), heap.end(), greater);
+            const auto b = heap.back();
+            heap.pop_back();
+            nodes.push_back({ a.first + b.first, a.second, b.second });
+            heap.push_back({ a.first + b.first, int(nodes.size()) - 1 });
+            std::push_heap(heap.begin(), heap.end(), greater);
+        }
+        std::vector<std::pair<int, int>> walk{ { int(nodes.size()) - 1, 0 } };
+        while (heap.size() == 1 && !walk.empty())
+        {
+            const auto [n, depth] = walk.back();
+            walk.pop_back();
+            if (nodes[n].left < 0)
+                length[nodes[n].right] = std::max(depth, 1);
+            else
+                walk.push_back({ nodes[n].left, depth + 1 }), walk.push_back({ nodes[n].right, depth + 1 });
+        }
+        for (const int l : length)
+            if (l > 24)
+                return {};
+    }
+    // canonical codes, written first bit lowest
+    std::array<uint32_t, 256> code{};
+    std::vector<int> order;
+    for (int c = 0; c < 256; c++)
+        if (length[c])
+            order.push_back(c);
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return length[a] != length[b] ? length[a] < length[b] : a < b; });
+    {
+        uint32_t next = 0;
+        int last = length[order[0]];
+        for (const int c : order)
+        {
+            next <<= length[c] - last, last = length[c];
+            uint32_t r = 0;
+            for (int i = 0; i < length[c]; i++)
+                r |= (next >> i & 1) << (length[c] - 1 - i);
+            code[c] = r, next++;
+        }
+    }
+    // the rows' bits
+    Bytes rows;
+    std::vector<uint32_t> offsets;
+    for (const Bytes& b : plain)
+    {
+        offsets.push_back(uint32_t(rows.size()));
+        rows.push_back(uint8_t(b.size()));
+        const size_t start = rows.size();
+        uint64_t bit = 0;
+        for (const uint8_t c : b)
+            for (int i = 0; i < length[c]; i++, bit++)
+            {
+                if (start + bit / 8 >= rows.size())
+                    rows.push_back(0);
+                rows[start + bit / 8] |= uint8_t((code[c] >> i & 1) << (bit % 8));
+            }
+    }
+    rows.resize(rows.size() + 8, 0); // (the game reads four bytes past a row's last)
+
+    Bytes out{ 'G', 'T', 'D', 'B', uint8_t(t.flags | 1), uint8_t((t.flags | 1) >> 8), uint8_t(t.kind), uint8_t(t.kind >> 8) };
+    Put32(out, uint32_t(t.rows.size()));
+    Put32(out, size);
+    size_t i = 0;
+    for (const auto& r : t.rows)
+        Put32(out, r.first), Put32(out, offsets[i++]);
+    std::vector<std::pair<uint64_t, uint8_t>> longs; // every code, by length and then code (func_00449558 searches those of 9 bits and more)
+    for (const int c : order)
+        longs.push_back({ uint64_t(length[c]) << 32 | code[c], uint8_t(c) });
+    std::sort(longs.begin(), longs.end());
+    Put32(out, uint32_t(8 + 0x200 + longs.size() * 8));
+    Put32(out, uint32_t(longs.size()));
+    Bytes table(0x200, 0);
+    for (const int c : order)
+        if (length[c] <= 8)
+            for (uint32_t v = code[c]; v < 256; v += 1u << length[c])
+                table[2 * v] = uint8_t(c), table[2 * v + 1] = uint8_t(length[c]);
+    out.insert(out.end(), table.begin(), table.end());
+    for (const auto& [key, value] : longs)
+    {
+        out.push_back(uint8_t(key >> 32)), out.push_back(value), out.push_back(0), out.push_back(0);
+        Put32(out, uint32_t(key));
+    }
+    Put32(out, uint32_t(8 + shared.size() * size));
+    Put32(out, uint32_t(shared.size()));
+    for (const Bytes* s : shared)
+        out.insert(out.end(), s->begin(), s->end());
+    out.insert(out.end(), rows.begin(), rows.end());
+    return out;
+}
+
 Bytes WriteTable(const Table& t)
 {
+    if (t.packed)
+        if (Bytes packed = PackTable(t); !packed.empty())
+        {
+            Table back; // read back as the game will, or it goes plain
+            if (ReadTable(packed.data(), packed.size(), back) && back.rows == t.rows)
+                return packed;
+            Log("vspec: a packed table did not read back the same: written plain");
+        }
+
     Bytes b{ 'G', 'T', 'D', 'B', uint8_t(t.flags), uint8_t(t.flags >> 8), uint8_t(t.kind), uint8_t(t.kind >> 8) };
     Put32(b, uint32_t(t.rows.size() + t.list.size()));
     Put32(b, t.size);
