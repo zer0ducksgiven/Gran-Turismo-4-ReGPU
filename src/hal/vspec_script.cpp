@@ -2559,7 +2559,7 @@ const ChampRow kChampRight[] = { { "Cat", "Category", "The kind of class: power,
     { "Maker", "Maker", "Only cars of this maker may enter." }, { "Country", "Country", "Only cars from this country may enter." },
     { "Power", "Power", "The most power a car may have." }, { "Drive", "Drivetrain", "Only cars with this drivetrain may enter." },
     { "Asp", "Aspiration", "Only cars whose engine breathes this way may enter." } };
-constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172; // (a drop-down's lit bar is as wide as its list)
+constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172, kChampHeadRounds = 108; // (a drop-down's lit bar is as wide as its list)
 std::string ChampDrop(const ChampRow& r, int x, int y, int w, int list = 0)
 {
     std::string d = PopupDropDown(r.name, x, y, w, list ? list : w);
@@ -2630,12 +2630,8 @@ bool ChampLayout(std::string& t)
     Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, head + 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, head + 10 * step + 4, "10 10 14 115"),
         m::Frame(m::Name("cal_head") + m::Rect(lx, top, lw, head) + m::Color({ "41 34 29 255" }),
             { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4),
-        ChampDrop(seasonRow("Rounds"), lx + 54, top + 1, 46), ChampDrop(seasonRow("Theme"), lx + 148, top + 1, lw - 152) };
-    for (const auto& [name, x, words] : { std::tuple{ "Rounds_label", lx + 6, "Rounds" }, std::tuple{ "Theme_label", lx + 106, "Theme" } })
-    {
-        cal.push_back(text(name, x, top + 1, 46, 24, 3, "228 228 232 255", 0.72));
-        cal.back().insert(cal.back().rfind('}'), m::Words(words));
-    }
+        // (no labels: the values say what they are, "4 rounds", so the two fit the head at any size)
+        ChampDrop(seasonRow("Rounds"), lx + 6, top + 1, kChampHeadRounds), ChampDrop(seasonRow("Theme"), lx + 12 + kChampHeadRounds, top + 1, lw - 18 - kChampHeadRounds) };
     int y = top + head, i = 0;
     for (const ChampRow& r : kChampRounds)
     {
@@ -2697,7 +2693,7 @@ bool ChampLayout(std::string& t)
     in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 56, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
-            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList), ChampItem("HeadItem", 318 - 152) })) }; // (the tip line is Common's)
+            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList), ChampItem("HeadItem", 318 - 18 - kChampHeadRounds), ChampItem("CountItem", kChampHeadRounds) })) }; // (the tip line is Common's)
 
     // the entry rules: a popup of the game's own over the page
     Lines rules{ Node("ColorFace", Box("solid", "0 20 336 " + std::to_string(30 * int(std::size(kChampRight)) + 8), "color [1] {\nRGBA {112 112 118 255}\n}\n")) };
@@ -2806,7 +2802,7 @@ bool Champ(std::string& d)
                 return context.translate(TopRoot, "TunerName", t);
             }
             if (name == "Theme") { return t; }
-            if (name == "Rounds") { return t; }
+            if (name == "Rounds") { return t + " rounds"; }
             if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) != "1") { return t; }
             if (t == "-") { return t; }
             if (t == "random") { return "Random"; }
@@ -2827,6 +2823,7 @@ bool Champ(std::string& d)
                 item = hidden::Item.doCopy();
                 if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { item = hidden::WideItem.doCopy(); }
                 if (name == "Theme") { item = hidden::HeadItem.doCopy(); }
+                if (name == "Rounds") { item = hidden::CountItem.doCopy(); }
                 item["label"].text = vspecItem(context, name, t);
                 item["label"].adjustScale();
                 vbox.appendChild(context, item);
