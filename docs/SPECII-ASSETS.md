@@ -1,0 +1,48 @@
+# Spec II assets from the user's own image
+
+Optional. With a Spec II image chosen in the launcher, Vspec loads Spec II's engine sounds, its Tourist Trophy
+course, its extra events and the cars retail GT4 lacks straight from that image. Nothing from Spec II is in this
+repository or in a release; without an image, Vspec runs as it does now.
+
+TheAdmiester gave his blessing (in his server, 2026-12-19) for this port to recreate Spec II as we see fit. The
+OpenAdhoc / GTAdhocToolchain repositories are still not read.
+
+## The image
+
+- Spec II v1.10 is an xdelta patch on the GT4 Online Public Beta (SCUS-97436). Accept the patched image by MD5
+  `2c89bc11ccf68dc68f8af39c9e75096a`; anything else is refused with a plain message.
+- Its GT4.VOL keeps the beta's files and appends about 1 GB. Its file table (VOL sector 8887) uses retail GT4's own
+  scheme (the same key, deflate and XOR as `disc_volume.cpp`), so the port's reader works on it with only the
+  table's position changed. Tested offline: 26,891 files (retail 1.01: 18,352; beta: 19,340).
+- Some folders are renamed from retail: `sound/*` is `carsound/*`, `specdb/GT4_US2560` is
+  `specdb/GT4_PREMIUM_US2560`.
+
+## What Spec II adds over retail GT4 (measured 2026-12-19)
+
+| What | Files | Notes |
+|---|---|---|
+| Course | `crs/tt_valencia` (3.9 MB) + `.ad` | Valencia, from Tourist Trophy. Needs a course row, logo and picture pieces. |
+| Cars | `car/lod/` fpv_0003, hydi0007-0010, lxus0011, mazd0093, peug0013, vxhl0001 | 9 models retail lacks, plus their `car/menu`, `car/open`, pictures, logos and spec rows. |
+| Engine sounds | `carsound/engine`: 166 new, 9 replaced | Which car uses which sound is in Spec II's spec tables. |
+| Exhaust layers | `carsound/exh0`-`exh3`, about 1,100 each | A sound layer retail's sound code may not play; check before planning on it. |
+| Events | 61 new `RACES` rows, changed `RACE` table; new halls (`Race_dodge`, `Race_ford`, `Race_jaguar`, `Race_ruf`, `SpecialCarHall`) and changed ones | Event lists are in Spec II's GT Mode script; races in its spec tables. |
+| Spec tables | 625 changed, 94 new rows (`CARS`, `RACES`, ...) | Beta-format tables; compare columns with retail before reading. |
+
+## How it fits the port
+
+- **A second, read-only volume.** `disc_volume.cpp` opens the Spec II image's table beside retail's. A wanted file
+  is read from it at run time and served through the same path the `mods` folder uses (files placed past the
+  VOL's end), so nothing is written into the user's GT4 folder except an optional cache.
+- **Tables** go through the Vspec table overlay (`vspec.cpp`), which already adds rows the game accepts.
+- **Events** go through the mod events system (`mod_events.cpp`), the way the Championship Builder's are added.
+
+## Build order
+
+1. Image setting in the launcher and `gt4.ini` (`specii_image`), MD5 check, second volume reader, a `--list-files`
+   for it. Done when the port logs "Spec II image: 26,891 files" and can read any file from it.
+2. Valencia: course files, course row, logo and picture; on the course screen, in the Synthesizer and the builder.
+3. The 9 cars: models, pictures, names, spec rows, a dealer to sell them.
+4. Engine sounds: Spec II's sound for each car; then decide on the exhaust layers.
+5. Events: Spec II's extra races and halls.
+
+Each step: race check, a test on a card copy, and a check that turning the image off leaves the game as before.
