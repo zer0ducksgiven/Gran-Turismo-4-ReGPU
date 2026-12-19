@@ -871,9 +871,11 @@ std::string Saved() // the live choices and season, and the season's results, as
     }
     return text;
 }
+bool g_deleted = false; // the season in use was deleted: its slot stays empty until it is picked again
 void SaveChoices()
 {
-    WriteAll(SlotFile(g_slot), Saved());
+    if (!g_deleted)
+        WriteAll(SlotFile(g_slot), Saved());
     WriteAll(hal::CardRoot() / "champ.ini", "; The Championship Builder's season in use (champ/seasonN.ini)\r\nslot=" + std::to_string(g_slot + 1) + "\r\n");
 }
 void LoadSlot(int slot) // a saved season in use: its choices, and its results in place of the last one's
@@ -903,9 +905,10 @@ void LoadChoices()
 }
 void UseSlot(int slot)
 {
-    if (slot == g_slot)
+    if (slot == g_slot && !g_deleted)
         return;
     SaveChoices(); // (this one's results go with it)
+    g_deleted = false;
     LoadSlot(slot);
     SaveChoices();
 }
@@ -1295,6 +1298,23 @@ const char* hal::ChampCommand(const char* what)
         const int r = atoi(w.c_str() + 10) - 1;
         const std::vector<const char*> all = Courses();
         text = r >= 0 && r < g_rounds && g_round[r] > 0 && g_round[r] <= int(all.size()) ? all[g_round[r] - 1] : "";
+    }
+    else if (!w.compare(0, 8, "delslot|")) // a saved season deleted on the Seasons page: its file, and its results if it is the one in use
+    {
+        const int n = atoi(w.c_str() + 8) - 1;
+        if (n >= 0 && n < kSlots)
+        {
+            std::error_code ec;
+            std::filesystem::remove(SlotFile(n), ec);
+            if (n == g_slot)
+            {
+                LoadSlot(n); // (nothing to load: the choices and season back to new, its results forgotten)
+                hal::ModEventsSave();
+                g_deleted = true;
+            }
+            Log("vspec: championship builder: season %d deleted", n + 1);
+        }
+        text.clear();
     }
     else if (w == "slotsync") // the Seasons page opens: the season in use written out, so its card is up to date
         SaveChoices(), text = std::to_string(g_slot + 1);

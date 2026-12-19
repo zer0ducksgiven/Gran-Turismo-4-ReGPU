@@ -2585,10 +2585,10 @@ bool ChampLayout(std::string& t)
     }
 
     // its place on the map, under the Event Synthesizer's
-    const std::string model = "model_set_path string {\"image/gtmode/map/hall_2.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
-    const std::string place = Node("Composite", Box("Championship", "1310 118 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {200 170 90 255}\nl0_dif RGBA {255 220 120 255}\nl0_spe RGBA {255 240 200 255}\n";
+    const std::string place = Node("Composite", Box("Championship", "1068 118 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
@@ -2625,7 +2625,7 @@ bool ChampLayout(std::string& t)
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
         m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)) };
-    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one."));
+    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one.   R2: Delete"));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
         !AddPage(now, "RootWindow {\nname string {\"ChampSeasons\"}\nhas_script digit {1}\n" + Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(seasons)) }) +
@@ -2948,6 +2948,37 @@ bool Champ(std::string& d)
             photo.image_path = "piece/labo_bg/pa_bg08.img";
             photo.doInitialize(context);
             photo.visible = 1;
+            vspecCards(context);
+            ChampSeasons.setFocus(Pane::Cards["Slot" + cur]);
+            Pane::Cards.actor = main::menu::MMoveActor(Pane::Cards, Pane::Cards.x + 0.0, Pane::Cards.y + 40.0);
+            Pane::Cards.actor.ratio = 0.08;
+            Pane::Cards.actor.out = 1;
+            Pane::Cards.actor.warp();
+            Pane::Cards.actor.out = 0;
+        )"),
+        FunctionText("onFinalize", { "context" }, R"(
+            leavePage(context, ChampSeasons);
+        )"),
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            if (event.keysym != 65491) { return 0; }
+            w = ChampSeasons.getFocusedWidget();
+            if (w == nil) { return 0; }
+            if (w.name.substr(0, 4) != "Slot") { return 0; }
+            i = w.name.substr(4);
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i + "|flyer") == "") {
+                main::sound.play("disable");
+                return 2;
+            }
+            main::sound.play("ok");
+            q = "Delete Season " + i + ", " + main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i + "|title") + "?  Its results will be lost.";
+            if (openConfirmDialog(context, 1, q)) {
+                main::menu::MUtility::GetFormatString("@synth", "cb:delslot|" + i);
+                vspecCards(context);
+                ChampSeasons.setFocus(w);
+            }
+            return 2;
+        )"),
+        FunctionText("vspecCards", { "context" }, R"(
             i = 1;
             while (i <= 8) {
                 card = Pane::Cards["Slot" + i.toString()];
@@ -2979,15 +3010,6 @@ bool Champ(std::string& d)
                 }
                 i = i + 1;
             }
-            ChampSeasons.setFocus(Pane::Cards["Slot" + cur]);
-            Pane::Cards.actor = main::menu::MMoveActor(Pane::Cards, Pane::Cards.x + 0.0, Pane::Cards.y + 40.0);
-            Pane::Cards.actor.ratio = 0.08;
-            Pane::Cards.actor.out = 1;
-            Pane::Cards.actor.warp();
-            Pane::Cards.actor.out = 0;
-        )"),
-        FunctionText("onFinalize", { "context" }, R"(
-            leavePage(context, ChampSeasons);
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
@@ -3279,10 +3301,10 @@ bool SynthLayout(std::string& t)
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
 
     // its place on the map, top right, a hall of the game's own
-    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+    const std::string model = "model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
-    const std::string place = Node("Composite", Box("Synthesizer", "1290 40 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 160 215 255}\nl0_dif RGBA {150 200 255 255}\nl0_spe RGBA {127 127 127 255}\n";
+    const std::string place = Node("Composite", Box("Synthesizer", "1318 108 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
