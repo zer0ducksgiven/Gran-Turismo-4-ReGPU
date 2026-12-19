@@ -47,6 +47,7 @@ extern void func_0036BEB8(void *car, int gear);
 extern float func_00348800(float);
 extern float func_0036CC40(float, float);
 extern float func_0057D1F0(float); /* cos */
+extern void func_003F1BD8(void *conductor, int event, int car, int spec); /* the race's events: 10 a car's driver changes (0 the player, 1 B-spec) */
 extern float func_0057D2B8(float); /* sin */
 
 static struct {
@@ -382,6 +383,11 @@ void gt4_coop_cars(char *conductor)
         for (i = 0; i < g.count && g.won <= 0; i++)
             if (car_at(conductor, i)[0x5B6])
                 g.won = i && player(i) && STATE(car_at(conductor, i)) == FOLLOWED ? 1 + id_of(i) : -1;
+    if (g.frames == 1200 && gt4_envflag("GT4_TEST_PIT_BSPEC")) { /* a test: B-spec takes over, as the pit menu does it (func_0035BF08) */
+        u8 *own = car_at(conductor, 0);
+        gt4_dbg("co-op: test: B-spec drives this player's car from now");
+        func_003F1BD8(*(void **)(own + 4), 10, own[0x104 + 0x440], 1);
+    }
     time = step_time();
     *(int *)(conductor + 0xF8BC) = time; /* where the online mode kept its clock: tools/coop_compare.py reads it */
     for (i = 0; i < g.count; i++)

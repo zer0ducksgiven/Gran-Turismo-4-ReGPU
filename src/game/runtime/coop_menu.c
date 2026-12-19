@@ -46,7 +46,7 @@ void gt4_coop_scroll(void *content, void *root) {
 }
 
 /* ---- An event both race ---- (the lobby is hal/coop_net.cpp) */
-extern int *hud __asm__("_D_006187A8"); /* the event's page: [0] what it ended with (1 Start, 2 back), +0x480 the race is over */
+extern int *hud __asm__("_D_006187A8"); /* the event's page: [0] what it ended with (1 Start, 14 B-spec's Start, 2 back), +0x480 the race is over */
 extern int race_seed __asm__("_RaceInformation__random"); /* what an event's field is picked with */
 extern void cm_finish(void *context) __asm__("_func_00251C08"); /* ends the menu project */
 extern void func_0042FBB0(void *sequence, const char *name);
@@ -110,7 +110,8 @@ static int event_answer(void) {
 
 /* MRenderContext.finish: nonzero keeps the project running */
 int gt4_coop_finish(void *context) {
-    if (!gt4_coop_role() || !gt4_coop_event_open() || !hud || hud[0] != 1 || hud[0x120]) return 0;
+    if (!gt4_coop_role() || !gt4_coop_event_open() || !hud || (hud[0] != 1 && hud[0] != 14) || hud[0x120]) return 0;
+    if (hud[0] == 14) gt4_dbg("co-op: started in B-spec");
     if (event_answer()) return 0;
     held = context;
     return 1;

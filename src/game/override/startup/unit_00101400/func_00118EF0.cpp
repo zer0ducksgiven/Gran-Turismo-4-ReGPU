@@ -138,7 +138,7 @@ struct Guard { int x; u32 a,b; Guard() {func_001103C8(this);a=0;b=0;} ~Guard(){f
 #define VCALLI(r,off,arg) { VEntryI *e=(VEntryI *)((r)->vtbl+(off)); e->fn((char *)(r)+e->delta,arg); }
 static inline s32 get(Info *r,int off) { VEntryR *e=(VEntryR *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
 static inline s64 getl(Info *r,int off) { VEntryL *e=(VEntryL *)(r->vtbl+off); return e->fn((char *)r+e->delta); }
-/* GT4 port: nonzero: run again, straight to the first round (a player came or went) */
+/* GT4 port: nonzero: run again, straight to the first round (a player came or went): 1 by Start, 14 by B-spec's */
 static int champ_run(int start) {
  int again=0;
  gt4_coop_event_begin();
@@ -186,7 +186,7 @@ static int champ_run(int start) {
  int flag=0;
  do {
  int fresh=start;
- if(start) {start=0;hud->f0=1;}
+ if(start) {hud->f0=start;start=0;} /* (1 Start, 14 B-spec's Start) */
  else {
  if(gt4_coop_role()) gt4_coop_event_page((const char *)info+0x130,"",rounds||resumed ? 0 : *(s32 *)course->p60);
  func_00119890(run);
@@ -211,8 +211,10 @@ static int champ_run(int start) {
  if(Automobile__GetImplicitCurrentLap(CAR(run->u6C)->f18)>=2) {VCALLI(run,0x328,2)}
  hud->f46C=1;hud->f480=1;gt4_coop_event_over();break;
  }
- case 14: {
- if(gt4_coop_series_friend(info)) break; /* (the other player waits for this one to drive) */
+ case 14: { /* GT4 port: B-spec's Start: shared as Start's (a shared race keeps B-spec at x1: RaceBase__isAccelarated) */
+ if(!rounds && gt4_coop_who()!=shared) {again=14;running=0;break;}
+ if(!fresh && gt4_coop_shared()) {gt4_coop_event_again(course);flag=1;}
+ if(gt4_coop_shared()) gt4_coop_series_runs();
  rounds++;
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
@@ -225,7 +227,7 @@ static int champ_run(int start) {
  void *car=CAR(course)->f18;
  func_00468AF0(car,func_004472A0(course->p70),dt);
  func_0010FA58(course,&guard.a,&guard.b);
- hud->f46C=2;hud->f480=1;break;
+ hud->f46C=2;hud->f480=1;gt4_coop_event_over();break;
  }
  case 15:
  flag=1;func_003C0008(course);func_0010FE40("setting");func_003BFFE8(course);break;

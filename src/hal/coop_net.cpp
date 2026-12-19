@@ -1966,16 +1966,27 @@ bool CoopInput(uint16_t pressed)
 uint16_t CoopFriendButtons()
 {
     static const char* how = getenv("GT4_COOP_JOIN");
-    static const bool play = how && !strcmp(how, "play");
+    // (GT4_COOP_JOIN=bspec: the same, but the event's page starts with its B-spec icon, one to the right)
+    static const bool bspec = how && !strcmp(how, "bspec");
+    static const bool play = bspec || (how && !strcmp(how, "play"));
     if (!play)
         return 0;
-    constexpr uint16_t kStart = 8, kCross = 0x4000;
+    constexpr uint16_t kStart = 8, kCross = 0x4000, kRight = 0x20;
+    static int64_t rightTurn = -1;
     std::lock_guard lock(g.m);
     const int64_t now = Ticks(), turn = now / (4 * 3000);
     if (now % (4 * 3000) > 600) // a fifth of a second, every four
         return 0;
     if (now - g.menuAt < 1500)
-        return !strcmp(g.menu.page, "title") || (g.open && g.mine.joined && !g.waiting) ? kCross : 0;
+    {
+        if (!strcmp(g.menu.page, "title"))
+            return kCross;
+        if (!(g.open && g.mine.joined && !g.waiting))
+            return 0;
+        if (bspec && (rightTurn < 0 || rightTurn == turn))
+            return rightTurn = turn, kRight;
+        return kCross;
+    }
     if (g.mine.serial && g.mine.over == g.mine.serial)
         return turn % 3 == 1 ? kStart : kCross;
     return 0;

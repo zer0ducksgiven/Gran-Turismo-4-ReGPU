@@ -310,3 +310,19 @@ GT World Championship (licence 4) joined without licences; three players on a li
 off and the same lap times as the 32-bit build; joining by code; the older renderer; co-op switched off. A 64-bit
 copy and a 32-bit one race together (the messages have no pointers or longs in them): 0.01 to 0.03 m off.
 Not checked: names over cars on a triple screen or in VR.
+
+### B-spec (19 December 2026)
+
+A player can drive a shared race in B-spec, from the event page's B-spec icon or by handing over in the pits.
+
+- The race speed stays at 1x in a shared race. B-spec's fast-forward (x4, in the Race Monitor) ran that player's
+  copy four steps a frame and put their car far ahead on everyone else's screen. GT4's own LAN battles keep it at 1
+  the same way (`RaceBase__setAcceleratedTime`, `RaceBase__isAccelarated`). Solo races keep x4.
+- The B-spec icon's Start (the event page ends with 14, not 1) now waits for the others like Start does, rebuilds
+  the field when a player comes or goes, and reports the race's end (`func_00113B48`, `func_00118EF0`). Before, a
+  player who chose B-spec started a race of their own at once.
+- Physics is always 360 Hz in a session, whatever each player's setting (co-op version 9).
+
+Test aids: `GT4_COOP_JOIN=bspec` (a scripted guest starts from the B-spec icon), `GT4_TEST_BSPEC=1` (a direct race
+runs as a B-spec race), `GT4_TEST_PIT_BSPEC=1` (B-spec takes over this player's car 1200 steps in, as the pit menu
+does it). In a B-spec race R1 opens the Race Monitor, Select pauses.

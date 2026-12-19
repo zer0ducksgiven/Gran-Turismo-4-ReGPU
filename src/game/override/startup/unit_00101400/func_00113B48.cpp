@@ -128,7 +128,7 @@ struct InfoObj {
 #define VCALL(r, off) { VEntry *e = (VEntry *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta); }
 #define VCALLI(r, off, arg) { VEntryI *e = (VEntryI *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta, (arg)); }
 
-/* GT4 port: nonzero: run again, straight to the race (the field changed: a player came or went) */
+/* GT4 port: nonzero: run again, straight to the race (the field changed: a player came or went): 1 by Start, 14 by B-spec's */
 static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     int again = 0;
     gt4_coop_event_begin();
@@ -167,8 +167,8 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
     s32 running = 1;
     do {
         if (start) {
+            hud->f0 = start; /* (1 Start, 14 B-spec's Start) */
             start = 0;
-            hud->f0 = 1;
         } else {
             if (gt4_coop_role()) gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), (const char *)D_00622F4C + 4, *(s32 *)course->p60);
             func_001141C8(run);
@@ -206,6 +206,11 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
             gt4_coop_event_over();
             break;
         case 14:
+            if (gt4_coop_who() != shared) { /* GT4 port: as Start's, B-spec's: the field anew */
+                again = 14;
+                running = 0;
+                break;
+            }
             func_0010F948(course);
             func_0010F770(course);
             func_0010F848(course);
@@ -221,6 +226,7 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
             func_0010FA58(course, &guard.a, &guard.b);
             hud->f46C = 2;
             hud->f480 = 1;
+            gt4_coop_event_over(); /* GT4 port */
             break;
         case 3:
             if (hud->f46C == 1) {
