@@ -252,12 +252,12 @@ std::string Start()
             if (strcmp(kSynthCourses[i].course, "testcourse") && !Drag(kSynthCourses[i].course) && g_courses.count(kSynthCourses[i].course))
                 any.push_back(i);
         if (any.empty())
-            return "There are no courses";
+            return "No courses are available";
         course = any[std::uniform_int_distribution<size_t>(0, any.size() - 1)(random)];
     }
     const SynthCourse& c = kSynthCourses[course];
     if (!g_courses.count(c.course))
-        return "That course is not on the disc";
+        return "That course isn't on this disc";
     const int others = c.grid >= 6 ? g_cars - 1 : 1;
 
     // the opponents: power to weight nearest the player's car's, scaled by the level
@@ -275,7 +275,7 @@ std::string Start()
         closest.push_back({ std::fabs(std::log(double(o.kg) / o.ps / target)), e->second });
     }
     if (closest.size() < size_t(others))
-        return "Not enough cars to race here";
+        return "There aren't enough cars to race here";
     std::sort(closest.begin(), closest.end());
     closest.resize(std::min(closest.size(), size_t(others * 2 + 2))); // a few more than the race takes, in a new order each time
     std::shuffle(closest.begin(), closest.end(), random);
@@ -301,7 +301,7 @@ void hal::SynthStart()
     const std::string race = std::string(kSeries) + "_0001";
     g_key = VspecNewKey(race);
     // anyone may enter: no licence, drivetrain, aspiration, kind of car, years, power, weight, length, country or tyres asked
-    ModEventsOwn(kSeries, "Event Synthesizer", "A race of your own making: choose the course, the laps, how hard it is, and the kind of cars you race.",
+    ModEventsOwn(kSeries, "Event Synthesizer", "Your own race: choose the course, the laps, the difficulty and the cars you race against.",
         kBase, "", // (in no hall: the map has a place of its own for it, vspec_script.cpp)
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
@@ -449,22 +449,22 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     else if (w == "coursekind") // the line under the course's name
     {
         const SynthCourse* c = g_course ? &kSynthCourses[g_course - 1] : nullptr;
-        text = !c ? "Drawn when the race starts" : Drag(c->course) ? "A quarter-mile drag strip" : c->grid < 6 ? "A dirt or snow stage" : "A circuit";
+        text = !c ? "Chosen at random when the race starts" : Drag(c->course) ? "A quarter-mile drag strip" : c->grid < 6 ? "A dirt or snow stage" : "A circuit";
     }
     else if (w == "coursekind2")
     {
         const SynthCourse* c = g_course ? &kSynthCourses[g_course - 1] : nullptr;
-        text = !c ? "" : Drag(c->course) ? "One rival, a standing start" : c->grid < 6 ? "One rival, on the right tyres" : "Up to six cars";
+        text = !c ? "" : Drag(c->course) ? "One rival, a standing start" : c->grid < 6 ? "One rival, on tyres for the surface" : "Up to six cars";
     }
     else if (w == "rivals1" || w == "rivals2" || w == "rivals3") // the Your Rivals box
     {
         const int pct = int(std::lround(-30 + (g_level - 1) * 50.0 / 9));
         if (w.back() == '1')
-            text = g_mixed ? "Cars of any class, near your car's pace" : "Cars like yours, by power and weight";
+            text = g_mixed ? "Cars of any class, close to your car's pace" : "Cars matched to yours by power and weight";
         else if (w.back() == '2')
             text = std::abs(pct) < 3 ? "About as quick as your car" : "About " + std::to_string(std::abs(pct)) + " per cent " + (pct < 0 ? "slower" : "quicker") + " than your car"; // (a % is a format to the game's text)
         else
-            text = "Picked afresh at every Start Race";
+            text = "Picked again each time you start a race";
     }
     else if (w == "random") // Random: a course drawn at Start
         g_course = 0, text.clear(), SaveChoices();
