@@ -96,3 +96,24 @@ and the image's file list is indexed once by path, so the 734 files add nothing 
 Tested: direct races with an Audi S3 (turbo), Nissan R89C (turbo, engine and exh3 only), Mercedes CLK race car and
 350Z, no crash; a 350Z race recorded both ways had a clear engine in each, Spec II's about 3 dB louder. Not done:
 retail plays only two layers, so Spec II's four exhaust layers and its normal1-3/turbo1 are not heard as Spec II has them.
+
+**5. Events (2026-12-19).** With Vspec on and the image set, Spec II's 21 new events (69 races) go into the halls
+Spec II has them in: Beginner (Four Cylinder Shootout, Super Wagon Series, Six Cylinder Shootout), Professional
+(Concept Car Club, City Slickers, Clubman League, Homologation Heroes), Extreme (Eight-Plus Cylinder Shootout),
+Endurance (Trial Mountain 30 Laps, Mid-Field 100 Miles, S.S. Route 5 All-Night, Seattle 100 Miles), Japanese (JGTC
+GT300, JGTC GT500), and the dealers' One-make Races: Honda (Beat the Beat), Toyota (Toyota Sports Meetup), and the
+dealers retail has no events for, Dodge, Ford, Jaguar and RUF, whose lists are made in the script (each starts with
+its `Race_<maker>` picture pack, Spec II's, served as a new file).
+- Each race is Spec II's own RACE row under a code of ours (`<xx>_zzs2<series>x_RRNN`), so results stay outside the
+  save like mod events' (modevents.ini); +0x10 is Spec II's less ten. The game opens am_sunday_0001's RACES file, and
+  the loader then serves Spec II's opponents (its RACES/00000023<key> files).
+- Opponents (ENEMY_CARS), their tunes (DEFAULT_PARTS, DEFAULT_PARAM and the Spec II-only parts rows they name) and
+  entry rules (ALLOW_ENTRY) are copied with Spec II's keys; 37 opponents in cars this game has not are left out, and
+  an entry rule keeps only cars this game has.
+- Titles and descriptions come from Spec II's `EventName`/`EventInfo`, flyers from `piece/event_flyer/` under our
+  names, hall tickets (`ticket/<event>`, `ticket/ts_<event>`) renamed inside each hall's pack, and the four dealers'
+  headings ("Dodge Race Events") from Spec II's EventHallRoot texts.
+Tested: Four Cylinder Shootout raced at Trial Mountain with five four-cylinder rivals; Dodge's One-make Races page
+with its heading, ticket and Viper-only rule; JGTC GT300/GT500 listed as championships, GT500 refusing a road car.
+Not done: rules retail has no field for (Spec II's cylinder counts: the Four Cylinder Shootout lets any car in);
+championship races not run; prize cars not checked.

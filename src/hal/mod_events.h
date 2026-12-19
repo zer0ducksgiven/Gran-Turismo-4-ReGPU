@@ -14,7 +14,7 @@ void ModEventsStart();
 // An event of Vspec's own (the Event Synthesizer): series as a mod event's code (am_zzsynthx), its single race's row
 // series_0001 in edits (a copy of base's), at the end of the script's list
 void ModEventsOwn(const std::string& series, const std::string& title, const std::string& about, const std::string& base, const std::string& list,
-    const std::string& edits);
+    const std::string& edits, const std::string& entry = "_0000");
 bool ModEventsAny();
 // The results of a series of ours forgotten (the Championship Builder's new season)
 void ModEventsForget(const std::string& series);

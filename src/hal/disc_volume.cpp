@@ -868,6 +868,12 @@ void PlaceFiles()
     {
         size_t page = 0;
         uint8_t* node = FindNode(*volume, f.path, &page);
+        if (!node && !g_added.count(Lower(f.path)) && !f.bytes.empty()) // a file the disc has not (Spec II's dealers' event pictures)
+        {
+            const size_t bytes = f.bytes.size();
+            AddFile(*volume, f.path, { 0, f.bytes, nullptr, bytes });
+            continue;
+        }
         if (!node || node[0] != 2)
             continue;
         const uint32_t size = uint32_t(f.bytes.size()), minus = 0u - size;

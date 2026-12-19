@@ -787,6 +787,226 @@ void SpecIICars(std::vector<Edit>& edits)
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
 }
 
+// Spec II's events the disc has not (docs/SPECII-ASSETS.md), from the user's own image, in the halls Spec II has them in.
+// Each race is Spec II's own row under a code of ours (mod events' kind, mod_events.cpp: results kept outside the save),
+// its opponents Spec II's (ENEMY_CARS, with their tunes: DEFAULT_PARTS, DEFAULT_PARAM and the parts rows those name),
+// its entry rule Spec II's (ALLOW_ENTRY): all with Spec II's keys, which are the disc's wherever the name is the disc's
+struct SpecIISeriesAt
+{
+    const char *name, *list;
+};
+constexpr SpecIISeriesAt kSpecIISeries[] = {
+    { "am_fourcyl", "BeginnerHallEvents" }, { "am_wagon", "BeginnerHallEvents" }, { "am_sixcyl", "BeginnerHallEvents" },
+    { "pr_concept", "ProfessionalHallEvents" }, { "pr_city", "ProfessionalHallEvents" }, { "pr_clubman_race", "ProfessionalHallEvents" },
+    { "pr_homologation", "ProfessionalHallEvents" }, { "ex_eightcyl", "ExtremeHallEvents" }, { "en_trialmt", "EnduranceEvents" },
+    { "en_midfield", "EnduranceEvents" }, { "en_route5", "EnduranceEvents" }, { "en_seattle", "EnduranceEvents" },
+    { "jp_jgtc300", "JapaneseRaceEvents" }, { "jp_jgtc500", "JapaneseRaceEvents" }, { "jp_honda_beat", "hondaEvents" },
+    { "jp_toyota_sports", "toyotaEvents" }, { "us_dodge_viper", "dodgeEvents" }, { "us_ford_focus", "fordEvents" },
+    { "us_ford_mustang", "fordEvents" }, { "uk_jaguar", "jaguarEvents" }, { "de_ruf", "rufEvents" },
+};
+// a tune's (DEFAULT_PARTS) slots: { the table its key is a row of }, the ones that may be Spec II's own (ENGINE's have texts)
+constexpr std::pair<uint32_t, const char*> kTuneSlots[] = { { 1, "BRAKE" }, { 3, "SUSPENSION" }, { 6, "CHASSIS" }, { 7, "RACINGMODIFY" },
+    { 10, "DRIVETRAIN" }, { 11, "GEAR" }, { 12, "ENGINE" }, { 14, "TURBINEKIT" }, { 20, "MUFFLER" }, { 24, "LSD" }, { 25, "FRONTTIRE" },
+    { 26, "REARTIRE" } };
+struct SpecIIEventsData
+{
+    std::vector<hal::SpecIIEvent> events;
+    std::vector<Edit> edits, files;
+};
+// a menu text file's group (RT03: groups { name, how many, where their { key, text } pairs are, "^^^^" })
+std::map<std::string, std::string> TextGroup(const Bytes& d, const char* group)
+{
+    std::map<std::string, std::string> out;
+    const auto str = [&](uint32_t at) { return at < d.size() ? std::string(reinterpret_cast<const char*>(&d[at]), strnlen(reinterpret_cast<const char*>(&d[at]), d.size() - at)) : std::string(); };
+    if (d.size() < 16 || memcmp(d.data(), "RT03", 4))
+        return out;
+    for (uint32_t i = 0, n = U32(&d[12]); i < n && 32 + 16 * size_t(i) <= d.size(); i++)
+    {
+        const uint32_t count = U32(&d[20 + 16 * i]), at = U32(&d[24 + 16 * i]);
+        if (str(U32(&d[16 + 16 * i])) != group || at > d.size() || count > (d.size() - at) / 8)
+            continue;
+        for (uint32_t k = 0; k < count; k++)
+            out[str(U32(&d[at + 8 * k]))] = str(U32(&d[at + 8 * k + 4]));
+    }
+    return out;
+}
+const SpecIIEventsData& SpecIIEventsMade()
+{
+    static const SpecIIEventsData made = [] {
+        SpecIIEventsData out;
+        if (!hal::VspecOn() || !hal::SpecIIOn())
+            return out;
+        struct Tab
+        {
+            Names theirs, disc;
+            Table t;
+            std::map<uint32_t, std::string> nameOf;
+            std::set<uint32_t> discKeys, added;
+            bool ok = false;
+        };
+        std::map<std::string, Tab> tabs;
+        const auto tab = [&](const char* name) -> Tab& {
+            Tab& x = tabs[name];
+            if (x.ok)
+                return x;
+            const Bytes i = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".idi").c_str()), d = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".dbt").c_str());
+            const Bytes di = hal::DiscVolumeFile((kDir + std::string(name) + ".idi").c_str());
+            x.ok = ReadNames(i.data(), i.size(), x.theirs) && ReadTable(d.data(), d.size(), x.t) && ReadNames(di.data(), di.size(), x.disc);
+            for (const auto& [n, k] : x.theirs)
+                x.nameOf[k] = n;
+            for (const auto& [n, k] : x.disc)
+                x.discKeys.insert(k);
+            if (!x.ok)
+                Log("Spec II image: events: no table %s", name);
+            return x;
+        };
+        // a row of Spec II's the disc has not, with Spec II's key: false when that key is one of the disc's own
+        const auto copy = [&](const char* name, uint32_t key) {
+            Tab& x = tab(name);
+            const auto n = x.nameOf.find(key);
+            const auto r = x.t.rows.find(key);
+            if (!x.ok || n == x.nameOf.end() || r == x.t.rows.end())
+                return false;
+            if (x.disc.count(n->second))
+                return x.disc.at(n->second) == key;
+            if (x.discKeys.count(key))
+                return false;
+            if (x.added.insert(key).second)
+            {
+                Edit e;
+                e.table = name, e.name = n->second, e.key = key;
+                e.rows.push_back(r->second);
+                out.edits.push_back(std::move(e));
+            }
+            return true;
+        };
+        std::set<uint32_t> cars; // the disc's, and Spec II's own that Vspec adds
+        for (const auto& [n, k] : tab("GENERIC_CAR").disc)
+            cars.insert(k);
+        for (const char* c : kSpecIICars)
+            if (tab("GENERIC_CAR").theirs.count(c))
+                cars.insert(tab("GENERIC_CAR").theirs.at(c));
+        std::map<uint32_t, bool> enemyOk;
+        const auto enemy = [&](uint32_t key) {
+            if (const auto m = enemyOk.find(key); m != enemyOk.end())
+                return m->second;
+            Tab& x = tab("ENEMY_CARS");
+            const auto r = x.t.rows.find(key);
+            bool ok = r != x.t.rows.end() && r->second.size() >= 24 && x.nameOf.count(key);
+            if (ok && !x.disc.count(x.nameOf[key]))
+            {
+                const Bytes& b = r->second;
+                const uint32_t car = U32(&b[0]), parts = U32(&b[8]), param = U32(&b[16]);
+                ok = cars.count(car) && !x.discKeys.count(key);
+                if (ok && parts != ~0u)
+                {
+                    Tab& p = tab("DEFAULT_PARTS");
+                    const auto pr = p.t.rows.find(parts);
+                    ok = pr != p.t.rows.end();
+                    for (size_t o = 0; ok && o + 8 <= pr->second.size(); o += 8)
+                    {
+                        const uint32_t k = U32(&pr->second[o]), id = U32(&pr->second[o + 4]);
+                        for (const auto& [slot, t] : kTuneSlots)
+                            if (k != ~0u && id == slot)
+                            {
+                                Tab& s = tab(t);
+                                const bool theirs = s.nameOf.count(k) && !s.disc.count(s.nameOf[k]);
+                                ok = !theirs || (strcmp(t, "ENGINE") && copy(t, k));
+                            }
+                    }
+                    ok = ok && copy("DEFAULT_PARTS", parts);
+                }
+                ok = ok && (param == ~0u || copy("DEFAULT_PARAM", param)) && copy("ENEMY_CARS", key);
+            }
+            return enemyOk[key] = ok;
+        };
+        Tab& race = tab("RACE");
+        Tab& allow = tab("ALLOW_ENTRY");
+        const Bytes text = hal::SpecIIFile("projects/gtmode/US/rtext.rt2");
+        const std::map<std::string, std::string> titles = TextGroup(text, "EventName"), abouts = TextGroup(text, "EventInfo");
+        unsigned races = 0, dropped = 0;
+        for (const SpecIISeriesAt& s : kSpecIISeries)
+        {
+            std::vector<std::string> codes;
+            for (const auto& [n, k] : race.theirs)
+                if (n.size() == strlen(s.name) + 5 && !n.compare(0, strlen(s.name), s.name) && n[strlen(s.name)] == '_' &&
+                    std::all_of(n.end() - 4, n.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                    codes.push_back(n);
+            if (codes.empty())
+            {
+                Log("Spec II image: events: no races %s", s.name);
+                continue;
+            }
+            hal::SpecIIEvent e;
+            const std::string name = s.name;
+            e.series = name.substr(0, 2) + "_zzs2" + name.substr(3) + "x", e.theirs = name;
+            e.title = titles.count(name) ? titles.at(name) : name;
+            e.about = abouts.count(name) ? abouts.at(name) : "";
+            e.list = s.list;
+            e.entry = "_" + codes[0].substr(codes[0].size() - 4, 2) + "00"; // (the rounds of a championship, 00: single races)
+            for (const std::string& c : codes)
+            {
+                Bytes row = race.t.rows.at(race.theirs.at(c));
+                if (row.size() < 0x14)
+                    continue;
+                if (const uint32_t v = U32(&row[0x10]); v >= 10) // (the disc's are Spec II's less ten)
+                {
+                    const uint32_t w = v - 10;
+                    memcpy(&row[0x10], &w, 4);
+                }
+                if (const uint32_t a = U32(&row[8]); a != ~0u && allow.nameOf.count(a) && !allow.disc.count(allow.nameOf[a]))
+                {
+                    if (!allow.added.count(a) && allow.t.rows.count(a) && !allow.discKeys.count(a))
+                    {
+                        Bytes b = allow.t.rows.at(a), keep;
+                        for (size_t o = 0; o + 8 <= b.size(); o += 8) // the cars this game has
+                            if (const int32_t car = int32_t(U32(&b[o])); car >= 0 && cars.count(uint32_t(car)))
+                                keep.insert(keep.end(), b.begin() + o, b.begin() + o + 8);
+                        keep.resize(b.size(), 0xFF);
+                        allow.added.insert(a);
+                        Edit x;
+                        x.table = "ALLOW_ENTRY", x.name = allow.nameOf[a], x.key = a;
+                        x.rows.push_back(std::move(keep));
+                        out.edits.push_back(std::move(x));
+                    }
+                    if (!allow.added.count(a))
+                        memset(&row[8], 0xFF, 8); // (no rule then)
+                }
+                const std::string code = e.series + c.substr(c.size() - 5);
+                Edit x;
+                x.table = "RACE", x.name = code, x.key = hal::VspecNewKey(code), x.from = "am_sunday_0001";
+                x.rows.push_back(std::move(row));
+                out.edits.push_back(std::move(x));
+                races++;
+                char path[64];
+                snprintf(path, sizeof path, "%sRACES/00000023%08X", kSpecIIDir, unsigned(race.theirs.at(c)));
+                const Bytes f = hal::SpecIIFile(path);
+                std::vector<uint32_t> pool;
+                for (uint32_t i = 0, n = f.size() >= 8 ? U32(&f[0]) : 0; i < n && 8 + 16 * size_t(i) + 16 <= f.size(); i++)
+                    if (const uint32_t k = U32(&f[8 + 16 * i]); enemy(k))
+                        pool.push_back(k);
+                    else
+                        dropped++;
+                e.pools.emplace_back(code, std::move(pool));
+            }
+            for (const char* pre : { "", "s_", "ts_" }) // the flyers: under our name, from Spec II's
+                for (const char* from : { pre, "ts_", "", "s_" })
+                {
+                    Edit x;
+                    x.table = "file", x.name = std::string("piece/event_flyer/") + pre + e.series + ".img";
+                    const std::string theirs = std::string("piece/event_flyer/") + from + name + ".img";
+                    x.rows.push_back(Bytes(theirs.begin(), theirs.end()));
+                    out.files.push_back(std::move(x));
+                }
+            out.events.push_back(std::move(e));
+        }
+        Log("Spec II image: %zu events, %u races, %zu rows for them, %u opponents left out (cars this game has not)", out.events.size(), races,
+            out.edits.size() - races, dropped);
+        return out;
+    }();
+    return made;
+}
+
 const State& Get()
 {
     static const State state = [] {
@@ -835,7 +1055,12 @@ const State& Get()
             Parse(std::string("COURSE +") + kSpecIICourse + "=" + std::to_string(kSpecIICourseKey) + " from tsukuba @0x00:u32=" + std::to_string(TextNumber(kSpecIICourse)) +
                 " @0x14:u8=0\n", "Spec II's course", s.edits); // (+0x00: its files' name)
         if (hal::VspecOn() && hal::SpecIIOn())
+        {
             SpecIICars(s.edits);
+            const SpecIIEventsData& ev = SpecIIEventsMade(); // (its rows before the mod events', whose list holds them)
+            s.edits.insert(s.edits.end(), ev.edits.begin(), ev.edits.end());
+            g_specIIFiles.insert(g_specIIFiles.end(), ev.files.begin(), ev.files.end());
+        }
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
@@ -855,6 +1080,9 @@ const State& Get()
                     if (n.second == e.key && n.first != e.name)
                         Log("vspec: %s and %s share key %08X", n.first.c_str(), e.name.c_str(), unsigned(e.key));
                 names[e.name] = e.key;
+                if (!e.from.empty() && HasFiles(e.table)) // (Spec II's events: a file of the disc's for the game to open,
+                    if (const auto from = names.find(e.from); from != names.end()) // the opponents being their own)
+                        s.fileCopies[uint64_t(TableNumber(e.table)) << 32 | e.key] = from->second;
                 continue;
             }
             if (e.from.empty())
@@ -915,6 +1143,7 @@ std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
         out.emplace_back(e.name, std::string(e.rows[0].begin(), e.rows[0].end()));
     return out;
 }
+const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
 uint32_t hal::VspecNewKey(const std::string& name)
 {
     uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row

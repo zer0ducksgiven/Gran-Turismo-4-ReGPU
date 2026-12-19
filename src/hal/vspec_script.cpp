@@ -3796,6 +3796,26 @@ bool NextPrizes(std::string& d)
 // made once AllEvents has the game's: the game's completion goes by AllEvents, and so leaves ours out.
 std::vector<std::string> g_lines; // (what Insert's function gives)
 std::vector<std::string> EventLines(uint32_t, uint32_t) { return g_lines; }
+// the lists the game has not (Spec II's dealers: dodgeEvents ...), made as statics of EventData: a dealer's page shows its
+// Event button when EventData has its list (DealerRoot, EventData.defined(dealer + "Events"))
+std::vector<const hal::ModEventList*> g_newLists;
+std::string g_eventInfo;
+std::vector<std::string> EventListsLines(uint32_t slot, uint32_t)
+{
+    std::vector<std::string> c = g_lines;
+    for (size_t k = 0; k < g_newLists.size(); k++)
+    {
+        const std::string& name = g_newLists[k]->list;
+        c.push_back(Line(kStaticDefine, Text(name)));
+        c.push_back(Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot + uint32_t(k))));
+        c.push_back(Line(kStringConst, Text("Race_" + name.substr(0, name.size() - 6)))); // (a dealer's list: its pictures first)
+        for (const std::string& code : g_newLists[k]->codes)
+            for (const std::string& line : { Line(kVariablePush, g_eventInfo), Line(kEval), Line(kStringConst, Text(code)), Line(kCall, Word(1)), Line(kEval) })
+                c.push_back(line);
+        c.insert(c.end(), { Line(kArrayPush, Word(uint32_t(g_newLists[k]->codes.size() + 1))), Line(kAssign), Line(kPop) });
+    }
+    return c;
+}
 
 // the operands of the first variable a function pushes with that path
 std::string Variable(const std::string& d, const Function& f, const std::string& path)
@@ -3821,7 +3841,7 @@ bool EventLists(std::string& d)
         ;
     if (info.empty() || at >= root.list.size())
         return false;
-    g_lines.clear();
+    g_lines.clear(), g_newLists.clear(), g_eventInfo = info;
     for (const hal::ModEventList& l : hal::ModEventsLists())
     {
         const std::string list = Variable(d, root, Own(l.list.c_str()));
@@ -3831,6 +3851,11 @@ bool EventLists(std::string& d)
                 for (; i < root.list.size() && !had; i++)
                     if (root.list[i].op == kArrayPush)
                         memcpy(&had, &d[root.list[i].operands], 4);
+        if (list.empty() && l.list.size() > 6 && islower(uint8_t(l.list[0])) && !l.list.compare(l.list.size() - 6, 6, "Events"))
+        {
+            g_newLists.push_back(&l), Log("events: %s, a dealer's list GT Mode has not, made", l.list.c_str());
+            continue;
+        }
         if (list.empty() || !had)
         {
             Log("events: GT Mode has no list %s, its events are left out", l.list.c_str());
@@ -3846,7 +3871,7 @@ bool EventLists(std::string& d)
         for (const std::string& line : { Line(kArrayPush, Word(had + uint32_t(l.codes.size()))), Line(kAssign), Line(kPop) })
             g_lines.push_back(line);
     }
-    if (!Insert(d, root, at, EventLines))
+    if (!Insert(d, root, at, EventListsLines, std::max<uint32_t>(1, uint32_t(g_newLists.size()))))
         return false;
     // the GT World Championship opens with the game's own Beginner and Professional events won: AllEvents[0] and [1]
     for (uint32_t i = 0; i < 2; i++)
@@ -3981,8 +4006,16 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     if (SpecIIOn())
     {
         for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2" })
-            if (std::vector<uint8_t> t = read(path); const size_t n = CopyTexts(t, SpecIIFile(path), "tt_valencia"))
+        {
+            std::vector<uint8_t> t = read(path);
+            const std::vector<uint8_t> theirs = SpecIIFile(path);
+            size_t n = CopyTexts(t, theirs, "tt_valencia");
+            if (!strcmp(path, "projects/gtmode/US/rtext.rt2") && !SpecIIEvents().empty()) // the headings of Spec II's dealers' events
+                for (const char* maker : { "INFO|Race_dodge", "INFO|Race_ford", "INFO|Race_jaguar", "INFO|Race_ruf" })
+                    n += CopyTexts(t, theirs, maker);
+            if (n)
                 files.push_back({ path, std::move(t) }), Log("Spec II image: %s: %zu texts", path, n);
+        }
         std::vector<Picture> world = Unpack(read("projects/gtmode/US/RealCircuit.gpb")), arcade = Unpack(SpecIIFile("projects/arcade/US/CourseRoot.gpb"));
         const auto from = [&](const char* name) {
             for (const Picture& p : arcade)
@@ -4002,6 +4035,29 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         if (n)
             files.push_back({ "projects/gtmode/US/RealCircuit.gpb", Pack(world) });
         Log("Spec II image: Comunitat Valenciana in World Circuits, %zu of 3 pictures", n);
+        // Spec II's events (vspec.cpp): their tickets in the halls' lists, Spec II's pictures under our names
+        // (the halls' tickets are named for the event, the dealers', Endurance's and Japan's ts_ and then the event; the dealers
+        // GT4 has not have Spec II's whole pack, its tickets renamed)
+        for (const char* hall : { "projects/gtmode/US/BeginnerHall.gpb", "projects/gtmode/US/ProfessionalHall.gpb", "projects/gtmode/US/ExtremeHall.gpb",
+                 "projects/gtmode/US/EnduranceHall.gpb", "projects/gtmode/US/RaceJapanese.gpb", "projects/gtmode/US/Race_honda.gpb",
+                 "projects/gtmode/US/Race_toyota.gpb", "projects/gtmode/US/Race_dodge.gpb", "projects/gtmode/US/Race_ford.gpb",
+                 "projects/gtmode/US/Race_jaguar.gpb", "projects/gtmode/US/Race_ruf.gpb" })
+        {
+            if (SpecIIEvents().empty())
+                break;
+            const std::vector<Picture> theirs = Unpack(SpecIIFile(hall));
+            std::vector<Picture> ours = Unpack(read(hall));
+            if (ours.empty())
+                ours = theirs;
+            size_t added = 0;
+            for (const SpecIIEvent& e : SpecIIEvents())
+                for (const Picture& p : theirs)
+                    for (const char* pre : { "", "ts_" })
+                        if (!ours.empty() && p.name == "image/gtmode/event/ticket/" + std::string(pre) + e.theirs + ".png")
+                            put(ours, { "image/gtmode/event/ticket/" + std::string(pre) + e.series + ".png", p.data }), added++;
+            if (added)
+                files.push_back({ hall, Pack(ours) }), Log("Spec II image: %s: %zu event tickets", hall, added);
+        }
     }
     return files;
 }

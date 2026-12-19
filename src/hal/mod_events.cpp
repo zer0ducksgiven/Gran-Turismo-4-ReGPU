@@ -442,6 +442,13 @@ void hal::ModEventsStart()
 {
     SynthStart(); // (Vspec's own events, with or without files)
     ChampStart();
+    for (const SpecIIEvent& e : SpecIIEvents()) // Spec II's, from the user's own image: Spec II's rows (vspec.cpp), its flyers
+    {
+        ModEventsOwn(e.series, e.title, e.about, e.series + "_0000", e.list, "", e.entry);
+        for (const auto& [code, pool] : e.pools)
+            if (!pool.empty())
+                g_pools[VspecNewKey(code)] = pool;
+    }
     std::error_code ec;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(g_dir, ec))
@@ -465,7 +472,7 @@ void hal::ModEventsStart()
         Add(d, f);
 }
 void hal::ModEventsOwn(const std::string& series, const std::string& title, const std::string& about, const std::string& base, const std::string& list,
-    const std::string& edits)
+    const std::string& edits, const std::string& entry)
 {
     g_edits += edits;
     g_series.push_back({ series, title, about, base.substr(0, base.size() - 5) });
@@ -474,8 +481,8 @@ void hal::ModEventsOwn(const std::string& series, const std::string& title, cons
     auto at = std::find_if(g_lists.begin(), g_lists.end(), [&](const hal::ModEventList& l) { return l.list == list; });
     if (at == g_lists.end())
         at = g_lists.insert(at, { list, {} });
-    at->codes.push_back(series + "_0000");
-    Log("events: %s, in %s (%s_0000, from %s)", title.c_str(), list.c_str(), series.c_str(), base.c_str());
+    at->codes.push_back(series + entry);
+    Log("events: %s, in %s (%s%s, from %s)", title.c_str(), list.c_str(), series.c_str(), entry.c_str(), base.c_str());
 }
 bool hal::ModEventsAny() { return !g_series.empty(); }
 static void ReadRecords() // (under g_lock)
