@@ -812,7 +812,21 @@ struct SpecIIEventsData
 {
     std::vector<hal::SpecIIEvent> events;
     std::vector<Edit> edits, files;
+    std::map<std::string, std::string> layouts; // each car's engine layout (ENGINE's second text: L4, Boxer6, V8, Rotor2)
 };
+// Spec II names its Four, Six and Eight-Plus Cylinder events but its tables have no field for the rule: ours
+int CylinderRule(const std::string& series)
+{
+    return series == "am_fourcyl" ? 4 : series == "am_sixcyl" ? 6 : series == "ex_eightcyl" ? 8 : 0;
+}
+// a layout's cylinders (rotaries: none)
+int Cylinders(const std::string& layout)
+{
+    if (layout.empty() || !layout.compare(0, 3, "Rot"))
+        return 0;
+    const size_t at = layout.find_first_of("0123456789");
+    return at == std::string::npos ? 0 : atoi(layout.c_str() + at);
+}
 // a menu text file's group (RT03: groups { name, how many, where their { key, text } pairs are, "^^^^" })
 std::map<std::string, std::string> TextGroup(const Bytes& d, const char* group)
 {
@@ -939,7 +953,7 @@ const SpecIIEventsData& SpecIIEventsMade()
             }
             hal::SpecIIEvent e;
             const std::string name = s.name;
-            e.series = name.substr(0, 2) + "_zzs2" + name.substr(3) + "x", e.theirs = name;
+            e.series = name.substr(0, 2) + "_zzs2" + name.substr(3) + "x", e.theirs = name, e.cylinders = CylinderRule(name);
             e.title = titles.count(name) ? titles.at(name) : name;
             e.about = abouts.count(name) ? abouts.at(name) : "";
             e.list = s.list;
@@ -999,6 +1013,25 @@ const SpecIIEventsData& SpecIIEventsMade()
                     out.files.push_back(std::move(x));
                 }
             out.events.push_back(std::move(e));
+        }
+        // the cars' engine layouts, for the cylinder rules: Spec II's tables name the disc's cars as the disc does
+        {
+            const std::vector<std::string> unistr = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "UnistrDB.sdb").c_str()));
+            Tab& generic = tab("GENERIC_CAR");
+            Tab& parts = tab("DEFAULT_PARTS");
+            Tab& engine = tab("ENGINE");
+            for (const auto& [car, key] : generic.theirs)
+            {
+                const auto g = generic.t.rows.find(key);
+                const auto p = g == generic.t.rows.end() || g->second.size() < 4 ? parts.t.rows.end() : parts.t.rows.find(U32(&g->second[0]));
+                if (p == parts.t.rows.end())
+                    continue;
+                for (size_t o = 0; o + 8 <= p->second.size(); o += 8)
+                    if (U32(&p->second[o + 4]) == 12)
+                        if (const auto en = engine.t.rows.find(U32(&p->second[o])); en != engine.t.rows.end() && en->second.size() >= 8)
+                            if (const uint32_t t = U32(&en->second[4]); t < unistr.size())
+                                out.layouts[car] = unistr[t];
+            }
         }
         Log("Spec II image: %zu events, %u races, %zu rows for them, %u opponents left out (cars this game has not)", out.events.size(), races,
             out.edits.size() - races, dropped);
@@ -1144,6 +1177,31 @@ std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
     return out;
 }
 const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
+namespace
+{
+const hal::SpecIIEvent* EventOf(const std::string& code)
+{
+    for (const hal::SpecIIEvent& e : SpecIIEventsMade().events)
+        if (!code.compare(0, e.series.size(), e.series) && code.size() > e.series.size() && code[e.series.size()] == '_')
+            return &e;
+    return nullptr;
+}
+}
+std::string hal::SpecIICylinderRule(const std::string& code)
+{
+    const SpecIIEvent* e = EventOf(code);
+    return !e || !e->cylinders ? "" : e->cylinders == 4 ? "Four cylinders" : e->cylinders == 6 ? "Six cylinders" : "Eight cylinders or more";
+}
+bool hal::SpecIICylinderFits(const std::string& code, const std::string& car)
+{
+    const SpecIIEvent* e = EventOf(code);
+    if (!e || !e->cylinders)
+        return true;
+    const auto& layouts = SpecIIEventsMade().layouts;
+    const auto l = layouts.find(car);
+    const int n = l == layouts.end() ? 0 : Cylinders(l->second);
+    return e->cylinders == 8 ? n >= 8 : n == e->cylinders;
+}
 uint32_t hal::VspecNewKey(const std::string& name)
 {
     uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row

@@ -387,6 +387,13 @@ extern "C" const char* gt4_vspec_synth(const char* what)
         return hal::XpCommand(w.c_str() + 3);
     if (w == "specii") // the user's Spec II image is in use (docs/SPECII-ASSETS.md)
         return hal::SpecIIOn() ? "1" : "0";
+    if (!w.compare(0, 7, "s2rule|")) // a Spec II event's engine rule: what it asks, "" none (s2rule|race code)
+        return (text = hal::SpecIICylinderRule(w.substr(7))).c_str();
+    if (!w.compare(0, 7, "s2fits|")) // whether a car keeps it: "1" or "" (s2fits|race code|car)
+    {
+        const size_t bar = w.find('|', 7);
+        return hal::SpecIICylinderFits(w.substr(7, bar - 7), bar == std::string::npos ? "" : w.substr(bar + 1)) ? "1" : "";
+    }
     LoadChoices();
     if (!w.compare(0, 4, "car|"))
     {

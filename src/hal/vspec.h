@@ -38,9 +38,14 @@ std::vector<std::pair<std::string, std::string>> VspecSpecIIFiles();
 struct SpecIIEvent
 {
     std::string series, title, about, list, entry, theirs; // (theirs: Spec II's name, am_fourcyl)
+    int cylinders = 0; // the engine rule: 4, 6, or 8 (eight or more); 0 none
     std::vector<std::pair<std::string, std::vector<uint32_t>>> pools;
 };
 const std::vector<SpecIIEvent>& SpecIIEvents();
+// The engine rule of a race of theirs (a series of SpecIIEvents', by its code): "" when none, else what it asks ("Four
+// cylinders"); and whether car (GENERIC_CAR's name) keeps it
+std::string SpecIICylinderRule(const std::string& code);
+bool SpecIICylinderFits(const std::string& code, const std::string& car);
 uint32_t VspecNewKey(const std::string& name);
 // The metres of a lap of a tarmac circuit for six cars (src/hal/vspec_tracks.cpp), 0 when it is not one of them
 uint32_t VspecLapMetres(const char* course);

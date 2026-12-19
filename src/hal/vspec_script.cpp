@@ -880,6 +880,30 @@ bool Opponents(std::string& d)
     }, 2, true);
 }
 
+bool InsertText(std::string& d, const char* function, const char* known, size_t at, std::vector<std::pair<std::string, uint32_t>> own, const char* text);
+// Spec II's Four, Six and Eight-Plus Cylinder events (vspec.cpp's SpecIIEvents) take only such engines: GT4's check, where
+// it gives back what a car breaks, and a row on the event's page saying so (red when the car you are in breaks it)
+//   if (GetFormatString("@synth", "s2fits|" + race_code + "|" + riding_car.getCarLabel()) == "") regulation.violated = 1;
+bool CylinderRule(std::string& d)
+{
+    Function f;
+    if (!Find(d, "getViolatedRegulatoin", "getNeedPs", f) || f.list.size() < 5)
+        return false;
+    if (!InsertText(d, "getViolatedRegulatoin", "getNeedPs", f.list.size() - 5, { { "riding_car", 0 }, { "race_code", 1 }, { "regulation", 3 } }, R"(
+        if (race_code != nil) {
+            if (main::menu::MUtility::GetFormatString("@synth", "s2fits|" + race_code + "|" + riding_car.getCarLabel()) == "") { regulation.violated = 1; }
+        })"))
+        return false;
+    size_t at;
+    if (!Find(d, "onInitialize", "getPrizeGC", f) || !(at = EventRowsEnd(d, f)))
+        return false;
+    return InsertText(d, "onInitialize", "getPrizeGC", at, { { "context", 0 }, { "code", 7 }, { "box", 18 } }, R"(
+        if (main::menu::MUtility::GetFormatString("@synth", "s2rule|" + code[0]) != "") {
+            add_regulation_row(context, box, "Engine", main::menu::MUtility::GetFormatString("@synth", "s2rule|" + code[0]),
+                main::menu::MUtility::GetFormatString("@synth", "s2fits|" + code[0] + "|" + main::game.garage.riding_car.getCarLabel()) == "");
+        })");
+}
+
 // An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
 // On its page, which is where GT4 checks them, after  regulation = getViolatedRegulatoin(riding_car, code[0]);
 //   won = 1;  for (i = 0; i < code.size; i++) if (main::game.race_record.getUnit(code[i]).result != "1") won = 0;
@@ -3916,6 +3940,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
+    { "projects/gtmode/gtmode.adc", "Spec II's cylinder rules", CylinderRule },
     { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },

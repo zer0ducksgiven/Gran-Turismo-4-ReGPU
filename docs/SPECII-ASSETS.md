@@ -115,5 +115,10 @@ its `Race_<maker>` picture pack, Spec II's, served as a new file).
   headings ("Dodge Race Events") from Spec II's EventHallRoot texts.
 Tested: Four Cylinder Shootout raced at Trial Mountain with five four-cylinder rivals; Dodge's One-make Races page
 with its heading, ticket and Viper-only rule; JGTC GT300/GT500 listed as championships, GT500 refusing a road car.
-Not done: rules retail has no field for (Spec II's cylinder counts: the Four Cylinder Shootout lets any car in);
-championship races not run; prize cars not checked.
+Cylinder rules (ours: Spec II names these events but has no rule for them in its tables, script or texts): Four
+Cylinder Shootout takes L4 and Boxer4 engines, Six Cylinder Shootout L6, V6 and Boxer6, Eight-Plus V8 and up;
+rotaries none. Layouts are ENGINE's second text, read from Spec II's tables. GT4's own check
+(getViolatedRegulatoin) refuses the rest, so the event's garage lists only cars that fit, and the event's page has an
+Engine row, red when the car you are in breaks it. Tested: the Skyline (L6) refused at Four Cylinder Shootout, the
+garage offering only the Ballade; the Skyline entered and raced at Six Cylinder Shootout.
+Not done: championship races not run; prize cars not checked.
