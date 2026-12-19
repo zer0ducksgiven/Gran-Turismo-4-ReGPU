@@ -584,3 +584,10 @@ extern "C" int gt4_envflag(const char* name)
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
     return n > 0 && n < sizeof buf && !(n == 1 && buf[0] == '0');
 }
+// the same, the number it is set to (-1 when it is not set)
+extern "C" int gt4_envint(const char* name)
+{
+    char buf[16];
+    DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
+    return n > 0 && n < sizeof buf ? atoi(buf) : -1;
+}

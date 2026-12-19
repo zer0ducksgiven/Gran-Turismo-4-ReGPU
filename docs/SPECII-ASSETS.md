@@ -132,3 +132,11 @@ JGTC rows): they stay, as results in saves name them. `specii_event_changes=fals
 (`GT4_SPECII_EVENT_CHANGES=0`) keeps the disc's events. Tested: FF Challenge pays 3,000 for a win (the disc: 1,500),
 runs at Hong Kong, Grand Valley and Motegi, and raced at Motegi with Spec II's rivals.
 Spec II's Special Car hall is empty in 1.10 (its list has only the hall's picture pack), so there is nothing to add.
+
+**Exhaust layers (2026-12-19).** The race's second engine layer is the exhaust, one folder per muffler: `normal0`-`3`
+(0 the car's own) and `turbo0`-`3` with a turbo kit (func_003923D0). Spec II's executable names only these eight; its
+`exh0`-`3` files are never loaded by its own game, and are nearly all copies of one another (1,073 of 1,105) and of
+`normal0`. All eight muffler layers are now served for each Spec II sound, so an upgraded muffler or kit plays Spec II's
+exhaust, never the disc's under Spec II's engine (87 sound numbers are shared with retail). Where Spec II has no layer
+for a muffler, the nearest it has is served, in the race's own fallback order; sounds with none (136 of the 233 Spec II
+uses) get the unused `exh` copy, as retail's race needs a second layer. Test switch: `GT4_EXHAUST_TYPE=0..7`.

@@ -16,6 +16,7 @@ struct Pair { void (*fn)(); void *obj; };
  * with a turbo kit. The disc has a turbo one only for the engines that GT4 sells a kit for; loading one that is not there
  * crashed. Vspec sells kits for more: they get the nearest sound their engine does have. */
 extern "C" int gt4_disc_has(const char *path);
+extern "C" int gt4_envint(const char *name);
 extern "C" void gt4_dbg(const char *, ...);
 static int gt4_exhaust_sound(char *path, int type, int id) {
     int k, muffler = type & 3, turbo = type & 4;
@@ -51,6 +52,10 @@ extern "C" void func_003923D0(char *self, int id, int type) {
     pair.obj = first;
     func_0044CD10(buf1, &pair);
     char *buf2 = self + 0xb18;
+    { /* test runs: GT4_EXHAUST_TYPE=0..7 gives every car that muffler (4..7: with a turbo kit) */
+        int force = gt4_envint("GT4_EXHAUST_TYPE");
+        if (force >= 0 && force <= 7) type = force;
+    }
     k = gt4_exhaust_sound(buf2, type, id);
     if (k != type) gt4_dbg("sound: engine %d has no %s, plays %s", id, D_006213F8[type], D_006213F8[k]);
     func_0057DA20(buf2, D_006A02F0, D_006213F8[k], id);

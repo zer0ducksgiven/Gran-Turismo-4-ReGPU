@@ -777,12 +777,21 @@ void SpecIICars(std::vector<Edit>& edits)
         char id[8];
         snprintf(id, sizeof id, "%05u", unsigned(n));
         file(std::string("sound/engine/") + id, std::string("carsound/engine/") + id);
-        // retail's sound wants a second layer, normal0 (turbo0 for turbo engines): Spec II's own sounds often have exhaust
-        // layers there instead, of the same format (the first there is used)
-        for (const char* layer : { "normal0", "exh0", "exh1", "exh2", "exh3", "engine" })
-            file(std::string("sound/normal0/") + id, std::string("carsound/") + layer + "/" + id);
-        for (const char* layer : { "turbo0", "normal0", "exh0", "exh1", "exh2", "exh3", "engine" })
-            file(std::string("sound/turbo0/") + id, std::string("carsound/") + layer + "/" + id);
+        // The second layer is the exhaust, one per muffler: normal0 to 3 (0 the car's own), turbo0 to 3 with a turbo kit, as
+        // in Spec II's own game (its executable names only these eight). Every one is served, so a muffler or kit never
+        // finds the disc's exhaust for this number under Spec II's engine: where Spec II has none, the nearest it has, in
+        // the order the race takes them (func_003923D0: the other mufflers, then without the turbo). Spec II's many sounds
+        // with neither have its unused exh0 to 3 copies instead (retail's race needs a second layer); then the engine.
+        static const char* const kLayers[8] = { "normal0", "normal1", "normal2", "normal3", "turbo0", "turbo1", "turbo2", "turbo3" };
+        for (int type = 0; type < 8; type++)
+        {
+            const int muffler = type & 3, turbo = type & 4;
+            for (int k = 0; k < 8; k++)
+                file(std::string("sound/") + kLayers[type] + "/" + id,
+                    std::string("carsound/") + kLayers[(k < 4 ? turbo : turbo ^ 4) | ((muffler - k) & 3)] + "/" + id);
+            for (const char* layer : { "exh0", "exh1", "exh2", "exh3", "engine" })
+                file(std::string("sound/") + kLayers[type] + "/" + id, std::string("carsound/") + layer + "/" + id);
+        }
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
 }
