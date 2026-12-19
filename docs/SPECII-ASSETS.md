@@ -81,5 +81,6 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
   layer that Spec II's own sounds have as exhaust layers: the first of normal0, exh0..3 or the engine is served.
 - GENERIC_CAR +0x14 = 2 (roof always down, the MX-5) is Spec II's own: retail loaded its open model as well and ran
   out of car places. Set to 1; the MX-5 still races with its roof down.
-- At their makers' new cars (`SellSpecII` in `src/hal/vspec_script.cpp`); Vauxhall's after the Calibra.
+- At their makers' (`SellSpecII` in `src/hal/vspec_script.cpp`), where GT4 would have them: road cars by price, then
+  concepts, then race cars; the 905 with Peugeot's legends.
 - Tested: each car in a direct race at Tsukuba; the Primera on sale at Nissan's with its price, logo and specs.

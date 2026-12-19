@@ -373,9 +373,9 @@ bool Sell(std::string& d, const std::string& maker, const char* label, const cha
     const size_t cars = num + 5; // past the assignment, the list's definition and its variable: the first car
     if (cars >= f.list.size() || f.list[num].op != kIntConst || !has(num + 3, kStaticDefine, list))
         return false;
-    size_t end = cars, at = 0;
+    size_t end = cars, at = after && !*after ? cars : 0; // ("": first)
     for (; end < f.list.size() && f.list[end].op == kStringConst; end++)
-        if (after && has(end, kStringConst, car))
+        if (after && *after && has(end, kStringConst, car))
             at = end + 1;
     if (!after)
         at = end;
@@ -409,13 +409,16 @@ bool SellSpecII(std::string& d)
         if (!Sell(d, maker, car, after, classic))
             Log("vspec: no place for %s at %s's", car, maker), ok = false;
     };
-    sell("hyundai", "click_r_04"), sell("hyundai", "tascani_ccs_03"), sell("hyundai", "tiburon_turbulence_99");
+    // where GT4 would have them: road cars by price, then concepts, then race cars (each list's own order)
+    sell("hyundai", "click_r_04", ""), sell("hyundai", "tiburon_turbulence_99", "click_r_04"); // Cr. 10,000 and 14,080
+    sell("hyundai", "tascani_ccs_03", "clix_concept_01");                                       // a concept
     sell("fpv", "fpv_gt_no_stripe_04", "fpv_gt_04");
-    sell("lexus", "lexus_is200_gt1_race_04");
-    sell("mazda", "mx5_gms_05");
-    sell("nissan", "primera_20te_90");
-    sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99"), sell("peugeot", "_905b_evo1_92");
-    sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_calibra_race_94");
+    sell("lexus", "lexus_is200_gt1_race_04"); // the race car, last
+    sell("mazda", "mx5_gms_05", "miata_1800_rs_04"); // with the other MX-5s
+    sell("nissan", "primera_20te_90", "cube_ex_2wd_02"); // Cr. 22,840: before the Primera 20V
+    sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99");
+    sell("peugeot", "_905b_evo1_92", "_905b_evo1_exxon_92", true); // the legends, with the other 905
+    sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_vx220_turbo_00"); // the race cars: Cr. 550,000, then the Calibra
     return ok;
 }
 // Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
