@@ -1118,6 +1118,47 @@ const SpecIIEventsData& SpecIIEventsMade()
     return made;
 }
 
+// Spec II's turbo kits, AWD conversions and superchargers for the disc's own cars (from the user's image): the rows it has that
+// the disc has not, whole, for cars the disc has (its new cars' parts come with them). Ours of the same name give way;
+// each keeps the key ours would have, so a car fitted with ours before is fitted with Spec II's.
+std::map<std::string, std::pair<std::string, Bytes>> SpecIIPartsMade();
+const std::map<std::string, std::pair<std::string, Bytes>>& SpecIIParts()
+{
+    static const auto made = SpecIIPartsMade();
+    return made;
+}
+std::map<std::string, std::pair<std::string, Bytes>> SpecIIPartsMade()
+{
+    std::map<std::string, std::pair<std::string, Bytes>> out; // name: { table, row }
+    if (!hal::VspecOn() || !hal::SpecIIOn())
+        return out;
+    Names cars;
+    const Bytes g = hal::DiscVolumeFile((kDir + std::string("GENERIC_CAR.idi")).c_str());
+    if (!ReadNames(g.data(), g.size(), cars))
+        return out;
+    unsigned counts[3] = {};
+    int at = 0;
+    for (const char* name : { "TURBINEKIT", "DRIVETRAIN", "SUPERCHARGER" })
+    {
+        Names theirs, disc;
+        Table t;
+        const Bytes i = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".idi").c_str()), d = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".dbt").c_str());
+        const Bytes mine = hal::DiscVolumeFile((kDir + std::string(name) + ".idi").c_str());
+        if (ReadNames(i.data(), i.size(), theirs) && ReadTable(d.data(), d.size(), t) && ReadNames(mine.data(), mine.size(), disc))
+            for (const auto& [n, key] : theirs)
+            {
+                const auto row = t.rows.find(key);
+                if (disc.count(n) || n.size() < 6 || n[2] != '_' || n[n.size() - 2] != '_' || !cars.count(n.substr(3, n.size() - 5)) || row == t.rows.end())
+                    continue;
+                out[n] = { name, row->second };
+                counts[at]++;
+            }
+        at++;
+    }
+    Log("Spec II image: %u turbo kit stages, %u AWD conversions, %u superchargers for the disc's cars", counts[0], counts[1], counts[2]);
+    return out;
+}
+
 const State& Get()
 {
     static const State state = [] {
@@ -1125,11 +1166,15 @@ const State& Get()
         // known with Vspec off too, where no showroom has them: a save with one in its garage must still load
         Parse(kHiddenTables, "the hidden cars", s.edits);
         std::string superchargers; // (these too: a car in the garage may have one)
+        const auto& specII = SpecIIParts();
+        const auto theirs = [&](const std::string& name) { return specII.count(name) > 0; };
         for (const Supercharger& c : kSuperchargers)
-            superchargers += std::string("SUPERCHARGER +sc_") + c.car + "_b from sc_" + c.from + "_b\n";
+            if (!theirs(std::string("sc_") + c.car + "_b"))
+                superchargers += std::string("SUPERCHARGER +sc_") + c.car + "_b from sc_" + c.from + "_b\n";
         for (const TurboKit& t : kTurboKits)
-            for (const char stage : { 'b', 'c', 'd' })
-                superchargers += std::string("TURBINEKIT +tk_") + t.car + "_" + stage + " from tk_" + t.from + "_" + stage + " @0x0B:u8=" + std::to_string(t.rpm) + "\n";
+            if (!theirs(std::string("tk_") + t.car + "_b")) // (Spec II's kit, all its stages, else ours)
+                for (const char stage : { 'b', 'c', 'd' })
+                    superchargers += std::string("TURBINEKIT +tk_") + t.car + "_" + stage + " from tk_" + t.from + "_" + stage + " @0x0B:u8=" + std::to_string(t.rpm) + "\n";
         for (const CloseGear& g : kNewCloseGears) // (before the super-close boxes made from them)
         {
             const std::string spread = std::to_string(g.spread);
@@ -1146,9 +1191,17 @@ const State& Get()
             superchargers += std::string("NATUNE +nt_") + n.car + "_d from nt_" + n.car + "_c @0x00:u32=65000 @0x04:u16=" + p + " @0x06:u16=" + p + " @0x08:u8=3 @0x09:u8=" + r + " @0x0A:u8=" + r + "\n";
         }
         for (const char* car : kAwdSwaps)
-            superchargers += std::string("DRIVETRAIN +dt_") + car + "_b from dt_" + car + "_a @0x04:u16=560 @0x06:u16=560 @0x08:u16=40 @0x0A:u16=300 @0x0C:u16=25000"
+            if (!theirs(std::string("dt_") + car + "_b"))
+                superchargers += std::string("DRIVETRAIN +dt_") + car + "_b from dt_" + car + "_a @0x04:u16=560 @0x06:u16=560 @0x08:u16=40 @0x0A:u16=300 @0x0C:u16=25000"
                 " @0x0E:u8=1 @0x0F:u8=1 @0x10:u8=2 @0x11:u8=2 @0x12:u8=10 @0x13:u8=50 @0x14:u8=35\n";
         Parse(superchargers, "the superchargers, turbo kits, gearboxes, engine tuning and AWD conversions", s.edits);
+        for (const auto& [name, row] : specII)
+        {
+            Edit e;
+            e.table = row.first, e.name = name, e.key = hal::VspecNewKey(name);
+            e.rows.push_back(row.second);
+            s.edits.push_back(std::move(e));
+        }
         if (hal::VspecOn())
         {
             Parse(kVspecTables, "the built-in table", s.edits);
@@ -1505,7 +1558,20 @@ extern "C" const char* gt4_vspec_oil(const char* rate)
 // "@awd": the tune shop's text for a car's AWD conversion (kAwdSwaps), "" for any other car
 extern "C" const char* gt4_vspec_awd(const char* label)
 {
-    if (!label || std::none_of(std::begin(kAwdSwaps), std::end(kAwdSwaps), [&](const char* c) { return !strcmp(c, label); }))
+    if (!label)
+        return "";
+    if (const auto& specII = SpecIIParts(); specII.count(std::string("dt_") + label + "_b")) // (Spec II's, from the user's image)
+    {
+        const Bytes& r = specII.at(std::string("dt_") + label + "_b").second;
+        static char text[320];
+        if (r.size() < 0x15)
+            return "";
+        snprintf(text, sizeof text, "Converts the car to four-wheel drive: a centre differential sends %u to %u percent of the torque to the front "
+            "wheels, %u to start with, and the split is set in Car Settings like a VCD's. Grip out of corners improves, at the cost of some "
+            "weight and a car that turns in less sharply.", unsigned(r[0x12]), unsigned(r[0x13]), unsigned(r[0x14]));
+        return text;
+    }
+    if (std::none_of(std::begin(kAwdSwaps), std::end(kAwdSwaps), [&](const char* c) { return !strcmp(c, label); }))
         return "";
     return "Converts the car to four-wheel drive: a centre differential sends 10 to 50 percent of the torque to the front wheels, "
            "35 to start with, and the split is set in Car Settings like a VCD's. Grip out of corners improves, at the cost of some weight "
@@ -1875,6 +1941,25 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
             add("NOS", 27, "no_nsx_01_b", car, 1);
         for (const char* car : kAwdSwaps)
             add("DRIVETRAIN", 10, std::string("dt_") + car + "_b", car, 1);
+        // Spec II's, from the user's image (SpecIIParts): those ours have not listed already
+        for (const auto& [name, row] : SpecIIParts())
+        {
+            static const struct { const char* table; uint32_t number; } kNumbers[] = { { "TURBINEKIT", 14 }, { "DRIVETRAIN", 10 }, { "SUPERCHARGER", 28 } };
+            const std::string car = name.substr(3, name.size() - 5);
+            const uint32_t stage = uint32_t(name.back() - 'a');
+            for (const auto& k : kNumbers)
+                if (row.first == k.table)
+                {
+                    const auto c = cars->second.find(car);
+                    const auto t = s.names.find(k.table);
+                    const auto r = t == s.names.end() ? Names::const_iterator() : t->second.find(name);
+                    if (c == cars->second.end() || t == s.names.end() || r == t->second.end())
+                        continue;
+                    auto& list = m[c->second];
+                    if (std::none_of(list.begin(), list.end(), [&](const Part& p) { return p.table == k.number && p.row == r->second; }))
+                        list.push_back({ k.number, r->second, stage });
+                }
+        }
         for (const PartTwin& t : kPartTwins) {
             static const struct { const char* code; const char* table; unsigned number; unsigned stages; } kTables[] = {
                 { "lw", "LIGHTWEIGHT", 8, 3 }, { "pp", "PORTPOLISH", 15, 1 }, { "eb", "ENGINEBALANCE", 16, 1 },

@@ -140,3 +140,11 @@ Spec II's Special Car hall is empty in 1.10 (its list has only the hall's pictur
 exhaust, never the disc's under Spec II's engine (87 sound numbers are shared with retail). Where Spec II has no layer
 for a muffler, the nearest it has is served, in the race's own fallback order; sounds with none (136 of the 233 Spec II
 uses) get the unused `exh` copy, as retail's race needs a second layer. Test switch: `GT4_EXHAUST_TYPE=0..7`.
+
+**Turbo kits, AWD conversions, superchargers (2026-12-19).** With the image set, Spec II's TURBINEKIT, DRIVETRAIN and
+SUPERCHARGER rows for the disc's own cars that the disc has not are taken whole: turbo kits (stages 1-4) for the Golf
+R32, TT 3.2 and A3 3.2, AWD conversions for 16 cars (Focus RS, Golf GTIs, Eclipses, S60 T5, ...; the Nismo GT-R LM too),
+and the Crossfire's supercharger. Ours of the same name give way, and each keeps the key ours would have had, so a car
+already fitted with ours is fitted with Spec II's. The shops list them through gt4_vspec_part; "@awd" names Spec II's
+split. Tested: the Focus RS's tune shop sells Spec II's AWD Conversion for Cr. 10,500, "10 to 50 percent, 30 to start".
+Spec II also changes byte 2 (and sometimes 0) of 333 stock DRIVETRAIN rows: drivetrain physics, not taken here.
