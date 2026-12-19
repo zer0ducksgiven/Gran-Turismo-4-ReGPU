@@ -1564,7 +1564,7 @@ inline constexpr CarAbout kAbout[] = {
         "huge amount of torque. It drives the rear wheels through a manual gearbox, and the suspension and brakes were upgraded to suit.\n\n"
         "The F6 Typhoon proved that the six could keep pace with the V8s of Holden and its own sibling, the GT. It was quick and refined, and it showed that "
         "Ford could build a performance sedan for the Australian market without a V8." },
-    { "fpv_gt_04",
+    { "fpv_gt_04 fpv_gt_no_stripe_04",
         "Ford's big V8 sedan for Australia, built by FPV. The GT was the model for buyers who wanted the traditional recipe: a V8 up front, rear-wheel drive "
         "and plenty of room.",
         "Ford Performance Vehicles is the Australian company that tunes Falcons for the street, in partnership with Prodrive of England. The GT badge goes back "
@@ -4606,7 +4606,7 @@ inline constexpr CarAbout kAbout[] = {
         "Nissan wanted to make a car in the style of the European sports sedans, and the Primera was the test. The company studied the handling of its European "
         "rivals, and then built a car with a taut suspension and sharp steering. Some in Japan found the ride too firm. Nissan stayed with it.\n\n"
         "The 2.0Te is the good one, with the 2.0-liter twin-cam SR20DE four and about 150 horsepower. It has good torque and a quick response to the throttle. "
-        "The rear suspension is a multi-link design, which was rare in the class, and the car held the road well at speed. It was also built in England, at "
+        "The front suspension is a multi-link design, which was rare in the class, and the car held the road well at speed. It was also built in England, at "
         "Nissan's plant in Sunderland.\n\n"
         "Enthusiasts said it was more European than the Europeans, and the phrase stuck. In America a version of it was badged the Infiniti G20. It is not a "
         "flashy car, but it taught Nissan what a good front-drive sports sedan was supposed to feel like." },
@@ -5302,7 +5302,7 @@ inline constexpr CarAbout kAbout[] = {
         "behind the front seats, with a trunk that holds the luggage for a weekend trip.\n\n"
         "The 406 Coupe is a grand tourer in the French tradition. It is not meant for racing, but it is happy covering a thousand kilometers in a day, and it "
         "looks as good at the end as at the start." },
-    { "_905b_evo1_exxon_92",
+    { "_905b_evo1_exxon_92 _905b_evo1_92",
         "Peugeot's 905 was a Group C car built to win Le Mans and the sports car championship, and it won Le Mans in 1992 and again in 1993, with a carbon "
         "fiber body and a V10 behind the driver.",
         "Peugeot came to circuit racing after its wins in the Paris-Dakar rally, and Peugeot Talbot Sport, the team behind the 205 Turbo 16, ran the project. "
@@ -6867,4 +6867,59 @@ inline constexpr CarAbout kAbout[] = {
         "On the road the car pulls hard from low revs and grips like a car on rails. It was a heavy machine, which you could feel when changing direction "
         "quickly, but its stability at speed was excellent. This car is the road version of what Toyota Team Europe raced in 1995, and its fortunes in the "
         "rally world were shorter than its quality deserved." },
+    // Spec II's cars, from the user's own Spec II image (vspec.cpp, kSpecIICars)
+    { "click_r_04",
+        "The Click is Hyundai's small five-door hatchback, sold as the Getz in Europe. The Type-R is the sporty one, with a body kit, a firmer ride and a "
+        "1.5-liter twin-cam four.",
+        "Hyundai launched the Click in 2002 as an affordable, practical small car, and it sold around the world as the Getz. It was designed in Europe as well "
+        "as in Korea, and its tall body and short nose give it more room inside than its length would suggest.\n\n"
+        "The Type-R is the version for younger drivers who want some style with their economy. It gets bumpers and side skirts of its own, a rear spoiler and "
+        "alloy wheels, and the suspension is set up a little tighter. The engine is a 1.5-liter twin-cam four driving the front wheels, light and willing "
+        "rather than powerful.\n\n"
+        "It will not frighten anyone on a straight road, but a light front-drive hatchback with a good chassis is a fine way to learn about cornering, and "
+        "it costs very little to run." },
+    { "tiburon_turbulence_99",
+        "The facelifted first Tiburon, a front-drive coupe from Korea with a 2.0-liter twin-cam four. Turbulence was its name at home.",
+        "The Tiburon arrived in 1996 as Hyundai's first real sports coupe, and its curvy, low body surprised people who knew the company for plain sedans. "
+        "Its name is Spanish for shark. In 1999 Hyundai gave it a new face with four round headlights and a reworked tail, and in Korea this version was "
+        "sold as the Tiburon Turbulence.\n\n"
+        "The layout is that of a hot hatchback. A 2.0-liter twin-cam four sits across the front and drives the front wheels, with about 140 horsepower. The "
+        "car is small and not heavy, and it was sold at a price well under its European and Japanese rivals.\n\n"
+        "It was not the fastest coupe of its time, but it showed that Hyundai could build a car that people bought for its looks, and it led to the Tuscani "
+        "that followed." },
+    { "tascani_ccs_03",
+        "A show car built on the Tuscani, the second Tiburon, with a 2.7-liter V6. It previewed the sportier side of Hyundai's coupe.",
+        "The second Tiburon came out in 2001, and in Korea it carries the name Tuscani, after the Italian region. It was drawn to look like an expensive "
+        "European coupe, with a long hood, a short tail and large headlights.\n\n"
+        "The CCS is a show car based on it. It uses the most powerful engine of the range, a 2.7-liter V6 with twin camshafts on each bank, about 175 "
+        "horsepower, still driving the front wheels. The body has been reworked with more aggressive bumpers and sills, larger wheels and a sportier stance, "
+        "the sort of changes a maker shows at a motor show to see how people react.\n\n"
+        "Concept cars like this rarely reach the showroom as they are, but they point the way. The tuned and dressed-up Tuscanis that followed in Korea and "
+        "abroad owe something to it." },
+    { "lexus_is200_gt1_race_04",
+        "A racing IS200 built for a GT1 class, with a 2.0-liter four that revs to 8,600 rpm, a wide body and a large rear wing.",
+        "The IS200 is the car sold as the Altezza in Japan: a compact sedan with rear-wheel drive, made to take on the BMW 3 Series. Its balance and its "
+        "high-revving engines made it popular with tuners and amateur racers from the start.\n\n"
+        "This one has been built as a racing car for a GT1 class. The 2.0-liter four is tuned to give some 275 horsepower and to rev as high as 8,600 rpm, "
+        "and the power goes to the rear wheels. The body is widened with bolt-on arches over racing wheels and tires, and a large wing sits on the trunk. "
+        "Inside there is little more than a seat, a roll cage and the instruments the driver needs.\n\n"
+        "It carries the number 10 and the colors of its sponsors. Without much weight to carry, it is quick through corners and eager to change direction, "
+        "and it sounds like a car that wants to be driven hard." },
+    { "mx5_gms_05",
+        "The third MX-5, launched in 2005, with a 2.0-liter four and rear-wheel drive. Larger than the car before it, but still small, light and simple.",
+        "When Mazda began the third generation of its roadster, the car had to grow to meet new safety rules and buyers' wishes. The engineers measured "
+        "every part by its weight, and the finished car weighs barely more than the one it replaced, even though it is wider and stiffer.\n\n"
+        "The platform has much in common with the RX-8, including double wishbones at the front and a multi-link rear. The engine is a 2.0-liter twin-cam "
+        "four with about 160 horsepower, mounted behind the front axle to keep the weight near the middle. The soft top still folds back by hand in a "
+        "moment.\n\n"
+        "The idea has not changed since 1989: a car for the pleasure of driving rather than for its numbers. The third MX-5 was named Japan's Car of the Year "
+        "for 2005-2006." },
+    { "vauxhall_astra_race_00",
+        "The V8 Astra coupe that Opel raced in the DTM, here in the colors of Vauxhall, Opel's sister brand in Britain.",
+        "Vauxhall and Opel have shared their cars for decades, and the Astra coupe that Bertone built for the road was sold under both badges. The racing "
+        "car below the Vauxhall colors is the one Opel built for the revived German touring car series in 2000.\n\n"
+        "Only the outline is the road car's. Underneath is a purpose-built racing car with a 4.0-liter V8 in the front, about 450 horsepower and rear-wheel "
+        "drive through a sequential gearbox. It weighs about a metric ton, with a large rear wing and a flat underbody to hold it down.\n\n"
+        "Opel's team took a one-two finish at the first races of 2000 and fought for the title all year. With a Griffin badge on the nose, the same car "
+        "makes a fine British touring car that never was." },
 };
