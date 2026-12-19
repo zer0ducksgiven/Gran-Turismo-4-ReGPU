@@ -318,6 +318,11 @@ A player can drive a shared race in B-spec, from the event page's B-spec icon or
 - The race speed stays at 1x in a shared race. B-spec's fast-forward (x4, in the Race Monitor) ran that player's
   copy four steps a frame and put their car far ahead on everyone else's screen. GT4's own LAN battles keep it at 1
   the same way (`RaceBase__setAcceleratedTime`, `RaceBase__isAccelarated`). Solo races keep x4.
+- x4 also sets the render loop's picture interval to 4 VBLANKs (`func_00107AB8`, from the Race Monitor every
+  frame): GT4's x4 is 4 steps a picture at 15 pictures a second, so real time (measured: 60 steps a second in the
+  60 Hz, 360 Hz and interpolated paths, as the PS2 code does it). In a shared race the interval stays 1: at 4 the
+  catch-up made the 3 VBLANKs good as steps of their own (873 a 300 frames) and the other cars jumped.
+  The Race Monitor asking for its speed every frame is GT4's (`RaceBasic__updatePlay`), not a flicker.
 - The B-spec icon's Start (the event page ends with 14, not 1) now waits for the others like Start does, rebuilds
   the field when a player comes or goes, and reports the race's end (`func_00113B48`, `func_00118EF0`). Before, a
   player who chose B-spec started a race of their own at once.
