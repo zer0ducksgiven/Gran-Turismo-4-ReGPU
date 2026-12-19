@@ -44,6 +44,7 @@ std::map<std::string, uint32_t> g_enemies, g_courses; // ENEMY_CARS and COURSE k
 
 // the choices: course 0 random, else 1 + its place in kSynthCourses
 int g_course = 0, g_laps = 3, g_level = 5;
+bool g_editing = false; // the page left for GT4's course screen
 bool g_mixed = false;
 int g_cars = 6; // the field on a circuit (a rally stage or the drag strip is always two)
 int g_grid = 0; // how the race starts: 0 as the Options screen says, 1 rolling, 2 standing (GT4_START_* in race_options.h)
@@ -396,13 +397,82 @@ extern "C" const char* gt4_vspec_synth(const char* what)
             text = cr >= 1000 ? b : "1st prize: Cr. " + std::to_string(cr);
         }
     }
+    else if (w == "coursecode") // the course for the page's card and GT4's course screen: "" when Random
+        text = g_course ? kSynthCourses[g_course - 1].course : "";
+    else if (w == "coursecat") // the course screen's group with it
+        text = hal::ChampCommand(("catof|" + std::string(g_course ? kSynthCourses[g_course - 1].course : "")).c_str());
+    else if (!w.compare(0, 10, "setcourse|")) // the course picked on GT4's course screen: "" or why not
+    {
+        text = "This course can't be raced in the Event Synthesizer.";
+        for (int i = 0; i < int(std::size(kSynthCourses)); i++)
+            if (w.substr(10) == kSynthCourses[i].course)
+                g_course = i + 1, text.clear(), SaveChoices();
+        Log("vspec: synthesizer: %s from the course screen%s", w.c_str() + 10, text.empty() ? "" : " (not one it races)");
+    }
+    else if (!w.compare(0, 4, "nav|")) // nav|name|l/r/u/d: the page's two columns, for the d-pad ("" the game's own move, "-" none)
+    {
+        const size_t bar = w.find('|', 4);
+        const std::string at = w.substr(4, bar - 4);
+        const char d = bar == std::string::npos ? 0 : w[bar + 1];
+        static const char* const kRows[] = { "Laps", "Level", "Field", "Cars", "Grid" };
+        int row = -1;
+        for (int i = 0; i < 5; i++)
+            if (at == kRows[i])
+                row = i;
+        text = "";
+        if (at == "Start")
+            text = d == 'd' ? "R:Laps" : d == 'l' ? "L:Course" : "-";
+        else if (at == "Course")
+            text = d == 'r' ? "L:Random" : d == 'd' ? "L:Garage" : d == 'u' ? "P:Start" : "-";
+        else if (at == "Random")
+            text = d == 'l' ? "L:Course" : d == 'r' ? "R:Grid" : d == 'd' ? "L:Garage" : "P:Start";
+        else if (at == "Garage")
+            text = d == 'u' ? "L:Course" : d == 'r' ? "R:Grid" : "-";
+        else if (row >= 0)
+            text = d == 'l' ? "L:Course" : d == 'r' ? "-" : d == 'u' ? (row ? std::string("R:") + kRows[row - 1] : std::string("P:Start"))
+                : row < 4 ? std::string("R:") + kRows[row + 1] : std::string("L:Garage");
+    }
+    else if (!w.compare(0, 8, "editing|")) // the course screen opened from the page (the cursor goes back to its button)
+        g_editing = w[8] == '1', text.clear();
+    else if (w == "editing")
+        text = g_editing ? "1" : "0";
+    else if (w == "coursekind") // the line under the course's name
+    {
+        const SynthCourse* c = g_course ? &kSynthCourses[g_course - 1] : nullptr;
+        text = !c ? "Drawn when the race starts" : Drag(c->course) ? "A quarter-mile drag strip" : c->grid < 6 ? "A dirt or snow stage" : "A circuit";
+    }
+    else if (w == "coursekind2")
+    {
+        const SynthCourse* c = g_course ? &kSynthCourses[g_course - 1] : nullptr;
+        text = !c ? "" : Drag(c->course) ? "One rival, a standing start" : c->grid < 6 ? "One rival, on the right tyres" : "Up to six cars";
+    }
+    else if (w == "rivals1" || w == "rivals2" || w == "rivals3") // the Your Rivals box
+    {
+        const int pct = int(std::lround(-30 + (g_level - 1) * 50.0 / 9));
+        if (w.back() == '1')
+            text = g_mixed ? "Cars of any class, near your car's pace" : "Cars like yours, by power and weight";
+        else if (w.back() == '2')
+            text = std::abs(pct) < 3 ? "About as quick as your car" : "About " + std::to_string(std::abs(pct)) + " per cent " + (pct < 0 ? "slower" : "quicker") + " than your car"; // (a % is a format to the game's text)
+        else
+            text = "Picked afresh at every Start Race";
+    }
+    else if (w == "random") // Random: a course drawn at Start
+        g_course = 0, text.clear(), SaveChoices();
+    else if (w == "summary") // the line under the heading
+    {
+        const bool drag = g_course && Drag(kSynthCourses[g_course - 1].course);
+        const int cars = TwoCars() ? 2 : g_cars;
+        text = drag ? std::string("A drag race against one rival") : std::string("A single race  -  ") + std::to_string(g_laps) + (g_laps == 1 ? " lap, " : " laps, ") +
+            std::to_string(cars) + " cars";
+        text += ", difficulty " + std::to_string(g_level) + (g_mixed ? ", rivals of any class" : ", rivals like your car");
+    }
     else if (!w.compare(0, 5, "item|") || !w.compare(0, 5, "pick|"))
     {
         const size_t bar = w.find('|', 5);
         const std::string row = w.substr(5, bar - 5);
         const int i = bar == std::string::npos ? -1 : atoi(w.c_str() + bar + 1);
         if (w[0] == 'p')
-            Pick(row, i), text.clear();
+            Pick(row, i), SaveChoices(), text.clear();
         else
         {
             const std::vector<std::string> list = Items(row);

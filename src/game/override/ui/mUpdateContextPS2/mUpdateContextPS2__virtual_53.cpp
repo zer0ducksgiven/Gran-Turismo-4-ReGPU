@@ -25,9 +25,9 @@ extern "C" void mUpdateContextPS2__virtual_53(void *self, Str *a, Str *b) {
     if (page[0] == 'R' && page[1] == 'e' && page[2] == 'g' && page[3] == 'p' && page[4] == 'u')
         page = "RaceRoot"; /* GT4 port: the ReGPU option pages (src/hal/regpu_menu.cpp) are drawn with that page's pictures */
     const char *project = c_str(a);
-    if (!strcmp(page, "ChampMenu"))
-        project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder, a whole screen in the option pages' look */
-    else if (!strcmp(page, "QuickMenu") || !strcmp(page, "SynthMenu") || !strcmp(page, "ChampRules"))
+    if (!strcmp(page, "ChampMenu") || !strcmp(page, "SynthMenu"))
+        project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder and Event Synthesizer, whole screens in the option pages' look */
+    else if (!strcmp(page, "QuickMenu") || !strcmp(page, "ChampRules"))
         project = "/projects/arcade", page = "SettingPopup"; /* Vspec: our pages (src/hal/vspec_script.cpp) are drawn with the Arcade settings popup's pictures */
     func_0057DA20(buf, D_00697AA0, project, middle, page);
     func_0048F320(obj, buf);

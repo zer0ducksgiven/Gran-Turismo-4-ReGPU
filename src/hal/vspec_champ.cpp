@@ -1348,6 +1348,15 @@ const char* hal::ChampCommand(const char* what)
                 if (c && code == c)
                     text = g.name;
     }
+    else if (!w.compare(0, 6, "catof|")) // the course screen's group with this course in it (the first for none)
+    {
+        const std::string code = w.substr(6);
+        text = kCourseGroups[0].name;
+        for (const CourseGroup& g : kCourseGroups)
+            for (const char* c : g.codes)
+                if (c && code == c)
+                    text = g.name;
+    }
     else if (!w.compare(0, 8, "nextcat|")) // the group before or after this one ("nextcat|RoadTrack|1")
     {
         const size_t bar = w.find('|', 8);

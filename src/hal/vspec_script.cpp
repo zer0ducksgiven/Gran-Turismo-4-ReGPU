@@ -1837,7 +1837,8 @@ It costs Cr. " + main::menu::MUtility::GetMoneyString(price) + ". Do you wish to
 bool EventGarageLayout(std::string& t)
 {
     return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n"))) &&
-        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))); // (the same, from the Championship Builder)
+        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))) && // (the same, from the Championship Builder)
+        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Synth", "0 0 1 1", "visible digit {0}\n"))); // (and from the Event Synthesizer)
 }
 bool EventGarage(std::string& d)
 {
@@ -1867,6 +1868,11 @@ bool EventGarage(std::string& d)
                 GarageRoot::Champ.visible = 0;
                 main::menu::MUtility::GetFormatString("@eligible", "off");
                 start_page(context, ChampMenu);
+                return 2;
+            }
+            if (GarageRoot::Synth.visible) {
+                GarageRoot::Synth.visible = 0;
+                start_page(context, SynthMenu);
                 return 2;
             }
         )") ||
@@ -1929,8 +1935,14 @@ Do you wish to get another car from your garage?")) {
                 start_page(context, ChampMenu);
                 return 2;
             }
+            if (Synth.visible) {
+                Synth.visible = 0;
+                main::sound.play("cancel");
+                start_page(context, SynthMenu);
+                return 2;
+            }
         )") ||
-        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; GarageRoot::Champ.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; GarageRoot::Champ.visible = 0; GarageRoot::Synth.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
         return false;
     d.swap(now);
     return true;
@@ -2357,172 +2369,6 @@ bool QuickMenu(std::string& d)
     key = FunctionText("onKeyPress", { "context", "event" }, ("if (trade_game_ == nil) { if (!Event.visible) { " + QuickKey("2") + " } } return 0;").c_str());
     if (next >= all.list.size() || next < 2 || all.list[next - 1].op != kSetState || key.empty() ||
         !Insert(now, all, next - (all.list[next - 2].op == kNop ? 2 : 1), [](uint32_t, uint32_t) { return Lines{ key }; }, 0))
-        return false;
-    d.swap(now);
-    return true;
-}
-
-// The Event Synthesizer (src/hal/vspec_synth.cpp): a place of its own at the World Map's top right opens our page, in the
-// Quick Menu's look. Left and right (or Cross) change a row; Start goes to the event's page as a hall's OK does, with the race
-// as chosen. Its event is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its
-// page goes to the map.
-const std::pair<const char*, const char*> kSynth[] = { { "Course", "Course" }, { "Laps", "Laps" }, { "Level", "Difficulty" }, { "Field", "Opponents" }, { "Cars", "Cars" }, { "Grid", "Start type" }, { "Start", "Start" } };
-bool SynthLayout(std::string& t)
-{
-    Lines rows;
-    int y = 24;
-    for (const auto& [name, words] : kSynth)
-    {
-        if (!strcmp(name, "Start"))
-            continue;
-        rows.push_back(PopupGrey((std::string(name) + "_bg").c_str(), "0 " + std::to_string(y) + " 336 32"));
-        rows.push_back(PopupText((std::string(name) + "_label").c_str(), "6 " + std::to_string(y + 8) + " 98 17", "3", words));
-        rows.push_back(PopupDropDown(name, 110, y + 4, kDropWidth, strcmp(name, "Course") ? kDropWidth : kWideList));
-        y += 32;
-    }
-    rows.push_back(PopupGrey("note_bg", "0 " + std::to_string(y) + " 336 20"));
-    rows.push_back(Node("TextFace", Box("prize", "8 " + std::to_string(y + 2) + " 320 16", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\nalign digit {5}\n")));
-    rows.push_back(Node("TextFace", Box("note", "8 " + std::to_string(y + 2) + " 320 16", "text_color RGBA {150 20 20 255}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\nalign digit {4}\n")));
-    y += 20;
-    // its place on the map, top right, a hall of the game's own
-    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
-    const std::string place = Node("Composite", Box("Synthesizer", "1290 40 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
-        "tooltip_key string {\"Event Synthesizer: a race of your own making.\"}\n" +
-        Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
-    std::string now = t;
-    if (!AddChild(now, { "TopRoot", "space" }, place) ||
-        !AddPage(now, PopupPage("SynthMenu", 151, 60, "Event Synthesizer", std::move(rows), y, "Start", "Start", true)))
-        return false;
-    t.swap(now);
-    return true;
-}
-bool Synth(std::string& d)
-{
-    const Lines page{
-        FunctionText("onInitialize", { "context" }, R"(
-            Pane::note.text = "";
-            vspecShow(context, "");
-            SynthMenu.setFocus(Pane::Start);
-        )"),
-        FunctionText("onCancel", { "context" }, R"(
-            main::sound.play("cancel");
-            context.closePage(SynthMenu);
-            return 2;
-        )"),
-        FunctionText("vspecItem", { "context", "name", "t" }, R"(
-            if (name != "Course") { return t; }
-            if (t == "random") { return "Random"; }
-            if (t == "lasvegas") { return "Las Vegas Drag Strip"; }
-            if (t == "sarthe24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
-            if (t == "sarthe_old24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
-            return context.translate(GTmodeProject, "CourseNameCaption", t);
-        )"),
-        FunctionText("vspecFill", { "context", "name" }, R"(
-            om = Pane[name];
-            vbox = om["popup"]["vbox"];
-            vbox.clearWindow(context);
-            cur = main::menu::MUtility::GetFormatString("@synth", "index|" + name);
-            index = 0;
-            i = 0;
-            t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|0");
-            while (t != "") {
-                item = hidden::Item.doCopy();
-                if (name == "Course") { item = hidden::WideItem.doCopy(); }
-                item["label"].text = vspecItem(context, name, t);
-                item["label"].adjustScale();
-                vbox.appendChild(context, item);
-                if (i.toString() == cur) { index = i; }
-                i = i + 1;
-                t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|" + i.toString());
-            }
-            om.applyAppend(context);
-            om.setIndex(context, index);
-        )"),
-        FunctionText("vspecShow", { "context", "skip" }, R"(
-            if (skip != "Course") { vspecFill(context, "Course"); }
-            if (skip != "Laps") { vspecFill(context, "Laps"); }
-            if (skip != "Level") { vspecFill(context, "Level"); }
-            if (skip != "Field") { vspecFill(context, "Field"); }
-            if (skip != "Cars") { vspecFill(context, "Cars"); }
-            if (skip != "Grid") { vspecFill(context, "Grid"); }
-            Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "prize");
-        )"),
-        FunctionText("vspecPick", { "context", "name", "index" }, R"(
-            main::menu::MUtility::GetFormatString("@synth", "pick|" + name + "|" + index.toString());
-            Pane::note.text = "";
-            vspecShow(context, name);
-        )"),
-        FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
-        FunctionText("onFocusLeave", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 0; } return 2;)"),
-        FunctionText("onActivate", { "context", "event" }, R"(
-            name = event.widget.name;
-            if (name != "Start") { return 0; }
-            why = main::menu::MUtility::GetFormatString("@synth", "start");
-            if (why != "") {
-                main::sound.play("disable");
-                Pane::note.text = why;
-                Pane::prize.text = "";
-                return 2;
-            }
-            main::sound.play("ok");
-            context.closePage(SynthMenu);
-            if (!EventData.defined("SynthEvents")) {
-                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
-            }
-            while (main::game.menuRef() != nil) { main::game.menuPop(); }
-            main::game.menuPush(TopRoot.name);
-            main::game.menuPush("Synthesizer");
-            main::game.menuPush("hall.swf");
-            main::game.menuPush("SynthEvents");
-            main::game.menuPush("0");
-            start_page(context, EventCourseRoot);
-            return 2;
-        )"),
-        FunctionText("vspecOpen", { "context" }, R"(
-            car = main::game.garage.riding_car;
-            car.updateCurrentStatus();
-            main::menu::MUtility::GetFormatString("@synth", "car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString());
-            main::sound.play("ok");
-            context.pushPage(SynthMenu);
-            return 1;
-        )") };
-    // the map's place, as the halls' are
-    const Lines place{
-        FunctionText("onActivate", { "context", "event", "object" }, R"(
-            if (!sureNoSuspended(context, 1)) { return 2; }
-            if (!sureNoOpenModel(context)) { return 2; }
-            if (!sureNoTestCar(context)) { return 2; }
-            if (!sureRiding(context)) { return 2; }
-            SynthMenu::vspecOpen(context);
-            return 2;
-        )"),
-        FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
-        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
-    std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
-        return false;
-    for (const auto& [name, words] : kSynth)
-        if (strcmp(name, "Start") && !AddFunctions(now, { "GTmodeProject", "SynthMenu", "Pane", name },
-                { FunctionText("onValueChanged", { "context", "index" }, (std::string("SynthMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
-                { "GTmodeProject", "WheelPopup" }))
-            return false;
-    if (
-        !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
-            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
-        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
-            if (main::game.menuRef(1) == "SynthEvents") {
-                if (menu_mode == 0) {
-                    main::sound.play("cancel");
-                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
-                    TopRoot["onStart"](context);
-                    start_page(context, TopRoot);
-                    return 2;
-                }
-            }
-        )"))
         return false;
     d.swap(now);
     return true;
@@ -3199,23 +3045,35 @@ bool Champ(std::string& d)
             return false;
     // GT4's own course screen, opened for a round: a course picked goes to the round; L1/R1 the map's other groups
     if (!InsertText(now, "onActivate", " selected\n|lasvegas", 0, { { "context", 0 }, { "event", 1 }, { "object", 2 } }, R"(
-            if (main::game.menuRef(1) == "ChampRound") {
+            mine = 0;
+            if (main::game.menuRef(1) == "ChampRound") { mine = 1; }
+            if (main::game.menuRef(1) == "SynthCourse") { mine = 2; }
+            if (mine > 0) {
                 it = CourseEntryRoot.getFocusedWidget();
                 if (it == nil) { return 2; }
                 j = it["ScrollBox"]["SelectBox"].index;
                 code = it["name" + j.toString()];
-                why = main::menu::MUtility::GetFormatString("@synth", "cb:setcourse|" + code);
+                if (mine == 1) { why = main::menu::MUtility::GetFormatString("@synth", "cb:setcourse|" + code); }
+                if (mine == 2) { why = main::menu::MUtility::GetFormatString("@synth", "setcourse|" + code); }
                 if (why != "") { main::sound.play("disable"); return 2; }
                 main::sound.play("ok");
                 while (main::game.menuRef() != nil) { main::game.menuPop(); }
-                start_page(context, ChampMenu);
+                if (mine == 1) { start_page(context, ChampMenu); }
+                if (mine == 2) { start_page(context, SynthMenu); }
                 return 2;
             }
         )") ||
         !InsertText(now, "start_course_menu", "reselect ", 0, { { "context", 0 } }, R"(
-            if (main::game.menuRef(1) == "ChampRound") {
+            mine = 0;
+            if (main::game.menuRef(1) == "ChampRound") { mine = 1; }
+            if (main::game.menuRef(1) == "SynthCourse") { mine = 2; }
+            if (mine > 0) {
                 g = main::game.menuRef();
                 c = main::menu::MUtility::GetFormatString("@synth", "cb:roundcode|" + g);
+                if (mine == 2) {
+                    c = main::menu::MUtility::GetFormatString("@synth", "coursecode");
+                    if (main::menu::MUtility::GetFormatString("@synth", "cb:catof|" + c) != g) { c = ""; }
+                }
                 if (last_select_course != c) { last_select_course = c; }
                 if (c == "") { last_select_course = nil; }
                 CourseEntryRoot::VspecL2.text = main::menu::MUtility::GetFormatString("@synth", "cb:cathint|" + g + "|-1");
@@ -3223,7 +3081,7 @@ bool Champ(std::string& d)
                 CourseEntryRoot::VspecL2.visible = 1;
                 CourseEntryRoot::VspecR2.visible = 1;
             }
-            if (main::game.menuRef(1) != "ChampRound") {
+            if (mine == 0) {
                 CourseEntryRoot::VspecL2.visible = 0;
                 CourseEntryRoot::VspecR2.visible = 0;
             }
@@ -3237,9 +3095,20 @@ bool Champ(std::string& d)
                     return 2;
                 }
             }
+            if (main::game.menuRef(1) == "SynthCourse") {
+                if (menu_mode == 0) {
+                    main::sound.play("cancel");
+                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                    start_page(context, SynthMenu);
+                    return 2;
+                }
+            }
         )") ||
         !InsertText(now, "onKeyPress", "keysym|CourseEntryRoot", 0, { { "context", 0 }, { "event", 1 } }, R"(
-            if (main::game.menuRef(1) == "ChampRound") {
+            mine = 0;
+            if (main::game.menuRef(1) == "ChampRound") { mine = 1; }
+            if (main::game.menuRef(1) == "SynthCourse") { mine = 2; }
+            if (mine > 0) {
                 k = event.keysym;
                 step = 0;
                 if (k == 65481) { step = 0 - 1; }
@@ -3265,6 +3134,330 @@ bool Champ(std::string& d)
                     while (main::game.menuRef() != nil) { main::game.menuPop(); }
                     TopRoot["onStart"](context);
                     start_page(context, TopRoot);
+                    return 2;
+                }
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
+// The Event Synthesizer (src/hal/vspec_synth.cpp): one race of your own making, a page of its own in the Championship Builder's
+// look. On the left the course, as a card with GT4's own picture and logo (changed on GT4's own course screen, or Random), and the
+// car you are in; on the right how the race is run; Start Race in the strip goes to the event's page as a hall's OK does. Its event
+// is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its page comes back here.
+const ChampRow kSynthRows[] = { { "Laps", "Laps", "How many laps the race has." },
+    { "Level", "Difficulty", "How quick your rivals' cars and drivers are, against your car." },
+    { "Field", "Rivals", "Rivals like your car (road or race cars, to match it), or of any class." },
+    { "Cars", "Cars", "How many cars race, yours too. Rally stages and the drag strip are always two." },
+    { "Grid", "Start type", "How the race starts: as set in Options, rolling or standing." } };
+constexpr int kSynthDrop = 152;
+bool SynthLayout(std::string& t)
+{
+    namespace m = menu_text;
+    const auto round = [](const char* name, int x, int y, int w, int h, const char* colour) {
+        return m::Frame(m::Name(name) + m::Rect(x, y, w, h) + m::Color({ colour }), { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4);
+    };
+    const auto title = [](const char* name, int x, int y, int w, const char* words) {
+        return m::Frame(m::Name(std::string(name) + "_title") + m::Rect(x, y, w, 20) + m::Color({ "41 34 29 255" }),
+                   { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4) +
+            m::Node("TextFace", m::Name(std::string(name) + "_titletext") + m::Rect(x, y + 2, w, 18) +
+                " text_color RGBA {121 121 127 255}\n font string {\"hm_16\"}\n scale_x digit {0.875}\n scale_y digit {0.875}\n" + m::Words(words));
+    };
+    const auto text = [](const std::string& name, int x, int y, int w, int h, int align, const char* colour, double scale) {
+        return m::Node("TextFace", m::Name(name) + m::Rect(x, y, w, h) + " text_color RGBA {" + colour + "}\n font string {\"hm_16\"}\n align digit {" + std::to_string(align) +
+            "}\n scale_x digit {" + std::to_string(scale) + "}\n scale_y digit {" + std::to_string(scale) + "}\n");
+    };
+    Lines in{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "120 120 120 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
+        m::Node("ImageFace", m::Name("photo") + m::Rect(0, 0, 640, 480) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
+        m::ColorFace("lift", m::Rect(0, 0, 640, 480), { "255 255 255 46", "255 255 255 46", "255 255 255 20", "255 255 255 20" }),
+        m::ColorFace("shade", m::Rect(0, 300, 640, 180), { "0 0 0 0", "0 0 0 0", "0 0 0 90", "0 0 0 90" }),
+        m::ColorFace("band", m::Rect(0, 54, 640, 36), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
+        m::ColorFace("rule", m::Rect(0, 89, 640, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
+        text("summary", 18, 56, 456, 16, 3, "235 235 235 255", 0.85), text("prize", 18, 72, 456, 16, 3, "255 210 120 255", 0.8),
+        text("note", 18, 72, 456, 16, 3, "255 130 110 255", 0.8) };
+
+    // the course, a card on the left: GT4's own picture of it, its logo on a plate, its name on a band
+    const int lx = 16, lw = 348, cy = 96, ch = 192, ph = 116; // (the course's logo, large on a light panel: GT4's course pictures are in the course screen's own pack)
+    Lines left{ round("course_shadow", lx + 3, cy + 3, lw, ch, "0 0 0 140"), round("course_back", lx, cy, lw, ch, "10 10 14 200"),
+        m::ColorFace("plate", m::Rect(lx + 6, cy + 6, lw - 12, ph - 6), { "250 250 252 240", "250 250 252 240", "214 214 220 240", "214 214 220 240" }),
+        m::Node("ImageFace", m::Name("logo") + m::Rect(lx + (lw - 210) / 2, cy + 10, 210, 100) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
+        text("random", lx, cy + 14, lw, 60, 4, "235 235 240 255", 1.6), text("random2", lx, cy + 72, lw, 20, 4, "200 200 206 255", 0.8),
+        m::ColorFace("course_rule", m::Rect(lx, cy + ph + 4, lw, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
+        text("name", lx + 12, cy + ph + 10, lw - 24, 20, 3, "255 255 255 255", 0.95), text("kind", lx + 12, cy + ph + 32, lw - 24, 16, 3, "205 205 210 255", 0.75),
+        text("kind2", lx + 12, cy + ph + 50, lw - 24, 16, 3, "255 210 120 255", 0.75),
+        m::Button("Course", "Change Course...", "Pick the course on GT4's own course screen: L2 and R2 change the group there.", lx, cy + ch + 6, 222),
+        m::Button("Random", "Random", "A course drawn for you when the race starts.", lx + 228, cy + ch + 6, lw - 228),
+        // the car you are in
+        m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
+            m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
+                text("cname", 10, 21, lw - 20, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, lw - 20, 16, 3, "200 200 206 255", 0.75) })),
+        m::Button("Garage", "Garage...", "Change to another car from your garage: the rivals are matched to the car you race.", lx, cy + ch + 106, lw) };
+    in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
+
+    // how the race is run, a box on the right, and what the rivals will be
+    const int rx = 372, rw = 252, ry = 96, row = 38, rows = int(std::size(kSynthRows));
+    Lines right{ round("race_shadow", rx + 3, ry + 3, rw, 20 + rows * row + 6, "0 0 0 110"), round("race_back", rx, ry, rw, 20 + rows * row + 6, "10 10 14 115"),
+        title("race", rx, ry, rw, "The Race") };
+    int yy = ry + 24, k = 0;
+    for (const ChampRow& r : kSynthRows)
+    {
+        right.push_back(m::ColorFace((std::string(r.name) + "_bg").c_str(), m::Rect(rx + 4, yy, rw - 8, row - 4), { k++ & 1 ? "255 255 255 16" : "255 255 255 30" }));
+        right.push_back(m::Node("TextFace", m::Name(std::string(r.name) + "_label") + m::Rect(rx + 10, yy + 5, rw - kSynthDrop - 18, 24) +
+            " text_color RGBA {228 228 232 255}\n font string {\"hm_16\"}\n align digit {3}\n scale_x digit {0.8}\n scale_y digit {0.85}\n" + m::Words(r.words)));
+        right.push_back(ChampDrop(r, rx + rw - kSynthDrop - 8, yy + 5, kSynthDrop));
+        yy += row;
+    }
+    const int vy = ry + 20 + rows * row + 16;
+    right.push_back(round("rivals_shadow", rx + 3, vy + 3, rw, 92, "0 0 0 110"));
+    right.push_back(round("rivals_back", rx, vy, rw, 92, "10 10 14 115"));
+    right.push_back(title("rivals", rx, vy, rw, "Your Rivals"));
+    right.push_back(text("rivals1", rx + 10, vy + 24, rw - 20, 17, 3, "240 240 240 255", 0.8));
+    right.push_back(text("rivals2", rx + 10, vy + 44, rw - 20, 17, 3, "200 200 206 255", 0.75));
+    right.push_back(text("rivals3", rx + 10, vy + 64, rw - 20, 17, 3, "255 210 120 255", 0.75));
+    in.push_back(m::Node("Composite", m::Name("Right") + m::Rect(0, 0, 640, 480) + m::Children(right)));
+
+    in.push_back(m::Button("Start", "Start Race", "Go to the race's page, as an event hall's: your rivals are picked for the car you are in.", 488, 56, 136));
+    Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
+        m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
+
+    // its place on the map, top right, a hall of the game's own
+    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
+    const std::string place = Node("Composite", Box("Synthesizer", "1290 40 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+        "tooltip_key string {\"Event Synthesizer: a race of your own making.\"}\n" +
+        Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
+            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+    std::string now = t;
+    if (!AddChild(now, { "TopRoot", "space" }, place) ||
+        !AddPage(now, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n"))
+        return false;
+    t.swap(now);
+    return true;
+}
+bool Synth(std::string& d)
+{
+    const Lines page{
+        FunctionText("onInitialize", { "context" }, R"(
+            Pane::note.text = "";
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            main::menu::MUtility::GetFormatString("@synth", "car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString());
+            enterPage(context, SynthMenu, "Event Synthesizer", 1);
+            photo = Pane::photo;
+            photo.from_disk = 1;
+            photo.cache = 0;
+            photo.image_path = "piece/labo_bg/pa_bg15.img";
+            photo.doInitialize(context);
+            photo.visible = 1;
+            vspecShow(context, "");
+            SynthMenu.setFocus(Pane::Start);
+            if (main::menu::MUtility::GetFormatString("@synth", "editing") == "1") { SynthMenu.setFocus(Pane::Left::Course); }
+            vspecSlide(Pane::Left, -380, 0);
+            vspecSlide(Pane::Right, 280, 0);
+        )"),
+        FunctionText("onFinalize", { "context" }, R"(
+            leavePage(context, SynthMenu);
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            TopRoot["onStart"](context);
+            start_page(context, TopRoot);
+            return 2;
+        )"),
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            d = "";
+            if (event.keysym == 65361) { d = "l"; }
+            if (event.keysym == 65363) { d = "r"; }
+            if (event.keysym == 65362) { d = "u"; }
+            if (event.keysym == 65364) { d = "d"; }
+            if (d == "") { return 0; }
+            w = SynthMenu.getFocusedWidget();
+            if (w == nil) { return 0; }
+            t = main::menu::MUtility::GetFormatString("@synth", "nav|" + w.name + "|" + d);
+            if (t == "") { return 0; }
+            if (t == "-") { return 2; }
+            main::sound.play("cursor");
+            p = t.substr(0, 1);
+            t = t.substr(2);
+            if (p == "L") { SynthMenu.setFocus(Pane::Left[t]); }
+            if (p == "R") { SynthMenu.setFocus(Pane::Right[t]); }
+            if (p == "P") { SynthMenu.setFocus(Pane::Start); }
+            return 2;
+        )"),
+        FunctionText("vspecSlide", { "w", "dx", "dy" }, R"(
+            w.actor = main::menu::MMoveActor(w, w.x + dx + 0.0, w.y + dy + 0.0);
+            w.actor.ratio = 0.08;
+            w.actor.out = 1;
+            w.actor.warp();
+            w.actor.out = 0;
+        )"),
+        FunctionText("vspecName", { "context", "t" }, R"(
+            if (t == "") { return "Random"; }
+            if (t == "lasvegas") { return "Las Vegas Drag Strip"; }
+            if (t == "sarthe24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
+            if (t == "sarthe_old24") { return context.translate(GTmodeProject, "CourseNameCaption", t) + " - 24 Hours"; }
+            return context.translate(GTmodeProject, "CourseNameCaption", t);
+        )"),
+        FunctionText("vspecFill", { "context", "name" }, R"(
+            om = Pane::Right[name];
+            vbox = om["popup"]["vbox"];
+            vbox.clearWindow(context);
+            cur = main::menu::MUtility::GetFormatString("@synth", "index|" + name);
+            index = 0;
+            i = 0;
+            t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|0");
+            while (t != "") {
+                item = hidden::Item.doCopy();
+                item["label"].text = t;
+                item["label"].adjustScale();
+                vbox.appendChild(context, item);
+                if (i.toString() == cur) { index = i; }
+                i = i + 1;
+                t = main::menu::MUtility::GetFormatString("@synth", "item|" + name + "|" + i.toString());
+            }
+            om.applyAppend(context);
+            om.setIndex(context, index);
+        )"),
+        FunctionText("vspecCourse", { "context" }, R"(
+            code = main::menu::MUtility::GetFormatString("@synth", "coursecode");
+            L = Pane::Left;
+            L["name"].text = vspecName(context, code);
+            if (code == "") { L["name"].text = "A course drawn for you"; }
+            L["name"].adjustScale();
+            L["kind"].text = main::menu::MUtility::GetFormatString("@synth", "coursekind");
+            L["kind"].adjustScale();
+            L["kind2"].text = main::menu::MUtility::GetFormatString("@synth", "coursekind2");
+            L["logo"].visible = 0;
+            L["plate"].visible = 0;
+            L["random"].text = "";
+            L["random2"].text = "";
+            if (code == "") {
+                L["random"].text = "?";
+                L["random2"].text = "Random";
+                return;
+            }
+            L["logo"].from_disk = 1;
+            L["logo"].cache = 0;
+            L["logo"].image_path = "piece/crs_logo/" + code + ".img";
+            L["logo"].doInitialize(context);
+            L["logo"].visible = 1;
+            L["plate"].visible = 1;
+        )"),
+        FunctionText("vspecShow", { "context", "skip" }, R"(
+            if (skip != "Laps") { vspecFill(context, "Laps"); }
+            if (skip != "Level") { vspecFill(context, "Level"); }
+            if (skip != "Field") { vspecFill(context, "Field"); }
+            if (skip != "Cars") { vspecFill(context, "Cars"); }
+            if (skip != "Grid") { vspecFill(context, "Grid"); }
+            vspecCourse(context);
+            Pane::summary.text = main::menu::MUtility::GetFormatString("@synth", "summary");
+            Pane::summary.adjustScale();
+            Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "prize");
+            Pane::Right::rivals1.text = main::menu::MUtility::GetFormatString("@synth", "rivals1");
+            Pane::Right::rivals1.adjustScale();
+            Pane::Right::rivals2.text = main::menu::MUtility::GetFormatString("@synth", "rivals2");
+            Pane::Right::rivals2.adjustScale();
+            Pane::Right::rivals3.text = main::menu::MUtility::GetFormatString("@synth", "rivals3");
+            Pane::Right::rivals3.adjustScale();
+            card = Pane::Left::CarCard;
+            car = main::game.garage.riding_car;
+            car.updateCurrentStatus();
+            card["cname"].text = car.short_name;
+            card["cname"].adjustScale();
+            card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
+        )"),
+        FunctionText("vspecPick", { "context", "name", "index" }, R"(
+            main::menu::MUtility::GetFormatString("@synth", "pick|" + name + "|" + index.toString());
+            Pane::note.text = "";
+            vspecShow(context, name);
+        )"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            name = event.widget.name;
+            if (name == "Course") {
+                main::sound.play("ok");
+                cat = main::menu::MUtility::GetFormatString("@synth", "coursecat");
+                if (cat == "") { cat = "RealCircuit"; }
+                main::menu::MUtility::GetFormatString("@synth", "editing|1");
+                while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                main::game.menuPush("SynthCourse");
+                main::game.menuPush(cat);
+                start_page(context, CourseEntryRoot);
+                return 2;
+            }
+            if (name == "Random") {
+                main::sound.play("ok");
+                main::menu::MUtility::GetFormatString("@synth", "random");
+                Pane::note.text = "";
+                vspecShow(context, "");
+                return 2;
+            }
+            if (name == "Garage") {
+                if (!sureNoSuspended(context, 0)) { return 2; }
+                manager = checkGameData(context, 0, nil);
+                if (manager == nil) { return 2; }
+                main::sound.play("ok");
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                GarageRoot::Synth.visible = 1;
+                GarageRoot::resetCondition();
+                GarageRoot::open(context);
+                return 2;
+            }
+            if (name != "Start") { return 0; }
+            why = main::menu::MUtility::GetFormatString("@synth", "start");
+            if (why != "") {
+                main::sound.play("disable");
+                Pane::note.text = why;
+                Pane::prize.text = "";
+                return 2;
+            }
+            main::sound.play("ok");
+            if (!EventData.defined("SynthEvents")) {
+                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
+            }
+            while (main::game.menuRef() != nil) { main::game.menuPop(); }
+            main::game.menuPush(TopRoot.name);
+            main::game.menuPush("Synthesizer");
+            main::game.menuPush("hall.swf");
+            main::game.menuPush("SynthEvents");
+            main::game.menuPush("0");
+            start_page(context, EventCourseRoot);
+            return 2;
+        )") };
+    // the map's place, as the halls' are
+    const Lines place{
+        FunctionText("onActivate", { "context", "event", "object" }, R"(
+            if (!sureNoSuspended(context, 1)) { return 2; }
+            if (!sureNoOpenModel(context)) { return 2; }
+            if (!sureNoTestCar(context)) { return 2; }
+            if (!sureRiding(context)) { return 2; }
+            main::sound.play("ok");
+            main::menu::MUtility::GetFormatString("@synth", "editing|0");
+            start_page(context, SynthMenu);
+            return 2;
+        )"),
+        FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
+    std::string now = d;
+    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+        return false;
+    for (const ChampRow& r : kSynthRows)
+        if (!AddFunctions(now, { "GTmodeProject", "SynthMenu", "Pane", "Right", r.name },
+                { FunctionText("onValueChanged", { "context", "index" }, (std::string("SynthMenu::vspecPick(context, \"") + r.name + "\", index);").c_str()) }, true,
+                { "GTmodeProject", "WheelPopup" }))
+            return false;
+    if (
+        !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
+            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
+        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
+            if (main::game.menuRef(1) == "SynthEvents") {
+                if (menu_mode == 0) {
+                    main::sound.play("cancel");
+                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
+                    main::menu::MUtility::GetFormatString("@synth", "editing|0");
+                    start_page(context, SynthMenu);
                     return 2;
                 }
             }
