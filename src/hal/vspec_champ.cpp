@@ -697,6 +697,40 @@ std::string SlotName(int slot) // the Season row's line for a saved season
     return won ? name + ", " + std::to_string(won) + " raced" : name;
 }
 
+// a line of a saved season's card on the Seasons page: title, detail, status or flyer ("" for an empty slot's flyer)
+std::string SlotCard(int slot, const std::string& field)
+{
+    const std::map<std::string, std::string> k = Keys(ReadAll(SlotFile(slot)));
+    const auto get = [&](const char* key) { const auto at = k.find(key); return at == k.end() ? std::string() : at->second; };
+    const int season = atoi(get("season_rounds").c_str());
+    int type = atoi(get(season ? "season_type" : "type").c_str());
+    if (type < 0 || type >= int(Types().size()))
+        type = 0;
+    const bool events = atoi(get(season ? "season_format" : "format").c_str()) != 0;
+    const int rounds = season ? season : atoi(get("rounds").c_str()), laps = atoi(get(season ? "season_laps" : "laps").c_str()),
+              level = atoi(get(season ? "season_level" : "level").c_str());
+    if (k.empty())
+        return field == "title" ? "Empty slot" : field == "detail" ? "Build a new season here" : "";
+    if (field == "title")
+        return std::string(Types()[type].name) + (events ? ": events" : "");
+    if (field == "detail")
+        return std::string(events ? "Single events" : "Championship") + ", " + std::to_string(rounds) + (events ? " races, " : " rounds, ") + std::to_string(laps) +
+            (laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(level);
+    if (field == "flyer")
+        return Flyer(Types()[type].name);
+    if (field != "status")
+        return "";
+    if (!season)
+        return "Not started";
+    int raced = 0;
+    for (const auto& [key, value] : k)
+        if (!key.compare(0, 7, kPrefix) && key.size() > 5 && key.compare(key.size() - 5, 5, "_0000"))
+            raced += (strtoul(value.c_str(), nullptr, 16) >> 8 & 15) != 15;
+    if (raced >= season)
+        return "Finished";
+    return events ? std::to_string(raced) + " of " + std::to_string(season) + " raced" : "Round " + std::to_string(raced + 1) + " of " + std::to_string(season) + " next";
+}
+
 void Apply(const std::map<std::string, std::string>& k) // a saved season's choices and season into the live ones
 {
     const std::vector<const char*> all = Courses();
@@ -1136,8 +1170,23 @@ const char* hal::ChampCommand(const char* what)
         const std::vector<const char*> all = Courses();
         text = r >= 0 && r < g_rounds && g_round[r] > 0 && g_round[r] <= int(all.size()) ? all[g_round[r] - 1] : "";
     }
+    else if (w == "slotsync") // the Seasons page opens: the season in use written out, so its card is up to date
+        SaveChoices(), text = std::to_string(g_slot + 1);
+    else if (!w.compare(0, 5, "slot|")) // slot|N|field: a line of a card on the Seasons page
+    {
+        const int n = atoi(w.c_str() + 5);
+        const size_t bar = w.find('|', 5);
+        text = n >= 1 && n <= kSlots && bar != std::string::npos ? SlotCard(n - 1, w.substr(bar + 1)) : "";
+    }
+    else if (!w.compare(0, 8, "useslot|")) // the season picked there, now in use
+    {
+        const int n = atoi(w.c_str() + 8);
+        if (n >= 1 && n <= kSlots)
+            UseSlot(n - 1);
+        text.clear();
+    }
     else if (w == "summary") // the line under the heading: what the season is
-        text = std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
+        text = "Season " + std::to_string(g_slot + 1) + ":  " + std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
             std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(g_level);
     else if (w == "photo") // the page's background: one of the Photo Lab's own dark photographs (piece/labo_bg), a class each
     {
@@ -1189,9 +1238,9 @@ const char* hal::ChampCommand(const char* what)
         cal.insert(cal.begin(), { "H:Theme", 92 + 13 }); // (the calendar's head: Rounds, and Theme beside it)
         side.push_back({ "P:Start", 72 });
         side.push_back({ "S:Rules", 92 + 108 + 4 + 16 }); // (and the Garage beside it)
-        const char* rows[] = { "Slot", "Format", "Laps", "Level", "Grid" };
+        const char* rows[] = { "Format", "Laps", "Level", "Grid" };
         for (int i = 0; i < int(std::size(rows)); i++)
-            side.push_back({ std::string("S:") + rows[i], 92 + 108 + 44 + 23 + i * 31 + 14 });
+            side.push_back({ std::string("S:") + rows[i], 92 + 108 + 44 + 24 + i * 36 + 16 });
         const auto find = [&](const std::vector<Spot>& v) {
             for (size_t i = 0; i < v.size(); i++)
                 if (v[i].name.substr(2) == from)
@@ -1214,7 +1263,7 @@ const char* hal::ChampCommand(const char* what)
         else if (from == "Theme" && dir == 'u')
             text = "P:Start";
         else if (from == "Garage")
-            text = dir == 'l' ? "S:Rules" : dir == 'u' ? "P:Start" : dir == 'd' ? "S:Slot" : "-";
+            text = dir == 'l' ? "S:Rules" : dir == 'u' ? "P:Start" : dir == 'd' ? "S:Format" : "-";
         else if (from == "Rules" && dir == 'r')
             text = "S:Garage";
         else if (from == "Continue")

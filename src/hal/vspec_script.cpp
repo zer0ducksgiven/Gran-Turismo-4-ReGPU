@@ -2673,18 +2673,18 @@ bool ChampLayout(std::string& t)
     side.push_back(m::Button("Rules", "Entry Rules...", "The class of cars and the other rules for entering: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 4, rw / 2 - 3));
     side.push_back(m::Button("Garage", "Garage...", "Change to another car from your garage: it lists only the cars this season takes.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
     // the season: its save slot and how its races are run (Rounds and Theme head the calendar), a row each with room round it
-    const int sy = fy + fh + 44, srow = 31, rows = int(std::size(kChampSeason)) - 2;
+    const int sy = fy + fh + 44, srow = 36, rows = int(std::size(kChampSeason)) - 3; // (the save slot is picked on the Seasons page)
     side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + rows * srow + 6, "0 0 0 110"));
     side.push_back(round("season_back", rx, sy, rw, 20 + rows * srow + 6, "10 10 14 115"));
     side.push_back(title("season", rx, sy, rw, "Season"));
     int yy = sy + 23, k = 0;
     for (const ChampRow& r : kChampSeason)
     {
-        if (!strcmp(r.name, "Theme") || !strcmp(r.name, "Rounds"))
+        if (!strcmp(r.name, "Theme") || !strcmp(r.name, "Rounds") || !strcmp(r.name, "Slot"))
             continue;
-        side.push_back(rowBg(std::string(r.name) + "_bg", rx + 4, yy, rw - 8, srow - 3, k++));
-        side.push_back(label(std::string(r.name) + "_label", rx + 12, yy + 2, rw - kChampSeasonDrop - 20, 24, 3, r.words));
-        side.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 8, yy + 2, kChampSeasonDrop));
+        side.push_back(rowBg(std::string(r.name) + "_bg", rx + 4, yy, rw - 8, srow - 4, k++));
+        side.push_back(label(std::string(r.name) + "_label", rx + 12, yy + 4, rw - kChampSeasonDrop - 20, 24, 3, r.words));
+        side.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 8, yy + 4, kChampSeasonDrop));
         yy += srow;
     }
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
@@ -2714,8 +2714,34 @@ bool ChampLayout(std::string& t)
         "tooltip_key string {\"Championship Builder: a championship of your own making.\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+    // the Seasons page, before the builder: a card for each saved season, to go on with or change, or an empty one for a new season
+    Lines cards;
+    for (int i = 0; i < 8; i++)
+    {
+        const int cw = 300, ch = 80, cx = 16 + (i % 2) * 308, cy = 98 + (i / 2) * 85;
+        cards.push_back(m::Node("Composite", m::Name("Slot" + std::to_string(i + 1)) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(cx, cy, cw, ch) +
+            " tooltip_key string {\"Go on with this season or change it; an empty slot builds a new one.\"}\n" +
+            m::Children({ round("shadow", 3, 3, cw, ch, "0 0 0 120"), round("back", 0, 0, cw, ch, "10 10 14 150"),
+                m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, cw, ch) + m::Color({ "184 132 46 210" }),
+                    { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
+                text("num", 4, 4, 28, 30, 4, "230 230 234 255", 1.1, "tr_30"), m::Node("ImageFace", m::Name("flyer") + m::Rect(32, 12, 122, 56) + m::Color({ "255 255 255 255" })),
+                text("title", 162, 10, cw - 170, 20, 3, "255 255 255 255", 0.85), text("detail", 162, 32, cw - 170, 16, 3, "205 205 210 255", 0.68),
+                text("status", 162, 52, cw - 170, 16, 3, "255 210 120 255", 0.75) })));
+        cards.back().insert(cards.back().find("num") + 4, ""); // (the number is put in by the script)
+    }
+    Lines seasons{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "120 120 120 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
+        m::Node("ImageFace", m::Name("photo") + m::Rect(0, 0, 640, 480) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
+        m::ColorFace("lift", m::Rect(0, 0, 640, 480), { "255 255 255 46", "255 255 255 46", "255 255 255 20", "255 255 255 20" }),
+        m::ColorFace("shade", m::Rect(0, 300, 640, 180), { "0 0 0 0", "0 0 0 0", "0 0 0 90", "0 0 0 90" }),
+        m::ColorFace("band", m::Rect(0, 54, 640, 36), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
+        m::ColorFace("rule", m::Rect(0, 89, 640, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
+        text("help", 18, 56, 604, 16, 3, "235 235 235 255", 0.85), text("help2", 18, 72, 604, 16, 3, "255 210 120 255", 0.8),
+        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)) };
+    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season to go on with or change, or an empty slot for a new one."));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
+        !AddPage(now, "RootWindow {\nname string {\"ChampSeasons\"}\nhas_script digit {1}\n" + Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(seasons)) }) +
+            "bgm string {\"keep\"}\n}\n") ||
         !AddPage(now, "RootWindow {\nname string {\"ChampMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n") ||
         !AddPage(now, Dimmed(PopupPage("ChampRules", 151, 50, "Entry Rules", std::move(rules), ry, "Done", "OK", true))))
         return false;
@@ -2744,8 +2770,7 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
-            TopRoot["onStart"](context);
-            start_page(context, TopRoot);
+            start_page(context, ChampSeasons);
             return 2;
         )"),
         FunctionText("onKeyPress", { "context", "event" }, R"(
@@ -2850,7 +2875,6 @@ bool Champ(std::string& d)
             }
         )"),
         FunctionText("vspecRounds", { "context", "skip" }, R"(
-            if (skip != "Slot") { vspecFill(context, "Slot"); }
             if (skip != "Theme") { vspecFill(context, "Theme"); }
             if (skip != "Rounds") { vspecFill(context, "Rounds"); }
             r = 1;
@@ -3012,8 +3036,69 @@ bool Champ(std::string& d)
             main::menu::MUtility::GetFormatString("@synth", "cb:car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
                 "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString());
             main::sound.play("ok");
-            start_page(context, ChampMenu);
+            start_page(context, ChampSeasons);
             return 1;
+        )") };
+    const Lines seasons{
+        FunctionText("onInitialize", { "context" }, R"(
+            enterPage(context, ChampSeasons, "Championships", 1);
+            cur = main::menu::MUtility::GetFormatString("@synth", "cb:slotsync");
+            Pane::help2.text = "Season " + cur + " is the one in use.";
+            photo = Pane::photo;
+            photo.from_disk = 1;
+            photo.cache = 0;
+            photo.image_path = "piece/labo_bg/pa_bg08.img";
+            photo.doInitialize(context);
+            photo.visible = 1;
+            i = 1;
+            while (i <= 8) {
+                card = Pane::Cards["Slot" + i.toString()];
+                card["num"].text = i.toString();
+                card["title"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|title");
+                card["title"].adjustScale();
+                card["detail"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|detail");
+                card["detail"].adjustScale();
+                card["status"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|status");
+                flyer = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|flyer");
+                card["flyer"].visible = 0;
+                if (flyer != "") {
+                    card["flyer"].from_disk = 1;
+                    card["flyer"].cache = 0;
+                    card["flyer"].image_path = "piece/event_flyer/" + flyer + ".img";
+                    card["flyer"].doInitialize(context);
+                    card["flyer"].visible = 1;
+                }
+                i = i + 1;
+            }
+            ChampSeasons.setFocus(Pane::Cards["Slot" + cur]);
+            Pane::Cards.actor = main::menu::MMoveActor(Pane::Cards, Pane::Cards.x + 0.0, Pane::Cards.y + 40.0);
+            Pane::Cards.actor.ratio = 0.08;
+            Pane::Cards.actor.out = 1;
+            Pane::Cards.actor.warp();
+            Pane::Cards.actor.out = 0;
+        )"),
+        FunctionText("onFinalize", { "context" }, R"(
+            leavePage(context, ChampSeasons);
+        )"),
+        FunctionText("onActivate", { "context", "event" }, R"(
+            name = event.widget.name;
+            i = 1;
+            while (i <= 8) {
+                if (name == "Slot" + i.toString()) {
+                    main::sound.play("ok");
+                    main::menu::MUtility::GetFormatString("@synth", "cb:useslot|" + i.toString());
+                    start_page(context, ChampMenu);
+                    return 2;
+                }
+                i = i + 1;
+            }
+            return 0;
+        )"),
+        FunctionText("onCancel", { "context" }, R"(
+            main::sound.play("cancel");
+            TopRoot["onStart"](context);
+            start_page(context, TopRoot);
+            return 2;
         )") };
     const Lines place{
         FunctionText("onActivate", { "context", "event", "object" }, R"(
@@ -3027,7 +3112,8 @@ bool Champ(std::string& d)
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Championship); return 1;)"),
         FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship, 1); return 1;)") };
     std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+    if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
+        !AddFunctions(now, { "GTmodeProject", "ChampSeasons" }, seasons, true, { "GTmodeProject", "WheelPopup" }))
         return false;
     // the entry rules' popup
     const Lines rules{
@@ -3096,7 +3182,8 @@ bool Champ(std::string& d)
             return false;
     std::vector<const char*> names;
     for (const ChampRow& row : kChampSeason)
-        names.push_back(row.name);
+        if (strcmp(row.name, "Slot")) // (the save slot is picked on the Seasons page)
+            names.push_back(row.name);
     for (const char* name : names)
         if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", (!strncmp(name, "Round", 5) && isdigit(uint8_t(name[5]))) || !strcmp(name, "Rounds") || !strcmp(name, "Theme") ? "Cal" : "Side", name },
                 { FunctionText("onValueChanged", { "context", "index" }, (std::string("ChampMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
