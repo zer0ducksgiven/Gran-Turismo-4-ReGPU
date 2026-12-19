@@ -746,14 +746,43 @@ void SpecIICars(std::vector<Edit>& edits)
                 for (const char* f : { "piece/car_logo/", "piece/car_logo2/", "piece/car_mini/", "piece/car_pict/" })
                     file(f + std::string(c) + ".img", f + std::string(c) + ".img");
             }
+    // Spec II's engine sounds for the disc's cars too: ENGINE +0x18 as Spec II has it (GT4_SPECII_SOUNDS=0: the disc's)
+    char off[4] = {};
+    if (!GetEnvironmentVariableA("GT4_SPECII_SOUNDS", off, sizeof off) || off[0] != '0')
+    {
+        Names theirs, disc;
+        Table t, ours;
+        const Bytes i = hal::DiscVolumeFile((kDir + std::string("ENGINE.idi")).c_str()), d = hal::DiscVolumeFile((kDir + std::string("ENGINE.dbt")).c_str());
+        unsigned changed = 0;
+        if (table("ENGINE", theirs, t) && ReadNames(i.data(), i.size(), disc) && ReadTable(d.data(), d.size(), ours))
+            for (const auto& [n, key] : disc)
+            {
+                const auto a = ours.rows.find(key);
+                const auto b = theirs.count(n) ? t.rows.find(theirs.at(n)) : t.rows.end();
+                if (a == ours.rows.end() || b == t.rows.end() || a->second.size() < 0x1A || b->second.size() < 0x1A)
+                    continue;
+                const uint16_t was = uint16_t(a->second[0x18] | a->second[0x19] << 8), now = uint16_t(b->second[0x18] | b->second[0x19] << 8);
+                sounds.insert(now);
+                if (was == now)
+                    continue;
+                Edit e;
+                e.table = "ENGINE", e.name = n;
+                e.sets.push_back({ 0x18, 2, now });
+                edits.push_back(std::move(e)), changed++;
+            }
+        Log("Spec II image: engine sounds for %u of the disc's engines", changed);
+    }
     for (const uint16_t n : sounds)
     {
         char id[8];
         snprintf(id, sizeof id, "%05u", unsigned(n));
         file(std::string("sound/engine/") + id, std::string("carsound/engine/") + id);
-        // retail's sound needs the second layer as well: Spec II's own sounds have exhaust layers there instead, the same format
-        for (const char* layer : { "normal0", "exh0", "exh1", "exh2", "exh3", "engine" }) // (the first there is used)
+        // retail's sound wants a second layer, normal0 (turbo0 for turbo engines): Spec II's own sounds often have exhaust
+        // layers there instead, of the same format (the first there is used)
+        for (const char* layer : { "normal0", "exh0", "exh1", "exh2", "exh3", "engine" })
             file(std::string("sound/normal0/") + id, std::string("carsound/") + layer + "/" + id);
+        for (const char* layer : { "turbo0", "normal0", "exh0", "exh1", "exh2", "exh3", "engine" })
+            file(std::string("sound/turbo0/") + id, std::string("carsound/") + layer + "/" + id);
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
 }

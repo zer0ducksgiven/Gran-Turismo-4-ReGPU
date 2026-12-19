@@ -84,3 +84,15 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
 - At their makers' (`SellSpecII` in `src/hal/vspec_script.cpp`), where GT4 would have them: road cars by price, then
   concepts, then race cars; the 905 with Peugeot's legends.
 - Tested: each car in a direct race at Tsukuba; the Primera on sale at Nissan's with its price, logo and specs.
+
+**4. Engine sounds (2026-12-19).** Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
+number (187 sounds); with the image, those rows take Spec II's number (+0x18), and every sound the cars use is served
+from `carsound/` as the disc's `sound/engine/<n>`, `sound/normal0/<n>` and `sound/turbo0/<n>`. Retail's sound plays the
+engine layer plus normal0 (turbo0 for turbo engines); many of Spec II's sounds have no such layer, only its exhaust
+layers (exh0..exh3) in the same format, so the first one there stands in. Spec II's files take the place of the
+disc's under the same number (its 9 replaced sounds). Plain files are read from the image when the game asks for them,
+and the image's file list is indexed once by path, so the 734 files add nothing noticeable to start-up.
+`specii_sounds=false` in `gt4.ini` (`GT4_SPECII_SOUNDS=0` for test runs) keeps the disc's sounds for the disc's cars.
+Tested: direct races with an Audi S3 (turbo), Nissan R89C (turbo, engine and exh3 only), Mercedes CLK race car and
+350Z, no crash; a 350Z race recorded both ways had a clear engine in each, Spec II's about 3 dB louder. Not done:
+retail plays only two layers, so Spec II's four exhaust layers and its normal1-3/turbo1 are not heard as Spec II has them.
