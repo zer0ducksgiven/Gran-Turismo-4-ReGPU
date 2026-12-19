@@ -712,10 +712,11 @@ std::string SlotCard(int slot, const std::string& field)
     if (k.empty())
         return field == "title" ? "Empty slot" : field == "detail" ? "Build a new season here" : "";
     if (field == "title")
-        return std::string(Types()[type].name) + (events ? ": events" : "");
+        return Types()[type].name;
     if (field == "detail")
-        return std::string(events ? "Single events" : "Championship") + ", " + std::to_string(rounds) + (events ? " races, " : " rounds, ") + std::to_string(laps) +
-            (laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(level);
+        return std::string(events ? "Single events" : "Championship") + ", " + std::to_string(rounds) + (events ? " races" : " rounds");
+    if (field == "detail2")
+        return std::to_string(laps) + (laps == 1 ? " lap" : " laps") + " a race, difficulty " + std::to_string(level);
     if (field == "flyer")
         return Flyer(Types()[type].name);
     if (field != "status")
