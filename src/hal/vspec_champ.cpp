@@ -41,6 +41,8 @@
 
 extern "C" int gt4_grid_cars(void);
 
+extern "C" const char* gt4_vspec_label_name(const char* label); // src/game/runtime/vspec_car.c
+extern "C" int gt4_vspec_car_price(const char* label);
 namespace
 {
 constexpr const char* kBase = "am_sunday_0001";
@@ -448,6 +450,18 @@ void Fill(int theme) // the rounds from a theme
 
 std::string SlotName(int slot);
 void UseSlot(int slot);
+// ---- the season as started
+struct Season
+{
+    int rounds = 0, format = 0, type = 0;
+    std::vector<int> courses; // places in Courses()
+    int laps = 3, level = 5, grid = 0, era = 0, country = 0, drive = 0, asp = 0;
+    std::vector<uint32_t> rivals;
+    std::vector<std::string> prizes; // the cars the championship can give (one, or a choice of two or three by driver level)
+    int prize = 0;                   // the one picked
+    bool taken = false;              // given already
+};
+Season g_season;
 std::vector<std::string> Items(const std::string& row)
 {
     std::vector<std::string> list;
@@ -508,6 +522,13 @@ std::vector<std::string> Items(const std::string& row)
             list.push_back(std::to_string(i) + " / 10");
     else if (row == "Grid")
         list = { "As in Options", "Rolling", "Standing" };
+    else if (row == "Prize")
+    {
+        for (const std::string& car : g_season.prizes)
+            list.push_back(gt4_vspec_label_name(car.c_str()));
+        if (list.empty())
+            list.push_back(g_season.rounds && g_season.format ? "None for single events" : "Drawn at New Season");
+    }
     return list;
 }
 int Index(const std::string& row)
@@ -566,6 +587,8 @@ int Index(const std::string& row)
         return g_level - 1;
     if (row == "Grid")
         return g_grid;
+    if (row == "Prize")
+        return g_season.prizes.empty() ? 0 : std::clamp(g_season.prize, 0, int(g_season.prizes.size()) - 1);
     return 0;
 }
 void Pick(const std::string& row, int i)
@@ -627,17 +650,10 @@ void Pick(const std::string& row, int i)
         g_level = i + 1;
     else if (row == "Grid")
         g_grid = i;
+    else if (row == "Prize" && !g_season.taken && i >= 0 && i < int(g_season.prizes.size()))
+        g_season.prize = i;
 }
 
-// ---- the season as started
-struct Season
-{
-    int rounds = 0, format = 0, type = 0;
-    std::vector<int> courses; // places in Courses()
-    int laps = 3, level = 5, grid = 0, era = 0, country = 0, drive = 0, asp = 0;
-    std::vector<uint32_t> rivals;
-};
-Season g_season;
 struct Key
 {
     int rounds, race; // race 0: the championship's own row
@@ -804,6 +820,14 @@ void Apply(const std::map<std::string, std::string>& k) // a saved season's choi
     num("season_country", g_season.country, 0, int(std::size(kCountries)) - 1);
     num("season_drive", g_season.drive, 0, int(std::size(kDrives)) - 1);
     num("season_aspiration", g_season.asp, 0, int(std::size(kAsps)) - 1);
+    list("season_prizes", [&](const std::string& c) {
+        if (!c.empty())
+            g_season.prizes.push_back(c);
+    });
+    num("season_prize", g_season.prize, 0, 2);
+    int taken = 0;
+    num("season_prize_taken", taken, 0, 1);
+    g_season.taken = taken != 0;
     if (int(g_season.courses.size()) != g_season.rounds)
         g_season = Season{};
 }
@@ -833,7 +857,11 @@ std::string Saved() // the live choices and season, and the season's results, as
                 }
         text += "\r\nseason_laps=" + std::to_string(g_season.laps) + "\r\nseason_level=" + std::to_string(g_season.level) + "\r\nseason_start=" +
             std::to_string(g_season.grid) + "\r\nseason_era=" + std::to_string(g_season.era) + "\r\nseason_country=" + std::to_string(g_season.country) +
-            "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\n; its results (the game's record words)\r\n";
+            "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\nseason_prizes=";
+        for (size_t i = 0; i < g_season.prizes.size(); i++)
+            text += std::string(i ? "," : "") + g_season.prizes[i];
+        text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken ? 1 : 0) +
+            "\r\n; its results (the game's record words)\r\n";
         for (const auto& [code, word] : hal::ModEventsTake(kPrefix))
         {
             char b[64];
@@ -1030,6 +1058,22 @@ std::string Start()
     g_note = broke == 1 ? "1 rival outside the rules"
         : broke > 1 ? std::to_string(broke) + " rivals outside the rules" : "";
 
+    // the prize: a car that keeps the rules, from the dearer ones; a choice of two from driver level 10, of three from 20
+    if (!s.format)
+    {
+        const int level = atoi(hal::XpCommand("level")), choices = level >= 20 ? 3 : level >= 10 ? 2 : 1;
+        std::vector<std::pair<int, std::string>> fits;
+        std::set<std::string> named;
+        for (const SynthCar& o : kSynthCars)
+            if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
+                *gt4_vspec_label_name(o.car) && named.insert(gt4_vspec_label_name(o.car)).second)
+                fits.push_back({ gt4_vspec_car_price(o.car), o.car });
+        std::sort(fits.begin(), fits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        fits.resize(std::min(fits.size(), std::max<size_t>(6, fits.size() / 3))); // (the dearest third, at least six)
+        std::shuffle(fits.begin(), fits.end(), random);
+        for (size_t i = 0; i < fits.size() && int(s.prizes.size()) < choices; i++)
+            s.prizes.push_back(fits[i].second);
+    }
     hal::ModEventsForget(kPrefix); // (a new season: none of the last one's results)
     g_season = std::move(s);
     SaveChoices();
@@ -1320,9 +1364,9 @@ const char* hal::ChampCommand(const char* what)
         cal.insert(cal.begin(), { "H:Theme", 92 + 13 }); // (the calendar's head: Rounds, and Theme beside it)
         side.push_back({ "P:Start", 72 });
         side.push_back({ "S:Rules", 92 + 108 + 4 + 16 }); // (and the Garage beside it)
-        const char* rows[] = { "Format", "Laps", "Level", "Grid" };
+        const char* rows[] = { "Format", "Laps", "Level", "Grid", "Prize" };
         for (int i = 0; i < int(std::size(rows)); i++)
-            side.push_back({ std::string("S:") + rows[i], 92 + 108 + 44 + 24 + i * 36 + 16 });
+            side.push_back({ std::string("S:") + rows[i], 92 + 108 + 44 + 23 + i * 30 + 13 });
         const auto find = [&](const std::vector<Spot>& v) {
             for (size_t i = 0; i < v.size(); i++)
                 if (v[i].name.substr(2) == from)
@@ -1363,6 +1407,28 @@ const char* hal::ChampCommand(const char* what)
     }
     else if (!w.compare(0, 3, "is|")) // whether a list of the script's is one of those
         text = !w.compare(3, 11, "ChampEvents") ? "1" : "";
+    else if (w == "prizewon" || w == "prizetake") // the championship won and its car not yet given: the car's label, else ""
+    {
+        text.clear();
+        if (g_season.rounds && !g_season.format && !g_season.taken && !g_season.prizes.empty())
+        {
+            char e[4];
+            bool won = GetEnvironmentVariableA("GT4_CB_PRIZE_WON", e, sizeof e) > 0; // (for tests)
+            for (const auto& [code, word] : hal::ModEventsTake(kPrefix))
+                if (code == Code(g_season.rounds, 0))
+                    won |= (word >> 8 & 15) == 0 || (word >> 12 & 15) == 0;
+            if (won)
+            {
+                text = g_season.prizes[std::clamp(g_season.prize, 0, int(g_season.prizes.size()) - 1)];
+                if (w == "prizetake")
+                {
+                    g_season.taken = true;
+                    SaveChoices();
+                    Log("vspec: championship builder: prize car %s given", text.c_str());
+                }
+            }
+        }
+    }
     else if (!w.compare(0, 8, "isround|"))
         text = !w.compare(8, 5, "Round") && w.size() > 13 && isdigit(uint8_t(w[13])) ? "1" : ""; // (not "Rounds", the season's count)
     else if (!w.compare(0, 5, "wide|")) // a row whose list has courses' names

@@ -103,3 +103,26 @@ Not done yet: per-round laps and start overrides, the rival tuning option, the s
 saved seasons, tyre rules, our own rules (maker, power, body, Lemons) checked when you change car between rounds, and a
 warning before the season starts when rivals come from outside the rules. A championship left halfway resumes only
 while it is GT4's one suspended championship: starting another championship ends it, as in GT4 itself.
+
+## Next (interview, 2026-12-19)
+
+In the order to build them:
+
+1. **Prize car choice.** DONE. New Season draws cars that keep the rules from the dearest third (one; two from driver
+   level 10; three from 20). The Season box's Prize row picks one. Back from the season's last race with the title won,
+   GT4's own prize page (PresentRoot) gives it: the GT Mode project's onLoad adds -1 to the prizes won, PresentRoot::play
+   shows -1 itself through CarPane's get_car (kind "vspec", so no event of GT4's is looked up), and the season marks it
+   given. Won = the championship's record word holds 1st. GT4_CB_PRIZE_WON=1 forces it, for tests.
+2. **Ready-made series.** Shipped seasons to start from on the Seasons page: maker cups (one-make series, e.g. an MX-5
+   cup, a Type R cup, a Porsche cup) and era tours (60s classics, 80s turbo era, 90s JDM, 2000s supercars), each on
+   fitting courses.
+3. **Season names.** Typed with GT4's own name-entry screen (works with a pad), shown on the season's card in place of
+   the class name.
+4. **Tuning shop discounts.** XP levels also take a little off parts for your most-raced maker, growing with level,
+   alongside the car discounts.
+5. **Co-op seasons.** The host builds or picks a season; everyone in the co-op lobby races its rounds in their own
+   garage cars, with shared standings. Needs the coop branch.
+
+Decided against for now: rivals improving through a season or rival personalities (rival pace stays as Difficulty
+sets it), season codes, real-world-inspired and joke series, unlockable classes, and a records and rank page.
+Not answered: rival names and standings, endurance finales, reverse grids and weather picks.

@@ -1320,6 +1320,35 @@ bool SynthTitle(std::string& d)
         if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
 }
+// The Championship Builder's prize car, given on GT4's own prize page (PresentRoot). Back from the season's last race, the GT
+// Mode project's onLoad lists the prizes won (present_list); a won season adds -1. PresentRoot::play shows -1 itself through
+// CarPane's get_car, which puts the car in the garage, and does not mark a prize of GT4's own list as given
+bool ChampPrize(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onLoad", "makeEntitledPresentListByProject", f))
+        return false;
+    const size_t at = After(d, f, kVariablePush, Path({ "PresentRoot", "makeEntitledPresentListByProject" }, 15), kPop);
+    if (at >= f.list.size() || !InsertText(d, "onLoad", "makeEntitledPresentListByProject", at, { { "present_list", 14 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:prizewon") != "") { present_list.push(0 - 1); })"))
+        return false;
+    if (!InsertText(d, "play", "get_movie", 0, { { "context", 0 } }, R"(
+        if (current_idx < current_list.size) {
+            if (current_list[current_idx] < 0) {
+                current_idx = current_idx + 1;
+                CarPane.visible = 1;
+                PaperPane.visible = 0;
+                prize = main::menu::MUtility::GetFormatString("@synth", "cb:prizetake");
+                context.pushEvent(main::menu::MScriptEvent(context, CarPane, "get_car", ["vspec", "", "car", prize, "-"]));
+                return;
+            }
+        })"))
+        return false;
+    // ("vspec": none of get_car's own kinds, so it looks up no event of GT4's; the line under the car is ours)
+    return Find(d, "get_car", "since garage full you didnot get", f) && !f.list.empty() && f.list.back().op == kSetState &&
+        InsertText(d, "get_car", "since garage full you didnot get", f.list.size() - 1, { { "context", 0 }, { "func", 1 }, { "no_get", 21 } }, R"(
+            if (func == "vspec") { ToolTip::tip.value = "Championship prize:  " + main::menu::MUtility::GetFormatString("@synth", "cb:title") + no_get; })");
+}
 // GT4's course screen opened for a Championship Builder round: which groups L2/R2 go to, under the course's picture
 bool CourseHintLayout(std::string& t)
 {
@@ -2393,7 +2422,7 @@ const ChampRow kChampSeason[] = { { "Slot", "Season", "Saved season." },
     { "Format", "Format", "Championship: points and a bonus.  Single events: separate races." },
     { "Laps", "Laps", "Laps per race." },
     { "Level", "Difficulty", "Rival pace." },
-    { "Grid", "Start type", "Rolling or standing start." } };
+    { "Grid", "Start type", "Rolling or standing start." }, { "Prize", "Prize", "Car for winning the championship." } };
 const ChampRow kChampRounds[] = { { "Round1", "1", "This round's course." }, { "Round2", "2", "This round's course." },
     { "Round3", "3", "This round's course." }, { "Round4", "4", "This round's course." },
     { "Round5", "5", "This round's course." }, { "Round6", "6", "This round's course." },
@@ -2521,7 +2550,7 @@ bool ChampLayout(std::string& t)
     side.push_back(m::Button("Rules", "Entry Rules...", "Set the class and entry rules.", rx, fy + fh + 4, rw / 2 - 3));
     side.push_back(m::Button("Garage", "Garage...", "Change car. Only eligible cars are listed.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
     // the season: its save slot and how its races are run (Rounds and Theme head the calendar), a row each with room round it
-    const int sy = fy + fh + 44, srow = 36, rows = int(std::size(kChampSeason)) - 3; // (the save slot is picked on the Seasons page)
+    const int sy = fy + fh + 44, srow = 30, rows = int(std::size(kChampSeason)) - 3; // (the save slot is picked on the Seasons page)
     side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + rows * srow + 6, "0 0 0 110"));
     side.push_back(round("season_back", rx, sy, rw, 20 + rows * srow + 6, "10 10 14 115"));
     side.push_back(title("season", rx, sy, rw, "Season"));
@@ -2530,9 +2559,10 @@ bool ChampLayout(std::string& t)
     {
         if (!strcmp(r.name, "Theme") || !strcmp(r.name, "Rounds") || !strcmp(r.name, "Slot"))
             continue;
-        side.push_back(rowBg(std::string(r.name) + "_bg", rx + 4, yy, rw - 8, srow - 4, k++));
-        side.push_back(label(std::string(r.name) + "_label", rx + 12, yy + 4, rw - kChampSeasonDrop - 20, 24, 3, r.words));
-        side.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 8, yy + 4, kChampSeasonDrop));
+        const int dw = strcmp(r.name, "Prize") ? kChampSeasonDrop : kChampRoundList; // (the prize: a car's name, on the round's wide drop-down)
+        side.push_back(rowBg(std::string(r.name) + "_bg", rx + 4, yy, rw - 8, srow - 3, k++));
+        side.push_back(label(std::string(r.name) + "_label", rx + 12, yy + 1, rw - dw - 20, 24, 3, r.words));
+        side.push_back(ChampDrop(r, rx + rw - dw - 8, yy + 1, dw));
         yy += srow;
     }
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
@@ -2706,6 +2736,7 @@ bool Champ(std::string& d)
                 item = hidden::Item.doCopy();
                 if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { item = hidden::WideItem.doCopy(); }
                 if (name == "Theme") { item = hidden::HeadItem.doCopy(); }
+                if (name == "Prize") { item = hidden::WideItem.doCopy(); }
                 if (name == "Rounds") { item = hidden::CountItem.doCopy(); }
                 item["label"].text = vspecItem(context, name, t);
                 item["label"].adjustScale();
@@ -2753,7 +2784,7 @@ bool Champ(std::string& d)
             Pane::Cal["rounds_back"].h = 26 + n * 32 + 2.0;
             Pane::Cal["rounds_shadow"].h = 26 + n * 32 + 2.0;
             card = Pane::Cal["CarCard"];
-            card.y = 358.0;
+            card.y = 364.0;
             card.visible = n <= 7;
             car = main::game.garage.riding_car;
             car.updateCurrentStatus();
@@ -2773,6 +2804,7 @@ bool Champ(std::string& d)
             if (skip != "Laps") { vspecFill(context, "Laps"); }
             if (skip != "Level") { vspecFill(context, "Level"); }
             if (skip != "Grid") { vspecFill(context, "Grid"); }
+            if (skip != "Prize") { vspecFill(context, "Prize"); }
             Pane::prize.text = main::menu::MUtility::GetFormatString("@synth", "cb:prize");
             Pane::prize.adjustScale();
             Pane::summary.text = main::menu::MUtility::GetFormatString("@synth", "cb:summary");
@@ -3766,6 +3798,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "Championship Builder, its page", ChampLayout },
     { "projects/gtmode/gtmode.mproject", "Championship Builder, L2/R2 on the course screen", CourseHintLayout },
     { "projects/gtmode/gtmode.adc", "Championship Builder", Champ },
+    { "projects/gtmode/gtmode.adc", "Championship Builder, its prize car", ChampPrize },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
     { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout },
