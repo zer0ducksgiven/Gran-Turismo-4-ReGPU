@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/pause_menu.h"
 #include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -764,7 +765,7 @@ void PlaceFiles()
     const size_t before_ = g_patches.size();
     // Vspec's, made from the disc's own, or from the mod's where there is one
     guard.unlock(); // (it reads the volume's files)
-    const std::vector<hal::VspecVolumeFile> own = hal::VspecVolume([&](const char* path) {
+    const auto read = [&](const char* path) {
         const auto mod = wanted.find(path);
         HANDLE h = mod == wanted.end() ? INVALID_HANDLE_VALUE : CreateFileW(mod->second.file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE)
@@ -778,7 +779,10 @@ void PlaceFiles()
             d.clear();
         CloseHandle(h);
         return Unpacked(std::move(d));
-    });
+    };
+    std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
+    if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
+        own.push_back({ "menu/common/pause.strb", std::move(pause) });
     const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :
         std::vector<std::pair<std::string, std::string>>{};
     guard.lock();
@@ -888,7 +892,7 @@ void PlaceFiles()
         memcpy(node + 13, &size, 4);
         next += uint32_t((p.size + kPage - 1) / kPage) + 1;
         data.push_back(std::move(p));
-        names.push_back(std::string(f.path) + " (Vspec's, " + std::to_string(size) + " bytes)");
+        names.push_back(std::string(f.path) + " (the port's, " + std::to_string(size) + " bytes)");
         pageOf.push_back(page);
     }
 

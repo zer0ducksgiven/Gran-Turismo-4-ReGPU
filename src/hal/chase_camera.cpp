@@ -38,6 +38,7 @@
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
+#include "pause_menu.h"
 #include "triple.h"
 
 namespace
@@ -827,4 +828,60 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     return n;
 }
 
-bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp(); }
+bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
+
+// ---- the pause menu's Camera Settings page (pause.strb's sliders CAM0.., one a row of kRows, the reset row left out)
+
+namespace
+{
+int CamRow(const char* name)
+{
+    if (name && _stricmp(name, "DEFAULT") == 0) // (the first row: the cursor starts on it)
+        return 0;
+    if (!name || _strnicmp(name, "CAM", 3) != 0)
+        return -1;
+    const int row = atoi(name + 3);
+    return row >= 0 && row < kRowCount - 1 ? row : -1;
+}
+}
+
+extern "C" const char* gt4_cam_text(const char* name)
+{
+    static char text[kRowCount][24];
+    const int row = CamRow(name);
+    if (row < 0)
+        return "";
+    const ChaseCamSettings& c = GetSettings().chase;
+    char* o = text[row];
+    if (row == 0)
+        strcpy_s(text[row], c.inCycle ? "On" : "Off");
+    else if (row == kOrbitRow)
+        strcpy_s(text[row], kOrbitNames[std::clamp(c.orbit, 0, 2)]);
+    else
+    {
+        const Row& r = kRows[row];
+        auto res = std::to_chars(o, o + sizeof text[row] - 8, double(c.*r.field), std::chars_format::fixed, r.decimals);
+        *res.ptr = 0;
+        if (!strchr(r.unit, '%')) // (GT4's text takes % for a code)
+            strcat_s(text[row], r.unit);
+    }
+    return o;
+}
+
+extern "C" int gt4_cam_step(const char* name, int dir)
+{
+    const int row = CamRow(name);
+    if (row < 0 || dir == 0)
+        return 0;
+    const ChaseCamSettings before = GetSettings().chase;
+    if (row == 0)
+        GetSettings().chase.inCycle = dir > 0; // (right: on, left: off)
+    else
+        Adjust(row, dir > 0 ? 1 : -1);
+    if (memcmp(&before, &GetSettings().chase, sizeof before) == 0)
+        return 0;
+    g_version++;
+    SaveChaseSettings();
+    g_changed = false;
+    return 1;
+}
