@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "hal/disc_volume.h"
@@ -2618,9 +2619,24 @@ bool ChampLayout(std::string& t)
         text("prize", 18, 72, 318, 16, 3, "255 210 120 255", 0.8), text("note", 18, 72, 318, 16, 3, "255 130 110 255", 0.8) };
 
     // the calendar, on the left: a row a round, its number, its course's logo and its course
-    const int lx = 16, lw = 318, step = 34, rowH = 32, top = 94; // (between the strip and the game's tip line at 438)
-    Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, 10 * step + 4, "10 10 14 115") };
-    int y = top + 2, i = 0;
+    // (its head: how many rounds and the theme that fills them; between the strip and the game's tip line at 438)
+    const int lx = 16, lw = 318, step = 32, rowH = 32, top = 92, head = 26; // (GT4's button art is 32 high: other heights break its caps)
+    const auto seasonRow = [](const char* name) -> const ChampRow& {
+        for (const ChampRow& r : kChampSeason)
+            if (!strcmp(r.name, name))
+                return r;
+        return kChampSeason[0];
+    };
+    Lines cal{ round("rounds_shadow", lx + 3, top + 3, lw, head + 10 * step + 4, "0 0 0 110"), round("rounds_back", lx, top, lw, head + 10 * step + 4, "10 10 14 115"),
+        m::Frame(m::Name("cal_head") + m::Rect(lx, top, lw, head) + m::Color({ "41 34 29 255" }),
+            { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4),
+        ChampDrop(seasonRow("Rounds"), lx + 54, top + 1, 46), ChampDrop(seasonRow("Theme"), lx + 148, top + 1, lw - 152) };
+    for (const auto& [name, x, words] : { std::tuple{ "Rounds_label", lx + 6, "Rounds" }, std::tuple{ "Theme_label", lx + 106, "Theme" } })
+    {
+        cal.push_back(text(name, x, top + 1, 46, 24, 3, "228 228 232 255", 0.72));
+        cal.back().insert(cal.back().rfind('}'), m::Words(words));
+    }
+    int y = top + head, i = 0;
     for (const ChampRow& r : kChampRounds)
     {
         cal.push_back(rowBg(std::string(r.name) + "_bg", lx + 2, y, lw - 4, rowH, i));
@@ -2633,12 +2649,12 @@ bool ChampLayout(std::string& t)
         // the round's course: a button of the game's (as Entry Rules) that opens GT4's own course screen for it
         {
             const int bw = kChampRoundDrop, bx = lx + lw - bw - 6, by = y;
-            cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, 33) +
+            cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, rowH + 1) +
                 " tooltip_key string {\"Choose this round's course on the course screen.  R1: a course drawn at random.\"}\n" +
-                m::Children({ m::Frame(m::Name("bg") + m::Rect(0, 0, bw, 32), { nullptr, DW "bt_3", DW "bt_4", nullptr, nullptr, DW "bt_1", DW "bt_5", DW "bt_2", DW "bt_6" }, 0, 0),
-                    m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, bw, 32),
+                m::Children({ m::Frame(m::Name("bg") + m::Rect(0, 0, bw, rowH), { nullptr, DW "bt_3", DW "bt_4", nullptr, nullptr, DW "bt_1", DW "bt_5", DW "bt_2", DW "bt_6" }, 0, 0),
+                    m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, bw, rowH),
                         { nullptr, DW "bt_o3", DW "bt_o4", nullptr, nullptr, DW "bt_o1", DW "bt_o5", DW "bt_o2", DW "bt_o6" }, 0, 0),
-                    m::Node("TextFace", m::Name("label") + m::Rect(12, 1, bw - 24, 32) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n") })));
+                    m::Node("TextFace", m::Name("label") + m::Rect(12, 0, bw - 24, rowH) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n") })));
         }
         y += step, i++;
     }
@@ -2651,7 +2667,7 @@ bool ChampLayout(std::string& t)
     in.push_back(m::Node("Composite", m::Name("Cal") + m::Rect(0, 0, 640, 480) + m::Children(cal)));
 
     // on the right: the class's own flyer, its rules and the button to change them, then the season
-    const int rx = 344, rw = 280, fy = 94, fh = 108;
+    const int rx = 344, rw = 280, fy = 92, fh = 108;
     Lines side;
     side.push_back(round("flyer_shadow", rx + 3, fy + 3, rw, fh, "0 0 0 140"));
     side.push_back(m::Node("ImageFace", m::Name("flyer") + m::Rect(rx, fy, rw, fh) + m::Color({ "255 255 255 255" })));
@@ -2660,26 +2676,28 @@ bool ChampLayout(std::string& t)
     side.push_back(text("rules2", rx + 8, fy + fh - 17, rw - 16, 16, 3, "205 205 210 255", 0.7));
     side.push_back(m::Button("Rules", "Entry Rules...", "The class of cars and the other rules for entering: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 4, rw / 2 - 3));
     side.push_back(m::Button("Garage", "Garage...", "Change to another car from your garage: it lists only the cars this season takes.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
-    const int sy = fy + fh + 42;
-    side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + int(std::size(kChampSeason)) * 24 + 4, "0 0 0 110"));
-    side.push_back(round("season_back", rx, sy, rw, 20 + int(std::size(kChampSeason)) * 24 + 4, "10 10 14 115"));
+    // the season: its save slot and how its races are run (Rounds and Theme head the calendar), a row each with room round it
+    const int sy = fy + fh + 44, srow = 31, rows = int(std::size(kChampSeason)) - 2;
+    side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + rows * srow + 6, "0 0 0 110"));
+    side.push_back(round("season_back", rx, sy, rw, 20 + rows * srow + 6, "10 10 14 115"));
     side.push_back(title("season", rx, sy, rw, "Season"));
-    int yy = sy + 20, k = 0;
+    int yy = sy + 23, k = 0;
     for (const ChampRow& r : kChampSeason)
     {
-        side.push_back(rowBg(std::string(r.name) + "_bg", rx, yy, rw, 24, k++));
-        side.push_back(label(std::string(r.name) + "_label", rx + 8, yy, rw - kChampSeasonDrop - 14, 24, 3, r.words));
-        side.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 6, yy, kChampSeasonDrop));
-        yy += 24;
+        if (!strcmp(r.name, "Theme") || !strcmp(r.name, "Rounds"))
+            continue;
+        side.push_back(rowBg(std::string(r.name) + "_bg", rx + 4, yy, rw - 8, srow - 3, k++));
+        side.push_back(label(std::string(r.name) + "_label", rx + 12, yy + 2, rw - kChampSeasonDrop - 20, 24, 3, r.words));
+        side.push_back(ChampDrop(r, rx + rw - kChampSeasonDrop - 8, yy + 2, kChampSeasonDrop));
+        yy += srow;
     }
-    side.push_back(rowBg("season_foot", rx, yy, rw, 4, 1));
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
 
     in.push_back(m::Button("Continue", "Continue", "Go on with this saved season: its rivals and results as you left them.", 344, 56, 136)); // (in the strip)
     in.push_back(m::Button("Start", "New Season", "Pick new rivals for these choices and start the season from its first race.", 488, 56, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
-            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList) })) }; // (the tip line is Common's)
+            m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList), ChampItem("HeadItem", 318 - 152) })) }; // (the tip line is Common's)
 
     // the entry rules: a popup of the game's own over the page
     Lines rules{ Node("ColorFace", Box("solid", "0 20 336 " + std::to_string(30 * int(std::size(kChampRight)) + 8), "color [1] {\nRGBA {112 112 118 255}\n}\n")) };
@@ -2751,6 +2769,7 @@ bool Champ(std::string& d)
                 t = t.substr(2);
                 if (p == "C") { ChampMenu.setFocus(Pane::Cal[t]); }
                 if (p == "S") { ChampMenu.setFocus(Pane::Side[t]); }
+                if (p == "H") { ChampMenu.setFocus(Pane::Cal[t]); }
                 if (p == "P") {
                     if (t == "Continue") {
                         if (Pane::Continue.visible) { ChampMenu.setFocus(Pane::Continue); }
@@ -2777,6 +2796,8 @@ bool Champ(std::string& d)
         )"),
         FunctionText("vspecRow", { "name" }, R"(
             if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { return Pane::Cal[name]; }
+            if (name == "Theme") { return Pane::Cal[name]; }
+            if (name == "Rounds") { return Pane::Cal[name]; }
             return Pane::Side[name];
         )"),
         FunctionText("vspecItem", { "context", "name", "t" }, R"(
@@ -2805,6 +2826,7 @@ bool Champ(std::string& d)
             while (t != "") {
                 item = hidden::Item.doCopy();
                 if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { item = hidden::WideItem.doCopy(); }
+                if (name == "Theme") { item = hidden::HeadItem.doCopy(); }
                 item["label"].text = vspecItem(context, name, t);
                 item["label"].adjustScale();
                 vbox.appendChild(context, item);
@@ -2849,11 +2871,11 @@ bool Champ(std::string& d)
                 vspecLogo(context, row);
                 r = r + 1;
             }
-            Pane::Cal["rounds_back"].h = n * 34 + 4.0;
-            Pane::Cal["rounds_shadow"].h = n * 34 + 4.0;
+            Pane::Cal["rounds_back"].h = 26 + n * 32 + 2.0;
+            Pane::Cal["rounds_shadow"].h = 26 + n * 32 + 2.0;
             card = Pane::Cal["CarCard"];
-            card.y = 94 + n * 34 + 12.0;
-            card.visible = n <= 8;
+            card.y = 92 + 26 + n * 32 + 10.0;
+            card.visible = n <= 7;
             car = main::game.garage.riding_car;
             car.updateCurrentStatus();
             card["name"].text = car.short_name;
@@ -3079,7 +3101,7 @@ bool Champ(std::string& d)
     for (const ChampRow& row : kChampSeason)
         names.push_back(row.name);
     for (const char* name : names)
-        if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", strncmp(name, "Round", 5) || !isdigit(uint8_t(name[5])) ? "Side" : "Cal", name },
+        if (!AddFunctions(now, { "GTmodeProject", "ChampMenu", "Pane", (!strncmp(name, "Round", 5) && isdigit(uint8_t(name[5]))) || !strcmp(name, "Rounds") || !strcmp(name, "Theme") ? "Cal" : "Side", name },
                 { FunctionText("onValueChanged", { "context", "index" }, (std::string("ChampMenu::vspecPick(context, \"") + name + "\", index);").c_str()) }, true,
                 { "GTmodeProject", "WheelPopup" }))
             return false;

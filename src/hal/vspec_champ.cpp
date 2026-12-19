@@ -1185,12 +1185,13 @@ const char* hal::ChampCommand(const char* what)
         struct Spot { std::string name; int y; };
         std::vector<Spot> cal, side;
         for (int r = 0; r < g_rounds; r++)
-            cal.push_back({ "C:Round" + std::to_string(r + 1), 96 + r * 34 + 16 });
+            cal.push_back({ "C:Round" + std::to_string(r + 1), 92 + 26 + r * 32 + 16 });
+        cal.insert(cal.begin(), { "H:Theme", 92 + 13 }); // (the calendar's head: Rounds, and Theme beside it)
         side.push_back({ "P:Start", 72 });
-        side.push_back({ "S:Rules", 94 + 108 + 4 + 16 }); // (and the Garage beside it)
-        const char* rows[] = { "Slot", "Theme", "Rounds", "Format", "Laps", "Level", "Grid" };
+        side.push_back({ "S:Rules", 92 + 108 + 4 + 16 }); // (and the Garage beside it)
+        const char* rows[] = { "Slot", "Format", "Laps", "Level", "Grid" };
         for (int i = 0; i < int(std::size(rows)); i++)
-            side.push_back({ std::string("S:") + rows[i], 94 + 108 + 42 + 20 + i * 24 + 12 });
+            side.push_back({ std::string("S:") + rows[i], 92 + 108 + 44 + 23 + i * 31 + 14 });
         const auto find = [&](const std::vector<Spot>& v) {
             for (size_t i = 0; i < v.size(); i++)
                 if (v[i].name.substr(2) == from)
@@ -1206,7 +1207,13 @@ const char* hal::ChampCommand(const char* what)
         };
         const int c = find(cal), sd = find(side);
         text.clear();
-        if (from == "Garage")
+        if (from == "Rounds")
+            text = dir == 'r' ? "H:Theme" : dir == 'd' && cal.size() > 1 ? cal[1].name : dir == 'u' ? "P:Start" : "-";
+        else if (from == "Theme" && dir == 'l')
+            text = "H:Rounds";
+        else if (from == "Theme" && dir == 'u')
+            text = "P:Start";
+        else if (from == "Garage")
             text = dir == 'l' ? "S:Rules" : dir == 'u' ? "P:Start" : dir == 'd' ? "S:Slot" : "-";
         else if (from == "Rules" && dir == 'r')
             text = "S:Garage";
