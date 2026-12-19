@@ -1044,23 +1044,38 @@ std::string Start()
 constexpr double kEventsShare = 0.7; // single events pay this much of a championship's race
 double FirstPrize(double metres, int laps, int level) { return std::clamp((metres ? metres : 4000) / 1000.0 * laps * (600.0 + 160.0 * level), 1000.0, 500000.0) * hal::XpPrizeFactor(); }
 double Bonus(double metres, int laps, int level, int rounds) { return FirstPrize(metres, laps, level) * rounds / 2; } // a championship's, for winning it
-std::string Prize() // the page's line under the rows: the season's prizes
+std::string Credits(long cr) // "Cr. 1,234,500"
+{
+    std::string n = std::to_string(cr);
+    for (int i = int(n.size()) - 3; i > 0; i -= 3)
+        n.insert(size_t(i), ",");
+    return "Cr. " + n;
+}
+std::string Prize() // the page's line under the rows: the season's prizes, a range while rounds are still to be drawn
 {
     const std::vector<const char*> all = Courses();
-    double km = 0;
-    int known = 0;
+    const auto lapKm = [](const char* c) { const uint32_t m = hal::VspecLapMetres(c); return (m ? m : 4000) / 1000.0; };
+    double known = 0, shortest = 0, longest = 0;
+    int drawn = 0;
+    for (const char* c : all)
+    {
+        const double km = lapKm(c);
+        shortest = shortest && shortest < km ? shortest : km;
+        longest = std::max(longest, km);
+    }
     for (int r = 0; r < g_rounds; r++)
         if (g_round[r] > 0 && g_round[r] <= int(all.size()))
-            km += (hal::VspecLapMetres(all[g_round[r] - 1]) ? hal::VspecLapMetres(all[g_round[r] - 1]) : 4000) / 1000.0 * g_laps, known++;
-    if (!known)
-        return "Reward: depends on courses";
-    km = km / known * g_rounds;
-    long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
-    if (!g_format)
-        cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
-    char b[80];
-    snprintf(b, sizeof b, "Reward: Cr. %ld,%03ld", cr / 1000, cr % 1000);
-    return cr >= 1000 ? b : "Reward: Cr. " + std::to_string(cr);
+            known += lapKm(all[g_round[r] - 1]) * g_laps;
+        else
+            drawn++;
+    const auto credits = [&](double km) {
+        long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
+        if (!g_format)
+            cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
+        return cr;
+    };
+    const long low = credits(known + drawn * shortest * g_laps), high = credits(known + drawn * longest * g_laps);
+    return "Reward: " + Credits(low) + (low == high ? "" : " - " + Credits(high).substr(4));
 }
 }
 
