@@ -2387,24 +2387,24 @@ struct ChampRow
     const char* words;
     const char* tip;
 };
-const ChampRow kChampSeason[] = { { "Slot", "Season", "Your saved seasons: each keeps its choices, its rivals and its results, to go on with later." },
-    { "Theme", "Theme", "Fill the rounds from a theme, or pick each round's course yourself." },
-    { "Rounds", "Rounds", "How many races the championship has." },
-    { "Format", "Format", "Championship: points over every round and a bonus. Single events: each race on its own." },
-    { "Laps", "Laps", "The laps of every race of the season." },
-    { "Level", "Difficulty", "How fast your rivals are compared with your car." },
-    { "Grid", "Start type", "How every race of the season starts." } };
-const ChampRow kChampRounds[] = { { "Round1", "1", "This round's course. Random picks one when the season starts." }, { "Round2", "2", "This round's course. Random picks one when the season starts." },
-    { "Round3", "3", "This round's course. Random picks one when the season starts." }, { "Round4", "4", "This round's course. Random picks one when the season starts." },
-    { "Round5", "5", "This round's course. Random picks one when the season starts." }, { "Round6", "6", "This round's course. Random picks one when the season starts." },
-    { "Round7", "7", "This round's course. Random picks one when the season starts." }, { "Round8", "8", "This round's course. Random picks one when the season starts." },
-    { "Round9", "9", "This round's course. Random picks one when the season starts." }, { "Round10", "10", "This round's course. Random picks one when the season starts." } };
-const ChampRow kChampRight[] = { { "Cat", "Category", "The type of class: power, weight, drivetrain, engine, country, era, body style or special." },
-    { "Type", "Class", "The class of cars allowed, from the category above." },
-    { "Era", "Years", "The model years allowed, for your car and your rivals." },
-    { "Maker", "Maker", "Only cars of this maker may enter." }, { "Country", "Country", "Only cars from this country may enter." },
-    { "Power", "Power", "The maximum power allowed." }, { "Drive", "Drivetrain", "Only cars with this drivetrain may enter." },
-    { "Asp", "Aspiration", "Only cars with this engine type may enter." } };
+const ChampRow kChampSeason[] = { { "Slot", "Season", "Saved season." },
+    { "Theme", "Theme", "Course theme, or your own picks." },
+    { "Rounds", "Rounds", "Number of rounds." },
+    { "Format", "Format", "Championship: points and a bonus.  Single events: separate races." },
+    { "Laps", "Laps", "Laps per race." },
+    { "Level", "Difficulty", "Rival pace." },
+    { "Grid", "Start type", "Rolling or standing start." } };
+const ChampRow kChampRounds[] = { { "Round1", "1", "This round's course." }, { "Round2", "2", "This round's course." },
+    { "Round3", "3", "This round's course." }, { "Round4", "4", "This round's course." },
+    { "Round5", "5", "This round's course." }, { "Round6", "6", "This round's course." },
+    { "Round7", "7", "This round's course." }, { "Round8", "8", "This round's course." },
+    { "Round9", "9", "This round's course." }, { "Round10", "10", "This round's course." } };
+const ChampRow kChampRight[] = { { "Cat", "Category", "Class category." },
+    { "Type", "Class", "Car class." },
+    { "Era", "Years", "Allowed model years." },
+    { "Maker", "Maker", "Allowed maker." }, { "Country", "Country", "Allowed country." },
+    { "Power", "Power", "Power limit." }, { "Drive", "Drivetrain", "Allowed drivetrain." },
+    { "Asp", "Aspiration", "Allowed engine type." } };
 constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172, kChampHeadRounds = 108; // (a drop-down's lit bar is as wide as its list)
 std::string ChampDrop(const ChampRow& r, int x, int y, int w, int list = 0)
 {
@@ -2492,7 +2492,7 @@ bool ChampLayout(std::string& t)
         {
             const int bw = kChampRoundDrop, bx = lx + lw - bw - 6, by = y;
             cal.push_back(m::Node("Composite", m::Name(r.name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(bx, by, bw, rowH + 1) +
-                " tooltip_key string {\"Choose this round's course. R1 sets it to Random.\"}\n" +
+                " tooltip_key string {\"Choose the course.  R1: Random.\"}\n" +
                 m::Children({ m::Frame(m::Name("bg") + m::Rect(0, 0, bw, rowH), { nullptr, DW "bt_3", DW "bt_4", nullptr, nullptr, DW "bt_1", DW "bt_5", DW "bt_2", DW "bt_6" }, 0, 0),
                     m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, bw, rowH),
                         { nullptr, DW "bt_o3", DW "bt_o4", nullptr, nullptr, DW "bt_o1", DW "bt_o5", DW "bt_o2", DW "bt_o6" }, 0, 0),
@@ -2518,8 +2518,8 @@ bool ChampLayout(std::string& t)
     side.push_back(m::ColorFace("flyer_rule", m::Rect(rx, fy + fh - 36, rw, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }));
     side.push_back(text("rules1", rx + 8, fy + fh - 33, rw - 16, 17, 3, "255 255 255 255", 0.85));
     side.push_back(text("rules2", rx + 8, fy + fh - 17, rw - 16, 16, 3, "205 205 210 255", 0.7));
-    side.push_back(m::Button("Rules", "Entry Rules...", "Set the class and the other entry rules: years, maker, country, power, drivetrain and engine.", rx, fy + fh + 4, rw / 2 - 3));
-    side.push_back(m::Button("Garage", "Garage...", "Switch to another car from your garage. Only cars eligible for this season are listed.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
+    side.push_back(m::Button("Rules", "Entry Rules...", "Set the class and entry rules.", rx, fy + fh + 4, rw / 2 - 3));
+    side.push_back(m::Button("Garage", "Garage...", "Change car. Only eligible cars are listed.", rx + rw / 2 + 3, fy + fh + 4, rw - rw / 2 - 3));
     // the season: its save slot and how its races are run (Rounds and Theme head the calendar), a row each with room round it
     const int sy = fy + fh + 44, srow = 36, rows = int(std::size(kChampSeason)) - 3; // (the save slot is picked on the Seasons page)
     side.push_back(round("season_shadow", rx + 3, sy + 3, rw, 20 + rows * srow + 6, "0 0 0 110"));
@@ -2537,8 +2537,8 @@ bool ChampLayout(std::string& t)
     }
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
 
-    in.push_back(m::Button("Continue", "Continue", "Continue this saved season, with its rivals and results as you left them.", 344, 56, 136)); // (in the strip)
-    in.push_back(m::Button("Start", "New Season", "Start the season from round 1, with a new field of rivals for these settings.", 488, 56, 136));
+    in.push_back(m::Button("Continue", "Continue", "Continue where you left off.", 344, 56, 136)); // (in the strip)
+    in.push_back(m::Button("Start", "New Season", "Start a new season with new rivals.", 488, 56, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
             m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList), ChampItem("HeadItem", 318 - 18 - kChampHeadRounds), ChampItem("CountItem", kChampHeadRounds) })) }; // (the tip line is Common's)
@@ -2559,7 +2559,7 @@ bool ChampLayout(std::string& t)
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
                               "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
     const std::string place = Node("Composite", Box("Championship", "1310 118 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
-        "tooltip_key string {\"Championship Builder: create your own championships.\"}\n" +
+        "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     // the Seasons page, before the builder: a card for each saved season, to go on with or change, or an empty one for a new season
@@ -2568,7 +2568,7 @@ bool ChampLayout(std::string& t)
     {
         const int cw = 300, ch = 80, cx = 16 + (i % 2) * 308, cy = 98 + (i / 2) * 85;
         cards.push_back(m::Node("Composite", m::Name("Slot" + std::to_string(i + 1)) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(cx, cy, cw, ch) +
-            " tooltip_key string {\"Continue or edit this season. An empty slot starts a new one.\"}\n" +
+            " tooltip_key string {\"Continue or edit this season.\"}\n" +
             m::Children({ round("shadow", 3, 3, cw, ch, "0 0 0 120"), round("back", 0, 0, cw, ch, "10 10 14 150"),
                 m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, cw, ch) + m::Color({ "184 132 46 210" }),
                     { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
@@ -2595,7 +2595,7 @@ bool ChampLayout(std::string& t)
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
         m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)) };
-    seasons[6].insert(seasons[6].rfind('}'), m::Words("Choose a season to continue or edit, or an empty slot to start a new one."));
+    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one."));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
         !AddPage(now, "RootWindow {\nname string {\"ChampSeasons\"}\nhas_script digit {1}\n" + Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(seasons)) }) +
@@ -2763,7 +2763,7 @@ bool Champ(std::string& d)
             why = main::menu::MUtility::GetFormatString("@synth", "cb:carwhy");
             card["fits"].text = "";
             card["unfit"].text = "";
-            if (why == "") { card["fits"].text = "Eligible for this season"; }
+            if (why == "") { card["fits"].text = "Eligible"; }
             if (why != "") { card["unfit"].text = why; }
             card["unfit"].adjustScale();
         )"),
@@ -2854,7 +2854,7 @@ bool Champ(std::string& d)
                 if (main::menu::MUtility::GetFormatString("@eligible", "show") == "0") {
                     main::menu::MUtility::GetFormatString("@eligible", "off");
                     main::sound.play("disable");
-                    Pane::note.text = "None of the cars in your garage can race this season.";
+                    Pane::note.text = "No eligible cars in your garage.";
                     Pane::prize.text = "";
                     return 2;
                 }
@@ -3170,11 +3170,11 @@ bool Champ(std::string& d)
 // look. On the left the course, as a card with GT4's own picture and logo (changed on GT4's own course screen, or Random), and the
 // car you are in; on the right how the race is run; Start Race in the strip goes to the event's page as a hall's OK does. Its event
 // is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its page comes back here.
-const ChampRow kSynthRows[] = { { "Laps", "Laps", "How many laps the race has." },
-    { "Level", "Difficulty", "How fast your rivals are compared with your car." },
-    { "Field", "Rivals", "Rivals similar to your car (road or race cars to match), or cars of any class." },
-    { "Cars", "Cars", "How many cars race, including yours. Rally stages and the drag strip always have two." },
-    { "Grid", "Start type", "How the race starts: as set in Options, rolling, or standing." } };
+const ChampRow kSynthRows[] = { { "Laps", "Laps", "Number of laps." },
+    { "Level", "Difficulty", "Rival pace." },
+    { "Field", "Rivals", "Rivals like your car, or any class." },
+    { "Cars", "Cars", "Cars in the race, yours included." },
+    { "Grid", "Start type", "Rolling or standing start." } };
 constexpr int kSynthDrop = 152;
 bool SynthLayout(std::string& t)
 {
@@ -3210,14 +3210,14 @@ bool SynthLayout(std::string& t)
         m::ColorFace("course_rule", m::Rect(lx, cy + ph + 4, lw, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
         text("name", lx + 12, cy + ph + 10, lw - 24, 20, 3, "255 255 255 255", 0.95), text("kind", lx + 12, cy + ph + 32, lw - 24, 16, 3, "205 205 210 255", 0.75),
         text("kind2", lx + 12, cy + ph + 50, lw - 24, 16, 3, "255 210 120 255", 0.75),
-        m::Button("Course", "Change Course...", "Choose the course from the course list. L2 and R2 switch between course groups.", lx, cy + ch + 6, 222),
-        m::Button("Random", "Random", "A course drawn for you when the race starts.", lx + 228, cy + ch + 6, lw - 228),
+        m::Button("Course", "Change Course...", "Choose the course.  L2/R2: course group.", lx, cy + ch + 6, 222),
+        m::Button("Random", "Random", "A random course.", lx + 228, cy + ch + 6, lw - 228),
         // the car you are in
         m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
             m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
                 text("cname", 10, 21, lw - 150, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
                 text("xpgot", lw - 200, 21, 190, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
-        m::Button("Garage", "Garage...", "Switch to another car from your garage. Your rivals are matched to the car you drive.", lx, cy + ch + 106, lw) };
+        m::Button("Garage", "Garage...", "Change car. Rivals are matched to it.", lx, cy + ch + 106, lw) };
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
     // how the race is run, a box on the right, and what the rivals will be
@@ -3242,7 +3242,7 @@ bool SynthLayout(std::string& t)
     right.push_back(text("rivals3", rx + 10, vy + 64, rw - 20, 17, 3, "255 210 120 255", 0.75));
     in.push_back(m::Node("Composite", m::Name("Right") + m::Rect(0, 0, 640, 480) + m::Children(right)));
 
-    in.push_back(m::Button("Start", "Start Race", "Go to the race page. Your rivals are chosen to match the car you're driving.", 488, 56, 136));
+    in.push_back(m::Button("Start", "Start Race", "Go to the race.", 488, 56, 136));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
 
@@ -3251,7 +3251,7 @@ bool SynthLayout(std::string& t)
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
                               "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
     const std::string place = Node("Composite", Box("Synthesizer", "1290 40 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
-        "tooltip_key string {\"Event Synthesizer: create your own single races.\"}\n" +
+        "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     std::string now = t;

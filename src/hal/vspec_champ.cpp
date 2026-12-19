@@ -717,13 +717,13 @@ std::string SlotCard(int slot, const std::string& field)
     const int rounds = season ? season : atoi(get("rounds").c_str()), laps = atoi(get(season ? "season_laps" : "laps").c_str()),
               level = atoi(get(season ? "season_level" : "level").c_str());
     if (k.empty())
-        return field == "title" ? "Empty slot" : field == "detail" ? "Start a new season here" : "";
+        return field == "title" ? "Empty" : field == "detail" ? "New season" : "";
     if (field == "title")
         return Types()[type].name;
     if (field == "detail")
-        return std::string(events ? "Single events" : "Championship") + ", " + std::to_string(rounds) + (events ? " races" : " rounds");
+        return std::string(events ? "Single events" : "Championship") + "  -  " + std::to_string(rounds) + (events ? " races" : " rounds");
     if (field == "detail2")
-        return std::to_string(laps) + (laps == 1 ? " lap" : " laps") + " per race, difficulty " + std::to_string(level);
+        return std::to_string(laps) + (laps == 1 ? " lap" : " laps") + "  -  Difficulty " + std::to_string(level);
     if (field == "flyer")
         return Flyer(Types()[type].name);
     if (field != "status" && field != "prog")
@@ -738,7 +738,7 @@ std::string SlotCard(int slot, const std::string& field)
         return "Not started";
     if (raced >= season)
         return "Finished";
-    return events ? std::to_string(raced) + " of " + std::to_string(season) + " raced" : "Next: round " + std::to_string(raced + 1) + " of " + std::to_string(season);
+    return events ? std::to_string(raced) + " / " + std::to_string(season) + " raced" : "Round " + std::to_string(raced + 1) + " / " + std::to_string(season);
 }
 
 void Apply(const std::map<std::string, std::string>& k) // a saved season's choices and season into the live ones
@@ -889,7 +889,7 @@ std::string CarProblem(const std::string& car, int hp, int weight, double km, do
     const auto mine = g_facts.find(car);
     const int ps = int(std::lround(hp / 0.98632));
     if (mine == g_facts.end())
-        return "Your car can't be checked against these rules";
+        return "Unknown car";
     const SynthCar* known = nullptr;
     for (const SynthCar& c : kSynthCars)
         if (car == c.car)
@@ -901,31 +901,31 @@ std::string CarProblem(const std::string& car, int hp, int weight, double km, do
     if (!KeepsType(type, car, f, ps, weight, race))
     {
         const std::string name = type.name;
-        return "Your car isn't eligible for " + name.substr(0, name.find(':'));
+        return "Not eligible: " + name.substr(0, name.find(':'));
     }
     if (g_maker >= 0 && f.maker != g_maker)
     {
         std::string maker = g_makerNames[g_maker];
         if (!maker.empty())
             maker[0] = char(toupper(uint8_t(maker[0])));
-        return "Only " + maker + " cars can enter";
+        return maker + " only";
     }
     if (!InCountry(g_country, f.country))
-        return g_country == 7 ? std::string("Only European cars can enter") : std::string("Only cars from ") + kCountries[g_country] + " can enter";
+        return g_country == 7 ? std::string("European cars only") : std::string(kCountries[g_country]) + " cars only";
     if (kEras[g_era].from && (f.year < kEras[g_era].from || f.year > kEras[g_era].to))
-        return g_era == 1 ? std::string("Only cars from before 1970 can enter") : std::string("Only cars from the ") + kEras[g_era].name + " can enter";
+        return g_era == 1 ? std::string("Pre-1970 cars only") : std::string(kEras[g_era].name) + " cars only";
     if (g_drive && f.drive != g_drive - 1)
-        return std::string("Only ") + kDrives[g_drive] + " cars can enter";
+        return std::string(kDrives[g_drive]) + " cars only";
     if (g_asp && (g_asp == 1 ? f.asp != 1 : f.asp < 2))
-        return g_asp == 1 ? "Only naturally aspirated cars can enter" : "Only turbocharged cars can enter";
+        return g_asp == 1 ? "NA cars only" : "Turbo cars only";
     if (kPowers[g_power] && ps > kPowers[g_power])
-        return "Your car is over the " + std::to_string(kPowers[g_power]) + " PS limit";
+        return "Over " + std::to_string(kPowers[g_power]) + " PS";
     if (!Keeps(car, f, ps, weight, race))
-        return "Your car doesn't meet the entry rules";
+        return "Not eligible";
     if (type.lemons && km < kLemonKm)
-        return "Lemons need 50,000 km or more on the clock (yours has " + std::to_string(int(km)) + " km)";
+        return "Needs 50,000 km+ (has " + std::to_string(int(km)) + ")";
     if (type.lemons && oil > kLemonOil)
-        return "Lemons need a worn engine, and yours has had an oil change";
+        return "Needs a worn engine";
     return "";
 }
 // a distance as the game shows it ("12,345.6 km", or miles), in km
@@ -943,7 +943,7 @@ std::string Start()
     std::mt19937 random{ std::random_device{}() };
     const std::vector<const char*> all = Courses();
     if (all.empty())
-        return "No courses are available";
+        return "No courses";
     const std::string why = CarProblem(g_car, g_carPower, g_carWeight, g_carKm, g_carOil);
     if (!why.empty() && !std::getenv("GT4_CB_ANY_CAR")) // (the switch: tests of the rivals' picking, with any car)
         return why;
@@ -1025,10 +1025,10 @@ std::string Start()
     for (size_t i = 0; i < outside.size() && int(s.rivals.size()) < others; i++)
         s.rivals.push_back(outside[i].second);
     if (int(s.rivals.size()) < others)
-        return "There aren't enough cars to make up a field.";
+        return "Not enough cars";
     const int broke = others - fit;
-    g_note = broke == 1 ? "Only a few cars fit these rules, so one rival is the closest match from outside them."
-        : broke > 1 ? "Only a few cars fit these rules, so " + std::to_string(broke) + " rivals are the closest matches from outside them." : "";
+    g_note = broke == 1 ? "1 rival outside the rules"
+        : broke > 1 ? std::to_string(broke) + " rivals outside the rules" : "";
 
     hal::ModEventsForget(kPrefix); // (a new season: none of the last one's results)
     g_season = std::move(s);
@@ -1053,14 +1053,14 @@ std::string Prize() // the page's line under the rows: the season's prizes
         if (g_round[r] > 0 && g_round[r] <= int(all.size()))
             km += (hal::VspecLapMetres(all[g_round[r] - 1]) ? hal::VspecLapMetres(all[g_round[r] - 1]) : 4000) / 1000.0 * g_laps, known++;
     if (!known)
-        return "Prize money depends on the courses drawn";
+        return "Reward: depends on courses";
     km = km / known * g_rounds;
     long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
     if (!g_format)
         cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
     char b[80];
-    snprintf(b, sizeof b, "Win every round: about Cr. %ld,%03ld", cr / 1000, cr % 1000);
-    return cr >= 1000 ? b : "Win every round: about Cr. " + std::to_string(cr);
+    snprintf(b, sizeof b, "Reward: Cr. %ld,%03ld", cr / 1000, cr % 1000);
+    return cr >= 1000 ? b : "Reward: Cr. " + std::to_string(cr);
 }
 }
 
@@ -1085,8 +1085,8 @@ void hal::ChampStart()
                 edits += "RACE +" + Code(n, r, events) + " from " + kBase + open;
             }
             ModEventsOwn(SeriesName(n, events), events ? "Custom Events" : "Custom Championship",
-                events ? "Your own series of single races: enter each one as often as you like." :
-                         "Your own championship: you choose the courses, the rules and the field.",
+                events ? "Custom events" :
+                         "Custom championship",
                 kBase, "", edits);
         }
     g_ready = true;
@@ -1228,7 +1228,7 @@ const char* hal::ChampCommand(const char* what)
     else if (w == "start")
         text = Start();
     else if (w == "resume") // the season saved goes on: "" or why not
-        text = g_season.rounds ? "" : "This season hasn't started yet";
+        text = g_season.rounds ? "" : "Not started";
     else if (w == "begun")
         text = g_season.rounds ? "1" : "";
     else if (w == "code")
@@ -1255,8 +1255,8 @@ const char* hal::ChampCommand(const char* what)
         text.clear();
     }
     else if (w == "summary") // the line under the heading: what the season is
-        text = "Season " + std::to_string(g_slot + 1) + ":  " + std::string(Types()[g_type].name) + (g_format ? ", single events" : " Championship") + "  -  " + std::to_string(g_rounds) + (g_format ? " races, " : " rounds, ") +
-            std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + ", difficulty " + std::to_string(g_level);
+        text = "Season " + std::to_string(g_slot + 1) + "  -  " + std::string(Types()[g_type].name) + "  -  " + std::to_string(g_rounds) + (g_format ? " races  -  " : " rounds  -  ") +
+            std::to_string(g_laps) + (g_laps == 1 ? " lap" : " laps") + "  -  Difficulty " + std::to_string(g_level);
     else if (w == "photo") // the page's background: one of the Photo Lab's own dark photographs (piece/labo_bg), a class each
     {
         static constexpr int kBright[] = { 8, 15, 10, 11, 9, 3, 12, 5, 7 }; // (the lighter ones: the rest are near black behind the panels)
@@ -1279,7 +1279,7 @@ const char* hal::ChampCommand(const char* what)
                 text += std::string(text.empty() ? "" : ",  ") + words + ": " + list[i];
         }
         if (text.empty())
-            text = "No other rules. Press Entry Rules to add some.";
+            text = "No other rules";
     }
     else if (w == "title")
     {
@@ -1442,7 +1442,7 @@ const char* hal::ChampCommand(const char* what)
     {
         const std::string code = w.substr(10);
         const std::vector<const char*> all = Courses();
-        text = "This course can't be raced in a championship.";
+        text = "Not available in championships.";
         for (int i = 0; i < int(all.size()); i++)
             if (code == all[i] && !g_editRound.empty())
                 Pick(g_editRound, i + 1), text.clear(), SaveChoices();

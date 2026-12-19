@@ -135,7 +135,7 @@ std::vector<std::string> Loyal(const std::string& now)
 // a level reached: its reward, in words
 std::string Reward(int level, const std::string& now)
 {
-    std::string said = "Level " + std::to_string(level) + "! Prize money +" + std::to_string(level - 1) + " per cent";
+    std::string said = "Level " + std::to_string(level) + "!  Reward +" + std::to_string(level - 1) + " per cent";
     const std::vector<std::string> loyal = Loyal(now);
     if (level % 2 == 0)
         for (const std::string& m : loyal)
@@ -219,7 +219,7 @@ const char* hal::XpCommand(const char* what)
         text = level < kTop ? Money(g_xp - NeedFor(level)) + " / " + Money(NeedFor(level + 1) - NeedFor(level)) + " XP" : "Top level";
     else if (w == "rewards")
     {
-        text = level > 1 ? "Prize money +" + std::to_string(level - 1) + " per cent" : "Earn XP in these races: each level adds prize money and discounts";
+        text = level > 1 ? "Reward +" + std::to_string(level - 1) + " per cent" : "Win races to level up";
         for (const auto& [m, v] : g_makerOff)
             if (v)
                 text += ",  " + Title(m) + " " + std::to_string(v) + " per cent off";
