@@ -449,6 +449,8 @@ void hal::ModEventsStart()
             if (!pool.empty())
                 g_pools[VspecNewKey(code)] = pool;
     }
+    for (const auto& [key, pool] : SpecIIChangedPools()) // (the disc's races Spec II gave other opponents)
+        g_pools[key] = pool;
     std::error_code ec;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(g_dir, ec))

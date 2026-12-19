@@ -813,6 +813,7 @@ struct SpecIIEventsData
     std::vector<hal::SpecIIEvent> events;
     std::vector<Edit> edits, files;
     std::map<std::string, std::string> layouts; // each car's engine layout (ENGINE's second text: L4, Boxer6, V8, Rotor2)
+    std::vector<std::pair<uint32_t, std::vector<uint32_t>>> changedPools;
 };
 // Spec II names its Four, Six and Eight-Plus Cylinder events but its tables have no field for the rule: ours
 int CylinderRule(const std::string& series)
@@ -1014,6 +1015,74 @@ const SpecIIEventsData& SpecIIEventsMade()
                 }
             out.events.push_back(std::move(e));
         }
+        // GT4's own events as Spec II changed them (courses, laps, prizes, entry rules, rivals): the fields of each race row
+        // that differ, and Spec II's opponents where its list differs. Not the licences (no '_'), not the free run, and not
+        // the races Spec II dropped (they stay: results in the save name them)
+        unsigned changedRows = 0, changedPools = 0;
+        if (char off[4] = {}; !GetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", off, sizeof off) || off[0] != '0')
+        {
+            const Bytes dd = hal::DiscVolumeFile((kDir + std::string("RACE.dbt")).c_str());
+            Table disc;
+            if (ReadTable(dd.data(), dd.size(), disc))
+                for (const auto& [n, key] : race.disc)
+                {
+                    const auto theirs = race.theirs.find(n);
+                    if (theirs == race.theirs.end() || theirs->second != key || n.size() < 6 || n[n.size() - 5] != '_' ||
+                        !std::all_of(n.end() - 4, n.end(), [](char c) { return c >= '0' && c <= '9'; }) || !n.compare(0, 3, "sp_") ||
+                        n.find("unused") != std::string::npos || n.find("eventgen") != std::string::npos)
+                        continue;
+                    const auto mine = disc.rows.find(key);
+                    const auto row = race.t.rows.find(key);
+                    if (mine == disc.rows.end() || row == race.t.rows.end() || mine->second.size() != row->second.size() || row->second.size() < 0x14)
+                        continue;
+                    Bytes b = row->second;
+                    if (const uint32_t v = U32(&b[0x10]); v >= 10)
+                    {
+                        const uint32_t w = v - 10;
+                        memcpy(&b[0x10], &w, 4);
+                    }
+                    if (const uint32_t a = U32(&b[8]); a != ~0u && allow.nameOf.count(a) && !allow.disc.count(allow.nameOf[a]))
+                    {
+                        if (!allow.added.count(a) && allow.t.rows.count(a) && !allow.discKeys.count(a))
+                        {
+                            Bytes r = allow.t.rows.at(a), keep;
+                            for (size_t o = 0; o + 8 <= r.size(); o += 8)
+                                if (const int32_t car = int32_t(U32(&r[o])); car >= 0 && cars.count(uint32_t(car)))
+                                    keep.insert(keep.end(), r.begin() + o, r.begin() + o + 8);
+                            keep.resize(r.size(), 0xFF);
+                            allow.added.insert(a);
+                            Edit x;
+                            x.table = "ALLOW_ENTRY", x.name = allow.nameOf[a], x.key = a;
+                            x.rows.push_back(std::move(keep));
+                            out.edits.push_back(std::move(x));
+                        }
+                        if (!allow.added.count(a))
+                            memcpy(&b[8], &mine->second[8], 8); // (the disc's rule then)
+                    }
+                    Edit x;
+                    x.table = "RACE", x.name = n;
+                    for (uint32_t o = 0; o + 4 <= b.size(); o += 4)
+                        if (memcmp(&b[o], &mine->second[o], 4))
+                            x.sets.push_back({ o, 4, U32(&b[o]) });
+                    for (uint32_t o = uint32_t(b.size() & ~size_t(3)); o < b.size(); o++)
+                        if (b[o] != mine->second[o])
+                            x.sets.push_back({ o, 1, b[o] });
+                    if (!x.sets.empty())
+                        out.edits.push_back(std::move(x)), changedRows++;
+                    char path[64];
+                    snprintf(path, sizeof path, "RACES/00000023%08X", unsigned(key));
+                    const Bytes f = hal::SpecIIFile((std::string(kSpecIIDir) + path).c_str()), was = hal::DiscVolumeFile((kDir + std::string(path)).c_str());
+                    if (f.size() < 8 || f == was)
+                        continue;
+                    std::vector<uint32_t> pool;
+                    for (uint32_t i = 0, count = U32(&f[0]); i < count && 8 + 16 * size_t(i) + 16 <= f.size(); i++)
+                        if (const uint32_t k = U32(&f[8 + 16 * i]); enemy(k))
+                            pool.push_back(k);
+                    if (!pool.empty())
+                        out.changedPools.emplace_back(key, std::move(pool)), changedPools++;
+                }
+        }
+        Log("Spec II image: %u of the disc's races changed, %u with other opponents", changedRows, changedPools);
         // the cars' engine layouts, for the cylinder rules: Spec II's tables name the disc's cars as the disc does
         {
             const std::vector<std::string> unistr = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "UnistrDB.sdb").c_str()));
@@ -1177,6 +1246,7 @@ std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
     return out;
 }
 const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
+const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& hal::SpecIIChangedPools() { return SpecIIEventsMade().changedPools; }
 namespace
 {
 const hal::SpecIIEvent* EventOf(const std::string& code)

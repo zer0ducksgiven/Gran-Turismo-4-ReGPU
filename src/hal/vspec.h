@@ -42,6 +42,8 @@ struct SpecIIEvent
     std::vector<std::pair<std::string, std::vector<uint32_t>>> pools;
 };
 const std::vector<SpecIIEvent>& SpecIIEvents();
+// Spec II's opponents for the disc's own races where it changed them: { RACE key, ENEMY_CARS keys }
+const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& SpecIIChangedPools();
 // The engine rule of a race of theirs (a series of SpecIIEvents', by its code): "" when none, else what it asks ("Four
 // cylinders"); and whether car (GENERIC_CAR's name) keeps it
 std::string SpecIICylinderRule(const std::string& code);

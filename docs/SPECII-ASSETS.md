@@ -122,3 +122,13 @@ rotaries none. Layouts are ENGINE's second text, read from Spec II's tables. GT4
 Engine row, red when the car you are in breaks it. Tested: the Skyline (L6) refused at Four Cylinder Shootout, the
 garage offering only the Ballade; the Skyline entered and raced at Six Cylinder Shootout.
 Not done: championship races not run; prize cars not checked.
+
+**6. GT4's own events as Spec II changed them (2026-12-19).** With the image set, 208 of the disc's races take
+the fields Spec II changed in their RACE rows (courses, laps, prizes, entry rules, years, rival skill; +0x10 less
+ten), and 109 take Spec II's opponents where its RACES list differs (rivals in cars this game has not left out,
+Spec II-only rivals and tunes copied with their keys). Licences (no `_` in the code), the free run, `sp_` and unused
+rows are left alone, and so are the races Spec II dropped (FF/FR/MR/4WD Challenge and Mini rounds 4-5, the old
+JGTC rows): they stay, as results in saves name them. `specii_event_changes=false` in `gt4.ini`
+(`GT4_SPECII_EVENT_CHANGES=0`) keeps the disc's events. Tested: FF Challenge pays 3,000 for a win (the disc: 1,500),
+runs at Hong Kong, Grand Valley and Motegi, and raced at Motegi with Spec II's rivals.
+Spec II's Special Car hall is empty in 1.10 (its list has only the hall's picture pack), so there is nothing to add.
