@@ -555,6 +555,30 @@ extern "C" unsigned* gt4_modevent_record(const char* code)
     return &word;
 }
 extern "C" int gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
+
+// A race's end wrote a place to a record (func_00430A58: mode 2 or 3, place from 0). A race of the Event Synthesizer's or the
+// Championship Builder's gives driver XP (src/hal/vspec_xp.cpp)
+extern "C" void gt4_vspec_xp_place(const unsigned* word, int mode, int place)
+{
+    if (mode != 2 && mode != 3)
+        return;
+    std::string code;
+    {
+        std::lock_guard guard(g_lock);
+        for (const auto& [c, w] : g_records)
+            if (&w == word)
+                code = c;
+    }
+    if (code.size() < 6 || code.compare(2, 3, "_zz"))
+        return;
+    int laps = 0, level = 0, cars = 0;
+    std::string car;
+    const bool synth = !code.compare(0, 10, "am_zzsynth"), champ = !code.compare(0, 7, "am_zzcb");
+    if (!(synth ? hal::SynthRaced(laps, level, cars, car) : champ ? hal::ChampRaced(laps, level, cars, car) : false))
+        return;
+    Log("events: %s finished in place %d", code.c_str(), place + 1);
+    hal::XpRace(place + 1, laps, level, cars, champ, car);
+}
 extern "C" int gt4_modevent_gone(const char* code)
 {
     if (!code || strnlen(code, 6) < 6 || memcmp(code + 2, "_zz", 3))

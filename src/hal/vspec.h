@@ -48,4 +48,12 @@ bool ChampRow(uint32_t key, void* row);
 int ChampPool(uint32_t key, void* to);
 int ChampStartType();
 const char* ChampCommand(const char* what);
+std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENERIC_CAR's names)
+// Driver levels (src/hal/vspec_xp.cpp): a race of ours finished (place from 1), the prize money's factor, the pages' questions
+void XpRace(int place, int laps, int level, int cars, bool round, const std::string& car);
+double XpPrizeFactor();
+const char* XpCommand(const char* what);
+// the race the Synthesizer or the builder set up last: its laps, difficulty, cars and the car raced; false when none
+bool SynthRaced(int& laps, int& level, int& cars, std::string& car);
+bool ChampRaced(int& laps, int& level, int& cars, std::string& car);
 }

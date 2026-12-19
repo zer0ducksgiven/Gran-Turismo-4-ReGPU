@@ -209,12 +209,54 @@ static s32 vc_on_sale(const char *maker)
     const s32 first = vc_week_sale();
     return maker && (vc_same(maker, g_vc_sales[first][0]) || vc_same(maker, g_vc_sales[first + 1][0]) || vc_same(maker, g_vc_sales[first + 2][0]));
 }
+int gt4_vspec_xp_discount(const char *label, const char *maker); /* driver levels' discounts, percent (src/hal/vspec_xp.cpp) */
 int gt4_vspec_sale_price(const char *label, int price)
 {
-    s32 country = 0, maker = 0;
-    if (!gt4_vspec_on() || !g_vc_game || !label || price <= 0 || !func_00448738(label, &country, &maker) || !vc_on_sale(func_00448DF0(maker)))
+    s32 country = 0, maker = 0, off;
+    const char *key;
+    if (!gt4_vspec_on() || !g_vc_game || !label || price <= 0 || !func_00448738(label, &country, &maker))
         return price;
-    return price - price / 5;
+    key = func_00448DF0(maker);
+    if (vc_on_sale(key))
+        price -= price / 5;
+    off = gt4_vspec_xp_discount(label, key);
+    if (off > 0)
+        price -= (s32)((long long)price * off / 100);
+    return price;
+}
+int gt4_vspec_car_price(const char *label) /* a car's own price (no sale), 0 when not known */
+{
+    s32 info[8];
+    return label && func_004487D8(label, info) ? func_00448868(info) : 0;
+}
+s32 func_004489A0(void *info, s32 bit); /* a GENERIC_CAR flag (bit 0: not for sale, MCarData::NotForSell) */
+int gt4_vspec_car_for_sale(const char *label) /* a showroom sells it */
+{
+    s32 info[8];
+    return label && func_004487D8(label, info) && !func_004489A0(info, 0) && func_00448868(info) > 0;
+}
+void func_00448200(const char *label, char *to); /* a car's name (MCarData::GetCarName's), into a buffer seeded as below */
+extern char D_0068E818[];
+const char *gt4_vspec_label_name(const char *label) /* a car's name as the game prints it, "" when not known */
+{
+    static char buf[256];
+    s32 i;
+    if (!label || !*label || func_00448738(label, &i, &i) == 0)
+        return "";
+    for (i = 0; i < 256; i++)
+        buf[i] = i < 12 ? D_0068E818[i] : 0;
+    func_00448200(label, buf);
+    buf[255] = 0;
+    return buf;
+}
+const char *gt4_vspec_car_maker(const char *label) /* its maker's key, "" when not known */
+{
+    s32 country = 0, maker = 0;
+    const char *key;
+    if (!label || !*label || !func_00448738(label, &country, &maker))
+        return "";
+    key = func_00448DF0(maker);
+    return key ? key : "";
 }
 const char *gt4_vspec_sale(const char *text)
 {
@@ -235,7 +277,7 @@ const char *gt4_vspec_sale(const char *text)
     }
     if (vc_on_sale(text))
         return "1";
-    if (func_00448738(text, &country, &maker) && vc_on_sale(func_00448DF0(maker))) {
+    if (func_00448738(text, &country, &maker) && (vc_on_sale(func_00448DF0(maker)) || gt4_vspec_xp_discount(text, func_00448DF0(maker)) > 0)) {
         static char was[32];
         s32 info[8], price, digits = 0;
         if (!func_004487D8(text, info) || (price = func_00448868(info)) <= 0)

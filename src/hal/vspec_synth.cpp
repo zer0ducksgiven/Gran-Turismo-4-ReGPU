@@ -311,7 +311,15 @@ double FirstPrize(const char* course, int laps, int level)
 {
     const uint32_t metres = Drag(course) ? 402 : hal::VspecLapMetres(course); // (the drag strip: a quarter mile)
     const double km = (metres ? metres : 4000) / 1000.0 * laps;
-    return std::clamp(km * (600.0 + 160.0 * level), 1000.0, 500000.0);
+    return std::clamp(km * (600.0 + 160.0 * level), 1000.0, 500000.0) * hal::XpPrizeFactor(); // (driver levels add a little)
+}
+bool hal::SynthRaced(int& laps, int& level, int& cars, std::string& car)
+{
+    std::lock_guard guard(g_lock);
+    if (g_raced < 0)
+        return false;
+    laps = g_racedLaps, level = g_racedLevel, cars = g_racedCars, car = g_car;
+    return true;
 }
 
 bool hal::SynthRow(uint32_t key, void* row)
@@ -373,6 +381,8 @@ extern "C" const char* gt4_vspec_synth(const char* what)
     std::string w = what ? what : "";
     if (!w.compare(0, 3, "cb:")) // the Championship Builder's page (src/hal/vspec_champ.cpp)
         return hal::ChampCommand(w.c_str() + 3);
+    if (!w.compare(0, 3, "xp:")) // driver levels (src/hal/vspec_xp.cpp)
+        return hal::XpCommand(w.c_str() + 3);
     LoadChoices();
     if (!w.compare(0, 4, "car|"))
     {

@@ -990,7 +990,7 @@ std::string Start()
 }
 
 constexpr double kEventsShare = 0.7; // single events pay this much of a championship's race
-double FirstPrize(double metres, int laps, int level) { return std::clamp((metres ? metres : 4000) / 1000.0 * laps * (600.0 + 160.0 * level), 1000.0, 500000.0); }
+double FirstPrize(double metres, int laps, int level) { return std::clamp((metres ? metres : 4000) / 1000.0 * laps * (600.0 + 160.0 * level), 1000.0, 500000.0) * hal::XpPrizeFactor(); }
 double Bonus(double metres, int laps, int level, int rounds) { return FirstPrize(metres, laps, level) * rounds / 2; } // a championship's, for winning it
 std::string Prize() // the page's line under the rows: the season's prizes
 {
@@ -1120,6 +1120,22 @@ int hal::ChampPool(uint32_t key, void* to)
     return int(8 + 16 * g_season.rivals.size());
 }
 
+std::vector<std::string> hal::ChampCarLabels()
+{
+    std::lock_guard guard(g_lock);
+    std::vector<std::string> list;
+    for (const auto& [name, f] : g_facts)
+        list.push_back(name);
+    return list;
+}
+bool hal::ChampRaced(int& laps, int& level, int& cars, std::string& car)
+{
+    std::lock_guard guard(g_lock);
+    if (!g_season.rounds)
+        return false;
+    laps = g_season.laps, level = g_season.level, cars = int(g_season.rivals.size()) + 1, car = g_car;
+    return true;
+}
 const char* hal::ChampCommand(const char* what)
 {
     static std::string text;

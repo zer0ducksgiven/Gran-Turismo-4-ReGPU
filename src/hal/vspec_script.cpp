@@ -2892,7 +2892,8 @@ bool Champ(std::string& d)
         FunctionText("onInitialize", { "context" }, R"(
             enterPage(context, ChampSeasons, "Championships", 1);
             cur = main::menu::MUtility::GetFormatString("@synth", "cb:slotsync");
-            Pane::help2.text = "Season " + cur + " is the one in use.";
+            Pane::help2.text = main::menu::MUtility::GetFormatString("@synth", "xp:line") + "   -   " + main::menu::MUtility::GetFormatString("@synth", "xp:rewards");
+            Pane::help2.adjustScale();
             photo = Pane::photo;
             photo.from_disk = 1;
             photo.cache = 0;
@@ -3192,7 +3193,8 @@ bool SynthLayout(std::string& t)
         // the car you are in
         m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
             m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
-                text("cname", 10, 21, lw - 20, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, lw - 20, 16, 3, "200 200 206 255", 0.75) })),
+                text("cname", 10, 21, lw - 150, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
+                text("xpgot", lw - 200, 21, 190, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
         m::Button("Garage", "Garage...", "Change to another car from your garage: the rivals are matched to the car you race.", lx, cy + ch + 106, lw) };
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
@@ -3368,6 +3370,9 @@ bool Synth(std::string& d)
             card["cname"].text = car.short_name;
             card["cname"].adjustScale();
             card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
+            card["level"].text = main::menu::MUtility::GetFormatString("@synth", "xp:short");
+            card["xpgot"].text = main::menu::MUtility::GetFormatString("@synth", "xp:last");
+            card["xpgot"].adjustScale();
         )"),
         FunctionText("vspecPick", { "context", "name", "index" }, R"(
             main::menu::MUtility::GetFormatString("@synth", "pick|" + name + "|" + index.toString());
