@@ -153,6 +153,7 @@ extern "C" void GT4_GAME_ABI gt4_phys_trace(const void* conductor, unsigned fram
 // (the launcher's Physics rate) sets it; GT4_PHYS_DIV=n overrides it for test runs. 1: the PS2's one
 // step a frame.
 extern "C" int gt4_phys_probe_forced(void);
+extern "C" int GT4_GAME_ABI gt4_coop_role(void); // hal/coop_net.cpp: 0 not in a co-op session
 // GT4_PHYS_AI_FULL=1: with more than six cars, the computer cars step at the full physics rate too
 // (default: 120 Hz, race func_0034DB30) -- for A/B tests
 extern "C" int GT4_GAME_ABI gt4_phys_car_div_env(void)
@@ -172,8 +173,9 @@ extern "C" int GT4_GAME_ABI gt4_phys_div_env(void)
         DWORD n = GetEnvironmentVariableA("GT4_PHYS_DIV", num, sizeof num);
         env = n > 0 && n < sizeof num ? std::clamp(atoi(num), 1, 16) : 0;
     }
-    // (the setting can change between races: the game's Options screen, regpu_menu.cpp)
-    const int div = env ? env : std::clamp(int(GetSettings().physicsHz / 60), 1, 16);
+    // (the setting can change between races: the game's Options screen, regpu_menu.cpp). In a co-op
+    // session it's always 360 Hz, whatever the setting: every player's cars must step alike.
+    const int div = env ? env : gt4_coop_role() ? 6 : std::clamp(int(GetSettings().physicsHz / 60), 1, 16);
     if (div != last && (div > 1 || last))
         Log("physics: %d ticks a frame (%d Hz)", div, div * 60);
     last = div;

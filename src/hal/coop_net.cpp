@@ -57,7 +57,7 @@ extern "C" int GT4_GAME_ABI gt4_grid_own(void); // game.cpp
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 8; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test)
+uint16_t g_version = 9; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test). 9: physics always 360 Hz in a session
 constexpr int kMaxCars = 32;
 constexpr int kSeats = kPathSeats;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
