@@ -2584,7 +2584,13 @@ bool ChampLayout(std::string& t)
         m::ColorFace("shade", m::Rect(0, 300, 640, 180), { "0 0 0 0", "0 0 0 0", "0 0 0 90", "0 0 0 90" }),
         m::ColorFace("band", m::Rect(0, 54, 640, 36), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
         m::ColorFace("rule", m::Rect(0, 89, 640, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
-        text("help", 18, 56, 604, 16, 3, "235 235 235 255", 0.85), text("help2", 18, 72, 604, 16, 3, "255 210 120 255", 0.8),
+        text("help", 18, 55, 604, 16, 3, "235 235 235 255", 0.85),
+        // under it your driver level: a gold-rimmed badge with the number, the XP bar (the script sets the fill's width), the XP, and what the levels gave
+        round("lvframe", 18, 71, 44, 17, "184 132 46 230"), round("lvback", 19, 72, 42, 15, "14 12 10 240"),
+        text("lvnum", 19, 72, 42, 15, 4, "255 210 120 255", 0.7),
+        round("xptrack", 68, 75, 170, 10, "0 0 0 190"),
+        m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
+        text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
         m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)) };
     seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season to go on with or change, or an empty slot for a new one."));
     std::string now = t;
@@ -2892,8 +2898,15 @@ bool Champ(std::string& d)
         FunctionText("onInitialize", { "context" }, R"(
             enterPage(context, ChampSeasons, "Championships", 1);
             cur = main::menu::MUtility::GetFormatString("@synth", "cb:slotsync");
-            Pane::help2.text = main::menu::MUtility::GetFormatString("@synth", "xp:line") + "   -   " + main::menu::MUtility::GetFormatString("@synth", "xp:rewards");
+            Pane::help2.text = main::menu::MUtility::GetFormatString("@synth", "xp:rewards");
             Pane::help2.adjustScale();
+            Pane::help.adjustScale();
+            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
+            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
+            Pane::lvxp.adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
+            if (pct < 15) { pct = 15; }
+            Pane::xpfill.w = 166 * pct / 1000 + 0.0;
             photo = Pane::photo;
             photo.from_disk = 1;
             photo.cache = 0;

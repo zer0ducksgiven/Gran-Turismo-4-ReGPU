@@ -211,6 +211,12 @@ const char* hal::XpCommand(const char* what)
         text = "Level " + std::to_string(level) + (level < kTop ? "   " + Money(g_xp - NeedFor(level)) + " / " + Money(NeedFor(level + 1) - NeedFor(level)) + " XP" : "");
     else if (w == "last")
         text = g_last;
+    else if (w == "level")
+        text = std::to_string(level);
+    else if (w == "pct") // how far into this level, in thousandths, for the bar
+        text = std::to_string(level < kTop ? int((g_xp - NeedFor(level)) * 1000LL / (NeedFor(level + 1) - NeedFor(level))) : 1000);
+    else if (w == "need")
+        text = level < kTop ? Money(g_xp - NeedFor(level)) + " / " + Money(NeedFor(level + 1) - NeedFor(level)) + " XP" : "Top level";
     else if (w == "rewards")
     {
         text = level > 1 ? "Prize money +" + std::to_string(level - 1) + " per cent" : "Win races here for XP: levels give prize money and discounts";
