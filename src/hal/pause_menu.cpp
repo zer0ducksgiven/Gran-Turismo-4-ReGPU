@@ -202,8 +202,8 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
         return {};
     }
     // room for the new records: each grown table moves to the end of the file
-    const int kSize[16] = { 36, 0, 0, 0, 0, 0, 52, 0, 0, 0, 0, 0, 0, 0, 20, 8 };
-    const std::pair<int, int> grow[] = { { 0, 8 }, { 6, 2 + kRowCount }, { 14, 1 }, { 15, 2 } };
+    const int kSize[16] = { 36, 24, 0, 0, 0, 0, 52, 0, 0, 0, 0, 0, 0, 0, 20, 8 };
+    const std::pair<int, int> grow[] = { { 0, 8 }, { 1, 2 }, { 6, 2 + kRowCount }, { 14, 1 }, { 15, 2 } };
     int orig[16] = {}, used[16] = {};
     for (const auto& [i, n] : grow)
     {
@@ -245,7 +245,7 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(r, rect, 16);
         return add(6, r);
     };
-    const int tButton = text(1, "Ultracam Settings", nullptr), tTitle = text(7, "Ultracam Settings", nullptr);
+    const int tButton = text(1, "Ultracam", nullptr), tTitle = text(7, "Ultracam", nullptr);
     int tRows[kRowCount];
     const float labelRect[4] = { 0, -2, 150, 18.25f };
     for (int i = 0; i < kRowCount; i++)
@@ -366,12 +366,53 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
     constexpr float x0 = 140, w = 360, top = 40, step = 26;
     const float okY = top + 48 + step * (kRowCount - 1) + 34, bottom = okY + 22;
     std::vector<Track> page;
-    page.push_back(make(0, p0, p1, 0, 41, { key(x0, top, w / 192) })); // the title bar and its corners
-    page.push_back(make(0, p0, p1, 1, 42, { key(x0 + w - 4, top) }));
-    page.push_back(make(0, p0, p1, 2, 43, { key(x0, top) }));
-    page.push_back(make(0, p0, p1, 14, 44, { key(x0, top + 20, w / 192, (bottom - top - 20) / 134) })); // the body
-    page.push_back(make(0, p0, p1, 4, 45, { key(x0, bottom) }));
-    page.push_back(make(0, p0, p1, 5, 46, { key(x0 + w - 4, bottom) }));
+    // A panel shape made over to another size: its outline's far points moved out, not stretched, so its cut corners
+    // stay 4 wide for the corner pieces (1, 2, 4, 5: 4 by 4 shaded quarters). Shape: bounds, groups (8: items' array, n)
+    // -> (12: style, items, n) -> items (20: style, start x, y, points, n) -> points (20: 0, control x, y, x, y).
+    const auto resized = [&](int from, float w0, float h0, float w1, float h1) {
+        uint8_t sh[24];
+        memcpy(sh, record(1, from), 24);
+        const auto mx = [&](float x) { return x > w0 / 2 ? x + (w1 - w0) : x; };
+        const auto my = [&](float y) { return y > h0 / 2 ? y + (h1 - h0) : y; };
+        Set<float>(sh + 8, mx(Get<float>(sh + 8))), Set<float>(sh + 12, my(Get<float>(sh + 12)));
+        Bytes groups(size_t(Get<uint32_t>(sh + 0x14)) * 8);
+        memcpy(groups.data(), &m.d[Get<uint32_t>(sh + 0x10)], groups.size());
+        for (size_t g = 0; g < groups.size(); g += 8)
+        {
+            Bytes subs(size_t(Get<uint32_t>(&groups[g + 4])) * 12);
+            memcpy(subs.data(), &m.d[Get<uint32_t>(&groups[g])], subs.size());
+            for (size_t u = 0; u < subs.size(); u += 12)
+            {
+                Bytes items(size_t(Get<uint32_t>(&subs[u + 8])) * 20);
+                memcpy(items.data(), &m.d[Get<uint32_t>(&subs[u + 4])], items.size());
+                for (size_t i = 0; i < items.size(); i += 20)
+                {
+                    Set<float>(&items[i + 4], mx(Get<float>(&items[i + 4]))), Set<float>(&items[i + 8], my(Get<float>(&items[i + 8])));
+                    Bytes pts(size_t(Get<uint32_t>(&items[i + 16])) * 20);
+                    memcpy(pts.data(), &m.d[Get<uint32_t>(&items[i + 12])], pts.size());
+                    for (size_t q = 0; q < pts.size(); q += 20)
+                        for (int c = 4; c < 20; c += 8)
+                            Set<float>(&pts[q + c], mx(Get<float>(&pts[q + c]))), Set<float>(&pts[q + c + 4], my(Get<float>(&pts[q + c + 4])));
+                    Set<uint32_t>(&items[i + 12], m.Append(pts));
+                }
+                Set<uint32_t>(&subs[u + 4], m.Append(items));
+            }
+            Set<uint32_t>(&groups[g], m.Append(subs));
+        }
+        Set<uint32_t>(sh + 0x10, m.Append(groups));
+        return add(1, sh);
+    };
+    const int bar = resized(0, 192, 20, w, 20), body = resized(14, 192, 134, w, bottom - top - 20);
+    const auto like = [&](int track, Key k) { // with the colour the menu's own piece ends on (the corners: a dark shade)
+        memcpy(&k[0x18], &keys(tr[track]).back()[0x18], 4);
+        return std::vector<Key>{ k };
+    };
+    page.push_back(make(0, p0, p1, bar, 41, like(0, key(x0, top)))); // the title bar and its corners
+    page.push_back(make(0, p0, p1, 1, 42, like(1, key(x0 + w - 4, top))));
+    page.push_back(make(0, p0, p1, 2, 43, like(2, key(x0, top))));
+    page.push_back(make(0, p0, p1, body, 44, like(25, key(x0, top + 20)))); // the body
+    page.push_back(make(0, p0, p1, 4, 45, like(4, key(x0, bottom))));
+    page.push_back(make(0, p0, p1, 5, 46, like(5, key(x0 + w - 4, bottom))));
     page.push_back(make(5, p0, p1, tTitle, 47, atY({ keys(tr[26])[0] }, top + 5)));
     { // OK under the sliders (the cursor goes down a column)
         Key ok = keys(tr[27])[0];
