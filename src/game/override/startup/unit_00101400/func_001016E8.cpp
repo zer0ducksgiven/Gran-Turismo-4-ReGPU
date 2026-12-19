@@ -181,6 +181,21 @@ static int catch_up(int missed) {
     return ran;
 }
 
+/* the log, every 300 race frames with one picture a step: VBLANKs the loop missed, and the steps a shared race made
+   good for them (each a jump the wheel's force feels too: its pictures and forces come a step at a time) */
+extern "C" void gt4_dbg(const char *, ...);
+static void race_misses(unsigned vs, int made) {
+    static unsigned last = 0;
+    static int frames = 0, missed = 0, madeGood = 0, most = 0;
+    if (gt4port_hfr_steps == 0) { last = 0; return; }
+    const int m = last != 0 && vs - last > 1u ? (int)(vs - last - 1u) : 0;
+    last = vs, missed += m, madeGood += made;
+    if (m > most) most = m;
+    if (++frames < 300) return;
+    if (missed) gt4_dbg("race: %d VBLANKs missed in 300 frames (%d at most in a row), %d steps made good", missed, most, madeGood);
+    frames = missed = madeGood = most = 0;
+}
+
 #define HFR_MAX 16
 static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_coopVs = 0; /* the same of a shared race at one picture a step */
@@ -385,10 +400,12 @@ extern "C" void func_001016E8(void) {
                 /* one picture a step (a 60 Hz screen with vsync): the PS2's loop, where a slow PC runs a race in slow
                    motion. A shared race cannot: the other PC's goes on */
                 const unsigned vs = gt4_hfr_vsyncs();
+                int made = 0;
                 if (gt4port_hfr_steps != 0 && gt4_coop_racing())
-                    catch_up(g_coopVs != 0 && vs - g_coopVs > 1u ? (int)(vs - g_coopVs - 1u) : 0);
+                    made = catch_up(g_coopVs != 0 && vs - g_coopVs > 1u ? (int)(vs - g_coopVs - 1u) : 0);
                 else
                     g_owed = 0;
+                race_misses(vs, made);
                 g_coopVs = gt4port_hfr_steps != 0 && gt4_coop_racing() ? vs : 0;
             } else {
                 g_coopVs = 0;
