@@ -20,18 +20,18 @@ enum class AspectMode
 struct ChaseCamSettings
 {
     bool inCycle = true;        // chase_camera: offered by change view
-    float fov = 54.0f;          // chase_fov: vertical field of view (degrees)
+    float fov = 44.0f;          // chase_fov: vertical field of view (degrees)
     int orbit = 1;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle (GT3's), 2 front axle
-    float distance = 3.3f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
+    float distance = 5.8f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
     float height = 1.9f;        // chase_height: above it (m; GT4's chase view: about 1.6)
-    float tilt = -6.0f;         // chase_tilt: extra downward pitch on top of looking at the car (degrees)
+    float tilt = -3.0f;         // chase_tilt: extra downward pitch on top of looking at the car (degrees)
     float swing = 100.0f;       // chase_orbit_swing: how much of the orbit's lag is shown (%; 100: all, as GT3's chase view)
-    float smoothing = 50.0f;    // chase_orbit_lag: how slowly the orbit follows the car's heading (%; 50: GT3's spring)
-    float lookAhead = 3.25f;    // chase_look_ahead: aim this far in front of the orbit point (m)
-    float speedFov = 12.0f;     // chase_speed_fov: wider by this at 250 km/h (degrees)
-    float speedDistance = 0.9f; // chase_speed_distance: further back by this at 250 km/h (m)
-    float shake = 65.0f;        // chase_shake: high-speed camera shake (%)
-    float fovDistance = 100.0f; // chase_fov_distance: the camera moved along its view as fov is changed, so the car keeps
+    float smoothing = 40.0f;    // chase_orbit_lag: how slowly the orbit follows the car's heading (%; 50: GT3's spring)
+    float lookAhead = 6.25f;    // chase_look_ahead: aim this far in front of the orbit point (m)
+    float speedFov = 5.0f;      // chase_speed_fov: wider by this at 250 km/h (degrees)
+    float speedDistance = 0.3f; // chase_speed_distance: further back by this at 250 km/h (m)
+    float shake = 50.0f;        // chase_shake: high-speed camera shake (%)
+    float fovDistance = 40.0f;  // chase_fov_distance: the camera moved along its view as fov is changed, so the car keeps
                                 // the size it has at the standard 54 degrees (%; 0: it stays where distance puts it)
 };
 

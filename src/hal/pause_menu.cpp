@@ -245,7 +245,7 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(r, rect, 16);
         return add(6, r);
     };
-    const int tButton = text(1, "Camera Settings", nullptr), tTitle = text(7, "Camera Settings", nullptr);
+    const int tButton = text(1, "Ultracam Settings", nullptr), tTitle = text(7, "Ultracam Settings", nullptr);
     int tRows[kRowCount];
     const float labelRect[4] = { 0, -2, 150, 18.25f };
     for (int i = 0; i < kRowCount; i++)
