@@ -1374,7 +1374,7 @@ Value HandleCommand(const Value& req)
         const uint64_t addr = uint64_t(req.GetInt("addr", 0));
         const uint64_t size = uint64_t(req.GetInt("size", 4));
         const uint64_t limit = hal::GuestRamSize();
-        if (addr < hal::kRamFirst || size == 0 || size > 65536 || addr + size > limit)
+        if (addr < hal::kRamFirst || addr >= limit || size == 0 || size > 65536 || size > limit - addr)
             return Error("address/size out of mapped guest RAM bounds");
         const uint8_t* p = hal::Ptr(uint32_t(addr));
         Value r = Ok();
@@ -1413,7 +1413,7 @@ Value HandleCommand(const Value& req)
         else
             return Error("provide data_base64, u32, or f32");
         const uint64_t limit = hal::GuestRamSize();
-        if (addr < hal::kRamFirst || bytes.empty() || bytes.size() > 65536 || addr + bytes.size() > limit)
+        if (addr < hal::kRamFirst || addr >= limit || bytes.empty() || bytes.size() > 65536 || bytes.size() > limit - addr)
             return Error("address/size out of mapped guest RAM bounds");
         memcpy(hal::Ptr(uint32_t(addr)), bytes.data(), bytes.size());
         return Ok();
@@ -1740,6 +1740,7 @@ void ClientLoop(SOCKET client)
         int n = recv(client, tmp, sizeof tmp, 0);
         if (n <= 0) break;
         buf.append(tmp, size_t(n));
+        if (buf.size() > (1u << 20)) break; /* no request line is this long */
         for (;;)
         {
             const size_t nl = buf.find('\n');
@@ -1748,6 +1749,13 @@ void ClientLoop(SOCKET client)
             buf.erase(0, nl + 1);
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty()) continue;
+            /* every request is one JSON object: anything else (a browser's "POST / HTTP/1.1" and its headers,
+               sent to this port by a web page) closes the connection before a body can be read as a command */
+            if (line.find_first_not_of(" \t") == std::string::npos || line[line.find_first_not_of(" \t")] != '{')
+            {
+                closesocket(client);
+                return;
+            }
 
             Value req;
             std::string err;
