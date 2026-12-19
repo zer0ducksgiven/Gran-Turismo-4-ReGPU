@@ -16,6 +16,7 @@ Rewrites:
 Usage: py -3 tools/port_import.py [--check] [--full]   (--check: verify the pin only; --full: rewrite every
        source, not only those whose bytes or rewriting code changed)
 """
+import port_source
 import fix_dtor_virtuals
 import fix_pmf
 import fix_free
@@ -36,6 +37,13 @@ UPSTREAM = ROOT / "third_party" / "gt4-decomp"
 LOCK = ROOT / "src" / "game" / "decomp.lock"
 OVERRIDES = ROOT / "src" / "game" / "override"
 OUT = ROOT / "build" / "game"
+
+
+def upstream_repository():
+    for line in LOCK.read_text().splitlines():
+        if line.startswith("repository = "):
+            return line.split("=", 1)[1].strip()
+    return "https://github.com/gustavocanepa/gt4-decomp"
 
 
 def pinned_commit():
@@ -272,7 +280,7 @@ def fix_tail_wrappers(text, stats):
     return TAIL_WRAPPER.sub(repl, text)
 
 
-UNPROTO_DECL = re.compile(r"^(?![ \t]*(?:return|else|case|do|goto)\b)[ \t]*(?:extern[ \t]+(?:\"C\"[ \t]+)?)?[A-Za-z_][\w \t\*]*?\b(func_[0-9A-Fa-f]{8}|[A-Za-z]\w*?__\w+)[ \t]*\([ \t]*(?:void[ \t]*)?\)[ \t]*;", re.M)
+UNPROTO_DECL = re.compile(r"^(?![ \t]*(?:return|else|case|do|goto)\b)[ \t]*(?:extern[ \t]+(?:\"C\"[ \t]+)?)?[A-Za-z_][\w \t\*]*?\b(func_[0-9A-Fa-f]{8}|pglu?[A-Z]\w*|[A-Za-z]\w*?__\w+)[ \t]*\([ \t]*(?:void[ \t]*)?\)[ \t]*;", re.M)
 FUNC_DEF = re.compile(r"^(?!\s*(?:if|while|for|switch|return)\b)(?:extern[ \t]+\"C\"[ \t]+)?[A-Za-z_][\w \t\*]*?\b(\w+)[ \t]*\(([^;{}()]*)\)\s*\{", re.M)
 PASS_TYPE = re.compile(r"^(?:const\s+)?(?:unsigned\s+|signed\s+)?(?:s32|u32|int|unsigned|long|s16|u16|s8|u8|short|char|void\s*\*|[A-Za-z_]\w*\s*\*+|struct\s+\w+\s*\*+|char\s*\*+|[su](?:8|16|32)\s*\*+)\s*\**\s*(\w+)$")
 
@@ -283,6 +291,7 @@ def fix_passthrough(text, stats, is_c=True):
     Such calls now forward the enclosing function's leading 32-bit parameters (registers a call
     since entry has clobbered are undefined on the EE anyway)."""
     unproto = set(UNPROTO_DECL.findall(text))
+    unproto.discard("pglGetColor1ui")  # genuine no-argument getter
     unproto -= {m.group(1) for m in FUNC_DEF.finditer(text)}  # defined here: keeps its signature
     if not is_c:  # C++: one whose address is taken keeps its type
         unproto = {n for n in unproto if not re.search(r"\b" + n + r"\b(?!\s*\()", UNPROTO_DECL.sub("", text))}
@@ -762,13 +771,14 @@ def _tool_modules():
 
 def _import_one(job):
     """Rewrite one source into build/game/src (a worker process, or inline for a few files)."""
-    rel, is_c, is_override = job
+    rel, source, is_override = job
+    is_c = rel.endswith(".c")
     stats = {}
     if is_override:
         text = (OVERRIDES / rel).read_text(encoding="utf-8", errors="replace")
     else:
-        raw = (UPSTREAM / "src" / rel).read_bytes()
-        text, stats = transform(raw.decode("utf-8", errors="replace"), is_c, rel)
+        raw = Path(source).read_bytes().decode("utf-8", errors="replace")
+        text, stats = transform(port_source.native_text(raw), is_c, rel)
         if "--no-asm-args" not in sys.argv:
             text, n = asm_args().fix_text(text, is_c, rel)
             if n:
@@ -796,7 +806,7 @@ def main():
     pin, head = pinned_commit(), upstream_commit()
     if pin != head:
         sys.exit(f"third_party/gt4-decomp is at {head}, decomp.lock pins {pin}\n"
-                 f"  git -C third_party/gt4-decomp fetch --depth 1 origin {pin} && git -C third_party/gt4-decomp checkout {pin}")
+                 f"  git -C third_party/gt4-decomp fetch --depth 1 {upstream_repository()} {pin} && git -C third_party/gt4-decomp checkout {pin}")
     if "--check" in sys.argv:
         print(f"pinned gt4-decomp {pin}: ok")
         return
@@ -836,9 +846,13 @@ def main():
     overrides = {rel for rel, _ in walk(str(OVERRIDES))}
     have_out = {rel: e.path for rel, e in walk(str(src_out))}
     held = held_sources()
-    listing = [(rel, e) for rel, e in walk(str(UPSTREAM / "src"))
-               if rel.endswith((".c", ".cpp")) and (rel not in held or rel in overrides)]
+    listing = [(port_source.native_path(rel), e) for rel, e in walk(str(UPSTREAM / "src"))
+               if rel.endswith((".c", ".cpp"))]
     for rel, dirent in sorted(listing, key=lambda x: x[0]):
+        if rel in held and rel not in overrides:
+            continue
+        if rel in seen:
+            raise ValueError(f"duplicate native source path {rel}")
         path = Path(dirent.path)
         seen.add(rel)
         st = dirent.stat()
@@ -859,7 +873,7 @@ def main():
             reused += 1
             continue
         files[rel] = entry
-        jobs.append((rel, path.suffix == ".c", bool(entry.get("override"))))
+        jobs.append((rel, dirent.path, bool(entry.get("override"))))
     # The rewrites are per file and independent: a full re-import (any tools/ change) runs them
     # on every core. Each worker builds its own lookup tables once.
     worker_code, conflicts = set(), set()
@@ -890,11 +904,12 @@ def main():
             obj = OUT / "obj" / (rel.rsplit(".", 1)[0] + ".o")
             if obj.exists():
                 obj.unlink()
-    manifest = {"upstream": "https://github.com/gustavocanepa/gt4-decomp", "commit": pin, "files": files}
+    manifest = {"upstream": upstream_repository(), "commit": pin, "files": files}
     # the code the rewrites ran: this script, the decomp pin and every tools/ module now loaded
     # (a run that reused everything loaded few: keep what the last run recorded)
     loaded = _tool_modules() | worker_code
-    manifest["code"] = {f: file_sha(f) for f in sorted(set(code if same_code else {}) | loaded | {str(LOCK)})}
+    inputs = set(code if same_code else {}) | loaded | {str(LOCK), str(port_source.SYMBOLS)}
+    manifest["code"] = {f: file_sha(f) for f in sorted(inputs)}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
     if _asm_args is not None:
         conflicts |= set(asm_args().WIDE_CONFLICTS)

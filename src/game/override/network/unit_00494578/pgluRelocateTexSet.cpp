@@ -5,7 +5,7 @@ struct Rec { U64 a,b,c,d,e; };
 struct Small { int a; unsigned short x; char pad[6]; };
 struct Obj { char pad[16]; unsigned short x,y,n,m; Rec *r; Small *s; };
 #define UPDATE(P,D,S) { U64 *p=(P); U64 v=*p; int x=(int)((v>>(S))&0x3fffULL); *p=(v&~(0x3fffULL<<(S)))|((U64)((x+(D))&0x3fffULL)<<(S)); }
-extern "C" Obj *func_00498828(Obj *o,unsigned pos) {
+extern "C" Obj *pgluRelocateTexSet(Obj *o,unsigned pos) {
  pos>>=6;
  int delta=pos-o->x;
  if(!delta) return o;

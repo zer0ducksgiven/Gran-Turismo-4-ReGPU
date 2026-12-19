@@ -10,8 +10,8 @@ struct S00659988 { const char *name; };
 extern Rep D_00659FA8;
 extern char D_00693270[];
 extern "C" void func_00326798(void *, s32, s32, const char *);
-extern "C" void func_003285A8(s32);
-extern "C" void func_003285F8(s32);
+extern "C" void RefCounter__retain(s32);
+extern "C" void RefCounter__release(s32);
 extern "C" long long func_00447C78(const char *);
 extern "C" const char *func_00447F08(long long); /* GT4 port: the 64-bit course id, whole */
 extern "C" u32 func_0057F260(const char *) throw();
@@ -56,8 +56,8 @@ struct HObject {
     HObject &operator=(const HObject &o) {
         if (this != &o) {
             s32 v = o.h;
-            if (v != 0) func_003285A8(v);
-            if (h != 0) func_003285F8(h);
+            if (v != 0) RefCounter__retain(v);
+            if (h != 0) RefCounter__release(h);
             h = v;
         }
         return *this;

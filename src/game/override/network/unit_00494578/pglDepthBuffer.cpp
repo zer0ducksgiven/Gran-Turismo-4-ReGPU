@@ -12,7 +12,7 @@ struct R {
 };
 extern "C" void func_004A2590(R *) throw();
 
-extern "C" void func_004A25F0(unsigned int a0, unsigned int a1) {
+extern "C" void pglDepthBuffer(unsigned int a0, unsigned int a1) {
     R *r = (R *)spr_base();
     switch (a1) {
     case 0x30:

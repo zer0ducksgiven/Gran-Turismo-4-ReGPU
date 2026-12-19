@@ -21,7 +21,7 @@ extern V4 D_006DE938;
 extern "C" void func_00102EC0(V4 *arg0) throw();
 extern "C" void func_00103FE8(s32 arg0) throw();
 extern "C" void func_001059F8(Wd *wd, int b, int a);
-extern "C" long long func_004A7C60(...);
+extern "C" long long pglGetField(...);
 /* port: src/hal/dmac.cpp */
 extern "C" unsigned gt4_dmac_readback_seq(void);
 extern "C" void gt4_dmac_wait_readback(unsigned since, unsigned addr);
@@ -30,7 +30,7 @@ static unsigned g_readbacksBefore;
 extern "C" void func_00104B68(Obj *o, int gt4_p1 = 0) {
     s32 s = o->f48;
     if (s < 2) {
-        if (s == 0 && func_004A7C60(o) != 4) {
+        if (s == 0 && pglGetField(o) != 4) {
             return;
         }
         if (s == 0)

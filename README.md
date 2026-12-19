@@ -331,7 +331,7 @@ Python 3. The launcher needs the .NET 10 SDK.
 
 1. Get the decomp at the pinned revision (see [docs/GAME-BUILD.md](docs/GAME-BUILD.md)):
    ```bat
-   git clone https://github.com/gustavocanepa/gt4-decomp third_party\gt4-decomp
+   git clone https://github.com/RygarNelson/gt4-decomp.git third_party\gt4-decomp
    git -C third_party\gt4-decomp checkout <commit in src\game\decomp.lock>
    ```
 2. Build the game library and the executable:

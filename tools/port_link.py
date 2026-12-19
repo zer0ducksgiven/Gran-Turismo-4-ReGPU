@@ -34,6 +34,7 @@ GEN = GAME / "gen"
 UPSTREAM = ROOT / "third_party" / "gt4-decomp"
 RUNTIME = ROOT / "src" / "game" / "runtime"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import port_source  # noqa: E402
 import port_build  # noqa: E402  (ee_rewrite: EE-exact float arithmetic)
 import host_toolchain  # noqa: E402  (LLVM and the Windows SDK on this host)
 EE_RT = ("recomp_gen",)  # runtime sources compiled EE-exact
@@ -94,6 +95,10 @@ def symbol_addrs():
     for path in files:
         if path.exists():
             parse_symbols(path, table)
+    # Imported sources use the original ABI names. Adding their descriptive aliases
+    # as separate native targets would synthesize extra stubs for held sources.
+    for alias in port_source.aliases():
+        table.pop(alias, None)
     # Script-engine natives: "Class method 0xADDR", defined in source as Class__method.
     for line in (config / "adhoc_methods.txt").read_text(errors="replace").splitlines():
         parts = line.split()
@@ -263,6 +268,11 @@ def main():
     for o in rt_objs:
         if o.stem != "rt_unimplemented":
             native |= {sym for sym in nm(o)[0] if sym.startswith(("_func_", "__Z"))}
+    # The boot dispatchers and PolyphonyGL overrides export _func_ADDR.
+    # Their imported counterparts now define the reviewed names instead.
+    native.update("_" + name for name, (addr, kind) in named.items()
+                  if kind == "func" and name.startswith(("adhocStatics_", "pgl"))
+                  and f"_func_{addr:08X}" in native)
     defined, undefined = set(), Counter()
     per_obj = {}
     kept = []

@@ -8,7 +8,7 @@ typedef int s32;
 extern "C" s32 func_004A0F68(s32 ch, int, int);
 
 /* Waits for VIF1, VU1 and the GIF to go idle. */
-extern "C" void func_004A20C8(int gt4_a0, int gt4_a1, int gt4_a2) {
+extern "C" void pglFinish(int gt4_a0, int gt4_a1, int gt4_a2) {
     func_004A0F68(1, 0, gt4_a2);
     func_004A0F68(2, 0, 0);
 }

@@ -21,7 +21,7 @@ struct Spr {
  char p6[0xd5d];
  u32 words[5];
 };
-extern "C" u32 *func_004A1BB0(void) {
+extern "C" u32 *pglNewFrame(void) {
  Spr *c=(Spr *)spr_base();
  u32 *p=c->cur;
  u32 *start=p;
