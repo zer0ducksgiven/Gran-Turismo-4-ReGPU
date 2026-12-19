@@ -670,6 +670,26 @@ void SpecIICars(std::vector<Edit>& edits)
                 edits.push_back(std::move(e)), rows++;
             }
     }
+    // the shared rows Spec II added that its cars use (the IS200 GT1's tyres are sz302): every one the disc has not
+    for (const char* name : { "TIRESIZE", "TIRECOMPOUND" })
+    {
+        Names names, disc;
+        Table t;
+        const Bytes d = hal::DiscVolumeFile((kDir + std::string(name) + ".idi").c_str());
+        if (!table(name, names, t) || !ReadNames(d.data(), d.size(), disc))
+            continue;
+        std::set<uint32_t> keys;
+        for (const auto& n : disc)
+            keys.insert(n.second);
+        for (const auto& [n, key] : names)
+            if (const auto r = t.rows.find(key); !disc.count(n) && !keys.count(key) && r != t.rows.end())
+            {
+                Edit e;
+                e.table = name, e.name = n, e.key = key;
+                e.rows.push_back(r->second);
+                edits.push_back(std::move(e)), rows++;
+            }
+    }
     // their paints (a row each: the model, its number, the model, the paint's name), unless the disc has them under that key
     Names names, disc;
     Table t;
