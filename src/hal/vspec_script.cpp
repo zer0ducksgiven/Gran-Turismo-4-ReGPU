@@ -1978,6 +1978,77 @@ bool EventGarageLayout(std::string& t)
         AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))) && // (the same, from the Championship Builder)
         AddChild(t, { "GarageRoot" }, Node("Composite", Box("Synth", "0 0 1 1", "visible digit {0}\n"))); // (and from the Event Synthesizer)
 }
+// A Garage button on an event's info window, between Cancel and OK, as Spec II has: the garage with only the cars the event
+// takes (EventGarage's way), to change car whether or not the one you are in fits
+bool EventInfoGarageLayout(std::string& t)
+{
+    const size_t dialog = t.find("name string {\"EventInfoDialog\"}");
+    const size_t buttons = dialog == std::string::npos ? dialog : t.find("name string {\"Buttons\"}", dialog);
+    const size_t cancel = buttons == std::string::npos ? buttons : t.find("geometry rectangle {102 4 120 32}", buttons);
+    const size_t ok = cancel == std::string::npos ? cancel : t.find("geometry rectangle {222 4 120 32}", cancel);
+    if (ok == std::string::npos || ok - buttons > 4000)
+        return false;
+    t.replace(ok, 33, "geometry rectangle {288 4 120 32}");
+    t.replace(cancel, 33, "geometry rectangle {36 4 120 32}");
+    const size_t from = t.rfind("Composite {", cancel), to = t.find("name string {\"OK\"}", cancel);
+    std::string garage = t.substr(from, t.rfind("Composite {", to) - from);
+    for (const auto& [a, b] : { std::pair<std::string, std::string>{ "name string {\"Cancel\"}", "name string {\"Garage\"}" },
+             { "geometry rectangle {36 4 120 32}", "geometry rectangle {162 4 120 32}" }, { "key string {\"cancel\"}", "text string {\"Garage\"}" } })
+    {
+        const size_t at = garage.find(a);
+        if (at == std::string::npos)
+            return false;
+        garage.replace(at, a.size(), b);
+    }
+    const size_t end = garage.find_last_not_of(" \t\r\n");
+    garage.resize(end + 1); // (ends at its closing brace)
+    return AddChild(t, { "EventInfoDialog", "Buttons" }, garage + "\n");
+}
+bool EventInfoGarage(std::string& d)
+{
+    const Lines button{ FunctionText("onActivate", { "context" }, R"(
+            if (sureNoSuspended(context, 0)) {
+                manager = checkGameData(context, 0, nil);
+                if (manager != nil) {
+                    main::sound.play("ok");
+                    main::menu::MUtility::GetFormatString("@eligible", "start");
+                    code = extractSubRaceCode(EventInfoDialog::event.race_code);
+                    won = 1;
+                    i = 0;
+                    while (i < code.size) {
+                        if (main::game.race_record.getUnit(code[i]).result != "1") { won = 0; }
+                        i = i + 1;
+                    }
+                    cars = main::game.garage.pickup("all", "all", "all");
+                    i = 0;
+                    while (i < cars.size) {
+                        car = cars[i];
+                        if (main::game.garage.popGarageCar(car.getGarageIndex(), car, manager) == "OK") {
+                            rules = getViolatedRegulatoin(car, code[0]);
+                            fits = 1;
+                            if (rules.violated != nil) {
+                                if (rules.violated) { fits = 0; }
+                            }
+                            if (won) { fits = rules.tiretype == nil; }
+                            if (fits) { main::menu::MUtility::GetFormatString("@eligible", car.getGarageIndex().toString()); }
+                        }
+                        i = i + 1;
+                    }
+                    if (main::menu::MUtility::GetFormatString("@eligible", "show") == "0") {
+                        main::menu::MUtility::GetFormatString("@eligible", "off");
+                        openConfirmDialog(context, 2, "None of the cars in your garage can enter this event.");
+                    } else {
+                        GarageRoot::Event.visible = 1;
+                        EventInfoDialog::result = 0;
+                        close(context);
+                    }
+                }
+            }
+            return 2;
+        )") };
+    return AddFunctions(d, { "GTmodeProject", "EventInfoDialog", "Pane", "Buttons", "Garage" }, button, true,
+        { "GTmodeProject", "EventInfoDialog", "Pane", "Buttons", "OK" });
+}
 bool EventGarage(std::string& d)
 {
     std::string now = d;
@@ -3950,6 +4021,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "GT Auto's Full Restoration", Restore },
     { "projects/gtmode/gtmode.mproject", "To the garage from an event's page, its mark", EventGarageLayout },
     { "projects/gtmode/gtmode.adc", "To the garage from an event's page", EventGarage },
+    { "projects/gtmode/gtmode.mproject", "A Garage button on events' info windows, its place", EventInfoGarageLayout },
+    { "projects/gtmode/gtmode.adc", "A Garage button on events' info windows", EventInfoGarage },
     { "projects/gtmode/gtmode.mproject", "This week's sales, Home's line", SalesLayout },
     { "projects/gtmode/gtmode.adc", "This week's sales at the showrooms", Sales },
     { "projects/gtmode/gtmode.mproject", "Maker wheels at the Wheel Shop, the pages", WheelLayout },
