@@ -396,23 +396,17 @@ extern "C" const char* gt4_vspec_synth(const char* what)
         text = Start();
     else if (w == "prize") // the page's prize line, for the race as chosen
     {
-        if (!g_course) // Random: the range over the courses it can draw
+        if (!g_course) // Random: an estimate, from a course of typical length (the middle one, so the Nordschleife doesn't skew it)
         {
-            double low = 0, high = 0;
+            std::vector<double> prizes;
             for (const SynthCourse& c : kSynthCourses)
                 if (strcmp(c.course, "testcourse") && !Drag(c.course) && g_courses.count(c.course))
-                {
-                    const double cr = FirstPrize(c.course, g_laps, g_level);
-                    low = low && low < cr ? low : cr;
-                    high = std::max(high, cr);
-                }
-            const auto credits = [](double cr) {
-                std::string n = std::to_string(std::lround(cr / 100.0) * 100);
-                for (int i = int(n.size()) - 3; i > 0; i -= 3)
-                    n.insert(size_t(i), ",");
-                return n;
-            };
-            text = high ? "Reward: Cr. " + credits(low) + " - " + credits(high) : "Reward: -";
+                    prizes.push_back(FirstPrize(c.course, g_laps, g_level));
+            std::sort(prizes.begin(), prizes.end());
+            std::string n = prizes.empty() ? "" : std::to_string(std::max(1000L, std::lround(prizes[prizes.size() / 2] / 1000.0) * 1000));
+            for (int i = int(n.size()) - 3; i > 0; i -= 3)
+                n.insert(size_t(i), ",");
+            text = n.empty() ? "Reward: -" : "Reward: Cr. " + n + " (est.)";
         }
         else
         {

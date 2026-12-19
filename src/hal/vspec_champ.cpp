@@ -1051,31 +1051,29 @@ std::string Credits(long cr) // "Cr. 1,234,500"
         n.insert(size_t(i), ",");
     return "Cr. " + n;
 }
-std::string Prize() // the page's line under the rows: the season's prizes, a range while rounds are still to be drawn
+std::string Prize() // the page's line under the rows: the season's prizes, estimated for rounds still to be drawn
 {
     const std::vector<const char*> all = Courses();
     const auto lapKm = [](const char* c) { const uint32_t m = hal::VspecLapMetres(c); return (m ? m : 4000) / 1000.0; };
-    double known = 0, shortest = 0, longest = 0;
-    int drawn = 0;
+    // a drawn round counts as a typical course: the middle lap length, so the Nordschleife doesn't skew it
+    std::vector<double> laps;
     for (const char* c : all)
-    {
-        const double km = lapKm(c);
-        shortest = shortest && shortest < km ? shortest : km;
-        longest = std::max(longest, km);
-    }
+        laps.push_back(lapKm(c));
+    std::sort(laps.begin(), laps.end());
+    const double typical = laps.empty() ? 4.0 : laps[laps.size() / 2];
+    double km = 0;
+    int drawn = 0;
     for (int r = 0; r < g_rounds; r++)
         if (g_round[r] > 0 && g_round[r] <= int(all.size()))
-            known += lapKm(all[g_round[r] - 1]) * g_laps;
+            km += lapKm(all[g_round[r] - 1]) * g_laps;
         else
-            drawn++;
-    const auto credits = [&](double km) {
-        long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
-        if (!g_format)
-            cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
-        return cr;
-    };
-    const long low = credits(known + drawn * shortest * g_laps), high = credits(known + drawn * longest * g_laps);
-    return "Reward: " + Credits(low) + (low == high ? "" : " - " + Credits(high).substr(4));
+            km += typical * g_laps, drawn++;
+    long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
+    if (!g_format)
+        cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
+    if (drawn)
+        cr = std::max(1000L, std::lround(cr / 1000.0) * 1000); // (a rough figure: round it)
+    return "Reward: " + Credits(cr) + (drawn ? " (est.)" : "");
 }
 }
 
