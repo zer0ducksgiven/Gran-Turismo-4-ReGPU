@@ -39,8 +39,8 @@ const ChaseKey kChaseKeys[] = {
     { "chase_distance", &ChaseCamSettings::distance, 3.0f, 14.0f },
     { "chase_height", &ChaseCamSettings::height, 0.5f, 6.0f },
     { "chase_tilt", &ChaseCamSettings::tilt, -10.0f, 25.0f },
-    { "chase_swing", &ChaseCamSettings::swing, 0.0f, 100.0f },
-    { "chase_smoothing", &ChaseCamSettings::smoothing, 0.0f, 100.0f },
+    { "chase_orbit_swing", &ChaseCamSettings::swing, 0.0f, 100.0f },
+    { "chase_orbit_lag", &ChaseCamSettings::smoothing, 0.0f, 100.0f },
     { "chase_look_ahead", &ChaseCamSettings::lookAhead, 0.0f, 10.0f },
     { "chase_speed_fov", &ChaseCamSettings::speedFov, 0.0f, 25.0f },
     { "chase_speed_distance", &ChaseCamSettings::speedDistance, -2.0f, 4.0f },
@@ -315,7 +315,7 @@ void LoadSettings(const std::filesystem::path& ini)
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
         Log("settings: the old renderer (old_renderer = true): the native renderer and its effects are off");
     }
-    Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
+    Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, orbit swing %.0f %%, orbit lag %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
         s.chase.inCycle ? "in the view cycle" : "off", s.chase.orbit, s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
         s.chase.speedDistance, s.chase.shake);
     if (s.vr.mode)
