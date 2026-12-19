@@ -719,14 +719,16 @@ std::string SlotCard(int slot, const std::string& field)
         return std::to_string(laps) + (laps == 1 ? " lap" : " laps") + " a race, difficulty " + std::to_string(level);
     if (field == "flyer")
         return Flyer(Types()[type].name);
-    if (field != "status")
+    if (field != "status" && field != "prog")
         return "";
-    if (!season)
-        return "Not started";
     int raced = 0;
     for (const auto& [key, value] : k)
-        if (!key.compare(0, 7, kPrefix) && key.size() > 5 && key.compare(key.size() - 5, 5, "_0000"))
+        if (season && !key.compare(0, 7, kPrefix) && key.size() > 5 && key.compare(key.size() - 5, 5, "_0000"))
             raced += (strtoul(value.c_str(), nullptr, 16) >> 8 & 15) != 15;
+    if (field == "prog") // rounds raced, in thousandths, for the card's bar
+        return std::to_string(season ? std::min(raced, season) * 1000 / season : 0);
+    if (!season)
+        return "Not started";
     if (raced >= season)
         return "Finished";
     return events ? std::to_string(raced) + " of " + std::to_string(season) + " raced" : "Round " + std::to_string(raced + 1) + " of " + std::to_string(season) + " next";

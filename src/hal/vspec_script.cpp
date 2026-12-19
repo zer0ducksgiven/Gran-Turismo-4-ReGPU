@@ -2573,9 +2573,12 @@ bool ChampLayout(std::string& t)
                 m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, cw, ch) + m::Color({ "184 132 46 210" }),
                     { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
                 text("num", 4, 4, 28, 30, 4, "230 230 234 255", 1.1, "tr_30"), round("slot_empty", 32, 12, 122, 56, "255 255 255 22"),
-                text("slot_new", 32, 12, 122, 56, 4, "200 200 205 200", 0.85), m::Node("ImageFace", m::Name("flyer") + m::Rect(32, 12, 122, 56) + m::Color({ "255 255 255 255" })),
+                text("slot_new", 32, 12, 122, 56, 4, "210 210 215 170", 1.3, "tr_30"), m::Node("ImageFace", m::Name("flyer") + m::Rect(32, 12, 122, 56) + m::Color({ "255 255 255 255" })),
                 text("title", 162, 6, cw - 170, 20, 3, "255 255 255 255", 0.85), text("detail", 162, 26, cw - 170, 16, 3, "205 205 210 255", 0.72),
-                text("detail2", 162, 41, cw - 170, 16, 3, "205 205 210 255", 0.72), text("status", 162, 58, cw - 170, 16, 3, "255 210 120 255", 0.75) })));
+                text("detail2", 162, 41, cw - 170, 16, 3, "205 205 210 255", 0.72), text("status", 162, 56, cw - 170, 16, 3, "255 210 120 255", 0.75),
+                // how much of the season is raced: a thin gold bar along the card's foot (the script sets the fill's width)
+                m::ColorFace("prog_track", m::Rect(162, 72, cw - 172, 3), { "0 0 0 150" }),
+                m::ColorFace("prog_fill", m::Rect(162, 72, 1, 3), { "255 210 120 255" }) })));
         cards.back().insert(cards.back().find("num") + 4, ""); // (the number is put in by the script)
     }
     Lines seasons{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "120 120 120 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
@@ -2750,7 +2753,7 @@ bool Champ(std::string& d)
             Pane::Cal["rounds_back"].h = 26 + n * 32 + 2.0;
             Pane::Cal["rounds_shadow"].h = 26 + n * 32 + 2.0;
             card = Pane::Cal["CarCard"];
-            card.y = 92 + 26 + n * 32 + 10.0;
+            card.y = 358.0;
             card.visible = n <= 7;
             car = main::game.garage.riding_car;
             car.updateCurrentStatus();
@@ -2924,11 +2927,17 @@ bool Champ(std::string& d)
                 card["detail2"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|detail2");
                 card["detail2"].adjustScale();
                 card["status"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|status");
-                card["slot_new"].text = "New";
+                card["slot_new"].text = "+";
+
                 flyer = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|flyer");
                 card["flyer"].visible = 0;
                 card["slot_empty"].visible = flyer == "";
                 card["slot_new"].visible = flyer == "";
+                prog = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|prog").toInt();
+                card["prog_track"].visible = flyer != "";
+                card["prog_fill"].visible = flyer != "";
+                if (prog < 8) { prog = 8; }
+                card["prog_fill"].w = (300 - 172) * prog / 1000 + 0.0;
                 if (flyer != "") {
                     card["flyer"].from_disk = 1;
                     card["flyer"].cache = 0;
