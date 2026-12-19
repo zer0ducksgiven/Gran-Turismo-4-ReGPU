@@ -14,7 +14,7 @@ extern char GTSOUNDINSTRUMENTJAM__vtable[];
 extern "C" void func_00461068(int);
 extern "C" void func_004611B0(...);
 extern "C" char *func_004624F0(...);
-extern "C" void GTSOUNDINSTRUMENT__structor_1(Jam *, int);
+extern "C" void GTSOUNDINSTRUMENT__dtor(Jam *, int);
 extern "C" void func_00462738(Jam *, char *, int);
 extern "C" void func_00462670(Jam *, void *, int);
 extern "C" void *func_00578CB0(int);
@@ -70,5 +70,5 @@ extern "C" void GTSOUNDINSTRUMENTJAM__structor_0(int idx)
     func_00460ED8(idx);
     D_008468D0.f0 = idx;
     jam.vt = GTSOUNDINSTRUMENTJAM__vtable;
-    GTSOUNDINSTRUMENT__structor_1(&jam, 0);
+    GTSOUNDINSTRUMENT__dtor(&jam, 0);
 }

@@ -29,4 +29,4 @@ static inline void body(int *arg0, Regs *p, u64 bits, u64 dirty) {
     p->flag |= dirty;
 }
 
-extern "C" void func_004A13C8(int *arg0) { body(arg0, (Regs *)spr_base(), 7, 0x200000000ULL); }
+extern "C" void pglDitherMatrix(int *arg0) { body(arg0, (Regs *)spr_base(), 7, 0x200000000ULL); }

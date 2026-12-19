@@ -1,6 +1,6 @@
-extern int func_004A22C0(...);
+extern int pglSyncV(...);
 
 int mUpdateContext__Sync(int gt4_a0)
 {
-    return func_004A22C0(gt4_a0);
+    return pglSyncV(gt4_a0);
 }

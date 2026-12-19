@@ -3,7 +3,7 @@
 typedef unsigned long long u64;
 struct Bits { u64 low:32; u64 off:1; u64 high:31; };
 struct Spr { char pad[0x188]; Bits bits; char pad190[0x48]; u64 dirty; char pad1E0[0xF4]; unsigned char off, active; };
-extern "C" void func_004A29A8(unsigned char on) {
+extern "C" void pglDepthMask(unsigned char on) {
     Spr *p = (Spr *)spr_base();
     p->off = !on;
     if (p->active) {
