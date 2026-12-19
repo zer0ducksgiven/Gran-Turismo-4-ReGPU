@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/pause_menu.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -411,14 +412,13 @@ void hal::DiscModsStart()
     std::error_code ec;
     if (g_modsDir.empty())
         return;
-    if (std::filesystem::is_directory(g_modsDir, ec))
-        PlaceFiles();
+    PlaceFiles(); // (with no mods folder too: the port's own files, the pause menu's Ultracam page)
 #ifndef GT4_SPECII
     const std::map<std::string, std::vector<uint8_t>> made =
         mods::BuildCars(g_modsDir, [](const std::string& path) { return Unpacked(DiscVolumeFile(path.c_str())); }, g_modsDir.parent_path() / "mod_cache");
     if (made.empty())
         return;
-    std::lock_guard guard(g_volumeLock);
+    std::unique_lock guard(g_volumeLock);
     const Volume* volume = TheVolume();
     if (!volume)
         return;
@@ -458,7 +458,7 @@ void PlaceFiles()
         if (it->is_regular_file(ec))
             files.push_back(it->path());
 
-    std::lock_guard guard(g_volumeLock);
+    std::unique_lock guard(g_volumeLock);
     Volume* volume = TheVolume();
     if (!volume)
     {
@@ -468,8 +468,6 @@ void PlaceFiles()
     const uint64_t end = hal::DiscSize();
     uint32_t& next = g_nextPage;
     next = uint32_t((std::max(end, volume->files) - volume->files + kPage - 1) / kPage) + 1;
-    if (files.empty())
-        return;
     std::vector<std::vector<uint8_t>> before = volume->pages;
     std::vector<Patch> data;
     std::vector<std::string> names;
@@ -551,7 +549,28 @@ void PlaceFiles()
     if (!g_patches.empty())
         hal::DiscSetOverlay(Overlay);
     const size_t before_ = g_patches.size();
-    if (wanted.empty())
+    // The port's, made from the disc's own, or from the mod's where there is one
+    guard.unlock(); // (it reads the volume's files)
+    const auto read = [&](const char* path) {
+        const auto mod = wanted.find(path);
+        HANDLE h = mod == wanted.end() ? INVALID_HANDLE_VALUE : CreateFileW(mod->second.file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            return Unpacked(hal::DiscVolumeFile(path));
+        std::vector<uint8_t> d;
+        LARGE_INTEGER size = {};
+        DWORD got = 0;
+        if (GetFileSizeEx(h, &size) && size.QuadPart < (64 << 20))
+            d.resize(size_t(size.QuadPart));
+        if (!ReadFile(h, d.data(), DWORD(d.size()), &got, nullptr) || got != d.size())
+            d.clear();
+        CloseHandle(h);
+        return Unpacked(std::move(d));
+    };
+    std::vector<std::pair<const char*, std::vector<uint8_t>>> own;
+    if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
+        own.emplace_back("menu/common/pause.strb", std::move(pause));
+    guard.lock();
+    if (wanted.empty() && own.empty())
         return;
     for (const auto& [path, w] : wanted)
     {
@@ -607,6 +626,28 @@ void PlaceFiles()
         data.push_back(std::move(p));
         names.push_back(path + (w.mod.empty() ? std::string() : " from " + w.rel.substr(0, w.rel.find('/'))) + " (" + std::to_string(size) + " bytes" + (node[0] == 2 ? ", packed " + std::to_string(bytes) : std::string()) +
                         "; the disc's " + std::to_string(was) + ")");
+        pageOf.push_back(page);
+    }
+
+    for (const auto& [path, bytes_] : own)
+    {
+        size_t page = 0;
+        uint8_t* node = FindNode(*volume, path, &page);
+        if (!node || node[0] != 2)
+            continue;
+        const uint32_t size = uint32_t(bytes_.size()), minus = 0u - size;
+        Patch p{ volume->files + uint64_t(next) * kPage, { 0xC5, 0xEE, 0xF7, 0xFF } };
+        p.bytes.insert(p.bytes.end(), reinterpret_cast<const uint8_t*>(&minus), reinterpret_cast<const uint8_t*>(&minus) + 4);
+        const std::vector<uint8_t> body = Deflate(bytes_);
+        p.bytes.insert(p.bytes.end(), body.begin(), body.end());
+        p.size = p.bytes.size();
+        const uint32_t place = next, bytes = uint32_t(p.size);
+        memcpy(node + 1, &place, 4);
+        memcpy(node + 9, &bytes, 4);
+        memcpy(node + 13, &size, 4);
+        next += uint32_t((p.size + kPage - 1) / kPage) + 1;
+        data.push_back(std::move(p));
+        names.push_back(std::string(path) + " (the port's, " + std::to_string(size) + " bytes)");
         pageOf.push_back(page);
     }
 

@@ -24,6 +24,7 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "chase_camera.h"
+#include "pause_menu.h"
 #include "triple.h"
 #include "host/automation.h"
 #include "host/log.h"
@@ -785,7 +786,7 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
         {
             if (Driving())
                 swallowSelect = ChaseSelectPressed();
-            else if (PresenterRaceMenuUp())
+            else if (PresenterRaceMenuUp() && !hal::PauseCameraMenuReady()) // (the pause menu has its own page then)
                 ChasePageShow(), swallowAll = true, empty = true;
         }
         if (swallowSelect)
