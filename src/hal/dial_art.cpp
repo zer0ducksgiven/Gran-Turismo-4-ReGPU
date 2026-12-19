@@ -1,4 +1,5 @@
 // dial_art.h: the analogue gauges' pictures. Everything is in the HUD's units (640 x 480), from the dial's centre.
+#include "hal/game_abi.h"
 #include "hal/dial_art.h"
 
 #include <algorithm>
@@ -12,12 +13,13 @@
 #include <thread>
 
 #include "host/log.h"
+#include "host/gs_renderer.h"
 #include "host/settings.h"
 
 // texels a HUD unit: the renderer's pixels, up to 4 (the widest picture, 208 units, is then 832 of its 1024 texels)
-extern "C" float gt4_dial_px(void)
+extern "C" float GT4_GAME_ABI gt4_dial_px(void)
 {
-    static const float v = std::clamp(std::round(GetSettings().renderScale), 1.0f, 4.0f);
+    static const float v = std::clamp(GetSettings().renderScale > 0.0f ? std::round(GetSettings().renderScale) : float(GsRendererScale()), 1.0f, 4.0f);
     return v;
 }
 
@@ -613,7 +615,7 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0, const std::shared_pt
 }
 
 // gt4.ini race_gauge (GT4_RACE_GAUGE over it): 0 the game's own readout, 1 Console, 2 Sweep, 3 Heritage
-extern "C" int gt4_dial_style(void)
+extern "C" int GT4_GAME_ABI gt4_dial_style(void)
 {
     static const int forced = [] {
         const char* e = getenv("GT4_RACE_GAUGE");
@@ -622,4 +624,4 @@ extern "C" int gt4_dial_style(void)
     return forced >= 0 ? forced : int(GetSettings().raceGauge);
 }
 // the lettering has been read
-extern "C" int gt4_dial_ready(void) { return g_have == 15; }
+extern "C" int GT4_GAME_ABI gt4_dial_ready(void) { return g_have == 15; }

@@ -1,3 +1,4 @@
+#include "hal/game_abi.h"
 #include "events.h"
 
 #include <windows.h>
@@ -8,10 +9,12 @@
 #include <cstdio>
 #include <cstring>
 
+#include "automation.h"
+#include "discord.h"
 #include "log.h"
 #include "settings.h"
 
-extern "C" double gt4_race_step_ago(void); // hal/gs.cpp: seconds since the last race step, -1 before the first
+extern "C" double GT4_GAME_ABI gt4_race_step_ago(void); // hal/gs.cpp: seconds since the last race step, -1 before the first
 
 namespace
 {
@@ -60,6 +63,36 @@ void Event(const char* tag, const char* fmt, ...)
     g_last.store(last + 1, std::memory_order_release);
     g_writing.clear(std::memory_order_release);
     Log("event: %s: %s", tag, text);
+    PresenceNote(tag, text);
+    if (tag && !strcmp(tag, "page"))
+        host::AutomationNotePage(text);
+    else if (tag && !strcmp(tag, "mode"))
+        host::AutomationNoteMode(text);
+}
+
+std::vector<EventRecord> EventsSnapshot(uint32_t sinceSeq, uint32_t& latestSeq)
+{
+    std::vector<EventRecord> out;
+    const ULONGLONG now = GetTickCount64();
+    const uint32_t last = g_last.load(std::memory_order_acquire);
+    latestSeq = last;
+    const uint32_t first = last > kSlots ? last - kSlots + 1 : 1;
+    for (uint32_t n = first; n <= last; n++)
+    {
+        if (n <= sinceSeq)
+            continue;
+        const Slot& s = g_slots[n % kSlots];
+        if (s.number.load(std::memory_order_acquire) != n)
+            continue;
+        EventRecord r;
+        r.seq = n;
+        r.times = s.times.load(std::memory_order_relaxed);
+        r.ageSec = double(now - std::min(now, s.at)) / 1000.0;
+        r.tag = s.tag;
+        r.text = s.text;
+        out.push_back(std::move(r));
+    }
+    return out;
 }
 
 void EventsDump()
@@ -88,7 +121,7 @@ void EventsDump()
 }
 
 // --- from the game's code: the names are read here, at once
-extern "C" void gt4_event(const char* tag, const char* a, const char* b)
+extern "C" void GT4_GAME_ABI gt4_event(const char* tag, const char* a, const char* b)
 {
     Event(tag, "%s%s%s", a ? a : "?", b && *b ? " " : "", b ? b : "");
 }
@@ -97,16 +130,16 @@ extern "C" void gt4_event(const char* tag, const char* a, const char* b)
 static char g_raceCourse[64];
 // Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
 // drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
-extern "C" int gt4_course_cannot_roll(void)
+extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void)
 {
     return !strcmp(g_raceCourse, "tt_valencia");
 }
-extern "C" void gt4_event_race(const char* course, const char* event, int cars)
+extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* event, int cars)
 {
     snprintf(g_raceCourse, sizeof g_raceCourse, "%s", course ? course : "");
     Event("race", "loading: course %s, event %s, %d cars", course ? course : "?", event ? event : "?", cars);
 }
-extern "C" void gt4_event_cars(int mode, int cars, const char* codes)
+extern "C" void GT4_GAME_ABI gt4_event_cars(int mode, int cars, const char* codes)
 {
     Event("race", "%s: %d cars: %s", mode == 0 ? "starts" : mode == 1 ? "starts (B-Spec)" : "replay", cars, codes);
 }

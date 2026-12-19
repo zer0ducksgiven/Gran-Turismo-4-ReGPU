@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
-project(gt4pc VERSION 0.7.3 LANGUAGES C CXX RC)
+project(gt4pc VERSION 0.8.3 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -10,8 +10,19 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # MSVC builds the host layer for now.
     message(WARNING "Building with ${CMAKE_CXX_COMPILER_ID}; install Visual Studio's C++ Clang tools for clang-cl")
 endif()
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-    message(FATAL_ERROR "gt4pc is a 32-bit build (use build.cmd)")
+# The 64-bit build (build64.cmd, docs/X64.md): 64-bit code throughout, the game side keeping its 4-byte
+# pointers: what it can see stays below 2 GB (src/hal/low_memory.cpp), the host's own memory goes anywhere.
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(GT4_X64 ON)
+    set(GT4_ADDRESSES /LARGEADDRESSAWARE /HIGHENTROPYVA)
+    set(GT4_SYM "")
+    set(GT4_LINK_EXTRA /errorlimit:0)
+    set(GT4_VU1_TARGET --target=x86_64-pc-windows-msvc)
+else()
+    set(GT4_X64 OFF)
+    set(GT4_ADDRESSES /LARGEADDRESSAWARE /SAFESEH:NO)
+    set(GT4_SYM "_")
+    set(GT4_VU1_TARGET --target=i686-pc-windows-msvc -m32)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -34,10 +45,21 @@ FetchContent_Declare(libchdr
     URL_HASH SHA256=e4978b4701cba7e429789c8db51af32c8b0032f85f51c140def49556eafd867d)
 FetchContent_MakeAvailable(libchdr)
 
-# src/native/shape_math.inl as text too, for the vertex shader (src/host/gs_renderer.cpp)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/native/shape_math.inl")
+# Embed the GS shader with the same lighting code the CPU checker uses.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/host/renderer/gs.hlsl" "${CMAKE_SOURCE_DIR}/src/native/shape_math.inl")
+file(READ "${CMAKE_SOURCE_DIR}/src/host/renderer/gs.hlsl" GT4_SHADER)
 file(READ "${CMAKE_SOURCE_DIR}/src/native/shape_math.inl" GT4_SHAPE_MATH)
-file(WRITE "${CMAKE_BINARY_DIR}/gen/shape_math_text.h" "R\"SH(${GT4_SHAPE_MATH})SH\"\n")
+string(REPLACE [=[#include "native/shape_math.inl"]=] "${GT4_SHAPE_MATH}" GT4_SHADER "${GT4_SHADER}")
+# Keep each literal below MSVC's 16 KiB limit.
+string(LENGTH "${GT4_SHADER}" GT4_SHADER_LENGTH)
+math(EXPR GT4_SHADER_LAST "${GT4_SHADER_LENGTH} - 1")
+set(GT4_SHADER_HEADER "")
+foreach(OFFSET RANGE 0 ${GT4_SHADER_LAST} 12000)
+    string(SUBSTRING "${GT4_SHADER}" ${OFFSET} 12000 CHUNK)
+    string(APPEND GT4_SHADER_HEADER "R\"GS(${CHUNK})GS\"\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/gen/gs_shader_text.h" CONTENT "${GT4_SHADER_HEADER}" @ONLY)
 include_directories("${CMAKE_BINARY_DIR}/gen")
 file(GLOB_RECURSE GT4_SOURCES CONFIGURE_DEPENDS src/native/*.cpp src/native/*.h src/host/*.cpp src/host/*.h src/disc/*.cpp src/disc/*.h src/hal/*.cpp src/hal/*.h src/main.cpp)
 # The game code (docs/GAME-BUILD.md): tools/port_link.py writes build/game/gt4game.lib and the
@@ -64,7 +86,7 @@ if(GT4_VU1_CLANG)
     list(FILTER GT4_SOURCES EXCLUDE REGEX "src/hal/vu1_fast\.cpp$")
     set(GT4_VU1_OBJ "${CMAKE_BINARY_DIR}/vu1_gen_clang.obj")
     add_custom_command(OUTPUT "${GT4_VU1_OBJ}"
-        COMMAND "${GT4_CLANG_CL}" --target=i686-pc-windows-msvc -m32 -msse4.1 -fno-strict-aliasing
+        COMMAND "${GT4_CLANG_CL}" ${GT4_VU1_TARGET} -msse4.1 -fno-strict-aliasing
                 /O2 /EHsc -std:c++20 /MT /DNDEBUG /DWIN32 /D_WINDOWS -DNOMINMAX -DUNICODE -D_UNICODE
                 -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS "-I${CMAKE_SOURCE_DIR}/src"
                 /c "${CMAKE_SOURCE_DIR}/src/hal/vu1_fast.cpp" "/Fo${GT4_VU1_OBJ}"
@@ -82,7 +104,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 else()
     target_compile_options(gt4pc PRIVATE /arch:${GT4_ARCH} /utf-8 /Zc:preprocessor)
 endif()
-target_link_libraries(gt4pc PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid)
+target_link_libraries(gt4pc PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid ws2_32)
 # Whole-program and profile-guided optimisation of the host code (MSVC only; link with MSVC's link.exe, not lld-link:
 # configure a build folder of its own with -DCMAKE_LINKER=link.exe). GT4_PGO: off; ltcg (/GL + /LTCG); gen (instrumented:
 # run it, then exit normally, which writes gt4pc!N.pgc beside the .pgd); use (built with GT4_PGO_PGD and its .pgc files).
@@ -106,17 +128,21 @@ endif()
 # the bundled text font (Enhancements, PC font: TeX Gyre Adventor, GUST Font License) in fonts beside the exe
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
 # VR (src/host/xr.h): the OpenXR loader (Khronos, 32-bit; loaded at run time, not linked) beside the exe
-add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")
+if(GT4_X64) # the 64-bit loader (bin64) under the same name; the 32-bit build's is bin's
+    add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin64/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")
+else()
+    add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")
+endif()
 # The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
 # (src/hal/memory.h); the default 0x00400000 would collide with it.
 # /FIXED: no relocations, so that Mandatory ASLR (Windows Security, Exploit protection) leaves it there.
-target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP /SAFESEH:NO)
+target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP)
 if(EXISTS "${GT4_GAME_LIB}")
     target_compile_definitions(gt4pc PRIVATE GT4_HAVE_GAME=1)
     # /FORCE:MULTIPLE: some decomp sources also define helpers they inlined (docs/GAME-BUILD.md).
     # The two /INCLUDEs pull in the function table (which references every game function) and
     # the object carrying the name redirections as linker directives (tools/port_link.py).
-    target_link_options(gt4pc PRIVATE "/INCLUDE:_gt4_functable" "/INCLUDE:_gt4_alternates_anchor" /FORCE:MULTIPLE)
+    target_link_options(gt4pc PRIVATE "/INCLUDE:_gt4_functable" "/INCLUDE:${GT4_SYM}gt4_alternates_anchor" /FORCE:MULTIPLE ${GT4_LINK_EXTRA})
     target_link_libraries(gt4pc PRIVATE "${GT4_GAME_LIB}")
     set_property(TARGET gt4pc APPEND PROPERTY LINK_DEPENDS "${GT4_GAME_LIB}")
 endif()
@@ -141,7 +167,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
         target_compile_options(gt4pc-specii PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
     endif()
     target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
-    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:CONSOLE /LARGEADDRESSAWARE /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP /SAFESEH:NO "/INCLUDE:_gt4s_functable")
+    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:CONSOLE ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP "/INCLUDE:_gt4s_functable")
     set_property(TARGET gt4pc-specii APPEND PROPERTY LINK_DEPENDS "${GT4_SPECII_LIB}")
     add_custom_command(TARGET gt4pc-specii POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc-specii>/fonts")
 endif()

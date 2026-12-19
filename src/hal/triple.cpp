@@ -1,4 +1,5 @@
 // True triple screen (see triple.h).
+#include "hal/game_abi.h"
 #include "triple.h"
 
 #include <algorithm>
@@ -178,7 +179,7 @@ void MultiviewTraceMono()
 
 extern "C" int gt4_triple_on(void) { return TripleOn() ? 1 : 0; }
 
-extern "C" int gt4_views(void)
+extern "C" int GT4_GAME_ABI gt4_views(void)
 {
     static const bool trace = getenv("GT4_MV_TRACE") != nullptr;
     if (trace)
@@ -199,14 +200,14 @@ extern "C" int gt4_views(void)
     return 0;
 }
 
-extern "C" int gt4_view_mirror(int view)
+extern "C" int GT4_GAME_ABI gt4_view_mirror(int view)
 {
     if (view < 0 || g_vr.load())
         return 1;
     return view == 1;
 }
 
-extern "C" void gt4_view_adjust(float* m, int view)
+extern "C" void GT4_GAME_ABI gt4_view_adjust(float* m, int view)
 {
     if (!g_vr.load() || view < 0 || view > 1)
         return;
@@ -248,7 +249,7 @@ extern "C" void gt4_view_adjust(float* m, int view)
 
 float TripleFovRatio() { return g_fovRatio; }
 
-extern "C" void gt4_triple_projection(float* p, int view, int gameWide)
+extern "C" void GT4_GAME_ABI gt4_triple_projection(float* p, int view, int gameWide)
 {
     g_gameWide.store(gameWide != 0, std::memory_order_relaxed);
     g_fovRatio = 1.0f;
@@ -331,7 +332,7 @@ extern "C" void gt4_triple_projection(float* p, int view, int gameWide)
 }
 
 // (study) the race draw's screen matrix and the stack after it, once
-extern "C" void gt4_triple_screen(const float* n, const float* m)
+extern "C" void GT4_GAME_ABI gt4_triple_screen(const float* n, const float* m)
 {
     static int told = 0;
     if (told++ >= 1)

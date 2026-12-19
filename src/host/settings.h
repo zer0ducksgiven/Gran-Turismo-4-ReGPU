@@ -85,8 +85,11 @@ struct VrSettings
     float hudFov = 50.0f;        // vr_hud_size
 };
 
+enum class Profile { Original, OriginalHD, Enhanced };
+
 struct Settings
 {
+    Profile profile = Profile::Enhanced;
     uint32_t width = 1920;   // windowed client size; fullscreen uses the display's size
     uint32_t height = 1080;
     bool fullscreen = false; // borderless window over the current monitor
@@ -194,6 +197,8 @@ struct Settings
     bool hdr = false;
     float hdrPeak = 0;
     float hdrHighlights = 4.0f;
+    // hdr_paper_white: HDR only, the picture's white (GT4's full white before highlights) in nits
+    float hdrPaperWhite = 250.0f;
     float tonemapHighlights = 1.0f;
     float tonemapExposure = 2.5f;
     // Colour, with tone mapping or HDR on (defaults: the GT7 look): vibrance, muted colours made richer
@@ -228,6 +233,10 @@ struct Settings
     bool telemetry = false;
     std::string telemetryTarget = "127.0.0.1:5300";
     bool telemetryHorizon = false;
+    // discord_status: what the player is doing shown in Discord (src/host/discord.cpp); discord_app_id: the Discord
+    // application it shows as (its name and pictures are set on Discord's developer site). Empty: off
+    bool discordStatus = true;
+    std::string discordAppId = "1583192548493500458"; // the project's own application ("Gran Turismo 4: ReGPU")
     // hud_<name> = true | false: each race HUD element shown or hidden (the Race HUD pages of the game's own
     // Options; src/game/include/hud_show.h names them, kHudKeys the keys)
     bool hud[16] = { true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true };

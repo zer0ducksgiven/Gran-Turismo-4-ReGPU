@@ -2,6 +2,8 @@
 // physics tick rates (tools/phys_trace.py reads it). Each record: "PHTR", the frame number, the car
 // count, the bytes per car, then the conductor's 0x100 bytes at +0xF800 (race clock +0xF898, car
 // count, order) and each car's entrant block from the dynamics conductor as it is in memory. GT4_PHYS_TRACE_FRAMES=n stops after n frames (default 7200, two minutes).
+// GT4_PHYS_TRACE_EVERY=n keeps one simulation frame in n (long races of many cars).
+#include "hal/game_abi.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -11,6 +13,8 @@
 #include <cstring>
 #include <vector>
 
+#include <atomic>
+#include "host/automation.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -22,7 +26,7 @@ constexpr uint32_t kEntrantBase = 0x6698, kEntrantSize = 0x10A0, kCountOff = 0xF
 struct Trace
 {
     HANDLE file = INVALID_HANDLE_VALUE;
-    uint32_t frames = 0, limit = 7200;
+    uint32_t frames = 0, limit = 7200, every = 1, calls = 0;
     bool tried = false;
     std::vector<uint8_t> buf;
 
@@ -39,6 +43,9 @@ struct Trace
         DWORD m = GetEnvironmentVariableA("GT4_PHYS_TRACE_FRAMES", num, sizeof num);
         if (m > 0 && m < sizeof num)
             limit = (uint32_t)strtoul(num, nullptr, 10);
+        m = GetEnvironmentVariableA("GT4_PHYS_TRACE_EVERY", num, sizeof num);
+        if (m > 0 && m < sizeof num)
+            every = std::max(1ul, strtoul(num, nullptr, 10));
         file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
             Log("phys trace: cannot create %s (%lu)", path, GetLastError());
@@ -67,10 +74,10 @@ extern "C" void gt4_watch_set(unsigned addr); // main.cpp
 #if GT4_SPECII // (races of six)
 static void* gt4_grid_slot(void* base, unsigned off, unsigned stride, int i) { return static_cast<uint8_t*>(base) + off + unsigned(i) * stride; }
 #else
-extern "C" void* gt4_grid_slot(void* base, unsigned off, unsigned stride, int i); // src/game/runtime/grid_ext.c
+extern "C" void* GT4_GAME_ABI gt4_grid_slot(void* base, unsigned off, unsigned stride, int i); // src/game/runtime/grid_ext.c
 #endif
 
-extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
+extern "C" void GT4_GAME_ABI gt4_phys_trace(const void* conductor, unsigned frame)
 {
     Trace& t = g_trace;
     // GT4_PHYS_WATCH=<hex offset in car 0>[@frame]: write-watch that field (needs GT4_WATCH_VPTR=0:0:0)
@@ -111,21 +118,23 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
             {
                 kickScale = (float)atof(a + 1);
                 if (const char* b = strchr(a + 1, ','))
-                    kickCar = atoi(b + 1) & 7;
+                    kickCar = atoi(b + 1) & 63;
             }
         }
     }
     if (kick >= 0 && t.frames == (unsigned)kick)
     {
-        float* v = (float*)((uint8_t*)conductor + kEntrantBase + (uint32_t)kickCar * kEntrantSize + 0x648);
+        float* v = (float*)((uint8_t*)gt4_grid_slot(const_cast<void*>(conductor), kEntrantBase, kEntrantSize, kickCar) + 0x648);
         v[0] *= 1.0f + kickScale;
         v[1] *= 1.0f + kickScale;
         Log("phys kick: car %d velocity by 1%+g at trace frame %d", kickCar, kickScale, kick);
     }
+    if (t.calls++ % t.every != 0)
+        return;
     const uint8_t* c = (const uint8_t*)conductor;
     int32_t count;
     memcpy(&count, c + kCountOff, 4);
-    if (count < 0 || count > 32) // (GT4_GRID_MAX)
+    if (count < 0 || count > 64) // (GT4_GRID_MAX)
         count = 0;
     const uint32_t head[4] = {0x52544850u /* PHTR */, frame, (uint32_t)count, kEntrantSize};
     const size_t rec = sizeof head + kClockSize + (size_t)count * kEntrantSize;
@@ -154,13 +163,13 @@ extern "C" void gt4_phys_trace(const void* conductor, unsigned frame)
 extern "C" int gt4_phys_probe_forced(void);
 // GT4_PHYS_AI_FULL=1: with more than six cars, the computer cars step at the full physics rate too
 // (default: 120 Hz, race func_0034DB30) -- for A/B tests
-extern "C" int gt4_phys_car_div_env(void)
+extern "C" int GT4_GAME_ABI gt4_phys_car_div_env(void)
 {
     static const int on = GetEnvironmentVariableA("GT4_PHYS_AI_FULL", nullptr, 0) == 0;
     return on;
 }
 
-extern "C" int gt4_phys_div_env(void)
+extern "C" int GT4_GAME_ABI gt4_phys_div_env(void)
 {
     static int env = -1, last = 0;
     if (const int f = gt4_phys_probe_forced())
@@ -180,7 +189,7 @@ extern "C" int gt4_phys_div_env(void)
 }
 
 // A replay's physics rate as func_0034DB30 picks it (the rate it was recorded at), logged when it changes.
-extern "C" void gt4_phys_replay_log(int div)
+extern "C" void GT4_GAME_ABI gt4_phys_replay_log(int div)
 {
     static int last = 0;
     if (div == last)
@@ -189,9 +198,25 @@ extern "C" void gt4_phys_replay_log(int div)
     Log("physics: replay at %d Hz (its recorded rate)", div * 60);
 }
 
+namespace hal
+{
+std::atomic<double> g_physLastUs{ 0.0 };
+std::atomic<double> g_physMaxUs{ 0.0 };
+std::atomic<double> g_physSumUs{ 0.0 };
+std::atomic<uint64_t> g_physSamples{ 0 };
+
+void PhysStepStats(double& lastUs, double& meanUs, double& maxUs, uint64_t& samples)
+{
+    samples = g_physSamples.load(std::memory_order_relaxed);
+    lastUs = g_physLastUs.load(std::memory_order_relaxed);
+    maxUs = g_physMaxUs.load(std::memory_order_relaxed);
+    meanUs = samples ? g_physSumUs.load(std::memory_order_relaxed) / double(samples) : 0.0;
+}
+} // namespace hal
+
 // The physics step's cost on the game thread (RaceBase__updateRace around func_0034DB30), logged every
 // 600 frames as "physics: step mean/max us" whenever GT4_PHYS_DIV or GT4_PHYS_TRACE is set.
-extern "C" void gt4_phys_time(int end)
+extern "C" void GT4_GAME_ABI gt4_phys_time(int end)
 {
     static LARGE_INTEGER freq, start;
     static double sum = 0, peak = 0;
@@ -202,7 +227,8 @@ extern "C" void gt4_phys_time(int end)
         on = GetEnvironmentVariableA("GT4_PHYS_DIV", nullptr, 0) > 0 || GetEnvironmentVariableA("GT4_PHYS_TRACE", nullptr, 0) > 0;
         QueryPerformanceFrequency(&freq);
     }
-    if (!on)
+    const bool autoOn = host::AutomationActive();
+    if (!on && !autoOn)
         return;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -212,6 +238,13 @@ extern "C" void gt4_phys_time(int end)
         return;
     }
     const double us = (double)(now.QuadPart - start.QuadPart) * 1e6 / (double)freq.QuadPart;
+    hal::g_physLastUs.store(us, std::memory_order_relaxed);
+    double prevMax = hal::g_physMaxUs.load(std::memory_order_relaxed);
+    if (us > prevMax) hal::g_physMaxUs.store(us, std::memory_order_relaxed);
+    hal::g_physSumUs.store(hal::g_physSumUs.load(std::memory_order_relaxed) + us, std::memory_order_relaxed);
+    hal::g_physSamples.fetch_add(1, std::memory_order_relaxed);
+    if (!on)
+        return;
     sum += us;
     if (us > peak)
         peak = us;
@@ -273,7 +306,7 @@ Probe g_probe;
 }
 
 // 1 when this frame is probed: the state is kept and the next step runs at the probe's n
-extern "C" int gt4_phys_probe_begin(const void* conductor, unsigned frame)
+extern "C" int GT4_GAME_ABI gt4_phys_probe_begin(const void* conductor, unsigned frame)
 {
     Probe& p = g_probe;
     p.Parse();
@@ -286,7 +319,7 @@ extern "C" int gt4_phys_probe_begin(const void* conductor, unsigned frame)
 }
 
 // after the probe's n-tick step: keep its result, put the state back, the next step runs at 1
-extern "C" void gt4_phys_probe_mid(void* conductor)
+extern "C" void GT4_GAME_ABI gt4_phys_probe_mid(void* conductor)
 {
     Probe& p = g_probe;
     uint8_t* c = (uint8_t*)conductor;
@@ -296,7 +329,7 @@ extern "C" void gt4_phys_probe_mid(void* conductor)
     p.forced = gt4_phys_div_env(); // the race's own n (GT4_PHYS_DIV): the race goes on from this step
 }
 
-extern "C" void gt4_phys_probe_end(const void* conductor, unsigned frame)
+extern "C" void GT4_GAME_ABI gt4_phys_probe_end(const void* conductor, unsigned frame)
 {
     Probe& p = g_probe;
     p.forced = 0;
@@ -434,7 +467,7 @@ extern "C" int gt4_phys_probe_forced(void) { return g_probe.forced; }
 
 // GT4_PHYS_TICKLOG=<trace frame>[,frames]: after every physics tick of those frames, log the first
 // car's wheel 0 contact inputs (func_0034DB30 calls this at the end of each tick)
-extern "C" void gt4_phys_tick_log(const void* car, int tick)
+extern "C" void GT4_GAME_ABI gt4_phys_tick_log(const void* car, int tick)
 {
     static int from = -2, count = 3;
     if (from == -2)

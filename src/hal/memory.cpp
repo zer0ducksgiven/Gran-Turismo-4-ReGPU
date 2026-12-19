@@ -1,3 +1,4 @@
+#include "hal/game_abi.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -11,7 +12,7 @@
 
 #include "host/log.h"
 
-static_assert(sizeof(void*) == 4, "the guest memory map needs a 32-bit process");
+// The 64-bit build maps it the same way: the game side keeps 4-byte pointers (docs/X64.md).
 
 // Why a relaunch: by the time main() runs, Windows has put the main stack, the process heap, NLS
 // tables and loader thread stacks across 0x00100000-0x02000000. So the process starts itself again
@@ -119,13 +120,13 @@ uint32_t GuestRamSize()
     }
     else
     {
-        const uint32_t cars = std::clamp(GridCarsEarly(), 6u, 32u);
+        const uint32_t cars = std::clamp(GridCarsEarly(), 6u, 64u);
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
-        mb = std::min(32 + (more + 15) / 16 * 16, 128u); // in 16 MB steps
+        mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
-    if (mb < 32 || mb > 128)
+    if (mb < 32 || mb > 192)
         mb = 32;
     return g_ramSize = mb << 20;
 }
@@ -319,6 +320,12 @@ BOOL StartSuspended(const wchar_t* exe, bool wine, PROCESS_INFORMATION& pi)
     si.StartupInfo.cb = sizeof(STARTUPINFOW);
     DWORD64 policy = 0;
     char buf[32];
+#if GT4_X64
+    // Windows hands out addresses from the bottom up, and for a program that can't be moved (/FIXED) it starts at 0: the
+    // host's own memory, the renderer's most of all, then fills the 2 GB that game code can reach, until a thread of the
+    // game finds no room for its stack and it stops. With both of these it starts far above.
+    policy = PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON | PROCESS_CREATION_MITIGATION_POLICY_HIGH_ENTROPY_ASLR_ALWAYS_ON;
+#endif
     if (GetEnvironmentVariableA("GT4_TEST_ASLR", buf, sizeof(buf)))
         policy = strtoull(buf, nullptr, 16);
     if (!(policy & kCfgBits))
@@ -518,13 +525,13 @@ int RunWithGuestMemory()
 }
 
 // game code (src/game/override/libstream/unit_005676B0/func_00575C78.cpp): the end of guest RAM
-extern "C" unsigned gt4_guest_ram_top(void)
+extern "C" unsigned GT4_GAME_ABI gt4_guest_ram_top(void)
 {
     return hal::GuestRamSize();
 }
 
 // The n-th block of that RAM (in address order) which belongs to another program and must not be touched; 0: no more
-extern "C" int gt4_guest_hole(int n, unsigned* lo, unsigned* hi)
+extern "C" int GT4_GAME_ABI gt4_guest_hole(int n, unsigned* lo, unsigned* hi)
 {
     if (n < 0 || size_t(n) >= hal::g_holes.size())
         return 0;

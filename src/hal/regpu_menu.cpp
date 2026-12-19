@@ -8,6 +8,7 @@
 // The words are English: the game's own come from its text files by page, and these pages have none. (A
 // help line is a key, and one the game has no text for shows as it is. No % signs: the text code eats them.)
 
+#include "hal/game_abi.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -73,8 +74,8 @@ const std::vector<Page>& Pages()
                 [](double v) { S().fullscreen = v != 0; PresenterSetFullscreen(v != 0); },
                 { { "Fullscreen", 1, "true" }, { "Windowed", 0, "false" } } },
               { "Resolution", "Drawing resolution. The game must be restarted to apply it.", "render_scale",
-                [] { return g_scale > 0 ? g_scale : double(S().renderScale); }, nullptr,
-                { { "1x (PS2)", 1, "1" }, { "2x (896p)", 2, "2" }, { "3x (1344p)", 3, "3" }, { "4x (1792p)", 4, "4" }, { "5x (2240p)", 5, "5" }, { "6x (2688p)", 6, "6" } } },
+                [] { return g_scale >= 0 ? g_scale : S().renderScale > 0 ? std::max(1.0, double(S().renderScale)) : 0.0; }, nullptr, // (a hand-set 0.25-0.5 shows 1x, not Native)
+                { { "Native", 0, "native" }, { "1x (PS2)", 1, "1" }, { "2x (896p)", 2, "2" }, { "3x (1344p)", 3, "3" }, { "4x (1792p)", 4, "4" }, { "5x (2240p)", 5, "5" }, { "6x (2688p)", 6, "6" } } },
               { "Aspect ratio", "The shape of the picture.", "aspect", [] { return double(S().aspect); }, [](double v) { S().aspect = AspectMode(int(v)); },
                 { { "Fill the screen", double(AspectMode::Native), "native" }, { "16:9", double(AspectMode::Wide), "16:9" }, { "4:3", double(AspectMode::Classic), "4:3" } } },
               { "Ultrawide races", "On a display wider than 16:9, races fill the whole screen.", "ultrawide", [] { return double(S().ultrawide); },
@@ -113,7 +114,9 @@ const std::vector<Page>& Pages()
           {
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
-                  { "13", 13, "13" }, { "14", 14, "14" }, { "15", 15, "15" }, { "16", 16, "16" } } },
+                  { "13", 13, "13" }, { "14", 14, "14" }, { "15", 15, "15" }, { "16", 16, "16" }, { "18", 18, "18" },
+                  { "20", 20, "20" }, { "24", 24, "24" }, { "28", 28, "28" }, { "32", 32, "32" },
+                  { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" } } },
               { "Career laps", "More laps in GT Mode events and championships, from the next race.", "lap_multiplier", [] { return double(S().lapMultiplier); },
                 [](double v) { S().lapMultiplier = float(v); },
                 { { "1x (PS2)", 1, "1" }, { "1.25x", 1.25, "1.25" }, { "1.5x", 1.5, "1.5" }, { "2x", 2, "2" }, { "2.5x", 2.5, "2.5" }, { "3x", 3, "3" }, { "4x", 4, "4" },
@@ -368,7 +371,7 @@ const Row* RowAt(int p, int r)
 }
 
 // hFileIO__read is about to fill its buffer (2 KB) from the file at path: 1 if it is served from here
-extern "C" int gt4_regpu_file(const void* io, const char* path, int start)
+extern "C" int GT4_GAME_ABI gt4_regpu_file(const void* io, const char* path, int start)
 {
     if (!start)
         return g_reading && io == g_reading;
@@ -390,7 +393,7 @@ extern "C" int gt4_regpu_file(const void* io, const char* path, int start)
 }
 // fill buf (2 KB): read reads the next 2 KB of the real file into it (whole sectors: past the end of the
 // file the last one holds what was there before)
-extern "C" int gt4_regpu_read(const void* io, int start, char* buf, int (*read)(const void* io))
+extern "C" int GT4_GAME_ABI gt4_regpu_read(const void* io, int start, char* buf, int(GT4_GAME_ABI* read)(const void* io))
 {
     if (start)
     {
@@ -428,12 +431,12 @@ extern "C" int gt4_regpu_read(const void* io, int start, char* buf, int (*read)(
     return int(n);
 }
 
-extern "C" int gt4_regpu_rows(int p) { return PageAt(p) ? int(PageAt(p)->rows.size()) : -1; } // -1: no such page
-extern "C" const char* gt4_regpu_page(int p) { return PageAt(p) ? PageAt(p)->name : ""; }
-extern "C" const char* gt4_regpu_title(int p) { return PageAt(p) ? PageAt(p)->title : ""; }
-extern "C" const char* gt4_regpu_tile(int p) { return PageAt(p) ? PageAt(p)->tile : ""; }
+extern "C" int GT4_GAME_ABI gt4_regpu_rows(int p) { return PageAt(p) ? int(PageAt(p)->rows.size()) : -1; } // -1: no such page
+extern "C" const char* GT4_GAME_ABI gt4_regpu_page(int p) { return PageAt(p) ? PageAt(p)->name : ""; }
+extern "C" const char* GT4_GAME_ABI gt4_regpu_title(int p) { return PageAt(p) ? PageAt(p)->title : ""; }
+extern "C" const char* GT4_GAME_ABI gt4_regpu_tile(int p) { return PageAt(p) ? PageAt(p)->tile : ""; }
 // the help line for a tile's words, if they are one of ours (null: not)
-extern "C" const char* gt4_regpu_tip(const char* key)
+extern "C" const char* GT4_GAME_ABI gt4_regpu_tip(const char* key)
 {
     for (const Page& p : Pages())
         if (!strcmp(key, p.title))
@@ -443,7 +446,7 @@ extern "C" const char* gt4_regpu_tip(const char* key)
     return nullptr;
 }
 // a row's setting, as the index of its choice (the nearest, for a value set by hand)
-extern "C" int gt4_regpu_get(int p, int r)
+extern "C" int GT4_GAME_ABI gt4_regpu_get(int p, int r)
 {
     const Row* row = RowAt(p, r);
     if (!row)
@@ -456,7 +459,7 @@ extern "C" int gt4_regpu_get(int p, int r)
     return int(best);
 }
 // OK: the rows' choices, applied and written to gt4.ini (rows left alone keep a value set by hand)
-extern "C" void gt4_regpu_apply(int p, const int* index, int n)
+extern "C" void GT4_GAME_ABI gt4_regpu_apply(int p, const int* index, int n)
 {
     std::vector<std::pair<std::string, std::string>> want;
     for (int r = 0; r < n; r++)
@@ -474,16 +477,6 @@ extern "C" void gt4_regpu_apply(int p, const int* index, int n)
     }
     if (want.empty())
         return;
-    // (a gt4.ini from before settings_version 3 runs with newer defaults than it says: settled together)
-    const auto has = [&](const char* key) { return std::any_of(want.begin(), want.end(), [&](const auto& w) { return w.first == key; }); };
-    if (has("physics_hz") || has("sound_filter"))
-    {
-        const auto settle = [&](const char* key, std::string value) { if (!has(key)) want.emplace_back(key, std::move(value)); };
-        settle("physics_hz", std::to_string(S().physicsHz));
-        settle("frame_interpolation", S().frameInterpolation ? "true" : "false");
-        settle("sound_filter", S().clearSound ? "clear" : "ps2");
-        settle("settings_version", "3");
-    }
     if (!strcmp(PageAt(p)->name, "RegpuWheel"))
         WheelSettingsChanged();
     SaveSettings(want, "# set on the game's own Options screen (ReGPU)");

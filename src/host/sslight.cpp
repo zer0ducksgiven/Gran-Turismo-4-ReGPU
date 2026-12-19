@@ -5,6 +5,7 @@
 // it: per pixel a few slices through the view direction, each slice's two horizons found by stepping
 // through the Z buffer, the visible arc between them integrated against the pixel's normal, and the
 // multiple-bounce fit of the paper to give the light back that bounces off what occludes.
+#include "hal/game_abi.h"
 #include "sslight.h"
 
 #include <d3dcompiler.h>
@@ -594,7 +595,7 @@ bool SsLightSunGet(int view, float out[3])
 }
 
 
-extern "C" void gt4_sun_view(int view, const float* m, const float* sun, int on)
+extern "C" void GT4_GAME_ABI gt4_sun_view(int view, const float* m, const float* sun, int on)
 {
     static int told = 0;
     float dir[3] = { sun[0], sun[1], sun[2] };

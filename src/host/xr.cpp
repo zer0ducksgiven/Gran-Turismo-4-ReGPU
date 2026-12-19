@@ -214,7 +214,8 @@ struct Session
         if (!d3d12)
         {
             if (!quiet)
-                Log("vr: the OpenXR runtime has no Direct3D 12 support (%u extensions; is a 32-bit runtime installed and active?)", count);
+                Log("vr: the OpenXR runtime has no Direct3D 12 support (%u extensions; is a %s runtime installed and active?)", count,
+                    sizeof(void*) == 8 ? "64-bit" : "32-bit");
             return false;
         }
         const char* enabled[] = { XR_KHR_D3D12_ENABLE_EXTENSION_NAME };
@@ -610,12 +611,26 @@ void Thread()
     SetThreadDescription(GetCurrentThread(), L"gt4 vr");
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (wchar_t* slash = wcsrchr(path, L'\\'))
-        wcscpy_s(slash + 1, MAX_PATH - size_t(slash + 1 - path), L"openxr_loader.dll");
-    HMODULE dll = LoadLibraryW(path);
+    wchar_t* slash = wcsrchr(path, L'\\');
+    HMODULE dll = nullptr;
+    // The loader beside the exe, of the exe's own width. A 64-bit install keeps the 32-bit game (gt4pc-x86.exe)
+    // beside the 64-bit one, with its loader under another name.
+#ifdef _WIN64
+    const wchar_t* names[] = { L"openxr_loader.dll" };
+#else
+    const wchar_t* names[] = { L"openxr_loader32.dll", L"openxr_loader.dll" };
+#endif
+    for (const wchar_t* name : names)
+    {
+        if (slash)
+            wcscpy_s(slash + 1, MAX_PATH - size_t(slash + 1 - path), name);
+        if ((dll = LoadLibraryW(path)) != nullptr)
+            break;
+        Log("vr: %ls beside the exe: %s", name, GetLastError() == ERROR_BAD_EXE_FORMAT ? "built for the other width (32/64-bit)" : "not found");
+    }
     if (!dll)
     {
-        Log("vr: openxr_loader.dll not found beside gt4pc.exe: VR off");
+        Log("vr: no OpenXR loader for this build: VR off");
         return;
     }
     xrGetInstanceProcAddr = reinterpret_cast<PFN_xrGetInstanceProcAddr>(GetProcAddress(dll, "xrGetInstanceProcAddr"));

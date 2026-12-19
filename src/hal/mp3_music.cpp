@@ -8,6 +8,9 @@
 // To play one, the game is given a stand-in to open, bgm/us/demo_j01.ads, a track no song table names
 // (func_0045FFF8.cpp), and the song is armed here; the stream server (src/hal/iop_bgm.cpp) plays the armed song
 // in place of the stand-in's next play (a play nobody armed stays the track itself), decoded by Windows Media Foundation as it goes.
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
+#include <map>
 #include "hal/mp3_music.h"
 
 #include <algorithm>
@@ -429,10 +432,25 @@ std::unique_ptr<hal::Mp3Stream> hal::Mp3Stream::Open(int song)
 }
 
 // The game's side (func_0045FDF8.cpp, func_0045FFF8.cpp).
-extern "C" int gt4_mp3_count(void) { return int(g_songs.size()); }
+extern "C" int GT4_GAME_ABI gt4_mp3_count(void) { return int(g_songs.size()); }
+
+// a text where the game can point at it: the 64-bit build's own strings can lie above its 2 GB (low_memory.h)
+static const char* Low(const std::string& s)
+{
+#if GT4_X64
+    static std::map<std::string, const char*> kept;
+    const char*& p = kept[s];
+    if (!p)
+        if (void* m = hal::LowAlloc(s.size() + 1))
+            p = static_cast<const char*>(memcpy(m, s.c_str(), s.size() + 1));
+    return p ? p : "";
+#else
+    return s.c_str();
+#endif
+}
 
 // field: 0 id, 1 file ("mp3:<file name>"), 2 title, 3 artist, 4 genre
-extern "C" const char* gt4_mp3_text(int song, int field)
+extern "C" const char* GT4_GAME_ABI gt4_mp3_text(int song, int field)
 {
     if (song < 0 || size_t(song) >= g_songs.size())
         return "";
@@ -441,18 +459,18 @@ extern "C" const char* gt4_mp3_text(int song, int field)
     {
     case 0:
     case 1:
-        return s.name.c_str();
+        return Low(s.name);
     case 2:
-        return s.title.c_str();
+        return Low(s.title);
     case 3:
-        return s.artist.c_str();
+        return Low(s.artist);
     default:
-        return s.genre.c_str();
+        return Low(s.genre);
     }
 }
 
 // The game is about to open the stand-in for this file: the stream server plays the song instead. 0 if unknown.
-extern "C" int gt4_mp3_arm(const char* file)
+extern "C" int GT4_GAME_ABI gt4_mp3_arm(const char* file)
 {
     for (size_t i = 0; i < g_songs.size(); i++)
         if (g_songs[i].name == file)

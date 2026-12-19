@@ -25,6 +25,7 @@
 
 #include <zlib.h>
 
+#include "hal/game_abi.h"
 #include "hal/iop.h"
 #include "hal/mod_cars.h"
 #include "host/log.h"
@@ -419,7 +420,7 @@ void PlaceFiles();
 }
 
 // Is path (as the game asks for it) a file of the mods'? Where it is, from the volume's first file page, and its size.
-extern "C" int gt4_mod_file(const char* path, unsigned* page, unsigned* size)
+extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsigned* size)
 {
     static const bool logged = getenv("GT4_VOL_LOG") != nullptr; // test runs: every volume file the game looks up
     if (logged)

@@ -1,4 +1,6 @@
+#include "hal/game_abi.h"
 #include "settings.h"
+#include "settings_profile.h"
 
 #include <algorithm>
 #include <cctype>
@@ -6,6 +8,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -141,17 +144,9 @@ float Settings::ProjectionAspect(uint32_t outW, uint32_t outH) const
     return h ? float(w) / float(h) : 4.0f / 3.0f;
 }
 
-void LoadSettings(const std::filesystem::path& ini)
+static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entries = nullptr)
 {
-    g_iniPath = ini;
-    std::ifstream in(ini);
-    if (!in)
-    {
-        Log("settings: %s not found, using defaults", ini.string().c_str());
-        return;
-    }
-    Settings& s = g_settings;
-    unsigned long version = 0; // settings_version (the launcher writes it)
+    SettingsProfile profile;
     std::string line;
     while (std::getline(in, line))
     {
@@ -162,15 +157,35 @@ void LoadSettings(const std::filesystem::path& ini)
             continue;
         std::string key = Trim(line.substr(0, eq)), value = Trim(line.substr(eq + 1));
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        profile.Note(key, value);
+        if (entries)
+            entries->emplace_back(std::move(key), std::move(value));
+    }
+    return profile;
+}
+
+void LoadSettings(const std::filesystem::path& ini)
+{
+    g_iniPath = ini;
+    std::ifstream in(ini);
+    if (!in)
+        Log("settings: %s not found, using defaults", ini.string().c_str());
+    SettingsProfile::Keys entries;
+    const auto profile = ReadProfile(in, &entries);
+    Settings& s = g_settings;
+    s = profile.Defaults();
+    Log("settings: profile %s%s", ProfileName(s.profile), profile.Legacy() ? " (legacy settings)" : "");
+    for (const auto& [key, value] : entries)
+    {
         if (key == "width") s.width = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "height") s.height = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "fullscreen") s.fullscreen = ParseBool(value);
         else if (key == "vsync") s.vsync = ParseBool(value);
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
-        else if (key == "settings_version") version = std::strtoul(value.c_str(), nullptr, 10);
+        else if (key == "settings_version" || key == "profile") {} // already applied
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
-        else if (key == "grid_cars") s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 32u);
+        else if (key == "grid_cars") s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
         else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
         else if (key == "crash_blur") s.crashBlur = ParseBool(value);
         else if (key == "stick_shift") s.stickShift = ParseBool(value);
@@ -203,8 +218,12 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
+        else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
+        else if (key == "game_32bit") {} // the launcher's: which build it starts (gt4pc-x86.exe, the 32-bit fallback)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
         else if (key == "telemetry_target") s.telemetryTarget = value;
+        else if (key == "discord_status") s.discordStatus = ParseBool(value);
+        else if (key == "discord_app_id") s.discordAppId = value;
         else if (key == "telemetry_format") s.telemetryHorizon = value == "horizon" || value == "fh" || value == "fh4" || value == "fh5";
         else if (key == "memory_card") s.memoryCard = value;
         else if (key == "specii_image") s.specIIImage = value;
@@ -255,6 +274,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "hdr") s.hdr = ParseBool(value);
         else if (key == "hdr_peak") s.hdrPeak = ParseFloat(value, 0.0f, 10000.0f, s.hdrPeak);
         else if (key == "hdr_highlights") s.hdrHighlights = ParseFloat(value, 0.0f, 20.0f, s.hdrHighlights);
+        else if (key == "hdr_paper_white") s.hdrPaperWhite = ParseFloat(value, 80.0f, 1000.0f, s.hdrPaperWhite);
         else if (key == "tonemap_highlights") s.tonemapHighlights = ParseFloat(value, 0.0f, 5.0f, s.tonemapHighlights);
         else if (key == "ss_lighting") s.ssLighting = ParseBool(value);
         else if (key == "ss_lighting_strength") s.ssLightingStrength = ParseFloat(value, 0.0f, 2.0f, s.ssLightingStrength);
@@ -308,17 +328,7 @@ void LoadSettings(const std::filesystem::path& ini)
     }
     if (const char* e = getenv("GT4_FULLSCREEN"); e && *e)
         s.fullscreen = ParseBool(e);
-    // Before settings_version 2 the defaults were 60 Hz physics with frame interpolation, and the launcher
-    // wrote them out: such a file takes the new defaults (360 Hz, uncapped races). Before version 3 the
-    // same went for the PS2's sound filter; now it's the clear one. A version-3 file is as the player set it.
-    if (version < 2)
-    {
-        if (s.physicsHz == 60)
-            s.physicsHz = 360;
-        s.frameInterpolation = false;
-    }
-    if (version < 3)
-        s.clearSound = true;
+    profile.Migrate(s);
     if (OldRenderer())
     {
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
@@ -344,7 +354,7 @@ void LoadSettings(const std::filesystem::path& ini)
 }
 
 // whether a race HUD element is shown (src/game/include/hud_show.h's ids)
-extern "C" int gt4_hud_show(int id)
+extern "C" int GT4_GAME_ABI gt4_hud_show(int id)
 {
     return id < 0 || id >= 16 || GetSettings().hud[id] ? 1 : 0;
 }
@@ -364,7 +374,7 @@ extern "C" int gt4_look_camera(void)
 }
 
 // GT4's chase view with GT3's slower follow (game code asks each step, so a change shows at once)
-extern "C" int gt4_gt3_camera(void)
+extern "C" int GT4_GAME_ABI gt4_gt3_camera(void)
 {
     static const int forced = [] { const char* e = std::getenv("GT4_GT3_CAMERA"); return e ? (ParseBool(e) ? 1 : 0) : -1; }();
     return forced >= 0 ? forced : GetSettings().gt3Camera ? 1 : 0;
@@ -372,7 +382,7 @@ extern "C" int gt4_gt3_camera(void)
 
 // Keys written into gt4.ini in place (each where it stands; ones not there yet at the end, under
 // header), the rest of the file as it was (Win32 file I/O: no CRT stdio in host code); what: for the log
-static bool SaveKeys(const std::vector<std::pair<std::string, std::string>>& want, const char* header, const char* what)
+static bool SaveKeys(std::vector<std::pair<std::string, std::string>> want, const char* header, const char* what)
 {
     if (g_iniPath.empty())
         return false;
@@ -390,6 +400,9 @@ static bool SaveKeys(const std::vector<std::pair<std::string, std::string>>& wan
         }
         CloseHandle(f);
     }
+    // Respect launcher changes made since the game started.
+    std::istringstream current(text);
+    ReadProfile(current).PrepareSave(want, g_settings);
     std::vector<bool> done(want.size(), false);
     std::string out;
     const bool crlf = text.find("\r\n") != std::string::npos || text.empty();

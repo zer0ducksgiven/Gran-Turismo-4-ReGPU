@@ -3,6 +3,9 @@
 #ifndef GT4_TELEMETRY_H
 #define GT4_TELEMETRY_H
 
+#ifndef GT4_GAME_ABI /* (the host: src/hal/game_abi.h) */
+#define GT4_GAME_ABI
+#endif
 typedef struct Gt4Telemetry
 {
     unsigned step;            /* the simulation step's number */
@@ -35,10 +38,10 @@ typedef struct Gt4Telemetry
 #ifdef __cplusplus
 extern "C"
 #endif
-void gt4_telemetry_out(const Gt4Telemetry *t); /* hal/telemetry.cpp */
+void GT4_GAME_ABI gt4_telemetry_out(const Gt4Telemetry *t); /* hal/telemetry.cpp */
 #ifdef __cplusplus
 extern "C"
 #endif
-int gt4_telemetry_on(void);
+int GT4_GAME_ABI gt4_telemetry_on(void);
 
 #endif

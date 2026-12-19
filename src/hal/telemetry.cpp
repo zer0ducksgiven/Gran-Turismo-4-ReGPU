@@ -9,6 +9,7 @@
 // Axes: GT4's world is right-handed (y up), Forza's left-handed: z is turned round. In the car: x right, y up,
 // z forward. Not in GT4, or not found (sent as 0): tyre temperatures, rumble strips, puddles, power, torque.
 // GT4_TELEMETRY_LOG=1 writes a line a second to gt4.log.
+#include "hal/game_abi.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -149,7 +150,7 @@ float Wrapped(float d) // an angle's change, the short way round
 }
 }
 
-extern "C" int gt4_telemetry_on(void)
+extern "C" int GT4_GAME_ABI gt4_telemetry_on(void)
 {
     static const bool on = [] {
         if (!Target().ok)
@@ -160,7 +161,7 @@ extern "C" int gt4_telemetry_on(void)
     return on ? 1 : 0;
 }
 
-extern "C" void gt4_telemetry_out(const Gt4Telemetry* tp)
+extern "C" void GT4_GAME_ABI gt4_telemetry_out(const Gt4Telemetry* tp)
 {
     const Gt4Telemetry& t = *tp;
     std::lock_guard lock(g_lock);

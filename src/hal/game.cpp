@@ -11,6 +11,9 @@ extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
+#include "hal/packed_args.h"
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -32,6 +35,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "disc/iso9660.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
+#include "host/automation.h"
 #include "host/log.h"
 
 #include <tlhelp32.h>
@@ -39,7 +43,11 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 struct FuncEntry
 {
     unsigned ps2;
+#if GT4_X64
+    unsigned native; // the game side's pointers are 4 bytes
+#else
     void (*native)(void);
+#endif
 };
 extern "C" const FuncEntry gt4_functable[];
 extern "C" const unsigned gt4_functable_count;
@@ -54,13 +62,17 @@ std::atomic<unsigned> g_stubCalls{ 0 };
 // Called by every generated stub (a PS2 function with no native source yet).
 static std::map<uint32_t, uint64_t> g_stubCounts;
 // printf-style log line from game code (a debugging aid for overrides)
-extern "C" void gt4_dbg(const char* fmt, ...)
+extern "C" void GT4_GAME_ABI gt4_dbg(const char* fmt, GT4_VARARGS)
 {
     char buf[2048];
+#if GT4_X64
+    FormatPacked(buf, sizeof buf, fmt, args);
+#else
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
+#endif
     Log("dbg: %s", buf);
 }
 
@@ -68,19 +80,19 @@ extern "C" void gt4_dbg(const char* fmt, ...)
 // (mRootWindow__virtual_89) waits until they have gone by, as long as the PS2's disc load lasts, and the
 // page fades to about a seventh of its brightness as in PCSX2 (mCrossTransition__end). GT4_CROSS_DIM_FRAMES=n
 // changes it, 0 is the port's own load time.
-extern "C" int gt4port_cross_min_out_frames()
+extern "C" int GT4_GAME_ABI gt4port_cross_min_out_frames()
 {
     static const int frames = getenv("GT4_CROSS_DIM_FRAMES") ? atoi(getenv("GT4_CROSS_DIM_FRAMES")) : 40;
     return frames;
 }
 
-// GT4_DIRECT_RACE=course[,car[,race[,camera]]][;course...] (the test hook in the override of
+// GT4_DIRECT_RACE=course[,car[,race[,camera[,mode]]]][;course...] (the test hook in the override of
 // func_0010B290: Arcade races straight from boot, one after another; a lone "1" is the default
 // race). Field `field` of race `entry` into out (n bytes; an empty field gets the default); 0 when
 // the variable is not set or the list is done. Defaults: the --race route's race (nurburgring,
 // ka_01, sample_entry_6), camera 2 (the chase view). When the list is done and
 // GT4_DIRECT_EXIT=1, the process ends (the GT4_VIDEO files are complete then).
-extern "C" int gt4_direct_race(int entry, int field, char* out, int n)
+extern "C" int GT4_GAME_ABI gt4_direct_race(int entry, int field, char* out, int n)
 {
     const char* e = getenv("GT4_DIRECT_RACE");
     if (!e || !*e || n <= 0)
@@ -123,13 +135,13 @@ extern "C" int gt4_direct_race(int entry, int field, char* out, int n)
 }
 
 // Nonzero when address lies in the calling thread's own stack (game code has no Windows headers).
-extern "C" int gt4_on_thread_stack(unsigned address)
+extern "C" int GT4_GAME_ABI gt4_on_thread_stack(unsigned address)
 {
     const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
     return address >= uintptr_t(tib->StackLimit) && address < uintptr_t(tib->StackBase);
 }
 
-extern "C" void gt4_unimplemented(unsigned address, const char* name)
+extern "C" void GT4_GAME_ABI gt4_unimplemented(unsigned address, const char* name)
 {
     g_stubCalls++;
     bool first;
@@ -152,7 +164,7 @@ extern "C" int gt4_recomp_tracing = getenv("GT4_RECOMP_TRACE") != nullptr;
 static const char* g_recompRing[64];
 static std::atomic<unsigned> g_recompNext{ 0 };
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH
-extern "C" void gt4_recomp_enter(const char* name)
+extern "C" void GT4_GAME_ABI gt4_recomp_enter(const char* name)
 {
     gt4_watch_enter(name);
     g_recompRing[g_recompNext++ & 63] = name;
@@ -180,7 +192,11 @@ extern "C" void gt4_recomp_dump()
 struct FsigEntry
 {
     unsigned ps2;
+#if GT4_X64
+    unsigned sig;
+#else
     const char* sig;
+#endif
 };
 extern "C" const FsigEntry gt4_fsig_table[];
 extern "C" const unsigned gt4_fsig_count;
@@ -191,15 +207,17 @@ extern "C" const unsigned gt4_fsig_count;
 // does not read. Left alone it leaks a slot per call (RaceCarModel::virtual_33 lost one per car per
 // frame) until every float load is NaN. This file does its float math in SSE, so the x87 stack holds
 // only what the target left.
-extern "C" void gt4_x87_drop()
+extern "C" void GT4_GAME_ABI gt4_x87_drop()
 {
+#if !GT4_X64
     unsigned short sw;
     __asm fxam
     __asm fnstsw sw
     if ((sw & 0x4500) != 0x4100) // C3 C0 = empty
         __asm emms
+#endif
 }
-extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, int* f0)
+extern "C" int GT4_GAME_ABI gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, int* f0)
 {
     static std::once_flag once;
     static std::vector<std::pair<uintptr_t, unsigned>> byNative;
@@ -217,7 +235,7 @@ extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, 
     }
     const FsigEntry* end = gt4_fsig_table + gt4_fsig_count;
     const FsigEntry* e = std::lower_bound(gt4_fsig_table, end, ps2, [](const FsigEntry& x, unsigned a) { return x.ps2 < a; });
-    const char* sig = e != end && e->ps2 == ps2 && ps2 ? e->sig : nullptr;
+    const char* sig = e != end && e->ps2 == ps2 && ps2 ? reinterpret_cast<const char*>(uintptr_t(e->sig)) : nullptr;
     // GT4_TRACE_FCALL=<hex PS2 address>: log the arguments of calls through a pointer to that function
     // (first 8 calls), to see what a float argument holds (task NAN); off by default
     static const unsigned traceFcall = getenv("GT4_TRACE_FCALL") ? unsigned(strtoul(getenv("GT4_TRACE_FCALL"), nullptr, 16)) : 0;
@@ -242,13 +260,11 @@ extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, 
                     const unsigned* e50 = reinterpret_cast<const unsigned*>(uintptr_t(tab + 0x50));
                     Log("fcall:   object %08X table %08X  +48: %08X %08X  +50: %08X %08X", obj, tab, e48[0], e48[1], e50[0], e50[1]);
                     // call the slot +0x50 getter (func_003D72A0: x, y, z of wheel i) and show its inputs
-                    typedef void (*VecFn)(float*, const void*, int, float);
+                    typedef void(GT4_GAME_ABI* VecFn)(float*, const void*, int, int);
                     for (int i = 0; i < 4; i++)
                     {
                         float v[3] = {};
-                        float t;
-                        memcpy(&t, &fa[0], 4);
-                        reinterpret_cast<VecFn>(uintptr_t(e50[1]))(v, reinterpret_cast<const void*>(uintptr_t(obj)), i, t);
+                        reinterpret_cast<VecFn>(uintptr_t(e50[1]))(v, reinterpret_cast<const void*>(uintptr_t(obj)), i, fa[0]);
                         unsigned h[3];
                         memcpy(h, v, 12);
                         const unsigned self = *reinterpret_cast<const unsigned*>(uintptr_t(obj + 4));
@@ -284,8 +300,8 @@ extern "C" int gt4_fcall(unsigned target, const int* ia, const int* fa, int nf, 
     }
     while (n < 12 && ni < 8)
         argv[n++] = ia[ni++];
-    typedef int (*IntFn)(int, int, int, int, int, int, int, int, int, int, int, int);
-    typedef float (*FloatFn)(int, int, int, int, int, int, int, int, int, int, int, int);
+    typedef int(GT4_GAME_ABI* IntFn)(int, int, int, int, int, int, int, int, int, int, int, int);
+    typedef float(GT4_GAME_ABI* FloatFn)(int, int, int, int, int, int, int, int, int, int, int, int);
     // nf bit 8: the caller reads f0 after the call, so the target returns a float
     if ((sig && sig[0] == 'f') || (nf & 0x100))
     {
@@ -307,7 +323,7 @@ void* NativeFunction(uint32_t ps2Address)
     const FuncEntry* begin = gt4_functable;
     const FuncEntry* end = gt4_functable + gt4_functable_count;
     const FuncEntry* it = std::lower_bound(begin, end, ps2Address, [](const FuncEntry& e, uint32_t a) { return e.ps2 < a; });
-    return it != end && it->ps2 == ps2Address ? reinterpret_cast<void*>(it->native) : nullptr;
+    return it != end && it->ps2 == ps2Address ? reinterpret_cast<void*>(uintptr_t(it->native)) : nullptr;
 }
 
 uint32_t RelocateCodePointers(uint32_t first, uint32_t last)
@@ -420,7 +436,7 @@ bool LoadGame(const std::filesystem::path& disc)
 
 namespace
 {
-using VoidFn = void (*)(void);
+using VoidFn = void(GT4_GAME_ABI*)(void);
 
 void Call(uint32_t ps2, const char* what)
 {
@@ -434,7 +450,7 @@ void Call(uint32_t ps2, const char* what)
 
 // GT4_RCX=lo-hi[,lo-hi...] (indices into gt4_rcx_table): the decomp copies there jump to the
 // recompiled shadow copies (tools/gen_recomp.py GT4GEN_SHADOW): bisects decomp-vs-MIPS differences.
-extern "C" void* gt4_rcx_table[];
+extern "C" unsigned gt4_rcx_table[]; // pointers of the game side: 4 bytes
 extern "C" int gt4_rcx_count;
 void ApplyRcx()
 {
@@ -452,8 +468,8 @@ void ApplyRcx()
             hi = strtol(end + 1, &end, 10);
         for (long k = lo; k <= hi && k < gt4_rcx_count; k++)
         {
-            unsigned char* at = static_cast<unsigned char*>(gt4_rcx_table[2 * k + 1]);
-            const auto to = reinterpret_cast<uintptr_t>(gt4_rcx_table[2 * k]);
+            unsigned char* at = reinterpret_cast<unsigned char*>(uintptr_t(gt4_rcx_table[2 * k + 1]));
+            const auto to = uintptr_t(gt4_rcx_table[2 * k]);
             DWORD old;
             VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
             at[0] = 0xE9;
@@ -492,7 +508,10 @@ HANDLE g_thread = nullptr;
 
 bool StartGame()
 {
-    g_thread = CreateThread(nullptr, 16u << 20, GameThread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    g_thread = CreateGameThread(16u << 20, GameThread, nullptr);
+#if GT4_X64
+    LogLowMemory("at the start");
+#endif
     return g_thread != nullptr;
 }
 
@@ -500,13 +519,13 @@ bool GameRunning() { return g_thread && WaitForSingleObject(g_thread, 0) == WAIT
 unsigned StubCalls() { return g_stubCalls; }
 }
 
-extern "C" void gt4_log_missing(unsigned ps2, const char* what)
+extern "C" void GT4_GAME_ABI gt4_log_missing(unsigned ps2, const char* what)
 {
     Log("game: %s at 0x%08X has no native code, skipped", what, ps2);
 }
 
 // The game's TTY (printf through DECI2 on the PS2): collected into lines for the log.
-extern "C" void gt4_tty(const char* s, int len)
+extern "C" void GT4_GAME_ABI gt4_tty(const char* s, int len)
 {
     static std::mutex m;
     static std::string line;
@@ -524,15 +543,17 @@ extern "C" void gt4_tty(const char* s, int len)
 }
 
 // Debug: a labelled 64-bit value in the log, from game code (no formatter there).
-extern "C" void gt4_tty_hex(const char* what, unsigned long long v)
+extern "C" void GT4_GAME_ABI gt4_tty_hex(const char* what, unsigned long long v)
 {
     Log("tty: %s %016llX", what, v);
 }
 
 // The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
-extern "C" int gt4_grid_cars_host(void)
+extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
 {
+    if (const int autoGrid = host::AutomationDirectRaceGridCars(); autoGrid > 0)
+        return autoGrid;
     char num[16];
     DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
     if (n > 0 && n < sizeof num)
@@ -542,7 +563,7 @@ extern "C" int gt4_grid_cars_host(void)
 
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the
 // game's own Options screen, read as each race is set up; GT4_LAP_MULTIPLIER for test runs.
-extern "C" int gt4_lap_percent_host(void)
+extern "C" int GT4_GAME_ABI gt4_lap_percent_host(void)
 {
     char num[16];
     DWORD n = GetEnvironmentVariableA("GT4_LAP_MULTIPLIER", num, sizeof num);
@@ -558,19 +579,21 @@ static int RaceOption(const char* variable, uint32_t setting)
     DWORD n = GetEnvironmentVariableA(variable, num, sizeof num);
     return n > 0 && n < sizeof num ? atoi(num) : int(setting);
 }
-extern "C" int gt4_start_type(void)
+extern "C" int GT4_GAME_ABI gt4_start_type(void)
 {
+    if (const int autoStart = host::AutomationDirectRaceStartType(); autoStart >= 0)
+        return autoStart;
     int synth = hal::SynthStartType(); // (the Event Synthesizer's or a built championship's race starts as its page says, or as the option does)
     if (synth < 0)
         synth = hal::ChampStartType();
     return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
 }
-extern "C" int gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
-extern "C" int gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
+extern "C" int GT4_GAME_ABI gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
+extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
 
 // How far race cars keep their detailed models (runtime/car_detail.c): gt4.ini car_detail or the game's own Options
 // screen, from the next picture; GT4_CAR_DETAIL for test runs.
-extern "C" int gt4_car_detail_host(void)
+extern "C" int GT4_GAME_ABI gt4_car_detail_host(void)
 {
     static const int forced = [] { const char* e = getenv("GT4_CAR_DETAIL"); return e ? int(ParseCarDetail(e)) : -1; }();
     return forced >= 0 ? forced : int(GetSettings().carDetail);
@@ -578,7 +601,7 @@ extern "C" int gt4_car_detail_host(void)
 
 // Debug switches for game code (overrides have no getenv): nonzero when the variable is set to
 // anything but "0".
-extern "C" int gt4_envflag(const char* name)
+extern "C" int GT4_GAME_ABI gt4_envflag(const char* name)
 {
     char buf[16];
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);

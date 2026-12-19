@@ -5,6 +5,8 @@
 // (its microprograms are translated ahead of time, M4; until then they are counted and skipped).
 // A GIF packet is a GIFtag and its data in PACKED, REGLIST or IMAGE form; each becomes GS register
 // writes or a local-memory upload for the GS back end (src/hal/gs.cpp).
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
 #include "hal/gif.h"
 #include "native/shape.h"
 
@@ -360,7 +362,7 @@ void FlushStage()
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
     }
     if (g_gsq.Size() >= kQueueLimit)
     {
@@ -415,7 +417,7 @@ void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
     }
     if (wait)
     {
@@ -562,7 +564,7 @@ void RingStart() // (g_vr.m held)
     if (g_vr.started)
         return;
     g_vr.started = true;
-    CloseHandle(CreateThread(nullptr, 0, VuThread, nullptr, 0, nullptr));
+    CloseHandle(hal::CreateGameThread(1u << 20, VuThread, nullptr));
 }
 // the VIF1 walker's own records to the ring
 void RingKick()
@@ -740,7 +742,7 @@ void CommitSegment(std::vector<Bytes>& out, const VuSeg& seg)
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(CreateThread(nullptr, 0, GsThread, nullptr, 0, nullptr));
+        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
     }
     if (g_gsq.Size() >= kQueueLimit)
     {
@@ -851,7 +853,7 @@ void VuDispatch(const std::shared_ptr<Bytes>& batch)
         for (int w = 0; w < 2; w++)
         {
             g_vw[w].ctx = hal::Vu1CtxNew(true, true);
-            CloseHandle(CreateThread(nullptr, 0, VuWorkerThread, reinterpret_cast<void*>(intptr_t(w)), 0, nullptr));
+            CloseHandle(hal::CreateGameThread(1u << 20, VuWorkerThread, reinterpret_cast<void*>(intptr_t(w))));
         }
         g_spareCap = 48;
         Log("vu1: GT4_VU_WORKERS=2, race pictures on two workers");
@@ -1552,7 +1554,7 @@ void PresenterGpuBusy(uint64_t& us, uint64_t& pictures); // (src/host/presenter.
 // the pictures it finished since, if more, in microseconds (the high frame rate loop's load and its
 // GT4_PROF stats, once a step: func_001016E8 override). Without the GPU's, pictures the GPU had no
 // time for were merged into later ones (all of them still drawn) and fewer were shown.
-extern "C" unsigned gt4_hfr_load_us(void)
+extern "C" unsigned GT4_GAME_ABI gt4_hfr_load_us(void)
 {
     static int64_t lastGs = 0, lastVu = 0;
     static LARGE_INTEGER f{};

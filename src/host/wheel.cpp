@@ -22,6 +22,7 @@
 // (its raw axes, -32768..32767, from t seconds after it is first read; here and in --wheel-watch), for
 // tests of how the axes are read. GT4_WHEEL_TRACE=1 logs every effect update and every change of the inputs.
 #define DIRECTINPUT_VERSION 0x0800
+#include "hal/game_abi.h"
 #include <windows.h>
 #include <dinput.h>
 
@@ -36,6 +37,7 @@
 #include <thread>
 #include <vector>
 
+#include "host/automation.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
@@ -1019,7 +1021,7 @@ struct Shifter
 constexpr int kShiftDown = 2, kShiftUp = 3, kReverseGear = 7;
 } // namespace
 
-extern "C" void gt4_wheel_gear_shown(int gear)
+extern "C" void GT4_GAME_ABI gt4_wheel_gear_shown(int gear)
 {
     std::lock_guard<std::mutex> l(s_shift.lock);
     if (gear != s_shift.seen && Trace())
@@ -1029,7 +1031,7 @@ extern "C" void gt4_wheel_gear_shown(int gear)
 
 // GT4's race input (src/game/override/race/unit_004271E8/func_0043CF90.cpp), for a DFP: the function to
 // give this call (the handbrake's SIDEBRAKE while it is held), and a shift for the lever
-extern "C" int gt4_wheel_handbrake(void)
+extern "C" int GT4_GAME_ABI gt4_wheel_handbrake(void)
 {
     if (!g.present)
         return 0;
@@ -1037,7 +1039,7 @@ extern "C" int gt4_wheel_handbrake(void)
     return g.latest.handbrake >= 0.5f;
 }
 
-extern "C" int gt4_wheel_shift(void)
+extern "C" int GT4_GAME_ABI gt4_wheel_shift(void)
 {
     if (!g.present)
         return -1;
@@ -1083,6 +1085,8 @@ extern "C" int gt4_wheel_shift(void)
 
 bool WheelPresent()
 {
+    if (host::AutomationWheelPresent())
+        return true;
     std::lock_guard<std::mutex> l(g.lock);
     if (!g.started)
         Start();
@@ -1091,6 +1095,22 @@ bool WheelPresent()
 
 bool WheelRead(WheelInput& in)
 {
+    float as = 0, at = 0, ab = 0, ah = 0;
+    int agear = -1;
+    uint32_t abtn = 0;
+    uint8_t ahat = 0xFF;
+    if (host::AutomationWheelOverride(as, at, ab, ah, agear, abtn, ahat))
+    {
+        in = WheelInput{};
+        in.steer = int16_t(std::lround(std::clamp(as, -1.0f, 1.0f) * 32767.0f));
+        in.throttle = uint16_t(std::clamp(at, 0.0f, 1.0f) * 65535.0f);
+        in.brake = uint16_t(std::clamp(ab, 0.0f, 1.0f) * 65535.0f);
+        in.handbrake = std::clamp(ah, 0.0f, 1.0f);
+        in.gear = agear;
+        in.buttons = abtn;
+        in.hat = ahat;
+        return true;
+    }
     if (!WheelPresent())
         return false;
     if (g.fake)

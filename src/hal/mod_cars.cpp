@@ -11,6 +11,7 @@
 #include <cstring>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -19,6 +20,8 @@
 #include "hal/gt4r/compat.h"
 #include "hal/gt4r/mod_cars.h"
 #include "hal/gt4r/mod_makers.h"
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
 #include "hal/memory.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_mesh.h"
@@ -63,6 +66,32 @@ std::map<int, std::string> Names(uint32_t table)
 std::vector<gt4r::db::ModMakerDef> g_makers;
 std::vector<Entry> g_lists[2]; // makers, tuners
 
+// What the game is given has to be where its 4-byte pointers reach (docs/X64.md): in the 64-bit build a copy that stays.
+const void* ForGame(const void* p, size_t n)
+{
+#if GT4_X64
+    void* low = hal::LowAlloc(n);
+    return low ? memcpy(low, p, n) : nullptr;
+#else
+    (void)n;
+    return p;
+#endif
+}
+const char* ForGame(const std::string& s)
+{
+#if GT4_X64
+    static std::map<std::string, const char*> given; // the makers' few names, each copied once
+    static std::mutex lock;
+    const std::lock_guard guard(lock);
+    const auto [at, fresh] = given.try_emplace(s);
+    if (fresh) at->second = static_cast<const char*>(ForGame(s.c_str(), s.size() + 1));
+    return at->second;
+#else
+    return s.c_str();
+#endif
+}
+const void* g_given[2]; // the lists, as the game sees them
+
 void LongerLists()
 {
     for (int l = 0; l < 2; l++)
@@ -71,9 +100,10 @@ void LongerLists()
         std::vector<Entry>& list = g_lists[l];
         list.clear();
         for (int i = 0; i < 0x100 && Named(e[i]); i++) list.push_back(e[i]);
-        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), uint32_t(uintptr_t(m.key.c_str())) });
+        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), uint32_t(uintptr_t(ForGame(m.key))) });
         list.push_back({ 0, uint32_t(uintptr_t("")) });
         list.push_back({ 0, 0 });
+        g_given[l] = ForGame(list.data(), list.size() * sizeof(Entry));
     }
 }
 
@@ -851,23 +881,23 @@ std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, c
 }
 
 // how big a car's file may be, in a race (0) or the menus (1): the size of the places the game keeps them in
-extern "C" int gt4_car_room(int menu) { return g_room[menu != 0]; }
+extern "C" int GT4_GAME_ABI gt4_car_room(int menu) { return g_room[menu != 0]; }
 
 // ---- the game's side (src/game/override/race/unit_004271E8, ui/mProject/func_00229D40.cpp)
 // the program's list of makers (0) or tuners (1) with the mods' at its end, or null: no more than the disc's
-extern "C" void* gt4_mod_makers(int which, int* count)
+extern "C" const void* GT4_GAME_ABI gt4_mod_makers(int which, int* count)
 {
-    if (g_makers.empty()) return nullptr;
+    if (g_makers.empty() || !g_given[which]) return nullptr;
     if (count) *count = int(g_lists[which].size()) - 2;
-    return g_lists[which].data();
+    return g_given[which];
 }
 // a mod maker's name and its page's line, or null
-extern "C" const char* gt4_mod_text(const char* table, const char* key)
+extern "C" const char* GT4_GAME_ABI gt4_mod_text(const char* table, const char* key)
 {
     const bool doc = !strcmp(table, "TunerDoc");
     if (doc || !strcmp(table, "TunerName"))
         for (const auto& m : g_makers)
-            if (m.key == key) return doc && !m.description.empty() ? m.description.c_str() : m.name.c_str();
+            if (m.key == key) return ForGame(doc && !m.description.empty() ? m.description : m.name);
     return nullptr;
 }
 #endif

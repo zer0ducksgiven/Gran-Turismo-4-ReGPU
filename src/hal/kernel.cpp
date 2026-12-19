@@ -14,6 +14,9 @@
 // i-variants (negative numbers), which never block; a reschedule they cause waits until the
 // handler chain is done.
 extern "C" void gt4_fpe_thread_init();
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
+#include "hal/cpu_context.h"
 #include "hal/kernel.h"
 
 #include <windows.h>
@@ -38,6 +41,7 @@ extern "C" void gt4_fpe_thread_init();
 #include "hal/game.h"
 #include "hal/gs.h"
 #include "hal/iop.h"
+#include "host/automation.h"
 #include "host/log.h"
 
 using namespace hal;
@@ -145,6 +149,7 @@ std::vector<std::pair<uint32_t, uint32_t>> g_sifDone;
 uint32_t g_vsyncFlag = 0, g_vsyncCsr = 0;
 std::atomic<uint64_t> g_hsync{ 0 };
 std::atomic<uint64_t> g_vsyncs{ 0 };
+std::atomic<uint64_t> g_clockHoldCount{ 0 };
 uint64_t g_vblankHsync = 0; // g_hsync at the last VBLANK (g_k)
 std::chrono::steady_clock::time_point g_vblankAt{}; // and when it was due (g_k)
 HANDLE g_idleEvent = nullptr; // the CPU went idle or an interrupt is pending
@@ -295,8 +300,8 @@ void Reschedule(int self)
 }
 
 // --- interrupts ------------------------------------------------------------------------------
-using HandlerFn = int(__cdecl*)(int, uint32_t, uint32_t);
-using AlarmFn = void(__cdecl*)(int, uint16_t, uint32_t);
+using HandlerFn = int(GT4_GAME_ABI*)(int, uint32_t, uint32_t);
+using AlarmFn = void(GT4_GAME_ABI*)(int, uint16_t, uint32_t);
 #if GT4_SPECII
 // The Spec II build (src/specii): game code is translated with the EE's registers in a context, and
 // code pointers stay PS2 addresses, so the kernel calls them through the runtime (rt/specii_rt.c).
@@ -309,7 +314,7 @@ extern "C" void gt4s_describe_host(uint32_t tid); // the game code's own view of
 #else
 #define GT4_CALL_HANDLER(f, a, b, c) reinterpret_cast<HandlerFn>(uintptr_t(f))(a, b, c)
 #define GT4_CALL_ALARM(f, a, b, c) reinterpret_cast<AlarmFn>(uintptr_t(f))(a, b, c)
-#define GT4_CALL_SIF(f, a) reinterpret_cast<void (*)(uint32_t)>(uintptr_t(f))(a)
+#define GT4_CALL_SIF(f, a) reinterpret_cast<void(GT4_GAME_ABI*)(uint32_t)>(uintptr_t(f))(a)
 #endif
 
 void RunHandlers(uint32_t causes)
@@ -453,12 +458,20 @@ DWORD WINAPI TimerThread(void*)
             const bool hold = g_clockWaits.load(std::memory_order_acquire) > 0 && now.QuadPart > since;
             if (hold)
                 held += now.QuadPart - std::max(lastNow, since);
-            if (hold && !holding && (++holds <= 5 || holds % 100 == 0))
-                Log("kernel: game clock held while the DMA side waits on the renderer (%u times, %.1f s)", holds, double(held) / double(freq.QuadPart));
+            if (hold && !holding)
+            {
+                g_clockHoldCount.fetch_add(1, std::memory_order_relaxed);
+                if (++holds <= 5 || holds % 100 == 0)
+                    Log("kernel: game clock held while the DMA side waits on the renderer (%u times, %.1f s)", holds, double(held) / double(freq.QuadPart));
+            }
             holding = hold;
             lastNow = now.QuadPart;
         }
         double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart);
+        // Live automation speed change (set_speed RPC): rebase smoothly without clock jumps.
+        const double dynSpeed = host::AutomationSpeedOverride(speed);
+        if (std::fabs(dynSpeed - speed) > 1e-6)
+            before = secs, start = now, speed = dynSpeed, held = 0;
         // (by the VBLANKs given, game time: the clock runs ahead of them when the host falls behind;
         // the clock itself goes on from where it is, never back: alarms wait on its hsyncs)
         if (speed != 1.0 && (double(g_vsyncs) / 59.94 >= until || hal::MarkSeconds() >= 0.0))
@@ -588,7 +601,7 @@ DWORD WINAPI ThreadMain(void* param)
 #if GT4_SPECII
     gt4s_thread_entry(t->func, t->arg, t->stack + uint32_t(t->stackSize), t->gp);
 #else
-    using Entry = void(__cdecl*)(uint32_t);
+    using Entry = void(GT4_GAME_ABI*)(uint32_t);
     reinterpret_cast<Entry>(uintptr_t(t->func))(t->arg);
 #endif
     // returning from the entry is ExitThread
@@ -618,8 +631,7 @@ int StartThreadK(int id, uint32_t arg)
     if (t.host)
         CloseHandle(t.host);
     // host stack: generous, the native code's frames are larger than the EE's
-    t.host = CreateThread(nullptr, std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id),
-                          STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    t.host = CreateGameThread(std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id));
     t.hostTid = GetThreadId(t.host);
     MakeReady(t);
     return 0;
@@ -1130,6 +1142,9 @@ int Dispatch(int n, int a0, int a1, int a2, int a3)
 // syscall, so the leak lies between the two calls. GT4_X87_KEEP=1 leaves the stack as it is.
 static void X87SyscallProbe(int number)
 {
+#if defined(_M_X64)
+    (void)number; // x64 code returns floats in SSE registers: nothing to leak
+#else
     static const bool on = GetEnvironmentVariableA("GT4_X87_SYSCALL", nullptr, 0) != 0;
     static const bool keep = GetEnvironmentVariableA("GT4_X87_KEEP", nullptr, 0) != 0;
     if (!on)
@@ -1172,13 +1187,14 @@ static void X87SyscallProbe(int number)
         last = 0;
         __asm emms
     }
+#endif
 }
 
 // COP0 Status as game code reads it (mfc0, src/game/include/gt4port_prelude.h): IE and EIE on in a
 // thread, off while interrupt handlers run
-extern "C" unsigned gt4_cop0_status() { return g_inHandler ? 0 : 0x10001; }
+extern "C" unsigned GT4_GAME_ABI gt4_cop0_status() { return g_inHandler ? 0 : 0x10001; }
 
-extern "C" int gt4_syscall(int number, int a0, int a1, int a2, int a3)
+extern "C" int GT4_GAME_ABI gt4_syscall(int number, int a0, int a1, int a2, int a3)
 {
     X87SyscallProbe(number);
     g_syscallCount[number & 0xFF]++;
@@ -1205,15 +1221,15 @@ extern "C" int gt4_syscall(int number, int a0, int a1, int a2, int a3)
     return r;
 }
 
-extern "C" void gt4_sif_complete(uint32_t fn, uint32_t arg)
+extern "C" void GT4_GAME_ABI gt4_sif_complete(uint32_t fn, uint32_t arg)
 {
     KLock lock;
     g_sifDone.emplace_back(fn, arg);
 }
 
 #if !GT4_SPECII
-extern "C" int func_004AB548(void);   // the game's VIF1 interrupt handler
-extern "C" int func_004AB6D8(int ch); // and its DMA channel one (src/game/runtime/gfx_dma.c)
+extern "C" int GT4_GAME_ABI func_004AB548(void);   // the game's VIF1 interrupt handler
+extern "C" int GT4_GAME_ABI func_004AB6D8(int ch); // and its DMA channel one (src/game/runtime/gfx_dma.c)
 #endif
 // The interrupts a picture's display list stops for: VIF1's (a texture comes next), the GS's and the
 // transfers' ends of VIF1 and the GIF. A race picture has some 170 such stops. With the CPU idle the
@@ -1226,7 +1242,7 @@ extern "C" int func_004AB6D8(int ch); // and its DMA channel one (src/game/runti
 extern "C" volatile unsigned gt4_irq_gfx = 0;
 constexpr uint32_t kGfxIntc = 1u << hal::kIntcGs | 1u << hal::kIntcVif1, kGfxDmac = 1u << 1 | 1u << 2;
 static const bool g_irqPoll = !getenv("GT4_IRQ_POLL") || atoi(getenv("GT4_IRQ_POLL")) != 0;
-extern "C" void gt4_irq_take(void)
+extern "C" void GT4_GAME_ABI gt4_irq_take(void)
 {
     KLock lock;
     if (!g_current || g_inHandler || g_threads[g_current].hostTid != GetCurrentThreadId() || InterruptsOff())
@@ -1529,7 +1545,7 @@ void KernelInit()
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &t.host, 0, FALSE, DUPLICATE_SAME_ACCESS);
     g_threads[t.id] = t;
     g_current = t.id;
-    CloseHandle(CreateThread(nullptr, 0, TimerThread, nullptr, 0, nullptr));
+    CloseHandle(hal::CreateGameThread(1u << 20, TimerThread, nullptr));
     DmacStart();
 }
 
@@ -1553,8 +1569,8 @@ void KernelDescribe()
         {
             // eip, then words on the stack that look like return addresses into the executable
             char line[1400];
-            int n = snprintf(line, sizeof line, "eip %08lX stack", ctx.Eip);
-            const uint32_t* sp = reinterpret_cast<const uint32_t*>(uintptr_t(ctx.Esp));
+            int n = snprintf(line, sizeof line, "eip %08lX stack", DWORD(CtxIp(ctx)));
+            const uint32_t* sp = reinterpret_cast<const uint32_t*>(uintptr_t(CtxSp(ctx)));
             MEMORY_BASIC_INFORMATION mbi;
             VirtualQuery(sp, &mbi, sizeof mbi);
             const uint32_t* top = reinterpret_cast<const uint32_t*>(static_cast<const char*>(mbi.BaseAddress) + mbi.RegionSize);
@@ -1571,5 +1587,33 @@ void KernelDescribe()
         gt4s_describe_host(GetThreadId(t.host));
 #endif
     }
+}
+
+KernelSnapshot GetKernelSnapshot()
+{
+    KernelSnapshot s{};
+    s.vsyncs = g_vsyncs.load(std::memory_order_relaxed);
+    s.clockWaits = uint64_t(std::max(0, g_clockWaits.load(std::memory_order_relaxed)));
+    s.clockHolds = g_clockHoldCount.load(std::memory_order_relaxed);
+    s.dmacPending = DmacPending();
+    KLock lock;
+    s.currentTid = g_current;
+    s.intcMask = g_intcMask;
+    s.pendingIntc = g_pendingIntc;
+    s.semaCount = g_semas.size();
+    s.threads.reserve(g_threads.size());
+    for (const auto& [id, t] : g_threads)
+    {
+        ThreadSnapshot ts{};
+        ts.id = id;
+        ts.status = t.status;
+        ts.priority = t.priority;
+        ts.waitType = t.waitType;
+        ts.waitId = t.waitId;
+        ts.func = t.func;
+        ts.hostTid = t.host ? uint32_t(GetThreadId(t.host)) : 0u;
+        s.threads.push_back(ts);
+    }
+    return s;
 }
 }

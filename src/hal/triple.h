@@ -19,6 +19,7 @@
 //    frames), triple_angle_left / _right (degrees each side screen is turned in; 0: facing the eye).
 #pragma once
 #include <cstdint>
+#include "hal/game_abi.h"
 
 // VR stereo (src/host/xr.h) runs the same way with two views, the eyes (0 left, 1 right): each pass
 // gets its eye's pose on the view (gt4_view_adjust) and its eye's field of view on the projection.
@@ -67,13 +68,13 @@ bool TripleSlotScreens(float out[3][5]);
 extern "C" {
 int gt4_triple_on(void);
 // the frame loop, once a step: how many passes the race is drawn in (0: one, as the PS2)
-int gt4_views(void);
+int GT4_GAME_ABI gt4_views(void);
 // the view (the matrix stack's top after the camera and look) for pass `view`: VR's eye pose on it
-void gt4_view_adjust(float* m, int view);
-int gt4_view_mirror(int view); // whether pass `view` draws the rear-view mirror
+void GT4_GAME_ABI gt4_view_adjust(float* m, int view);
+int GT4_GAME_ABI gt4_view_mirror(int view); // whether pass `view` draws the rear-view mirror
 // the race projection (the matrix stack's top before the screen matrix; PS2 row vectors) mapped to
 // screen `view`'s. gameWide: GT4's widescreen option (its projection is 16:9, else 4:3).
-void gt4_triple_projection(float* p, int view, int gameWide);
+void GT4_GAME_ABI gt4_triple_projection(float* p, int view, int gameWide);
 // the frame loop: screen `view`'s pass is done; first: the pass the VBLANK flipped
-void gt4_triple_shown(int view, int first);
+void GT4_GAME_ABI gt4_triple_shown(int view, int first);
 }

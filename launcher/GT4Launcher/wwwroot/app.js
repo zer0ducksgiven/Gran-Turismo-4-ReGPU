@@ -196,6 +196,11 @@ function render() {
   $("launch").textContent = c.running ? "Running" : "Play"
 
   // graphics page
+  const names = { original: "Original (1×)", original_hd: "Original HD", enhanced: "Enhanced" }
+  const choices = o.profiles.map(p => ({ value: p.profile, name: names[p.profile] }))
+  const match = o.profiles.find(p => Object.entries(p).every(([key, value]) => set[key] === value))
+  if (!match) choices.unshift({ value: "", name: "Custom" })
+  fill($("profile"), choices, match?.profile ?? "")
   fill($("resolution"), o.resolutions.map((r) => ({ value: r, name: res(r) })), set.resolution)
   $("resolution").disabled = set.fullscreen
   for (const b of $("display").children) b.classList.toggle("on", (b.dataset.full === "1") === set.fullscreen)
@@ -212,12 +217,14 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus"]) $(k).classList.toggle("on", !!set[k])
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
   if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
   for (const id of ["telemetryFormat-field", "telemetryTarget-field"]) $(id).classList.toggle("off", !set.telemetry)
   for (const e of document.querySelectorAll(".sslight-only")) e.classList.toggle("off", !set.ssLighting || set.oldRenderer)
   for (const e of document.querySelectorAll(".new-renderer-only")) e.classList.toggle("off", set.oldRenderer)
+  $("game32-row").hidden = !state.checks.has32 // only an install with both builds
+  document.body.classList.toggle("linux", state.platform === "linux")
   if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
   $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
   if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
@@ -233,9 +240,11 @@ function render() {
   $("gt7look").disabled = gt7
   if (document.activeElement !== $("hdrHighlights")) $("hdrHighlights").value = set.hdrHighlights
   $("hdrHighlights-v").textContent = set.hdrHighlights ? `${set.hdrHighlights}x white` : "Off"
+  if (document.activeElement !== $("hdrPaperWhite")) $("hdrPaperWhite").value = set.hdrPaperWhite
+  $("hdrPaperWhite-v").textContent = `${set.hdrPaperWhite} nits`
   const peaks = [0, 400, 600, 800, 1000, 1400, 2000, 4000]
   if (!peaks.includes(set.hdrPeak)) peaks.push(set.hdrPeak)
-  if (document.activeElement !== $("hdrPeak")) fill($("hdrPeak"), peaks.sort((x, y) => x - y).map((p) => ({ value: p, name: p ? p + " nits" : "Auto (as Windows reports)" })), set.hdrPeak)
+  if (document.activeElement !== $("hdrPeak")) fill($("hdrPeak"), peaks.sort((x, y) => x - y).map((p) => ({ value: p, name: p ? p + " nits" : "Auto (as the system reports)" })), set.hdrPeak)
   $("frameInterpolation").disabled = free
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
@@ -293,7 +302,11 @@ function renderUpdate() {
   $("update-badge").hidden = !(u && u.available)
   const us = $("update-state")
   if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
-  else if (u.available) { us.textContent = `Version ${u.latest} is available.`; us.className = "update-state new" }
+  else if (u.available) {
+    // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
+    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+    us.className = "update-state new"
+  }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
   $("update-apply").disabled = !(u && u.available && u.hasPatch) || (state && state.checks.running)
   $("update-apply").textContent = u && u.patchBytes ? `Download & install (${size(u.patchBytes)})` : "Download & install"
@@ -340,7 +353,13 @@ function change(patch) {
   Object.assign(state.settings, patch)
   render()
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => guarded(async () => { state = await call("save", state.settings); render() }), 250)
+  // (saveTimer stays set until the save is answered: the 5 s refresh leaves the settings alone meanwhile, or it
+  // put the old value back, as the FM2 launcher found on Linux)
+  saveTimer = setTimeout(() => guarded(async () => { try { state = await call("save", state.settings); render() } finally { saveTimer = 0 } }), 250)
+}
+$("profile").onchange = (e) => {
+  const preset = state.options.profiles.find(p => p.profile === e.target.value)
+  if (preset) change(preset)
 }
 $("resolution").onchange = (e) => change({ resolution: e.target.value })
 $("aspect").onchange = (e) => change({ aspect: e.target.value })
@@ -359,12 +378,13 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 $("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
 $("paintCoat").oninput = (e) => change({ paintCoat: +e.target.value })
 $("hdrHighlights").oninput = (e) => change({ hdrHighlights: +e.target.value })
+$("hdrPaperWhite").oninput = (e) => change({ hdrPaperWhite: +e.target.value })
 $("vibrance").oninput = (e) => change({ vibrance: +e.target.value })
 $("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
 $("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
@@ -420,7 +440,7 @@ $("launch").onclick = () => guarded(async () => {
   status.className = "status"
   status.textContent = "Starting…"
   try {
-    clearTimeout(saveTimer)
+    clearTimeout(saveTimer); saveTimer = 0
     await call("launch", { settings: state.settings })
     status.className = "status done"
     status.textContent = "Game started."
@@ -445,7 +465,7 @@ $("open-log").onclick = () => guarded(() => call("log"))
 async function loadReport() {
   const r = await call("report.preview")
   const s = r.system
-  $("bug-system").textContent = "Also sent: the game version, " + [s.os, s.gpu, s.driver && "driver " + s.driver].filter(Boolean).join(", ") + "."
+  $("bug-system").textContent = "Also sent: " + ["the game version", s.os, s.gpu, s.driver && "driver " + s.driver].filter(Boolean).join(", ") + "."
   const log = r.log
   // the end matters most (where it went wrong); the whole log (up to 4 MB) is sent
   $("log-preview").textContent = log ? (log.length > 60000 ? "…\n" + log.slice(-60000) : log) : "No gt4.log yet: it's written when the game runs."
@@ -614,7 +634,7 @@ async function loadSaves() {
   await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
 }
 function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
-function specCard(x) { return (x.specii || (x.speciiActive && !x.active)) && !x.gt4 }
+function specCard(x) { return !(state && state.platform === "linux") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
 const CHEATS = { "cheat-money": "money", "cheat-licenses": "licenses", "cheat-arcade": "arcade" }
 function cheatsOn(x) { return !!x.cheats && Object.values(CHEATS).some((k) => x.cheats[k]) }
 function when(d) { return d ? new Date(d).toLocaleString() : "never" }
@@ -907,7 +927,7 @@ $("sp-launch").onclick = () => guarded(async () => {
   $("sp-progress").querySelector(".bar").style.width = "0%"
   if (spec && spec.game === "download") $("sp-progress").classList.add("on")
   try {
-    clearTimeout(saveTimer)
+    clearTimeout(saveTimer); saveTimer = 0
     await call("specii.launch", { settings: state.settings })
     status.className = "status done"
     status.textContent = "Spec II started."
@@ -947,10 +967,13 @@ $("about").addEventListener("click", (e) => {
 })
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true } })
 
-const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
-if (startTab) startTab.click()
+// (once every script is in: wheelmap.js, after this one, has the Wheel tab's wheelTab)
+document.addEventListener("DOMContentLoaded", () => {
+  const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
+  if (startTab) startTab.click()
+})
 refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
-  if (document.hidden || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
+  if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
   if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
 }, 5000)

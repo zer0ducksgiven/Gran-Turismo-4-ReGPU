@@ -4,6 +4,7 @@
 // once. A controller in port 0 is fed from the keyboard (KeyboardButtons has the key map) and an
 // XInput controller (XInputPad: Xbox-style pads, the PS2 layout position for position) or a
 // PlayStation one (host/ps_pad.h).
+#include "hal/game_abi.h"
 #include <windows.h>
 #include <xinput.h>
 
@@ -25,6 +26,7 @@
 #include "chase_camera.h"
 #include "pause_menu.h"
 #include "triple.h"
+#include "host/automation.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
@@ -221,8 +223,10 @@ void ScriptedMouse()
 
 // GT4_INPUT also takes time:text=CHARS: types the characters one per 0.15 s from that time, as
 // key events with the character as the key id (as a USB keyboard's would be)
-extern "C" int gt4_scripted_char()
+extern "C" int GT4_GAME_ABI gt4_scripted_char()
 {
+    if (const int autoCh = host::AutomationTakeChar())
+        return autoCh;
     struct Typed { double at; int ch; };
     static std::vector<Typed> typed = [] {
         std::vector<Typed> v;
@@ -256,7 +260,7 @@ extern "C" int gt4_scripted_char()
 // The menu shows a horizontal list with the focus (src/game/runtime/ui_natives.c reports it every
 // frame it draws one): the wheel then steps it left/right. Lapses when no such list is drawn.
 std::atomic<double> g_wheelHorizontalAt{ -1.0 };
-extern "C" void gt4_mouse_wheel_horizontal(int on)
+extern "C" void GT4_GAME_ABI gt4_mouse_wheel_horizontal(int on)
 {
     g_wheelHorizontalAt = on ? ScriptNow() : -1.0;
 }
@@ -310,7 +314,7 @@ uint16_t WheelButtons()
 
 // The entry list's step this frame: -1 up, +1 down, 0 none. L1 / R1 and the right stick up / down
 // (each press or push, then every 0.1 s after 0.4 s held) and the wheel's notches.
-extern "C" int gt4_pad_list_scroll(void)
+extern "C" int GT4_GAME_ABI gt4_pad_list_scroll(void)
 {
     const double now = ScriptNow();
     g_listAt = now;
@@ -343,7 +347,7 @@ extern "C" int gt4_pad_list_scroll(void)
 
 // The same for the Extended Grid's results table after the finish line (src/game/runtime/results_list.c),
 // with the car still on the track: the game sees none of those buttons then.
-extern "C" int gt4_pad_results_scroll(void)
+extern "C" int GT4_GAME_ABI gt4_pad_results_scroll(void)
 {
     g_resultsAt = ScriptNow();
     return gt4_pad_list_scroll();
@@ -357,7 +361,7 @@ std::atomic<double> g_crossTapFrom{ -1.0 };
 // a driven race keep coming (one within the last 8 game frames); its pause menu and everything
 // else get the menu keys.
 std::atomic<double> g_drivenAt{ -1.0 };
-extern "C" void gt4_pad_race_step(int mode)
+extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
 {
     static int last = -2;
     if (mode != last)
@@ -367,6 +371,7 @@ extern "C" void gt4_pad_race_step(int mode)
     }
     if (mode >= 0 && mode < 2)
         g_drivenAt = hal::FrameSeconds();
+    host::AutomationNoteRaceStepMode(mode, mode >= 0 && mode < 2);
 }
 bool Driving()
 {
@@ -717,7 +722,7 @@ struct RumbleOff
 
 // func_0043CF90's override: whether pressures count linearly over their whole range (1, the
 // default: PC triggers) or as on the PS2, full at a fifth to a third of it (GT4_PS2_PRESSURE=1)
-extern "C" int gt4_pad_pressure_linear(void)
+extern "C" int GT4_GAME_ABI gt4_pad_pressure_linear(void)
 {
     static const int linear = [] {
         const char* e = getenv("GT4_PS2_PRESSURE");
@@ -968,6 +973,31 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+    // Live automation pad override (host/automation.h): works unfocused, hidden, or headless.
+    uint16_t autoButtons = 0;
+    uint8_t autoSticks[4] = { 0x80, 0x80, 0x80, 0x80 };
+    uint8_t autoL2 = 0, autoR2 = 0;
+    bool autoReplace = false;
+    const bool hasAutoPad = (socket == 0) && host::AutomationPadOverride(autoButtons, autoSticks, autoL2, autoR2, autoReplace);
+    if (hasAutoPad)
+    {
+        if (autoReplace)
+        {
+            pressed = autoButtons;
+            memcpy(sticks, autoSticks, 4);
+            pad.l2 = autoL2;
+            pad.r2 = autoR2;
+        }
+        else
+        {
+            pressed |= autoButtons;
+            for (int axis = 0; axis < 4; axis++)
+                if (autoSticks[axis] != 0x80)
+                    sticks[axis] = autoSticks[axis];
+            if (autoL2) pad.l2 = autoL2;
+            if (autoR2) pad.r2 = autoR2;
+        }
+    }
     if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
@@ -1004,7 +1034,9 @@ void WriteReport(uint32_t socket)
     {
         const int bit = kPressureBits[k];
         uint8_t v = (pressed >> bit) & 1 ? 0xFF : 0x00;
-        if (padIn && !((others >> bit) & 1) && (bit == 8 || bit == 9))
+        if (hasAutoPad && (bit == 8 || bit == 9) && (bit == 8 ? autoL2 : autoR2))
+            v = bit == 8 ? autoL2 : autoR2;
+        else if (padIn && !((others >> bit) & 1) && (bit == 8 || bit == 9))
             v = bit == 8 ? pad.l2 : pad.r2;
         payload[6 + k] = v;
     }
@@ -1086,6 +1118,13 @@ int Port1(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
 }
 }
 
+// Driving(), for other threads (the presenter), and quietly
+bool DrivingNow()
+{
+    const double at = g_drivenAt;
+    return at >= 0 && hal::FrameSeconds() < at + 8 / 59.94;
+}
+
 // the wheel's keyboard bindings in scripted runs (src/host/wheel.cpp)
 bool gt4_scripted_key(int vk) { return ScriptedKey(vk); }
 
@@ -1107,13 +1146,13 @@ void PadStop()
 }
 
 // What a pad's L2 and R2 do in GT4's controller set-up (func_0043CF90's override): 4 accelerate, 5 brake
-extern "C" void gt4_pad_trigger_use(int l2, int r2) { g_triggerUse = uint32_t((l2 & 0xFF) << 8 | (r2 & 0xFF)); }
+extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse = uint32_t((l2 & 0xFF) << 8 | (r2 & 0xFF)); }
 
 // The player's car this simulation step (src/game/runtime/pad_feel.c): m/s, and 0..1 the ABS at work and
 // the driven wheels' slip. Both flicker from step to step at the limit, and every start of an effect moves
 // the trigger, so the finger gets them eased: the ABS at once, gone in 0.15 s; the slip in over 0.1 s, out
 // over 0.25 s, held for 0.3 s once begun.
-extern "C" void gt4_pad_feel(float speed, float abs, float traction)
+extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction)
 {
     constexpr float dt = 1 / 60.0f, kFloor = 0.125f;
     static float a = 0, t = 0, hold = 0;
@@ -1134,7 +1173,7 @@ extern "C" void gt4_pad_feel(float speed, float abs, float traction)
 }
 
 // GT4's DualShock 2 motors (func_0043D520): on: the Options' Vibration; small on/off, big 0-255
-extern "C" void gt4_pad_rumble(int on, int small, int big)
+extern "C" void GT4_GAME_ABI gt4_pad_rumble(int on, int small, int big)
 {
     const uint32_t m = uint32_t((on ? 1 : 0) << 16 | (small ? 1 : 0) << 8 | (big & 0xFF));
     static const bool logged = getenv("GT4_RUMBLE_LOG") != nullptr; // test runs: each change
@@ -1144,7 +1183,7 @@ extern "C" void gt4_pad_rumble(int on, int small, int big)
     g_rumbleAt = GetTickCount64();
 }
 
-extern "C" void gt4_pad_tap_cross()
+extern "C" void GT4_GAME_ABI gt4_pad_tap_cross()
 {
     g_crossTapFrom = ScriptNow();
 }

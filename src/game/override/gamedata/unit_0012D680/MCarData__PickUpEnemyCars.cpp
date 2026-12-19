@@ -138,7 +138,22 @@ static s32 g_extraColour[GT4_GRID_MAX];
 static s32 g_extraCount;
 /* GT4 port: grid > 6 cars: forget the last Arcade race's picks (a GT-mode event race picks its own) */
 extern "C" void gt4_grid_extra_reset(void) { g_extraCount = 0; }
+extern "C" char *getenv(const char *);
+extern "C" void gt4_dbg(const char *, ...);
+/* GT4_GRID_TEST_CARS=code,code,...: those cars for the extra entries when no Arcade script picked any
+   (a test aid: GT4_DIRECT_RACE skips the pre-race script, so every extra car would be its default enemy) */
+static void test_cars(void) {
+    const char *e = g_extraCount ? 0 : getenv("GT4_GRID_TEST_CARS");
+    for (; e && *e && g_extraCount < GT4_GRID_MAX; g_extraCount++) {
+        int n = 0;
+        while (*e && *e != ',' && n < 63) g_extraLabel[g_extraCount][n++] = *e++;
+        g_extraLabel[g_extraCount][n] = 0;
+        g_extraColour[g_extraCount] = 0;
+        if (*e == ',') e++;
+    }
+}
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour) {
+    test_cars();
     if (k < 0 || k >= g_extraCount) return 0;
     *label = g_extraLabel[k];
     *colour = g_extraColour[k];
@@ -240,6 +255,8 @@ extern "C" void MCarData__PickUpEnemyCars(s32 *arg0, s32 argc, VObj **args) {
                 g_extraCount = k + 1;
             }
         }
+        if (g_extraCount > 0)
+            gt4_dbg("grid: %d extra rivals picked from %d cars (first %s)", g_extraCount, kept, g_extraLabel[0]);
         for (s32 i = 0; i < count; ++i) {
             func_00444190(work.record);
             func_004443A8(work.record, entries[indices[i]].label);

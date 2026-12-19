@@ -16,17 +16,22 @@ extern "C" void func_003C0F40(void *,float,float);
 extern "C" int RaceBase__updateReplayEndingFrames(void *);
 extern "C" int gt4port_hfr_steps; /* startup func_001016E8 */
 extern "C" unsigned gt4port_hfr_serial;
+extern "C" int gt4port_hfr_between; /* startup func_001016E8: a later picture of the step is being drawn */
 extern "C" void gt4_pad_race_step(int mode); /* port: hal/iop_pad.cpp (the PC driving keys) */
 extern "C" void gt4_phys_trace(const void *conductor,unsigned frame); /* port: hal/phys_trace.cpp (GT4_PHYS_TRACE) */
 extern "C" void gt4_telemetry_step(char *conductor,unsigned step,int runMode); /* port: runtime/telemetry.c (SimHub) */
+extern "C" void gt4_presence_step(char *conductor,char *race,unsigned step,int runMode); /* port: the same (Discord's status) */
 extern "C" void gt4_pad_feel_step(void *conductor); /* port: runtime/pad_feel.c (a DualSense's triggers) */
 extern "C" void gt4_phys_time(int end); /* port: the same (the step's cost) */
 extern "C" int gt4_phys_probe_begin(const void *conductor,unsigned frame); /* port: the same (GT4_PHYS_PROBE) */
 extern "C" void gt4_phys_probe_mid(void *conductor);
 extern "C" void gt4_phys_probe_end(const void *conductor,unsigned frame);
+extern "C" void gt4_auto_race_pre_step(char *raceBase,char *conductor,char *race,unsigned step,int runMode);
+extern "C" void gt4_auto_race_post_step(char *raceBase,char *conductor,char *race,unsigned step,int runMode);
 static inline char *get(char *s,int off,int a) { R *e=(R *)(F(s,char *,0x64)+off); return e->fn(s+e->delta,a); }
 static inline bool exceeds(int n,int limit) { return n>limit; }
 extern "C" void RaceBase__updateRace(char *s) {
+ if(gt4port_hfr_between) return; /* port: one step a frame, however many pictures (a replay behind a menu steps from its drawing) */
  char *race=F(s,char *,0x6c);
  char *input=get(s,0xd0,0);
  gt4_pad_race_step(F(s,int,0xd48)==0 ? F(s,int,0xcc8) : -1); /* port: the race runs (its mode), or -1 */
@@ -39,6 +44,7 @@ extern "C" void RaceBase__updateRace(char *s) {
   float dt=0x1.11111p-6f;
   gt4port_hfr_steps++; /* port: a simulation step this frame (the high frame rate loop interpolates only then) */
   gt4port_hfr_serial++; /* port: and its number (race func_0033EAB8's camera) */
+  gt4_auto_race_pre_step(s,F(s,char *,0x70),race,gt4port_hfr_serial,F(s,int,0xcc8));
   func_00394D80(F(F(s,char *,0x6c),void *,0x80),dt);
   char *a=F(F(F(s,char *,0x6c),char *,0x80),char *,4);
   DynamicsConductor__Update(F(a,void *,0x80),a);
@@ -53,7 +59,9 @@ extern "C" void RaceBase__updateRace(char *s) {
   gt4_phys_time(1);
   }
   gt4_phys_trace(F(s,void *,0x70),gt4port_hfr_serial);
+  gt4_auto_race_post_step(s,F(s,char *,0x70),race,gt4port_hfr_serial,F(s,int,0xcc8));
   gt4_telemetry_step(F(s,char *,0x70),gt4port_hfr_serial,F(s,int,0xcc8));
+  gt4_presence_step(F(s,char *,0x70),F(s,char *,0x6C),gt4port_hfr_serial,F(s,int,0xcc8));
   if((unsigned)F(s,int,0xcc8)<2) gt4_pad_feel_step(F(s,void *,0x70)); /* port: driven, not a replay */
   VF *ef=(VF *)(F(s,char *,0x64)+0x158); ef->fn(s+ef->delta,dt);
   RaceDisplayLapDiffEvent__structor_2(race);
