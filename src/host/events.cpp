@@ -94,8 +94,16 @@ extern "C" void gt4_event(const char* tag, const char* a, const char* b)
 }
 // a race about to load, and later its start (run mode 0, 1 with the B-Spec driver) or replay (2, 3), with the
 // cars' codes
+static char g_raceCourse[64];
+// Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
+// drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
+extern "C" int gt4_course_cannot_roll(void)
+{
+    return !strcmp(g_raceCourse, "tt_valencia");
+}
 extern "C" void gt4_event_race(const char* course, const char* event, int cars)
 {
+    snprintf(g_raceCourse, sizeof g_raceCourse, "%s", course ? course : "");
     Event("race", "loading: course %s, event %s, %d cars", course ? course : "?", event ? event : "?", cars);
 }
 extern "C" void gt4_event_cars(int mode, int cars, const char* codes)
