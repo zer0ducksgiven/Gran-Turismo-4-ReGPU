@@ -416,6 +416,9 @@ void PlaceFiles();
 // Is path (as the game asks for it) a file of the mods'? Where it is, from the volume's first file page, and its size.
 extern "C" int gt4_mod_file(const char* path, unsigned* page, unsigned* size)
 {
+    static const bool logged = getenv("GT4_VOL_LOG") != nullptr; // test runs: every volume file the game looks up
+    if (logged)
+        Log("vol: %s", path);
     if (g_added.empty())
         return 0;
     while (*path == '/') path++;
@@ -728,7 +731,24 @@ void PlaceFiles()
         CloseHandle(h);
         return Unpacked(std::move(d));
     });
+    const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :
+        std::vector<std::pair<std::string, std::string>>{};
     guard.lock();
+    unsigned carFiles = 0;
+    for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
+    {
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/");
+        if (g_added.count(Lower(path)) || (!own && known.count(Lower(path))))
+            continue;
+        std::vector<uint8_t> d = SpecIIFileLocked(theirs.c_str());
+        if (d.empty())
+            continue;
+        const size_t bytes = d.size();
+        AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
+        carFiles++;
+    }
+    if (!specIICars.empty())
+        Log("Spec II image: %u files for its cars", carFiles);
     if (wanted.empty() && own.empty())
         return;
     for (const auto& [path, w] : wanted)

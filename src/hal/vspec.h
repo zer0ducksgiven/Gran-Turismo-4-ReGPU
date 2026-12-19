@@ -30,6 +30,8 @@ std::vector<VspecVolumeFile> VspecVolume(const std::function<std::vector<uint8_t
 // The disc's own table ("RACE"): its names' keys, its rows by key. False when it did not read
 bool VspecNames(const char* table, std::map<std::string, uint32_t>& names);
 bool VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows);
+// Spec II's cars' files (the user's image): { the path the game asks for, the path in the image }
+std::vector<std::pair<std::string, std::string>> VspecSpecIIFiles();
 // The key a new row of that name gets
 uint32_t VspecNewKey(const std::string& name);
 // The metres of a lap of a tarmac circuit for six cars (src/hal/vspec_tracks.cpp), 0 when it is not one of them

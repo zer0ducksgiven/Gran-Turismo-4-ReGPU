@@ -68,3 +68,18 @@ whole 3.6 GB image, so start-up stays at about 70 ms. Code: `src/hal/disc_volume
 
 Tested: a direct race, and Synthesizer -> Change Course -> World Circuits (R1 to the end) -> Valencia -> race.
 The photo on the course screen is Spec II's Arcade picture, so it is framed differently from GT4's own.
+
+**3. The cars (2026-12-19).** With Vspec on and the image set, the ten cars Spec II has and retail has not:
+Peugeot 206 WRC '99 and 905 Evo 1 '92, Hyundai Click Type-R '04, Tuscani and Tiburon Turbulence, FPV GT (no
+stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall Astra race car
+(`kSpecIICars` in `src/hal/vspec.cpp`).
+- Their rows in every car and part table (576 rows) are Spec II's own, with Spec II's keys: none is one of the
+  disc's, and every table has the same row size in both. Spec II's text files are numbered differently, so the
+  texts in ENGINE (+0x00..+0x14) and CAR_NAME are renumbered as Vspec's own; their paints (VARIATIONamerican) too.
+- The files they need are served from the image: models, wheels, pictures, their `specdb/.../CARS/` file (two of
+  those keys have an unused retail file, which theirs replaces), engine sounds. Retail's sound needs a `normal0`
+  layer that Spec II's own sounds have as exhaust layers: the first of normal0, exh0..3 or the engine is served.
+- GENERIC_CAR +0x14 = 2 (roof always down, the MX-5) is Spec II's own: retail loaded its open model as well and ran
+  out of car places. Set to 1; the MX-5 still races with its roof down.
+- At their makers' new cars (`SellSpecII` in `src/hal/vspec_script.cpp`); Vauxhall's after the Calibra.
+- Tested: each car in a direct race at Tsukuba; the Primera on sale at Nissan's with its price, logo and specs.

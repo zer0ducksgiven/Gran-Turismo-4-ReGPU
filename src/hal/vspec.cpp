@@ -431,6 +431,7 @@ struct Edit
     uint32_t key = 0;               // a new row's own key (+name=key), else one made from its name
     std::vector<Set> sets;
     bool car = false; // one of the car changes, which old replays must not have
+    std::vector<Bytes> rows; // a new row whole (several for VARIATION): Spec II's cars, from the user's image
 };
 
 std::vector<std::string> Words(const std::string& line)
@@ -575,6 +576,168 @@ const HiddenCar* Hidden(const State& s, uint32_t car)
     return nullptr;
 }
 
+// Spec II's cars that retail GT4 has not (docs/SPECII-ASSETS.md), from the user's own image: their rows in every table, with
+// Spec II's keys (none is one of the disc's), texts renumbered as ours (Spec II's text files are not the disc's)
+constexpr const char* kSpecIICars[] = { "_206_wrc_99", "_905b_evo1_92", "click_r_04", "fpv_gt_no_stripe_04", "lexus_is200_gt1_race_04",
+    "mx5_gms_05", "primera_20te_90", "tascani_ccs_03", "tiburon_turbulence_99", "vauxhall_astra_race_00" };
+constexpr const char* kSpecIICarTables[] = { "GENERIC_CAR", "CAR_NAME_american", "CAR_VARIATION_american", "ARCADEINFO_NORMAL", "BRAKE",
+    "BRAKECONTROLLER", "CHASSIS", "CLUTCH", "COMPUTER", "DEFAULT_PARAM", "DEFAULT_PARTS", "DRIVETRAIN", "ENEMY_CARS", "ENGINE",
+    "ENGINEBALANCE", "FLYWHEEL", "FRONTTIRE", "GEAR", "LIGHTWEIGHT", "LSD", "MUFFLER", "NATUNE", "NOS", "PORTPOLISH", "PROPELLERSHAFT",
+    "RACINGMODIFY", "REARTIRE", "SUPERCHARGER", "SUSPENSION", "TURBINEKIT" };
+constexpr char kSpecIIDir[] = "specdb/GT4_PREMIUM_US2560/";
+bool SpecIICar(const std::string& name)
+{
+    for (const char* c : kSpecIICars)
+    {
+        const std::string car = c;
+        const size_t at = name.find(car);
+        if (at != std::string::npos && (at == 0 || name[at - 1] == '_') && (at + car.size() == name.size() || name[at + car.size()] == '_'))
+            return true;
+    }
+    return false;
+}
+// a text file's texts (UnistrDB, american_StrDB): GTST, how many at +4, their offsets at 16, each a u16 length and the text
+std::vector<std::string> ReadTexts(const Bytes& d)
+{
+    std::vector<std::string> out;
+    if (d.size() < 16 || memcmp(d.data(), "GTST", 4))
+        return out;
+    const uint32_t n = U32(&d[4]);
+    const size_t base = 16 + size_t(n) * 4;
+    for (uint32_t i = 0; i < n && base <= d.size(); i++)
+    {
+        const size_t at = base + U32(&d[16 + i * 4]);
+        if (at + 2 > d.size())
+            break;
+        const size_t len = std::min<size_t>(d[at] | d[at + 1] << 8, d.size() - at - 2);
+        out.emplace_back(reinterpret_cast<const char*>(&d[at + 2]), strnlen(reinterpret_cast<const char*>(&d[at + 2]), len));
+    }
+    return out;
+}
+std::vector<Edit> g_specIIFiles; // (the files' list: table "file", name the path, rows[0] Spec II's path)
+void SpecIICars(std::vector<Edit>& edits)
+{
+    const std::vector<std::string> unistr = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "UnistrDB.sdb").c_str())),
+        strs = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "american_StrDB.sdb").c_str()));
+    const auto text = [](const std::vector<std::string>& in, uint32_t i) {
+        std::string t = i < in.size() ? in[i] : "";
+        std::replace(t.begin(), t.end(), '\'', '`'); // (GT4's own car names have this one)
+        return TextNumber(t.c_str());
+    };
+    const auto table = [](const char* name, Names& names, Table& t, bool list = false) {
+        const Bytes i = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".idi").c_str()), d = hal::SpecIIFile((std::string(kSpecIIDir) + name + ".dbt").c_str());
+        return ReadNames(i.data(), i.size(), names) && ReadTable(d.data(), d.size(), t, list);
+    };
+    std::set<uint32_t> variations;
+    std::set<uint16_t> sounds;
+    unsigned rows = 0;
+    for (const char* name : kSpecIICarTables)
+    {
+        Names names;
+        Table t;
+        if (!table(name, names, t))
+        {
+            Log("Spec II image: no table %s", name);
+            continue;
+        }
+        for (const auto& [n, key] : names)
+            if (const auto r = t.rows.find(key); SpecIICar(n) && r != t.rows.end())
+            {
+                Bytes b = r->second;
+                const std::string tn = name;
+                if (tn == "ENGINE" && b.size() >= 0x1A) // six texts (layout, valves, ...), then the engine sound's number
+                {
+                    for (int o = 0; o < 0x18; o += 4)
+                    {
+                        const uint32_t v = text(unistr, U32(&b[o]));
+                        memcpy(&b[o], &v, 4);
+                    }
+                    sounds.insert(uint16_t(b[0x18] | b[0x19] << 8));
+                }
+                else if (tn == "CAR_NAME_american" && b.size() >= 12)
+                    for (int o = 0; o < 12; o += 4)
+                    {
+                        const uint32_t v = text(strs, U32(&b[o]));
+                        memcpy(&b[o], &v, 4);
+                    }
+                else if (tn == "GENERIC_CAR" && b.size() > 0x14 && b[0x14] == 2) // roof always down: Spec II's own (the
+                    b[0x14] = 1;                                            // open model as well filled retail's car places)
+                else if (tn == "CAR_VARIATION_american" && b.size() >= 4)
+                    variations.insert(U32(&b[0]));
+                Edit e;
+                e.table = name, e.name = n, e.key = key;
+                e.rows.push_back(std::move(b));
+                edits.push_back(std::move(e)), rows++;
+            }
+    }
+    // their paints (a row each: the model, its number, the model, the paint's name), unless the disc has them under that key
+    Names names, disc;
+    Table t;
+    const Bytes discNames = hal::DiscVolumeFile((kDir + std::string("VARIATIONamerican.idi")).c_str());
+    std::set<std::string> models;
+    if (table("VARIATIONamerican", names, t, true) && ReadNames(discNames.data(), discNames.size(), disc))
+        for (const auto& [n, key] : names)
+        {
+            if (!variations.count(key))
+                continue;
+            if (disc.count(n))
+            {
+                if (disc.at(n) != key)
+                    Log("Spec II image: paints %s are %08X on the disc, %08X in Spec II", n.c_str(), unsigned(disc.at(n)), unsigned(key));
+                continue;
+            }
+            Edit e;
+            e.table = "VARIATIONamerican", e.name = n, e.key = key;
+            for (const auto& [k, row] : t.list)
+                if (k == key && row.size() >= 16)
+                {
+                    Bytes b = row;
+                    const uint32_t model = text(strs, U32(&b[0])), paint = text(strs, U32(&b[12]));
+                    models.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
+                    memcpy(&b[0], &model, 4), memcpy(&b[8], &model, 4), memcpy(&b[12], &paint, 4);
+                    e.rows.push_back(std::move(b));
+                }
+            if (!e.rows.empty())
+                edits.push_back(std::move(e));
+        }
+    // the files they need: models, wheels, pictures, the per-car files, engine sounds
+    const auto file = [](const std::string& ours, const std::string& theirs) {
+        Edit e;
+        e.table = "file", e.name = ours;
+        e.rows.push_back(Bytes(theirs.begin(), theirs.end()));
+        g_specIIFiles.push_back(std::move(e));
+    };
+    for (const std::string& m : models)
+        for (const char* f : { "car/lod/", "car/menu/", "car/open/", "wheel/lod/", "wheel/menu/" })
+        {
+            file(f + m, f + m);
+            if (!strcmp(f, "car/lod/") || !strcmp(f, "car/open/"))
+                file(f + m + ".pat", f + m + ".pat");
+        }
+    Names cars;
+    const Bytes carNames = hal::SpecIIFile((std::string(kSpecIIDir) + "GENERIC_CAR.idi").c_str());
+    if (ReadNames(carNames.data(), carNames.size(), cars))
+        for (const char* c : kSpecIICars)
+            if (const auto k = cars.find(c); k != cars.end())
+            {
+                char id[17];
+                snprintf(id, sizeof id, "%016X", unsigned(k->second));
+                file(std::string(kDir) + "CARS/" + id, std::string(kSpecIIDir) + "CARS/" + id);
+                for (const char* f : { "piece/car_logo/", "piece/car_logo2/", "piece/car_mini/", "piece/car_pict/" })
+                    file(f + std::string(c) + ".img", f + std::string(c) + ".img");
+            }
+    for (const uint16_t n : sounds)
+    {
+        char id[8];
+        snprintf(id, sizeof id, "%05u", unsigned(n));
+        file(std::string("sound/engine/") + id, std::string("carsound/engine/") + id);
+        // retail's sound needs the second layer as well: Spec II's own sounds have exhaust layers there instead, the same format
+        for (const char* layer : { "normal0", "exh0", "exh1", "exh2", "exh3", "engine" }) // (the first there is used)
+            file(std::string("sound/normal0/") + id, std::string("carsound/") + layer + "/" + id);
+    }
+    Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
+}
+
 const State& Get()
 {
     static const State state = [] {
@@ -622,6 +785,8 @@ const State& Get()
         if (hal::VspecOn() && hal::SpecIIOn()) // the user's Spec II image (docs/SPECII-ASSETS.md): its course's row, Spec II's key
             Parse(std::string("COURSE +") + kSpecIICourse + "=" + std::to_string(kSpecIICourseKey) + " from tsukuba @0x00:u32=" + std::to_string(TextNumber(kSpecIICourse)) +
                 " @0x14:u8=0\n", "Spec II's course", s.edits); // (+0x00: its files' name)
+        if (hal::VspecOn() && hal::SpecIIOn())
+            SpecIICars(s.edits);
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
@@ -634,6 +799,14 @@ const State& Get()
                 const Bytes d = hal::DiscVolumeFile((kDir + e.table + ".idi").c_str());
                 if (!ReadNames(d.data(), d.size(), names))
                     Log("vspec: no names for table %s", e.table.c_str());
+            }
+            if (!e.rows.empty()) // whole rows: Spec II's, with their keys
+            {
+                for (const auto& n : names)
+                    if (n.second == e.key && n.first != e.name)
+                        Log("vspec: %s and %s share key %08X", n.first.c_str(), e.name.c_str(), unsigned(e.key));
+                names[e.name] = e.key;
+                continue;
             }
             if (e.from.empty())
                 continue;
@@ -684,6 +857,15 @@ std::map<uint64_t, std::vector<Set>> g_discCars;
 uint32_t CarTable(const std::string& t) { return t == "CHASSIS" ? 6 : t == "RACINGMODIFY" ? 7 : t == "DRIVETRAIN" ? 10 : t == "ENGINE" ? 12 : 0; }
 }
 
+std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
+{
+    std::lock_guard guard(g_lock);
+    Get();
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Edit& e : g_specIIFiles)
+        out.emplace_back(e.name, std::string(e.rows[0].begin(), e.rows[0].end()));
+    return out;
+}
 uint32_t hal::VspecNewKey(const std::string& name)
 {
     uint32_t key = 0x40000000; // far above the disc's own, so that a save keeps meaning the same row
@@ -1082,6 +1264,11 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
                             memcpy(&b[0x24], &p.color, 4);
                             added.emplace_back(car.first, std::move(b));
                         }
+        for (const Edit& e : s.edits)
+            if (e.table == table && !e.rows.empty() && std::none_of(t.list.begin(), t.list.end(), [&](const auto& r) { return r.first == e.key; }))
+                for (const Bytes& b : e.rows)
+                    if (b.size() == t.size)
+                        added.emplace_back(e.key, b);
         t.list.insert(t.list.end(), added.begin(), added.end());
         // the game searches by key, and a mod's new cars have keys among ours
         std::stable_sort(t.list.begin(), t.list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -1099,6 +1286,12 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     {
         if (e.table != table)
             continue;
+        if (!e.rows.empty())
+        {
+            if (!t.rows.count(e.key) && e.rows[0].size() == t.size)
+                t.rows[e.key] = e.rows[0], done++, added++;
+            continue;
+        }
         uint32_t key = 0, from = 0;
         bool ok = KeyOf(s, table, e.name, key);
         if (ok && !e.from.empty())

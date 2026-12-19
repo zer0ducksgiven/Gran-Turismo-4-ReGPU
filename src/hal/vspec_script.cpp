@@ -399,6 +399,25 @@ bool SellHidden(std::string& d)
         Sell(d, "toyota", "altezza_rs200_98") && Sell(d, "toyota", "altezza_as200_98") && Sell(d, "toyota", "altezza_gita_as300_01") &&
         Sell(d, "hyundai", "coupe_27_v6_01", "tiburon_gt_v6_01") && Sell(d, "mini", "mini_cooper_13i_98", "mini_cooper_s_02");
 }
+// Spec II's cars (from the user's own image, vspec.cpp) at their makers', when there is one
+bool SellSpecII(std::string& d)
+{
+    if (!hal::SpecIIOn())
+        return true;
+    bool ok = true;
+    const auto sell = [&](const char* maker, const char* car, const char* after = nullptr, bool classic = false) {
+        if (!Sell(d, maker, car, after, classic))
+            Log("vspec: no place for %s at %s's", car, maker), ok = false;
+    };
+    sell("hyundai", "click_r_04"), sell("hyundai", "tascani_ccs_03"), sell("hyundai", "tiburon_turbulence_99");
+    sell("fpv", "fpv_gt_no_stripe_04", "fpv_gt_04");
+    sell("lexus", "lexus_is200_gt1_race_04");
+    sell("mazda", "mx5_gms_05");
+    sell("nissan", "primera_20te_90");
+    sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99"), sell("peugeot", "_905b_evo1_92");
+    sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_calibra_race_94");
+    return ok;
+}
 // Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
 bool Vauxhall(std::string& d)
 {
@@ -3911,6 +3930,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
     { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden },
     { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall },
+    { "projects/gtmode/US_carlist.adc", "Spec II's cars at their makers'", SellSpecII },
     { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes },
     { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes },
 };
