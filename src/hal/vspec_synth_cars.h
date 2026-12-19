@@ -790,6 +790,7 @@ inline constexpr SynthCourse kSynthCourses[] = {
     { "trialmt", 6, 0 },
     { "tsukuba", 6, 0 },
     { "tsukuba_wet", 2, 0 },
+    { "tt_valencia", 6, 0 }, // (Spec II's, from the user's own image: in the course table only then)
     { "yosemite", 6, 0 },
     { "yosemite_dirt", 2, 3 },
     { "yosemite_dirt_short", 2, 3 },

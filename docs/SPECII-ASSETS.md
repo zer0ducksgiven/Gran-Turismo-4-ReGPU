@@ -46,3 +46,25 @@ OpenAdhoc / GTAdhocToolchain repositories are still not read.
 5. Events: Spec II's extra races and halls.
 
 Each step: race check, a test on a card copy, and a check that turning the image off leaves the game as before.
+
+## Done
+
+**1. The image (2026-12-19).** `specii_image=<path>` in `gt4.ini`, or `GT4_SPECII_IMAGE` for test runs. The port
+finds `GT4.VOL` in the image's root folder and reads its table at page 8887; anything but Spec II v1.10's 26,891
+files is refused ("not Spec II v1.10") and the game runs as before. The check is the file count, not an MD5 of the
+whole 3.6 GB image, so start-up stays at about 70 ms. Code: `src/hal/disc_volume.cpp` (`SpecIIImage`, `SpecIIOn`,
+`SpecIIFile`). Not yet: a launcher field, and `--list-files` for the image.
+
+**2. Valencia (2026-12-19).** With Vspec on and the image set:
+- its files (`crs/tt_valencia`, `.ad`) and loose pictures (logo; map and mini out of Spec II's Arcade course pack)
+  are put past the end of the disc's files, as the mods' new files are
+- a COURSE row with Spec II's key 177, copied from Tsukuba's, +0x00 (its files' name) set to "tt_valencia" and
+  +0x14 to Spec II's 0 (`src/hal/vspec.cpp`, `kSpecIICourse`)
+- its five texts (name, caption, short name, title, description) copied from Spec II's own text files into GT Mode's
+  and Arcade's (`CopyTexts` in `src/hal/vspec_script.cpp`)
+- its logo, large map and photo added to World Circuits' picture pack, and the course added to the end of
+  `EventData::RealCircuitList` when the course screen opens
+- in the Synthesizer and Championship Builder course lists, and in their random draws, only when the image is on
+
+Tested: a direct race, and Synthesizer -> Change Course -> World Circuits (R1 to the end) -> Valencia -> race.
+The photo on the course screen is Spec II's Arcade picture, so it is framed differently from GT4's own.

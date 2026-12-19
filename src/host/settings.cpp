@@ -207,6 +207,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "telemetry_target") s.telemetryTarget = value;
         else if (key == "telemetry_format") s.telemetryHorizon = value == "horizon" || value == "fh" || value == "fh4" || value == "fh5";
         else if (key == "memory_card") s.memoryCard = value;
+        else if (key == "specii_image") s.specIIImage = value;
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")

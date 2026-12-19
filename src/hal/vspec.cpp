@@ -428,6 +428,7 @@ struct Set
 struct Edit
 {
     std::string table, name, from; // from: a new row
+    uint32_t key = 0;               // a new row's own key (+name=key), else one made from its name
     std::vector<Set> sets;
     bool car = false; // one of the car changes, which old replays must not have
 };
@@ -497,6 +498,8 @@ void Parse(const std::string& text, const char* where, std::vector<Edit>& edits)
             {
                 ok = d.name.size() > 1 && w.size() >= 4 && w[2] == "from";
                 d.name.erase(0, 1);
+                if (const size_t eq = d.name.find('='); eq != std::string::npos)
+                    d.key = uint32_t(strtoul(d.name.c_str() + eq + 1, nullptr, 0)), d.name.resize(eq), ok = ok && d.key;
                 if (ok)
                     d.from = w[3], sets = 4;
             }
@@ -543,6 +546,10 @@ bool HasFiles(const std::string& t) { return t == "RACE" || t == "GENERIC_CAR"; 
 
 // The tables with a row per car (by the car's key) that a new car needs as well: it starts with its source's rows there
 constexpr const char* kPerCar[] = { "CAR_NAME_", "CAR_VARIATION_", "ARCADEINFO_NORMAL" };
+
+// Spec II's course (docs/SPECII-ASSETS.md), from the user's own image: its row, with Spec II's key (after the disc's 176)
+constexpr const char kSpecIICourse[] = "tt_valencia";
+constexpr uint32_t kSpecIICourseKey = 177;
 
 // The texts that the disc has not: their numbers in the tables start here, and the game asks for them (gt4_vspec_string).
 // Each starts with its length and the 0 after it, as GT4's do.
@@ -612,6 +619,9 @@ const State& Get()
             for (size_t i = before; i < s.edits.size(); i++)
                 s.edits[i].car = true;
         }
+        if (hal::VspecOn() && hal::SpecIIOn()) // the user's Spec II image (docs/SPECII-ASSETS.md): its course's row, Spec II's key
+            Parse(std::string("COURSE +") + kSpecIICourse + "=" + std::to_string(kSpecIICourseKey) + " from tsukuba @0x00:u32=" + std::to_string(TextNumber(kSpecIICourse)) +
+                " @0x14:u8=0\n", "Spec II's course", s.edits); // (+0x00: its files' name)
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
@@ -633,7 +643,7 @@ const State& Get()
                 Log("vspec: %s: cannot add %s from %s", e.table.c_str(), e.name.c_str(), e.from.c_str());
                 continue;
             }
-            const uint32_t key = hal::VspecNewKey(e.name);
+            const uint32_t key = e.key ? e.key : hal::VspecNewKey(e.name);
             for (const auto& n : names)
                 if (n.second == key)
                     Log("vspec: %s and %s share key %08X", n.first.c_str(), e.name.c_str(), unsigned(key));
@@ -688,6 +698,8 @@ bool hal::VspecNames(const char* table, std::map<std::string, uint32_t>& names)
     if (!ReadNames(d.data(), d.size(), n))
         return false;
     names.insert(n.begin(), n.end());
+    if (!strcmp(table, "COURSE") && hal::VspecOn() && hal::SpecIIOn()) // with Spec II's course (from the user's image; not Get():
+        names.emplace(kSpecIICourse, kSpecIICourseKey);                  // that is made once, and the Synthesizer's rows come later)
     return true;
 }
 bool hal::VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows)

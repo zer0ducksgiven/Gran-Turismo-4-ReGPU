@@ -1297,6 +1297,19 @@ int wmain(int argc, wchar_t** argv)
         const char* e = getenv("GT4_MODS_DIR"); // test runs: another folder of mods
         hal::DiscModsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "mods");
     }
+    { // Spec II's own image, the user's (docs/SPECII-ASSETS.md); test runs: GT4_SPECII_IMAGE
+        const char* e = getenv("GT4_SPECII_IMAGE");
+        const std::string& set = GetSettings().specIIImage;
+        if (e && *e)
+            hal::SpecIIImage(std::filesystem::path(e));
+        else if (!set.empty())
+        {
+            const int n = MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), nullptr, 0);
+            std::wstring wide(size_t(n), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), wide.data(), n);
+            hal::SpecIIImage(std::filesystem::path(wide));
+        }
+    }
 #endif
     {
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs

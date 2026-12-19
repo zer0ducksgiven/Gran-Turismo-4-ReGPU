@@ -1009,6 +1009,69 @@ std::vector<uint8_t> Pack(const std::vector<Picture>& all)
     return d;
 }
 
+// A menu text file ("RT03", 0, 0, how many groups; then { name, how many, where its pairs are, "^^^^" } each; a group's
+// name, then its { key, text } pairs, sorted by key, each string with zeros to a multiple of 4)
+using Texts = std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>>;
+bool ReadTexts(const std::vector<uint8_t>& d, Texts& all)
+{
+    const auto u32 = [&](size_t at) { uint32_t v = 0; if (at + 4 <= d.size()) memcpy(&v, &d[at], 4); return v; };
+    const auto str = [&](size_t at) { const void* end = at < d.size() ? memchr(&d[at], 0, d.size() - at) : nullptr; return end ? std::string(reinterpret_cast<const char*>(&d[at])) : std::string(); };
+    if (d.size() < 16 || memcmp(d.data(), "RT03", 4) || u32(12) > (d.size() - 16) / 16)
+        return false;
+    for (uint32_t i = 0; i < u32(12); i++)
+    {
+        const uint32_t name = u32(16 + 16 * i), n = u32(20 + 16 * i), at = u32(24 + 16 * i);
+        if (at > d.size() || n > (d.size() - at) / 8)
+            return false;
+        auto& g = all.emplace_back(str(name), std::vector<std::pair<std::string, std::string>>{});
+        for (uint32_t k = 0; k < n; k++)
+            g.second.emplace_back(str(u32(at + 8 * k)), str(u32(at + 8 * k + 4)));
+    }
+    return true;
+}
+std::vector<uint8_t> WriteTexts(const std::vector<uint8_t>& head, const Texts& all)
+{
+    std::vector<uint8_t> out(head.begin(), head.begin() + 16);
+    out.resize(16 + 16 * all.size());
+    const auto put = [&](size_t at, size_t v) { const uint32_t w = uint32_t(v); memcpy(&out[at], &w, 4); };
+    const auto add = [&](const std::string& t) { out.insert(out.end(), t.begin(), t.end()); out.resize((out.size() + 4) & ~size_t(3)); };
+    put(12, all.size());
+    for (size_t i = 0; i < all.size(); i++)
+    {
+        put(16 + 16 * i, out.size());
+        add(all[i].first);
+        const size_t at = out.size();
+        put(20 + 16 * i, all[i].second.size()), put(24 + 16 * i, at), put(28 + 16 * i, 0x5E5E5E5E);
+        out.resize(out.size() + 8 * all[i].second.size());
+        for (size_t k = 0; k < all[i].second.size(); k++)
+        {
+            put(at + 8 * k, out.size()), add(all[i].second[k].first);
+            put(at + 8 * k + 4, out.size()), add(all[i].second[k].second);
+        }
+    }
+    return out;
+}
+// the texts of from whose keys name it (in groups d has), added to d where d has none of that key. How many
+size_t CopyTexts(std::vector<uint8_t>& d, const std::vector<uint8_t>& from, const char* name)
+{
+    Texts mine, theirs;
+    if (!ReadTexts(d, mine) || !ReadTexts(from, theirs))
+        return 0;
+    size_t n = 0;
+    for (auto& [group, pairs] : mine)
+        for (const auto& [g, more] : theirs)
+            if (g == group)
+                for (const auto& e : more)
+                    if (e.first.find(name) != std::string::npos && std::none_of(pairs.begin(), pairs.end(), [&](const auto& x) { return x.first == e.first; }))
+                        pairs.push_back(e), n++;
+    if (!n)
+        return 0;
+    for (auto& g : mine)
+        std::sort(g.second.begin(), g.second.end());
+    d = WriteTexts(d, mine);
+    return n;
+}
+
 bool AboutLayout(std::string& t)
 {
     const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Description\"}\n";
@@ -3181,6 +3244,17 @@ bool Champ(std::string& d)
                 }
             }
         )") ||
+        !InsertText(now, "onInitialize", "image/gtmode/course/bg_", 0, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "specii") == "1") {
+                have = 0;
+                i = 0;
+                while (i < EventData::RealCircuitList.size) {
+                    if (EventData::RealCircuitList[i][0] == "tt_valencia") { have = 1; }
+                    i = i + 1;
+                }
+                if (have == 0) { EventData::RealCircuitList.push(["tt_valencia", nil]); }
+            }
+        )") ||
         !InsertText(now, "onKeyPress", "keysym|CourseEntryRoot", 0, { { "context", 0 }, { "event", 1 } }, R"(
             mine = 0;
             if (main::game.menuRef(1) == "ChampRound") { mine = 1; }
@@ -3880,6 +3954,32 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         }
     if (!g_sheet)
         Log("vspec: the showrooms' Description button goes without its picture");
+    // Spec II's course, from the user's own image (docs/SPECII-ASSETS.md): its name, and its pictures for World Circuits
+    if (SpecIIOn())
+    {
+        for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2" })
+            if (std::vector<uint8_t> t = read(path); const size_t n = CopyTexts(t, SpecIIFile(path), "tt_valencia"))
+                files.push_back({ path, std::move(t) }), Log("Spec II image: %s: %zu texts", path, n);
+        std::vector<Picture> world = Unpack(read("projects/gtmode/US/RealCircuit.gpb")), arcade = Unpack(SpecIIFile("projects/arcade/US/CourseRoot.gpb"));
+        const auto from = [&](const char* name) {
+            for (const Picture& p : arcade)
+                if (p.name == name)
+                    return p.data;
+            return std::vector<uint8_t>{};
+        };
+        const std::pair<const char*, std::vector<uint8_t>> add[] = {
+            { "image/piece/crs_logo/tt_valencia.png", SpecIIFile("piece/crs_logo/tt_valencia.img") },
+            { "image/piece/crs_map_l/tt_valencia.png", from("image/piece/crs_map/tt_valencia.png") },
+            { "image/gtmode/course/img_tt_valencia.png", from("image/arcade/crs/tt_valencia.png") },
+        };
+        size_t n = 0;
+        for (const auto& [name, data] : add)
+            if (!world.empty() && !data.empty())
+                put(world, { name, data }), n++;
+        if (n)
+            files.push_back({ "projects/gtmode/US/RealCircuit.gpb", Pack(world) });
+        Log("Spec II image: Comunitat Valenciana in World Circuits, %zu of 3 pictures", n);
+    }
     return files;
 }
 

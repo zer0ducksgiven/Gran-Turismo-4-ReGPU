@@ -29,6 +29,7 @@
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
+#include "hal/disc_volume.h"
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
 
@@ -113,7 +114,8 @@ std::vector<std::string> Items(const std::string& row)
     {
         list.push_back("random");
         for (const SynthCourse& c : kSynthCourses)
-            list.push_back(c.course);
+            if (g_courses.empty() || g_courses.count(c.course))
+                list.push_back(c.course);
     }
     else if (row == "Laps")
     {
@@ -383,6 +385,8 @@ extern "C" const char* gt4_vspec_synth(const char* what)
         return hal::ChampCommand(w.c_str() + 3);
     if (!w.compare(0, 3, "xp:")) // driver levels (src/hal/vspec_xp.cpp)
         return hal::XpCommand(w.c_str() + 3);
+    if (w == "specii") // the user's Spec II image is in use (docs/SPECII-ASSETS.md)
+        return hal::SpecIIOn() ? "1" : "0";
     LoadChoices();
     if (!w.compare(0, 4, "car|"))
     {
