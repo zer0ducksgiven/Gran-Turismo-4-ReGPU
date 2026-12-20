@@ -1294,7 +1294,8 @@ const char* hal::ChampCommand(const char* what)
     else if (w == "begun")
         text = g_season.rounds ? "1" : "";
     else if (w == "code")
-        text = g_season.rounds ? SeriesName(g_season.rounds, g_season.format == 1) + "_0000" : "";
+        text = g_season.rounds ? Code(g_season.rounds, 0, g_season.format == 1) : ""; // (a championship's is its _RR00 row: GT4 reads the
+                                                                                    // rounds from it, and finds no rounds under _0000)
     else if (!w.compare(0, 10, "logo|Round")) // a round's course, for its logo ("" none: random, or not in the season)
     {
         const int r = atoi(w.c_str() + 10) - 1;
