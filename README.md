@@ -108,8 +108,8 @@ What works:
   be set under Controller on the launcher's Enhancements tab.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
   Its settings page opens from the race pause menu and changes the view live.
-- **GT3 camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
-  the camera in corners. By [Silent](https://github.com/CookiePLMonster). Off by default; switch it on in the launcher
+- **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
+  the camera in corners. Off by default; switch it on in the launcher
   (Enhancements, Racing) or on the game's own Options screen (ReGPU, Cameras).
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
@@ -148,9 +148,16 @@ What works:
 
 ## Z-tune
 
-Z-tune is a remake of Gran Turismo 4 Spec II for this port, and more: Spec II's rules, cars, parts, menus and
-events rebuilt natively in retail GT4, with our own additions (the Event Synthesizer, the Championship Builder, the
-randomizer and others). Turn it on and choose its features on the launcher's **Z-tune** tab (gt4.ini `vspec`,
+Z-tune is Gran Turismo 4 Spec II remade, and taken further: Spec II's rules, cars, parts, menus and events rebuilt
+natively in retail GT4. What it has over Spec II:
+
+- **No beta disc, no patching:** it runs on your own GT4 disc and your own GT4 save.
+- **Every feature its own switch:** 55 of them, so you keep the changes you like and leave the rest.
+- **More than Spec II has:** the Championship Builder (seasons of your own, saved), and randomizers run by a seed you
+  can share, not by your profile's name.
+- **Native on PC, no emulator:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
+
+Turn it on and choose its features on the launcher's **Z-tune** tab (gt4.ini `vspec`,
 `evo_off`). Spec II's content that can't be shipped (its new cars, Valencia, its engine sounds) is read from a
 Spec II disc image of your own, made or chosen on the same tab.
 
@@ -217,8 +224,6 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   your own race cameras
   ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
   code that reads them ([src/hal/gt4r](src/hal/gt4r)).
-- **[Console Cheat Codes](https://github.com/CookiePLMonster/Console-Cheat-Codes)** by Silent (Adrian Zdanowicz, MIT):
-  the GT3 camera's values ([third_party/silent-cheats](third_party/silent-cheats)).
 - [PCSX2](https://pcsx2.net/): the reference the picture and sound were checked against. No PCSX2 code is
   used.
 - [xxHash](https://github.com/Cyan4973/xxHash) by Yann Collet (BSD 2-Clause, [third_party/xxhash](third_party/xxhash)).
@@ -332,7 +337,7 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
-| `vspec` | `true`, `false` (default) | Z-tune (a Spec II remake, and more): new rules, cars and events for GT Mode |
+| `vspec` | `true`, `false` (default) | Z-tune (Spec II remade, and taken further): new rules, cars and events for GT Mode |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
@@ -418,7 +423,7 @@ and `tools/wine/run.sh` runs a build in it.
 ## Licence
 
 The port's own code is MIT ([LICENSE](LICENSE)). Sources from gt4-decomp keep their MIT licence;
-ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), and so are the GT3 camera's values
+ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), and so are the GT3 style camera's values
 ([third_party/silent-cheats/LICENSE](third_party/silent-cheats/LICENSE)); zlib under the zlib licence; libchdr and
 what it bundles under their own ([third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt));
 TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).

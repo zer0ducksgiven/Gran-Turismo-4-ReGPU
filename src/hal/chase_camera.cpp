@@ -97,7 +97,7 @@ double Noise(double t, double seed) // smooth, about -1..1
 void Step(State& s, const float* pivot, double yaw, double pitch, unsigned gap)
 {
     const ChaseCamSettings& c = GetSettings().chase;
-    // The orbit: GT3's chase view's heading spring (GT4's own, func_00345658, with the 30 and 10 of Silent's GT3 camera),
+    // The orbit: GT3's chase view's heading spring (GT4's own, func_00345658, with the 30 and 10 of the GT3 style camera),
     // stepped as GT4 steps it: once each 1/60 s, the velocity from the mean of the last and this step's force, the
     // angle wrapped. Just under critical damping (10 / 2 sqrt 30 = 0.91), so the car turns in front of the camera and the
     // camera swings round after it. Orbit lag 50 % is GT3's; 0 % four times stiffer, 100 % four times softer, the
