@@ -92,7 +92,7 @@ HANDLE CreateGameThread(size_t stack, LPTHREAD_START_ROUTINE entry, void* param)
 namespace hal
 {
 // A text for game code to read: the 64-bit build copies it below 2 GB (kept: the game may hold on to it)
-const char* GameString(const char* s)
+const char* GameBytes(const char* s, size_t length)
 {
 #if defined(_M_X64)
     static std::mutex lock;
@@ -100,16 +100,18 @@ const char* GameString(const char* s)
     if (!s)
         return nullptr;
     std::lock_guard guard(lock);
-    const char*& p = kept[s];
+    const char*& p = kept[std::string(s, length)];
     if (!p)
-    {
-        const size_t n = strlen(s) + 1;
-        if (void* m = LowAlloc(n))
-            p = static_cast<const char*>(memcpy(m, s, n));
-    }
+        if (void* m = LowAlloc(length + 1))
+        {
+            memcpy(m, s, length);
+            static_cast<char*>(m)[length] = 0;
+            p = static_cast<const char*>(m);
+        }
     return p ? p : "";
 #else
     return s;
 #endif
 }
+const char* GameString(const char* s) { return s ? GameBytes(s, strlen(s)) : nullptr; }
 }

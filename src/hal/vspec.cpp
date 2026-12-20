@@ -1893,17 +1893,15 @@ static const char* impl_gt4_vspec_menu(const char* what)
     return text.c_str();
 }
 // the text of a number past the disc's, its length before it (u16); null for the disc's own
-static const char* impl_gt4_vspec_string(unsigned number);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_string(unsigned number)
-{
-    return hal::GameString(impl_gt4_vspec_string(number));
-}
-static const char* impl_gt4_vspec_string(unsigned number)
 {
     if (number < kTexts)
         return nullptr;
     std::lock_guard guard(g_lock);
-    return number - kTexts < g_texts.size() ? g_texts[number - kTexts].c_str() : nullptr;
+    if (number - kTexts >= g_texts.size())
+        return nullptr;
+    const std::string& s = g_texts[number - kTexts];
+    return hal::GameBytes(s.data(), s.size()); // (its length first: it has 0s in it)
 }
 extern "C" void GT4_GAME_ABI gt4_vspec_table_copy(void* to)
 {

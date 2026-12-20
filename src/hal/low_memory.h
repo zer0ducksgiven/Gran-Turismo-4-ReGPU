@@ -19,4 +19,5 @@ namespace hal
 {
 // A text the host hands to game code (64-bit: copied below 2 GB, once per distinct text; 32-bit: as is)
 const char* GameString(const char* s);
+const char* GameBytes(const char* s, size_t length); // the same, its length given (a text with 0s in it)
 }

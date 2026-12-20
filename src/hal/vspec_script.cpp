@@ -4162,6 +4162,26 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     return files;
 }
 
+static bool SkipPatch(const char* what)
+{
+    const char* skip = getenv("GT4_VSPEC_SKIP");
+    if (!skip || !*skip)
+        return false;
+    const bool keep = *skip == '!'; // !a|b: leave out every change whose name has neither in
+    const std::string list = skip + keep;
+    for (size_t at = 0; at <= list.size();)
+    {
+        size_t bar = list.find('|', at);
+        if (bar == std::string::npos)
+            bar = list.size();
+        const std::string one = list.substr(at, bar - at);
+        if (!one.empty() && strstr(what, one.c_str()))
+            return !keep;
+        at = bar + 1;
+    }
+    return keep;
+}
+
 bool hal::VspecFile(const char* path, std::string& text)
 {
     const bool events = ModEventsAny() && Same(path, "projects/gtmode/gtmode.adc");
@@ -4173,7 +4193,7 @@ bool hal::VspecFile(const char* path, std::string& text)
     {
         if (!VspecOn() || !Same(path, p.file))
             continue;
-        if (const char* skip = getenv("GT4_VSPEC_SKIP"); skip && *skip && strstr(p.what, skip)) // (tests: leave out the changes whose names have this in)
+        if (SkipPatch(p.what)) // (tests: GT4_VSPEC_SKIP, names or parts of names split by |: leave out the changes whose names have one in)
         {
             Log("vspec: %s: left out (GT4_VSPEC_SKIP)", p.what);
             continue;
