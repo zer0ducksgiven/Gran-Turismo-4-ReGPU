@@ -664,6 +664,16 @@ void SpecIICars(std::vector<Edit>& edits)
                     }
                 else if (tn == "CAR_VARIATION_american" && b.size() >= 4)
                     variations.insert(U32(&b[0]));
+                // the buy sheet's catalogue figures: Spec II leaves them 0 where GT4's own cars repeat the real ones (chassis
+                // length, height, weight at +8/+10/+12 from +0/+2/+6; the body's width at +8 from +6), so it read "-x-x-", "----"
+                const auto fill = [&b](size_t to, size_t from) {
+                    if (b.size() >= to + 2 && !b[to] && !b[to + 1])
+                        b[to] = b[from], b[to + 1] = b[from + 1];
+                };
+                if (tn == "CHASSIS")
+                    fill(8, 0), fill(10, 2), fill(12, 6);
+                else if (tn == "RACINGMODIFY")
+                    fill(8, 6);
                 Edit e;
                 e.table = name, e.name = n, e.key = key;
                 e.rows.push_back(std::move(b));
