@@ -240,7 +240,9 @@ struct Renderer
     UINT frame = 0;
     uint64_t number = 0;
     std::map<uint32_t, Target> targets;           // by FBP
-    std::unordered_map<uint64_t, Texture> textures; // by TEX0 bits that select the texture
+    // (the key is already a hash of the texture's bytes: used as it is, not hashed again byte by byte (std::hash's FNV))
+    struct KeyIsHash { size_t operator()(uint64_t k) const noexcept { return size_t(k ^ (k >> 29)); } };
+    std::unordered_map<uint64_t, Texture, KeyIsHash> textures; // by TEX0 bits that select the texture
     // local -> host readbacks of targets (hal::GsReadbackRects): copied at a frame's end, handed to
     // the GS back end when that frame's slot comes round again (its GPU work is then done)
     struct Readback
@@ -365,7 +367,15 @@ struct Bound
     float consts[kConsts];
     ID3D12PipelineState* pso;
     bool target = false, rects = false, tables = false, factor = false, constants = false;
-    void Forget() { target = rects = tables = factor = constants = false, pso = nullptr; }
+    D3D12_GPU_VIRTUAL_ADDRESS vb = 0; // the picture's whole vertex buffer, bound (a run draws from its first vertex in it)
+    void Forget() { target = rects = tables = factor = constants = false, pso = nullptr, vb = 0; }
+    void Vertices(ID3D12GraphicsCommandList* l, ID3D12Resource* buf, UINT vertices, UINT stride)
+    {
+        if (vb == buf->GetGPUVirtualAddress())
+            return;
+        const D3D12_VERTEX_BUFFER_VIEW v{ vb = buf->GetGPUVirtualAddress(), vertices * stride, stride };
+        l->IASetVertexBuffers(0, 1, &v);
+    }
     void Targets(ID3D12GraphicsCommandList* l, const D3D12_CPU_DESCRIPTOR_HANDLE* r, D3D12_CPU_DESCRIPTOR_HANDLE d)
     {
         if (target && rtv[0].ptr == r[0].ptr && rtv[1].ptr == r[1].ptr && dsv.ptr == d.ptr)
@@ -403,7 +413,7 @@ struct Bound
     }
     void Pso(ID3D12GraphicsCommandList* l, ID3D12PipelineState* s)
     {
-        if (pso != s)
+        if (pso != s && s) // (none: a pipeline the driver refused; the draw keeps the last one rather than crash in D3D12)
             l->SetPipelineState(pso = s), g_cnt.setPso++;
     }
 } g_bound;
@@ -418,21 +428,43 @@ bool Check(HRESULT hr, const char* what)
     return true;
 }
 
+// A heap's first descriptor, asked of D3D12 once a heap (each lookup is a call into the runtime: thousands a picture)
+// (g_heapsMade: Init made them anew, perhaps where old ones were)
+unsigned g_heapsMade = 0;
+template <bool Gpu>
+auto HeapStart(ID3D12DescriptorHeap* heap)
+{
+    using H = std::conditional_t<Gpu, D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE>;
+    struct Seen { ID3D12DescriptorHeap* heap; unsigned made; H start; };
+    static Seen seen[4]{};
+    for (Seen& k : seen)
+        if (k.heap == heap && k.made == g_heapsMade)
+            return k.start;
+    static unsigned next = 0;
+    Seen& k = seen[next++ & 3];
+    k.heap = heap, k.made = g_heapsMade;
+    if constexpr (Gpu)
+        k.start = heap->GetGPUDescriptorHandleForHeapStart();
+    else
+        k.start = heap->GetCPUDescriptorHandleForHeapStart();
+    return k.start;
+}
+
 D3D12_CPU_DESCRIPTOR_HANDLE Rtv(UINT i)
 {
-    auto h = g_r.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    auto h = HeapStart<false>(g_r.rtvHeap.Get());
     h.ptr += SIZE_T(i) * g_r.rtvStride;
     return h;
 }
 D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(UINT i)
 {
-    auto h = g_r.srvHeap->GetCPUDescriptorHandleForHeapStart();
+    auto h = HeapStart<false>(g_r.srvHeap.Get());
     h.ptr += SIZE_T(i) * g_r.srvStride;
     return h;
 }
 D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(UINT i)
 {
-    auto h = g_r.srvHeap->GetGPUDescriptorHandleForHeapStart();
+    auto h = HeapStart<true>(g_r.srvHeap.Get());
     h.ptr += UINT64(i) * g_r.srvStride;
     return h;
 }
@@ -884,7 +916,7 @@ struct ShaderCache
     std::atomic<bool> saving{ false };
     bool off = false; // GT4_SHADER_CACHE=0: nothing read or written (a first start, for testing)
 } g_sc;
-constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 104; // 'GTSC'
+constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 105; // 'GTSC'
 
 std::wstring CachePath()
 {
@@ -934,7 +966,8 @@ host::ShaderCompiler LoadedCompiler()
 }
 
 // the file: magic, version, text hash, then sections (u32 count of shaders: name, size, bytes; u32
-// count of keys; u64 library size, bytes), all little endian. The text hash takes in the compiler too: bytecode Wine's
+// count of keys; u64 library size, bytes), then the FNV-1a of all before it (a file damaged on its disk was taken
+// whole: every pipeline made from its shaders failed, and the first draw crashed), all little endian. The text hash takes in the compiler too: bytecode Wine's
 // made must not be taken once Microsoft's is there, nor the other way round
 void LoadShaderCache()
 {
@@ -956,8 +989,11 @@ void LoadShaderCache()
     GetFileSizeEx(h, &size);
     std::vector<uint8_t> all(size_t(std::min<LONGLONG>(size.QuadPart, 256ll << 20)));
     DWORD got = 0;
-    const bool ok = size.QuadPart < (256ll << 20) && ReadFile(h, all.data(), DWORD(all.size()), &got, nullptr) && got == all.size();
+    bool ok = size.QuadPart < (256ll << 20) && ReadFile(h, all.data(), DWORD(all.size()), &got, nullptr) && got == all.size();
     CloseHandle(h);
+    uint64_t sum = 0;
+    if (ok = ok && all.size() >= 8; ok)
+        memcpy(&sum, all.data() + all.size() - 8, 8), all.resize(all.size() - 8), ok = sum == Fnv(all.data(), all.size());
     size_t at = 0;
     const auto take = [&](void* to, size_t n) {
         if (n > all.size() - at)
@@ -1036,6 +1072,8 @@ void SaveShaderCache()
             libLen = 0;
             memcpy(out.data() + libAt - 8, &libLen, 8);
         }
+        const uint64_t sum = Fnv(out.data(), out.size());
+        put(&sum, 8);
     }
     std::thread([out = std::move(out)] {
         const std::wstring path = CachePath(), temp = path + L".new";
@@ -1513,6 +1551,8 @@ bool Init()
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvs };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.dsvHeap));
+    g_heapsMade++; // (and looked up now, before other threads use them: from here on they only read)
+    HeapStart<false>(g_r.rtvHeap.Get()), HeapStart<false>(g_r.srvHeap.Get()), HeapStart<false>(g_r.dsvHeap.Get()), HeapStart<true>(g_r.srvHeap.Get());
     g_r.dsvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     g_r.rtvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     g_r.srvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -2019,7 +2059,7 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
 
 D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
 {
-    auto h = g_r.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+    auto h = HeapStart<false>(g_r.dsvHeap.Get());
     h.ptr += SIZE_T(i) * g_r.dsvStride;
     return h;
 }
@@ -2534,6 +2574,15 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const uint32_t only = getenv("GT4_PLAIN_KINDS") ? uint32_t(atoi(getenv("GT4_PLAIN_KINDS"))) : 31u; // (tests)
     kinds &= only;
+    // The plain kinds' FILTERED/REPEATED shaders are left to the plain one (the same results, worked out per pixel): half
+    // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
+    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 2: the alpha test kept in the
+    // shapes' shader too (fewer changes again, but no early depth test for them)
+    static const int merge = getenv("GT4_PS_MERGE") ? atoi(getenv("GT4_PS_MERGE")) : 1;
+    if (merge && kinds < 8 && !(nat & kSharpBit))
+        kinds = kinds ? 1u : 0u;
+    if (merge >= 2)
+        nat &= ~kNoTestBit;
     if (!(kinds & 1))
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const bool started = (std::thread(PlainPsoThread).detach(), true);
@@ -3575,26 +3624,34 @@ struct DepthFirst
     // (the run's targets, viewport and rectangle are set)
     void Open(ID3D12GraphicsCommandList* list, uint32_t target, uint32_t z, D3D12_CPU_DESCRIPTOR_HANDLE d, const D3D12_RECT& r)
     {
+        // (shapes with their culling in their indices, native::FoldedCull: all are culling 1's, one list of them all)
+        static const bool folded = native::FoldedCull();
         ID3D12PipelineState* pso[3];
-        for (uint32_t cull = 0; cull < 3; cull++)
+        for (uint32_t cull = folded ? 1 : 0; cull < (folded ? 2u : 3u); cull++)
             if (!(pso[cull] = PsoFor(0, 2, true, 0, 1u << 24 | cull << 25 | kNoTestBit | (merged ? kMergedBit : 0) | (msaa ? kMsaaBit : 0))))
                 return;
         const auto [buf, off] = RingAlloc(256 + 3 * kMost * sizeof(Args), at);
         memset(at, 0, 16), n[0] = n[1] = n[2] = 0;
         if (merged)
             list->IASetIndexBuffer(&mergedIb);
-        for (UINT cull = 0; cull < 3; cull++)
-        {
-            g_bound.Pso(list, pso[cull]);
-            list->ExecuteIndirect(sig.Get(), kMost, buf, off + 256 + UINT64(cull) * kMost * sizeof(Args), buf, off + cull * 4);
-        }
+        if (folded)
+            g_bound.Pso(list, pso[1]), list->ExecuteIndirect(sig.Get(), 3 * kMost, buf, off + 256, buf, off);
+        else
+            for (UINT cull = 0; cull < 3; cull++)
+            {
+                g_bound.Pso(list, pso[cull]);
+                list->ExecuteIndirect(sig.Get(), kMost, buf, off + 256 + UINT64(cull) * kMost * sizeof(Args), buf, off + cull * 4);
+            }
         if (merged)
             list->IASetIndexBuffer(&ringIb);
         open = true, fbp = target, zbp = z, dsv = d, rect = r, opened++;
     }
     void Add(uint32_t cull, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index)
     {
-        if (cull > 2 || n[cull] >= kMost)
+        static const bool folded = native::FoldedCull();
+        if (folded)
+            cull = 0; // (one list, three times as long)
+        if (cull > 2 || n[cull] >= (folded ? 3 * kMost : kMost))
             return;
         const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
         memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof(Args), &a, sizeof a);
@@ -4652,6 +4709,28 @@ void FinishReadbacks()
                     memcpy(&v, c, 4);
                     *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
                 }
+        else if (colStep == 4) // (four at a time: (A * 128 + 127) / 255 is (A * 128 + 127) * 0x8081 >> 23 for every A)
+        {
+            const __m128i rgb = _mm_set1_epi32(0xFFFFFF), m = _mm_set1_epi32(0x8081), r = _mm_set1_epi32(127);
+            for (uint32_t y = 0; y < rb.r.h; y++)
+            {
+                const uint8_t* c = base + y * rowStep;
+                uint32_t x = 0;
+                for (; x + 4 <= rb.r.w; x += 4, o += 4)
+                {
+                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + size_t(x) * 4));
+                    const __m128i t = _mm_add_epi32(_mm_slli_epi32(_mm_srli_epi32(v, 24), 7), r); // (under 2^15: a 16-bit lane's)
+                    const __m128i q = _mm_srli_epi32(_mm_mulhi_epu16(t, m), 7);
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_or_si128(_mm_and_si128(v, rgb), _mm_slli_epi32(q, 24)));
+                }
+                for (; x < rb.r.w; x++)
+                {
+                    uint32_t v;
+                    memcpy(&v, c + size_t(x) * 4, 4);
+                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
+                }
+            }
+        }
         else
             for (uint32_t y = 0; y < rb.r.h; y++)
                 for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
@@ -5652,7 +5731,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                     continue;
                                 }
                                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(gr.first) * sizeof(Vertex), gr.count * UINT(sizeof(Vertex)), sizeof(Vertex) };
-                                list->IASetVertexBuffers(0, 1, &vbv);
+                                list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
                                 list->SetPipelineState(PsoFor(0, gr.ztst, true, 0));
                                 SetConsts(list, gr.consts, kConsts, 0);
                                 g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(gr.count, 1, 0, 0);
@@ -6326,10 +6405,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
                 g_bound.Rect(list, vp, rect);
                 g_bound.Tables(list, { SrvGpu(srv), SrvGpu(srv1), SrvGpu(mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0), SrvGpu(mc ? mc->abSrv : 0), SrvGpu(alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0) });
+                // (the whole buffer, bound once: each run draws from its first vertex. GT4_VB_RUNS=1: a view each, as before (test))
+                static const bool viewEach = getenv("GT4_VB_RUNS") && atoi(getenv("GT4_VB_RUNS")) == 1;
                 D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
                                               sizeof(Vertex) };
-                if (!shapes)
-                    list->IASetVertexBuffers(0, 1, &vbv);
+                if (!shapes && viewEach)
+                    list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
+                else if (!shapes)
+                    g_bound.Vertices(list, g_r.vb[g_r.frame].Get(), kMaxVertices, sizeof(Vertex));
                 // Sprites side by side in one colour at one depth, no texture: a rectangle filled. As a clear the GPU
                 // need not run a shader on each of its pixels (GT4 clears the screen, and its depths twice, for the
                 // picture and for each thing the cars reflect)
@@ -6553,7 +6636,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         }
                     }
                     else
-                        g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, 0, 0);
+                        g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, viewEach ? 0 : UINT(first), 0);
                     // the ground (depth-tested, opaque, no depth written) into the world: kept to draw its depths for
                     // the screen-space lighting (SsLightDepthCopy)
                     if (ssl.at != SIZE_MAX && zw && fbp == ssl.fbp && (uint32_t(p0.zbuf & 0x1FF) == ssl.zbps[0] || uint32_t(p0.zbuf & 0x1FF) == ssl.zbps[1]))
@@ -6755,7 +6838,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         list->SetGraphicsRootDescriptorTable(4, SrvGpu(0));
         list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(used) * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
-        list->IASetVertexBuffers(0, 1, &vbv);
+        list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
         // triple screen / VR stereo: a screen's or eye's frame into its part of the wide picture (which
         // goes to the window with the last one's); a picture with no new frame shows it again. VR also
         // draws each eye into the headset's pair image, and other pictures into the virtual screen's.
@@ -6783,12 +6866,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
             list->RSSetViewports(1, &v);
             list->RSSetScissorRects(1, &r);
-            list->IASetVertexBuffers(0, 1, &fv);
+            list->IASetVertexBuffers(0, 1, &fv), g_bound.vb = 0;
             g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(6, 1, 0, 0);
             list->OMSetRenderTargets(1, &back, FALSE, nullptr);
             list->RSSetViewports(1, &vp);
             list->RSSetScissorRects(1, &rect);
-            list->IASetVertexBuffers(0, 1, &vbv);
+            list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
         };
         // a ring of render targets the headset thread reads (src/host/xr.h): made at w x h
         auto vrTarget = [&](VrImage* ring, int& cur, uint32_t w, uint32_t h) -> VrImage& {
@@ -6917,12 +7000,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 memcpy(wq, whole, sizeof whole);
                 D3D12_VERTEX_BUFFER_VIEW wv{ vbv.BufferLocation + 12 * sizeof(Vertex), 6 * sizeof(Vertex), sizeof(Vertex) };
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(g_tri.srv));
-                list->IASetVertexBuffers(0, 1, &wv);
+                list->IASetVertexBuffers(0, 1, &wv), g_bound.vb = 0;
                 g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(6, 1, 0, 0);
                 std::swap(tb.Transition.StateBefore, tb.Transition.StateAfter);
                 NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &tb);
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(t.srv));
-                list->IASetVertexBuffers(0, 1, &vbv);
+                list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
             }
             else
             {

@@ -3094,8 +3094,25 @@ struct EeWaitStats
         from = SteadyNs();
     }
 } g_eeStats;
+// The game's exact divide's cache of recent quotients (src/game/runtime/ee_float.c): about half of a race's
+// divides repeat a pair of mantissas met shortly before (32 cars: +6% frames). GT4_DIV_CACHE=0: off, 2: and its
+// hits logged every 5 s. (tools/port_link.py host_names lets the game reach these)
+extern "C" unsigned gt4_div_cache = 1;
+extern "C" unsigned long long gt4_div_counts[2] = {};
+extern "C" alignas(16) unsigned char gt4_div_slots[16384 * 16] = {}; // (the game's struct DivSlot[16384]: 16 bytes or less each)
+static const bool g_divCacheEnv = [] { if (const char* e = getenv("GT4_DIV_CACHE")) gt4_div_cache = unsigned(atoi(e)); return true; }();
 extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
 {
+    if (gt4_div_cache == 2)
+    {
+        static ULONGLONG next = GetTickCount64() + 5000;
+        if (GetTickCount64() > next)
+        {
+            next += 5000;
+            Log("divcache: %llu divides in 5 s, %.1f%% found", gt4_div_counts[0], gt4_div_counts[0] ? 100.0 * double(gt4_div_counts[1]) / double(gt4_div_counts[0]) : 0.0);
+            gt4_div_counts[0] = gt4_div_counts[1] = 0;
+        }
+    }
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
     const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + 2.0 * g_freeDev));
     const auto late = std::chrono::nanoseconds(std::clamp(int64_t(16683350.0 - 2e6 - g_freeStep - 2.0 * g_freeStepDev), int64_t(0), kFreeLateMax));

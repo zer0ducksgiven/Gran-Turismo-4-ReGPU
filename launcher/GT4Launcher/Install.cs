@@ -94,6 +94,10 @@ public sealed class GameSettings
     /// <summary>Graphics, 32-bit game: start gt4pc-x86.exe, the 32-bit build beside the 64-bit one, instead (game_32bit;
     /// a fallback, Game.ExeFor).</summary>
     public bool Game32 { get; set; }
+    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
+    public bool LegacySpecII { get; set; }
+    /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
+    public string LauncherTheme { get; set; } = "system";
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
@@ -133,7 +137,7 @@ public sealed class GameSettings
     public string UiUpscale { get; set; } = "off";
     /// <summary>The upscaler's PC font, not on any page now: an installed font family or a font file; empty: the game's own lettering (uiFont).</summary>
     public string UiFont { get; set; } = Options.BundledFont;
-    /// <summary>Enhancements, GT3 camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
+    /// <summary>Enhancements, GT3 style camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
     public bool Gt3Camera { get; set; }
     /// <summary>Enhancements, Ultracam: the chase camera in the change-view cycle (chase_camera; its own settings,
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
@@ -164,6 +168,20 @@ public sealed class GameSettings
     public double FfbDamper { get; set; } = 100;
     public double FfbConstant { get; set; } = 100;
     public bool FfbInvert { get; set; }
+    /// <summary>Enhancements, Vspec (vspec) and its randomizer: the events' prize cars and tracks, dealt out by a seed,
+    /// any text (random_prizes, random_tracks, random_seed; src/host/settings.h).</summary>
+    public bool Vspec { get; set; }
+    /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
+    public string EvoOff { get; set; } = "";
+    /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
+    public bool UseSpecIIImage { get; set; }
+    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
+    public bool SpecIISounds { get; set; } = true;
+    /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
+    public bool SpecIIEventChanges { get; set; } = true;
+    public bool RandomPrizes { get; set; }
+    public bool RandomTracks { get; set; }
+    public string RandomSeed { get; set; } = "";
     /// <summary>The Triple screens tab (src/hal/triple.h). Triple screen is on only for runs started there (GT4_TRIPLE,
     /// GT4_RESOLUTION, GT4_FULLSCREEN for that run; gt4.ini keeps triple = false): its window (resolution "same" = the
     /// Graphics tab's; normally the three screens together) and the layout the game reads (triple_*).</summary>
@@ -262,6 +280,8 @@ public sealed class GameSettings
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
                 case "game_32bit": s.Game32 = Bool(v); break;
+                case "legacy_specii": s.LegacySpecII = Bool(v); break;
+                case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
@@ -306,6 +326,14 @@ public sealed class GameSettings
                 case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
+                case "vspec": s.Vspec = Bool(v); break;
+                case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
+                case "specii_sounds": s.SpecIISounds = Bool(v); break;
+                case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
+                case "random_prizes": s.RandomPrizes = Bool(v); break;
+                case "random_tracks": s.RandomTracks = Bool(v); break;
+                case "random_seed": s.RandomSeed = Options.SeedOf(v); break;
                 case "triple_resolution": s.TripleResolution = RunResolution(v); break;
                 case "triple_fullscreen": s.TripleFullscreen = Bool(v); break;
                 case "triple_mode": s.TripleMode = v == "physical" ? "physical" : "auto"; break;
@@ -373,6 +401,8 @@ public sealed class GameSettings
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
             ("game_32bit", B(Game32)),
+            ("legacy_specii", B(LegacySpecII)),
+            ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
@@ -418,6 +448,16 @@ public sealed class GameSettings
             ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
             ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
             ("ffb_invert", B(FfbInvert)),
+            ("vspec", B(Vspec)),
+            ("random_prizes", B(RandomPrizes)),
+            ("random_tracks", B(RandomTracks)),
+            ("random_seed", Options.SeedOf(RandomSeed)),
+            ("evo_off", EvoOffOf(EvoOff)),
+            ("use_specii_image", B(UseSpecIIImage)),
+            ("specii_sounds", B(SpecIISounds)),
+            ("specii_event_changes", B(SpecIIEventChanges)),
+            // the checked image, for the game (the game cuts a line at '#'; Spec II's own exe is not given it: SpecII.Launch)
+            ("specii_image", UseSpecIIImage && SpecII.Disc is { } image && !image.Contains('#') && !image.Any(char.IsControl) ? image : ""),
             // triple and vr stay off in the file: the Triple screens and VR tabs' Play buttons turn them on for their runs
             ("triple", "false"),
             ("triple_resolution", RunResolution(TripleResolution)),
@@ -466,6 +506,9 @@ public sealed class GameSettings
     }
 
     static string B(bool b) => b ? "true" : "false";
+    /// <summary>evo_off as the game reads it: lowercase keys of letters, digits and _, comma-separated, each once.</summary>
+    static string EvoOffOf(string? v) => string.Join(",", (v ?? "").Split(',').Select(k => k.Trim().ToLowerInvariant())
+        .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
     static string? TelemetryTargetOf(string? v)
@@ -553,6 +596,12 @@ public static partial class Options
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] DrivingAids = [("original", "Each car's own"), ("tcs", "TCS only"), ("off", "Off")];
+    /// <summary>A randomizer seed as gt4.ini can hold it: no '#' (the game cuts a line there) and at most 32 characters.</summary>
+    public static string SeedOf(string? v)
+    {
+        var s = string.Concat((v ?? "").Where(c => c != '#' && !char.IsControl(c))).Trim();
+        return s.Length > 32 ? s[..32].Trim() : s;
+    }
     /// <summary>The choice v names, or the first (GT4's own).</summary>
     public static string OneOf((string Value, string Name)[] choices, string v) =>
         choices.Select(c => c.Value).FirstOrDefault(c => c == v.Trim().ToLowerInvariant()) ?? choices[0].Value;

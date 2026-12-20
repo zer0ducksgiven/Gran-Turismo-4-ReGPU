@@ -9,9 +9,13 @@
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
+#include "hal/data_patches.h"
+#include "hal/mod_events.h"
+#include "hal/vspec.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/packed_args.h"
+#include "hal/paints.h"
 #include "hal/iop.h"
 #include "hal/game.h"
 #include "hal/ipu.h"
@@ -422,6 +426,9 @@ bool LoadGame(const std::filesystem::path& disc)
     }
     Log("game: %d EE huge-float constants made finite for the host FPU", hugeFixed);
     CdvdInit(disc.c_str());
+    hal::DataPatchesStart();
+    hal::ModEventsStart();
+    hal::PaintsStart();
     PadInit();
     PdiInit();
     McInit();
@@ -581,7 +588,10 @@ extern "C" int GT4_GAME_ABI gt4_start_type(void)
 {
     if (const int autoStart = host::AutomationDirectRaceStartType(); autoStart >= 0)
         return autoStart;
-    return RaceOption("GT4_START_TYPE", GetSettings().startType);
+    int synth = hal::SynthStartType(); // (the Event Synthesizer's or a built championship's race starts as its page says, or as the option does)
+    if (synth < 0)
+        synth = hal::ChampStartType();
+    return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
 }
 extern "C" int GT4_GAME_ABI gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
 extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
@@ -601,4 +611,11 @@ extern "C" int GT4_GAME_ABI gt4_envflag(const char* name)
     char buf[16];
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
     return n > 0 && n < sizeof buf && !(n == 1 && buf[0] == '0');
+}
+// the same, the number it is set to (-1 when it is not set)
+extern "C" int GT4_GAME_ABI gt4_envint(const char* name)
+{
+    char buf[16];
+    DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
+    return n > 0 && n < sizeof buf ? atoi(buf) : -1;
 }

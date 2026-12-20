@@ -42,7 +42,8 @@ void FoldDarken(hal::GsFrame& f)
                     v[k].composite.fix = uint8_t(d.alpha >> 32);
                     v[k].composite.alpha = uint8_t(d.v[1].rgba >> 24);
                 }
-                v.erase(v.begin() + ptrdiff_t(i), v.begin() + ptrdiff_t(end));
+                for (size_t k = i; k < end; k++) // (left out, not taken out of the list: that moves everything after it)
+                    v[k].type = kDeadPrim;
                 static bool told = false;
                 if (!told)
                     told = true, Log("gs renderer: the glare and the darkening after it in one pass");
@@ -114,6 +115,8 @@ void DropDead(hal::GsFrame& f)
             fill++;
         for (size_t k = fill; k < v.size(); k++)
         {
+            if (v[k].type == kDeadPrim) // (FoldDarken's)
+                continue;
             // (a Z buffer at the same place is another texture here: GT4 keeps its depths in the display buffer not being drawn)
             const bool read = v[k].ReadsTarget(to, false);
             if (!read && fbpOf(v[k]) != to)

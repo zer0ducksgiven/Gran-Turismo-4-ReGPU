@@ -327,10 +327,22 @@ void RunChannelLocked(int ch)
                 hal::Vif1RefSource(addr, qwc); // a model's data: the identity of the VU1 batches it feeds
             switch (id)
             {
-            case 0: Deliver(ch, DataSource(addr, spr), qwc); end = true; break;                  // refe
+            case 0: // refe
+                if (ch == 2 && !spr && hal::GifPath3RefOn(qwc))
+                    hal::GifPath3Ref(DataSource(addr, spr), qwc, addr);
+                else
+                    Deliver(ch, DataSource(addr, spr), qwc);
+                end = true;
+                break;
             case 1: Deliver(ch, tagp + 16, qwc); tadr += 16 + qwc * 16; break;               // cnt
             case 2: Deliver(ch, tagp + 16, qwc); tadr = addr; break;                         // next
-            case 3: case 4: Deliver(ch, DataSource(addr, spr), qwc); tadr += 16; break;          // ref, refs
+            case 3: case 4: // ref, refs (PATH3's from the game's memory by address: GifPath3Ref)
+                if (ch == 2 && !spr && hal::GifPath3RefOn(qwc))
+                    hal::GifPath3Ref(DataSource(addr, spr), qwc, addr);
+                else
+                    Deliver(ch, DataSource(addr, spr), qwc);
+                tadr += 16;
+                break;
             case 5: // call
                 Deliver(ch, tagp + 16, qwc);
                 if (sp < 2)
@@ -639,13 +651,14 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
         bool pending = false;
         for (int k = g_refDone.load(std::memory_order_acquire); k < n && !pending; k++)
             pending = g_refs[k].lo < hi && g_refs[k].hi > lo;
+        pending = pending || hal::GifPath3Pending(lo, hi); // (and textures passed on by address, not yet drawn from)
         if (!pending)
             return;
         if (GetTickCount64() - start > 1000)
         {
             static bool logged = false;
             if (!logged)
-                Log("dmac: a load into %08X-%08X waited a second for the VIF1 chain to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
+                Log("dmac: a load into %08X-%08X waited a second for the VIF1 chain or the GS to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
             logged = true;
             return;
         }

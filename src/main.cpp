@@ -2,6 +2,7 @@
 //   gt4pc                     window + calibration frame (until the GS back end draws the game)
 //   gt4pc --check-disc <iso>  verifies the disc image and unpacks CORE.GT4
 #if GT4_PGO_GEN
+#include <intrin.h>
 #include <pgobootrun.h> // (GT4_PGO=gen)
 #endif
 #include <algorithm>
@@ -44,7 +45,10 @@
 #include "hal/dmac.h"
 #include "hal/gs.h"
 #include "hal/mp3_music.h"
+#include "hal/data_patches.h"
+#include "hal/mod_events.h"
 #include "hal/music_pack.h"
+#include "hal/paints.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
 #include "hal/kernel.h"
@@ -804,13 +808,27 @@ DWORD ProfCaller(const CONTEXT& c, DWORD eip)
     static const bool on = getenv("GT4_PROF_CALLER") != nullptr;
     // (GT4_PROF_CALLER=2: a sample in the EE's divide, root or out-of-line add and multiply, ee_float.c)
     static const bool ee = on && atoi(getenv("GT4_PROF_CALLER")) == 2;
+    // (GT4_PROF_RANGE=lo,hi or lo-hi in hex: that code instead, e.g. all of the runtime's memcpy objects, from the map: the 64-bit
+    // one copies in blocks placed apart from memcpy itself)
+    static DWORD lo = 0, hi = 0;
+    static const bool ranged = [] {
+        if (const char* e = getenv("GT4_PROF_RANGE"); e && strpbrk(e, ",-"))
+            lo = DWORD(strtoul(e, nullptr, 16)), hi = DWORD(strtoul(strpbrk(e, ",-") + 1, nullptr, 16));
+        return hi > lo;
+    }();
     const DWORD mc = ee ? DWORD(uintptr_t(&gt4_ee_add)) : DWORD(uintptr_t(&memcpy));
-    if (!on || eip < mc || eip >= mc + (ee ? 0x1000 : 0x400))
+    if (!on || (ranged ? eip < lo || eip >= hi : eip < mc || eip >= mc + (ee ? 0x1000 : 0x400)))
         return eip;
+#ifdef _WIN64
+    const uint64_t* sp = reinterpret_cast<const uint64_t*>(uintptr_t(c.Rsp));
+#else
     const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c.Esp));
-    for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, 4); j++)
+#endif
+    for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, sizeof *sp); j++)
     {
-        const DWORD r = sp[j];
+        if (uint64_t(sp[j]) >> 32 != 0)
+            continue;
+        const DWORD r = DWORD(sp[j]);
         if (r < 0x60001005 || r >= 0x64000000 || IsBadReadPtr(reinterpret_cast<const void*>(uintptr_t(r - 6)), 6))
             continue;
         const uint8_t* b = reinterpret_cast<const uint8_t*>(uintptr_t(r));
@@ -1383,6 +1401,28 @@ void AbortHandler(int)
 }
 
 extern "C" int gt4_vuf_selftest();
+// The C runtime's memcpy copies with 256-bit AVX moves once the processor has AVX (its __isa_available). AMD's
+// family 15h (FX, Bulldozer to Excavator) splits those stores in two and runs them far slower than 128-bit ones: in
+// races there they were a quarter to two fifths of the DMA, GS and GS back threads. Those processors are told SSE
+// 4.2, which takes memcpy's 128-bit path. GT4_MEMCPY=avx keeps the runtime's choice, =sse takes SSE on any processor.
+extern "C" int __isa_available;
+static void MemcpyForProcessor()
+{
+    int r[4];
+    __cpuid(r, 0);
+    const bool amd = r[1] == 0x68747541 && r[3] == 0x69746E65 && r[2] == 0x444D4163; // AuthenticAMD
+    __cpuid(r, 1);
+    const unsigned base = unsigned(r[0]) >> 8 & 15, family = base == 15 ? base + (unsigned(r[0]) >> 20 & 255) : base;
+    wchar_t e[8] = {};
+    GetEnvironmentVariableW(L"GT4_MEMCPY", e, 8);
+    const bool sse = wcscmp(e, L"sse") == 0 || (wcscmp(e, L"avx") != 0 && amd && family == 0x15);
+    if (sse && __isa_available > 2) // (2: __ISA_AVAILABLE_SSE42)
+    {
+        Log("memcpy: 128-bit copies (%s)", e[0] ? "GT4_MEMCPY" : "AMD family 15h: its 256-bit stores are slow");
+        __isa_available = 2;
+    }
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     signal(SIGABRT, AbortHandler);
@@ -1403,6 +1443,7 @@ int wmain(int argc, wchar_t** argv)
         LogFlush(); // why it couldn't start, if it couldn't
         return rc;
     }
+    MemcpyForProcessor();
     if (!hal::GuestMemoryMapped())
     {
         Log("FATAL: the game's memory was changed while it started. Antivirus or overlay programs can cause this. Send a report from the Report tab.");
@@ -1438,6 +1479,23 @@ int wmain(int argc, wchar_t** argv)
         const char* e = getenv("GT4_MODS_DIR"); // test runs: another folder of mods
         hal::DiscModsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "mods");
     }
+    { // Spec II's own image, the user's (docs/SPECII-ASSETS.md); test runs: GT4_SPECII_IMAGE
+        const char* e = getenv("GT4_SPECII_IMAGE");
+        const std::string& set = GetSettings().specIIImage;
+        if (!GetSettings().specIISounds && !getenv("GT4_SPECII_SOUNDS"))
+            SetEnvironmentVariableA("GT4_SPECII_SOUNDS", "0"); // read by vspec.cpp
+        if (!GetSettings().specIIEventChanges && !getenv("GT4_SPECII_EVENT_CHANGES"))
+            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0");
+        if (e && *e)
+            hal::SpecIIImage(std::filesystem::path(e));
+        else if (!set.empty())
+        {
+            const int n = MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), nullptr, 0);
+            std::wstring wide(size_t(n), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), wide.data(), n);
+            hal::SpecIIImage(std::filesystem::path(wide));
+        }
+    }
 #endif
     {
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs
@@ -1447,6 +1505,16 @@ int wmain(int argc, wchar_t** argv)
     {
         const char* e = getenv("GT4_MP3_DIR"); // test runs: another folder of your own songs
         hal::Mp3Start(e && *e ? std::filesystem::path(e) : ExeDir() / "mp3");
+    }
+#endif
+#ifndef GT4_SPECII // GT4's own tables and scripts
+    {
+        const char* e = getenv("GT4_EVENTS_DIR"); // test runs: another folder of mod events
+        hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
+        e = getenv("GT4_PATCHES_DIR"); // and of data patches
+        hal::DataPatchesFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "patches");
+        e = getenv("GT4_PAINTS_DIR"); // and of paint colours
+        hal::PaintsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "paints");
     }
 #endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini

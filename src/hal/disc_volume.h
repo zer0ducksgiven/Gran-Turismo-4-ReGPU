@@ -7,7 +7,7 @@
 
 namespace hal
 {
-// A file out of GT4.VOL, the disc's big archive ("music/us/map.ins"); empty when it is not there.
+// A file out of GT4.VOL, the disc's big archive ("music/us/map.ins"), unpacked; empty when it is not there.
 // For the port's own reading: the game has its own way in. Safe from any thread.
 std::vector<uint8_t> DiscVolumeFile(const char* path);
 // Where that file is: its byte offset in the disc image, and its size. False when it is not there.
@@ -26,6 +26,13 @@ int DiscVolumeCopyOut(const std::string& path, const std::filesystem::path& outD
 // server puts them in place once the image is open (DiscModsStart), before the game reads.
 void DiscModsFolder(const std::filesystem::path& dir);
 void DiscModsStart();
+// Spec II's own image (docs/SPECII-ASSETS.md), the user's, optional: set at start-up, before DiscModsStart. Its files
+// the game is to have are put in place with the mods'. Whether an image of Spec II v1.10 is open; one of its files,
+// unpacked (empty when it is not there or there is no image).
+void SpecIIImage(const std::filesystem::path& image);
+bool SpecIIOn();
+std::vector<uint8_t> SpecIIFile(const char* path);
+
 // The files the mods add to the volume (new cars' and so on) written to a folder, to look at. Their paths.
 std::vector<std::string> DiscModsCopyOut(const std::filesystem::path& outDir);
 }

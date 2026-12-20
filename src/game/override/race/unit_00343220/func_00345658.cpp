@@ -3,7 +3,7 @@
 /* The chase view's lag: a spring pulls the camera's heading (x, at speed v) after the car's, its stiffness k and
    damping D_0069F4C8 and D_0069F4D0, GT4's 120 and 15. The result (outX) is read by the chase view alone.
    GT4 port: gt3_camera uses the 30 and 10 of the GT4 First Preview, which follow more slowly, so the car turns in
-   front of the camera as in GT3. The values are from Silent's GT3 Chase Camera cheat (third_party/silent-cheats). */
+   front of the camera as in GT3. The values: third_party/silent-cheats. */
 extern "C" int gt4_gt3_camera(void); /* src/host/settings.cpp */
 struct State { float x,v,a,y,w; char pad[0x1c]; };
 struct World { char pad[0xCAB8]; State s[16]; };

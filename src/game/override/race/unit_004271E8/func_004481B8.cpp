@@ -1,3 +1,5 @@
+/* GT4 port: Vspec tidies the names cars have (src/hal/vspec.cpp) */
+#include "vspec.h"
 #include "types.h"
 
 struct Info {
@@ -16,6 +18,6 @@ extern "C" char *func_005A609C(char *dst, const char *src);
 extern "C" void func_004481B8(s32 id, char *out) {
     Info info;
     if (SPEC_DATABASE__GetCarNameInfo(id, &info)) {
-        func_005A609C(out, func_00449CD8(D_0062378C, info.unk8));
+        func_005A609C(out, gt4_vspec_car_name((const char *)func_00449CD8(D_0062378C, info.unk8)));
     }
 }

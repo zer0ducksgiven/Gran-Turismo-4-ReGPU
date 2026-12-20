@@ -92,6 +92,18 @@ struct MeshHash
     }
 };
 
+// Culling folded into the indices: each mesh keeps its triangles three ways (as they are; turned the other way,
+// their second and third corners swapped so the first stays; and both, side by side) and every shape draws with
+// the one pipeline that keeps clockwise triangles. A shape culled the other way takes the turned list, one not
+// culled the pair, of which exactly one is kept: the same triangles, in the same order, with no pipeline change
+// between shapes that differ in culling (on the FX they were a fifth of the renderer's driver time).
+// GT4_SHAPE_CULL=0: a list each, a pipeline for each culling, as before (test)
+const bool g_foldCull = !getenv("GT4_SHAPE_CULL") || atoi(getenv("GT4_SHAPE_CULL")) != 0;
+}
+bool FoldedCull() { return g_foldCull; }
+namespace
+{
+
 // the mesh in the ring: found, or put there
 const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
 {
@@ -167,7 +179,7 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     uint32_t tris = 0;
     for (uint32_t n = 0; n < c.strips; n++)
         tris += c.strip[n] - 2u;
-    const uint32_t bytes = (vb + tris * 6 + 15) & ~15u;
+    const uint32_t bytes = (vb + tris * (g_foldCull ? 24 : 6) + 15) & ~15u;
     std::lock_guard lock(g_upM);
     // If drawing stalls, keep all promised uploads. The caller can still run
     // this program on the CPU since no VU or GS state has been changed yet.
@@ -212,6 +224,17 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
             const uint16_t v = uint16_t(a + i);
             x[0] = uint16_t(v - 2 + (i & 1)), x[1] = uint16_t(v - 1 - (i & 1)), x[2] = v;
         }
+    if (g_foldCull)
+    {
+        const uint16_t* t = reinterpret_cast<const uint16_t*>(d + vb);
+        uint16_t* r = x;           // turned
+        uint16_t* both = x + tris * 3; // each as it is, then turned
+        for (uint32_t n = 0; n < tris; n++, t += 3, r += 3, both += 6)
+        {
+            r[0] = t[0], r[1] = t[2], r[2] = t[1];
+            both[0] = t[0], both[1] = t[1], both[2] = t[2], both[3] = t[0], both[4] = t[2], both[5] = t[1];
+        }
+    }
     return &m;
 }
 
@@ -426,6 +449,14 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
         // triangles that stay: 1 clockwise on the screen, 2 the others)
         if (c.cull)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
+        if (g_foldCull)
+        {
+            if (s.cull == 2)
+                s.index += m.indices;
+            else if (s.cull == 0)
+                s.index += m.indices * 2, s.indices = m.indices * 2;
+            s.cull = 1;
+        }
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
         hal::GifShape(s);
     }

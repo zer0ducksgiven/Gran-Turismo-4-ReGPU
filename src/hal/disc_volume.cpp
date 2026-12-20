@@ -6,7 +6,9 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/mod_events.h"
 #include "hal/pause_menu.h"
+#include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -19,6 +21,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 
 #include <zlib.h>
 
@@ -45,7 +49,7 @@ uint32_t U32(const uint8_t* p)
     return v;
 }
 
-std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
+std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed, size_t most = 1 << 20)
 {
     std::vector<uint8_t> out;
     z_stream z{};
@@ -60,25 +64,34 @@ std::vector<uint8_t> Inflate(const std::vector<uint8_t>& packed)
         z.next_out = part, z.avail_out = sizeof part;
         rc = inflate(&z, Z_NO_FLUSH);
         out.insert(out.end(), part, part + (sizeof part - z.avail_out));
-    } while (rc == Z_OK && out.size() < 1 << 20);
+    } while (rc == Z_OK && out.size() < most);
     inflateEnd(&z);
-    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR) // the pages stop without deflate's end mark
+    if (rc != Z_STREAM_END && rc != Z_BUF_ERROR && rc != Z_OK) // the pages stop without deflate's end mark
         out.clear();
     return out;
 }
 
+using Reader = bool (*)(uint64_t offset, void* out, uint32_t bytes);
+std::optional<Volume> ReadVolume(Reader read, uint64_t vol);
 std::optional<Volume> Open()
 {
     uint64_t vol = 0, size = 0;
+    if (!hal::DiscLocate("GT4.VOL", kContents * (kPage / 2048), 0, vol, size))
+        return std::nullopt;
+    return ReadVolume([](uint64_t at, void* out, uint32_t bytes) { return hal::DiscRead(at, out, bytes); }, vol);
+}
+// a volume's contents, its table at vol (in the image read)
+std::optional<Volume> ReadVolume(Reader read, uint64_t vol)
+{
     uint8_t head[0x40];
-    if (!hal::DiscLocate("GT4.VOL", kContents * (kPage / 2048), 0, vol, size) || !hal::DiscRead(vol, head, sizeof head) || U32(head) != kMagic)
+    if (!read(vol, head, sizeof head) || U32(head) != kMagic)
         return std::nullopt;
     Volume v;
     v.at = vol;
     v.files = vol + uint64_t(U32(head + 0x0C)) * kPage;
     const uint32_t count = U32(head + 0x10) >> 16;
     std::vector<uint8_t> table((count + 1) * 4);
-    if (!hal::DiscRead(vol + 0x40, table.data(), uint32_t(table.size())))
+    if (!read(vol + 0x40, table.data(), uint32_t(table.size())))
         return std::nullopt;
     const auto start = [&](uint32_t i) { return U32(&table[i * 4]) ^ (i + 1) * kKey; };
     for (uint32_t i = 0; i < count; i++)
@@ -87,7 +100,7 @@ std::optional<Volume> Open()
         if (to <= from || to - from > 0x10000)
             return std::nullopt;
         std::vector<uint8_t> packed(to - from);
-        if (!hal::DiscRead(vol + from, packed.data(), uint32_t(packed.size())))
+        if (!read(vol + from, packed.data(), uint32_t(packed.size())))
             return std::nullopt;
         std::vector<uint8_t> page = Inflate(packed);
         for (uint8_t& b : page)
@@ -278,10 +291,18 @@ int hal::DiscVolumeCopyOut(const std::string& wanted, const std::filesystem::pat
     return made;
 }
 
+extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsigned* size); // below
+
 bool hal::DiscVolumeWhere(const char* path, uint64_t& at, uint32_t& bytes)
 {
     std::lock_guard guard(g_volumeLock);
     Volume* volume = TheVolume();
+    unsigned page = 0, size = 0;
+    if (volume && gt4_mod_file(path, &page, &size)) // a mod's, as the game finds it
+    {
+        at = volume->files + uint64_t(page) * kPage, bytes = size;
+        return true;
+    }
     const uint8_t* node = volume ? FindNode(*volume, path) : nullptr;
     if (!node)
         return false;
@@ -298,6 +319,9 @@ std::vector<uint8_t> hal::DiscVolumeFile(const char* path)
     std::vector<uint8_t> d(size <= 16u << 20 ? size : 0);
     if (d.empty() || !hal::DiscRead(at, d.data(), size))
         return {};
+    // a packed file comes out unpacked: C5 EE F7 FF, the size it unpacks to as a negative number, raw deflate
+    if (d.size() > 8 && U32(d.data()) == 0xFFF7EEC5)
+        return Inflate({ d.begin() + 8, d.end() }, size_t(0 - U32(&d[4])));
     return d;
 }
 
@@ -313,6 +337,7 @@ struct Patch
     std::vector<uint8_t> bytes; // these, or
     HANDLE file = nullptr; // the file's own, read when asked for (big files stay on disk)
     uint64_t size = 0;
+    uint64_t from = 0; // where in that file (the Spec II image's files)
 };
 std::vector<Patch> g_patches; // set before the game reads, then only read
 std::filesystem::path g_modsDir;
@@ -331,7 +356,8 @@ void Overlay(uint64_t offset, void* out, size_t size)
             continue;
         }
         OVERLAPPED at = {}; // an offset of its own with every read: any thread may read
-        at.Offset = DWORD(from - p.at), at.OffsetHigh = DWORD((from - p.at) >> 32);
+        const uint64_t in = p.from + (from - p.at);
+        at.Offset = DWORD(in), at.OffsetHigh = DWORD(in >> 32);
         DWORD got = 0;
         if (!ReadFile(p.file, dst, DWORD(to - from), &got, &at) || got != to - from)
             Log("mods: reading a mod file failed (%lu of %llu bytes)", got, (unsigned long long)(to - from));
@@ -397,6 +423,9 @@ void PlaceFiles();
 // Is path (as the game asks for it) a file of the mods'? Where it is, from the volume's first file page, and its size.
 extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsigned* size)
 {
+    static const bool logged = getenv("GT4_VOL_LOG") != nullptr; // test runs: every volume file the game looks up
+    if (logged)
+        Log("vol: %s", path);
     if (g_added.empty())
         return 0;
     while (*path == '/') path++;
@@ -410,15 +439,15 @@ extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsig
 void hal::DiscModsStart()
 {
     std::error_code ec;
-    if (g_modsDir.empty())
+    PlaceFiles();
+    if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))
         return;
-    PlaceFiles(); // (with no mods folder too: the port's own files, the pause menu's Ultracam page)
 #ifndef GT4_SPECII
     const std::map<std::string, std::vector<uint8_t>> made =
         mods::BuildCars(g_modsDir, [](const std::string& path) { return Unpacked(DiscVolumeFile(path.c_str())); }, g_modsDir.parent_path() / "mod_cache");
     if (made.empty())
         return;
-    std::unique_lock guard(g_volumeLock);
+    std::lock_guard guard(g_volumeLock);
     const Volume* volume = TheVolume();
     if (!volume)
         return;
@@ -448,12 +477,183 @@ std::vector<std::string> hal::DiscModsCopyOut(const std::filesystem::path& outDi
     return made;
 }
 
+// ---- Spec II's own image (docs/SPECII-ASSETS.md): optional, the user's. A second volume, only read: its files the
+// game is to have (Valencia, ...) are put past the end of the retail disc's, as the mods' new files are. Its table is
+// retail's own kind, at page 8887 of its VOL.
+namespace
+{
+std::filesystem::path g_specIIPath;
+HANDLE g_specIIFile = INVALID_HANDLE_VALUE;
+std::optional<Volume> g_specII;
+bool g_specIITried = false;
+constexpr uint32_t kSpecIIContents = 8887;
+constexpr size_t kSpecIIFiles = 26891; // Spec II v1.10's
+
+bool SpecIIRead(uint64_t at, void* out, uint32_t bytes)
+{
+    OVERLAPPED o = {}; // an offset of its own with every read
+    o.Offset = DWORD(at), o.OffsetHigh = DWORD(at >> 32);
+    DWORD got = 0;
+    return g_specIIFile != INVALID_HANDLE_VALUE && ReadFile(g_specIIFile, out, bytes, &got, &o) && got == bytes;
+}
+// a file in an ISO 9660 image's root folder: its byte offset, or 0
+uint64_t IsoRootFile(Reader read, const char* name, uint64_t& size)
+{
+    uint8_t pvd[2048];
+    if (!read(16 * 2048, pvd, sizeof pvd) || memcmp(pvd + 1, "CD001", 5))
+        return 0;
+    const uint32_t lba = U32(pvd + 156 + 2), bytes = U32(pvd + 156 + 10);
+    if (!bytes || bytes > (1u << 20))
+        return 0;
+    std::vector<uint8_t> dir(bytes);
+    if (!read(uint64_t(lba) * 2048, dir.data(), bytes))
+        return 0;
+    for (size_t p = 0; p < dir.size();)
+    {
+        const uint8_t n = dir[p];
+        if (!n)
+        {
+            p = (p / 2048 + 1) * 2048;
+            continue;
+        }
+        if (n < 34 || p + n > dir.size())
+            break;
+        std::string found(reinterpret_cast<const char*>(&dir[p + 33]), std::min<size_t>(dir[p + 32], n - 33));
+        found = found.substr(0, found.find(';'));
+        if (Lower(found) == Lower(name))
+        {
+            size = U32(&dir[p + 10]);
+            return uint64_t(U32(&dir[p + 2])) * 2048;
+        }
+        p += n;
+    }
+    return 0;
+}
+std::unordered_map<std::string, uint8_t*> g_specIINodes; // every file's entry by its path: one walk, not a search of every page per file
+void IndexNodes(Volume& volume, std::unordered_map<std::string, uint8_t*>& out)
+{
+    std::unordered_map<uint32_t, std::pair<uint32_t, std::string>> folders;
+    std::vector<std::tuple<uint32_t, std::string, uint8_t*>> files;
+    for (std::vector<uint8_t>& p : volume.pages)
+    {
+        const auto u16 = [&](size_t at) { return size_t(p[at] | p[at + 1] << 8); };
+        const size_t count = u16(2) / 2;
+        for (size_t i = 0; i < count && (i + 1) * 8 <= p.size(); i++)
+        {
+            const size_t at = p.size() - (i + 1) * 8, key = u16(at), length = u16(at + 2), node = u16(at + 4);
+            if (length <= 4 || key + length > p.size() || node + 5 > p.size())
+                continue;
+            const uint32_t parent = uint32_t(p[key]) << 24 | p[key + 1] << 16 | p[key + 2] << 8 | p[key + 3];
+            std::string name(p.begin() + key + 4, p.begin() + key + length);
+            name.resize(strnlen(name.c_str(), name.size())); // (padded with zeros)
+            if (p[node] == 0)
+                folders[U32(&p[node + 1])] = { parent, std::move(name) };
+            else if ((p[node] == 1 || p[node] == 2) && node + 13 <= p.size())
+                files.emplace_back(parent, std::move(name), &p[node]);
+        }
+    }
+    for (auto& [parent, name, node] : files)
+    {
+        std::string path = name;
+        uint32_t id = parent;
+        for (int depth = 0; id != 1 && depth < 16; depth++)
+        {
+            const auto f = folders.find(id);
+            if (f == folders.end())
+                break;
+            path = f->second.second + "/" + path, id = f->second.first;
+        }
+        if (id == 1)
+            out[std::move(path)] = node;
+    }
+}
+uint8_t* SpecIINode(const char* path) // under g_volumeLock, after SpecII()
+{
+    const auto f = g_specIINodes.find(path);
+    return f == g_specIINodes.end() ? nullptr : f->second;
+}
+Volume* SpecII() // under g_volumeLock
+{
+    if (g_specIITried)
+        return g_specII ? &*g_specII : nullptr;
+    g_specIITried = true;
+    if (g_specIIPath.empty())
+        return nullptr;
+    g_specIIFile = CreateFileW(g_specIIPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    uint64_t size = 0;
+    const uint64_t vol = IsoRootFile(SpecIIRead, "GT4.VOL", size);
+    if (vol)
+        g_specII = ReadVolume(SpecIIRead, vol + uint64_t(kSpecIIContents) * 2048);
+    const size_t files = g_specII ? AllPaths(*g_specII).size() : 0;
+    if (files != kSpecIIFiles)
+    {
+        Log("Spec II image: %ls is not Spec II v1.10 (%s): not used", g_specIIPath.c_str(),
+            g_specIIFile == INVALID_HANDLE_VALUE ? "it does not open" : !vol ? "no GT4.VOL" : (std::to_string(files) + " files").c_str());
+        g_specII.reset();
+        if (g_specIIFile != INVALID_HANDLE_VALUE)
+            CloseHandle(g_specIIFile), g_specIIFile = INVALID_HANDLE_VALUE;
+        return nullptr;
+    }
+    IndexNodes(*g_specII, g_specIINodes);
+    Log("Spec II image: %ls, %zu files", g_specIIPath.c_str(), files);
+    return &*g_specII;
+}
+std::vector<uint8_t> SpecIIFileLocked(const char* path) // under g_volumeLock
+{
+    Volume* v = SpecII();
+    uint8_t* node = v ? SpecIINode(path) : nullptr;
+    if (!node || (node[0] != 1 && node[0] != 2))
+        return {};
+    const uint32_t size = U32(node + 9);
+    std::vector<uint8_t> d(size);
+    if (size >= (64u << 20) || !SpecIIRead(v->files + uint64_t(U32(node + 1)) * kPage, d.data(), size))
+        return {};
+    return Unpacked(std::move(d));
+}
+// the Spec II files the game is to have, new to it: { path, the pack of pictures it is in instead, its name there }
+struct Served
+{
+    const char *path, *pack, *inPack;
+};
+constexpr Served kSpecIIServed[] = {
+    { "crs/tt_valencia" }, { "crs/tt_valencia.ad" }, { "piece/crs_logo/tt_valencia.img" },
+    { "piece/crs_map/tt_valencia.img", "projects/arcade/US/CourseRoot.gpb", "image/piece/crs_map/tt_valencia.png" },
+    { "piece/crs_mini/tt_valencia.img", "projects/arcade/US/CourseRoot.gpb", "image/piece/crs_mini/tt_valencia.png" },
+};
+// one picture out of a pack ("gpb2": how many at +12, then { name, data, size, 0 } each); empty when not there
+std::vector<uint8_t> FromPack(const std::vector<uint8_t>& d, const char* name)
+{
+    if (d.size() < 16 || memcmp(d.data(), "gpb2", 4))
+        return {};
+    for (uint32_t i = 0, n = std::min<uint32_t>(U32(&d[12]), uint32_t((d.size() - 16) / 16)); i < n; i++)
+    {
+        const uint32_t at = U32(&d[16 + 16 * i]), data = U32(&d[20 + 16 * i]), size = U32(&d[24 + 16 * i]);
+        if (at < d.size() && !strncmp(reinterpret_cast<const char*>(&d[at]), name, d.size() - at) && data <= d.size() && size <= d.size() - data)
+            return std::vector<uint8_t>(d.begin() + data, d.begin() + data + size);
+    }
+    return {};
+}
+}
+
+void hal::SpecIIImage(const std::filesystem::path& image) { g_specIIPath = image; }
+bool hal::SpecIIOn()
+{
+    std::lock_guard guard(g_volumeLock);
+    return SpecII() != nullptr;
+}
+std::vector<uint8_t> hal::SpecIIFile(const char* path)
+{
+    std::lock_guard guard(g_volumeLock);
+    return SpecIIFileLocked(path);
+}
+
 namespace
 {
 void PlaceFiles()
 {
     std::error_code ec;
     std::vector<std::filesystem::path> files;
+    if (!g_modsDir.empty() && std::filesystem::is_directory(g_modsDir, ec))
     for (auto it = std::filesystem::recursive_directory_iterator(g_modsDir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         if (it->is_regular_file(ec))
             files.push_back(it->path());
@@ -468,7 +668,8 @@ void PlaceFiles()
     const uint64_t end = hal::DiscSize();
     uint32_t& next = g_nextPage;
     next = uint32_t((std::max(end, volume->files) - volume->files + kPage - 1) / kPage) + 1;
-    std::vector<std::vector<uint8_t>> before = volume->pages;
+    std::vector<std::vector<uint8_t>> before = volume->pages; // (with no mods and Z-tune off too: the Ultracam's page, and Spec II's
+                                                              // cars kept in specii_cars.bin for a save that has one)
     std::vector<Patch> data;
     std::vector<std::string> names;
     std::vector<size_t> pageOf;
@@ -546,16 +747,30 @@ void PlaceFiles()
         AddFile(*volume, path, { 0, {}, h, uint64_t(size) });
         Log("mods: %s, a new file (%llu bytes)", w.rel.c_str(), (unsigned long long)size);
     }
+    if (hal::VspecOn() && SpecII())
+        for (const Served& f : kSpecIIServed)
+            if (const char* path = f.path; !known.count(Lower(path)) && !g_added.count(Lower(path)))
+            {
+                std::vector<uint8_t> d = f.pack ? FromPack(SpecIIFileLocked(f.pack), f.inPack) : SpecIIFileLocked(path);
+                if (d.empty())
+                {
+                    Log("Spec II image: %s is not in it", path);
+                    continue;
+                }
+                const size_t bytes = d.size();
+                AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
+                Log("Spec II image: %s (%zu bytes)", path, bytes);
+            }
     if (!g_patches.empty())
         hal::DiscSetOverlay(Overlay);
     const size_t before_ = g_patches.size();
-    // The port's, made from the disc's own, or from the mod's where there is one
+    // Vspec's, made from the disc's own, or from the mod's where there is one
     guard.unlock(); // (it reads the volume's files)
     const auto read = [&](const char* path) {
         const auto mod = wanted.find(path);
         HANDLE h = mod == wanted.end() ? INVALID_HANDLE_VALUE : CreateFileW(mod->second.file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE)
-            return Unpacked(hal::DiscVolumeFile(path));
+            return hal::DiscVolumeFile(path);
         std::vector<uint8_t> d;
         LARGE_INTEGER size = {};
         DWORD got = 0;
@@ -566,10 +781,46 @@ void PlaceFiles()
         CloseHandle(h);
         return Unpacked(std::move(d));
     };
-    std::vector<std::pair<const char*, std::vector<uint8_t>>> own;
+    std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
-        own.emplace_back("menu/common/pause.strb", std::move(pause));
+        own.push_back({ "menu/common/pause.strb", std::move(pause) });
+    if (hal::VspecOn() && hal::SpecIIOn())
+        hal::ModEventsStart(); // (first: Spec II's files make the tables, and its own races and the Synthesizer's must be in them)
+    const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :
+        std::vector<std::pair<std::string, std::string>>{};
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> keptCars = hal::VspecSpecIICachedFiles(); // (none with the image)
     guard.lock();
+    unsigned carFiles = 0;
+    for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
+    {
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/") || !path.compare(0, 6, "sound/"); // (Spec II's take the place of the disc's)
+        if (g_added.count(Lower(path)) || (!own && known.count(Lower(path))))
+            continue;
+        Volume* v = SpecII();
+        const uint8_t* node = v ? SpecIINode(theirs.c_str()) : nullptr;
+        if (node && node[0] == 1) // a plain file: read from the image when the game asks for it
+        {
+            AddFile(*volume, path, { 0, {}, g_specIIFile, U32(node + 9), v->files + uint64_t(U32(node + 1)) * kPage });
+            carFiles++;
+            continue;
+        }
+        std::vector<uint8_t> d = SpecIIFileLocked(theirs.c_str());
+        if (d.empty())
+            continue;
+        const size_t bytes = d.size();
+        AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
+        carFiles++;
+    }
+    if (!specIICars.empty())
+        Log("Spec II image: %u files for its cars", carFiles);
+    for (auto& [path, d] : keptCars) // without the image: its cars' files from specii_cars.bin (vspec.cpp), for saves with them
+    {
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/");
+        if (g_added.count(Lower(path)) || (!own && known.count(Lower(path))) || d.empty())
+            continue;
+        const size_t bytes = d.size();
+        AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
+    }
     if (wanted.empty() && own.empty())
         return;
     for (const auto& [path, w] : wanted)
@@ -629,16 +880,22 @@ void PlaceFiles()
         pageOf.push_back(page);
     }
 
-    for (const auto& [path, bytes_] : own)
+    for (const hal::VspecVolumeFile& f : own)
     {
         size_t page = 0;
-        uint8_t* node = FindNode(*volume, path, &page);
+        uint8_t* node = FindNode(*volume, f.path, &page);
+        if (!node && !g_added.count(Lower(f.path)) && !f.bytes.empty()) // a file the disc has not (Spec II's dealers' event pictures)
+        {
+            const size_t bytes = f.bytes.size();
+            AddFile(*volume, f.path, { 0, f.bytes, nullptr, bytes });
+            continue;
+        }
         if (!node || node[0] != 2)
             continue;
-        const uint32_t size = uint32_t(bytes_.size()), minus = 0u - size;
+        const uint32_t size = uint32_t(f.bytes.size()), minus = 0u - size;
         Patch p{ volume->files + uint64_t(next) * kPage, { 0xC5, 0xEE, 0xF7, 0xFF } };
         p.bytes.insert(p.bytes.end(), reinterpret_cast<const uint8_t*>(&minus), reinterpret_cast<const uint8_t*>(&minus) + 4);
-        const std::vector<uint8_t> body = Deflate(bytes_);
+        const std::vector<uint8_t> body = Deflate(f.bytes);
         p.bytes.insert(p.bytes.end(), body.begin(), body.end());
         p.size = p.bytes.size();
         const uint32_t place = next, bytes = uint32_t(p.size);
@@ -647,7 +904,7 @@ void PlaceFiles()
         memcpy(node + 13, &size, 4);
         next += uint32_t((p.size + kPage - 1) / kPage) + 1;
         data.push_back(std::move(p));
-        names.push_back(std::string(path) + " (the port's, " + std::to_string(size) + " bytes)");
+        names.push_back(std::string(f.path) + " (the port's, " + std::to_string(size) + " bytes)");
         pageOf.push_back(page);
     }
 
@@ -729,4 +986,12 @@ void PlaceFiles()
     hal::DiscSetOverlay(Overlay);
     Log("mods: %zu file(s) in place of the disc's", placed);
 }
+}
+
+// For the game: whether a path is a file in GT4.VOL (the disc's or a mod's)
+extern "C" int GT4_GAME_ABI gt4_disc_has(const char* path)
+{
+    uint64_t at = 0;
+    uint32_t bytes = 0;
+    return hal::DiscVolumeWhere(*path == '/' ? path + 1 : path, at, bytes) ? 1 : 0;
 }
