@@ -29,11 +29,10 @@ quoted in search results. Every asset added to Vspec needs its source and permis
   or sounds, and no AI reads its source or OpenAdhoc (SPEC-II-PLAN.md has the authors' statements).
 - The numbers (event line-ups, prizes, stock lists) are therefore ours, and will differ from Spec II's.
 - One exception, by the owner's decision (2026-12-15): the car corrections (row 41) are Spec II 1.10's numbers, as the public
-  sheet "GT4 SpecDB NTSC-U Car Data Summary" lists them (tab "Spec II 1.10 Changes"; it says nothing about reuse). Credit
-  Spec II and the sheet wherever Vspec is published.
+  sheet "GT4 SpecDB NTSC-U Car Data Summary" lists them (tab "Spec II 1.10 Changes"; it says nothing about reuse).
 - Rows marked **P** are somebody's recorded or hand-made content. They need that person's permission, or our own replacement.
-- Spec II's author has said they will not support a mod made by pointing an AI at their code. Credit Spec II for the ideas,
-  do not call this Spec II, and write to them before anything ships.
+- Spec II's author has said they will not support a mod made by pointing an AI at their code. Owner's decision (2026-12-20):
+  the mod is published as Z-tune and described as a Spec II remake, with no credits to Spec II's team.
 
 ## What the retail disc gives us (measured from our ISO)
 

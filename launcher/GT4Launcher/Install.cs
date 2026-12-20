@@ -77,7 +77,7 @@ public sealed class GameSettings
     public bool Clarity { get; set; } = true;
     /// <summary>Graphics, Older renderer: races drawn as up to 0.7.3 (old_renderer; src/host/old_renderer.cpp).</summary>
     public bool OldRenderer { get; set; }
-    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Spec II Evo replaces it).</summary>
+    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
     public bool LegacySpecII { get; set; }
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
@@ -151,9 +151,9 @@ public sealed class GameSettings
     /// <summary>Enhancements, Vspec (vspec) and its randomizer: the events' prize cars and tracks, dealt out by a seed,
     /// any text (random_prizes, random_tracks, random_seed; src/host/settings.h).</summary>
     public bool Vspec { get; set; }
-    /// <summary>Spec II Evo tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
+    /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
     public string EvoOff { get; set; } = "";
-    /// <summary>Spec II Evo tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
+    /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
     /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
     public bool SpecIISounds { get; set; } = true;

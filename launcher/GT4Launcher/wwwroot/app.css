@@ -359,7 +359,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #page-triple .launch, #page-vr .launch { margin-top: 6px; }
 #telemetryTarget { width: 100%; }
 
-/* the Spec II Evo tab: Spec II Evo and Spec II content on the left, the features over two thirds on the right */
+/* the Z-tune tab: Z-tune and Spec II content on the left, the features over two thirds on the right */
 .page.evo-page { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-auto-flow: row dense; }
 .evo-page > .panel { grid-column: 1; }
 .evo-page > .evo-features-panel { grid-column: 2; grid-row: 1 / span 2; }

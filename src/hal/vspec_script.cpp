@@ -4033,7 +4033,7 @@ struct Patch
 {
     const char *file, *what;
     bool (*apply)(std::string& d);
-    const char* feature; // its switch (src/hal/vspec_features.h); "": on with Spec II Evo
+    const char* feature; // its switch (src/hal/vspec_features.h); "": on with Z-tune
 };
 constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Extreme Events at International B", ExtremeAtInternationalB, "extreme_b" },

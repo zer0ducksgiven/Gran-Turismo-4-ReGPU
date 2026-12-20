@@ -1,6 +1,6 @@
 #pragma once
-// Spec II Evo's features, each with its own switch: gt4.ini evo_off lists the ones turned off (comma-separated keys), and
-// vspec turns them all off together. The launcher's Spec II Evo tab shows this list (made from this file by
+// Z-tune's features, each with its own switch: gt4.ini evo_off lists the ones turned off (comma-separated keys), and
+// vspec turns them all off together. The launcher's Z-tune tab shows this list (made from this file by
 // tools/evo_features.py into launcher/GT4Launcher/wwwroot/evo_features.js: run it after changing a row here).
 // GT4_EVO_OFF overrides evo_off for test runs.
 
@@ -74,6 +74,6 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
 
 namespace hal
 {
-// the feature is on: Spec II Evo (vspec) is on and evo_off does not list it
+// the feature is on: Z-tune (vspec) is on and evo_off does not list it
 bool VspecFeature(const char* key);
 }

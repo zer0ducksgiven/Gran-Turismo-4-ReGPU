@@ -4,7 +4,7 @@ Optional. With a Spec II image chosen in the launcher, Vspec loads Spec II's eng
 course, its extra events and the cars retail GT4 lacks straight from that image. Nothing from Spec II is in this
 repository or in a release; without an image, Vspec runs as it does now.
 
-TheAdmiester gave his blessing (in his server, 2026-12-19) for this port to recreate Spec II as we see fit. The
+Spec II's author gave permission (2026-12-19) for this port to recreate Spec II as we see fit. The
 OpenAdhoc / GTAdhocToolchain repositories are still not read.
 
 ## The image

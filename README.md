@@ -146,17 +146,26 @@ What works:
   Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists. Not in Spec II.
 - **Updates** (Updates tab) and **bug reports** (Report tab).
 
-## Gran Turismo 4 Spec II
+## Z-tune
 
-The launcher's **Spec II** tab runs [Gran Turismo 4 Spec II](https://www.theadmiester.co.uk/specii/) as a second
+Z-tune is a remake of Gran Turismo 4 Spec II for this port, and more: Spec II's rules, cars, parts, menus and
+events rebuilt natively in retail GT4, with our own additions (the Event Synthesizer, the Championship Builder, the
+randomizer and others). Turn it on and choose its features on the launcher's **Z-tune** tab (gt4.ini `vspec`,
+`evo_off`). Spec II's content that can't be shipped (its new cars, Valencia, its engine sounds) is read from a
+Spec II disc image of your own, made or chosen on the same tab.
+
+## Gran Turismo 4 Spec II (legacy)
+
+The launcher's **Spec II** tab runs Gran Turismo 4 Spec II as a second
 game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
-fan mod of the GT4 Online Public Beta, made by its own team.
+fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
+(hidden unless Settings > Legacy shows it).
 
 Nothing from the beta or from Spec II comes with the port. You need two files of your own:
 
 - the **GT4 Online Public Beta** disc image (NTSC-U, SCUS-97436): the plain `.iso`, not a pre-modded build.
   2,654,109,696 bytes, MD5 `3306538778dda2ded87ceaf52c944a98`;
-- the **Spec II 1.10 (Full)** download from the Spec II team, as it comes (`.zip`).
+- the **Spec II 1.10 (Full)** download, as it comes (`.zip`).
 
 Choose both in the Spec II tab and press **Make Spec II disc image** (it needs about 3.7 GB of free space; your
 beta image is never changed), then **Play Spec II**. Spec II keeps its saves on its own memory card.
@@ -323,8 +332,8 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
-| `vspec` | `true`, `false` (default) | Spec II Evo (Spec II remade, and more): new rules, cars and events for GT Mode |
-| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Spec II Evo: the events' prize cars and tracks dealt out again, by the seed |
+| `vspec` | `true`, `false` (default) | Z-tune (a Spec II remake, and more): new rules, cars and events for GT Mode |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `showroom_rotate` | `true` (default), `false` | the right stick turns the car on show in the dealerships, the garage and Arcade's car selection; clicking it zooms |

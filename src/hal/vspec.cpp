@@ -1442,7 +1442,7 @@ bool hal::VspecOn()
     return on;
 }
 extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
-// one feature of Spec II Evo (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it
+// one feature of Z-tune (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it
 bool hal::VspecFeature(const char* key)
 {
     static const std::set<std::string> off = [] {
@@ -1461,9 +1461,9 @@ bool hal::VspecFeature(const char* key)
             if (!k.empty())
             {
                 if (std::none_of(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& f) { return k == f.key; }))
-                    Log("Spec II Evo: evo_off: no feature %s", k.c_str());
+                    Log("Z-tune: evo_off: no feature %s", k.c_str());
                 else
-                    Log("Spec II Evo: %s is off", k.c_str());
+                    Log("Z-tune: %s is off", k.c_str());
                 keys.insert(k);
             }
             at = end + 1;
@@ -1940,7 +1940,7 @@ extern "C" const char* gt4_vspec_menu(const char* what)
 {
     static std::string text;
     if (!strcmp(what, "version"))
-        text = "ReGPU " GT4PC_VERSION " Spec II Evo";
+        text = "ReGPU " GT4PC_VERSION " Z-tune";
     else if (!strncmp(what, "Dealer", 6))
         for (text = what + 6; char& c : text)
             c = char(tolower(uint8_t(c)));

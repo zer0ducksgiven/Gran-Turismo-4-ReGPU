@@ -214,7 +214,7 @@ function render() {
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
-  $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Spec II Evo replaces it
+  $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Z-tune replaces it
   if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
   if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
@@ -373,7 +373,7 @@ $("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
 $("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
 $("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
 
-// ---- the Spec II Evo tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
+// ---- the Z-tune tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
 
 const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
 // a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
@@ -444,7 +444,7 @@ function renderEvo(set) {
     $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
     $(k).disabled = !set.vspec || !set.useSpecIIImage || !image
   }
-  $("evo-image-sub").textContent = !set.vspec ? "Turn Spec II Evo on first" : image ? `Reads ${spec.discName}` : "Make or choose a Spec II 1.10 disc image below first"
+  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Make or choose a Spec II 1.10 disc image below first"
 }
 $("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
 $("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })

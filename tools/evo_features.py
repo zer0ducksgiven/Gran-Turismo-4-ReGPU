@@ -1,4 +1,4 @@
-"""Spec II Evo's feature list for the launcher: src/hal/vspec_features.h -> launcher/GT4Launcher/wwwroot/evo_features.js.
+"""Z-tune's feature list for the launcher: src/hal/vspec_features.h -> launcher/GT4Launcher/wwwroot/evo_features.js.
 
 Run after changing a row of kVspecFeatures:  py -3 -I tools/evo_features.py   (--check: fail if the .js is out of date)
 """
@@ -22,7 +22,7 @@ def made():
     keys = [r["key"] for r in rows]
     if len(set(keys)) != len(keys):
         sys.exit("evo_features: a key is there twice")
-    lines = ["// Spec II Evo's features (made by tools/evo_features.py from src/hal/vspec_features.h: change them there)",
+    lines = ["// Z-tune's features (made by tools/evo_features.py from src/hal/vspec_features.h: change them there)",
              "const EVO_FEATURES = ["]
     lines += ["  " + json.dumps(r, ensure_ascii=False) + "," for r in rows]
     lines += ["]", ""]
