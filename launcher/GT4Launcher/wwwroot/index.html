@@ -845,9 +845,9 @@
       <ul>
         <li>The game code is gt4-decomp's, compiled for Windows with clang-cl. Every place the PS2 and the PC disagree (calling conventions,
           float maths, 64-bit values) was found and fixed one function at a time.</li>
-        <li>The PS2's hardware is replaced, not emulated: a Direct3D 12 renderer modelled on ReGPU in place of the
-          Graphics Synthesizer, the VU1 microcode translated to native code, and the SPU2 sound chip and the IOP's
-          disc, memory card and music servers rewritten natively.</li>
+        <li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 renderer builds the game's shapes on the GPU
+          and draws them in place of the PS2's vector units and Graphics Synthesizer, and the sound chip and the disc,
+          memory card and music servers are rewritten for the PC.</li>
         <li>Pictures were matched against PCSX2 screenshots, then taken further.</li>
         <li>Developed with Claude Code, Anthropic's AI coding assistant.</li>
       </ul>
