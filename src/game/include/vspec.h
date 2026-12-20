@@ -19,6 +19,8 @@ unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to);
 void gt4_vspec_new_car(void *car, long long id);
 /* the Status page's number of cars (src/game/runtime/regpu_options.c) */
 void gt4_vspec_cars_text(char *out, int size, int count, int different, int all);
+/* the open model type the scripts see for a car of that label: 1 for Spec II's always-open cars, else type (src/hal/vspec.cpp) */
+int gt4_vspec_open_type(const char *label, int type);
 /* a car's name as Vspec writes it (one that needs no change is returned as it is); the text stays */
 const char *gt4_vspec_car_name(const char *name);
 /* for a script: " (owned)" or " (2 owned)" when the garage has the car of that label, else "" (src/game/runtime/vspec_car.c) */
