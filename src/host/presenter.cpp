@@ -1027,7 +1027,8 @@ static void NotePresentGap(std::chrono::steady_clock::time_point t)
 char g_phasePicture[512]; // (GT4_HITCH: this picture's phases so far, for its hitch line)
 void PhaseMark(const char* name)
 {
-    static const bool on = getenv("GT4_PROF") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
+    // (GT4_PHASES: these sums alone, without GT4_PROF's sampler)
+    static const bool on = getenv("GT4_PROF") != nullptr || getenv("GT4_PHASES") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
     if (!on && !hitch)
         return;
     if (hitch)

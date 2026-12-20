@@ -501,8 +501,16 @@ struct VuRing
     std::mutex m;
     std::condition_variable work, space, idle;
     Bytes buf;
+    // a walker's batches handed over while `buf` still held records: in order after it, each taken in
+    // turn (appended to `buf` they were copied once more, some 470 MB a second in a race at 144 FPS).
+    // `buf` is empty only with these empty too.
+    std::deque<Bytes> more;
+    size_t moreBytes = 0;
+    std::vector<Bytes> spare; // emptied buffers for the walker's next batch (no growing from nothing)
     bool busy = false, started = false, waiting = false;
-    std::atomic<uint32_t> queued{ 0 }; // buf.size(), to look at without the lock (WatchFor)
+    std::atomic<uint32_t> queued{ 0 }; // Queued(), to look at without the lock (WatchFor)
+    size_t Queued() const { return buf.size() + moreBytes; }
+    Bytes& Tail() { return more.empty() ? buf : more.back(); }
 } g_vr;
 constexpr size_t kRingLimit = 16u << 20;
 // A picture's chain is thousands of small records: the thread that walks it gathers them in a buffer of its
@@ -526,8 +534,13 @@ uint64_t g_trxRegs[3];
 unsigned g_trxSeen = 0;
 uint64_t g_path3Images = 0;
 
+// GT4_DMA_STATS: the bytes copied into the VU1 ring (records, and appends of a walker's batch)
+std::atomic<uint64_t> g_ringBytes[3]; // records, their payload, batch appends
+const bool g_ringStats = getenv("GT4_DMA_STATS") != nullptr;
 void RingRecord(Bytes& buf, uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* data, uint32_t bytes)
 {
+    if (g_ringStats)
+        g_ringBytes[0].fetch_add(1, std::memory_order_relaxed), g_ringBytes[1].fetch_add(bytes, std::memory_order_relaxed);
     const size_t at = buf.size();
     buf.resize(at + 32 + ((size_t(bytes) + 15) & ~size_t(15)));
     uint8_t* r = buf.data() + at;
@@ -552,21 +565,25 @@ void RingKick()
         return;
     std::unique_lock lock(g_vr.m);
     RingStart();
-    if (g_vr.buf.size() >= kRingLimit)
+    if (g_vr.Queued() >= kRingLimit)
     {
         hal::WaitLog waited("VU1 ring full", true);
-        g_vr.space.wait(lock, [] { return g_vr.buf.size() < kRingLimit; });
+        g_vr.space.wait(lock, [] { return g_vr.Queued() < kRingLimit; });
     }
     if (g_vr.buf.empty())
         std::swap(g_vr.buf, t_ring);
     else
     {
-        const size_t at = g_vr.buf.size();
-        g_vr.buf.resize(at + t_ring.size());
-        memcpy(g_vr.buf.data() + at, t_ring.data(), t_ring.size());
+        if (g_ringStats)
+            g_ringBytes[2].fetch_add(t_ring.size(), std::memory_order_relaxed);
+        g_vr.moreBytes += t_ring.size();
+        g_vr.more.push_back(std::move(t_ring));
+        t_ring = Bytes();
+        if (!g_vr.spare.empty())
+            t_ring = std::move(g_vr.spare.back()), g_vr.spare.pop_back();
     }
     t_ring.clear();
-    g_vr.queued.store(uint32_t(g_vr.buf.size()), std::memory_order_release);
+    g_vr.queued.store(uint32_t(g_vr.Queued()), std::memory_order_release);
     if (g_vr.waiting)
         g_vr.work.notify_one();
 }
@@ -581,13 +598,17 @@ void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* d
     }
     std::unique_lock lock(g_vr.m);
     RingStart();
-    if (wait && g_vr.buf.size() >= kRingLimit)
+    if (wait && g_vr.Queued() >= kRingLimit)
     {
         hal::WaitLog waited("VU1 ring full", true);
-        g_vr.space.wait(lock, [] { return g_vr.buf.size() < kRingLimit; });
+        g_vr.space.wait(lock, [] { return g_vr.Queued() < kRingLimit; });
     }
-    RingRecord(g_vr.buf, type, a, b, tag, data, bytes);
-    g_vr.queued.store(uint32_t(g_vr.buf.size()), std::memory_order_release);
+    Bytes& tail = g_vr.Tail(); // (after the batches handed over before it)
+    const size_t before = tail.size();
+    RingRecord(tail, type, a, b, tag, data, bytes);
+    if (&tail != &g_vr.buf)
+        g_vr.moreBytes += tail.size() - before;
+    g_vr.queued.store(uint32_t(g_vr.Queued()), std::memory_order_release);
     if (g_vr.waiting)
         g_vr.work.notify_one();
 }
@@ -938,7 +959,15 @@ DWORD WINAPI VuThread(void*)
             g_vr.waiting = false;
             local.clear();
             std::swap(local, g_vr.buf);
-            g_vr.queued.store(0, std::memory_order_relaxed);
+            if (!g_vr.more.empty())
+            {
+                if (g_vr.buf.capacity() && g_vr.spare.size() < 4)
+                    g_vr.spare.push_back(std::move(g_vr.buf));
+                g_vr.buf = std::move(g_vr.more.front());
+                g_vr.more.pop_front();
+                g_vr.moreBytes -= g_vr.buf.size();
+            }
+            g_vr.queued.store(uint32_t(g_vr.Queued()), std::memory_order_relaxed);
             g_vr.busy = true;
             g_vr.space.notify_all();
         }
@@ -1029,6 +1058,27 @@ constexpr uint32_t kVif1Stat = 0x10003C00, kVif1Fbrst = 0x10003C10, kVif1Code = 
 // raises the VIF1 interrupt; the game's handler reads CODE and resumes it with FBRST.STC, now or
 // later (GT4 holds VIF1 there until the previous frame's FINISH). The registers are plain memory
 // here, so the stall polls for the STC write; PATH3 and the other channels keep running meanwhile.
+// GT4_DMA_STATS: the VIF1 interrupts by how they ended (the handler resumed VIF1 at once, or it
+// waited for a later interrupt), the handler's own time and the wait, logged every 5 s
+const bool g_vifStats = getenv("GT4_DMA_STATS") != nullptr;
+void VifStatsAdd(bool atOnce, int64_t handler, int64_t wait)
+{
+    static uint64_t n[2], handlerTicks[2], waitTicks[2], buckets[6];
+    static ULONGLONG next = GetTickCount64() + 5000;
+    n[atOnce]++, handlerTicks[atOnce] += handler, waitTicks[atOnce] += wait;
+    const double us = double(wait) * 0.1; // QPC: 10 MHz under Wine
+    buckets[us < 2 ? 0 : us < 10 ? 1 : us < 50 ? 2 : us < 200 ? 3 : us < 1000 ? 4 : 5]++;
+    if (GetTickCount64() < next)
+        return;
+    next += 5000;
+    Log("vifstats: at once %llu (handler %.1f ms, after %.1f ms), waited %llu (handler %.1f ms, wait %.1f ms); waits <2us %llu, <10 %llu, <50 %llu, <200 %llu, <1ms %llu, more %llu (5 s)",
+        (unsigned long long)n[1], handlerTicks[1] * 1e-4, waitTicks[1] * 1e-4, (unsigned long long)n[0], handlerTicks[0] * 1e-4, waitTicks[0] * 1e-4,
+        (unsigned long long)buckets[0], (unsigned long long)buckets[1], (unsigned long long)buckets[2], (unsigned long long)buckets[3], (unsigned long long)buckets[4], (unsigned long long)buckets[5]);
+    Log("ringstats: %llu records, %.1f MB payload, %.1f MB batches handed over behind others (5 s)", (unsigned long long)g_ringBytes[0].exchange(0),
+        g_ringBytes[1].exchange(0) / 1e6, g_ringBytes[2].exchange(0) / 1e6);
+    memset(n, 0, sizeof n), memset(handlerTicks, 0, sizeof handlerTicks), memset(waitTicks, 0, sizeof waitTicks), memset(buckets, 0, sizeof buckets);
+}
+
 void Vif1Interrupt(uint32_t code)
 {
     if (!hal::DmacLazyFlush())
@@ -1038,10 +1088,14 @@ void Vif1Interrupt(uint32_t code)
     IoReg(kVif1Code) = code;
     IoReg(kVif1Stat) |= 0xC00u; // VIS, INT
     hal::DmacVif1Stall(true);
+    LARGE_INTEGER raise0;
+    if (g_vifStats)
+        QueryPerformanceCounter(&raise0);
     hal::RaiseIntc(hal::kIntcVif1);
     const ULONGLONG start = GetTickCount64();
     LARGE_INTEGER stall0;
     QueryPerformanceCounter(&stall0);
+    const bool at_once = (IoReg(kVif1Fbrst) & 8u) != 0;
     unsigned spins = 0;
     while (!(IoReg(kVif1Fbrst) & 8u))
     {
@@ -1059,6 +1113,8 @@ void Vif1Interrupt(uint32_t code)
     LARGE_INTEGER stall1;
     QueryPerformanceCounter(&stall1);
     hal::g_vifStall += stall1.QuadPart - stall0.QuadPart, hal::g_vifStalls++;
+    if (g_vifStats)
+        VifStatsAdd(at_once, stall0.QuadPart - raise0.QuadPart, stall1.QuadPart - stall0.QuadPart);
     hal::DmacVif1Stall(false);
     IoReg(kVif1Fbrst) = 0;
     IoReg(kVif1Stat) &= ~0xC00u;
