@@ -339,6 +339,7 @@ std::deque<QueueOp> g_queueOps;  // (the one being done is still in)
 unsigned g_presentsLeft = 0;
 void PresentThread()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 present");
     std::unique_lock lock(g_presentMutex);
     for (;;)
     {

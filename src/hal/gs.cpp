@@ -741,6 +741,7 @@ struct DecodePool
     }
     static DWORD WINAPI Thread(void* p)
     {
+        SetThreadDescription(GetCurrentThread(), L"gt4 decode");
         DecodePool& d = *static_cast<DecodePool*>(p);
         std::unique_lock lock(d.m);
         for (;;)
@@ -2173,6 +2174,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
 
 DWORD WINAPI GsBackThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 gs back");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     BusyThread();
     OwnCore(1);

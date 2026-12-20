@@ -297,6 +297,7 @@ thread_local bool t_vuThread = false; // the VU1 thread (GT4_MTVU)
 
 DWORD WINAPI GsThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 gs");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     hal::BusyThread();
     hal::OwnCore(2);
@@ -761,6 +762,7 @@ std::map<uint64_t, VuDone> g_vuDone; // by sequence number (g_commitM)
 
 DWORD WINAPI VuWorkerThread(void* arg)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 vu worker");
     hal::BusyThread();
     const int w = int(reinterpret_cast<intptr_t>(arg));
     VuWorker& me = g_vw[w];
@@ -902,6 +904,7 @@ void VuDispatch(const std::shared_ptr<Bytes>& batch)
 
 DWORD WINAPI VuThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 vu1");
     t_vuThread = true;
     t_busy = &g_busyVu;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);

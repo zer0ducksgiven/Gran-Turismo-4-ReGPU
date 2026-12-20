@@ -3643,6 +3643,7 @@ private:
     }
     void Loop()
     {
+        SetThreadDescription(GetCurrentThread(), L"gt4 render helper");
         uint32_t seen = 0;
         for (;;)
         {
@@ -4879,6 +4880,8 @@ double InLagNs();
 
 void GsRendererFrame()
 {
+    static const bool named = (SetThreadDescription(GetCurrentThread(), L"gt4 render"), true);
+    (void)named;
     static const bool spread = (hal::BusyThread(), true); // (this thread runs them all)
     (void)spread;
     // (the first try says the renderer is coming, so the GS holds the boot's frames for it; one

@@ -379,6 +379,7 @@ void RunChannelLocked(int ch)
 thread_local bool t_walker = false;
 DWORD WINAPI DmacThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 dma");
     t_walker = true;
     hal::DmaThreadHere();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
