@@ -2804,11 +2804,12 @@ bool ChampLayout(std::string& t)
         ry += 30;
     }
 
-    // its place on the map, under the Event Synthesizer's
+    // its place on the map, between Germany, the 1990s used cars and the Jukebox; for the d-pad, the map's grid cell (992, 256)
+    // (the map moves its cursor between cells of a grid, 128 x 96, not between the pictures)
     const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
                               "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {200 170 90 255}\nl0_dif RGBA {255 220 120 255}\nl0_spe RGBA {255 240 200 255}\n";
-    const std::string place = Node("Composite", Box("Championship", "1068 118 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+    const std::string place = Node("Composite", Box("Championship", "1060 284 80 134", "can_focus digit {1}\nnavigate_source region {-68 -28 -4 36}\nnavigate_target region {-68 -28 -4 36}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
@@ -3531,11 +3532,12 @@ bool SynthLayout(std::string& t)
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
 
-    // its place on the map, top right, a hall of the game's own
+    // its place on the map, between the Replay Theater, Japan and the Professional Events (for the d-pad: the free grid cell
+    // left of Japan's, (992, 544)), a hall of the game's own
     const std::string model = "model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
                               "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 160 215 255}\nl0_dif RGBA {150 200 255 255}\nl0_spe RGBA {127 127 127 255}\n";
-    const std::string place = Node("Composite", Box("Synthesizer", "1318 108 80 134", "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n"
+    const std::string place = Node("Composite", Box("Synthesizer", "1072 788 80 134", "can_focus digit {1}\nnavigate_source region {-80 -244 -16 -180}\nnavigate_target region {-80 -244 -16 -180}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
