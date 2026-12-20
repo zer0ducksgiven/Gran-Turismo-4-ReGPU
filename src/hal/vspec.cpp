@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <set>
@@ -618,8 +619,153 @@ std::vector<std::string> ReadTexts(const Bytes& d)
     return out;
 }
 std::vector<Edit> g_specIIFiles; // (the files' list: table "file", name the path, rows[0] Spec II's path)
+// A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
+// garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
+// beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
+// disc cars' extra paints and engine sounds: those are the image's alone.)
+std::vector<std::pair<std::string, Bytes>> g_cachedFiles;
+std::filesystem::path SpecIICacheFile()
+{
+    wchar_t p[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, p, MAX_PATH);
+    return std::filesystem::path(p).parent_path() / L"specii_cars.bin";
+}
+constexpr char kCacheMagic[8] = { 'G', 'T', '4', 'S', '2', 'C', '0', '2' };
+// the rows with texts of ours (names, engines' texts, paints): those numbers are this run's, so the cache keeps the texts
+bool HasTexts(const std::string& table) { return table == "CAR_NAME_american" || table == "ENGINE" || table == "VARIATIONamerican"; }
+void PutU32(Bytes& o, uint32_t v) { for (int i = 0; i < 4; i++) o.push_back(uint8_t(v >> (8 * i))); }
+void PutBytes(Bytes& o, const uint8_t* d, size_t n) { PutU32(o, uint32_t(n)); o.insert(o.end(), d, d + n); }
+void PutText(Bytes& o, const std::string& t) { PutBytes(o, reinterpret_cast<const uint8_t*>(t.data()), t.size()); }
+Bytes ReadWhole(const std::filesystem::path& path, size_t most = ~size_t(0))
+{
+    Bytes d;
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return d;
+    LARGE_INTEGER size = {};
+    DWORD got = 0;
+    if (GetFileSizeEx(f, &size) && size.QuadPart < (256 << 20))
+        d.resize(std::min(size_t(size.QuadPart), most));
+    if (!ReadFile(f, d.data(), DWORD(d.size()), &got, nullptr) || got != d.size())
+        d.clear();
+    CloseHandle(f);
+    return d;
+}
+void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t firstFile, const std::set<std::string>& newModels,
+    const std::set<uint16_t>& newSounds)
+{
+    std::vector<const Edit*> keep;
+    for (size_t i = firstEdit; i < edits.size(); i++)
+        if (const Edit& e = edits[i]; e.sets.empty() && !e.rows.empty() && !e.append && e.table != "ENEMY_CARS" && e.table != "ARCADEINFO_NORMAL")
+            keep.push_back(&e);
+    std::vector<const Edit*> files;
+    for (size_t i = firstFile; i < g_specIIFiles.size(); i++)
+    {
+        const std::string& path = g_specIIFiles[i].name;
+        std::string last = path.substr(path.find_last_of('/') + 1);
+        if (last.size() > 4 && !last.compare(last.size() - 4, 4, ".pat"))
+            last.resize(last.size() - 4);
+        if ((!path.compare(0, 4, "car/") || !path.compare(0, 6, "wheel/")) ? newModels.count(last) > 0 :
+            !path.compare(0, 6, "sound/") ? newSounds.count(uint16_t(atoi(last.c_str()))) > 0 : true)
+            files.push_back(&g_specIIFiles[i]);
+    }
+    // the cache's stamp: what it holds, so the image's files are read again only when that changes
+    uint32_t stamp = 2166136261u;
+    const auto mix = [&stamp](const std::string& t) { for (const char c : t) stamp = (stamp ^ uint8_t(c)) * 16777619u; stamp = (stamp ^ 0xFF) * 16777619u; };
+    for (const Edit* e : keep)
+        mix(e->table + "/" + e->name + "/" + std::to_string(e->key) + "/" + std::to_string(e->rows.size()) + "/" + std::to_string(e->rows[0].size()));
+    for (const Edit* f : files)
+        mix(f->name + "=" + std::string(f->rows[0].begin(), f->rows[0].end()));
+    const std::filesystem::path path = SpecIICacheFile();
+    const Bytes head = ReadWhole(path, 12);
+    if (head.size() == 12 && !memcmp(head.data(), kCacheMagic, 8) && U32(&head[8]) == stamp)
+        return;
+    Bytes out(kCacheMagic, kCacheMagic + 8);
+    PutU32(out, stamp);
+    PutU32(out, uint32_t(keep.size()));
+    for (const Edit* e : keep)
+    {
+        PutText(out, e->table), PutText(out, e->name), PutU32(out, e->key), PutU32(out, uint32_t(e->rows.size()));
+        std::vector<std::pair<uint32_t, std::string>> texts; // (row << 16 | offset, the text)
+        for (size_t r = 0; r < e->rows.size(); r++)
+        {
+            PutBytes(out, e->rows[r].data(), e->rows[r].size());
+            for (size_t o = 0; HasTexts(e->table) && o + 4 <= e->rows[r].size() && o < 0x40; o += 4)
+                if (const uint32_t v = U32(&e->rows[r][o]); v >= kTexts && v - kTexts < g_texts.size())
+                    texts.emplace_back(uint32_t(r << 16 | o), g_texts[v - kTexts].substr(2));
+        }
+        PutU32(out, uint32_t(texts.size()));
+        for (const auto& [where, t] : texts)
+            PutU32(out, where), PutText(out, t);
+    }
+    std::set<std::string> done;
+    std::vector<std::pair<std::string, Bytes>> got;
+    for (const Edit* f : files) // (the first one the image has, as the volume takes them)
+        if (!done.count(f->name))
+            if (Bytes d = hal::SpecIIFile(std::string(f->rows[0].begin(), f->rows[0].end()).c_str()); !d.empty())
+                done.insert(f->name), got.emplace_back(f->name, std::move(d));
+    PutU32(out, uint32_t(got.size()));
+    for (const auto& [name, d] : got)
+        PutText(out, name), PutBytes(out, d.data(), d.size());
+    const std::filesystem::path temp = path.wstring() + L".new";
+    const HANDLE f = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return Log("Spec II image: specii_cars.bin could not be written");
+    DWORD put = 0;
+    const bool ok = WriteFile(f, out.data(), DWORD(out.size()), &put, nullptr) && put == out.size();
+    CloseHandle(f);
+    if (ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+        Log("Spec II image: its cars kept in specii_cars.bin (%u rows, %u files, %u KB), for saves with them without the image",
+            unsigned(keep.size()), unsigned(got.size()), unsigned(out.size() / 1024));
+    else
+        DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be written");
+}
+// Without the image: the cars' rows into edits, their files into g_cachedFiles (when specii_cars.bin is there)
+void LoadSpecIICache(std::vector<Edit>& edits)
+{
+    const Bytes d = ReadWhole(SpecIICacheFile());
+    if (d.size() < 16 || memcmp(d.data(), kCacheMagic, 8))
+        return;
+    size_t at = 12;
+    bool bad = false;
+    const auto u32 = [&]() -> uint32_t { if (at + 4 > d.size()) { bad = true; return 0; } at += 4; return U32(&d[at - 4]); };
+    const auto bytes = [&]() -> Bytes { const uint32_t n = u32(); if (bad || n > d.size() - at) { bad = true; return {}; } at += n; return Bytes(d.begin() + (at - n), d.begin() + at); };
+    const auto text = [&]() { const Bytes b = bytes(); return std::string(b.begin(), b.end()); };
+    std::vector<Edit> rows;
+    for (uint32_t n = u32(); n-- && !bad;)
+    {
+        Edit e;
+        e.table = text(), e.name = text(), e.key = u32();
+        for (uint32_t r = u32(); r-- && !bad;)
+            e.rows.push_back(bytes());
+        for (uint32_t t = u32(); t-- && !bad;)
+        {
+            const uint32_t where = u32(), r = where >> 16, o = where & 0xFFFF;
+            const std::string tx = text();
+            if (!bad && r < e.rows.size() && o + 4 <= e.rows[r].size())
+            {
+                const uint32_t v = TextNumber(tx.c_str());
+                memcpy(&e.rows[r][o], &v, 4);
+            }
+        }
+        rows.push_back(std::move(e));
+    }
+    std::vector<std::pair<std::string, Bytes>> files;
+    for (uint32_t n = u32(); n-- && !bad;)
+    {
+        std::string name = text();
+        files.emplace_back(std::move(name), bytes());
+    }
+    if (bad)
+        return Log("Spec II image: not there; specii_cars.bin is damaged, left out");
+    Log("Spec II image: not there; Spec II's cars from specii_cars.bin (%u rows, %u files), so saves with them still load",
+        unsigned(rows.size()), unsigned(files.size()));
+    edits.insert(edits.end(), std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
+    g_cachedFiles = std::move(files);
+}
 void SpecIICars(std::vector<Edit>& edits)
 {
+    const size_t firstEdit = edits.size(), firstFile = g_specIIFiles.size();
     const std::vector<std::string> unistr = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "UnistrDB.sdb").c_str())),
         strs = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "american_StrDB.sdb").c_str()));
     const auto text = [](const std::vector<std::string>& in, uint32_t i) {
@@ -681,6 +827,7 @@ void SpecIICars(std::vector<Edit>& edits)
                 edits.push_back(std::move(e)), rows++;
             }
     }
+    const std::set<uint16_t> newSounds = sounds; // (the new cars' engines: before the disc's engines' are added)
     // the shared rows Spec II added that its cars use (the IS200 GT1's tyres are sz302): every one the disc has not
     for (const char* name : { "TIRESIZE", "TIRECOMPOUND" })
     {
@@ -712,7 +859,7 @@ void SpecIICars(std::vector<Edit>& edits)
         for (const auto& r : discTable.list)
             if (r.second.size() >= 8)
                 discNumbers[r.first].insert(U32(&r.second[4]));
-    std::set<std::string> models;
+    std::set<std::string> models, newModels;
     unsigned morePaints = 0, moreCars = 0;
     if (table("VARIATIONamerican", names, t, true) && ReadNames(discNames.data(), discNames.size(), disc))
         for (const auto& [n, key] : names)
@@ -744,6 +891,8 @@ void SpecIICars(std::vector<Edit>& edits)
                     Bytes b = row;
                     const uint32_t model = text(strs, U32(&b[0])), paint = text(strs, U32(&b[12]));
                     models.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
+                    if (!more)
+                        newModels.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
                     memcpy(&b[0], &model, 4), memcpy(&b[8], &model, 4), memcpy(&b[12], &paint, 4);
                     e.rows.push_back(std::move(b));
                 }
@@ -826,6 +975,7 @@ void SpecIICars(std::vector<Edit>& edits)
         }
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
+    SaveSpecIICache(edits, firstEdit, firstFile, newModels, newSounds);
 }
 
 // Spec II's events the disc has not (docs/SPECII-ASSETS.md), from the user's own image, in the halls Spec II has them in.
@@ -1299,9 +1449,12 @@ const State& Get()
             s.edits.insert(s.edits.end(), ev.edits.begin(), ev.edits.end());
             g_specIIFiles.insert(g_specIIFiles.end(), ev.files.begin(), ev.files.end());
         }
+        else
+            LoadSpecIICache(s.edits);
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
+        hal::ModEventsStart(); // (its rows must be in: without the Spec II image nothing has started it before the tables are made)
         Parse(hal::ModEventsEdits(), "the mod events", s.edits);
         for (const Edit& e : s.edits)
         {
@@ -1380,6 +1533,12 @@ std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
     for (const Edit& e : g_specIIFiles)
         out.emplace_back(e.name, std::string(e.rows[0].begin(), e.rows[0].end()));
     return out;
+}
+std::vector<std::pair<std::string, std::vector<uint8_t>>> hal::VspecSpecIICachedFiles()
+{
+    std::lock_guard guard(g_lock);
+    Get();
+    return g_cachedFiles;
 }
 const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
 const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& hal::SpecIIChangedPools() { return SpecIIEventsMade().changedPools; }
@@ -1815,7 +1974,7 @@ static const char* impl_gt4_vspec_about(const char* label, int lines)
 // halls take them (GT4 keeps its own always-open cars out of events); the race still loads their open model
 extern "C" int GT4_GAME_ABI gt4_vspec_open_type(const char* label, int type)
 {
-    return type == 2 && label && hal::VspecOn() && hal::SpecIIOn() && SpecIICar(label) ? 1 : type;
+    return type == 2 && label && hal::VspecOn() && (hal::SpecIIOn() || !g_cachedFiles.empty()) && SpecIICar(label) ? 1 : type; // (or from specii_cars.bin)
 }
 static const char* impl_gt4_vspec_car_name(const char* name);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_car_name(const char* name)
