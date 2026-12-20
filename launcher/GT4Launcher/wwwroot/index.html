@@ -86,7 +86,7 @@
   <!-- Z-TUNE: our GT Mode overhaul (src/hal/vspec_features.h); every feature its own switch -->
   <main class="page grid3 flow evo-page" id="page-evo" hidden>
     <section class="panel">
-      <div class="panel-head"><h2 class="evo-title"><img class="evo-logo" src="ztune_logo.png" alt="Z-tune"></h2></div>
+      <div class="panel-head"><h2 class="evo-title"><button class="evo-logo-btn" id="evo-story-open" data-tip="Why it's called Z-tune"><img class="evo-logo" src="ztune_logo.png" alt="Z-tune"></button></h2></div>
       <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
         <div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Our GT Mode overhaul: new rules, cars, parts, menus and events, each its own switch. Add Spec II's content below if you have it</div></div>
         <button class="switch" id="vspec" role="switch"></button>
@@ -741,6 +741,50 @@
       <div class="notes" id="notes"><div class="empty">Checking GitHub…</div></div>
     </section>
   </main>
+
+  <div class="modal" id="evo-story" hidden>
+    <div class="dialog zt-story">
+      <div class="zt-head">
+        <img class="evo-logo zt-logo" src="ztune_logo.png" alt="Z-tune">
+        <button class="ghost small close" id="evo-story-close" aria-label="Close">✕</button>
+      </div>
+      <h3 class="zt-title">Why it's called Z-tune</h3>
+      <p class="zt-intro">NISMO took the best R34 GT-R Nissan built, stripped it to the shell and rebuilt it by hand. Z-tune does the same for GT4's GT Mode.</p>
+        <div class="zt-row-title">The car</div>
+        <div class="zt-row">
+          <div class="zt-card">
+            <span class="zt-tag">Factory</span>
+            <div class="zt-name">Skyline GT-R V-Spec II (R34)</div>
+            <div class="zt-line">Nissan's track-focused GT-R, off the production line</div>
+            <ul><li>2.6-litre RB26DETT, 280 PS</li><li>Carbon bonnet, firmer suspension</li></ul>
+          </div>
+          <div class="zt-arrow"><span>Rebuilt by hand</span></div>
+          <div class="zt-card ours">
+            <span class="zt-tag">NISMO</span>
+            <div class="zt-name">R34 GT-R Z-tune</div>
+            <div class="zt-line">Used V-Spec cars stripped to the shell and rebuilt</div>
+            <ul><li>2.8-litre engine, about 500 PS</li><li>About 20 made</li></ul>
+          </div>
+        </div>
+        <div class="zt-row-title">The mod</div>
+        <div class="zt-row">
+          <div class="zt-card">
+            <span class="zt-tag">Patch</span>
+            <div class="zt-name">Gran Turismo 4 Spec II</div>
+            <div class="zt-line">The best-known GT4 overhaul, a patch for the GT4 Online beta disc</div>
+            <ul><li>Runs on a PS2 or an emulator, at 60 fps</li><li>All or nothing; source not published</li></ul>
+          </div>
+          <div class="zt-arrow"><span>Rebuilt from scratch</span></div>
+          <div class="zt-card ours">
+            <span class="zt-tag">This port</span>
+            <div class="zt-name">Z-tune</div>
+            <div class="zt-line">Our GT Mode overhaul, built natively for PC</div>
+            <ul><li>Uncapped races with 360 Hz physics</li><li>55 features, each its own switch</li><li>Open source (MIT); Spec II's content optional</li></ul>
+          </div>
+        </div>
+      <p class="zt-small">Skyline, GT-R, NISMO and Z-tune are Nissan's names. This mod isn't connected with Nissan or NISMO.</p>
+    </div>
+  </div>
 
   <div class="modal" id="evo-modal" hidden>
     <div class="dialog evo-dialog">

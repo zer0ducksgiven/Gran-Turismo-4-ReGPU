@@ -463,6 +463,9 @@ function renderEvo(set) {
 $("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
 $("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
 $("evo-pop").onclick = () => { $("evo-modal").hidden = false }
+$("evo-story-open").onclick = () => { $("evo-story").hidden = false }
+$("evo-story-close").onclick = () => { $("evo-story").hidden = true }
+$("evo-story").onclick = (e) => { if (e.target === $("evo-story")) $("evo-story").hidden = true }
 $("evo-modal-close").onclick = () => { $("evo-modal").hidden = true }
 $("evo-modal").onclick = (e) => { if (e.target === $("evo-modal")) $("evo-modal").hidden = true }
 
@@ -1022,7 +1025,7 @@ $("about").addEventListener("click", (e) => {
   if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
   if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
 })
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true; $("evo-modal").hidden = true } })
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true; $("evo-modal").hidden = true; $("evo-story").hidden = true } })
 
 const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
 if (startTab) startTab.click()
