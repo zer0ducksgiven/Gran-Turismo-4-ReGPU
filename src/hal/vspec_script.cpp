@@ -1377,6 +1377,35 @@ bool InstantParts(std::string& d)
         return;
     )");
 }
+// After a part is paid for, GT4 asks "Do you want to equip them now?" and then says "Parts have been equipped." (or
+// "You have done this."). Vspec fits it at once and says nothing: the tick on the part shows it is fitted. Put in the
+// parts page's onActivate after main::game.setNeedSave(), it does what GT4's own code does next, without the dialogs:
+//   if (type < 32) { current_car.getParts(type, category); (25: and 26) set_parts_consistent(...); }
+//   else if (type == 32) current_car.refreshBody();   then visiblity_refresh(context); return 2;
+bool InstantFit(std::string& d)
+{
+    const char* known = "You bought it. Do you equip this parts now?";
+    Function f;
+    if (!Find(d, "onActivate", known, f))
+        return false;
+    size_t at = 0;
+    while (at < f.list.size() && !(f.list[at].op == kAttributePush && !d.compare(f.list[at].operands, 13, Text("setNeedSave"))))
+        at++;
+    at += 5; // past it, its Eval, Call, Eval and Pop
+    if (at >= f.list.size() || f.list[at].op != kVariablePush)
+        return false;
+    return InsertText(d, "onActivate", known, at, { { "context", 0 }, { "event", 1 }, { "type", 4 }, { "category", 5 } }, R"(
+        if (type < 32) {
+            current_car.getParts(type, category);
+            if (type == 25) { current_car.getParts(26, category); }
+            set_parts_consistent(current_car, type, category);
+        } else {
+            if (type == 32) { current_car.refreshBody(); }
+        }
+        visiblity_refresh(context);
+        return 2;
+    )");
+}
 bool AwdName(std::string& d)
 {
     Function f;
@@ -4059,6 +4088,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName },
     { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts },
+    { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle },
     { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
