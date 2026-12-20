@@ -235,6 +235,22 @@ struct Wav
 // SDL asks for more of the stream: mix that much (in 10 ms pieces at most)
 void SDLCALL AudioMore(void*, SDL_AudioStream* stream, int additional, int)
 {
+    // GT4_SDL_PERF=1: the frames mixed a second and the time it took
+    static const bool perfOn = getenv("GT4_SDL_PERF") != nullptr;
+    static uint64_t mixed = 0, calls = 0, ns = 0;
+    static auto since = std::chrono::steady_clock::now();
+    const auto t0 = std::chrono::steady_clock::now();
+    struct Done { std::chrono::steady_clock::time_point t0; ~Done() {
+        if (!perfOn) return;
+        const auto now = std::chrono::steady_clock::now();
+        ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now - t0).count()), calls++;
+        if (now - since >= std::chrono::seconds(5))
+        {
+            const double sec = std::chrono::duration<double>(now - since).count();
+            Log("sdl perf: audio %.0f frames/s mixed in %.0f calls/s, %.1f%% of a core", mixed / sec, calls / sec, ns / sec / 1e7);
+            mixed = calls = ns = 0, since = now;
+        } } } done{ t0 };
+    mixed += uint64_t(std::max(additional, 0) / 4);
     int16_t buf[480 * 2];
     for (int frames = additional / 4; frames > 0;)
     {
@@ -495,7 +511,18 @@ void PresenterShutdown()
     if (g_window)
         SDL_DestroyWindow(g_window), g_window = nullptr;
 }
-unsigned PresenterPicturesPerFrame() { return 1; }
+// how many pictures a step the screen can show (gs.cpp's gt4_hfr_display_cap: 0 is no limit), as presenter.cpp has it:
+// none with vsync off, else the window's display's refresh over 60 (a 120 Hz ProMotion screen: 2). It was 1, which held
+// uncapped races at 60 fps.
+unsigned PresenterPicturesPerFrame()
+{
+    if (!GetSettings().vsync || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+        return 0;
+    float hz = 60.0f;
+    if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)); m && m->refresh_rate > 1.0f)
+        hz = m->refresh_rate;
+    return std::max(1u, unsigned(hz / 59.94f + 0.05f));
+}
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures) { us = 0, pictures = 0; }
 unsigned PresenterGpuPending() { return 0; }
 bool PresenterGpuBound() { return false; }

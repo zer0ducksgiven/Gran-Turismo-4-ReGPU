@@ -20,6 +20,7 @@
 #include <glslang/Public/resource_limits_c.h>
 #include <spirv_cross/spirv_cross_c.h>
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -33,6 +34,57 @@
 #include "host/log.h"
 #include "host/settings.h"
 #include "platform/macos/d3d12_sdl.h"
+
+// GT4_SDL_PERF=1: every 5 s, where the frames' time went on the CPU side of this stand-in and what it asked of the GPU
+namespace perf
+{
+struct Counts
+{
+    std::atomic<uint64_t> lists{ 0 }, draws{ 0 }, kept{ 0 }, clearsFolded{ 0 }, passes{ 0 }, copyPasses{ 0 }, splits{ 0 }, stages{ 0 }, stageBytes{ 0 }, presents{ 0 };
+    std::atomic<uint64_t> idleNs{ 0 }, recordNs{ 0 }, beginNs{ 0 }, endNs{ 0 }, drawNs{ 0 }, copyNs{ 0 }, replayNs{ 0 }, fenceWaitNs{ 0 }, acquireNs{ 0 }, submitNs{ 0 }, stageNs{ 0 };
+};
+inline Counts& C() { static Counts c; return c; }
+// GT4_SDL_PASSLOG=n: log every pass and copy of the n-th present's lists
+inline std::atomic<uint64_t> g_frame{ 0 };
+inline bool PassLog() { static const long at = getenv("GT4_SDL_PASSLOG") ? atol(getenv("GT4_SDL_PASSLOG")) : -1; return at >= 0 && g_frame.load() == uint64_t(at); }
+inline bool On() { static const bool on = getenv("GT4_SDL_PERF") != nullptr; return on; }
+inline uint64_t Now() { return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
+struct Timer
+{
+    std::atomic<uint64_t>& to; uint64_t t0;
+    explicit Timer(std::atomic<uint64_t>& t) : to(t), t0(On() ? Now() : 0) {}
+    ~Timer() { if (t0) to += Now() - t0; }
+};
+// the render thread's frame: the last present's end, then the first command recorded after it
+inline std::atomic<uint64_t> g_presentEnd{ 0 }, g_firstCmd{ 0 };
+inline void FirstCmd()
+{
+    if (!On() || g_firstCmd.load(std::memory_order_relaxed))
+        return;
+    const uint64_t t = Now();
+    g_firstCmd.store(t, std::memory_order_relaxed);
+    if (const uint64_t e = g_presentEnd.load(std::memory_order_relaxed))
+        C().idleNs += t - e;
+}
+inline void Tick()
+{
+    if (!On()) return;
+    static uint64_t last = Now();
+    const uint64_t now = Now();
+    if (now - last < 5000000000ull) return;
+    const double sec = double(now - last) / 1e9, n = double(std::max<uint64_t>(C().presents.load(), 1));
+    last = now;
+    Counts& c = C();
+    Log("sdl perf: %.1f presents/s; a present: %.1f lists, %.0f draws, %.1f render passes (%.1f kept open past a sink, %.1f clears folded in) (%.1f split by copies), %.1f copy passes, "
+        "%.1f stagings (%.0f KB); ms a present: replay %.2f (staging %.2f), submit %.2f, fence waits %.2f, swapchain %.2f",
+        c.presents / sec, c.lists / n, c.draws / n, c.passes / n, c.kept / n, c.clearsFolded / n, c.splits / n, c.copyPasses / n, c.stages / n, c.stageBytes / n / 1024.0,
+        c.replayNs / n / 1e6, c.stageNs / n / 1e6, c.submitNs / n / 1e6, c.fenceWaitNs / n / 1e6, c.acquireNs / n / 1e6);
+    Log("sdl perf: ms a present in the replay: pass begins %.2f, pass ends %.2f, draws %.2f, copies %.2f; before it: waiting for a picture %.2f, recording %.2f",
+        c.beginNs / n / 1e6, c.endNs / n / 1e6, c.drawNs / n / 1e6, c.copyNs / n / 1e6, c.idleNs / n / 1e6, c.recordNs / n / 1e6);
+    for (auto* a : { &c.lists, &c.draws, &c.kept, &c.clearsFolded, &c.passes, &c.copyPasses, &c.splits, &c.stages, &c.stageBytes, &c.presents, &c.replayNs, &c.idleNs, &c.recordNs, &c.beginNs, &c.endNs, &c.drawNs, &c.copyNs, &c.fenceWaitNs, &c.acquireNs, &c.submitNs, &c.stageNs })
+        a->store(0);
+}
+}
 
 namespace
 {
@@ -597,6 +649,8 @@ struct Submitted
     }
 };
 std::shared_ptr<Submitted> g_lastSubmit; // the last command buffer sent
+SDL_GPUTransferBuffer* g_stageBuf = nullptr; // the lists' uploads (Replayer::Stage)
+uint64_t g_stageCap = 0;
 
 struct Fence final : Com<ID3D12Fence>
 {
@@ -615,6 +669,7 @@ struct Fence final : Com<ID3D12Fence>
                 if (!wait || v > upTo)
                     return;
                 SDL_GPUFence* f = s->fence;
+                perf::Timer t(perf::C().fenceWaitNs);
                 SDL_WaitForGPUFences(g_dev, true, &f, 1);
             }
             done = std::max(done, v);
@@ -696,6 +751,7 @@ struct CommandList final : Com<ID3D12GraphicsCommandList>
     bool open = true;
     Cmd& Add(Op op)
     {
+        perf::FirstCmd();
         cmds.emplace_back();
         Cmd& c = cmds.back();
         memset(&c, 0, sizeof c);
@@ -913,8 +969,27 @@ struct Replayer
     UINT nTargets = 0;
     SIZE_T rtv[4]{}, dsv = 0;
     // the open render pass's targets
-    struct PassTargets { SDL_GPUTexture* color[4]; UINT mip[4]; UINT n; SDL_GPUTexture* depth; UINT w, h; } open{};
+    struct PassTargets { SDL_GPUTexture* color[4]; UINT mip[4]; SDL_GPUTextureFormat fmt[4]; UINT n; SDL_GPUTexture* depth; UINT w, h; } open{};
     SDL_GPUGraphicsPipeline* boundPipe = nullptr;
+    // What the open pass has bound, so a draw binding the same again skips the call (each one makes SDL's Metal backend
+    // set them on the encoder again at the next draw: about a third of a race picture's replay). GT4_SDL_REBIND=1: always.
+    struct BoundNow
+    {
+        SDL_GPUTextureSamplerBinding tb[2][16];
+        UINT nTb[2];
+        SDL_GPUBuffer* sb[2][4];
+        UINT nSb[2];
+        SDL_GPUBufferBinding vb[2];
+        UINT nVb;
+        SDL_GPUBufferBinding ib;
+        SDL_GPUIndexElementSize ibSize;
+        bool hasIb;
+    } bound{};
+    static bool Rebind() { static const bool on = getenv("GT4_SDL_REBIND") != nullptr; return on; }
+    // the last draw's pipeline (Pso::For locks and searches)
+    Pso* lastPso = nullptr;
+    PipelineKey lastKey{};
+    SDL_GPUGraphicsPipeline* lastPipe = nullptr;
     bool dirtyView = true, dirtyBlend = true;
     UINT64 pushed[2][4]{}; // the constant addresses pushed per stage and slot (0: none yet)
 
@@ -933,6 +1008,7 @@ struct Replayer
     // transfer buffer, then the GPU copies filled from it.
     void Stage()
     {
+        perf::Timer timer(perf::C().stageNs);
         std::vector<std::pair<Resource*, std::pair<uint64_t, uint64_t>>> want;
         const auto need = [&](Resource* r, uint64_t from, uint64_t bytes) {
             if (r && r->cpu && bytes && from < r->desc.Width)
@@ -1005,11 +1081,21 @@ struct Replayer
             s.at = total;
             total += s.to - s.from;
         }
-        SDL_GPUTransferBufferCreateInfo ti{};
-        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        ti.size = Uint32(std::min<uint64_t>(total, 0xFFFFFFF0u));
-        stage = SDL_CreateGPUTransferBuffer(g_dev, &ti);
-        uint8_t* map = stage ? static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, stage, false)) : nullptr;
+        perf::C().stages++, perf::C().stageBytes += total;
+        // One transfer buffer for every list, mapped with cycling: SDL hands back one of its earlier copies the GPU is
+        // done with (a new buffer each list cost an allocation in the driver every picture). Grown as needed.
+        if (!g_stageBuf || total > g_stageCap)
+        {
+            if (g_stageBuf)
+                SDL_ReleaseGPUTransferBuffer(g_dev, g_stageBuf), g_stageBuf = nullptr;
+            g_stageCap = std::min<uint64_t>(std::max<uint64_t>(total + total / 2, 4u << 20), 0xFFFFFFF0u);
+            SDL_GPUTransferBufferCreateInfo ti{};
+            ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            ti.size = Uint32(g_stageCap);
+            g_stageBuf = SDL_CreateGPUTransferBuffer(g_dev, &ti);
+        }
+        stage = g_stageBuf;
+        uint8_t* map = stage ? static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, stage, true)) : nullptr;
         if (!map)
         {
             Warn("no transfer buffer for a list's uploads");
@@ -1034,11 +1120,17 @@ struct Replayer
     SDL_GPUCopyPass* Copy()
     {
         if (pass)
-            SDL_EndGPURenderPass(pass), pass = nullptr, open = {};
+            SDL_EndGPURenderPass(pass), pass = nullptr, open = {}, splitOpen = true;
         if (!copy)
-            copy = SDL_BeginGPUCopyPass(cb);
+        {
+            copy = SDL_BeginGPUCopyPass(cb), perf::C().copyPasses++;
+            if (perf::PassLog())
+                Log("passlog: copy pass");
+        }
         return copy;
     }
+    bool splitOpen = false; // a render pass was ended for a copy: the next one counts as split (same targets again)
+    PassTargets lastWant{};
     void EndPasses()
     {
         if (pass)
@@ -1048,7 +1140,8 @@ struct Replayer
     }
 
     // a render pass over the bound targets (or a clear's own target), opened again only when they change
-    bool Pass(const SIZE_T* colors, UINT n, SIZE_T depth, const SDL_FColor* clearColor = nullptr, const float* clearDepth = nullptr)
+    // keep: colour slots the draw never writes, which may stay as the open pass has them (KeepSlots)
+    bool Pass(const SIZE_T* colors, UINT n, SIZE_T depth, const SDL_FColor* clearColor = nullptr, const float* clearDepth = nullptr, UINT keep = 0)
     {
         PassTargets want{};
         for (UINT i = 0; i < n; i++)
@@ -1056,7 +1149,7 @@ struct Replayer
             const View* v = ViewAt(colors[i]);
             if (!v || !v->res || !v->res->tex)
                 return false;
-            want.color[i] = v->res->tex, want.mip[i] = v->mip;
+            want.color[i] = v->res->tex, want.mip[i] = v->mip, want.fmt[i] = v->res->fmt;
             const UINT w = UINT(std::max<UINT64>(v->res->desc.Width >> v->mip, 1)), h = std::max<UINT>(v->res->desc.Height >> v->mip, 1);
             want.w = i ? std::min(want.w, w) : w, want.h = i ? std::min(want.h, h) : h;
         }
@@ -1073,12 +1166,37 @@ struct Replayer
         }
         if (!want.n && !want.depth)
             return false;
+        if (pass && keep && !clearColor && !clearDepth && want.n == open.n && want.depth == open.depth)
+        {
+            PassTargets kept = want;
+            bool ok = true;
+            for (UINT i = 0; i < n && ok; i++)
+                if (kept.color[i] != open.color[i])
+                {
+                    if ((keep >> i & 1) && open.color[i] && open.fmt[i] == kept.fmt[i])
+                        kept.color[i] = open.color[i], kept.mip[i] = open.mip[i];
+                    else
+                        ok = false;
+                }
+            if (ok)
+            {
+                kept.w = open.w, kept.h = open.h;
+                if (!memcmp(&kept, &open, sizeof kept))
+                {
+                    perf::C().kept++;
+                    return true;
+                }
+            }
+        }
         if (pass && !clearColor && !clearDepth && !memcmp(&want, &open, sizeof want))
             return true;
-        if (pass)
-            SDL_EndGPURenderPass(pass), pass = nullptr;
-        if (copy)
-            SDL_EndGPUCopyPass(copy), copy = nullptr;
+        {
+            perf::Timer t(perf::C().endNs);
+            if (pass)
+                SDL_EndGPURenderPass(pass), pass = nullptr;
+            if (copy)
+                SDL_EndGPUCopyPass(copy), copy = nullptr;
+        }
         SDL_GPUColorTargetInfo ct[4]{};
         for (UINT i = 0; i < n; i++)
         {
@@ -1086,6 +1204,14 @@ struct Replayer
             ct[i].load_op = clearColor ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
             if (clearColor)
                 ct[i].clear_color = *clearColor;
+            for (size_t k = 0; k < pendingClears.size(); k++)
+                if (pendingClears[k].tex == want.color[i] && !pendingClears[k].depth && pendingClears[k].mip == want.mip[i])
+                {
+                    ct[i].load_op = SDL_GPU_LOADOP_CLEAR, ct[i].clear_color = pendingClears[k].color;
+                    pendingClears.erase(pendingClears.begin() + k);
+                    perf::C().clearsFolded++;
+                    break;
+                }
             ct[i].store_op = SDL_GPU_STOREOP_STORE;
         }
         SDL_GPUDepthStencilTargetInfo dt{};
@@ -1094,12 +1220,31 @@ struct Replayer
             dt.texture = want.depth;
             dt.load_op = clearDepth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
             dt.clear_depth = clearDepth ? *clearDepth : 0.0f;
+            for (size_t k = 0; k < pendingClears.size(); k++)
+                if (pendingClears[k].tex == want.depth && pendingClears[k].depth)
+                {
+                    dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.clear_depth = pendingClears[k].value;
+                    pendingClears.erase(pendingClears.begin() + k);
+                    perf::C().clearsFolded++;
+                    break;
+                }
             dt.store_op = SDL_GPU_STOREOP_STORE;
             dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         }
-        pass = SDL_BeginGPURenderPass(cb, ct, n, want.depth ? &dt : nullptr);
+        {
+            perf::Timer t(perf::C().beginNs);
+            pass = SDL_BeginGPURenderPass(cb, ct, n, want.depth ? &dt : nullptr);
+        }
+        perf::C().passes++;
+        if (perf::PassLog())
+            Log("passlog: pass %u colors %p %p %ux%u mip %u %u, depth %p, clear %d%d, %s%s", n, (void*)want.color[0], (void*)want.color[1], want.w, want.h, want.mip[0], want.mip[1], (void*)want.depth,
+                clearColor != nullptr, clearDepth != nullptr, splitOpen ? "after a copy" : "", !memcmp(&want, &lastWant, sizeof want) ? " same targets" : "");
+        if (splitOpen && !memcmp(&want, &lastWant, sizeof want) && !clearColor && !clearDepth)
+            perf::C().splits++;
+        splitOpen = false, lastWant = want;
         open = want;
         boundPipe = nullptr, dirtyView = dirtyBlend = true;
+        bound = {}; // (a new encoder: nothing bound)
         memset(pushed, 0, sizeof pushed);
         return pass != nullptr;
     }
@@ -1211,7 +1356,11 @@ struct Replayer
                 if (!bufs[i])
                     bufs[i] = Blank();
             }
-            stage ? SDL_BindGPUFragmentStorageBuffers(pass, 0, bufs, s.h.nStorage) : SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, s.h.nStorage);
+            if (Rebind() || bound.nSb[stage] != s.h.nStorage || memcmp(bound.sb[stage], bufs, sizeof(SDL_GPUBuffer*) * s.h.nStorage))
+            {
+                stage ? SDL_BindGPUFragmentStorageBuffers(pass, 0, bufs, s.h.nStorage) : SDL_BindGPUVertexStorageBuffers(pass, 0, bufs, s.h.nStorage);
+                memcpy(bound.sb[stage], bufs, sizeof(SDL_GPUBuffer*) * s.h.nStorage), bound.nSb[stage] = s.h.nStorage;
+            }
         }
         // textures and samplers: slot n is the table at t<n> and the static sampler s<n>
         if (s.h.samplers)
@@ -1225,7 +1374,11 @@ struct Replayer
                 tb[i].texture = v && v->res && v->res->tex ? v->res->tex : g_blank;
                 tb[i].sampler = root && root->samplers[i] ? root->samplers[i] : g_pointSampler;
             }
-            stage ? SDL_BindGPUFragmentSamplers(pass, 0, tb, n) : SDL_BindGPUVertexSamplers(pass, 0, tb, n);
+            if (Rebind() || bound.nTb[stage] != n || memcmp(bound.tb[stage], tb, sizeof(SDL_GPUTextureSamplerBinding) * n))
+            {
+                stage ? SDL_BindGPUFragmentSamplers(pass, 0, tb, n) : SDL_BindGPUVertexSamplers(pass, 0, tb, n);
+                memcpy(bound.tb[stage], tb, sizeof(SDL_GPUTextureSamplerBinding) * n), bound.nTb[stage] = n;
+            }
             // GT4_SDL_BINDLOG=WxH: for pixel shaders whose t0 is a WxH texture, what each slot holds and b0's first values
             static const char* const bl = getenv("GT4_SDL_BINDLOG");
             static int told = 0;
@@ -1309,6 +1462,96 @@ struct Replayer
         return b;
     }
 
+    // full clears not yet done (Clear): each the load of the next pass that has its target, or a pass of its own before
+    // anything else reads or copies it. GT4_SDL_DEFER_CLEARS=0: a pass of its own at once, as before.
+    struct PendingClear { SDL_GPUTexture* tex; UINT mip; bool depth; SDL_FColor color; float value; };
+    std::vector<PendingClear> pendingClears;
+    static bool DeferClears() { static const bool on = !getenv("GT4_SDL_DEFER_CLEARS") || atoi(getenv("GT4_SDL_DEFER_CLEARS")) != 0; return on; }
+    // t's pending clears (any, when t is null) done now, in passes of their own
+    void FlushClears(SDL_GPUTexture* t = nullptr)
+    {
+        for (size_t i = 0; i < pendingClears.size();)
+        {
+            const PendingClear pc = pendingClears[i];
+            if (t && pc.tex != t)
+            {
+                i++;
+                continue;
+            }
+            pendingClears.erase(pendingClears.begin() + i);
+            EndPasses();
+            SDL_GPUColorTargetInfo ct{};
+            SDL_GPUDepthStencilTargetInfo dt{};
+            SDL_GPURenderPass* rp;
+            if (pc.depth)
+            {
+                dt.texture = pc.tex, dt.clear_depth = pc.value, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
+                dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
+            }
+            else
+            {
+                ct.texture = pc.tex, ct.mip_level = pc.mip, ct.clear_color = pc.color, ct.load_op = SDL_GPU_LOADOP_CLEAR, ct.store_op = SDL_GPU_STOREOP_STORE;
+                rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
+            }
+            perf::C().passes++;
+            if (rp)
+                SDL_EndGPURenderPass(rp);
+        }
+    }
+    // the pending clears of the textures the draw samples, done before it
+    void FlushSampledClears()
+    {
+        if (pendingClears.empty() || !pso)
+            return;
+        for (const Shader* sh : { pso->vs.get(), pso->ps.get() })
+        {
+            if (!sh)
+                continue;
+            for (UINT i = 0; i < std::min<UINT>(sh->h.samplers, 16); i++)
+            {
+                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, i);
+                const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+                if (v && v->res && v->res->tex)
+                    FlushClears(v->res->tex);
+            }
+        }
+    }
+
+    // The colour slots (past the first) the draw never writes and does not sample as the open pass has them: those may keep
+    // the open pass's texture rather than end the pass for a new one. The renderer binds a sink as RT1 of draws that write no
+    // alpha (gs_renderer.cpp), so a race picture swapped RT1 between the sink and the alpha-byte target draw by draw: on
+    // Apple's tiled GPUs each new pass stores and reloads every target (about 130 passes a picture). GT4_SDL_KEEP=0: off.
+    UINT KeepSlots()
+    {
+        static const bool on = !getenv("GT4_SDL_KEEP") || atoi(getenv("GT4_SDL_KEEP")) != 0;
+        if (!on || !pass || nTargets < 2 || nTargets != open.n || !pso)
+            return 0;
+        const auto& bs = pso->desc.BlendState;
+        UINT keep = 0;
+        for (UINT i = 1; i < nTargets && i < 4; i++)
+            if (!(bs.IndependentBlendEnable ? bs.RenderTarget[i] : bs.RenderTarget[0]).RenderTargetWriteMask && open.color[i] && !Samples(open.color[i]))
+                keep |= 1u << i;
+        return keep;
+    }
+    // whether the bound shaders read t through a texture table
+    bool Samples(SDL_GPUTexture* t)
+    {
+        for (const Shader* sh : { pso->vs.get(), pso->ps.get() })
+        {
+            if (!sh)
+                continue;
+            for (UINT i = 0; i < std::min<UINT>(sh->h.samplers, 16); i++)
+            {
+                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, i);
+                const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+                if (v && v->res && v->res->tex == t)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     // GT4_SDL_STATS=1: the draws a second, and why any were dropped (a debugging aid)
     struct DrawStats { uint64_t all, noPso, noPass, noScissor, noPipe, done; };
     static DrawStats& Stats() { static DrawStats d{}; return d; }
@@ -1329,9 +1572,11 @@ struct Replayer
     {
         DrawStats& st = Stats();
         st.all++;
+        perf::C().draws++;
         StatsTick();
         if (!pso) { st.noPso++; return; }
-        if (!Pass(rtv, nTargets, dsv)) { st.noPass++; return; }
+        FlushSampledClears();
+        if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots())) { st.noPass++; return; }
         if (ScissorEmpty()) { st.noScissor++; return; }
         PipelineKey k{};
         k.strides[0] = vb[0].StrideInBytes, k.strides[1] = vb[1].StrideInBytes;
@@ -1343,7 +1588,11 @@ struct Replayer
         for (UINT i = 0; i < nTargets; i++)
             k.color[i] = FormatOf(rtv[i]);
         k.depth = open.depth ? FormatOf(dsv) : SDL_GPU_TEXTUREFORMAT_INVALID;
-        SDL_GPUGraphicsPipeline* p = pso->For(k);
+        SDL_GPUGraphicsPipeline* p;
+        if (pso == lastPso && k == lastKey && !Rebind())
+            p = lastPipe;
+        else
+            p = pso->For(k), lastPso = pso, lastKey = k, lastPipe = p;
         if (!p) { st.noPipe++; return; }
         st.done++;
         if (p != boundPipe)
@@ -1364,7 +1613,8 @@ struct Replayer
                 vbs[i] = { b, Uint32(off) }, n = i + 1;
             }
             if (n)
-                SDL_BindGPUVertexBuffers(pass, 0, vbs, n);
+                if (Rebind() || bound.nVb != n || memcmp(bound.vb, vbs, sizeof(SDL_GPUBufferBinding) * n))
+                    SDL_BindGPUVertexBuffers(pass, 0, vbs, n), memcpy(bound.vb, vbs, sizeof(SDL_GPUBufferBinding) * n), bound.nVb = n;
         }
         if (pso->vs)
             Bind(*pso->vs, 0);
@@ -1377,7 +1627,9 @@ struct Replayer
             if (!b)
                 return;
             SDL_GPUBufferBinding ibb{ b, Uint32(off) };
-            SDL_BindGPUIndexBuffer(pass, &ibb, ib.Format == DXGI_FORMAT_R32_UINT ? SDL_GPU_INDEXELEMENTSIZE_32BIT : SDL_GPU_INDEXELEMENTSIZE_16BIT);
+            const SDL_GPUIndexElementSize isz = ib.Format == DXGI_FORMAT_R32_UINT ? SDL_GPU_INDEXELEMENTSIZE_32BIT : SDL_GPU_INDEXELEMENTSIZE_16BIT;
+            if (Rebind() || !bound.hasIb || bound.ib.buffer != ibb.buffer || bound.ib.offset != ibb.offset || bound.ibSize != isz)
+                SDL_BindGPUIndexBuffer(pass, &ibb, isz), bound.ib = ibb, bound.ibSize = isz, bound.hasIb = true;
             SDL_DrawGPUIndexedPrimitives(pass, c.draw.count, c.draw.instances, c.draw.first, c.draw.base, c.draw.firstInstance);
         }
         else
@@ -1393,11 +1645,34 @@ struct Replayer
         {
             const SDL_FColor col{ c.clear.color[0], c.clear.color[1], c.clear.color[2], c.clear.color[3] };
             const SIZE_T view = c.clear.view;
-            if (depth)
-                Pass(nullptr, 0, view, nullptr, &c.clear.depth);
-            else
-                Pass(&view, 1, 0, &col);
-            // (the pass is left open: if the next draw's targets are these it carries on in it)
+            if (!DeferClears())
+            {
+                if (depth)
+                    Pass(nullptr, 0, view, nullptr, &c.clear.depth);
+                else
+                    Pass(&view, 1, 0, &col);
+                // (the pass is left open: if the next draw's targets are these it carries on in it)
+                return;
+            }
+            // Left pending, to be the load of the next pass that has the target (Pass): a pass of its own stored the
+            // cleared target and the next one loaded it again, a whole target's memory twice on Apple's tiled GPUs.
+            // A pass open on it ends here (what was drawn before the clear is stored as it was).
+            const UINT mip = depth ? 0 : v->mip;
+            if (pass)
+            {
+                bool in = depth ? open.depth == v->res->tex : false;
+                for (UINT i = 0; i < open.n && !in; i++)
+                    in = open.color[i] == v->res->tex && open.mip[i] == mip;
+                if (in)
+                    SDL_EndGPURenderPass(pass), pass = nullptr, open = {};
+            }
+            for (PendingClear& pc : pendingClears)
+                if (pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth)
+                {
+                    pc.color = col, pc.value = c.clear.depth;
+                    return;
+                }
+            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth });
             return;
         }
         // rectangles: a pass over the view alone, a draw of the clear colour (or depth) scissored to each
@@ -1467,6 +1742,13 @@ struct Replayer
 
     void CopyTexture(const Cmd& c)
     {
+        if (!pendingClears.empty())
+        {
+            if (auto* r = static_cast<Resource*>(c.copyTex.dst.pResource); r && r->tex)
+                FlushClears(r->tex);
+            if (auto* r = static_cast<Resource*>(c.copyTex.src.pResource); r && r->tex)
+                FlushClears(r->tex);
+        }
         const auto& d = c.copyTex.dst;
         const auto& s = c.copyTex.src;
         Resource* dr = static_cast<Resource*>(d.pResource);
@@ -1560,6 +1842,13 @@ struct Replayer
 
     void CopyWhole(Resource* dst, Resource* src)
     {
+        if (!pendingClears.empty())
+        {
+            if (dst && dst->tex)
+                FlushClears(dst->tex);
+            if (src && src->tex)
+                FlushClears(src->tex);
+        }
         if (!dst || !src)
             return;
         if (dst->IsBuffer())
@@ -1645,12 +1934,12 @@ struct Replayer
         for (const Cmd& c : l.cmds)
             switch (c.op)
             {
-            case Op::Draw: Draw(c, false); break;
-            case Op::DrawIndexed: Draw(c, true); break;
-            case Op::CopyBuffer: CopyBuffer(c.copyBuf.dst, c.copyBuf.dstOff, c.copyBuf.src, c.copyBuf.srcOff, c.copyBuf.bytes); break;
-            case Op::CopyTexture: CopyTexture(c); break;
-            case Op::CopyResource: CopyWhole(c.copyRes.dst, c.copyRes.src); break;
-            case Op::Resolve: CopyWhole(c.resolve.dst, c.resolve.src); break;
+            case Op::Draw: { perf::Timer t(perf::C().drawNs); Draw(c, false); } break;
+            case Op::DrawIndexed: { perf::Timer t(perf::C().drawNs); Draw(c, true); } break;
+            case Op::CopyBuffer: { perf::Timer t(perf::C().copyNs); CopyBuffer(c.copyBuf.dst, c.copyBuf.dstOff, c.copyBuf.src, c.copyBuf.srcOff, c.copyBuf.bytes); } break;
+            case Op::CopyTexture: { perf::Timer t(perf::C().copyNs); CopyTexture(c); } break;
+            case Op::CopyResource: { perf::Timer t(perf::C().copyNs); CopyWhole(c.copyRes.dst, c.copyRes.src); } break;
+            case Op::Resolve: { perf::Timer t(perf::C().copyNs); CopyWhole(c.resolve.dst, c.resolve.src); } break;
             case Op::Topology: topology = c.topology; break;
             case Op::Viewport: viewport = c.viewport, dirtyView = true; break;
             case Op::Scissor: scissor = c.scissor, dirtyView = true; break;
@@ -1681,6 +1970,7 @@ struct Replayer
             case Op::ClearDepth: Clear(c, true); break;
             case Op::Indirect: Indirect(c); break;
             }
+        FlushClears();
         EndPasses();
     }
 };
@@ -1689,15 +1979,22 @@ struct Queue final : Com<ID3D12CommandQueue>
 {
     void ExecuteCommandLists(UINT n, ID3D12CommandList* const* lists) override
     {
+        if (const uint64_t f = perf::g_firstCmd.exchange(0, std::memory_order_relaxed))
+            perf::C().recordNs += perf::Now() - f;
         for (UINT i = 0; i < n; i++)
         {
             CommandList& l = *static_cast<CommandList*>(static_cast<ID3D12GraphicsCommandList*>(lists[i]));
+            perf::C().lists++;
             Replayer r(l);
-            r.Run();
-            if (r.stage)
+            {
+                perf::Timer t(perf::C().replayNs);
+                r.Run();
+            }
+            if (r.stage && r.stage != g_stageBuf)
                 SDL_ReleaseGPUTransferBuffer(g_dev, r.stage);
             if (r.cb)
             {
+                perf::Timer t(perf::C().submitNs);
                 auto s = std::make_shared<Submitted>();
                 s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(r.cb);
                 g_lastSubmit = s;
@@ -2318,7 +2615,14 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
         return false;
     SDL_GPUTexture* swap = nullptr;
     Uint32 w = 0, h = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cb, window, &swap, &w, &h) || !swap)
+    perf::C().presents++, perf::g_frame++;
+    perf::Tick();
+    bool got;
+    {
+        perf::Timer t(perf::C().acquireNs);
+        got = SDL_WaitAndAcquireGPUSwapchainTexture(cb, window, &swap, &w, &h);
+    }
+    if (!got || !swap)
     {
         SDL_SubmitGPUCommandBuffer(cb);
         return false;
@@ -2336,6 +2640,8 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
     auto s = std::make_shared<Submitted>();
     s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
     g_lastSubmit = s;
+    if (perf::On())
+        perf::g_presentEnd = perf::Now(), perf::g_firstCmd = 0;
     return true;
 }
 

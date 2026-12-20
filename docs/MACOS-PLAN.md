@@ -373,3 +373,24 @@ turns the HLSL into SPIR-V (glslang) and then Metal (SPIRV-Cross).
   launcher.log and presses Play; `GT4_LAUNCHER_TRACE=1` logs the page files served. (No screenshots: the SSH session
   has no screen-recording permission.)
 - Not checked by eye: the launcher's look on the Mac, file dialogs (disc picker), the other tabs' buttons.
+
+## Race speed pass (2026-12-20)
+Tsukuba, 6 cars, autodriven, vsync off, MacBook Air M1 (fanless: back-to-back runs vary by 10-20 % as it heats).
+
+| Render scale | Before | After | CrossOver (Wine) |
+|---|---|---|---|
+| 1 | ~77 | ~125-135 | 101 |
+| 2 | ~74 | ~90-117 | 94 |
+| native (4 on the Air's 2560-pixel window) | ~55, 60 cap | ~95-101 | not measured |
+
+What it was, in d3d12_sdl.cpp and sdl_host.cpp (Mac-only files):
+- **60 fps cap:** `PresenterPicturesPerFrame` answered 1 on the Mac, so uncapped races (360 Hz physics, vsync off) held one picture a step. It now answers as Windows does: 0 with vsync off, else the display's refresh over 60.
+- **Render passes:** the renderer binds an alpha "sink" as RT1 for draws that write no alpha, so RT1 swapped between the sink and the alpha-byte target draw by draw. Each swap was a new Metal render pass, which on Apple's tiled GPU stores and reloads every target: ~160 passes a picture. A draw whose PSO writes nothing to a slot, and does not sample the open pass's texture there, now keeps the open pass (`KeepSlots`). ~160 -> ~68 passes.
+- **Clears:** full clears are left pending and become the load op of the next pass on that target (flushed before a copy or a draw samples it, and at the list's end). -12 passes a picture.
+- **Redundant binds:** samplers, storage buffers, vertex and index buffers, and the pipeline lookup are skipped when they repeat the open pass's (each bind made SDL's Metal backend set them again at the next draw).
+- **Uploads:** one cycling transfer buffer instead of a new one per list (a driver allocation every picture).
+- Switches to compare: `GT4_SDL_KEEP=0`, `GT4_SDL_DEFER_CLEARS=0`, `GT4_SDL_REBIND=1`.
+
+Measuring: `GT4_SDL_PERF=1` logs every 5 s presents a second, draws, passes, replay/record/wait times per picture and the audio mixer's share; `GT4_SDL_PASSLOG=n` logs each pass and copy of the n-th present. `GT4_PROF=1`'s freewait line says whether the game waits on the renderer.
+
+Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render passes a picture are split by GPU copies of the target (draws that read their own target); each split stores and reloads the targets. Not tried: replaying lists on a thread of their own (SDL wants the swapchain acquired on the main thread).
