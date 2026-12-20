@@ -491,3 +491,22 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
 - Next: each lamp test still splits the render pass (a copy between draws on the same target).
 - Races with vsync off are now uncapped by default (sdl_host.cpp PresenterPicturesPerFrame: RaceRunning()); menus
   keep the screen's limit (the showroom's in-betweens). GT4_MAC_UNCAPPED=1 lifts it everywhere, =0 keeps it in races.
+
+## Frame pacing check on screen (2026-12-20 evening)
+Measured what reached the screen (test SDL's presented hook, Laguna, 6 cars, scale 2, screen unlocked):
+
+| Mode | Refreshes that repeated a frame | that skipped one | Pad to screen |
+|---|---|---|---|
+| Uncapped races (d3f3279) | 30% | 21% | ~1 s (GPU queue) |
+| Uncapped + GPU reports | 16% | 15% | ~47 ms |
+| Capped to 60 (now the default) | 7-9% | 7-8% | ~15 ms |
+| Vsync on | 0.1% | 0.1% | ~85 ms |
+
+- Uncapped races are capped again (sdl_host.cpp; GT4_MAC_UNCAPPED=1 still lifts it). On a 60 Hz panel the extra
+  pictures only showed as uneven motion, and a flat-out GPU made the fanless Air miss game steps as it heated.
+- PresenterGpuPending/Bound/Busy now report the GPU's real load (sdl_presenter.cpp, a fence-waiting thread), as on
+  Windows: they were 0, so nothing held the game back from queueing a second of pictures. GT4_MAC_GPU_REPORTS=0: off.
+- Vsync on's ~85 ms is structural, not a backlog (no merges happen): one refresh each for the game's hand-over, the
+  render thread and the screen, plus two drawables waiting. Fewer drawables (GT4_SDL_DRAWABLES=2) or frames in flight
+  only moved the wait upstream. Cutting it needs the game to start each frame later (just-in-time pacing).
+- The showroom's 25 ms+ gaps at native (~110 in 30 s) are the same with every switch of the day off: the GPU limit.

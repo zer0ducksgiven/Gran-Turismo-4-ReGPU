@@ -12,6 +12,8 @@
 #include <time.h>
 #include <mutex>
 #include <thread>
+#include <atomic>
+#include <condition_variable>
 #include <wrl/client.h>
 #include "host/log.h"
 #include "host/presenter.h"
@@ -111,6 +113,7 @@ bool PresenterKeepingUp()
     return n >= 28; // 56 a second or more
 }
 
+static void NoteGpuPicture(uint64_t value); // (below)
 void PresenterEndFrame()
 {
     g_list->Close();
@@ -123,6 +126,66 @@ void PresenterEndFrame()
         FrameLogPresented();
     g_hold = false;
     gpu_shim::Queue()->Signal(g_fence.Get(), ++g_fenceValue);
+    NoteGpuPicture(g_fenceValue);
+}
+
+// The GPU's load, as presenter.cpp reports it on Windows (gs.cpp, gif.cpp): pictures sent it has not finished (the race
+// loop waits while 4 are on their way, 3 when the GPU is the limit), and its busy time (the in-between plan's budget).
+// They were 0 here, and with the present thread nothing else held the game back: uncapped races queued pictures on the
+// GPU for up to a second (1 s behind on screen; frames repeated and skipped). A thread waits for each picture's fence.
+std::atomic<uint64_t> g_signalled{ 0 }, g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
+std::mutex g_gpuM;
+std::condition_variable g_gpuCv;
+std::deque<std::pair<uint64_t, int64_t>> g_gpuQ; // fence value, when sent (ns)
+static int64_t NowNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static void GpuThread()
+{
+    int64_t lastDone = 0;
+    for (;;)
+    {
+        std::pair<uint64_t, int64_t> it;
+        {
+            std::unique_lock lk(g_gpuM);
+            g_gpuCv.wait(lk, [] { return !g_gpuQ.empty(); });
+            it = g_gpuQ.front();
+            g_gpuQ.pop_front();
+        }
+        if (g_fence->GetCompletedValue() < it.first)
+            g_fence->SetEventOnCompletion(it.first, nullptr);
+        const int64_t done = NowNs();
+        const int64_t from = std::max(it.second, lastDone);
+        if (done > from)
+            g_gpuBusyUs.fetch_add(uint64_t(done - from) / 1000, std::memory_order_relaxed);
+        g_gpuShown.fetch_add(1, std::memory_order_relaxed);
+        lastDone = done;
+    }
+}
+static void NoteGpuPicture(uint64_t value)
+{
+    static std::once_flag started;
+    std::call_once(started, [] { std::thread(GpuThread).detach(); });
+    g_signalled.store(value, std::memory_order_release);
+    {
+        std::lock_guard lk(g_gpuM);
+        if (g_gpuQ.size() < 64)
+            g_gpuQ.push_back({ value, NowNs() });
+    }
+    g_gpuCv.notify_one();
+}
+unsigned PresenterGpuPending()
+{
+    const uint64_t s = g_signalled.load(std::memory_order_acquire);
+    static const bool off = getenv("GT4_MAC_GPU_REPORTS") && atoi(getenv("GT4_MAC_GPU_REPORTS")) == 0;
+    if (!s || !g_fence || off)
+        return 0;
+    const uint64_t done = g_fence->GetCompletedValue();
+    return s > done ? unsigned(std::min<uint64_t>(s - done, 16)) : 0u;
+}
+bool PresenterGpuBound() { return PresenterGpuPending() >= 2; }
+void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
+{
+    static const bool off = getenv("GT4_MAC_GPU_REPORTS") && atoi(getenv("GT4_MAC_GPU_REPORTS")) == 0; // GT4_MAC_GPU_REPORTS=0: all 0, as before
+    us = off ? 0 : g_gpuBusyUs.load(std::memory_order_relaxed), pictures = off ? 0 : g_gpuShown.load(std::memory_order_relaxed);
 }
 
 void PresenterHoldPresent() { g_hold = true; }

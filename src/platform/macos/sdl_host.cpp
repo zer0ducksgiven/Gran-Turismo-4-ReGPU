@@ -519,23 +519,21 @@ void PresenterShutdown()
 // screens), this holds with vsync off too: macOS composites every window and shows at most one picture a refresh, so
 // pictures past it were drawn and never seen. On the M1 Air (60 Hz) the showroom's menu in-betweens (InBetweenPlan,
 // which budgets the CPU's time, not the GPU's) were 3 extra pictures a frame that the GPU could not keep up with, and the
-// car select fell to ~13 fps at native scale. Races with vsync off are not limited (the present thread, d3d12_sdl.cpp,
-// keeps them from waiting on the screen): the menus are. GT4_MAC_UNCAPPED=1: no limit anywhere with vsync off,
-// =0: the screen's limit in races too.
-bool RaceRunning(); // (hal/iop_pad.cpp)
+// car select fell to ~13 fps at native scale. Races too (tried uncapped, d3f3279): on the Air's 60 Hz panel ~95-170
+// pictures a second showed as uneven motion, measured on screen at Laguna: 16-30% of refreshes repeated a frame and
+// 15-21% skipped one (capped: 7% each, vsync on: 0.1%), and the GPU flat out made the hot Air miss game steps.
+// GT4_MAC_UNCAPPED=1: no limit with vsync off (races and menus).
 unsigned PresenterPicturesPerFrame()
 {
-    static const int uncapped = getenv("GT4_MAC_UNCAPPED") && *getenv("GT4_MAC_UNCAPPED") ? atoi(getenv("GT4_MAC_UNCAPPED")) : -1;
-    if ((!GetSettings().vsync && (uncapped == 1 || (uncapped < 0 && RaceRunning()))) || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+    static const bool uncapped = getenv("GT4_MAC_UNCAPPED") && atoi(getenv("GT4_MAC_UNCAPPED")) == 1;
+    if ((uncapped && !GetSettings().vsync) || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
         return 0;
     float hz = 60.0f;
     if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)); m && m->refresh_rate > 1.0f)
         hz = m->refresh_rate;
     return std::max(1u, unsigned(hz / 59.94f + 0.05f));
 }
-void PresenterGpuBusy(uint64_t& us, uint64_t& pictures) { us = 0, pictures = 0; }
-unsigned PresenterGpuPending() { return 0; }
-bool PresenterGpuBound() { return false; }
+// (PresenterGpuBusy, PresenterGpuPending, PresenterGpuBound: sdl_presenter.cpp)
 int PresenterTakeWheel(bool horizontal) { return (horizontal ? g_wheelH : g_wheelV).exchange(0); }
 void* PresenterWindow() { return g_window; }
 bool PresenterIsFullscreen() { return g_fullscreen; }
