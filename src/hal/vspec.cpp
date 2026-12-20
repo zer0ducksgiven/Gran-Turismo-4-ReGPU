@@ -660,8 +660,6 @@ void SpecIICars(std::vector<Edit>& edits)
                         const uint32_t v = text(strs, U32(&b[o]));
                         memcpy(&b[o], &v, 4);
                     }
-                else if (tn == "GENERIC_CAR" && b.size() > 0x14 && b[0x14] == 2) // roof always down: Spec II's own (the
-                    b[0x14] = 1;                                            // open model as well filled retail's car places)
                 else if (tn == "CAR_VARIATION_american" && b.size() >= 4)
                     variations.insert(U32(&b[0]));
                 Edit e;
