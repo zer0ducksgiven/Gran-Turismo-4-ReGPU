@@ -2273,7 +2273,22 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             g_doneBehind.store(unsigned(g_ready.size()), std::memory_order_relaxed);
         }
     }
-    if (g_haveDone && (g_doneFrames >= 4 || views || mids))
+    // (GT4_MERGE_MOST=n: n frames at most in one merge, 4 by default: an A/B knob)
+    static const unsigned mergeMost = getenv("GT4_MERGE_MOST") && atoi(getenv("GT4_MERGE_MOST")) > 0 ? unsigned(atoi(getenv("GT4_MERGE_MOST"))) : 4u;
+    unsigned most = mergeMost;
+#if defined(__APPLE__)
+    // macOS: menu frames (VBLANK closes, not a race's) are not merged; the GS waits for the renderer instead. A GPU
+    // that takes a little over a frame to draw one (the M1 Air's showroom at native scale, ~18 ms) can never catch
+    // up by merging, as a merge draws every frame in it: the merges grew to the limit of four and the car select
+    // showed 14 pictures a second of the 55 drawn. Waiting, the menu runs as fast as the GPU draws (~55 a second, the
+    // turntable a little slower) and each picture is shown. Races keep merging (they keep to real time).
+    // GT4_MERGE_MENU=n: n at most for menu frames.
+    static const unsigned menuMost = getenv("GT4_MERGE_MENU") && atoi(getenv("GT4_MERGE_MENU")) > 0 ? unsigned(atoi(getenv("GT4_MERGE_MENU"))) : 1u;
+    const auto menuFrame = [](const hal::GsFrame& q) { return q.why == uint8_t(GsClose::Vblank) && !q.racePic; };
+    if (g_haveDone && menuFrame(g_done) && menuFrame(g_building) && !g_building.sync && !g_done.sync)
+        most = std::min(most, menuMost);
+#endif
+    if (g_haveDone && (g_doneFrames >= most || views || mids))
     {
         GsBusyPause();
         while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < patience)

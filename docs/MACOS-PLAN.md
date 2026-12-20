@@ -394,3 +394,23 @@ What it was, in d3d12_sdl.cpp and sdl_host.cpp (Mac-only files):
 Measuring: `GT4_SDL_PERF=1` logs every 5 s presents a second, draws, passes, replay/record/wait times per picture and the audio mixer's share; `GT4_SDL_PASSLOG=n` logs each pass and copy of the n-th present. `GT4_PROF=1`'s freewait line says whether the game waits on the renderer.
 
 Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render passes a picture are split by GPU copies of the target (draws that read their own target); each split stores and reloads the targets. Not tried: replaying lists on a thread of their own (SDL wants the swapchain acquired on the main thread).
+
+## Perf pass 2 (2026-12-20): what the 60 Hz Air actually shows
+- The Air's screen is 60 Hz and macOS composites every window, so presents above 60 are never seen. The Mac now caps
+  pictures a step at the display's refresh over 60 even with vsync off (`PresenterPicturesPerFrame`, sdl_host.cpp;
+  `GT4_MAC_UNCAPPED=1` = the old way). Races: a steady 60 instead of 70-100 uneven presents.
+- Car select at native scale (4, 2816x2160 targets) fell to 13-14 fps: a frame takes the 7-core GPU ~17-19 ms, and
+  merged frames (gs.cpp FinishBuilding, up to 4) draw every frame in them, so the merges grew to 4 and stayed (56 frames
+  drawn a second, 14 shown). On macOS, menu frames (VBLANK closes, not race pictures, not readback syncs) no longer
+  merge: the GS waits for the renderer. Car select at native scale: 52-60 shown a second. `GT4_MERGE_MENU=n` /
+  `GT4_MERGE_MOST=n` (all platforms, default 4) are A/B knobs. Races still merge (real time).
+- Passes opened for a draw that writes nothing to slot 1 bind the target last drawn as that colour target's partner
+  (`g_partner`) instead of the renderer's sink, so the next alpha-writing draw keeps the pass: car select 54 -> 46
+  passes a picture, GPU 14.4 -> 13.4 ms at scale 3, pictures identical. `GT4_SDL_PARTNER=0` off.
+- Measuring: `GT4_SDL_GPUTIME=1` (with GT4_SDL_PERF) waits for each list, logging GPU ms a present; perf also logs
+  vertices, pipeline switches, pass attachment MB loaded/stored, unused depth/second targets; GT4_SDL_PASSLOG adds each
+  pass's draw count, written slots, depth use and sampled targets.
+- Dead ends: building pipelines in the background at creation (guessed keys missed, draws waited on the lock: worse);
+  skipping repeated full-screen copies in the car select (their constants differ: each copies another part of the car).
+- Race start: a 100-130 ms stall per new pipeline the first time ever (Metal compiles; its own cache makes later runs
+  ~10 ms in all), plus one ~260 ms pause while the race loads.
