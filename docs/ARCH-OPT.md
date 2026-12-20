@@ -10,7 +10,7 @@ registers in one pass. The GS still processes the original packet in order.
 | `GT4_ARCH_VIF` | Recomputing lengths for runs of up to eight UNPACKs | Recheck every opcode, count, STCYCL and available length. Use the regular parser for interrupts and split payloads. |
 | `GT4_ARCH_BORROW` | Copying inline shapes and uploads of at least 1 KiB into the next queue | Each consuming chunk owns the source until retirement. Indirect records still copy. |
 | `GT4_ARCH_STATE` | Sending 96 repeated bytes of drawing registers | Compare every byte, restart at each chunk and keep vertex data and side effects per draw. |
-| `GT4_ARCH_GEOMETRY` | Rehashing unchanged vertex arrays | Compare the input bytes and strip lengths, check mesh generation and ring lifetime. Recompute visibility, transforms and lighting. Uses about 3 MiB. |
+| `GT4_ARCH_GEOMETRY` | Rehashing unchanged vertex arrays (opt-in only, not enabled by `GT4_ARCH_OPT=1`) | Compare the input bytes and strip lengths, check mesh generation and ring lifetime. Recompute visibility, transforms and lighting. Uses about 3 MiB; slower than SSE `LookupMesh` on cache-constrained CPUs. |
 | `GT4_ARCH_DEPS` | Rescanning previous draws for a readback and copying covered 32-bit pixels individually | Index final destinations as needed. Keep existing fences and fallback for incomplete or ambiguous reads. |
 | `GT4_ARCH_SCHED` | Busy waits and excess texture workers on up to four available physical cores | Preserve explicit overrides, VU1 worker and normal behavior on unknown or larger topologies. |
 | `GT4_ARCH_WORKERS` | Renderer helper threads (pairing, vertices, blending) beyond the available physical cores: none on two, one on three or four | The same eight partitions run in order on the renderer thread. Unknown topology keeps the normal count. |
@@ -265,3 +265,92 @@ spends it while the game runs at exactly the cap's rate, the queue drains only
 when the game falls behind. Refilling the lead would let takes exceed the cap
 when the game runs faster than it (menus at 59.94 Hz under a 30 FPS cap). This
 is not changed.
+
+## Fifth set: DMA/GIF/GS copies and queues, VU1, SPU2, `gt4_ee_div`, barrier batching
+
+These changes are always on and preserve exact output (all verified by unit
+tests and seven-track differential checks).
+
+- **Buffer growth, ring queues, and spare pools.** `Bytes::reserve` now
+  allocates with `malloc`, copies `size_` bytes with the executable's SIMD
+  `memcpy`, and frees the old block (avoiding Wine `ntdll`'s byte-by-byte
+  `HeapReAlloc` copy). `std::deque` queues holding elements larger than 8 bytes
+  (`g_vr.more`, `g_bq.chunks`, `g_queueOps`, `g_gsq.chunks`) were replaced with
+  `hal::RingQueue` / `std::vector` to avoid MSVC STL's 1-element-per-block
+  allocations; spare buffer pool caps were raised to 32 and fresh ring buffers
+  pre-sized.
+- **DMAC and batch tracking.** `hal::GuestRamSize()` is now inline on the fast
+  path (removing cross-TU calls and stack probes on every DMA tag), and
+  `g_refDone` uses single-writer release stores instead of `lock xadd`.
+  `g_batchSeen` moved from `std::unordered_map` to a generation-stamped flat
+  table (`hal::FlatCounter`), and unique per-batch IDs plus `kVuRef` ring pushes
+  are skipped when frame interpolation, ultrawide HUD, VR, and batch logs are
+  all inactive (`hal::GsNeedsBatchIds()`).
+- **GS borrowing and back-thread pools.** Held VU1 ring buffers are wrapped as
+  `hal::GsSource` (deduplicated in `BackChunk::Keep`) so `kRecRef` image
+  uploads borrow straight into `GsBackThread` without copying. `GsFrame::shapes`
+  and `GsFrame::textures` are recycled alongside `prims`, `RunBack` passes
+  `shapeIndex` directly to `BackPrim` without a double copy, 512-bit page masks
+  use 64-bit `std::countr_zero`, and texture cache frees run on a persistent
+  worker thread instead of spawning detached threads.
+- **VU1 unpack, shape decode, and `LookupMesh`.** `GT4_ARCH_GEOMETRY` is now
+  explicit opt-in (`hal::arch::Explicit`) because its 3.22 MiB byte-compare
+  cache hurt VU1 by ~30% on two pinned cores. `LookupMesh` uses three parallel
+  SSE2 accumulators with contiguous non-wrapping fast paths and a 128-bit hash
+  in the existing 64-byte `Mesh` slot. `DecodeCall` and `TryShape` copy only
+  the lighting constant rows read by `shape_math.inl` (`LightRows`), `Box`
+  precomputes corner terms and early-outs on frustum clip before `1/w` divides,
+  `OneColour` uses SSE2, and `UnpackPlain`/`UnpackRows` add contiguous
+  multi-element and unmasked fast paths (`GT4_UNPACK_CHECK=1` now checks both).
+- **SPU2 voice-outer mixer.** `Voice::hist` is stored as `int16_t[32]` (one
+  cache line) and `SincSampleRow` reduces all 16 taps in 32-bit SSE registers
+  (proven overflow-free: `max sum(|w[k]|) = 59,259`, so `|acc| <= 1.94e9 < INT32_MAX`).
+  `Mix` processes 256-frame chunks voice-outer with ping-pong `pmon` buffers,
+  hoisting invariants, skipping filter evaluation for noise/zero-envelope/zero-volume/unrouted
+  voices, fast-pathing `Sustain` `envWait`, and replacing `ReverbStep`'s 24
+  modulo operations with conditional add/subtract wrap (`tests/renderer/spu2_mix.cpp`).
+- **Exact `gt4_ee_div` fast paths.** By induction on the 25-digit SRT invariant
+  (`-bm < rem_k < bm`), the quotient always lies in `{Q24, Q24 + 1}`, and IEEE
+  `double` division computes `Q24 = floor(2^24 * ma / mb)` exactly in every
+  rounding mode (`1 ULP <= 2^-28 << 2^-24 < 1/mb`). x64 `gt4_ee_div` handles
+  power-of-two divisors, `ma == mb`, and `ma > mb` with even `Q24` without a
+  stack frame, and moves the slim single-estimate SRT fallback out of line
+  (`tests/renderer/ee_div.cpp`).
+- **Renderer barrier batching.** Paired colour/alpha and source/destination
+  transitions in `src/host/gs_renderer.cpp` are combined into single
+  `ResourceBarrier` calls (`TransitionBothAt`, `BarrierBatch`).
+
+Tried and not kept in this set:
+
+| Change | Result |
+| --- | --- |
+| `ExecuteIndirect` (`[ROOT_CBV(6), DRAW_INDEXED]`) for normal shape runs | +0.08 ms/pic slower on `gt4 render` under vkd3d-proton/RADV (1.44 vs 1.36 ms/pic, alternating A/B at 144 FPS) |
+
+Tools added: `tools/profile_linux.py` (per-thread schedstat, `GT4_FRAMELOG` age/p99,
+strict physics verification, and `perf_event_open` IP sampling mapped via `.map`
+and Wine PE exports); `tests/renderer/run.sh` now falls back to the bundled
+`clang-cl` + Windows SDK under Proton when no host C++ stdlib is installed.
+
+The previous `arch-opt` commit (`5b3b45c`) against this set, both with
+`GT4_ARCH_OPT=1`, warm shader cache, alternating runs on the same two pinned
+cores (Tsukuba, 6 cars, 360 Hz, 1280×720, native scale):
+
+| Case | `5b3b45c` | This set |
+| --- | ---: | ---: |
+| 60 FPS | 7.89, 7.88 ms/pic | 6.78, 6.81 ms/pic |
+| 144 FPS | 5.87, 5.81 ms/pic | 4.66, 4.69 ms/pic |
+| 240 FPS | 5.12, 4.98 ms/pic (238.2 FPS, p99 9.6–10.1 ms) | 3.69, 3.68 ms/pic (239.6 FPS, p99 7.2–7.3 ms) |
+| 144 FPS (`audio=1`) | 5.37 ms/pic (`gt4 audio` 27.3 ms/s) | 4.28 ms/pic (`gt4 audio` 17.8 ms/s) |
+| 60 FPS, 70% quota | 8.98 ms/pic | 7.15 ms/pic |
+| 144 FPS, 70% quota: FPS, CPU, p99 ms | 85.9 FPS, 6.92 ms/pic, 45.2 ms | 104.5 FPS, 5.33 ms/pic, 39.6 ms |
+| 144 FPS, 100% quota: CPU, p99 ms | 6.04 ms/pic, 14.1 ms | 5.20 ms/pic, 11.0 ms |
+
+All 20 benchmark runs matched 540 physics frames strictly against the reference.
+All 12 C++ renderer unit tests (`tests/renderer/run.sh`) and 26 Python tests
+(`tests/renderer`, `tests/automation/test_gt4_auto.py`,
+`tests/linux/test_linux_build.py`) passed. With `GT4_SPREAD=2 GT4_UNPACK_CHECK=1
+GT4_RB_FAST=2 --arch-opt --replay-at 90`, all seven tracks (`tsukuba_wet`,
+`tsukuba`, `nurburgring`, `grandvalley`, `newyork`, `hongkong`, `montecarlo`)
+matched `5b3b45c` across all 23 frames with zero RGB and display-alpha pixel
+differences, exact camera matrices, seven passing GPU replays, seven 360-frame
+strict physics traces, and zero unpack or readback mismatches.
