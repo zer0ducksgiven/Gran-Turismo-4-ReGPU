@@ -1370,6 +1370,15 @@ bool PrizeCar(std::string& d)
 // name and text say it is for four-wheel drive cars. In the parts' onFocusEnter, after the name and the tip are set:
 //   if (name == "VALIABLE_CENTER_DEF_DRIVETRAIN") { doc = GetFormatString("@awd", current_car.getCarLabel());
 //     if (doc != "") { Name::label.text = "AWD Conversion"; TuningApplyRoot::Common::ToolTip::tip.value = doc; } }
+// Fitting a part, buying an oil change and the like show a progress bar that is only a timer (dummyProgress: random steps
+// to full, half a second each): Vspec ends it at once, with the game's own "ok" sound
+bool InstantParts(std::string& d)
+{
+    return InsertText(d, "dummyProgress", "now working", 0, { { "context", 0 } }, R"(
+        main::sound.play("ok");
+        return;
+    )");
+}
 bool AwdName(std::string& d)
 {
     Function f;
@@ -4051,6 +4060,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "The next prize car and course in Game Status, their lines", NextPrizesLayout },
     { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName },
+    { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle },
     { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
