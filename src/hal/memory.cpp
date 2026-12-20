@@ -40,7 +40,12 @@ uint32_t GridCarsEarly()
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
     {
         GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (wchar_t* slash = wcsrchr(path, L'\\'))
+        // the folder's last separator (\ on Windows, / on the Mac: there a backslash-only search found none, read the
+        // program itself, and a bigger grid got the six-car RAM, so 12+ car night races never finished loading)
+        wchar_t* slash = wcsrchr(path, L'\\');
+        if (wchar_t* fwd = wcsrchr(path, L'/'); fwd && (!slash || fwd > slash))
+            slash = fwd;
+        if (slash)
             wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"gt4.ini");
     }
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);

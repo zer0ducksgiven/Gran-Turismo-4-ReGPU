@@ -414,3 +414,30 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
   skipping repeated full-screen copies in the car select (their constants differ: each copies another part of the car).
 - Race start: a 100-130 ms stall per new pipeline the first time ever (Metal compiles; its own cache makes later runs
   ~10 ms in all), plus one ~260 ms pause while the race loads.
+
+## Perf pass 3 (2026-12-20): big grids, night races, judder
+- **Grids above 8 cars never finished loading on the Mac** (12- and 16-car races sat on the loading screen): the early
+  gt4.ini read that sizes guest RAM, the heap (48 MB) and the display lists (1.5 MB) for a bigger grid looked for the
+  folder's last `\` only, found none in a Mac path and read the program file instead, so a 16-car race ran in the
+  6-car memory. memory.cpp GridCarsEarly now takes the last `\` or `/`. Checked: 12 and 16 cars race on the Mac; the
+  Windows race check passes.
+- **16-car night race at native scale (Route 5 Club)**: 60 fps in most places, 32-43 where many lamps are in view.
+  There every lamp's flare test (GT4's own: patch, copy to a 64x64 scratch, reductions, 1x1 sprite read back) costs
+  4-5 passes, up to ~110 passes a picture; GPU ~19.5 ms against ~10 elsewhere. At render scale 2 the same stretch holds
+  60 (GPU 7-13 ms). Measured and ruled out as the cost: attachment loads (DONT_CARE on the 1280x3584 target: no change),
+  rect-clear passes (skipping them: no change), SDL render area, frames in flight. ~7 passes a picture into a
+  1280x3584 target (x4, y8 samples a GS pixel) take ~1 ms each in draws (fill), the largest single item.
+- **Judder is display timing, not frame rate.** The Mac now writes GT4_FRAMELOG (tools/framelog.py's csv) too, VBLANK
+  frames included, with `closed` = when the GS thread closed the frame (GsFrame::closedAt). In a 6-car Tsukuba race at
+  scale 2: frames close 2.5 ms (median) to 9 ms after their VBLANK (the game's own work), the renderer takes 5.8 ms,
+  the GPU ~9.4. With vsync off (IMMEDIATE) that spread puts ~15-19% of pictures a refresh early or late on a 60 Hz
+  screen (modelled: shown at the first refresh after the GPU finished); with vsync on (FIFO) ~0.1%. No thread is
+  saturated (busiest ~35% of a core), and the event pump takes 0.06 ms. **Recommendation: vsync on for the Mac** (the
+  default; the test package's gt4.ini had it off).
+- Real on-screen times: an SDL built with the test hook `SDL_GT4_Presented` (drawable presentedTime) fills the csv's
+  last column. They read 0 while the Mac's screen is locked: macOS shows nothing then. To be measured with the screen
+  unlocked.
+- New debug switches (d3d12_sdl.cpp): `GT4_SDL_PASSLOG=<n>` or `=<t>s` (from the first present t seconds in),
+  `GT4_SDL_PASSLOG_N=<count>`, `GT4_SDL_DRAWLOG=1` (each draw's count, scissor, viewport, shader), copy passes tagged
+  with their cause, whole-resource copies logged; `GT4_SDL_PASSTIME=1` (each pass waited on: per-pass GPU ms, with a
+  ~0.3 ms floor); `GT4_SDL_INFLIGHT=n`; `GT4_SDL_GAPLOG=t`.

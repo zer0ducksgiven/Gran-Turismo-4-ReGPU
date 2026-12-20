@@ -4990,11 +4990,16 @@ void GsRendererFrame()
         g_r.heldGen = hold ? g_r.snapGen : 0;
     g_triSkipSlot = skipSlot;
     g_drawView = have && !g_tri.untagged && MultiviewCount() > 1 ? f.view : -1;
-    if (have && f.racePic && PresenterFrameLogOn())
+    if (have && (f.racePic || f.vblankAt) && PresenterFrameLogOn())
     {
-        const hal::RacePic r = hal::RacePicture(f.racePic);
+        // (a frame closed at a VBLANK, the race capped: its time is the VBLANK's)
+        const hal::RacePic r = f.racePic ? hal::RacePicture(f.racePic) : hal::RacePic{};
         FrameLogLine l;
-        l.n = f.racePic, l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        l.n = f.racePic ? f.racePic : f.number, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        if (f.racePic)
+            l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first;
+        else
+            l.start = l.end = l.world = int64_t(f.vblankAt), l.closed = f.closedAt;
         l.taken = std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt.time_since_epoch()).count();
         PresenterFrameLog(l);
     }

@@ -45,9 +45,26 @@ struct Counts
     std::atomic<uint64_t> idleNs{ 0 }, recordNs{ 0 }, beginNs{ 0 }, endNs{ 0 }, drawNs{ 0 }, copyNs{ 0 }, replayNs{ 0 }, fenceWaitNs{ 0 }, acquireNs{ 0 }, submitNs{ 0 }, stageNs{ 0 };
 };
 inline Counts& C() { static Counts c; return c; }
-// GT4_SDL_PASSLOG=n: log every pass and copy of the n-th present's lists
+// GT4_SDL_PASSLOG=n: log every pass and copy of the n-th present's lists (GT4_SDL_PASSLOG_N: of that many presents from it)
 inline std::atomic<uint64_t> g_frame{ 0 };
-inline bool PassLog() { static const long at = getenv("GT4_SDL_PASSLOG") ? atol(getenv("GT4_SDL_PASSLOG")) : -1; return at >= 0 && g_frame.load() == uint64_t(at); }
+inline bool PassLog()
+{
+    static const long n = getenv("GT4_SDL_PASSLOG_N") ? std::max(1L, atol(getenv("GT4_SDL_PASSLOG_N"))) : 1;
+    // GT4_SDL_PASSLOG=t s (with an s): from the first present t seconds after the first one
+    static const char* e = getenv("GT4_SDL_PASSLOG");
+    static const bool secs = e && strchr(e, 's');
+    static std::atomic<long> at{ e && !secs ? atol(e) : -1 };
+    const uint64_t f = g_frame.load();
+    if (secs && at.load() < 0)
+    {
+        static const auto t0 = std::chrono::steady_clock::now();
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() >= atof(e))
+            at = long(f) + 1;
+        return false;
+    }
+    const long a = at.load();
+    return a >= 0 && f >= uint64_t(a) && f < uint64_t(a + n);
+}
 inline bool On() { static const bool on = getenv("GT4_SDL_PERF") != nullptr; return on; }
 inline uint64_t Now() { return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
 struct Timer
@@ -82,6 +99,19 @@ inline void Gap()
         g.over25 += d > 25000000ull, g.over50 += d > 50000000ull;
         if (d > 100000000ull)
             Log("sdl perf: a %.0f ms gap between pictures", double(d) / 1e6);
+        // GT4_SDL_GAPLOG=t: every gap from t seconds on, 300 of them in lines of 30
+        static const double gapFrom = getenv("GT4_SDL_GAPLOG") ? atof(getenv("GT4_SDL_GAPLOG")) : -1;
+        static uint64_t t0 = now;
+        static unsigned logged = 0;
+        static std::string line;
+        if (gapFrom >= 0 && double(now - t0) / 1e9 >= gapFrom && logged < 300)
+        {
+            char b[16];
+            snprintf(b, sizeof b, " %.1f", double(d) / 1e6);
+            line += b;
+            if (++logged % 30 == 0)
+                Log("sdl gaps:%s", line.c_str()), line.clear();
+        }
     }
     g.last = now;
 }
@@ -750,6 +780,7 @@ struct Submitted
     }
 };
 std::shared_ptr<Submitted> g_lastSubmit; // the last command buffer sent
+uint64_t g_presentsMade = 0; // (PresentsMade)
 SDL_GPUTransferBuffer* g_stageBuf = nullptr; // the lists' uploads (Replayer::Stage)
 uint64_t g_stageCap = 0;
 
@@ -1214,11 +1245,11 @@ struct Replayer
                 continue;
             SDL_GPUTransferBufferLocation from{ stage, Uint32(s.at) };
             SDL_GPUBufferRegion to{ r->buf, Uint32(s.from), Uint32(s.to - s.from) };
-            SDL_UploadToGPUBuffer(Copy(), &from, &to, false);
+            SDL_UploadToGPUBuffer(Copy("stage"), &from, &to, false);
         }
     }
 
-    SDL_GPUCopyPass* Copy()
+    SDL_GPUCopyPass* Copy(const char* why = "")
     {
         if (pass)
             ClosePass(), open = {}, splitOpen = true;
@@ -1226,7 +1257,7 @@ struct Replayer
         {
             copy = SDL_BeginGPUCopyPass(cb), perf::C().copyPasses++;
             if (perf::PassLog())
-                Log("passlog: copy pass");
+                Log("passlog: copy pass (%s)", why);
         }
         return copy;
     }
@@ -1261,6 +1292,16 @@ struct Replayer
         }
         SDL_EndGPURenderPass(pass), pass = nullptr;
         passDepthUsed = false, passWrote = 0;
+        // GT4_SDL_PASSTIME=1 (with GT4_SDL_PASSLOG): each pass of the logged present submitted and waited for, its GPU time logged
+        static const bool passTime = getenv("GT4_SDL_PASSTIME") != nullptr;
+        if (passTime && perf::PassLog() && !copy)
+        {
+            const uint64_t t0 = perf::Now();
+            if (SDL_GPUFence* f = SDL_SubmitGPUCommandBufferAndAcquireFence(cb))
+                SDL_WaitForGPUFences(g_dev, true, &f, 1), SDL_ReleaseGPUFence(g_dev, f);
+            Log("passlog:   gpu %.3f ms", double(perf::Now() - t0) / 1e6);
+            cb = SDL_AcquireGPUCommandBuffer(g_dev);
+        }
     }
 
     // a render pass over the bound targets (or a clear's own target), opened again only when they change
@@ -1635,7 +1676,7 @@ struct Replayer
                 continue;
             }
             heldCopies.erase(heldCopies.begin() + i);
-            SDL_CopyGPUTextureToTexture(Copy(), &hc.from, &hc.to, hc.w, hc.h, 1, false);
+            SDL_CopyGPUTextureToTexture(Copy("held"), &hc.from, &hc.to, hc.w, hc.h, 1, false);
         }
     }
     SDL_GPUTexture* DstcTexture() // the texture the pixel shader reads as dstc (t4)
@@ -1800,6 +1841,9 @@ struct Replayer
             }
         }
         if (ScissorEmpty()) { st.noScissor++; return; }
+        if (perf::PassLog() && getenv("GT4_SDL_DRAWLOG"))
+            Log("passlog:   draw %u x%u, scissor %ld,%ld-%ld,%ld, viewport %.0fx%.0f, ps %s", c.draw.count, c.draw.instances, long(scissor.left), long(scissor.top), long(scissor.right), long(scissor.bottom),
+                viewport.Width, viewport.Height, pso && pso->ps ? pso->ps->entry.c_str() : "-");
         PipelineKey k{};
         k.strides[0] = vb[0].StrideInBytes, k.strides[1] = vb[1].StrideInBytes;
         k.prim = topology == D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP ? SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP
@@ -1977,7 +2021,7 @@ struct Replayer
                 return;
             SDL_GPUBufferRegion from{ src->buf, Uint32(srcOff), Uint32(bytes) };
             SDL_GPUTransferBufferLocation to{ dst->down, Uint32(dstOff) };
-            SDL_DownloadFromGPUBuffer(Copy(), &from, &to);
+            SDL_DownloadFromGPUBuffer(Copy("buf down"), &from, &to);
             return;
         }
         if (!dst->buf)
@@ -1989,13 +2033,13 @@ struct Replayer
                 return Warn("a buffer copy from memory that was not staged");
             SDL_GPUTransferBufferLocation from{ stage, Uint32(at) };
             SDL_GPUBufferRegion to{ dst->buf, Uint32(dstOff), Uint32(bytes) };
-            SDL_UploadToGPUBuffer(Copy(), &from, &to, false);
+            SDL_UploadToGPUBuffer(Copy("buf up"), &from, &to, false);
             return;
         }
         if (!src->buf)
             return;
         SDL_GPUBufferLocation from{ src->buf, Uint32(srcOff) }, to{ dst->buf, Uint32(dstOff) };
-        SDL_CopyGPUBufferToBuffer(Copy(), &from, &to, Uint32(bytes), false);
+        SDL_CopyGPUBufferToBuffer(Copy("buf copy"), &from, &to, Uint32(bytes), false);
     }
 
     void CopyTexture(const Cmd& c)
@@ -2037,14 +2081,14 @@ struct Replayer
             {
                 SDL_GPUTextureTransferInfo from{ stage, Uint32(first), fp.Footprint.RowPitch / bpp, fp.Footprint.Height };
                 SDL_GPUTextureRegion to{ dr->tex, d.SubresourceIndex % mips, d.SubresourceIndex / mips, c.copyTex.x, c.copyTex.y, c.copyTex.z, w, h, 1 };
-                SDL_UploadToGPUTexture(Copy(), &from, &to, false);
+                SDL_UploadToGPUTexture(Copy("tex up"), &from, &to, false);
             }
             else
                 for (UINT row = 0; row < h; row++)
                 {
                     SDL_GPUTextureTransferInfo from{ stage, Uint32(first + uint64_t(row) * fp.Footprint.RowPitch), w, 1 };
                     SDL_GPUTextureRegion to{ dr->tex, d.SubresourceIndex % mips, d.SubresourceIndex / mips, c.copyTex.x, c.copyTex.y + row, c.copyTex.z, w, 1, 1 };
-                    SDL_UploadToGPUTexture(Copy(), &from, &to, false);
+                    SDL_UploadToGPUTexture(Copy("tex up rows"), &from, &to, false);
                 }
             return;
         }
@@ -2065,14 +2109,14 @@ struct Replayer
             {
                 SDL_GPUTextureRegion from{ sr->tex, s.SubresourceIndex % mips, s.SubresourceIndex / mips, x0, y0, 0, w, h, 1 };
                 SDL_GPUTextureTransferInfo to{ dr->down, Uint32(first), fp.Footprint.RowPitch / bpp, fp.Footprint.Height };
-                SDL_DownloadFromGPUTexture(Copy(), &from, &to);
+                SDL_DownloadFromGPUTexture(Copy("tex down"), &from, &to);
             }
             else
                 for (UINT row = 0; row < h; row++)
                 {
                     SDL_GPUTextureRegion from{ sr->tex, s.SubresourceIndex % mips, s.SubresourceIndex / mips, x0, y0 + row, 0, w, 1, 1 };
                     SDL_GPUTextureTransferInfo to{ dr->down, Uint32(first + uint64_t(row) * fp.Footprint.RowPitch), w, 1 };
-                    SDL_DownloadFromGPUTexture(Copy(), &from, &to);
+                    SDL_DownloadFromGPUTexture(Copy("tex down rows"), &from, &to);
                 }
             return;
         }
@@ -2110,7 +2154,7 @@ struct Replayer
             if (perf::PassLog())
                 Log("passlog: copy %p (%llux%u) %u,%u %ux%u -> %p (%llux%u) %u,%u%s", (void*)sr->tex, (unsigned long long)sr->desc.Width, sr->desc.Height, x0, y0, w, h, (void*)dr->tex,
                     (unsigned long long)dr->desc.Width, dr->desc.Height, c.copyTex.x, c.copyTex.y, pass ? " (a pass open)" : "");
-            SDL_CopyGPUTextureToTexture(Copy(), &from, &to, w, h, 1, false);
+            SDL_CopyGPUTextureToTexture(Copy("tex copy"), &from, &to, w, h, 1, false);
             return;
         }
         Warn("a texture copy of a kind not handled");
@@ -2136,12 +2180,15 @@ struct Replayer
             return;
         if (dst->fmt != src->fmt)
             return Warn("a resource copy between formats (skipped)");
+        if (perf::PassLog())
+            Log("passlog: whole copy %p %llux%u -> %p %llux%u fmt %d", (void*)src->tex, (unsigned long long)src->desc.Width, src->desc.Height, (void*)dst->tex,
+                (unsigned long long)dst->desc.Width, dst->desc.Height, int(dst->desc.Format));
         const UINT mips = std::min<UINT>(std::max<UINT>(dst->desc.MipLevels, 1), std::max<UINT>(src->desc.MipLevels, 1));
         for (UINT m = 0; m < mips; m++)
         {
             SDL_GPUTextureLocation from{ src->tex, m, 0, 0, 0, 0 }, to{ dst->tex, m, 0, 0, 0, 0 };
             const UINT w = UINT(std::max<UINT64>(std::min(dst->desc.Width, src->desc.Width) >> m, 1)), h = std::max<UINT>(std::min(dst->desc.Height, src->desc.Height) >> m, 1);
-            SDL_CopyGPUTextureToTexture(Copy(), &from, &to, w, h, 1, false);
+            SDL_CopyGPUTextureToTexture(Copy("whole"), &from, &to, w, h, 1, false);
         }
     }
 
@@ -2868,6 +2915,9 @@ bool Start(SDL_Window* window, bool debug)
         if (!SDL_SetGPUSwapchainParameters(g_dev, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
             Log("d3d12 on sdl: vsync stays on: %s", SDL_GetError());
     }
+    // GT4_SDL_INFLIGHT=n: frames the CPU may run ahead of the GPU (SDL's default 2, at most 3)
+    if (const char* e = getenv("GT4_SDL_INFLIGHT"); e && atoi(e) >= 1 && atoi(e) <= 3)
+        SDL_SetGPUAllowedFramesInFlight(g_dev, Uint32(atoi(e)));
     g_device = new ::Device;
     g_queue = new ::Queue;
     SDL_GPUTextureCreateInfo ti{};
@@ -2957,6 +3007,7 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
     auto s = std::make_shared<Submitted>();
     s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
     g_lastSubmit = s;
+    g_presentsMade++;
     if (perf::On())
         perf::g_presentEnd = perf::Now(), perf::g_firstCmd = 0;
     return true;
@@ -2966,5 +3017,15 @@ void WaitIdle()
 {
     if (g_dev)
         SDL_WaitForGPUIdle(g_dev);
+}
+uint64_t PresentsMade() { return g_presentsMade; }
+void* LastPresentToken() { return g_lastSubmit ? new std::shared_ptr<Submitted>(g_lastSubmit) : nullptr; }
+bool PresentDone(void* token)
+{
+    auto* s = static_cast<std::shared_ptr<Submitted>*>(token);
+    if (s && *s && (*s)->fence && !SDL_QueryGPUFence(g_dev, (*s)->fence))
+        return false;
+    delete s;
+    return true;
 }
 }

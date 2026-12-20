@@ -149,6 +149,7 @@ struct GsFrame
     std::vector<float> lampAt; // and where each of its pixels' lamp was: x, y (-1e9: no lamp), its full light, 1 for the sun
     int64_t presentAt = 0;   // not 0: show it no earlier than this (steady_clock ns; the high frame rate loop's half-frame picture)
     int64_t vblankAt = 0;    // closed by a VBLANK: when that VBLANK was due (steady_clock ns)
+    int64_t closedAt = 0;    // when the GS thread closed it (steady_clock ns; GT4_FRAMELOG)
     uint8_t why = 0;         // what closed it (GsClose)
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none

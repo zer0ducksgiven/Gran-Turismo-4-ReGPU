@@ -2208,6 +2208,7 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view,
     g_building.number = g_frameNumber++;
     g_building.presentAt = why == GsClose::Vblank ? 0 : presentAt;
     g_building.vblankAt = why == GsClose::Vblank ? presentAt : 0;
+    g_building.closedAt = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     g_building.why = uint8_t(why);
     g_building.view = int8_t(view);
     g_building.pose = pose;

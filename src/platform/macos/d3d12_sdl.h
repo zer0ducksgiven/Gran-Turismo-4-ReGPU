@@ -19,4 +19,8 @@ SDL_GPUTexture* Texture(ID3D12Resource* r);
 void SetView(D3D12_CPU_DESCRIPTOR_HANDLE at, ID3D12Resource* r); // a render target view
 bool Present(SDL_Window* window, ID3D12Resource* picture); // the picture scaled into the window, after the work sent so far
 void WaitIdle();
+// the last Present's GPU work (GT4_FRAMELOG): a token to ask about, freed by PresentDone once done (true)
+void* LastPresentToken();
+bool PresentDone(void* token);
+uint64_t PresentsMade(); // pictures handed to the swapchain so far
 }

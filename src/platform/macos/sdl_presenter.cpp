@@ -4,6 +4,14 @@
 // notes the Windows presenter keeps are not here (their functions answer "none").
 #include <SDL3/SDL.h>
 #include <cstdlib>
+#include <chrono>
+#include <cstdio>
+#include <deque>
+#include <dlfcn.h>
+#include <map>
+#include <time.h>
+#include <mutex>
+#include <thread>
 #include <wrl/client.h>
 #include "host/log.h"
 #include "host/presenter.h"
@@ -80,13 +88,14 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
     return g_list.Get();
 }
 
+static void FrameLogPresented(); // (GT4_FRAMELOG, below)
 void PresenterEndFrame()
 {
     g_list->Close();
     ID3D12CommandList* lists[] = { g_list.Get() };
     gpu_shim::Queue()->ExecuteCommandLists(1, lists);
-    if (!g_hold)
-        gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get());
+    if (!g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get()) && PresenterFrameLogOn())
+        FrameLogPresented();
     g_hold = false;
     gpu_shim::Queue()->Signal(g_fence.Get(), ++g_fenceValue);
 }
@@ -124,8 +133,102 @@ void PresenterGpuMark(uint32_t) {}
 void PresenterGpuSectionsLog() {}
 void PhaseMark(const char*) {}
 void PresenterPaceLog() {}
-bool PresenterFrameLogOn() { return false; }
-void PresenterFrameLog(const FrameLogLine&) {}
+// GT4_FRAMELOG=file: each picture's line as on Windows (tools/framelog.py), gpuend = when its present's GPU work was
+// seen done (a thread looks every 0.25 ms), gpustart = when it was sent
+namespace
+{
+struct FlogItem { FrameLogLine line; int64_t present = 0; void* token = nullptr; uint64_t seq = 0; };
+std::mutex g_flogM;
+std::deque<FlogItem> g_flogQ;
+FrameLogLine g_flogNext;
+bool g_flogHave = false;
+int64_t SteadyNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void FlogThread()
+{
+    FILE* f = fopen(getenv("GT4_FRAMELOG"), "w");
+    if (!f)
+        return;
+    fprintf(f, "n,first,merged,prims,start,end,world,closed,taken,present,gpustart,gpuend,wait\n");
+    int64_t base = 0;
+    for (unsigned k = 0;; k++)
+    {
+        FlogItem it;
+        {
+            std::lock_guard lock(g_flogM);
+            if (g_flogQ.empty() || !gpu_shim::PresentDone(g_flogQ.front().token))
+                it.token = reinterpret_cast<void*>(1);
+            else
+                it = g_flogQ.front(), g_flogQ.pop_front();
+        }
+        if (it.token == reinterpret_cast<void*>(1))
+        {
+            std::this_thread::sleep_for(std::chrono::microseconds(250));
+            if (k % 4000 == 0)
+                fflush(f);
+            continue;
+        }
+        const int64_t done = SteadyNs();
+        // when it was on the screen: an SDL built with the GT4 test hook (SDL_GT4_Presented) says; else 0
+        double shownMs = 0;
+        using PresentedFn = int (*)(int, uint64_t*, double*, int);
+        static const PresentedFn presented = reinterpret_cast<PresentedFn>(dlsym(RTLD_DEFAULT, "SDL_GT4_Presented"));
+        static bool told = false;
+        if (!told)
+            told = true, Log("framelog: SDL presented-time hook %s", presented ? "found" : "not found (plain SDL)");
+        if (presented)
+        {
+            static std::map<uint64_t, double> seen;
+            static int read = 0;
+            for (int tries = 0; tries < 400 && !seen.count(it.seq); tries++)
+            {
+                uint64_t ids[64];
+                double t[64];
+                const int n = presented(read, ids, t, 64);
+                for (int i = 0; i < n; i++)
+                    seen[ids[i]] = t[i];
+                read += n;
+                if (!n)
+                    std::this_thread::sleep_for(std::chrono::microseconds(250));
+            }
+            if (auto s = seen.find(it.seq); s != seen.end() && s->second > 0)
+            {
+                const int64_t off = SteadyNs() - int64_t(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+                shownMs = (double(int64_t(s->second * 1e9) + off) - double(base ? base : it.line.start)) * 1e-6;
+            }
+            while (!seen.empty() && seen.begin()->first + 256 < it.seq)
+                seen.erase(seen.begin());
+        }
+        if (!base)
+            base = it.line.start;
+        const auto ms = [&](int64_t ns) { return double(ns - base) * 1e-6; };
+        fprintf(f, "%llu,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long long)it.line.n, it.line.first, it.line.merged, it.line.prims, ms(it.line.start), ms(it.line.end),
+                ms(it.line.world), ms(it.line.closed), ms(it.line.taken), ms(it.present), ms(it.present), ms(done), shownMs);
+    }
+}
+}
+bool PresenterFrameLogOn()
+{
+    static const bool on = getenv("GT4_FRAMELOG") != nullptr;
+    return on;
+}
+void PresenterFrameLog(const FrameLogLine& line) { g_flogNext = line, g_flogHave = true; }
+static void FrameLogPresented()
+{
+    if (!g_flogHave)
+        return;
+    g_flogHave = false;
+    static std::once_flag started;
+    std::call_once(started, [] { std::thread(FlogThread).detach(); });
+    FlogItem it{ g_flogNext, SteadyNs(), gpu_shim::LastPresentToken(), gpu_shim::PresentsMade() - 1 };
+    if (!it.token)
+        return;
+    std::lock_guard lock(g_flogM);
+    if (g_flogQ.size() < 64)
+        g_flogQ.push_back(it);
+    else
+        while (!gpu_shim::PresentDone(it.token)) // (the thread behind: not kept)
+            std::this_thread::yield();
+}
 bool PresenterKeepPicture() { return false; }
 double PresenterLastGpuMs() { return 0.0; }
 bool PresenterTakeCapture() { return false; }
