@@ -28,6 +28,7 @@ const EVO_FEATURES = [
   {"key": "paint_shop", "group": "GT Auto", "name": "Paint shop", "about": "Repaint your car in any of its colours, 5,000 Cr."},
   {"key": "restoration", "group": "GT Auto", "name": "Full Restoration", "about": "Engine, oil and body as new, the mileage back to 0."},
   {"key": "maker_wheels", "group": "GT Auto", "name": "Maker wheels", "about": "The makers' own wheels at the Wheel Shop."},
+  {"key": "title_logo", "group": "Menus", "name": "Z-tune logo on the title screen", "about": "Under the Gran Turismo 4 logo."},
   {"key": "quick_menu", "group": "Menus", "name": "Quick Menu on Select", "about": "Jump to any place in GT Mode."},
   {"key": "l1r1_jump", "group": "Menus", "name": "L1 and R1 jump by 10", "about": "In lists and sliders."},
   {"key": "map_shortcuts", "group": "Menus", "name": "L2 and R2 on the world map", "about": "To GT Auto and Tuner Village."},

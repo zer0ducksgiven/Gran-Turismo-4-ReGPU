@@ -14,9 +14,11 @@
 
 #include "hal/disc_volume.h"
 #include "hal/menu_text.h"
+#include "hal/mod_car4.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
+#include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -1118,6 +1120,16 @@ size_t CopyTexts(std::vector<uint8_t>& d, const std::vector<uint8_t>& from, cons
         std::sort(g.second.begin(), g.second.end());
     d = WriteTexts(d, mine);
     return n;
+}
+
+// The Z-tune logo on the title screen, under the GT4 logo's "The Real Driving Simulator": in the page's GT box, so it
+// comes and goes with that logo. The picture (ztune_logo.h) goes in the page's pack (VspecVolume), a quarter of its size
+// (an ImageFace scales round its middle: the box is the full picture's, centred where the logo goes).
+const char kTitleLogo[] = "image/arcade/top/ztune.png", kTitlePack[] = "projects/arcade/US/TopRoot.gpb";
+bool g_titleLogo = false;
+bool TitleLogoLayout(std::string& t)
+{
+    return g_titleLogo && AddChild(t, { "TopRoot", "GT" }, Node("ImageFace", Box("ztune", "-56 155 512 166", "scale vector {0.258 0.258}\nimage_path string {\"" + std::string(kTitleLogo) + "\"}\n")));
 }
 
 bool AboutLayout(std::string& t)
@@ -4067,6 +4079,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Spec II's cylinder rules", CylinderRule, "cylinder_rules" },
     { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys, "garage_columns" },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys, "garage_columns" },
+    { "projects/arcade/arcade.mproject", "The Z-tune logo on the title screen", TitleLogoLayout, "title_logo" },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout, "home_car" },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout, "paint_shop" },
     { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop, "paint_shop" },
@@ -4155,6 +4168,19 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         }
     if (!g_sheet)
         Log("vspec: the showrooms' Description button goes without its picture");
+    if (VspecFeature("title_logo"))
+    {
+        std::vector<Picture> title = Unpack(read(kTitlePack));
+        const mods::Image logo = mods::ReadImage(kZtuneLogoPng, sizeof kZtuneLogoPng);
+        if (!title.empty() && !logo.empty())
+        {
+            put(title, { kTitleLogo, mods::MakePicture(logo, logo.w, logo.h, 256) });
+            files.push_back({ kTitlePack, Pack(title) });
+            g_titleLogo = true;
+        }
+        else
+            Log("vspec: the title screen goes without the Z-tune logo (%s)", title.empty() ? "its pack isn't as expected" : "the picture did not load");
+    }
     // Spec II's course, from the user's own image (docs/SPECII-ASSETS.md): its name, and its pictures for World Circuits
     if (SpecIIOn())
     {

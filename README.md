@@ -215,7 +215,7 @@ What limits it:
 Z-tune is this port's GT Mode overhaul: new rules, cars, parts, menus and events for retail GT4, on your own GT4 disc
 and your own GT4 save.
 
-- **Every feature its own switch:** 55 of them, so you keep the changes you like and leave the rest.
+- **Every feature its own switch:** 56 of them, so you keep the changes you like and leave the rest.
 - **Its own events and seasons:** the Event Synthesizer, the Championship Builder (seasons of your own, saved) and
   randomizers run by a seed you can share.
 - **Native on PC:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.

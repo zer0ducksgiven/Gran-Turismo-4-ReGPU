@@ -42,6 +42,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "restoration", "GT Auto", "Full Restoration", "Engine, oil and body as new, the mileage back to 0." },
     { "maker_wheels", "GT Auto", "Maker wheels", "The makers' own wheels at the Wheel Shop." },
     // menus
+    { "title_logo", "Menus", "Z-tune logo on the title screen", "Under the Gran Turismo 4 logo." },
     { "quick_menu", "Menus", "Quick Menu on Select", "Jump to any place in GT Mode." },
     { "l1r1_jump", "Menus", "L1 and R1 jump by 10", "In lists and sliders." },
     { "map_shortcuts", "Menus", "L2 and R2 on the world map", "To GT Auto and Tuner Village." },
