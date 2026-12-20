@@ -10,6 +10,8 @@
 //   the DualShock 4 and DualSense answer PsPadRead (ps_pad.h) as Windows' HID reader does, and the
 //   DualSense's adaptive triggers get the same effect blocks (pspad::Build) through SDL_SendGamepadEffect.
 #include <SDL3/SDL.h>
+#include <CoreVideo/CoreVideo.h>
+#include <mach/mach_time.h>
 
 #include <algorithm>
 #include <atomic>
@@ -534,6 +536,123 @@ unsigned PresenterPicturesPerFrame()
     return std::max(1u, unsigned(hz / 59.94f + 0.05f));
 }
 // (PresenterGpuBusy, PresenterGpuPending, PresenterGpuBound: sdl_presenter.cpp)
+
+// Just-in-time pacing (GT4_MAC_JIT, on by default; =0: off). The game's VBLANK clock ran free at 59.94 Hz against the
+// screen's 60, at whatever phase it started: a frame finished anywhere in the refresh, so with vsync off 7-9% of
+// refreshes showed a frame twice or skipped one, and with vsync on pictures queued two deep (~85 ms pad to screen).
+// The clock is now nudged (at most 0.5 ms a VBLANK) to fall just after each of the screen's refreshes
+// (GT4_MAC_JIT_AT ms after it, default 0.5), so a frame closed there has the refresh to be drawn and is shown at the
+// next. With vsync on, a lasting wait for a window drawable (a queue in front of the screen) is drained by holding the
+// clock back one refresh, a little at a time. The screen's refresh times come from a CVDisplayLink.
+namespace screen_lock
+{
+std::atomic<int64_t> g_vsyncNs{ 0 }, g_periodNs{ 0 };
+CVDisplayLinkRef g_link = nullptr;
+int64_t SteadyNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+CVReturn OnRefresh(CVDisplayLinkRef, const CVTimeStamp* inNow, const CVTimeStamp*, CVOptionFlags, CVOptionFlags*, void*)
+{
+    static mach_timebase_info_data_t tb = [] { mach_timebase_info_data_t t{}; mach_timebase_info(&t); return t; }();
+    const uint64_t m = mach_absolute_time();
+    const int64_t age = int64_t(m) - int64_t(inNow->hostTime); // (ticks since that refresh; may be < 0)
+    g_vsyncNs.store(SteadyNs() - age * int64_t(tb.numer) / int64_t(tb.denom), std::memory_order_release);
+    if (inNow->videoRefreshPeriod > 0 && inNow->videoTimeScale > 0)
+        g_periodNs.store(int64_t(1e9 * double(inNow->videoRefreshPeriod) / double(inNow->videoTimeScale)), std::memory_order_relaxed);
+    return kCVReturnSuccess;
+}
+void Start()
+{
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CVDisplayLinkRef link = nullptr;
+    if (CVDisplayLinkCreateWithActiveCGDisplays(&link) != kCVReturnSuccess || !link)
+        return;
+    CVDisplayLinkSetCurrentCGDisplay(link, CGMainDisplayID());
+    CVDisplayLinkSetOutputCallback(link, OnRefresh, nullptr);
+    if (CVDisplayLinkStart(link) != kCVReturnSuccess)
+    {
+        CVDisplayLinkRelease(link);
+        return;
+    }
+    g_link = link;
+    Log("screen lock: VBLANKs follow the screen's refresh");
+#pragma clang diagnostic pop
+}
+} // namespace screen_lock
+
+bool ScreenLockOn()
+{
+    static const bool on = !(getenv("GT4_MAC_JIT") && atoi(getenv("GT4_MAC_JIT")) == 0);
+    return on;
+}
+double RecentReadyLagMs(); // (sdl_presenter.cpp)
+bool RaceRunning();       // (hal/iop_pad.cpp)
+int64_t PresenterClockNudgeNs(int64_t vblankDueNs)
+{
+    using namespace screen_lock;
+    if (!ScreenLockOn())
+        return 0;
+    static int tries = 0; // (no active display while it sleeps: try again every 2 s)
+    if (!g_link && tries++ % 120 == 0)
+        Start();
+    const int64_t at = g_vsyncNs.load(std::memory_order_acquire), period = g_periodNs.load(std::memory_order_relaxed);
+    if (!at || period < 4'000'000 || period > 40'000'000 || SteadyNs() - at > 200'000'000)
+        return 0; // (no refreshes: hidden, asleep)
+    // the game's 16.683 ms must be a whole number of the screen's refreshes (60, 120 Hz; not 50, 75 or 144)
+    const double ratio = 16'683'350.0 / double(period);
+    if (std::fabs(ratio - std::round(ratio)) > 0.02)
+        return 0;
+    // Where in the refresh: a picture is ready (the GPU done with it) some ms after its VBLANK (RecentReadyLagMs: ~13
+    // at scale 2), and the screen takes it at the next refresh. Placed so it is ready mid-refresh, a few ms early or
+    // late still lands in the same refresh: measured at Laguna (vsync off), a VBLANK 6-9 ms before the refresh showed
+    // 0.4-0.6% of refreshes repeated or skipped against 9.5% unlocked, and 9-13% with the VBLANK just after it or
+    // 12 ms before. GT4_MAC_JIT_AT=ms: a fixed point instead (ms after the refresh).
+    static const char* fixedAt = getenv("GT4_MAC_JIT_AT");
+    // The screen takes a picture ~2.5 ms before its refresh (compositing): best measured with the VBLANK 7.5-9 ms
+    // before the refresh and pictures ready ~14.5 ms after their VBLANK, i.e. ready ~6 ms after a refresh.
+    const double ready = std::clamp(RecentReadyLagMs() > 0.0 ? RecentReadyLagMs() : 13.0, 2.0, 3.0 * double(period) / 1e6);
+    // (vsync on: the ready time includes the wait for a free drawable, a refresh; the vsync-off point holds there too)
+    const int64_t lead = fixedAt ? int64_t(atof(fixedAt) * 1e6) : GetSettings().vsync ? -8'000'000 : int64_t((double(period) / 1e6 / 2.0 - ready - 2.5) * 1e6);
+    int64_t e = (vblankDueNs - (at + lead)) % period;
+    if (e < 0)
+        e += period;
+    if (e >= period / 2)
+        e -= period; // (>0: this VBLANK came late: the next should come sooner, the clock goes ahead)
+    int64_t nudge = std::clamp<int64_t>(e * 15 / 100, -500'000, 500'000);
+    {
+        static int n = 0;
+        static int64_t worst = 0;
+        worst = std::max<int64_t>(worst, std::llabs(e));
+        if (getenv("GT4_MAC_JIT_LOG") && ++n % 300 == 0)
+            Log("screen lock: lead %.2f ms, ready %.2f ms, error now %.2f ms, worst %.2f ms (5 s)", double(lead) / 1e6, RecentReadyLagMs(), double(e) / 1e6, double(worst) / 1e6), worst = 0;
+    }
+    // vsync on: pictures that stay late (1 s with the GPU done over two refreshes and 3 ms after their VBLANK) wait in a
+    // queue in front of the screen; hold the clock back a refresh, 0.5 ms a VBLANK, and the screen shows one picture
+    // twice (once). GT4_MAC_JIT_DRAIN=0: never.
+    static int64_t holdLeft = 0;
+    static int calm = 0, waited = 0;
+    static unsigned drains = 0;
+    if (GetSettings().vsync && !(getenv("GT4_MAC_JIT_DRAIN") && atoi(getenv("GT4_MAC_JIT_DRAIN")) == 0))
+    {
+        const bool locked = std::llabs(e) < 5'000'000; // (the lock wanders ~±4 ms)
+        // (no queue: ready ~20-27 ms, as the picture waits a refresh for the drawable shown before it; one queued: 50+)
+        waited = RecentReadyLagMs() > 2.0 * double(period) / 1e6 + 3.0 ? waited + (locked ? 1 : 0) : 0;
+        if (holdLeft == 0 && calm <= 0 && waited > 60)
+        {
+            holdLeft = period, waited = 0, calm = 120;
+            if (++drains <= 10)
+                Log("screen lock: pictures queued in front of the screen (ready %.1f ms after their VBLANK): held back a refresh (%u)", RecentReadyLagMs(), drains);
+        }
+        calm--;
+    }
+    if (holdLeft > 0)
+    {
+        // (the lock rests meanwhile: it pulled the clock straight back, and the queue never shrank; a whole refresh
+        // later the phase is where it was)
+        const int64_t h = std::min<int64_t>(holdLeft, 500'000);
+        holdLeft -= h, nudge = -h;
+    }
+    return nudge;
+}
 int PresenterTakeWheel(bool horizontal) { return (horizontal ? g_wheelH : g_wheelV).exchange(0); }
 void* PresenterWindow() { return g_window; }
 bool PresenterIsFullscreen() { return g_fullscreen; }

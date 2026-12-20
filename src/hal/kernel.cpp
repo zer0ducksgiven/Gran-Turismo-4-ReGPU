@@ -49,6 +49,9 @@ extern "C" void gt4_fpe_thread_init();
 #include "host/automation.h"
 #include "host/log.h"
 
+#if GT4_MACOS
+int64_t PresenterClockNudgeNs(int64_t vblankDueNs); // (src/platform/macos/sdl_host.cpp)
+#endif
 using namespace hal;
 
 namespace
@@ -464,6 +467,7 @@ DWORD WINAPI TimerThread(void*)
     const char* su = getenv("GT4_SPEED_UNTIL");
     const double until = su && atof(su) > 0 ? atof(su) : 1e300;
     double before = 0.0; // PS2 seconds up to start (at the old speed)
+    int64_t lockNs = 0;  // (macOS: the screen lock's nudges so far, PresenterClockNudgeNs)
     for (;;)
     {
         // wake for the next hsync batch, or at once when an interrupt is raised while the CPU idles
@@ -491,15 +495,15 @@ DWORD WINAPI TimerThread(void*)
             holding = hold;
             lastNow = now.QuadPart;
         }
-        double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart);
+        double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart) + double(lockNs) * 1e-9;
         // Live automation speed change (set_speed RPC): rebase smoothly without clock jumps.
         const double dynSpeed = host::AutomationSpeedOverride(speed);
         if (std::fabs(dynSpeed - speed) > 1e-6)
-            before = secs, start = now, speed = dynSpeed, held = 0;
+            before = secs, start = now, speed = dynSpeed, held = 0, lockNs = 0;
         // (by the VBLANKs given, game time: the clock runs ahead of them when the host falls behind;
         // the clock itself goes on from where it is, never back: alarms wait on its hsyncs)
         if (speed != 1.0 && (double(g_vsyncs) / 59.94 >= until || hal::MarkSeconds() >= 0.0))
-            before = secs, start = now, speed = 1.0, held = 0;
+            before = secs, start = now, speed = 1.0, held = 0, lockNs = 0;
         g_hsync = uint64_t(secs * 15734.26);
         const uint64_t v = uint64_t(secs * 59.94);
         KLock lock;
@@ -512,6 +516,11 @@ DWORD WINAPI TimerThread(void*)
             g_vblankAt = std::chrono::steady_clock::now() -
                          std::chrono::nanoseconds(int64_t((secs - double(v) / 59.94) / speed * 1e9));
             g_vblankHsync = uint64_t(double(v) * (15734.26 / 59.94));
+#if GT4_MACOS
+            // just-in-time pacing: VBLANKs held at a set point of the screen's refresh (sdl_host.cpp)
+            if (speed == 1.0)
+                lockNs += PresenterClockNudgeNs(std::chrono::duration_cast<std::chrono::nanoseconds>(g_vblankAt.time_since_epoch()).count());
+#endif
             // GS CSR: VSINT, and FIELD (the game's VBLANK handler reads it to pick the field to draw)
             {
                 volatile long* csr = reinterpret_cast<volatile long*>(hal::Ptr(0x12001000));

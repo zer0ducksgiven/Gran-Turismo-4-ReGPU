@@ -136,24 +136,32 @@ void PresenterEndFrame()
 std::atomic<uint64_t> g_signalled{ 0 }, g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 std::mutex g_gpuM;
 std::condition_variable g_gpuCv;
-std::deque<std::pair<uint64_t, int64_t>> g_gpuQ; // fence value, when sent (ns)
+std::atomic<int64_t> g_world{ 0 }; // the VBLANK time of the picture being drawn (0: none)
+struct GpuItem { uint64_t value; int64_t sent, world; };
+std::deque<GpuItem> g_gpuQ; // fence value, when sent, the picture's VBLANK (ns)
+std::atomic<double> g_readyLagMs{ 0.0 }; // VBLANK to the GPU done with the picture (a running average)
 static int64_t NowNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static void GpuThread()
 {
     int64_t lastDone = 0;
     for (;;)
     {
-        std::pair<uint64_t, int64_t> it;
+        GpuItem it;
         {
             std::unique_lock lk(g_gpuM);
             g_gpuCv.wait(lk, [] { return !g_gpuQ.empty(); });
             it = g_gpuQ.front();
             g_gpuQ.pop_front();
         }
-        if (g_fence->GetCompletedValue() < it.first)
-            g_fence->SetEventOnCompletion(it.first, nullptr);
+        if (g_fence->GetCompletedValue() < it.value)
+            g_fence->SetEventOnCompletion(it.value, nullptr);
         const int64_t done = NowNs();
-        const int64_t from = std::max(it.second, lastDone);
+        const int64_t from = std::max(it.sent, lastDone);
+        if (it.world > 0 && done > it.world && done - it.world < 1'000'000'000)
+        {
+            const double ms = double(done - it.world) / 1e6, was = g_readyLagMs.load(std::memory_order_relaxed);
+            g_readyLagMs.store(was == 0.0 ? ms : was * 0.95 + ms * 0.05, std::memory_order_relaxed);
+        }
         if (done > from)
             g_gpuBusyUs.fetch_add(uint64_t(done - from) / 1000, std::memory_order_relaxed);
         g_gpuShown.fetch_add(1, std::memory_order_relaxed);
@@ -168,10 +176,11 @@ static void NoteGpuPicture(uint64_t value)
     {
         std::lock_guard lk(g_gpuM);
         if (g_gpuQ.size() < 64)
-            g_gpuQ.push_back({ value, NowNs() });
+            g_gpuQ.push_back({ value, NowNs(), g_world.exchange(0, std::memory_order_relaxed) });
     }
     g_gpuCv.notify_one();
 }
+double RecentReadyLagMs() { return g_readyLagMs.load(std::memory_order_relaxed); }
 unsigned PresenterGpuPending()
 {
     const uint64_t s = g_signalled.load(std::memory_order_acquire);
@@ -294,12 +303,15 @@ void FlogThread()
     }
 }
 }
+bool ScreenLockOn(); // (sdl_host.cpp)
+// (on for the screen lock too: each picture's VBLANK time, g_world below; the file only with GT4_FRAMELOG)
 bool PresenterFrameLogOn()
 {
-    static const bool on = getenv("GT4_FRAMELOG") != nullptr;
+    static const bool on = getenv("GT4_FRAMELOG") != nullptr || ScreenLockOn();
     return on;
 }
-void PresenterFrameLog(const FrameLogLine& line) { g_flogNext = line, g_flogHave = true; }
+static const bool g_flogFile = getenv("GT4_FRAMELOG") != nullptr;
+void PresenterFrameLog(const FrameLogLine& line) { g_flogNext = line, g_flogHave = g_flogFile, g_world.store(line.world, std::memory_order_relaxed); }
 static void FrameLogPresented()
 {
     if (!g_flogHave)

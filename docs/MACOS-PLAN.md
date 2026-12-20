@@ -510,3 +510,18 @@ Measured what reached the screen (test SDL's presented hook, Laguna, 6 cars, sca
   render thread and the screen, plus two drawables waiting. Fewer drawables (GT4_SDL_DRAWABLES=2) or frames in flight
   only moved the wait upstream. Cutting it needs the game to start each frame later (just-in-time pacing).
 - The showroom's 25 ms+ gaps at native (~110 in 30 s) are the same with every switch of the day off: the GPU limit.
+
+## Just-in-time pacing: the screen lock (2026-12-20 night)
+The game's VBLANK clock ran free at 59.94 Hz at whatever phase it started, against the screen's 60. Now (sdl_host.cpp
+PresenterClockNudgeNs, kernel.cpp timer thread) a CVDisplayLink gives the screen's refresh times and each VBLANK nudges
+the clock (at most 0.5 ms) toward a set point of the refresh. GT4_MAC_JIT=0: off; GT4_MAC_JIT_LOG=1: a status line
+every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
+- Vsync off: the set point puts each picture's ready time (VBLANK to GPU done, measured: ~13-15 ms at scale 2) ~6 ms
+  after a refresh. Laguna, on screen: set point sweep 0.5/-3/-6/-9/-12 ms gave 17.5/8.9/0.4/0.6/12.7% of refreshes
+  repeating a frame; repeats of the adaptive point 2.5-7% against 7-9.5% unlocked (runs vary; frame time spread, ready
+  p99 ~22 ms, is the floor). Pad to screen unchanged (~15 ms).
+- Vsync on: 2 drawables (a third only held a queue), the VBLANK 8 ms before a refresh, and a queue in front of the
+  screen (pictures ready over two refreshes after their VBLANK for 1 s) drained by holding the clock back a refresh
+  (the lock rests meanwhile, or it pulls straight back). Laguna: pad to screen 85 -> 65 ms median, repeats 0.2%.
+  A drain shows one picture twice. Floor: the render thread waits a refresh for the drawable shown before.
+- Showroom unchanged (lock on/off the same). The sweep of vsync-on set points was cut short by the screen locking.

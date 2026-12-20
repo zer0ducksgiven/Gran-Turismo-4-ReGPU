@@ -37,6 +37,7 @@
 extern "C" void* objc_getClass(const char*);
 extern "C" void* sel_registerName(const char*);
 extern "C" void objc_msgSend(void);
+bool ScreenLockOn(); // (sdl_host.cpp)
 bool RaceRunning(); // (hal/iop_pad.cpp)
 #include "host/settings.h"
 #include "platform/macos/d3d12_sdl.h"
@@ -3182,8 +3183,12 @@ bool Start(SDL_Window* window, bool debug)
     }
     // GT4_SDL_DRAWABLES=2|3: the window layer's drawables (CAMetalLayer maximumDrawableCount; macOS's default 3).
     // With vsync on, each picture waited behind two others shown or queued: 2 takes a refresh off the latency.
+    // The screen lock (sdl_host.cpp) makes 2 the default with vsync on: each picture is ready in the refresh it is
+    // shown after, so a third only ever held a queue.
     if (const char* e = getenv("GT4_SDL_DRAWABLES"); window && e && (atoi(e) == 2 || atoi(e) == 3))
         SetDrawables(window, atoi(e));
+    else if (window && GetSettings().vsync && ScreenLockOn())
+        SetDrawables(window, 2);
     // GT4_SDL_INFLIGHT=n: frames the CPU may run ahead of the GPU (SDL's default 2, at most 3)
     if (const char* e = getenv("GT4_SDL_INFLIGHT"); e && atoi(e) >= 1 && atoi(e) <= 3)
         SDL_SetGPUAllowedFramesInFlight(g_dev, Uint32(atoi(e)));
