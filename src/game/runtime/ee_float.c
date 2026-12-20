@@ -108,22 +108,76 @@ void gt4_irq_take(void);
 #define EE_EST(s_, c_) ((((s_) & 0xFF000000u) + (c_)) | ((s_) & 0x800000u))
 
 #if __SIZEOF_POINTER__ >= 8
-/* 64-bit: more registers, so the step is computed for -1, 0 and +1 at once (u, g: sum and carry
-   words of cs+cc; the -1/+1 candidates add bm/~bm) with the estimate of each, and the digit just
-   picks.  Only bits 23..31 of the estimate inputs count (2 * the carry word is the shifted hi). */
+/* 64-bit: pick the addend first (nbm for +1, bm for -1, 0 for 0) so each iteration runs one
+   carry-save add and one EE_EST without spilling callee-saved registers. Algebraically identical
+   to the 3-way speculative step (bm is a multiple of 4, so nbm = bm ^ 0xFFFFFFFE = ~bm on bits 1..31). */
 #define EE_STEP() do { \
-    const u32 u = cs ^ cc, g = cs & cc, nN = u & bm; \
-    const u32 uN = u ^ bm, gN = g | nN; \
-    const u32 uP = uN ^ 0xFFFFFFFEu, gP = g | (u ^ nN) | 1u; \
-    const u32 tN = EE_EST(uN, gN * 2), tP = EE_EST(uP, gP * 2), tZ = EE_EST(cs, cc); \
-    const u32 l1 = r < 0x7F800000u ? uP : uN, g1 = r < 0x7F800000u ? gP : gN; \
-    const u32 t1 = r < 0x7F800000u ? tP : tN; \
-    const u32 lo = r < 0xFE800000u ? l1 : u, gg = r < 0xFE800000u ? g1 : g; \
-    const u32 t = r < 0xFE800000u ? t1 : tZ; \
-    q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u); \
-    r = t - 0x800000u; \
+    const u32 pos = r < 0x7F800000u, nz = r < 0xFE800000u; \
+    const u32 add = nz ? (pos ? nbm : bm) : 0u; \
+    const u32 u = cs ^ cc, g = cs & cc; \
+    const u32 lo = u ^ add, gg = g | (u & add) | pos; \
+    const u32 s = nz ? lo : cs, c = nz ? gg * 2 : cc; \
+    q = 2 * (q + pos) - nz; \
+    r = EE_EST(s, c) - 0x800000u; \
     cs = lo << 1; cc = gg << 2; } while (0)
-#define EE_DIV_INIT u32 cs = MANT(x) << 2, cc = 0, q = 0, r = 0x800000u /* first digit +1 */
+
+static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, s32 e_base, u32 sign)
+{
+    const u32 bm = mb << 2, nbm = bm ^ 0xFFFFFFFEu;
+    /* Step 0 always has digit +1 (r = 0x800000) and cc = 0 */
+    const u32 cs0 = ma << 2;
+    const u32 lo0 = cs0 ^ nbm, gg0 = (cs0 & nbm) | 1u;
+    u32 r = EE_EST(lo0, gg0 * 2) - 0x800000u;
+    u32 cs = lo0 << 1, cc = gg0 << 2, q = 1;
+    for (int i = 0; i < 23; i++) EE_STEP();
+    q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
+    const u32 top = q >> 24;
+    const s32 e = e_base + (s32)top;
+    q >>= top;
+    if (e > 255) return sign | 0x7FFFFFFFu;
+    if (e < 1) return sign;
+    return sign | ((u32)e << 23) | (q & 0x7FFFFFu);
+}
+
+u32 gt4_ee_div(u32 x, u32 y)
+{
+    IRQ_POLL();
+    const s32 ea = (s32)EXP(x), eb = (s32)EXP(y);
+    const u32 sign = (x ^ y) & 0x80000000u;
+    if (__builtin_expect(!ea || !eb, 0)) return !ea && eb ? sign : sign | 0x7FFFFFFFu;
+    const u32 ma = MANT(x), mb = MANT(y);
+    /* Exact fast paths (out-of-line SRT keeps this frame-free):
+     * By induction on the SRT invariant (-bm < rem_k < bm), the 25-digit quotient q always
+     * satisfies q in {Q24, Q24 + 1} where Q24 = floor(2^24 * ma / mb). For any ma >= mb (top = 1),
+     * when Q24 is even, both Q24 >> 1 and (Q24 + 1) >> 1 equal Q24 >> 1. IEEE double division
+     * computes Q24 exactly in every rounding mode because 1 ULP at 2^25 is 2^-28 << 2^-24 < 1/mb. */
+    if (__builtin_expect(mb == 0x800000u, 0))
+    {
+        const s32 e = ea - eb + 127;
+        if (e > 255) return sign | 0x7FFFFFFFu;
+        if (e < 1) return sign;
+        return sign | ((u32)e << 23) | (ma & 0x7FFFFFu);
+    }
+    if (ma >= mb)
+    {
+        if (ma == mb)
+        {
+            const s32 e = ea - eb + 127;
+            if (e > 255) return sign | 0x7FFFFFFFu;
+            if (e < 1) return sign;
+            return sign | ((u32)e << 23);
+        }
+        const u32 q24 = (u32)(((double)ma * 16777216.0) / (double)mb);
+        if ((q24 & 1u) == 0)
+        {
+            const s32 e = ea - eb + 127;
+            if (e > 255) return sign | 0x7FFFFFFFu;
+            if (e < 1) return sign;
+            return sign | ((u32)e << 23) | ((q24 >> 1) & 0x7FFFFFu);
+        }
+    }
+    return ee_div_srt(ma, mb, ea - eb + 126, sign);
+}
 #else
 /* 32-bit: too few registers for that, so the digit picks the step first */
 #define EE_STEP() do { \
@@ -134,7 +188,6 @@ void gt4_irq_take(void);
     r = (((s & 0xFF000000u) + c) | (s & 0xFFFFFFu)) - 0x800000u; \
     cs = lo << 1; cc = (hi << 1) + (r < 0x7F800000u); } while (0)
 #define EE_DIV_INIT u32 cs = MANT(x) << 2, cc = 1, q = 0, r = 0x800000u /* digit +1 and its carry-in */
-#endif
 
 u32 gt4_ee_div(u32 x, u32 y)
 {
@@ -153,8 +206,9 @@ u32 gt4_ee_div(u32 x, u32 y)
     if (e < 1) return sign;
     return sign | ((u32)e << 23) | (q & 0x7FFFFFu);
 }
-#undef EE_STEP
 #undef EE_DIV_INIT
+#endif
+#undef EE_STEP
 #undef EE_EST
 
 /* sqrt.s: the root of |x| (a negative input sets the invalid flag only), +0 for exponent 0.
