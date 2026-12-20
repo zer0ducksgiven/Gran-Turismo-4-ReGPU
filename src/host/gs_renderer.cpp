@@ -1623,6 +1623,9 @@ void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
 #define GpuMark(target) PresenterGpuMark(uint32_t(__LINE__) << 16 | (uint32_t(target) & 0xFFFF))
 #define Transition(list, t, to) TransitionAt(list, t, to, __LINE__) // (the caller's line: GT4_PROF barrier counts)
 void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to);
+void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line);
+#define TransitionBoth(list, t, to) TransitionBothAt(list, t, to, __LINE__)
+struct BarrierBatch;
 Target MakeTarget(ID3D12GraphicsCommandList* list, UINT w, UINT h);
 void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bool keep);
 
@@ -1790,7 +1793,7 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
         node.key() = fbp;
         Target& t = g_r.targets.insert(std::move(node)).position->second;
         const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
-        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET), AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
         Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
         t.msLive = t.msSynced = false; // (cleared: the copy starts again from it)
         t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = 0, t.pages = 0, t.pagesAt = 0;
@@ -1830,16 +1833,12 @@ void CopyTarget(ID3D12GraphicsCommandList* list, Target& from, Target& to)
 {
     if (to.w != from.w || to.h != from.h || to.sx != from.sx || to.sy != from.sy)
         to.sx = from.sx, to.sy = from.sy, ResizeTarget(list, to, from.w, from.h, false);
-    Transition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    Transition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
+    TransitionBoth(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    TransitionBoth(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
     CopyWhole(list, to.tex.Get(), from.tex.Get());
-    AbTransition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    AbTransition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
     CopyWhole(list, to.ab.Get(), from.ab.Get());
-    Transition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    AbTransition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    Transition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    AbTransition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBoth(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBoth(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
 // The target at FBP: in an in-between picture its copy, made at first use from the real one (or
@@ -1914,20 +1913,16 @@ void RunLocalCopy(const hal::GsPrim& p, ID3D12GraphicsCommandList* list)
     }
     const float s = from.sx, sy = from.sy;
     const D3D12_BOX box{ UINT(std::lround(ssax * s)), UINT(std::lround(ssay * sy)), 0, UINT(std::lround((ssax + w) * s)), UINT(std::lround((ssay + h) * sy)), 1 };
-    Transition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    Transition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
+    TransitionBoth(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    TransitionBoth(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
     dst.Type = src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     dst.pResource = to.tex.Get(), src.pResource = from.tex.Get();
     Noted(list, __LINE__)->CopyTextureRegion(&dst, UINT(std::lround(dsax * s)), UINT(std::lround(dsay * sy)), 0, &src, &box);
-    AbTransition(list, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    AbTransition(list, to, D3D12_RESOURCE_STATE_COPY_DEST);
     dst.pResource = to.ab.Get(), src.pResource = from.ab.Get();
     Noted(list, __LINE__)->CopyTextureRegion(&dst, UINT(std::lround(dsax * s)), UINT(std::lround(dsay * sy)), 0, &src, &box);
-    Transition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    AbTransition(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    Transition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    AbTransition(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBoth(list, from, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBoth(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
     g_cnt.worked = true, g_cnt.copies += 2;
     from.lastUse = to.lastUse = g_r.number;
     if (std::find(g_r.drawn.begin(), g_r.drawn.end(), dbp) == g_r.drawn.end())
@@ -1983,16 +1978,13 @@ void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bo
     if (keep)
     {
         const D3D12_BOX box{ 0, 0, 0, UINT(std::lround(std::min(old.w, w) * s)), UINT(std::lround(std::min(old.h, h) * sy)), 1 };
-        Transition(list, old, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        AbTransition(list, old, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        Transition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
-        AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
+        TransitionBoth(list, old, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        TransitionBoth(list, t, D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_TEXTURE_COPY_LOCATION dst{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ old.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
         g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         dst.pResource = t.ab.Get(), src.pResource = old.ab.Get();
         g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
-        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     g_r.uploads[g_r.frame].push_back(std::move(old.tex));
     g_r.uploads[g_r.frame].push_back(std::move(old.ab));
@@ -2008,8 +2000,7 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
     if (++told < 100 || told % 100 == 0) // (the hundredth: with the count)
         Log("gs renderer: %d: a target of %ux%u: %.3f x %.3f samples a GS pixel from here on (%.3f x %.3f before)", told, t.w, t.h, g.x, g.y, t.sx, t.sy);
     Target old = t; // (its resources live on until the frame retires: ResizeTarget)
-    Transition(list, old, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    AbTransition(list, old, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    TransitionBoth(list, old, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     t.sx = g.x, t.sy = g.y, ResizeTarget(list, t, t.w, t.h, false);
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(t.abRtv) };
     list->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
@@ -2917,6 +2908,80 @@ void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     t.state = to;
 }
 
+void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
+{
+    if (t.msLive && to != D3D12_RESOURCE_STATE_RENDER_TARGET && !g_msHold)
+    {
+        g_msResolveAt[line & 4095] += !t.msSynced;
+        if (to == D3D12_RESOURCE_STATE_COPY_DEST || to == D3D12_RESOURCE_STATE_RESOLVE_DEST)
+            MsResolve(list, t);
+        else
+            MsSync(list, t);
+    }
+    D3D12_RESOURCE_BARRIER b[2]{};
+    UINT n = 0;
+    if (t.state != to)
+    {
+        b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
+        t.state = to;
+        NoteBarrierAt(line);
+        n++;
+    }
+    if (t.ab && t.abState != to)
+    {
+        b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
+        t.abState = to;
+        NoteBarrier();
+        n++;
+    }
+    if (n)
+        Noted(list, __LINE__)->ResourceBarrier(n, b);
+}
+
+struct BarrierBatch
+{
+    D3D12_RESOURCE_BARRIER b[8]{};
+    UINT n = 0;
+    void Tex(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
+    {
+        if (t.msLive && to != D3D12_RESOURCE_STATE_RENDER_TARGET && !g_msHold)
+        {
+            Flush(list);
+            g_msResolveAt[line & 4095] += !t.msSynced;
+            to == D3D12_RESOURCE_STATE_COPY_DEST || to == D3D12_RESOURCE_STATE_RESOLVE_DEST ? MsResolve(list, t) : MsSync(list, t);
+        }
+        if (t.state == to)
+            return;
+        NoteBarrierAt(line);
+        b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
+        t.state = to;
+        n++;
+    }
+    void Ab(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
+    {
+        if (t.msLive && to != D3D12_RESOURCE_STATE_RENDER_TARGET && !g_msHold)
+        {
+            Flush(list);
+            to == D3D12_RESOURCE_STATE_COPY_DEST || to == D3D12_RESOURCE_STATE_RESOLVE_DEST ? MsResolve(list, t) : MsSync(list, t);
+        }
+        if (!t.ab || t.abState == to)
+            return;
+        NoteBarrier();
+        b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
+        t.abState = to;
+        n++;
+    }
+    void Flush(ID3D12GraphicsCommandList* list)
+    {
+        if (n)
+            Noted(list, __LINE__)->ResourceBarrier(n, b), n = 0;
+    }
+};
+
 void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
 {
     if (t.msLive && to != D3D12_RESOURCE_STATE_RENDER_TARGET && !g_msHold)
@@ -3061,8 +3126,7 @@ void MsBarriers(ID3D12GraphicsCommandList* list, std::initializer_list<std::tupl
 // what t holds into every sample of its copy, which draws go into from here on
 void MsSeed(ID3D12GraphicsCommandList* list, Target& t)
 {
-    Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    AbTransition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    TransitionBoth(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     const D3D12_RESOURCE_DESC md = t.ms->GetDesc();
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.msRtv), Rtv(t.msAbRtv) };
     list->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
@@ -3278,14 +3342,22 @@ UINT SelfCopyAlpha(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX& 
         c.abState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         return c.abSrv;
     }
-    AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    AbTransition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+    {
+        BarrierBatch bb;
+        bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+        bb.Flush(list);
+    }
     D3D12_TEXTURE_COPY_LOCATION dst{ c.ab.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ t.ab.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
     dst.SubresourceIndex = src.SubresourceIndex = 0;
     if (box.right > box.left && box.bottom > box.top)
         g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&dst, box.left, box.top, 0, &src, &box);
-    AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    AbTransition(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    {
+        BarrierBatch bb;
+        bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        bb.Ab(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        bb.Flush(list);
+    }
     return c.abSrv;
 }
 // a second texture for a pass that reads its target and writes all of it: drawn into this one, which is the target from
@@ -3350,8 +3422,12 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
         c.w = t.w, c.h = t.h;
         return c;
     }
-    Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    Transition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+    {
+        BarrierBatch bb;
+        bb.Tex(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, __LINE__);
+        bb.Tex(list, c, D3D12_RESOURCE_STATE_COPY_DEST, __LINE__);
+        bb.Flush(list);
+    }
     if (box) // (only what the draw reads: the rest of the copy is left as it was)
     {
         D3D12_TEXTURE_COPY_LOCATION dst{ c.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ t.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
@@ -3360,7 +3436,6 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
     }
     else
         CopyWhole(list, c.tex.Get(), t.tex.Get());
-    Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80)
     if (withAb && !box)
     {
@@ -3371,11 +3446,18 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
             c.abSrv = AllocSrv();
             MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
         }
-        AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        AbTransition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+        {
+            BarrierBatch bb;
+            bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+            bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
+            bb.Flush(list);
+        }
         CopyWhole(list, c.ab.Get(), t.ab.Get());
         AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
+    else
+        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     c.w = t.w, c.h = t.h;
     return c;
 }
@@ -5809,18 +5891,22 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (Grid{ m->sx, m->sy } != GridsNow().whole)
                         RescaleTarget(list, *m, GridsNow().whole);
                 }
-            if (mi && !idxAlpha)
-                Transition(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            if (mi)
-                AbTransition(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            if (mc)
-                Transition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), AbTransition(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             // a target read as a texture: its alpha bytes too (t2), for alphas above 0x80 (the target holds
             // 1.0 at most). GT4's light flares copy and reduce each lamp's test patch, alpha 0xFF where it
             // passed, and use the result as As in Cs As >> 7.
             Target* fbAb = fb && !mi && fb->ab && ((p0.tex0 >> 20) & 0x3F) == 0 ? fb : nullptr; // (PSMCT32 reads: 16 and 24 bit alpha comes from TEXA)
-            if (fbAb)
-                AbTransition(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            {
+                BarrierBatch bb;
+                if (mi && !idxAlpha)
+                    bb.Tex(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                if (mi)
+                    bb.Ab(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                if (mc)
+                    bb.Tex(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__), bb.Ab(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                if (fbAb)
+                    bb.Ab(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                bb.Flush(list);
+            }
             UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
                      : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
             const unsigned texLeast = g_texAlphaMin; // (p0.tex's, TextureFor's last)
