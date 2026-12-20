@@ -1276,13 +1276,15 @@ const State& Get()
         }
         if (hal::VspecOn())
         {
-            Parse(kVspecTables, "the built-in table", s.edits);
-            Parse(kShownPower, "the power and torque shown", s.edits);
+            if (hal::VspecFeature("shorter_races"))
+                Parse(kVspecTables, "the built-in table", s.edits);
+            if (hal::VspecFeature("shown_power"))
+                Parse(kShownPower, "the power and torque shown", s.edits);
             char off[8];
             const DWORD o = GetEnvironmentVariableA("GT4_VSPEC_CARS", off, sizeof off); // 0: GT4's cars as they were
             const size_t before = s.edits.size();
             for (const char* part : kVspecCars)
-                if (!o || off[0] != '0')
+                if ((!o || off[0] != '0') && hal::VspecFeature("car_stats"))
                     Parse(part, "the cars", s.edits);
             for (size_t i = before; i < s.edits.size(); i++)
                 s.edits[i].car = true;
@@ -1442,6 +1444,37 @@ bool hal::VspecOn()
     return on;
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_on(void) { return hal::VspecOn(); }
+// one feature of Spec II Evo (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it
+bool hal::VspecFeature(const char* key)
+{
+    static const std::set<std::string> off = [] {
+        char e[2048];
+        const DWORD n = GetEnvironmentVariableA("GT4_EVO_OFF", e, sizeof e);
+        const std::string list = n && n < sizeof e ? std::string(e) : GetSettings().evoOff;
+        std::set<std::string> keys;
+        for (size_t at = 0; at <= list.size();)
+        {
+            size_t end = list.find(',', at);
+            if (end == std::string::npos)
+                end = list.size();
+            std::string k = list.substr(at, end - at);
+            k.erase(0, k.find_first_not_of(" \t"));
+            k.erase(k.find_last_not_of(" \t") + 1);
+            if (!k.empty())
+            {
+                if (std::none_of(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& f) { return k == f.key; }))
+                    Log("Spec II Evo: evo_off: no feature %s", k.c_str());
+                else
+                    Log("Spec II Evo: %s is off", k.c_str());
+                keys.insert(k);
+            }
+            at = end + 1;
+        }
+        return keys;
+    }();
+    return VspecOn() && key && !off.count(key);
+}
+extern "C" int GT4_GAME_ABI gt4_vspec_feature(const char* key) { return hal::VspecFeature(key); }
 
 bool hal::VspecSeed(const char* what, uint64_t& number)
 {
@@ -1791,7 +1824,7 @@ extern "C" const char* GT4_GAME_ABI gt4_vspec_car_name(const char* name)
 }
 static const char* impl_gt4_vspec_car_name(const char* name)
 {
-    if (!name || !*name || !hal::VspecOn())
+    if (!name || !*name || !hal::VspecFeature("car_names"))
         return name;
     static std::map<std::string, std::string> names; // (an entry never moves: the game may keep the text)
     std::lock_guard guard(g_lock);
@@ -2054,33 +2087,40 @@ extern "C" int GT4_GAME_ABI gt4_vspec_part(unsigned car, int i, unsigned* table,
                 m[c->second].push_back({ number, row, stage });
         };
         for (const TurboKit& t : kTurboKits)
-            for (uint32_t stage = 1; stage <= 3; stage++)
+            for (uint32_t stage = 1; stage <= 3 && hal::VspecFeature("turbo_kits"); stage++)
                 add("TURBINEKIT", 14, std::string("tk_") + t.car + "_" + char('a' + stage), t.car, stage);
         for (const auto& [label, key] : cars->second)
         {
             const bool rotary = std::any_of(std::begin(kEngines), std::end(kEngines), [&](const CarEngine& e) {
                 return (!strncmp(e.code, "13B", 3) || !strncmp(e.code, "08", 2) || !strncmp(e.code, "20B", 3) || !strncmp(e.code, "R26B", 4)) && Among(e.cars, label.c_str());
             });
-            if (!rotary)
+            if (!rotary && hal::VspecFeature("displacement"))
                 add("DISPLACEMENT", 17, "ds_civic_r_97_b", label.c_str(), 1);
         }
         for (const Supercharger& c : kSuperchargers)
-            add("SUPERCHARGER", 28, std::string("sc_") + c.car + "_b", c.car, 1);
+            if (hal::VspecFeature("superchargers"))
+                add("SUPERCHARGER", 28, std::string("sc_") + c.car + "_b", c.car, 1);
         // dirt and snow tyres for the road cars GT4 sells none for, and nitrous for its four newest: the NSX's, so that a
         // save with them loads without Vspec too
         for (const char* car : kDirtTyres)
             for (const auto& [end, stage] : { std::pair("_l", 11u), std::pair("_m", 12u) })
-                add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
+                if (hal::VspecFeature("missing_parts"))
+                    add("FRONTTIRE", 25, std::string("ft_nsx_01") + end, car, stage), add("REARTIRE", 26, std::string("rt_nsx_01") + end, car, stage);
         for (const NaTune& n : kNaTunes)
-            add("NATUNE", 13, std::string("nt_") + n.car + "_d", n.car, 3);
+            if (hal::VspecFeature("engine_stage3"))
+                add("NATUNE", 13, std::string("nt_") + n.car + "_d", n.car, 3);
         for (const CloseGear& g : kNewCloseGears)
-            add("GEAR", 11, std::string("ge_") + g.car + "_b", g.car, 1);
+            if (hal::VspecFeature("gearboxes"))
+                add("GEAR", 11, std::string("ge_") + g.car + "_b", g.car, 1);
         for (const CloseGear& g : kCloseGears)
-            add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
+            if (hal::VspecFeature("gearboxes"))
+                add("GEAR", 11, std::string("ge_") + g.car + "_c", g.car, 2);
         for (const char* car : kNitrous)
-            add("NOS", 27, "no_nsx_01_b", car, 1);
+            if (hal::VspecFeature("missing_parts"))
+                add("NOS", 27, "no_nsx_01_b", car, 1);
         for (const char* car : kAwdSwaps)
-            add("DRIVETRAIN", 10, std::string("dt_") + car + "_b", car, 1);
+            if (hal::VspecFeature("awd"))
+                add("DRIVETRAIN", 10, std::string("dt_") + car + "_b", car, 1);
         // Spec II's, from the user's image (SpecIIParts): those ours have not listed already
         for (const auto& [name, row] : SpecIIParts())
         {
@@ -2101,6 +2141,8 @@ extern "C" int GT4_GAME_ABI gt4_vspec_part(unsigned car, int i, unsigned* table,
                 }
         }
         for (const PartTwin& t : kPartTwins) {
+            if (!hal::VspecFeature("missing_parts"))
+                break;
             static const struct { const char* code; const char* table; unsigned number; unsigned stages; } kTables[] = {
                 { "lw", "LIGHTWEIGHT", 8, 3 }, { "pp", "PORTPOLISH", 15, 1 }, { "eb", "ENGINEBALANCE", 16, 1 },
                 { "co", "COMPUTER", 18, 1 },   { "cl", "CLUTCH", 21, 3 },     { "fw", "FLYWHEEL", 22, 3 },

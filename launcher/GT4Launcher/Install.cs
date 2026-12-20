@@ -169,6 +169,14 @@ public sealed class GameSettings
     /// <summary>Enhancements, Vspec (vspec) and its randomizer: the events' prize cars and tracks, dealt out by a seed,
     /// any text (random_prizes, random_tracks, random_seed; src/host/settings.h).</summary>
     public bool Vspec { get; set; }
+    /// <summary>Spec II Evo tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
+    public string EvoOff { get; set; } = "";
+    /// <summary>Spec II Evo tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
+    public bool UseSpecIIImage { get; set; }
+    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
+    public bool SpecIISounds { get; set; } = true;
+    /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
+    public bool SpecIIEventChanges { get; set; } = true;
     public bool RandomPrizes { get; set; }
     public bool RandomTracks { get; set; }
     public string RandomSeed { get; set; } = "";
@@ -316,6 +324,10 @@ public sealed class GameSettings
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "vspec": s.Vspec = Bool(v); break;
+                case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
+                case "specii_sounds": s.SpecIISounds = Bool(v); break;
+                case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
                 case "random_prizes": s.RandomPrizes = Bool(v); break;
                 case "random_tracks": s.RandomTracks = Bool(v); break;
                 case "random_seed": s.RandomSeed = Options.SeedOf(v); break;
@@ -436,6 +448,12 @@ public sealed class GameSettings
             ("random_prizes", B(RandomPrizes)),
             ("random_tracks", B(RandomTracks)),
             ("random_seed", Options.SeedOf(RandomSeed)),
+            ("evo_off", EvoOffOf(EvoOff)),
+            ("use_specii_image", B(UseSpecIIImage)),
+            ("specii_sounds", B(SpecIISounds)),
+            ("specii_event_changes", B(SpecIIEventChanges)),
+            // the checked image, for the game (the game cuts a line at '#'; Spec II's own exe is not given it: SpecII.Launch)
+            ("specii_image", UseSpecIIImage && SpecII.Disc is { } image && !image.Contains('#') && !image.Any(char.IsControl) ? image : ""),
             // triple and vr stay off in the file: the Triple screens and VR tabs' Play buttons turn them on for their runs
             ("triple", "false"),
             ("triple_resolution", RunResolution(TripleResolution)),
@@ -484,6 +502,9 @@ public sealed class GameSettings
     }
 
     static string B(bool b) => b ? "true" : "false";
+    /// <summary>evo_off as the game reads it: lowercase keys of letters, digits and _, comma-separated, each once.</summary>
+    static string EvoOffOf(string? v) => string.Join(",", (v ?? "").Split(',').Select(k => k.Trim().ToLowerInvariant())
+        .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
     static string? TelemetryTargetOf(string? v)

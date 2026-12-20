@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "hal/vspec_features.h"
+
 namespace hal
 {
 // gt4.ini vspec (GT4_VSPEC overrides it): the Vspec rules and tables, read once at the start

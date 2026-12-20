@@ -28,6 +28,8 @@ void gt4_vspec_new_car(void *car, long long id)
     if (!gt4_vspec_on() || (s32)(id >> 32) != 0 || !func_00448820(id, info))
         return;
     if (((u8 *)info)[0x11] == 1) { /* a race car */
+        if (!gt4_vspec_feature("rally_tyres"))
+            return;
         if (!gt4_vspec_tyre(kFront, (u32)*front, 0, 'l') || !gt4_vspec_tyre(kRear, (u32)*rear, 0, 'l'))
             return;
         for (type = kFront; type <= kRear; type++) {
@@ -36,7 +38,7 @@ void gt4_vspec_new_car(void *car, long long id)
         }
     } else {
         const u32 f = gt4_vspec_tyre(kFront, (u32)*front, 'e', 'c'), r = gt4_vspec_tyre(kRear, (u32)*rear, 'e', 'c');
-        if (!f || !r)
+        if (!f || !r || !gt4_vspec_feature("road_tyres"))
             return;
         for (i = 0; i < 3; i++) { /* the three setups */
             *(s64 *)((char *)front + i * 0x178) = (s64)kFront << 32 | f;
@@ -217,7 +219,7 @@ int gt4_vspec_sale_price(const char *label, int price)
     if (!gt4_vspec_on() || !g_vc_game || !label || price <= 0 || !func_00448738(label, &country, &maker))
         return price;
     key = func_00448DF0(maker);
-    if (vc_on_sale(key))
+    if (gt4_vspec_feature("sales") && vc_on_sale(key))
         price -= price / 5;
     off = gt4_vspec_xp_discount(label, key);
     if (off > 0)

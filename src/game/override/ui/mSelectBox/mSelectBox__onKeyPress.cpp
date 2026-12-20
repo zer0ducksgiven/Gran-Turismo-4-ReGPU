@@ -94,7 +94,7 @@ extern "C" int mSelectBox__onKeyPress(Obj *self, int arg1, Event *event) {
     int unknown = 0;
     int changed = 0;
     int key = event->key;
-    if (gt4_vspec_on() && (key == 0xFFC8 || key == 0xFF55 || key == 0xFFD2 || key == 0xFF56)) {
+    if (gt4_vspec_feature("l1r1_jump") && (key == 0xFFC8 || key == 0xFF55 || key == 0xFFD2 || key == 0xFF56)) {
         const int on = key == 0xFFD2 || key == 0xFF56;
         int i;
         for (i = 0; i < 10; i++) {

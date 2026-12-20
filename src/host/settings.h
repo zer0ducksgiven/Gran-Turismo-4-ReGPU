@@ -128,6 +128,7 @@ struct Settings
     bool stickShift = false;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
+    std::string evoOff; // evo_off: the Spec II Evo features turned off, comma-separated keys (src/hal/vspec_features.h)
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
     bool randomPrizes = false, randomTracks = false;

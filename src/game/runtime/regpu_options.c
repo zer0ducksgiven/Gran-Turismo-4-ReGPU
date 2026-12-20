@@ -51,6 +51,7 @@ extern int gt4_regpu_get(int page, int row);
 extern void gt4_regpu_apply(int page, const int *index, int n);
 extern void gt4_dbg(const char *, ...);
 extern int gt4_vspec_on(void);
+extern int gt4_vspec_feature(const char *key);
 extern char *g_ro_game __asm__("_D_00622F4C");
 extern void gt4_wide_apply(int *config); /* func_004365B8's override */
 
@@ -296,7 +297,7 @@ void gt4_regpu_init(char *root)
         push(cls, list, gt4_regpu_title(p), member(project, gt4_regpu_page(p)), 0, gt4_regpu_tile(p));
     pages = p;
     secret = 0;
-    if (gt4_vspec_on() && member(project, "SecretRoot"))
+    if (gt4_vspec_feature("secret_options") && member(project, "SecretRoot"))
         secret = g_ro_array_size(list), push(cls, list, "Arcade Limits", member(project, "SecretRoot"), 0, "Misc");
     for (i = 0; i < 4 * GT_GROUPS; i++) push(cls, list, "Dummy", 0, 0, 0); /* (fill a group's last row) */
     n = g_ro_array_size(list);
@@ -360,7 +361,7 @@ void gt4_regpu_page_init(char *root, char *context)
 {
     int p = page_of(root), r, n;
     char *first;
-    if (named(root, "StatusRoot") && gt4_vspec_on()) status_cars(root);
+    if (named(root, "StatusRoot") && gt4_vspec_feature("cars_owned_count")) status_cars(root);
     for (r = 0; r < (int)(sizeof hidden_rows / sizeof hidden_rows[0]); r++)
         if (named(root, hidden_rows[r][0])) {
             char *pane = member(root, "Pane"), *row = member(pane, hidden_rows[r][1]), *bg = member(pane, "bg");

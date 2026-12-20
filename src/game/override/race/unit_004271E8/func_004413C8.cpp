@@ -93,7 +93,7 @@ struct Rows {
 /* GT4 port: an intercooler cools what a turbo or supercharger blows in. GT4 sells them for cars that have a turbo, and its
  * parts raise the torque whatever else is fitted; Vspec sells them for every car with a kit to buy, so there it takes
  * boost (the turbine's, set in f113 above) or a supercharger for one to do anything. */
-extern "C" int gt4_vspec_on(void);
+extern "C" int gt4_vspec_feature(const char *key);
 
 extern "C" void func_004413C8(Src *a, Dst *d) {
     Rows rows;
@@ -170,7 +170,7 @@ extern "C" void func_004413C8(Src *a, Dst *d) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fD0, rows.r0);
         func_00442E80(a, d, rows.r0);
     }
-    if (a->fD8 != -1 && (d->f113 || a->f108 != -1 || !gt4_vspec_on())) {
+    if (a->fD8 != -1 && (d->f113 || a->f108 != -1 || !gt4_vspec_feature("missing_parts"))) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fD8, rows.r0);
         func_00442EC8(a, d, rows.r0);
     }
