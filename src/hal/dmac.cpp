@@ -438,12 +438,12 @@ void DmacIdle(unsigned& spins)
 {
     // (some 0.3 ms: past it the timer below oversleeps, half a millisecond and more on a race picture that takes
     // two; at 2000 uncapped races at scale 1 lost a fifth of their pictures to it)
-    static const unsigned most = getenv("GT4_DMA_SPINS") ? unsigned(atoi(getenv("GT4_DMA_SPINS"))) : 20000;
+    static const unsigned most = getenv("GT4_DMA_SPINS") ? unsigned(atoi(getenv("GT4_DMA_SPINS"))) : arch::Scheduling().spins;
     if (g_lazyFlush && spins == 64)
         hal::VuStageFlush(); // (some microseconds with nothing to do: what is staged goes to the VU1 thread)
     // in a race: awake for up to a millisecond. The "100 us" timer below wakes after some 0.6 ms, and a
     // picture's display list stops some 170 times for a texture: each wait past the first spins cost that
-    static const int64_t awake = int64_t((getenv("GT4_DMA_AWAKE") ? atof(getenv("GT4_DMA_AWAKE")) : 1.0) * 1e6);
+    static const int64_t awake = int64_t((getenv("GT4_DMA_AWAKE") ? atof(getenv("GT4_DMA_AWAKE")) : arch::Scheduling().awakeMs) * 1e6);
     thread_local int64_t since = 0;
     if (++spins <= most)
     {

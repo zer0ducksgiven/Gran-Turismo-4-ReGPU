@@ -29,6 +29,7 @@
 
 #include "hal/bytes.h"
 #include "hal/dmac.h"
+#include "hal/dma_decode.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/vu1.h"
@@ -484,68 +485,25 @@ constexpr size_t kRingLimit = 16u << 20;
 constexpr size_t kRingBatch = 64u << 10;
 thread_local bool t_ringLazy = false;
 thread_local Bytes t_ring;
-const bool g_mtvu = !getenv("GT4_MTVU") || atoi(getenv("GT4_MTVU")) != 0;
+const bool g_mtvu = [] {
+    if (const char* e = getenv("GT4_MTVU"))
+        return atoi(e) != 0;
+    const char* workers = getenv("GT4_VU_WORKERS");
+    return (workers && atoi(workers) == 2) || !hal::arch::Scheduling().inlineVu;
+}();
 
 DWORD WINAPI VuThread(void*);
 
 // a record: type, two values and the payload size in bytes, a tag, then the payload (to 16 bytes)
-thread_local bool t_dmaThread = false; // (the thread that walks the DMA chains: its packets snooped, TrxSnoop)
+thread_local bool t_dmaThread = false; // (the thread that walks the DMA chains: its packets snooped, GifCursor)
 
 // The DMA thread's own copy of BITBLTBUF, TRXPOS and TRXREG as PATH2 and PATH3 packets pass it
 // (PACKED A+D: the only way a GIF packet names them), for a readback served without the GS thread
 // (GT4_RB_FAST, dmac.cpp). A packet can span transfers: each path keeps its place.
-struct TrxSnoop
-{
-    bool inPacket = false;
-    uint32_t flg = 0, nreg = 0, nloop = 0, loop = 0, reg = 0, skipQw = 0;
-    uint64_t regs = 0;
-};
-TrxSnoop t_snoop[2]; // (PATH2, PATH3; the DMA thread's)
-uint64_t g_trxRegs[3]; // BITBLTBUF, TRXPOS, TRXREG
-unsigned g_trxSeen = 0; // bits: which of them came by
-void SnoopTrx(TrxSnoop& s, const uint8_t* q, uint32_t qwc)
-{
-    const uint8_t* end = q + size_t(qwc) * 16;
-    while (q < end)
-    {
-        if (!s.inPacket)
-        {
-            uint64_t tag;
-            memcpy(&tag, q, 8);
-            memcpy(&s.regs, q + 8, 8);
-            q += 16;
-            s.nloop = uint32_t(tag & 0x7FFF), s.flg = uint32_t((tag >> 58) & 3), s.nreg = uint32_t((tag >> 60) & 0xF);
-            if (!s.nreg)
-                s.nreg = 16;
-            s.loop = s.reg = 0;
-            s.skipQw = s.flg == 1 ? (s.nloop * s.nreg + 1) / 2 : s.flg >= 2 ? s.nloop : 0;
-            s.inPacket = s.nloop != 0;
-            continue;
-        }
-        if (s.flg != 0)
-        {
-            const uint32_t n = std::min<uint32_t>(s.skipQw, uint32_t((end - q) / 16));
-            q += size_t(n) * 16, s.skipQw -= n;
-            if (!s.skipQw)
-                s.inPacket = false;
-            continue;
-        }
-        if (((s.regs >> (4 * s.reg)) & 0xF) == 0xE)
-        {
-            uint64_t lo, hi;
-            memcpy(&lo, q, 8);
-            memcpy(&hi, q + 8, 8);
-            const uint32_t a = uint32_t(hi & 0xFF);
-            if (a >= 0x50 && a <= 0x52)
-                g_trxRegs[a - 0x50] = lo, g_trxSeen |= 1u << (a - 0x50);
-        }
-        q += 16;
-        if (++s.reg == s.nreg)
-            s.reg = 0, s.loop++;
-        if (s.loop >= s.nloop)
-            s.inPacket = false;
-    }
-}
+hal::GifCursor t_snoop[2]; // PATH2 and PATH3 share the transfer registers
+uint64_t g_trxRegs[3];
+unsigned g_trxSeen = 0;
+uint64_t g_path3Images = 0;
 
 void RingRecord(Bytes& buf, uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* data, uint32_t bytes)
 {
@@ -1010,8 +968,8 @@ void Queue(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait = true, u
             Log("queue: path %u qwc %u from %08X tag %016llX %016llX hash %08X", kind == kRecPath2 ? 2 : 3, qwc, unsigned(uintptr_t(data)), (unsigned long long)t[0], (unsigned long long)t[1], h);
         }
     }
-    if (t_dmaThread && (kind == kRecPath2 || kind == kRecPath3))
-        SnoopTrx(t_snoop[kind == kRecPath3], data, qwc);
+    if (t_dmaThread && kind == kRecPath2)
+        t_snoop[0].Scan(data, qwc, g_trxRegs, g_trxSeen);
     if (g_mtvu && !t_vuThread)
         RingPush(kVuGs, kind, qwc, tag, data, qwc * 16, wait);
     else
@@ -1405,62 +1363,11 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
     else
         QueueGsWith(kRecPath1, n, true, key | 1, fill); // never 0 (0: not a VU1 batch)
 }
-// The DMA side's own walk of PATH3's GIFtags, the way GifData steps through them: whether a
-// transfer carries IMAGE data (a local-memory upload) is known here at once, where counting the
-// GS thread's uploads meant waiting for it to catch up (src/hal/dmac.cpp, a stalled VIF1).
-GifState g_path3Scan;
-uint64_t g_path3Images = 0;
-void ScanPath3(GifState& s, const uint8_t* q, uint32_t qwc)
-{
-    const uint8_t* end = q + size_t(qwc) * 16;
-    while (q < end)
-    {
-        if (!s.inPacket)
-        {
-            uint64_t tag;
-            memcpy(&tag, q, 8);
-            q += 16;
-            s.nloop = uint32_t(tag & 0x7FFF);
-            s.flg = uint32_t((tag >> 58) & 3);
-            s.nreg = uint32_t((tag >> 60) & 0xF);
-            if (s.nreg == 0)
-                s.nreg = 16;
-            s.loop = 0;
-            s.reg = 0;
-            s.inPacket = s.nloop != 0;
-            if (s.flg == 2 || s.flg == 3)
-                s.nreg = 1;
-            continue;
-        }
-        switch (s.flg)
-        {
-        case 0:
-            q += 16;
-            if (++s.reg == s.nreg)
-                s.reg = 0, s.loop++;
-            break;
-        case 1:
-            for (int half = 0; half < 2 && s.loop < s.nloop; half++)
-                if (++s.reg == s.nreg)
-                    s.reg = 0, s.loop++;
-            q += 16;
-            break;
-        default:
-        {
-            const uint32_t n = std::min<uint32_t>(s.nloop - s.loop, uint32_t((end - q) / 16));
-            g_path3Images++;
-            q += size_t(n) * 16;
-            s.loop += n;
-            break;
-        }
-        }
-        if (s.loop >= s.nloop)
-            s.inPacket = false;
-    }
-}
 void GifPath3(const uint8_t* data, uint32_t qwc)
 {
-    ScanPath3(g_path3Scan, data, qwc);
+    // Channel 2 is walked by the DMA thread. The same scan supplies
+    // both the VIF1 stall decision and the readback register shadow.
+    g_path3Images += t_snoop[1].Scan(data, qwc, g_trxRegs, g_trxSeen);
     Queue(kRecPath3, data, qwc);
 }
 uint64_t GifPath3Images() { return g_path3Images; }

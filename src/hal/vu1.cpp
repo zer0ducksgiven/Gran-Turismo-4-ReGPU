@@ -15,6 +15,7 @@
 #include <smmintrin.h>
 
 #include "hal/gif.h"
+#include "hal/dma_decode.h"
 #include "hal/kernel.h"
 #include "hal/vu1_rt.h"
 #include "host/log.h"
@@ -522,11 +523,11 @@ uint32_t Vu1PayloadWords(uint32_t code)
     if (cmd == 0x4A) return (num ? num : 256) * 2;
     if (cmd >= 0x60)
     {
-        const uint32_t vn = cmd >> 2 & 3, vl = cmd & 3, n = num ? num : 256;
-        const uint32_t cl = g_parseCl, wl = g_parseWl ? g_parseWl : 1;
-        const uint32_t data = wl <= cl ? n : (n / wl) * cl + (n % wl < cl ? n % wl : cl);
-        const uint32_t bits = vn == 3 && vl == 3 ? 16 : (32u >> vl) * (vn + 1);
-        return (data * bits + 31) / 32;
+        static const bool cache = arch::Enabled("GT4_ARCH_VIF");
+        static UnpackPlan plan; // same single writer as g_parseCl
+        if (cache)
+            return plan.Lookup(cmd & 15, num, g_parseCl, g_parseWl);
+        return UnpackPlan::Words(cmd & 15, num, g_parseCl, g_parseWl);
     }
     return 0;
 }

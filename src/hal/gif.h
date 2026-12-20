@@ -1,5 +1,6 @@
 // GIF and VIF1 paths (src/hal/gif.cpp), the DMA controller (src/hal/dmac.cpp).
 #pragma once
+#include "hal/arch_opt.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -35,7 +36,7 @@ void Vif1Tag(const uint8_t* upper); // the upper 64 bits of a DMA tag with TTE s
 // microseconds to grow, so that the two threads don't meet at the lock for every record.
 inline void WatchFor(const std::atomic<uint32_t>& queued, uint32_t enough)
 {
-    static const int us = getenv("GT4_WATCH_US") ? atoi(getenv("GT4_WATCH_US")) : 200;
+    static const int us = getenv("GT4_WATCH_US") ? atoi(getenv("GT4_WATCH_US")) : arch::Scheduling().watchUs;
     if (us <= 0)
         return;
     const auto now = [] { return std::chrono::steady_clock::now(); };
