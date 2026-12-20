@@ -3,11 +3,18 @@
 A native Windows port of **Gran Turismo 4** (NTSC-U, SCUS-97328 v1.01). It is not an emulator: the
 game's own code is compiled to native x86 from the [gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)
 decompilation, and the PlayStation 2's hardware is replaced with native PC code, including a Direct3D 12
-renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It also runs the fan mod
-[Gran Turismo 4 Spec II](#gran-turismo-4-spec-ii).
+renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
+overhaul of GT Mode.
 
-**Latest release: [0.8.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.8.1-beta)**
-(18 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+**Latest release: [0.9.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.0-beta), Z-tune**
+(20 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+
+<a href="#z-tune">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ztune-logo-on-dark.png">
+  <img alt="Z-tune" src="docs/images/ztune-logo-on-light.png" width="420">
+  </picture>
+</a>
 
 Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with Claude Code.
 
@@ -213,7 +220,7 @@ What limits it:
   second after a minute, lower the internal resolution.
 - Compare settings back to back: busy background programs and Windows' core sharing can move the frame rate by 30%.
 
-## Gran Turismo 4 Spec II
+## Z-tune
 
 Z-tune is this port's GT Mode overhaul: new rules, cars, parts, menus and events for retail GT4, on your own GT4 disc
 and your own GT4 save.
@@ -233,6 +240,10 @@ The launcher's **Spec II** tab runs Gran Turismo 4 Spec II as a second
 game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
 fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
 (hidden unless Settings > Legacy shows it).
+
+**Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
+wrong, please send a report from the launcher's Report tab or open an
+[issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves tab).
 
 Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the disc image: you need
 your own **Spec II 1.10** disc image (the GT4 Online Public Beta, NTSC-U SCUS-97436, already patched with Spec II
