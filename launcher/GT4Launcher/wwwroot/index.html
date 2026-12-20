@@ -16,7 +16,7 @@
     </div>
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
-      <button data-tab="evo">Spec II Evo</button>
+      <button data-tab="evo">Z-tune</button>
       <button data-tab="specii" class="win-only" id="tab-specii" hidden>Spec II</button>
       <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
@@ -62,8 +62,8 @@
   <main class="page grid2" id="page-specii" hidden>
     <section class="panel hero">
       <div class="panel-head"><h2>Spec II (legacy)</h2></div>
-      <p class="warn-note">Legacy: no longer supported. Spec II Evo, on its own tab, replaces it. Hide this tab under Settings, Legacy.</p>
-      <p class="hint">The Spec II disc image is made or chosen on the Spec II Evo tab, under Spec II content.</p>
+      <p class="warn-note">Legacy: no longer supported. Z-tune, on its own tab, replaces it. Hide this tab under Settings, Legacy.</p>
+      <p class="hint">The Spec II disc image is made or chosen on the Z-tune tab, under Spec II content.</p>
     </section>
 
     <section class="panel launch-panel">
@@ -82,12 +82,12 @@
   </main>
 
   <!-- GRAPHICS -->
-  <!-- SPEC II EVO: Spec II remade, and more (src/hal/vspec_features.h); every feature its own switch -->
+  <!-- Z-TUNE: a Spec II remake, and more (src/hal/vspec_features.h); every feature its own switch -->
   <main class="page grid3 flow evo-page" id="page-evo" hidden>
     <section class="panel">
-      <div class="panel-head"><h2>Spec II Evo</h2></div>
+      <div class="panel-head"><h2>Z-tune</h2></div>
       <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
-        <div><div class="toggle-title">Spec II Evo</div><div class="toggle-sub">Spec II remade, and more: new rules, cars and events for GT Mode</div></div>
+        <div><div class="toggle-title">Z-tune</div><div class="toggle-sub">A Spec II remake, and more: new rules, cars and events for GT Mode</div></div>
         <button class="switch" id="vspec" role="switch"></button>
       </div>
       <div class="sub-head">Randomizer</div>
@@ -106,7 +106,7 @@
           <button class="ghost" id="seed-new">New seed</button>
         </div>
       </div>
-      <p class="hint" id="random-off">Turn Spec II Evo on to use the randomizer.</p>
+      <p class="hint" id="random-off">Turn Z-tune on to use the randomizer.</p>
       <p class="hint" id="seed-hint">The same seed always gives the same prize cars and tracks, so you can share it or use it again. A new seed changes every event, but what you've already won stays yours. Takes effect the next time the game starts.</p>
     </section>
 
@@ -114,15 +114,15 @@
       <div class="panel-head"><h2>Features</h2>
         <div class="head-buttons"><button class="ghost small" id="evo-all-on">All on</button><button class="ghost small" id="evo-all-off">All off</button><button class="primary small" id="evo-pop" data-tip="All the features in a big window, with what each one does.">Pop out</button></div>
       </div>
-      <p class="hint" id="evo-features-off">Turn Spec II Evo on to choose its features.</p>
+      <p class="hint" id="evo-features-off">Turn Z-tune on to choose its features.</p>
       <div id="evo-features"></div>
       <p class="hint">Point at a feature to read what it does. Each takes effect the next time the game starts; your save works with any of them on or off.</p>
     </section>
 
     <section class="panel">
       <div class="panel-head"><h2>Spec II content</h2></div>
-      <p class="hint">What Spec II has that we can't ship: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. With Spec II Evo on.</p>
-      <div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image below while it runs. Off: Spec II Evo without them. Takes effect the next time the game starts.">
+      <p class="hint">What Spec II has that we can't ship: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. With Z-tune on.</p>
+      <div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image below while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
         <div><div class="toggle-title">Use my Spec II disc image</div><div class="toggle-sub" id="evo-image-sub">Needs a checked Spec II 1.10 disc image</div></div>
         <button class="switch" id="useSpecIIImage" role="switch"></button>
       </div>
@@ -135,7 +135,7 @@
         <button class="switch" id="specIIEventChanges" role="switch"></button>
       </div>
       <div class="sub-head">Disc image</div>
-      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
+      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
       <div id="sp-make" style="margin-bottom: 18px">
         <div class="field" data-tip="Your GT4 Online Public Beta disc (NTSC-U, SCUS-97436) as an .iso: the plain disc, not a pre-modded build. It's read to check it and to make the Spec II image; it's never changed.">
           <span>1. GT4 Online Public Beta disc image</span>
@@ -678,7 +678,7 @@
 
     <section class="panel win-only"><!-- the old Spec II build is Windows only -->
       <div class="panel-head"><h2>Legacy</h2></div>
-      <div class="toggle-row" data-tip="Shows the Spec II tab again, for the old Spec II build (the fan mod of the GT4 Online beta, its own exe). It is no longer supported: Spec II Evo, on the Enhancements page, replaces it.">
+      <div class="toggle-row" data-tip="Shows the Spec II tab again, for the old Spec II build (the fan mod of the GT4 Online beta, its own exe). It is no longer supported: Z-tune, on its own tab, replaces it.">
         <div><div class="toggle-title">Spec II tab</div><div class="toggle-sub">Legacy, no longer supported</div></div>
         <button class="switch" id="legacySpecII" role="switch"></button>
       </div>
@@ -776,10 +776,10 @@
 
   <div class="modal" id="evo-modal" hidden>
     <div class="dialog evo-dialog">
-      <div class="panel-head"><h2>Spec II Evo features</h2>
+      <div class="panel-head"><h2>Z-tune features</h2>
         <div class="head-buttons"><button class="ghost small" id="evo-pop-all-on">All on</button><button class="ghost small" id="evo-pop-all-off">All off</button>
         <button class="ghost small close" id="evo-modal-close" aria-label="Close">✕</button></div></div>
-      <p class="hint" id="evo-pop-off">Turn Spec II Evo on to choose its features.</p>
+      <p class="hint" id="evo-pop-off">Turn Z-tune on to choose its features.</p>
       <div class="evo-pop-groups" id="evo-pop-features"></div>
     </div>
   </div>

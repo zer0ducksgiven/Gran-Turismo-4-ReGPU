@@ -1,4 +1,4 @@
-// Spec II Evo's features (made by tools/evo_features.py from src/hal/vspec_features.h: change them there)
+// Z-tune's features (made by tools/evo_features.py from src/hal/vspec_features.h: change them there)
 const EVO_FEATURES = [
   {"key": "extreme_b", "group": "GT Mode rules", "name": "Extreme Events at International B", "about": "Extreme Events ask for an International B licence, not A."},
   {"key": "endurance_20", "group": "GT Mode rules", "name": "Endurance events at 20%", "about": "Endurance events open once 20% of the game is done."},
