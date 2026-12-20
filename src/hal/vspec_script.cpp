@@ -2934,12 +2934,11 @@ bool Champ(std::string& d)
             vspecShow(context, "");
             return 2;
         )"),
+        // No slide: a slide that sometimes stopped part-way left the panels ~10% off the screen.
+        // (No comments inside script text: the compiler rejects them.)
         FunctionText("vspecSlide", { "w", "dx", "dy" }, R"(
-            w.actor = main::menu::MMoveActor(w, w.x + dx + 0.0, w.y + dy + 0.0);
-            w.actor.ratio = 0.08;
-            w.actor.out = 1;
-            w.actor.warp();
-            w.actor.out = 0;
+            w.x = 0.0;
+            w.y = 0.0;
         )"),
         FunctionText("vspecRow", { "name" }, R"(
             if (main::menu::MUtility::GetFormatString("@synth", "cb:isround|" + name) == "1") { return Pane::Cal[name]; }
@@ -3625,12 +3624,11 @@ bool Synth(std::string& d)
             if (p == "P") { SynthMenu.setFocus(Pane::Start); }
             return 2;
         )"),
+        // No slide: a slide that sometimes stopped part-way left the panels ~10% off the screen.
+        // (No comments inside script text: the compiler rejects them.)
         FunctionText("vspecSlide", { "w", "dx", "dy" }, R"(
-            w.actor = main::menu::MMoveActor(w, w.x + dx + 0.0, w.y + dy + 0.0);
-            w.actor.ratio = 0.08;
-            w.actor.out = 1;
-            w.actor.warp();
-            w.actor.out = 0;
+            w.x = 0.0;
+            w.y = 0.0;
         )"),
         FunctionText("vspecName", { "context", "t" }, R"(
             if (t == "") { return "Random"; }
