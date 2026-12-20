@@ -290,7 +290,7 @@ int hal::DiscVolumeCopyOut(const std::string& wanted, const std::filesystem::pat
     return made;
 }
 
-extern "C" int gt4_mod_file(const char* path, unsigned* page, unsigned* size); // below
+extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsigned* size); // below
 
 bool hal::DiscVolumeWhere(const char* path, uint64_t& at, uint32_t& bytes)
 {
@@ -978,7 +978,7 @@ void PlaceFiles()
 }
 
 // For the game: whether a path is a file in GT4.VOL (the disc's or a mod's)
-extern "C" int gt4_disc_has(const char* path)
+extern "C" int GT4_GAME_ABI gt4_disc_has(const char* path)
 {
     uint64_t at = 0;
     uint32_t bytes = 0;

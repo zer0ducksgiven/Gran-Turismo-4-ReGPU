@@ -6,6 +6,8 @@
 //
 // The place comes from the game itself: the race's end writes it to the race's record (func_00430A58), and a record of ours
 // says which race it was (gt4_vspec_xp_place, src/hal/mod_events.cpp).
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,10 +26,10 @@
 #include "host/log.h"
 
 extern "C" {
-int gt4_vspec_car_price(const char* label);        // src/game/runtime/vspec_car.c
-const char* gt4_vspec_car_maker(const char* label); // its maker's key ("nissan"), "" when not known
-const char* gt4_vspec_label_name(const char* label); // its name as the game prints it
-int gt4_vspec_car_for_sale(const char* label);      // a showroom sells it
+int GT4_GAME_ABI gt4_vspec_car_price(const char* label);        // src/game/runtime/vspec_car.c
+const char* GT4_GAME_ABI gt4_vspec_car_maker(const char* label); // its maker's key ("nissan"), "" when not known
+const char* GT4_GAME_ABI gt4_vspec_label_name(const char* label); // its name as the game prints it
+int GT4_GAME_ABI gt4_vspec_car_for_sale(const char* label);      // a showroom sells it
 }
 
 namespace
@@ -151,13 +153,13 @@ std::string Reward(int level, const std::string& now)
             std::string best;
             int price = 0;
             for (const SynthCar& c : kSynthCars) // (road cars: the showrooms sell them, not the race cars)
-                if (const std::string car = c.car; !c.race && !g_carOff.count(car) && m == gt4_vspec_car_maker(c.car) && gt4_vspec_car_for_sale(c.car))
-                    if (const int p = gt4_vspec_car_price(car.c_str()); p > price)
+                if (const std::string car = c.car; !c.race && !g_carOff.count(car) && m == gt4_vspec_car_maker(hal::GameString(c.car)) && gt4_vspec_car_for_sale(hal::GameString(c.car)))
+                    if (const int p = gt4_vspec_car_price(hal::GameString(car.c_str())); p > price)
                         price = p, best = car;
             if (!best.empty())
             {
                 g_carOff[best] = 15;
-                const std::string name = gt4_vspec_label_name(best.c_str());
+                const std::string name = gt4_vspec_label_name(hal::GameString(best.c_str()));
                 said += ", 15 per cent off the " + (name.empty() ? best : name);
                 Log("vspec: xp: level %d: 15%% off %s (Cr. %d)", level, best.c_str(), price);
                 break;
@@ -178,7 +180,7 @@ void hal::XpRace(int place, int laps, int level, int cars, bool round, const std
     const long xp = std::max(1L, std::lround(got));
     const int was = LevelOf(g_xp);
     g_xp += xp;
-    const std::string maker = gt4_vspec_car_maker(car.c_str());
+    const std::string maker = gt4_vspec_car_maker(hal::GameString(car.c_str()));
     if (!maker.empty())
         g_raced[maker]++;
     const char* const th[] = { "st", "nd", "rd" };
@@ -235,7 +237,7 @@ const char* hal::XpCommand(const char* what)
 }
 
 // a car's discount at the showrooms, percent
-extern "C" int gt4_vspec_xp_discount(const char* label, const char* maker)
+extern "C" int GT4_GAME_ABI gt4_vspec_xp_discount(const char* label, const char* maker)
 {
     std::lock_guard guard(g_lock);
     Read();

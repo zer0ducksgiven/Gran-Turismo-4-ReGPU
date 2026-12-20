@@ -2,6 +2,8 @@
 // of src/hal/regpu_menu.cpp). The scripts are GT4's own .adc files (tools/adc_dump.py describes the format):
 //   "ADCH005", 0, code;  code = name, names, u32, u32, u32 count, instructions;  instruction = s32 line, u8 op, operands
 // An edit names the function it is in and what it expects to find there: a file that differs is left as it is.
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -19,8 +21,8 @@
 #include "host/settings.h"
 
 // the game's side (src/game/runtime/vspec_car.c)
-extern "C" int gt4_vspec_event_won(const char* event);
-extern "C" const char* gt4_vspec_owned(const char* label);
+extern "C" int GT4_GAME_ABI gt4_vspec_event_won(const char* event);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_owned(const char* label);
 
 namespace
 {
@@ -578,11 +580,11 @@ bool EarnedPrizes(std::string& d)
         return false;
     std::vector<std::string> won; // the cars of the events won, as they are dealt out now
     for (size_t i = 0; i < prizes.condition.size(); i++)
-        if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(StringAt(d, prizes.detail[i]).c_str()))
+        if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
             won.push_back(StringAt(d, prizes.content[i]));
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
-        if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(p.label))
+        if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(hal::GameString(p.label)))
         {
             if (!Sell(d, p.maker, p.label))
                 return false;

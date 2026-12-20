@@ -192,7 +192,7 @@ def compile_x64(clang, src, obj, args, ee=False):
 # what the host takes from the game side by name (src/hal/game.cpp)
 HOST_USES = ("gt4_functable", "gt4_functable_count", "gt4_fsig_table", "gt4_fsig_count", "gt4_rcx_table", "gt4_rcx_count",
              "gt4_ee_add", "func_004AB548", "func_004AB6D8",
-             "gt4_grid_slot", "func_003069F8", "func_00309378", "HSymID__GetID", "HSymID__GetName")
+             "gt4_grid_slot", "gt4_grid_cars", "gt4_vspec_label_name", "gt4_vspec_car_price", "gt4_vspec_event_won", "gt4_vspec_owned", "gt4_vspec_car_maker", "gt4_vspec_car_for_sale", "func_003069F8", "func_00309378", "HSymID__GetID", "HSymID__GetName")
 
 
 def host_names():

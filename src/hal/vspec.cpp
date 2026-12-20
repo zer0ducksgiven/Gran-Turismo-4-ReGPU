@@ -11,6 +11,8 @@
 //   TABLE name field=value ...            change a row; name is the row's own, or its key as a number
 //   TABLE +name from other field=value    a new row that starts as a copy of another
 // A field is a name from kFields or @offset:type (u8 s8 u16 s16 u32 s32). '#' starts a comment.
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
 #include "hal/vspec.h"
 
 #include <windows.h>
@@ -1369,7 +1371,7 @@ bool hal::VspecOn()
     static const bool on = n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
     return on;
 }
-extern "C" int gt4_vspec_on(void) { return hal::VspecOn(); }
+extern "C" int GT4_GAME_ABI gt4_vspec_on(void) { return hal::VspecOn(); }
 
 bool hal::VspecSeed(const char* what, uint64_t& number)
 {
@@ -1408,14 +1410,19 @@ bool hal::VspecTable(const char* table, std::map<std::string, uint32_t>& names, 
 }
 
 // "14 cars (12 of 721)": the garage's cars, and how many different ones of all there are
-extern "C" void gt4_vspec_cars_text(char* out, int size, int count, int different, int all)
+extern "C" void GT4_GAME_ABI gt4_vspec_cars_text(char* out, int size, int count, int different, int all)
 {
     const std::string s = std::to_string(count) + (count == 1 ? " car (" : " cars (") + std::to_string(different) + " of " + std::to_string(all) + ")";
     lstrcpynA(out, s.c_str(), size);
 }
 
 // What a script's GetFormatString("@owned", label) gives: the mark after the name of a car that the garage has
-extern "C" const char* gt4_vspec_owned_text(int count)
+static const char* impl_gt4_vspec_owned_text(int count);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_owned_text(int count)
+{
+    return hal::GameString(impl_gt4_vspec_owned_text(count));
+}
+static const char* impl_gt4_vspec_owned_text(int count)
 {
     static std::array<std::string, 1001> text;
     std::lock_guard guard(g_lock);
@@ -1467,7 +1474,12 @@ bool Among(const char* labels, const char* label)
 }
 
 // the maker's name for a car's engine ("" when none is known)
-extern "C" const char* gt4_vspec_engine(const char* label)
+static const char* impl_gt4_vspec_engine(const char* label);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_engine(const char* label)
+{
+    return hal::GameString(impl_gt4_vspec_engine(label));
+}
+static const char* impl_gt4_vspec_engine(const char* label)
 {
     if (label && *label && hal::VspecOn())
         for (const CarEngine& e : kEngines)
@@ -1477,7 +1489,12 @@ extern "C" const char* gt4_vspec_engine(const char* label)
 }
 
 // car makers' wheels, for the Wheel Shop (src/hal/vspec_wheels.h)
-extern "C" const char* gt4_vspec_wheel(const char* what, const char* text)
+static const char* impl_gt4_vspec_wheel(const char* what, const char* text);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_wheel(const char* what, const char* text)
+{
+    return hal::GameString(impl_gt4_vspec_wheel(what, text));
+}
+static const char* impl_gt4_vspec_wheel(const char* what, const char* text)
 {
     static std::string answer;
     if (!text || !hal::VspecOn())
@@ -1517,7 +1534,12 @@ extern "C" const char* gt4_vspec_wheel(const char* what, const char* text)
 
 // "1998cc" or "4675" in eight digits (00001998), a rotary's "654x2cc" multiplied; "----" is 0, any other text stays.
 // A mileage, "12,345.6 miles" or "km", in tenths (00123456), and the oil's "85%%"
-extern "C" const char* gt4_vspec_number(const char* text)
+static const char* impl_gt4_vspec_number(const char* text);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_number(const char* text)
+{
+    return hal::GameString(impl_gt4_vspec_number(text));
+}
+static const char* impl_gt4_vspec_number(const char* text)
 {
     static char number[16];
     if (!text)
@@ -1547,7 +1569,12 @@ extern "C" const char* gt4_vspec_number(const char* text)
 }
 
 // the oil's life left, "0.85" from the script's float, as "85%%" (GT4's own shows it only as a colour on Home)
-extern "C" const char* gt4_vspec_oil(const char* rate)
+static const char* impl_gt4_vspec_oil(const char* rate);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_oil(const char* rate)
+{
+    return hal::GameString(impl_gt4_vspec_oil(rate));
+}
+static const char* impl_gt4_vspec_oil(const char* rate)
 {
     static char text[16];
     const double r = rate ? atof(rate) : 0;
@@ -1556,7 +1583,12 @@ extern "C" const char* gt4_vspec_oil(const char* rate)
 }
 
 // "@awd": the tune shop's text for a car's AWD conversion (kAwdSwaps), "" for any other car
-extern "C" const char* gt4_vspec_awd(const char* label)
+static const char* impl_gt4_vspec_awd(const char* label);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_awd(const char* label)
+{
+    return hal::GameString(impl_gt4_vspec_awd(label));
+}
+static const char* impl_gt4_vspec_awd(const char* label)
 {
     if (!label)
         return "";
@@ -1579,7 +1611,12 @@ extern "C" const char* gt4_vspec_awd(const char* label)
 }
 
 // the code of a race's event, as the prizes' list has it: am_sunday_0003 is of am_sunday_0000, eurbritish_gt_0502 of ..._0500
-extern "C" const char* gt4_vspec_event(const char* race)
+static const char* impl_gt4_vspec_event(const char* race);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_event(const char* race)
+{
+    return hal::GameString(impl_gt4_vspec_event(race));
+}
+static const char* impl_gt4_vspec_event(const char* race)
 {
     static char event[64];
     const size_t n = race ? strlen(race) : 0;
@@ -1592,7 +1629,12 @@ extern "C" const char* gt4_vspec_event(const char* race)
 
 // The cars a race can give you as opponents: the label of the n-th in the order of their labels, null past the last.
 // RACES/ has a file per race: how many, 0, then { ENEMY_CARS row, its table, colour } each; the row starts with the car
-extern "C" const char* gt4_vspec_rival(const char* race, int n)
+static const char* impl_gt4_vspec_rival(const char* race, int n);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_rival(const char* race, int n)
+{
+    return hal::GameString(impl_gt4_vspec_rival(race, n));
+}
+static const char* impl_gt4_vspec_rival(const char* race, int n)
 {
     if (!race || !*race || n < 0 || !hal::VspecOn())
         return nullptr;
@@ -1634,7 +1676,12 @@ extern "C" const char* gt4_vspec_rival(const char* race, int n)
 }
 
 // what Vspec says of a car, in one line for the bottom of a page or in lines for the game's message window ("" when nothing)
-extern "C" const char* gt4_vspec_about(const char* label, int lines)
+static const char* impl_gt4_vspec_about(const char* label, int lines);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_about(const char* label, int lines)
+{
+    return hal::GameString(impl_gt4_vspec_about(label, lines));
+}
+static const char* impl_gt4_vspec_about(const char* label, int lines)
 {
     if (!label || !*label || !hal::VspecOn())
         return "";
@@ -1661,7 +1708,12 @@ extern "C" const char* gt4_vspec_about(const char* label, int lines)
 
 // Car names: GT4's have runs of spaces ("3000GT    SL"), years and codes without one ("(J)`95"), the maker twice
 // ("Mazda Mazda6"), and a few slips. The year keeps its `, which the game looks for.
-extern "C" const char* gt4_vspec_car_name(const char* name)
+static const char* impl_gt4_vspec_car_name(const char* name);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_car_name(const char* name)
+{
+    return hal::GameString(impl_gt4_vspec_car_name(name));
+}
+static const char* impl_gt4_vspec_car_name(const char* name)
 {
     if (!name || !*name || !hal::VspecOn())
         return name;
@@ -1698,7 +1750,7 @@ extern "C" const char* gt4_vspec_car_name(const char* name)
 }
 
 // A table or name file has loaded from path: the size it takes with the edits (then gt4_vspec_table_copy), 0 to keep it
-extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
+extern "C" int GT4_GAME_ABI gt4_vspec_table(const char* path, const void* data, int size)
 {
     std::lock_guard guard(g_lock);
     const State& s = Get();
@@ -1823,7 +1875,12 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
     Log("vspec: %s: %u edits, %u of them new rows (%d to %u bytes)", table.c_str(), done, added, size, unsigned(g_result.size()));
     return int(g_result.size());
 }
-extern "C" const char* gt4_vspec_menu(const char* what)
+static const char* impl_gt4_vspec_menu(const char* what);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_menu(const char* what)
+{
+    return hal::GameString(impl_gt4_vspec_menu(what));
+}
+static const char* impl_gt4_vspec_menu(const char* what)
 {
     static std::string text;
     if (!strcmp(what, "version"))
@@ -1836,14 +1893,19 @@ extern "C" const char* gt4_vspec_menu(const char* what)
     return text.c_str();
 }
 // the text of a number past the disc's, its length before it (u16); null for the disc's own
-extern "C" const char* gt4_vspec_string(unsigned number)
+static const char* impl_gt4_vspec_string(unsigned number);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_string(unsigned number)
+{
+    return hal::GameString(impl_gt4_vspec_string(number));
+}
+static const char* impl_gt4_vspec_string(unsigned number)
 {
     if (number < kTexts)
         return nullptr;
     std::lock_guard guard(g_lock);
     return number - kTexts < g_texts.size() ? g_texts[number - kTexts].c_str() : nullptr;
 }
-extern "C" void gt4_vspec_table_copy(void* to)
+extern "C" void GT4_GAME_ABI gt4_vspec_table_copy(void* to)
 {
     std::lock_guard guard(g_lock);
     memcpy(to, g_result.data(), g_result.size());
@@ -1852,7 +1914,7 @@ extern "C" void gt4_vspec_table_copy(void* to)
 
 // A row as the game has just copied it from its table: the disc's own numbers go back in. For a replay from before the car
 // changes (a licence's or the title's demo too): it re-runs the race from the controls, so it needs the cars it was driven with.
-extern "C" void gt4_vspec_disc_car_row(unsigned table, unsigned key, void* row)
+extern "C" void GT4_GAME_ABI gt4_vspec_disc_car_row(unsigned table, unsigned key, void* row)
 {
     std::lock_guard guard(g_lock);
     if (const auto r = g_discCars.find(uint64_t(table) << 32 | key); r != g_discCars.end())
@@ -1860,7 +1922,7 @@ extern "C" void gt4_vspec_disc_car_row(unsigned table, unsigned key, void* row)
             memcpy(static_cast<char*>(row) + x.offset, &x.value, x.bytes);
 }
 // whether races use the car changes at all
-extern "C" int gt4_vspec_cars(void)
+extern "C" int GT4_GAME_ABI gt4_vspec_cars(void)
 {
     std::lock_guard guard(g_lock);
     const State& s = Get();
@@ -1868,7 +1930,7 @@ extern "C" int gt4_vspec_cars(void)
 }
 
 // CARS/ and RACES/ hold a file per row, named by its 64-bit id: a new row reads the file of the row it came from
-extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
+extern "C" unsigned GT4_GAME_ABI gt4_vspec_file_key(unsigned table, unsigned key)
 {
     if (key < 0x40000000 || key == 0xFFFFFFFF)
         return key;
@@ -1882,7 +1944,7 @@ extern "C" unsigned gt4_vspec_file_key(unsigned table, unsigned key)
 // stage, in order of the tables and stages; 0 past the last. Turbo kits and superchargers are vspec_super.h's. The bigger
 // displacement, which GT4 has for the Skyline GT-Rs, some Civics and a few minis, is one row for them all: here for every car
 // but the rotaries (and the game's side leaves out those whose engine cannot be tuned).
-extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* row, unsigned* stage)
+extern "C" int GT4_GAME_ABI gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* row, unsigned* stage)
 {
     if (!hal::VspecOn())
         return 0;
@@ -1991,7 +2053,7 @@ extern "C" int gt4_vspec_part(unsigned car, int i, unsigned* table, unsigned* ro
 // A tyre row's key for another grade of the same car's tyres. table is 25 (front) or 26 (rear); the rows are named after
 // the car and the grade: ft_civic_r_98_a is N1, then b N2, c N3, d to f S1 to S3, g to k the racing tyres, l dirt, m snow.
 // 0 when the car has no such grade, or when from is not 0 and not the grade of key.
-extern "C" unsigned gt4_vspec_tyre(unsigned table, unsigned key, char from, char to)
+extern "C" unsigned GT4_GAME_ABI gt4_vspec_tyre(unsigned table, unsigned key, char from, char to)
 {
     if (table != 25 && table != 26)
         return 0;

@@ -16,6 +16,8 @@
 // The script asks through MUtility::GetFormatString("@synth", "cb:...") (gt4_vspec_synth passes those on):
 //   "cb:car|<label>|<power>|<weight>", "cb:item|Row|i", "cb:index|Row", "cb:pick|Row|i", "cb:start" ("" or why not),
 //   "cb:code" (the season's first code), "cb:note" (the page's line under the rows)
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
 #include <cctype>
 #include <algorithm>
 #include <atomic>
@@ -39,10 +41,10 @@
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
 
-extern "C" int gt4_grid_cars(void);
+extern "C" int GT4_GAME_ABI gt4_grid_cars(void);
 
-extern "C" const char* gt4_vspec_label_name(const char* label); // src/game/runtime/vspec_car.c
-extern "C" int gt4_vspec_car_price(const char* label);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_label_name(const char* label); // src/game/runtime/vspec_car.c
+extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label);
 namespace
 {
 constexpr const char* kBase = "am_sunday_0001";
@@ -525,7 +527,7 @@ std::vector<std::string> Items(const std::string& row)
     else if (row == "Prize")
     {
         for (const std::string& car : g_season.prizes)
-            list.push_back(gt4_vspec_label_name(car.c_str()));
+            list.push_back(gt4_vspec_label_name(hal::GameString(car.c_str())));
         if (list.empty())
             list.push_back(g_season.rounds && g_season.format ? "None for single events" : "Drawn at New Season");
     }
@@ -1069,8 +1071,8 @@ std::string Start()
         std::set<std::string> named;
         for (const SynthCar& o : kSynthCars)
             if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
-                *gt4_vspec_label_name(o.car) && named.insert(gt4_vspec_label_name(o.car)).second)
-                fits.push_back({ gt4_vspec_car_price(o.car), o.car });
+                *gt4_vspec_label_name(hal::GameString(o.car)) && named.insert(gt4_vspec_label_name(hal::GameString(o.car))).second)
+                fits.push_back({ gt4_vspec_car_price(hal::GameString(o.car)), o.car });
         std::sort(fits.begin(), fits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         fits.resize(std::min(fits.size(), std::max<size_t>(6, fits.size() / 3))); // (the dearest third, at least six)
         std::shuffle(fits.begin(), fits.end(), random);

@@ -15,6 +15,8 @@
 //
 // What stays out of the save: GT4 keeps a race's results by its place in the table, so ours are kept here and written to
 // modevents.ini beside the card's saves; the diary has the race as a run on its course, as GT4 notes races with no event.
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
 #include "hal/mod_events.h"
 
 #include <windows.h>
@@ -25,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <new>
 #include <mutex>
 
 #include "hal/cheats.h"
@@ -48,7 +51,35 @@ std::vector<Series> g_series;
 std::vector<hal::ModEventList> g_lists;
 std::map<uint32_t, std::vector<uint32_t>> g_pools; // a race's key: its opponents (ENEMY_CARS rows)
 std::mutex g_lock;
-std::map<std::string, uint32_t> g_records, g_saved; // by code: the game's record word (std::map: they stay where they are)
+// (the nodes lie below 2 GB in the 64-bit build: the game reads and writes the words)
+template <class T> struct LowNodes
+{
+    using value_type = T;
+    LowNodes() = default;
+    template <class U> LowNodes(const LowNodes<U>&) {}
+    T* allocate(size_t n)
+    {
+#if defined(_M_X64)
+        if (void* p = hal::LowAlloc(n * sizeof(T)))
+            return static_cast<T*>(p);
+        throw std::bad_alloc();
+#else
+        return std::allocator<T>().allocate(n);
+#endif
+    }
+    void deallocate(T* p, size_t n)
+    {
+#if defined(_M_X64)
+        hal::LowFree(p);
+#else
+        std::allocator<T>().deallocate(p, n);
+#endif
+    }
+    template <class U> bool operator==(const LowNodes<U>&) const { return true; }
+    template <class U> bool operator!=(const LowNodes<U>&) const { return false; }
+};
+using RecordMap = std::map<std::string, uint32_t, std::less<>, LowNodes<std::pair<const std::string, uint32_t>>>;
+RecordMap g_records, g_saved; // by code: the game's record word (std::map: they stay where they are)
 bool g_read = false;
 constexpr uint32_t kNoResult = 0xFFF0; // func_00430958
 
@@ -548,7 +579,7 @@ void hal::ModEventsSave()
 // ---- the game's side (src/game/include/mod_events.h)
 
 // A race's record word (func_00430D20), or null for a race of the game's
-extern "C" unsigned* gt4_modevent_record(const char* code)
+extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
 {
     if (!Find(code))
         return nullptr;
@@ -563,11 +594,11 @@ extern "C" unsigned* gt4_modevent_record(const char* code)
         word = (word & ~0xFF00u) | std::min(word >> 12 & 15, place) << 12 | 0xF00;
     return &word;
 }
-extern "C" int gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
+extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
 
 // A race's end wrote a place to a record (func_00430A58: mode 2 or 3, place from 0). A race of the Event Synthesizer's or the
 // Championship Builder's gives driver XP (src/hal/vspec_xp.cpp)
-extern "C" void gt4_vspec_xp_place(const unsigned* word, int mode, int place)
+extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, int place)
 {
     if (mode != 2 && mode != 3)
         return;
@@ -588,7 +619,7 @@ extern "C" void gt4_vspec_xp_place(const unsigned* word, int mode, int place)
     Log("events: %s finished in place %d", code.c_str(), place + 1);
     hal::XpRace(place + 1, laps, level, cars, champ, car);
 }
-extern "C" int gt4_modevent_gone(const char* code)
+extern "C" int GT4_GAME_ABI gt4_modevent_gone(const char* code)
 {
     if (!code || strnlen(code, 6) < 6 || memcmp(code + 2, "_zz", 3))
         return 0;
@@ -601,14 +632,24 @@ extern "C" int gt4_modevent_gone(const char* code)
 }
 
 // A text the game's language files do not have: an event's title ("EventName", its series) or description ("EventInfo"), or null
-extern "C" const char* gt4_modevent_text(const char* section, const char* key)
+static const char* impl_gt4_modevent_text(const char* section, const char* key);
+extern "C" const char* GT4_GAME_ABI gt4_modevent_text(const char* section, const char* key)
+{
+    return hal::GameString(impl_gt4_modevent_text(section, key));
+}
+static const char* impl_gt4_modevent_text(const char* section, const char* key)
 {
     const Series* s = section ? Find(key) : nullptr;
     return !s ? nullptr : !strcmp(section, "EventName") ? s->title.c_str() : !strcmp(section, "EventInfo") ? s->about.c_str() : nullptr;
 }
 
 // A file named after an event of ours (its flyer): the base event's
-extern "C" const char* gt4_modevent_path(const char* path)
+static const char* impl_gt4_modevent_path(const char* path);
+extern "C" const char* GT4_GAME_ABI gt4_modevent_path(const char* path)
+{
+    return hal::GameString(impl_gt4_modevent_path(path));
+}
+static const char* impl_gt4_modevent_path(const char* path)
 {
     static std::map<std::string, std::string> paths; // (kept: the game may hold on to one)
     const Series* s = Find(path);
@@ -618,11 +659,11 @@ extern "C" const char* gt4_modevent_path(const char* path)
     std::string& to = paths[path];
     if (to.empty())
         to = path, to.replace(to.find(s->name), s->name.size(), s->base);
-    return to.c_str();
+    return hal::GameString(to.c_str());
 }
 
 // The opponents of race key: the size of its RACES file made here (0: the base race's), and the file
-extern "C" int gt4_modevent_pool(unsigned key, void* to)
+extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
 {
     if (const int n = hal::SynthPool(key, to))
         return n;

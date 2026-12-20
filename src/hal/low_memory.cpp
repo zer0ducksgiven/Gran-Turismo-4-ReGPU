@@ -1,3 +1,4 @@
+#include <cstring>
 #include <algorithm>
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
@@ -83,4 +84,32 @@ HANDLE CreateGameThread(size_t stack, LPTHREAD_START_ROUTINE entry, void* param)
     return CreateThread(nullptr, stack, entry, param, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
 }
 #endif
+}
+
+#include <map>
+#include <mutex>
+#include <string>
+namespace hal
+{
+// A text for game code to read: the 64-bit build copies it below 2 GB (kept: the game may hold on to it)
+const char* GameString(const char* s)
+{
+#if defined(_M_X64)
+    static std::mutex lock;
+    static std::map<std::string, const char*> kept;
+    if (!s)
+        return nullptr;
+    std::lock_guard guard(lock);
+    const char*& p = kept[s];
+    if (!p)
+    {
+        const size_t n = strlen(s) + 1;
+        if (void* m = LowAlloc(n))
+            p = static_cast<const char*>(memcpy(m, s, n));
+    }
+    return p ? p : "";
+#else
+    return s;
+#endif
+}
 }

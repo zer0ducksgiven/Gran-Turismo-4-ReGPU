@@ -14,3 +14,9 @@ void LowFree(void* p);
 void LogLowMemory(const char* when); // how much is free below 2 GB, for the log
 #endif
 }
+
+namespace hal
+{
+// A text the host hands to game code (64-bit: copied below 2 GB, once per distinct text; 32-bit: as is)
+const char* GameString(const char* s);
+}

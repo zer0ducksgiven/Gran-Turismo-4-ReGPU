@@ -763,7 +763,7 @@ void NoteLook(uint8_t rx, uint8_t ry)
 // override gives it as GT4's own shift function, whatever its buttons are set to). The vertical is taken off the
 // stick, and the sideways too while shifting, so a push does not turn the view.
 std::atomic<int> g_stickShift{ -1 };
-extern "C" int gt4_stick_shift(void) // GT4's function id: 3 shift up, 2 shift down, -1 none
+extern "C" int GT4_GAME_ABI gt4_stick_shift(void) // GT4's function id: 3 shift up, 2 shift down, -1 none
 {
     return g_stickShift.load(std::memory_order_relaxed);
 }
@@ -796,7 +796,7 @@ extern "C" void gt4_pad_look(float* x, float* y)
 // The player's view number while driving (func_0033EAB8's override, once a picture), and when it came
 std::atomic<int> g_raceView{ -1 };
 std::atomic<uint64_t> g_raceViewAt{ 0 };
-extern "C" void gt4_race_view(int view)
+extern "C" void GT4_GAME_ABI gt4_race_view(int view)
 {
     if (g_raceView.exchange(view) != view)
         Log("pad: race view %d", view);

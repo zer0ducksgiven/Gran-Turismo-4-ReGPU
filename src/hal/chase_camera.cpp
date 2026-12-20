@@ -19,6 +19,7 @@
 // last two steps' states, as the game's own getters blend the cars.
 //
 // gt4.ini chase_* (host/settings.h ChaseCamSettings), set live on the page; GT4_CHASELOG=1 traces it.
+#include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "chase_camera.h"
 
@@ -854,7 +855,12 @@ int CamRow(const char* name)
 }
 }
 
-extern "C" const char* gt4_cam_text(const char* name)
+static const char* impl_gt4_cam_text(const char* name);
+extern "C" const char* GT4_GAME_ABI gt4_cam_text(const char* name)
+{
+    return hal::GameString(impl_gt4_cam_text(name));
+}
+static const char* impl_gt4_cam_text(const char* name)
 {
     static char text[kRowCount][24];
     const int row = CamRow(name);
@@ -877,7 +883,7 @@ extern "C" const char* gt4_cam_text(const char* name)
     return o;
 }
 
-extern "C" int gt4_cam_step(const char* name, int dir)
+extern "C" int GT4_GAME_ABI gt4_cam_step(const char* name, int dir)
 {
     const int row = CamRow(name);
     if (row < 0 || dir == 0)

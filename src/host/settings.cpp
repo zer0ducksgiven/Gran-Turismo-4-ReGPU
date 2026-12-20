@@ -360,11 +360,11 @@ extern "C" int GT4_GAME_ABI gt4_hud_show(int id)
 }
 
 // the race camera override asks (game code cannot include the host headers)
-extern "C" int gt4_bumper_lean(void)
+extern "C" int GT4_GAME_ABI gt4_bumper_lean(void)
 {
     return GetSettings().bumperLean ? 1 : 0;
 }
-extern "C" int gt4_crash_blur(void)
+extern "C" int GT4_GAME_ABI gt4_crash_blur(void)
 {
     return GetSettings().crashBlur ? 1 : 0;
 }

@@ -12,6 +12,8 @@
 //   "car|<label>|<power>|<weight>"  the car the player is in (its power as the game shows it, in HP)
 //   "Course", "Laps", "Level", "Field"  a choice's text; with "+" or "-" after it, the next or the one before first
 //   "start"  the race as chosen: "" when it can go, else why not
+#include "hal/low_memory.h"
+#include "hal/game_abi.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -376,7 +378,12 @@ int hal::SynthPool(uint32_t key, void* to)
     return int(8 + 16 * g_pool.size());
 }
 
-extern "C" const char* gt4_vspec_synth(const char* what)
+static const char* impl_gt4_vspec_synth(const char* what);
+extern "C" const char* GT4_GAME_ABI gt4_vspec_synth(const char* what)
+{
+    return hal::GameString(impl_gt4_vspec_synth(what));
+}
+static const char* impl_gt4_vspec_synth(const char* what)
 {
     static std::string text;
     std::lock_guard guard(g_lock);
