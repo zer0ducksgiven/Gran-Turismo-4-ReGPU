@@ -215,7 +215,7 @@ void LoadChoices()
         const std::string key = l.substr(0, eq), value = eq == std::string::npos ? "" : l.substr(eq + 1);
         if (key == "course")
             for (int i = 0; i < int(std::size(kSynthCourses)); i++)
-                if (value == kSynthCourses[i].course)
+                if (value == kSynthCourses[i].course && (g_courses.empty() || g_courses.count(value))) // (not one the disc has now, such as Valencia without the Spec II image: Random)
                     g_course = i + 1;
         if (key == "laps" && atoi(value.c_str()) >= 1 && atoi(value.c_str()) <= kMostLaps)
             g_laps = atoi(value.c_str());

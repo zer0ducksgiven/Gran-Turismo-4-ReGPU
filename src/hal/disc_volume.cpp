@@ -667,9 +667,8 @@ void PlaceFiles()
     const uint64_t end = hal::DiscSize();
     uint32_t& next = g_nextPage;
     next = uint32_t((std::max(end, volume->files) - volume->files + kPage - 1) / kPage) + 1;
-    if (files.empty() && !hal::VspecOn())
-        return;
-    std::vector<std::vector<uint8_t>> before = volume->pages;
+    std::vector<std::vector<uint8_t>> before = volume->pages; // (with no mods and Z-tune off too: the Ultracam's page, and Spec II's
+                                                              // cars kept in specii_cars.bin for a save that has one)
     std::vector<Patch> data;
     std::vector<std::string> names;
     std::vector<size_t> pageOf;
@@ -788,6 +787,7 @@ void PlaceFiles()
         hal::ModEventsStart(); // (first: Spec II's files make the tables, and its own races and the Synthesizer's must be in them)
     const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :
         std::vector<std::pair<std::string, std::string>>{};
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> keptCars = hal::VspecSpecIICachedFiles(); // (none with the image)
     guard.lock();
     unsigned carFiles = 0;
     for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
@@ -812,6 +812,14 @@ void PlaceFiles()
     }
     if (!specIICars.empty())
         Log("Spec II image: %u files for its cars", carFiles);
+    for (auto& [path, d] : keptCars) // without the image: its cars' files from specii_cars.bin (vspec.cpp), for saves with them
+    {
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/");
+        if (g_added.count(Lower(path)) || (!own && known.count(Lower(path))) || d.empty())
+            continue;
+        const size_t bytes = d.size();
+        AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
+    }
     if (wanted.empty() && own.empty())
         return;
     for (const auto& [path, w] : wanted)

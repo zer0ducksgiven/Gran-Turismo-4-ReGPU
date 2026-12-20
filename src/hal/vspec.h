@@ -34,6 +34,8 @@ bool VspecNames(const char* table, std::map<std::string, uint32_t>& names);
 bool VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // Spec II's cars' files (the user's image): { the path the game asks for, the path in the image }
 std::vector<std::pair<std::string, std::string>> VspecSpecIIFiles();
+// Spec II's cars' files from specii_cars.bin when the image is not there (none when it is)
+std::vector<std::pair<std::string, std::vector<uint8_t>>> VspecSpecIICachedFiles();
 // The key a new row of that name gets
 // Spec II's events the disc has not, from the user's own image (vspec.cpp): a series of mod events' kind each, its hall's list,
 // the code the list gets (series_0000, or series_0500 for a championship of five), and each race's opponents (ENEMY_CARS keys)
