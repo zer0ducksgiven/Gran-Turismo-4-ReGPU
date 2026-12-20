@@ -28,6 +28,22 @@ int main()
     b = {};
     assert(weak.expired() && recycled.data() == payload);
 
+    // Interleaved borrows from two sources must not duplicate inputs or double-count retained bytes.
+    {
+        hal::Bytes ba, bb;
+        ba.resize(1024);
+        bb.resize(2048);
+        hal::GsSource sa{ba, {}, nullptr}, sb{bb, {}, nullptr};
+        assert(sa.Buffer().data() == ba.data() && sa.Buffer().size() == 1024);
+        hal::BackChunk c;
+        c.Keep(sa);
+        c.Keep(sb);
+        c.Keep(sa);
+        c.Keep(sb);
+        assert(c.inputs.size() == 2 && c.Weight() == 3072);
+        assert(sa.Buffer().size() == 1024 && sb.Buffer().size() == 2048);
+    }
+
     uint32_t pixels[] = {99, 1, 2, 3, 99, 4, 5, 6};
     uint8_t dst[32]{};
     assert(!hal::CopyReadbackRows(dst, 1, pixels + 1, 4, 3, 2));

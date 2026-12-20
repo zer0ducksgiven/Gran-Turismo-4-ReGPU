@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "hal/bytes.h"
+#include "hal/ring_queue.h"
 #include "hal/dmac.h"
 #include "hal/dma_decode.h"
 #include "hal/gs.h"
@@ -163,7 +164,7 @@ struct GsQueue
 {
     std::mutex m;
     std::condition_variable work, space, idle;
-    std::deque<Bytes> chunks;
+    std::vector<Bytes> chunks;
     size_t chunkBytes = 0;
     Bytes buf;
     std::vector<Bytes> spare;
@@ -183,10 +184,40 @@ struct GsQueue
         return b;
     }
 } g_gsq;
-std::atomic<size_t> g_spareCap{ 8 }; // (GT4_VU_WORKERS: more, the workers' stages come back through it)
+std::atomic<size_t> g_spareCap{ 32 }; // (GT4_VU_WORKERS: more, the workers' stages come back through it)
 constexpr size_t kQueueLimit = 48u << 20; // the GS thread takes it all at once: room for a picture or two of bursts (16 MB held the VIF1 thread back a tenth of its time in the high frame rate loop)
 
-void RunRecords(Bytes& batch)
+void RecycleVuBuf(Bytes& bytes)
+{
+    // Called by the last BackChunk reader, outside queue locks.
+    std::lock_guard lock(g_gsq.m);
+    if (bytes.capacity() && g_gsq.vuSpare.size() < 32)
+    {
+        bytes.clear();
+        g_gsq.vuSpare.push_back(std::move(bytes));
+    }
+}
+
+hal::GsSource* FindHeldSource(std::vector<hal::GsSource>& heldSources, size_t& hint, const uint8_t* ptr)
+{
+    const size_t n = heldSources.size();
+    if (!n)
+        return nullptr;
+    for (size_t k = 0; k < n; k++)
+    {
+        const size_t idx = (hint + k) % n;
+        const Bytes& b = heldSources[idx].Buffer();
+        const uint8_t* base = b.data();
+        if (ptr >= base && ptr < base + b.size())
+        {
+            hint = idx;
+            return &heldSources[idx];
+        }
+    }
+    return nullptr;
+}
+
+void RunRecords(Bytes& batch, std::vector<hal::GsSource>& heldSources, size_t& heldHint)
 {
     if (batch.empty())
         return;
@@ -194,7 +225,7 @@ void RunRecords(Bytes& batch)
     hal::GsSource source{batch, {}, [](Bytes& bytes) {
         // Called by the last reader, outside the queue locks.
         std::lock_guard lock(g_gsq.m);
-        if (g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
+        if (bytes.capacity() && g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
         {
             bytes.clear();
             g_gsq.spare.push_back(std::move(bytes));
@@ -208,15 +239,21 @@ void RunRecords(Bytes& batch)
         memcpy(&kind, p, 4);
         memcpy(&qwc, p + 4, 4);
         const uint8_t* data = p + 16;
-        auto* input = borrow && !(kind & kRecRef) ? &source : nullptr;
+        hal::GsSource* input = nullptr;
         if (kind & kRecRef)
         {
             memcpy(&data, p + 16, sizeof data);
             kind &= ~kRecRef;
             p += 32;
+            if (borrow)
+                input = FindHeldSource(heldSources, heldHint, data);
         }
         else
+        {
             p = data + size_t(qwc) * 16;
+            if (borrow)
+                input = &source;
+        }
         if (kind == kRecEndFrame || kind == kRecPresentTick || kind == kRecPresentMid)
         {
             uint64_t priv[4];
@@ -309,7 +346,7 @@ DWORD WINAPI GsThread(void*)
             hal::arch::Enabled("GT4_ARCH_DEPS"), hal::arch::Enabled("GT4_ARCH_SCHED"),
             hal::arch::Enabled("GT4_ARCH_WORKERS"), hal::arch::Enabled("GT4_ARCH_WAKE"),
             hal::arch::Enabled("GT4_ARCH_EEWAIT"), hal::arch::Enabled("GT4_ARCH_PACE"));
-    std::deque<Bytes> local;
+    std::vector<Bytes> local;
     std::vector<Bytes> held;
     std::vector<std::shared_ptr<Bytes>> sheld;
     Bytes tail;
@@ -334,7 +371,7 @@ DWORD WINAPI GsThread(void*)
                     b.clear(), g_gsq.spare.push_back(std::move(b));
             local.clear();
             for (Bytes& b : held) // (the VU1 thread's ring buffers: its records here have all run)
-                if (g_gsq.vuSpare.size() < 4)
+                if (b.capacity() && g_gsq.vuSpare.size() < 32)
                     b.clear(), g_gsq.vuSpare.push_back(std::move(b));
             held.clear();
             sheld.clear();
@@ -356,9 +393,18 @@ DWORD WINAPI GsThread(void*)
             g_gsq.busy = true;
             g_gsq.space.notify_all();
         }
+        std::vector<hal::GsSource> heldSources;
+        if (!held.empty())
+        {
+            heldSources.reserve(held.size());
+            for (Bytes& b : held)
+                heldSources.push_back({ b, {}, RecycleVuBuf });
+        }
+        size_t heldHint = 0;
         for (Bytes& b : local)
-            RunRecords(b);
-        RunRecords(tail);
+            RunRecords(b, heldSources, heldHint);
+        RunRecords(tail, heldSources, heldHint);
+        heldSources.clear();
         hal::GsFlushFront();
     }
 }
@@ -422,6 +468,8 @@ void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
 {
     if (t_vuThread)
     {
+        if (g_vuStage.capacity() == 0)
+            g_vuStage.reserve(kStage + (64u << 10));
         const size_t at = g_vuStage.size();
         g_vuStage.resize(at + 16 + size_t(qwc) * 16);
         uint8_t* r = g_vuStage.data() + at;
@@ -504,7 +552,7 @@ struct VuRing
     // a walker's batches handed over while `buf` still held records: in order after it, each taken in
     // turn (appended to `buf` they were copied once more, some 470 MB a second in a race at 144 FPS).
     // `buf` is empty only with these empty too.
-    std::deque<Bytes> more;
+    hal::RingQueue<Bytes> more;
     size_t moreBytes = 0;
     std::vector<Bytes> spare; // emptied buffers for the walker's next batch (no growing from nothing)
     bool busy = false, started = false, waiting = false;
@@ -571,7 +619,11 @@ void RingKick()
         g_vr.space.wait(lock, [] { return g_vr.Queued() < kRingLimit; });
     }
     if (g_vr.buf.empty())
+    {
         std::swap(g_vr.buf, t_ring);
+        if (!t_ring.capacity() && !g_vr.spare.empty())
+            t_ring = std::move(g_vr.spare.back()), g_vr.spare.pop_back();
+    }
     else
     {
         if (g_ringStats)
@@ -591,6 +643,8 @@ void RingPush(uint32_t type, uint32_t a, uint32_t b, uint64_t tag, const void* d
 {
     if (t_ringLazy)
     {
+        if (t_ring.capacity() == 0)
+            t_ring.reserve(kRingBatch + (16u << 10));
         RingRecord(t_ring, type, a, b, tag, data, bytes);
         if (t_ring.size() >= kRingBatch)
             RingKick();
@@ -647,6 +701,8 @@ void RunVuRecords(const uint8_t* p, const uint8_t* end, bool& referenced)
         {
             // PATH2/PATH3 data stays where it is (no copy: a fifth of this thread in races)
             // (a record of its own: header with the data's size, then the pointer)
+            if (g_vuStage.capacity() == 0)
+                g_vuStage.reserve(kStage + (64u << 10));
             const size_t at = g_vuStage.size();
             g_vuStage.resize(at + 32);
             uint8_t* r = g_vuStage.data() + at;
@@ -961,7 +1017,7 @@ DWORD WINAPI VuThread(void*)
             std::swap(local, g_vr.buf);
             if (!g_vr.more.empty())
             {
-                if (g_vr.buf.capacity() && g_vr.spare.size() < 4)
+                if (g_vr.buf.capacity() && g_vr.spare.size() < 32)
                     g_vr.spare.push_back(std::move(g_vr.buf));
                 g_vr.buf = std::move(g_vr.more.front());
                 g_vr.more.pop_front();
@@ -1281,10 +1337,15 @@ void Vif1BatchStart(uint32_t entry) { g_batchEntry = entry, g_batchRef = g_refAd
 // A shape drawn natively, in PATH1's order (src/native/shape.cpp)
 void GifShape(const native::ShapeDraw& s)
 {
-    uint64_t key = 0x9E3779B97F4A7C15ull;
-    for (const uint64_t x : { uint64_t(g_batchEntry), uint64_t(g_batchRef), uint64_t(g_batchRefQwc), uint64_t(g_kickOrd++) })
-        key = (key ^ x) * 0xFF51AFD7ED558CCDull, key ^= key >> 29;
-    Queue(kRecShape, reinterpret_cast<const uint8_t*>(&s), uint32_t(sizeof s / 16), true, key | 1);
+    uint64_t key = 1;
+    if (hal::GsNeedsBatchIds())
+    {
+        key = 0x9E3779B97F4A7C15ull;
+        for (const uint64_t x : { uint64_t(g_batchEntry), uint64_t(g_batchRef), uint64_t(g_batchRefQwc), uint64_t(g_kickOrd++) })
+            key = (key ^ x) * 0xFF51AFD7ED558CCDull, key ^= key >> 29;
+        key |= 1;
+    }
+    Queue(kRecShape, reinterpret_cast<const uint8_t*>(&s), uint32_t(sizeof s / 16), true, key);
 }
 // GT4's colour curves: one VU1 program (7AA) sends the whole picture through them in 70 tiles of 56 sprites, a packet each,
 // the same ones picture after picture. The renderer does it in the pass that puts the scene into the display buffer
@@ -1435,9 +1496,14 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
         if (eop)
             break;
     }
-    uint64_t key = 0x9E3779B97F4A7C15ull;
-    for (const uint64_t x : { uint64_t(g_batchEntry), uint64_t(g_batchRef), uint64_t(g_batchRefQwc), uint64_t(g_kickOrd++) })
-        key = (key ^ x) * 0xFF51AFD7ED558CCDull, key ^= key >> 29;
+    uint64_t key = 1;
+    if (hal::GsNeedsBatchIds())
+    {
+        key = 0x9E3779B97F4A7C15ull;
+        for (const uint64_t x : { uint64_t(g_batchEntry), uint64_t(g_batchRef), uint64_t(g_batchRefQwc), uint64_t(g_kickOrd++) })
+            key = (key ^ x) * 0xFF51AFD7ED558CCDull, key ^= key >> 29;
+        key |= 1;
+    }
     const uint32_t q0 = qaddr & 0x3FF, first = std::min<uint32_t>(n, 0x400 - q0);
     auto fill = [&](uint8_t* d) {
         memcpy(d, mem + size_t(q0) * 16, size_t(first) * 16);
@@ -1448,7 +1514,7 @@ void GifPath1(const uint8_t* mem, uint32_t qaddr)
         // (not the VU1 thread: through it, in order)
         uint8_t copy[0x400 * 16];
         fill(copy);
-        Queue(kRecPath1, copy, n, true, key | 1);
+        Queue(kRecPath1, copy, n, true, key);
     }
     else if (TileRun& t = t_tiles; t.on)
     {

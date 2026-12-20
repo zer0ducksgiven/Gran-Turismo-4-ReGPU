@@ -14,6 +14,7 @@
 #include "hal/texpack.h"
 #include "hal/gs.h"
 #include "hal/triple.h"
+#include "hal/ultrawide.h"
 #include "host/xr.h"
 #include "hal/gs_mem.h"
 #include "hal/gs_upload.h"
@@ -42,6 +43,8 @@
 #include <windows.h>
 
 #include "hal/bytes.h"
+#include "hal/flat_counter.h"
+#include "hal/ring_queue.h"
 #include "hal/gs_source.h"
 #include "hal/gs_dependencies.h"
 #include "hal/gif.h"
@@ -438,10 +441,9 @@ bool MemTexture(hal::GsPrim& p)
             if (c.key == key)
                 e = &c;
         bool valid = e != nullptr;
-        // (its pages a 32-bit half at a time: 64-bit shifts by a variable are library calls here)
-        for (uint32_t w = 0; valid && e->checked != g_uploadCount + 1 && w < 16; w++)
-            for (uint32_t m = w & 1 ? uint32_t(e->pages[w >> 1] >> 32) : uint32_t(e->pages[w >> 1]); m; m &= m - 1)
-                if (g_pageStamp[w * 32 + uint32_t(std::countr_zero(m))] >= e->stamp) { valid = false; break; }
+        for (uint32_t w = 0; valid && e->checked != g_uploadCount + 1 && w < 8; w++)
+            for (uint64_t m = e->pages[w]; m; m &= m - 1)
+                if (g_pageStamp[w * 64 + uint32_t(std::countr_zero(m))] >= e->stamp) { valid = false; break; }
         if (!valid)
         {
             if (!e)
@@ -505,7 +507,7 @@ struct BackQueue
 {
     std::mutex m;
     std::condition_variable work, space, idle;
-    std::deque<hal::BackChunk> chunks;
+    hal::RingQueue<hal::BackChunk> chunks;
     std::vector<hal::Bytes> spare;
     size_t bytes = 0;
     std::atomic<uint32_t> queued{ 0 }; // bytes, to look at without the lock (WatchFor)
@@ -538,7 +540,8 @@ uint8_t* OutRecord(uint32_t type, uint32_t bytes)
 
 uint64_t g_batch = 0;     // GsBatch: the key, made unique within the frame by its occurrence
 uint32_t g_batchVtx = 0;  // vertices kicked in this batch so far (drawing or not: ADC culls keep the count)
-std::unordered_map<uint64_t, uint32_t> g_batchSeen; // keys seen this frame, how often
+hal::FlatCounter g_batchSeen; // keys seen this frame, how often
+alignas(64) std::atomic<bool> g_trackBatch{ true }; // unique IDs needed only for interpolation, ultrawide, VR, or batch logs
 
 // A copy of a fixed number of bytes (a multiple of 8) in 16-byte moves: memcpy of a primitive was a
 // rep movs here, with its start-up cost on every primitive
@@ -818,7 +821,7 @@ struct DecodePool
 
 // The back thread's part of a drawing kick: the primitive into the frame being built, its texture
 // as local memory holds it now, the pages it draws into
-void BackPrim(const hal::GsPrim& src);
+void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex = 0);
 // A local -> local transfer (TRXDIR 2): from a frame buffer the renderer drew, a copy primitive
 // (hal::GsPrim::LocalCopy) between its targets in draw order; from local memory, here
 void LocalCopy(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
@@ -925,7 +928,7 @@ void FrameIntoDepth(const hal::GsPrim& src)
 }
 #endif
 
-void BackPrim(const hal::GsPrim& src)
+void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
 {
 #if GT4_SPECII
     // (another of the strips keeps the run going; anything else draws after the waiting depth sprites)
@@ -934,6 +937,8 @@ void BackPrim(const hal::GsPrim& src)
 #endif
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
     CopyFixed<sizeof p>(&p, &src);
+    if (p.type == native::kPrimShape)
+        p.shapeIndex = shapeIndex;
     PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
@@ -1001,10 +1006,9 @@ void BackPrim(const hal::GsPrim& src)
         TexEntry& e = g_texCache[key];
         bool valid = e.stamp != 0;
         // no upload since the last check: still valid (most primitives in a row share a texture)
-        // (its pages a 32-bit half at a time: 64-bit shifts by a variable are library calls here)
-        for (uint32_t w = 0; valid && e.checked != g_uploadCount + 1 && w < 16; w++)
-            for (uint32_t m = w & 1 ? uint32_t(e.pages[w >> 1] >> 32) : uint32_t(e.pages[w >> 1]); m; m &= m - 1)
-                if (g_pageStamp[w * 32 + uint32_t(std::countr_zero(m))] >= e.stamp) { valid = false; break; }
+        for (uint32_t w = 0; valid && e.checked != g_uploadCount + 1 && w < 8; w++)
+            for (uint64_t m = e.pages[w]; m; m &= m - 1)
+                if (g_pageStamp[w * 64 + uint32_t(std::countr_zero(m))] >= e.stamp) { valid = false; break; }
         e.checked = g_uploadCount + 1;
         if (!valid)
         {
@@ -1038,10 +1042,10 @@ void BackPrim(const hal::GsPrim& src)
             // (the marked pages in ascending order, found a 32-bit half at a time: testing all 512
             // bits with 64-bit shifts was most of this in races)
             uint64_t h = key * 0x9E3779B97F4A7C15ull;
-            for (uint32_t w = 0; w < 16; w++)
-                for (uint32_t m = w & 1 ? uint32_t(e.pages[w >> 1] >> 32) : uint32_t(e.pages[w >> 1]); m; m &= m - 1)
+            for (uint32_t w = 0; w < 8; w++)
+                for (uint64_t m = e.pages[w]; m; m &= m - 1)
                 {
-                    const uint32_t pg = w * 32 + uint32_t(std::countr_zero(m));
+                    const uint32_t pg = w * 64 + uint32_t(std::countr_zero(m));
                     // (each page's own hash, kept until an upload changes it: several textures lie in one page)
                     if (g_pageIdAt[pg] != g_pageStamp[pg] + 1)
                         Settle(pg), g_pageIdAt[pg] = g_pageStamp[pg] + 1, g_pageId[pg] = PageHash(uint64_t(pg), g_mem + size_t(pg) * 8192);
@@ -1057,9 +1061,9 @@ void BackPrim(const hal::GsPrim& src)
             if (!known.second)
             {
                 auto t = std::make_shared<hal::GsTexture>();
-                for (uint32_t w = 0; w < 16; w++)
-                    for (uint32_t m = w & 1 ? uint32_t(e.pages[w >> 1] >> 32) : uint32_t(e.pages[w >> 1]); m; m &= m - 1)
-                        Settle(w * 32 + uint32_t(std::countr_zero(m)));
+                for (uint32_t w = 0; w < 8; w++)
+                    for (uint64_t m = e.pages[w]; m; m &= m - 1)
+                        Settle(w * 64 + uint32_t(std::countr_zero(m)));
                 // (a texture pack's name is looked up by the content hash at once: decoded here)
                 if (!noContent && !hal::PackOn() && g_decode.Hand(g_mem, e.pages, p.tex0, p.texa, npal ? pal : nullptr, hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)), t))
                     known.first = std::move(t);
@@ -1932,9 +1936,40 @@ std::condition_variable g_syncCv;
 std::chrono::steady_clock::time_point g_lastTake{}; // when the renderer last took a frame (none running: nothing to wait for)
 std::chrono::steady_clock::time_point g_rendererAlive{}; // when the renderer, still starting, last said so (GsRendererAlive)
 void FinishBuilding(std::unique_lock<std::mutex>& lock);
-// The primitive arrays are some 12 MB a frame: allocated anew, each frame's first touch of every
-// page faulted (a fresh zero page from the system), on the GS thread. They go round instead.
+// The primitive, shape and texture arrays go round instead of being allocated and page-faulted anew every frame.
 std::vector<std::vector<hal::GsPrim>> g_primPool;
+std::vector<std::vector<native::ShapeDraw>> g_shapePool;
+std::vector<std::vector<std::shared_ptr<const hal::GsTexture>>> g_texVecPool;
+
+// Persistent worker for freeing evicted textures outside g_mutex (avoids spawning an OS thread per trim).
+void FreeTexturesLater(std::vector<std::shared_ptr<hal::GsTexture>>&& dead)
+{
+    static std::mutex m;
+    static std::condition_variable cv;
+    static std::vector<std::shared_ptr<hal::GsTexture>> pile;
+    static const bool started = [] {
+        std::thread([] {
+            SetThreadDescription(GetCurrentThread(), L"gt4 tex free");
+            for (;;)
+            {
+                std::vector<std::shared_ptr<hal::GsTexture>> mine;
+                {
+                    std::unique_lock lock(m);
+                    cv.wait(lock, [] { return !pile.empty(); });
+                    mine.swap(pile);
+                }
+                mine.clear();
+            }
+        }).detach();
+        return true;
+    }();
+    (void)started;
+    {
+        std::lock_guard lock(m);
+        pile.insert(pile.end(), std::make_move_iterator(dead.begin()), std::make_move_iterator(dead.end()));
+    }
+    cv.notify_one();
+}
 
 // A readback of a frame buffer the frame being built draws into: that frame goes to the renderer
 // early (shown with the last VBLANK's display registers) and this waits until it has been drawn
@@ -1982,6 +2017,7 @@ double FrameSeconds() { return double(g_frameTicks) / 59.94; }
 // VBLANK, on the GS thread in order with the GIF data: PMODE, SMODE2, DISPFB2, DISPLAY2 as they
 // were at the VBLANK
 void GsShape(const uint8_t* shape, GsSource* source) { KickShape(shape, source); }
+bool GsNeedsBatchIds() { return g_trackBatch.load(std::memory_order_relaxed); }
 void GsBatch(uint64_t key)
 {
     g_batchVtx = 0;
@@ -1990,7 +2026,12 @@ void GsBatch(uint64_t key)
         g_batch = 0;
         return;
     }
-    const uint32_t n = g_batchSeen[key]++;
+    if (!g_trackBatch.load(std::memory_order_relaxed))
+    {
+        g_batch = 1;
+        return;
+    }
+    const uint32_t n = g_batchSeen.PostIncrement(key);
     g_batch = n ? (key ^ (uint64_t(n) * 0x9E3779B97F4A7C15ull)) | 1 : key;
 }
 
@@ -2000,7 +2041,12 @@ extern "C" uint64_t gt4_free_closed(void); // a Tick/Mid picture closed (gt4_rac
 extern "C" int GT4_GAME_ABI gt4_race_free(void);
 void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose)
 {
-    g_batchSeen.clear();
+    g_batchSeen.Clear();
+    static const bool batchLog = getenv("GT4_INTERP_STATS") != nullptr || getenv("GT4_PRIMLOG") != nullptr;
+    uint32_t ow = 0, oh = 0;
+    PresenterOutputSize(ow, oh);
+    const bool needBatch = batchLog || GetSettings().frameInterpolation || UltrawideSqueeze(ow, oh) < 1.0f || MultiviewVr();
+    g_trackBatch.store(needBatch, std::memory_order_relaxed);
     CloseRec c{};
     memcpy(c.priv, priv, sizeof c.priv);
     c.presentAt = presentAt;
@@ -2085,14 +2131,12 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 break;
             }
             BackTimed timed(2);
-            GsPrim q;
-            CopyFixed<sizeof q>(&q, prim);
-            q.shapeIndex = uint32_t(g_building.shapes.size());
+            const uint32_t shapeIdx = uint32_t(g_building.shapes.size());
             const uint8_t* shape = d;
             if (borrowed)
                 memcpy(&shape, d, sizeof shape);
             memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
-            BackPrim(q);
+            BackPrim(*prim, shapeIdx);
             break;
         }
         case kBkTiles:
@@ -2423,20 +2467,25 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size(), shapes = g_done.shapes.size();
     g_building = {};
     g_frameWrites.Reset();
-    if (!g_primPool.empty())
-    {
-        // the roomiest (a smaller one would be grown again, a copy of everything in it)
+    auto takeRoomiest = [](auto& pool, auto& dst) {
+        if (pool.empty())
+            return;
         size_t best = 0;
-        for (size_t k = 1; k < g_primPool.size(); k++)
-            if (g_primPool[k].capacity() > g_primPool[best].capacity())
+        for (size_t k = 1; k < pool.size(); k++)
+            if (pool[k].capacity() > pool[best].capacity())
                 best = k;
-        g_building.prims = std::move(g_primPool[best]);
-        g_primPool.erase(g_primPool.begin() + ptrdiff_t(best));
-    }
+        dst = std::move(pool[best]);
+        pool.erase(pool.begin() + ptrdiff_t(best));
+    };
+    takeRoomiest(g_primPool, g_building.prims);
+    takeRoomiest(g_shapePool, g_building.shapes);
+    takeRoomiest(g_texVecPool, g_building.textures);
     if (g_building.prims.capacity() < prims + prims / 4)
         g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
-    g_building.textures.reserve(textures + textures / 4);
-    g_building.shapes.reserve(shapes + shapes / 4);
+    if (g_building.textures.capacity() < textures + textures / 4)
+        g_building.textures.reserve(textures + textures / 4);
+    if (g_building.shapes.capacity() < shapes + shapes / 4)
+        g_building.shapes.reserve(shapes + shapes / 4);
     g_buildSerial++;
     // Over their limits the caches lose what has gone unused longest, not everything: clearing
     // them made the next frame decode and hash every texture in use again. In a race some ~2 MB
@@ -2482,7 +2531,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
         // the GS thread a trim, every second or two in a race: let go on a thread of their own (held by frames in flight,
         // they go with those instead).
         if (!gone.empty())
-            std::thread([g = std::move(gone)]() mutable { g.clear(); }).detach();
+            FreeTexturesLater(std::move(gone));
         static unsigned n = 0;
         static const bool hitch = getenv("GT4_HITCH") != nullptr;
         if (++n <= 20 || (hitch && n % 50 == 0))
@@ -2510,12 +2559,16 @@ void GsRecycle(GsFrame& done)
         native::RetireMeshes(done.shapes.back().ticket);
     g_rendering.store(0, std::memory_order_relaxed);
     hal::EeWake(); // (FreeOnTheWay fell: gt4_race_free_wait)
-    if (done.prims.capacity() == 0)
+    done.prims.clear(), done.tileSets.clear(), done.shapes.clear(), done.textures.clear();
+    if (done.prims.capacity() == 0 && done.shapes.capacity() == 0 && done.textures.capacity() == 0)
         return;
-    done.prims.clear(), done.tileSets.clear();
     std::lock_guard lock(g_mutex);
-    if (g_primPool.size() < 3)
+    if (done.prims.capacity() && g_primPool.size() < 3)
         g_primPool.push_back(std::move(done.prims));
+    if (done.shapes.capacity() && g_shapePool.size() < 3)
+        g_shapePool.push_back(std::move(done.shapes));
+    if (done.textures.capacity() && g_texVecPool.size() < 3)
+        g_texVecPool.push_back(std::move(done.textures));
 }
 
 void GsRendererAlive()

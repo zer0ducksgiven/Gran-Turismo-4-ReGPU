@@ -1,18 +1,21 @@
 #pragma once
 #include "hal/bytes.h"
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 namespace hal
 {
-// Only borrow records stored inline in an immutable GIF batch. A kRecRef
-// points into a different buffer whose lifetime ends at the GS front end.
+// Borrow records from an immutable GIF or held VU1 ring batch. The first borrow moves
+// the backing Bytes into a refcounted Owned block whose destructor recycles the buffer.
 struct GsSource
 {
     Bytes& batch;
     std::shared_ptr<const Bytes> owner;
     using Recycle = void (*)(Bytes&);
     Recycle recycle = nullptr;
+
+    const Bytes& Buffer() const { return owner ? *owner : batch; }
 
     struct Owned : Bytes
     {
@@ -34,7 +37,7 @@ struct BackChunk
     {
         if (!src.owner)
             src.owner = std::make_shared<GsSource::Owned>(std::move(src.batch), src.recycle);
-        if (inputs.empty() || inputs.back() != src.owner)
+        if (std::find(inputs.begin(), inputs.end(), src.owner) == inputs.end())
         {
             retained += src.owner->size();
             inputs.push_back(src.owner);

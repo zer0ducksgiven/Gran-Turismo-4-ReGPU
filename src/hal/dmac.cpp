@@ -295,6 +295,8 @@ void RunChannelLocked(int ch)
             Deliver(ch, Source(Reg(base + MADR), false), Reg(base + QWC) & 0xFFFF);
             Reg(base + QWC) = 0;
         }
+        int refDone = 0;
+        const bool trackBatch = (ch == 1) && hal::GsNeedsBatchIds();
         if (ch == 1)
             CollectRefs(tadr, sp, (chcr >> 7) & 1), hal::Vif1Chain(true);
         for (int guard = 0; guard < 1 << 20; guard++)
@@ -321,7 +323,7 @@ void RunChannelLocked(int ch)
 #endif
             bool end = false;
             const bool isRef = id == 0 || id == 3 || id == 4;
-            if (ch == 1 && isRef)
+            if (trackBatch && isRef)
                 hal::Vif1RefSource(addr, qwc); // a model's data: the identity of the VU1 batches it feeds
             switch (id)
             {
@@ -345,7 +347,7 @@ void RunChannelLocked(int ch)
             case 7: Deliver(ch, tagp + 16, qwc); end = true; break;                          // end
             }
             if (ch == 1 && isRef)
-                g_refDone.fetch_add(1, std::memory_order_release);
+                g_refDone.store(++refDone, std::memory_order_release);
             if (end || (irq && ((chcr >> 7) & 1)))
             {
                 atIrq = ch == 1 && !end;

@@ -187,6 +187,7 @@ void GsFlushFront(); // the GS thread's records so far go to the back thread (sr
 void GsBackDrain();  // waits until the back thread has processed everything flushed
 void GsShape(const uint8_t* shape, GsSource* source); // GS thread: a native::ShapeDraw, drawn with the registers as they are
 void GsBatch(uint64_t key); // GS thread: the packets that follow come from this VU1 batch (0: none)
+bool GsNeedsBatchIds(); // whether unique per-batch IDs are needed (interpolation, ultrawide, VR, diagnostics)
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
 }

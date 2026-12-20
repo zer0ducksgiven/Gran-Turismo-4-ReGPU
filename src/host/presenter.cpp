@@ -31,6 +31,7 @@
 #include "hal/triple.h"
 #include "hal/gs.h"
 #include "hal/arch_opt.h"
+#include "hal/ring_queue.h"
 #include "host/take_pace.h"
 #include "xr.h"
 
@@ -338,7 +339,7 @@ void Check(HRESULT hr, const char* what)
 struct QueueOp { ID3D12CommandList* list; UINT64 signal; bool present; UINT flags; };
 std::mutex g_presentMutex;
 std::condition_variable g_presentWake, g_presentDone;
-std::deque<QueueOp> g_queueOps;  // (the one being done is still in)
+hal::RingQueue<QueueOp> g_queueOps;  // (the one being done is still in)
 unsigned g_presentsLeft = 0;
 void PresentThread()
 {

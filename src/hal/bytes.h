@@ -40,9 +40,14 @@ public:
     {
         if (n <= cap_)
             return;
-        void* q = realloc(p_, n);
+        // Allocate and copy only the live bytes with the executable's own SIMD memcpy: under Wine,
+        // ntdll's HeapReAlloc moves blocks one byte at a time (and realloc copies unused capacity).
+        void* q = malloc(n);
         if (!q)
             throw std::bad_alloc();
+        if (size_)
+            memcpy(q, p_, size_);
+        free(p_);
         p_ = static_cast<uint8_t*>(q), cap_ = n;
     }
     // the new bytes are left as they are: the caller writes them
