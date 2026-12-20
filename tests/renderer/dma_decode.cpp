@@ -7,7 +7,7 @@ int main()
 {
     using namespace hal;
     static_assert(arch::ForCores(0).watchUs == 200);
-    static_assert(arch::ForCores(2).inlineVu && !arch::ForCores(4).inlineVu);
+    static_assert(arch::ForCores(2).textureWorkerLimit == 0 && arch::ForCores(4).textureWorkerLimit == 1);
     static_assert(arch::ForCores(4).spins < arch::ForCores(8).spins);
 
     // Empty tag, odd REGLIST, PACKED A+D with NREG=0, both IMAGE modes.
@@ -32,6 +32,7 @@ int main()
         assert(images == (split == 23 || split == 24 ? 3u : 2u));
     }
     UnpackPlan plan;
+    uint32_t buffer[1025]{};
     for (unsigned cl : {0, 1, 3, 255})
         for (unsigned wl : {0, 1, 5, 255})
             for (unsigned format = 0; format < 16; ++format)
@@ -41,7 +42,26 @@ int main()
                     for (unsigned i = 0; i < (n ? n : 256); ++i)
                         elements += i % (wl ? wl : 1) < cl;
                     const unsigned bits = format == 15 ? 16 : (format / 4 + 1) * (32 >> (format % 4));
-                    for (int repeat = 0; repeat < 2; ++repeat)
-                        assert(plan.Lookup(format, n, cl, wl) == (elements * bits + 31) / 32);
+                    const unsigned words = (elements * bits + 31) / 32;
+                    buffer[0] = ((0x60u + format) << 24) | (n << 16);
+                    for (unsigned repeat = 0; repeat < 2; ++repeat)
+                    {
+                        unsigned calls = 0;
+                        buffer[1] = repeat;
+                        auto issue = [&](uint32_t code, const uint32_t* payload, uint32_t size) {
+                            assert(code == buffer[0] && size == words && *payload == repeat);
+                            ++calls;
+                        };
+                        const unsigned used = plan.Execute(buffer, words + 1, (wl << 8) | cl, issue);
+                        assert(used == (words ? words + 1 : 0) && calls == unsigned(words != 0));
+                        assert(!plan.Execute(buffer, words, (wl << 8) | cl, issue));
+                    }
                 }
+    uint32_t sequence[] = {0x60010000, 13, 0x60018001, 14, 0xE0010000, 15};
+    unsigned next = 13;
+    auto issue = [&](uint32_t, const uint32_t* p, uint32_t size) { assert(size == 1 && *p == next++); };
+    assert(plan.Execute(sequence, 6, 0x0101, issue) == 4 && next == 15);
+    sequence[2] = 0x01001010;
+    next = 13;
+    assert(plan.Execute(sequence, 6, 0x0101, issue) == 2 && next == 14);
 }

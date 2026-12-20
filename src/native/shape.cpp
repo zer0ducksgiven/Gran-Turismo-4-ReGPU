@@ -14,6 +14,7 @@
 #include "host/log.h"
 #include "host/settings.h"
 #include "native/shape_decode.h"
+#include "native/geometry_cache.h"
 
 namespace hal { void GifShape(const native::ShapeDraw& s); } // src/hal/gif.cpp
 
@@ -62,7 +63,7 @@ struct Hash
 };
 
 // the mesh in the ring: found, or put there
-const Mesh* MeshFor(const uint8_t* mem, const ShapeCall& c)
+const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
 {
     const __m128i xyz = _mm_set_epi32(0, -1, -1, -1);
     const auto q = [&](uint32_t a) { return _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, a))); };
@@ -143,6 +144,38 @@ const Mesh* MeshFor(const uint8_t* mem, const ShapeCall& c)
             x[0] = uint16_t(v - 2 + (i & 1)), x[1] = uint16_t(v - 1 - (i & 1)), x[2] = v;
         }
     return &m;
+}
+
+const Mesh* MeshFor(const uint8_t* mem, const ShapeCall& c)
+{
+    static const bool cache = hal::arch::Enabled("GT4_ARCH_GEOMETRY") &&
+                              !(getenv("GT4_VU_WORKERS") && atoi(getenv("GT4_VU_WORKERS")) > 1);
+    if (!cache || !GeometrySnapshot::Fits(c))
+        return LookupMesh(mem, c);
+    // Single native VU producer, as for g_mesh. A slot can be reused
+    // before its old bytes leave the ring, so check both generations.
+    struct Slot
+    {
+        GeometrySnapshot saved;
+        const Mesh* mesh = nullptr;
+        uint64_t at = 0;
+    };
+    static auto* slots = new Slot[1024];
+    uint32_t first, last;
+    memcpy(&first, Q(mem, c.top), 4);
+    memcpy(&last, Q(mem, c.top + c.verts - 1) + 4, 4);
+    Slot& slot = slots[((first ^ (last * 31) ^ c.verts) * 0x9E3779B9u) >> 22];
+    const Mesh* m = slot.mesh;
+    if (m && m->used && m->at == slot.at && g_window.Live(m->at) && slot.saved.Matches(mem, c))
+        return m;
+    m = LookupMesh(mem, c);
+    if (m)
+    {
+        slot.saved.Capture(mem, c);
+        slot.mesh = m;
+        slot.at = m->at;
+    }
+    return m;
 }
 
 // flat shading (PRIM.IIP 0) takes each triangle's last vertex's colour: the same when there is only one

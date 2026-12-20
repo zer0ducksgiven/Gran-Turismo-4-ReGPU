@@ -31,6 +31,7 @@
 #include "hal/dmac.h"
 #include "hal/dma_decode.h"
 #include "hal/gs.h"
+#include "hal/gs_source.h"
 #include "hal/kernel.h"
 #include "hal/vu1.h"
 #include "host/log.h"
@@ -64,7 +65,7 @@ void Packed(int reg, const uint8_t* q)
 
 // Feed `qwc` quadwords of GIF data into a path.
 // toEop: stop after the packet with EOP (an XGKICK's copy, which holds exactly that)
-void GifData(GifState& s, const uint8_t* data, uint32_t qwc, bool toEop = false)
+void GifData(GifState& s, const uint8_t* data, uint32_t qwc, bool toEop, hal::GsSource* source = nullptr)
 {
     const uint8_t* q = data;
     const uint8_t* end = data + size_t(qwc) * 16;
@@ -132,7 +133,7 @@ void GifData(GifState& s, const uint8_t* data, uint32_t qwc, bool toEop = false)
         default: // IMAGE: nloop quadwords of local-memory upload (HWREG)
         {
             const uint32_t n = std::min<uint32_t>(s.nloop - s.loop, uint32_t((end - q) / 16));
-            hal::GsImage(q, n);
+            hal::GsImage(q, n, source);
             q += size_t(n) * 16;
             s.loop += n;
             break;
@@ -185,14 +186,29 @@ struct GsQueue
 std::atomic<size_t> g_spareCap{ 8 }; // (GT4_VU_WORKERS: more, the workers' stages come back through it)
 constexpr size_t kQueueLimit = 48u << 20; // the GS thread takes it all at once: room for a picture or two of bursts (16 MB held the VIF1 thread back a tenth of its time in the high frame rate loop)
 
-void RunRecords(const uint8_t* p, const uint8_t* end)
+void RunRecords(Bytes& batch)
 {
+    if (batch.empty())
+        return;
+    static const bool borrow = hal::arch::Enabled("GT4_ARCH_BORROW");
+    hal::GsSource source{batch, {}, [](Bytes& bytes) {
+        // Called by the last reader, outside the queue locks.
+        std::lock_guard lock(g_gsq.m);
+        if (g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
+        {
+            bytes.clear();
+            g_gsq.spare.push_back(std::move(bytes));
+        }
+    }};
+    const uint8_t* p = batch.data();
+    const uint8_t* end = p + batch.size();
     while (p < end)
     {
         uint32_t kind, qwc;
         memcpy(&kind, p, 4);
         memcpy(&qwc, p + 4, 4);
         const uint8_t* data = p + 16;
+        auto* input = borrow && !(kind & kRecRef) ? &source : nullptr;
         if (kind & kRecRef)
         {
             memcpy(&data, p + 16, sizeof data);
@@ -232,7 +248,7 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
             uint64_t tag;
             memcpy(&tag, data - 8, 8);
             hal::GsBatch(tag);
-            hal::GsShape(data);
+            hal::GsShape(data, input);
         }
         else if (kind == kRecLamp)
             hal::GsLampRecord();
@@ -249,7 +265,7 @@ void RunRecords(const uint8_t* p, const uint8_t* end)
         else
         {
             hal::GsBatch(0);
-            GifData(g_path[kind], data, qwc);
+            GifData(g_path[kind], data, qwc, false, input);
         }
     }
 }
@@ -285,6 +301,11 @@ DWORD WINAPI GsThread(void*)
     hal::BusyThread();
     hal::OwnCore(2);
     t_busy = &g_busyGs;
+    if (getenv("GT4_ARCH_OPT"))
+        Log("arch-opt: VIF %d, borrow %d, state %d, geometry %d, deps %d, sched %d",
+            hal::arch::Enabled("GT4_ARCH_VIF"), hal::arch::Enabled("GT4_ARCH_BORROW"),
+            hal::arch::Enabled("GT4_ARCH_STATE"), hal::arch::Enabled("GT4_ARCH_GEOMETRY"),
+            hal::arch::Enabled("GT4_ARCH_DEPS"), hal::arch::Enabled("GT4_ARCH_SCHED"));
     std::deque<Bytes> local;
     std::vector<Bytes> held;
     std::vector<std::shared_ptr<Bytes>> sheld;
@@ -306,7 +327,7 @@ DWORD WINAPI GsThread(void*)
         {
             std::unique_lock lock(g_gsq.m);
             for (Bytes& b : local) // the buffers run last time, for the writers to reuse
-                if (g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
+                if (b.capacity() && g_gsq.spare.size() < g_spareCap.load(std::memory_order_relaxed))
                     b.clear(), g_gsq.spare.push_back(std::move(b));
             local.clear();
             for (Bytes& b : held) // (the VU1 thread's ring buffers: its records here have all run)
@@ -325,14 +346,16 @@ DWORD WINAPI GsThread(void*)
             std::swap(sheld, g_gsq.sholds);
             g_gsq.chunkBytes = 0;
             tail.clear();
+            if (!tail.capacity() && !g_gsq.buf.empty())
+                tail = g_gsq.Spare();
             std::swap(tail, g_gsq.buf);
             g_gsq.queued.store(0, std::memory_order_relaxed);
             g_gsq.busy = true;
             g_gsq.space.notify_all();
         }
-        for (const Bytes& b : local)
-            RunRecords(b.data(), b.data() + b.size());
-        RunRecords(tail.data(), tail.data() + tail.size());
+        for (Bytes& b : local)
+            RunRecords(b);
+        RunRecords(tail);
         hal::GsFlushFront();
     }
 }
@@ -485,12 +508,7 @@ constexpr size_t kRingLimit = 16u << 20;
 constexpr size_t kRingBatch = 64u << 10;
 thread_local bool t_ringLazy = false;
 thread_local Bytes t_ring;
-const bool g_mtvu = [] {
-    if (const char* e = getenv("GT4_MTVU"))
-        return atoi(e) != 0;
-    const char* workers = getenv("GT4_VU_WORKERS");
-    return (workers && atoi(workers) == 2) || !hal::arch::Scheduling().inlineVu;
-}();
+const bool g_mtvu = !getenv("GT4_MTVU") || atoi(getenv("GT4_MTVU")) != 0;
 
 DWORD WINAPI VuThread(void*);
 
@@ -987,6 +1005,8 @@ void Vu1Issue(uint32_t code, const uint32_t* p, uint32_t words)
 // VIF1
 struct VifState
 {
+    uint32_t cycle = 0x0101; // parse-time STCYCL, ahead of the VU1 worker
+    hal::UnpackPlan plan;
     uint32_t pendingDirect = 0; // quadwords of DIRECT data still to come
     uint32_t skipWords = 0;     // words of a VU1 command's payload still to gather
     uint32_t vuCode = 0;        // that command
@@ -1039,6 +1059,19 @@ void Vif1Interrupt(uint32_t code)
     IoReg(kVif1Stat) &= ~0xC00u;
 }
 
+uint32_t PayloadWords(uint32_t code)
+{
+    const uint32_t cmd = code >> 24 & 0x7F, num = code >> 16 & 0xFF;
+    if (cmd == 0x01)
+        g_vif1.cycle = code & 0xFFFF;
+    if (cmd == 0x20) return 1;
+    if (cmd == 0x30 || cmd == 0x31) return 4;
+    if (cmd == 0x4A) return (num ? num : 256) * 2;
+    if (cmd >= 0x60)
+        return hal::UnpackPlan::Words(cmd & 15, num, g_vif1.cycle & 255, g_vif1.cycle >> 8);
+    return 0;
+}
+
 void VifWords(const uint32_t* w, uint32_t count)
 {
     uint32_t i = 0;
@@ -1067,6 +1100,16 @@ void VifWords(const uint32_t* w, uint32_t count)
                 Vu1Issue(g_vif1.vuCode, g_vif1.vuData.data(), uint32_t(g_vif1.vuData.size()));
             continue;
         }
+        static const bool planned = hal::arch::Enabled("GT4_ARCH_VIF");
+        if (planned)
+        {
+            const uint32_t consumed = g_vif1.plan.Execute(w + i, count - i, g_vif1.cycle, Vu1Issue);
+            if (consumed)
+            {
+                i += consumed;
+                continue;
+            }
+        }
         const uint32_t code = w[i++];
         const uint32_t cmd = (code >> 24) & 0x7F;
         const uint32_t imm = code & 0xFFFF;
@@ -1080,7 +1123,7 @@ void VifWords(const uint32_t* w, uint32_t count)
             g_vif1.pendingDirect = imm ? imm : 65536;
             continue;
         }
-        if (const uint32_t words = hal::Vu1PayloadWords(code))
+        if (const uint32_t words = PayloadWords(code))
         {
             if (count - i >= words) // (all of it here: from where it lies)
             {

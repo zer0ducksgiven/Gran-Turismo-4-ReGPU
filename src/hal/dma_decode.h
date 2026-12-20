@@ -69,7 +69,8 @@ struct GifCursor
 struct UnpackPlan
 {
     struct Entry { uint32_t key = 0, words = 0; };
-    Entry entries[256]{};
+    struct Run { Entry steps[8]{}; };
+    Run runs[128]{};
 
     static uint32_t Words(uint32_t format, uint32_t count, uint32_t cl, uint32_t wl)
     {
@@ -81,13 +82,30 @@ struct UnpackPlan
         return (data * bits + 31) / 32;
     }
 
-    uint32_t Lookup(uint32_t format, uint32_t count, uint32_t cl, uint32_t wl)
+    // A hit skips the generic VIF command dispatch. Read the next code
+    // only after issuing the preceding one. Any IRQ, partial payload or
+    // command that can change STCYCL goes through the normal parser.
+    template<class Issue>
+    uint32_t Execute(const uint32_t* w, uint32_t count, uint32_t cycle, Issue issue)
     {
-        const uint32_t key = 0x80000000u | (format << 24) | (count << 16) | (cl << 8) | wl;
-        Entry& e = entries[(key * 0x9E3779B9u) >> 24];
-        if (e.key != key)
-            e = {key, Words(format, count, cl, wl)};
-        return e.words;
+        if (!count || (w[0] >> 29) != 3)
+            return 0;
+        Run& run = runs[((w[0] ^ cycle) * 0x9E3779B9u) >> 25];
+        uint32_t i = 0;
+        for (Entry& e : run.steps)
+        {
+            if (i == count || (w[i] >> 29) != 3) // 0x60..0x7f, no interrupt bit
+                break;
+            const uint32_t code = w[i];
+            const uint32_t key = (code & 0x7FFF0000u) | cycle;
+            if (e.key != key)
+                e = {key, Words((code >> 24) & 15, (code >> 16) & 255, cycle & 255, cycle >> 8)};
+            if (!e.words || e.words > count - i - 1)
+                break;
+            issue(code, w + i + 1, e.words);
+            i += 1 + e.words;
+        }
+        return i;
     }
 };
 }

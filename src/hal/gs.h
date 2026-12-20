@@ -20,7 +20,8 @@ bool GsReadbackDrawnOnly(const uint64_t regs[3], uint8_t* dst, uint32_t qwc);
 bool GsLampFinish();
 void GsLampRecord();
 double FrameSeconds();                              // game frames shown / 59.94 (see gs.cpp) transfer data (VIF1, FDR)
-void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
+struct GsSource;
+void GsImage(const uint8_t* data, uint32_t qwc, GsSource* source);   // IMAGE-mode data (HWREG)
 
 // Local -> host readbacks of rectangles the renderer draws: the renderer copies what it drew in
 // each rectangle the game has read back, and later readbacks see that instead of local memory.
@@ -181,7 +182,7 @@ void GsBusyResume();
 void GsBusyThread(int which); // the calling thread's busy clock: 2 the GS back thread
 void GsFlushFront(); // the GS thread's records so far go to the back thread (src/hal/gs.cpp)
 void GsBackDrain();  // waits until the back thread has processed everything flushed
-void GsShape(const uint8_t* shape); // GS thread: a native::ShapeDraw, drawn with the registers as they are
+void GsShape(const uint8_t* shape, GsSource* source); // GS thread: a native::ShapeDraw, drawn with the registers as they are
 void GsBatch(uint64_t key); // GS thread: the packets that follow come from this VU1 batch (0: none)
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);

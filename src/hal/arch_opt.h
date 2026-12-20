@@ -19,15 +19,15 @@ struct Policy
     unsigned spins;
     int watchUs;
     double awakeMs;
-    bool inlineVu;
+    int textureWorkerLimit;
 };
 constexpr Policy ForCores(unsigned cores)
 {
     if (cores && cores <= 2)
-        return {2000, 0, 0, true};
+        return {2000, 0, 0, 0};
     if (cores && cores <= 4)
-        return {2000, 0, 0, false};
-    return {20000, 200, 1, false};
+        return {2000, 0, 0, 1};
+    return {20000, 200, 1, 8};
 }
 const Policy& Scheduling();
 }

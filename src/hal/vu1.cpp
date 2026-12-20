@@ -15,7 +15,6 @@
 #include <smmintrin.h>
 
 #include "hal/gif.h"
-#include "hal/dma_decode.h"
 #include "hal/kernel.h"
 #include "hal/vu1_rt.h"
 #include "host/log.h"
@@ -511,26 +510,6 @@ static_assert(sizeof(Vif1Regs) <= 128, "Vu1CtxGetVif buffers are 128 bytes");
 void Vu1CtxGetVif(const void* ctx, void* out) { memcpy(out, &static_cast<const VuCtx*>(ctx)->r, sizeof(Vif1Regs)); }
 void Vu1CtxSetVif(void* ctx, const void* in) { memcpy(&static_cast<VuCtx*>(ctx)->r, in, sizeof(Vif1Regs)); }
 uint8_t* Vu1Micro() { return g_micro; }
-
-uint32_t g_parseCl = 1, g_parseWl = 1; // STCYCL as the VIF1 parse has seen it (the VU1 thread may lag)
-uint32_t Vu1PayloadWords(uint32_t code)
-{
-    const uint32_t cmd = code >> 24 & 0x7F, num = code >> 16 & 0xFF;
-    if (cmd == 0x01)
-        g_parseCl = code & 0xFF, g_parseWl = code >> 8 & 0xFF;
-    if (cmd == 0x20) return 1;
-    if (cmd == 0x30 || cmd == 0x31) return 4;
-    if (cmd == 0x4A) return (num ? num : 256) * 2;
-    if (cmd >= 0x60)
-    {
-        static const bool cache = arch::Enabled("GT4_ARCH_VIF");
-        static UnpackPlan plan; // same single writer as g_parseCl
-        if (cache)
-            return plan.Lookup(cmd & 15, num, g_parseCl, g_parseWl);
-        return UnpackPlan::Words(cmd & 15, num, g_parseCl, g_parseWl);
-    }
-    return 0;
-}
 
 bool Vu1Handles(uint32_t code)
 {

@@ -22,6 +22,8 @@
 #include <smmintrin.h>
 
 #include <cmath>
+#include <cstddef>
+#include <type_traits>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstdio>
@@ -40,6 +42,8 @@
 #include <windows.h>
 
 #include "hal/bytes.h"
+#include "hal/gs_source.h"
+#include "hal/gs_dependencies.h"
 #include "hal/gif.h"
 #include "hal/kernel.h"
 #include "host/log.h"
@@ -90,6 +94,8 @@ uint32_t g_u = 0, g_v = 0;
 hal::GsVertex g_queue[3];
 int g_queued = 0;
 hal::GsFrame g_building, g_done;
+hal::FrameWrites g_frameWrites;
+const bool g_dependencies = hal::arch::Enabled("GT4_ARCH_DEPS");
 bool g_haveDone = false;
 // GT4_VIEWS_AHEAD=n (default 3, 0: none): a triple screen's finished view frames (never merged) queue here, oldest
 // first, ahead of g_done, instead of the GS waiting for the renderer to take each. Under a frame cap the renderer sleeps to its next slot: with one frame held the GS, VIF1 and the game
@@ -499,14 +505,22 @@ struct BackQueue
 {
     std::mutex m;
     std::condition_variable work, space, idle;
-    std::deque<hal::Bytes> chunks;
+    std::deque<hal::BackChunk> chunks;
     std::vector<hal::Bytes> spare;
     size_t bytes = 0;
     std::atomic<uint32_t> queued{ 0 }; // bytes, to look at without the lock (WatchFor)
     bool busy = false, started = false;
 } g_bq;
 constexpr size_t kChunk = 512u << 10, kBackLimit = 32u << 20;
-alignas(64) hal::Bytes g_out; // the front's chunk being filled
+alignas(64) hal::BackChunk g_front;
+hal::Bytes& g_out = g_front.records;
+constexpr uint32_t kBorrowed = 1u << 31, kSameState = 1u << 30;
+// Exactly the fixed registers through XYOFFSET. All per-vertex and derived
+// fields after this prefix (including regBits) still travel with each draw.
+constexpr size_t kStateBytes = offsetof(hal::GsPrim, v);
+static_assert(kStateBytes == 96 && std::is_trivially_copyable_v<hal::GsPrim>);
+const bool g_compact = hal::arch::Enabled("GT4_ARCH_STATE");
+size_t g_lastState = 0; // byte offset of the last full prefix in this chunk
 // a record of `bytes` payload (8-byte aligned), valid until the next one
 uint8_t* OutRecord(uint32_t type, uint32_t bytes)
 {
@@ -538,6 +552,27 @@ __forceinline void CopyFixed(void* d, const void* s)
         _mm_storeu_si128(reinterpret_cast<__m128i*>(dc + i), _mm_loadu_si128(reinterpret_cast<const __m128i*>(sc + i)));
     if (N % 16)
         _mm_storel_epi64(reinterpret_cast<__m128i*>(dc + N - 8), _mm_loadl_epi64(reinterpret_cast<const __m128i*>(sc + N - 8)));
+}
+
+// A repeated prefix references the last complete state in this chunk.
+// Compare bytes only after all register side effects have run.
+void EmitPrim(const hal::GsPrim& p, const uint8_t* shape = nullptr, hal::GsSource* source = nullptr)
+{
+    const bool same = g_compact && g_lastState && g_out.size() < kChunk &&
+                      !memcmp(g_out.data() + g_lastState, &p, kStateBytes);
+    const size_t skip = same ? kStateBytes : 0;
+    const size_t extra = !shape ? 0 : source ? sizeof shape : sizeof(native::ShapeDraw);
+    const uint32_t kind = shape ? kBkShape : kBkPrim;
+    uint8_t* out = OutRecord(kind | (same ? kSameState : 0) | (source ? kBorrowed : 0), uint32_t(sizeof p - skip + extra));
+    if (g_compact && !same)
+        g_lastState = size_t(out - g_out.data());
+    memcpy(out, reinterpret_cast<const uint8_t*>(&p) + skip, sizeof p - skip);
+    if (shape)
+    {
+        if (source)
+            g_front.Keep(*source);
+        memcpy(out + sizeof p - skip, source ? static_cast<const void*>(&shape) : shape, extra);
+    }
 }
 
 void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
@@ -583,7 +618,8 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
             g_queued = 0;
         return;
     }
-    hal::GsPrim& p = *::new (OutRecord(kBkPrim, sizeof(hal::GsPrim))) hal::GsPrim(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
+    hal::GsPrim scratch(hal::GsPrim::Fill{});
+    auto& p = g_compact ? scratch : *::new (OutRecord(kBkPrim, sizeof scratch)) hal::GsPrim(hal::GsPrim::Fill{});
     p.type = type;
     p.prim = uint32_t(Attr());
     p.tex0 = g_regs[0x06 + ctx];
@@ -602,20 +638,23 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.batch = g_batch;
     p.vtx = g_batchVtx;
     CopyFixed<sizeof p.v>(p.v, g_queue); // (all three: those past count are not read)
+    if (g_compact)
+        EmitPrim(p);
     if (type == 0 || type == 1 || type == 3 || type == 6)
         g_queued = 0; // lists start over
 }
 
 // A native shape (src/native): one primitive of its own type with the registers of now, its box for vertices
-void KickShape(const uint8_t* data)
+void KickShape(const uint8_t* data, hal::GsSource* source)
 {
     native::ShapeDraw s;
     memcpy(&s, data, sizeof s);
     hal::GsWrite(0x00, s.prim); // (as its packet's GIF tag: PRIM, the vertex queue empty)
     g_batchVtx += s.verts;
     const int ctx = (Attr() >> 9) & 1; // CTXT
-    uint8_t* at = OutRecord(kBkShape, sizeof(hal::GsPrim) + sizeof s);
-    hal::GsPrim& p = *::new (at) hal::GsPrim();
+    uint8_t* at = g_compact || source ? nullptr : OutRecord(kBkShape, sizeof(hal::GsPrim) + sizeof s);
+    hal::GsPrim scratch{};
+    auto& p = at ? *::new (at) hal::GsPrim() : scratch;
     p.type = native::kPrimShape;
     p.prim = uint32_t(Attr());
     p.tex0 = g_regs[0x06 + ctx];
@@ -637,7 +676,10 @@ void KickShape(const uint8_t* data)
     for (int n = 0; n < 2; n++)
         p.v[n] = { s.box[n * 2] - ox, s.box[n * 2 + 1] - oy, s.z > 0.0f ? uint32_t(int64_t(s.z)) : 0u, 0x80808080u, 0.0f, 0.0f, s.q, 255 };
     p.v[2] = {};
-    memcpy(at + sizeof p, &s, sizeof s);
+    if (at)
+        memcpy(at + sizeof p, data, sizeof s);
+    else
+        EmitPrim(p, data, source);
 }
 // Texture decodes on other threads. A picture on a new stretch of road can need 300-470 textures it never
 // had (the Nurburgring, Hong Kong: 11 ms of decoding, a 17-20 ms gap on the screen at the same spot of
@@ -717,7 +759,8 @@ struct DecodePool
         {
             const char* e = getenv("GT4_TEX_WORKERS");
             const unsigned cpus = std::thread::hardware_concurrency();
-            workers = e ? std::clamp(atoi(e), 0, 8) : cpus >= 12 ? 3 : cpus >= 8 ? 2 : cpus >= 6 ? 1 : 0;
+            const int automatic = cpus >= 12 ? 3 : cpus >= 8 ? 2 : cpus >= 6 ? 1 : 0;
+            workers = e ? std::clamp(atoi(e), 0, 8) : std::min(automatic, hal::arch::Scheduling().textureWorkerLimit);
             for (int i = 0; i < workers; i++)
                 CloseHandle(hal::CreateGameThread(1u << 20, Thread, this));
         }
@@ -1798,14 +1841,27 @@ bool GsReadbackDrawnOnly(const uint64_t regs[3], uint8_t* dst, uint32_t qwc)
     if (rect.Lamp() || rect.Car() || rect.Photo() || !(spsm == 0 || spsm == 1 || spsm == 2 || spsm == 0x0A) || std::find(g_rbRects.begin(), g_rbRects.end(), rect) == g_rbRects.end())
         return false;
     const RbDrawn* drawn = nullptr; // (the last of its buffer, as GsReadback)
-    for (const RbDrawn& d : g_rbDrawn)
-        if (d.r.bp == sbp && d.r.bw == sbw && d.r.psm == spsm)
-            drawn = &d;
+    for (auto it = g_rbDrawn.rbegin(); it != g_rbDrawn.rend(); ++it)
+        if (it->r.bp == sbp && it->r.bw == sbw && it->r.psm == spsm)
+        {
+            drawn = &*it;
+            break;
+        }
     if (!drawn || sx < drawn->r.x || sy < drawn->r.y || sx + w > drawn->r.x + drawn->r.w || sy + h > drawn->r.y + drawn->r.h ||
         drawn->px.size() < size_t(drawn->r.w) * drawn->r.h)
         return false;
     const uint32_t bytes = spsm == 0 ? 4 : spsm == 1 ? 3 : 2;
     uint8_t* end = dst + size_t(qwc) * 16;
+    if (g_dependencies && bytes == 4 && w && h)
+    {
+        const size_t from = size_t(sy - drawn->r.y) * drawn->r.w + (sx - drawn->r.x);
+        if (auto* pad = CopyReadbackRows(dst, qwc, drawn->px.data() + from, drawn->r.w, w, h))
+        {
+            lock.unlock();
+            memset(pad, 0, size_t(end - pad));
+            return true;
+        }
+    }
     memset(dst, 0, size_t(qwc) * 16);
     for (uint32_t y = 0; y < h; y++)
         for (uint32_t x = 0; x < w; x++)
@@ -1852,9 +1908,17 @@ void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t>& px, std::ve
     px = {};
 }
 
-void GsImage(const uint8_t* data, uint32_t qwc)
+void GsImage(const uint8_t* data, uint32_t qwc, GsSource* source)
 {
     const ImageRec h{ g_regs[0x50], g_regs[0x51], g_regs[0x52], qwc, 0 };
+    if (source && qwc >= 64)
+    {
+        uint8_t* r = OutRecord(kBkImage | kBorrowed, sizeof h + sizeof data);
+        g_front.Keep(*source);
+        memcpy(r, &h, sizeof h);
+        memcpy(r + sizeof h, &data, sizeof data);
+        return;
+    }
     uint8_t* r = OutRecord(kBkImage, uint32_t(sizeof h + size_t(qwc) * 16));
     memcpy(r, &h, sizeof h);
     memcpy(r + sizeof h, data, size_t(qwc) * 16);
@@ -1882,8 +1946,11 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, const hal::GsReadbackRect&
     // drawn in the frame being built, or in an earlier one with no upload there since (a sync
     // frame's readbacks are copied whether or not it drew them)
     bool drawn = (sbp & 31) == 0 && g_fbDrawn[(sbp >> 5) & 511] > g_pageTouched[(sbp >> 5) & 511];
-    for (size_t i = 0; !drawn && i < g_building.prims.size(); i++)
-        drawn = uint32_t(g_building.prims[i].frame & 0x1FF) * 32 == sbp;
+    if (g_dependencies)
+        drawn = drawn || g_frameWrites.Contains(g_building.prims, sbp);
+    else
+        for (size_t i = 0; !drawn && i < g_building.prims.size(); i++)
+            drawn = uint32_t(g_building.prims[i].frame & 0x1FF) * 32 == sbp;
     if (!drawn)
         return false;
     g_building.pmode = g_lastPriv[0];
@@ -1913,7 +1980,7 @@ double FrameSeconds() { return double(g_frameTicks) / 59.94; }
 
 // VBLANK, on the GS thread in order with the GIF data: PMODE, SMODE2, DISPFB2, DISPLAY2 as they
 // were at the VBLANK
-void GsShape(const uint8_t* shape) { KickShape(shape); }
+void GsShape(const uint8_t* shape, GsSource* source) { KickShape(shape, source); }
 void GsBatch(uint64_t key)
 {
     g_batchVtx = 0;
@@ -1976,6 +2043,7 @@ struct BackTimed
 };
 void RunBack(const uint8_t* p, const uint8_t* end)
 {
+    const uint8_t* state = nullptr;
     while (p < end)
     {
         uint32_t type, bytes;
@@ -1983,6 +2051,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         memcpy(&bytes, p + 4, 4);
         const uint8_t* d = p + 8;
         p = d + ((size_t(bytes) + 7) & ~size_t(7));
+        const bool same = (type & kSameState) != 0, borrowed = (type & kBorrowed) != 0;
+        type &= ~(kSameState | kBorrowed);
 #if GT4_SPECII
         if (type != kBkPrim)
             FlushZPend(); // (uploads, CLUT loads, closes: after the waiting depth sprites)
@@ -1990,19 +2060,37 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         switch (type)
         {
         case kBkPrim:
+        case kBkShape:
         {
-            const GsPrim& g = *reinterpret_cast<const GsPrim*>(d);
-            BackTimed timed(((g.tex0 >> 20) & 0x3F) == 0x13 && ((g.prim >> 4) & 1) ? 1 : 0);
-            BackPrim(g);
-            break;
-        }
-        case kBkShape: // a primitive whose shapeIndex is its place in the frame's shapes
-        {
+            GsPrim restored(GsPrim::Fill{});
+            const GsPrim* prim;
+            if (same)
+            {
+                memcpy(&restored, state, kStateBytes);
+                memcpy(reinterpret_cast<uint8_t*>(&restored) + kStateBytes, d, sizeof restored - kStateBytes);
+                prim = &restored;
+                d += sizeof restored - kStateBytes;
+            }
+            else
+            {
+                state = d;
+                prim = reinterpret_cast<const GsPrim*>(d);
+                d += sizeof *prim;
+            }
+            if (type == kBkPrim)
+            {
+                BackTimed timed(((prim->tex0 >> 20) & 0x3F) == 0x13 && ((prim->prim >> 4) & 1) ? 1 : 0);
+                BackPrim(*prim);
+                break;
+            }
             BackTimed timed(2);
             GsPrim q;
-            CopyFixed<sizeof q>(&q, d);
+            CopyFixed<sizeof q>(&q, prim);
             q.shapeIndex = uint32_t(g_building.shapes.size());
-            memcpy(&g_building.shapes.emplace_back(), d + sizeof q, sizeof(native::ShapeDraw));
+            const uint8_t* shape = d;
+            if (borrowed)
+                memcpy(&shape, d, sizeof shape);
+            memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
             BackPrim(q);
             break;
         }
@@ -2051,7 +2139,10 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             BackTimed timed(5);
             ImageRec h;
             memcpy(&h, d, sizeof h);
-            Upload(d + sizeof h, h.qwc, h.bitbltbuf, h.trxpos, h.trxreg);
+            const uint8_t* data = d + sizeof h;
+            if (borrowed)
+                memcpy(&data, d + sizeof h, sizeof data);
+            Upload(data, h.qwc, h.bitbltbuf, h.trxpos, h.trxreg);
             break;
         }
         default:
@@ -2073,7 +2164,7 @@ DWORD WINAPI GsBackThread(void*)
     BusyThread();
     OwnCore(1);
     GsBusyThread(2);
-    Bytes chunk;
+    BackChunk chunk;
     for (;;)
     {
         if (!g_bq.queued.load(std::memory_order_relaxed))
@@ -2090,12 +2181,12 @@ DWORD WINAPI GsBackThread(void*)
         }
         {
             std::unique_lock lock(g_bq.m);
-            if (chunk.capacity())
+            if (chunk.records.capacity())
             {
-                chunk.clear();
+                chunk.records.clear();
                 if (g_bq.spare.size() < 64) // enough to go round a full queue: fresh ones fault their pages in
-                    g_bq.spare.push_back(std::move(chunk));
-                chunk = Bytes();
+                    g_bq.spare.push_back(std::move(chunk.records));
+                chunk = {};
             }
             g_bq.busy = false;
             if (g_bq.chunks.empty())
@@ -2105,12 +2196,13 @@ DWORD WINAPI GsBackThread(void*)
             GsBusyResume();
             chunk = std::move(g_bq.chunks.front());
             g_bq.chunks.pop_front();
-            g_bq.bytes -= chunk.size();
+            g_bq.bytes -= chunk.Weight();
             g_bq.queued.store(uint32_t(g_bq.bytes), std::memory_order_relaxed);
             g_bq.busy = true;
             g_bq.space.notify_all();
         }
-        RunBack(chunk.data(), chunk.data() + chunk.size());
+        RunBack(chunk.records.data(), chunk.records.data() + chunk.records.size());
+        chunk.inputs.clear(); // release input storage outside the queue lock
     }
 }
 
@@ -2130,10 +2222,11 @@ void GsFlushFront()
         g_bq.space.wait(lock, [] { return g_bq.bytes < kBackLimit; });
         GsBusyResume();
     }
-    g_bq.bytes += g_out.size();
+    g_bq.bytes += g_front.Weight();
     g_bq.queued.store(uint32_t(g_bq.bytes), std::memory_order_release);
-    g_bq.chunks.push_back(std::move(g_out));
-    g_out = Bytes();
+    g_bq.chunks.push_back(std::move(g_front));
+    g_front = {};
+    g_lastState = 0;
     if (!g_bq.spare.empty())
     {
         g_out = std::move(g_bq.spare.back());
@@ -2325,6 +2418,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     g_frameReady.notify_one();
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size(), shapes = g_done.shapes.size();
     g_building = {};
+    g_frameWrites.Reset();
     if (!g_primPool.empty())
     {
         // the roomiest (a smaller one would be grown again, a copy of everything in it)
