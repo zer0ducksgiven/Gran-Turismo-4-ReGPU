@@ -175,11 +175,22 @@ bool ReadTable(const uint8_t* d, size_t n, Table& t, bool asList = false)
 // shared rows, that with some bytes changed, or itself, as bytes in Huffman codes. The game holds its tables on its own
 // heap, and RACE unpacked is three times its packed size: with the Championship Builder's and the events folder's rows
 // that crowded out the World Map. Empty if this table cannot be packed (then it goes plain).
+// A table with several rows to a key (t.list: VARIATION, a row a paint) packs as the disc has it too, its rows in their
+// order: VARIATIONamerican plain is 84 KB more of the heap, enough that the page after a championship's race could not
+// load its model (func_00578CF0 waiting for memory nothing frees).
 Bytes PackTable(const Table& t)
 {
     const uint32_t size = t.size;
-    if (!t.list.empty() || t.rows.empty() || size + 1 > 255)
+    if ((t.list.empty() == t.rows.empty()) || size + 1 > 255)
         return {};
+    std::vector<std::pair<uint32_t, const Bytes*>> all; // the rows in the order they are written
+    for (const auto& r : t.rows)
+        all.emplace_back(r.first, &r.second);
+    for (const auto& r : t.list)
+        all.emplace_back(r.first, &r.second);
+    for (const auto& r : all)
+        if (r.second->size() != size)
+            return {};
     // the shared rows: each row that is far from all those so far, while there is room
     std::vector<const Bytes*> shared;
     const auto differ = [&](const Bytes& a, const Bytes& b) {
@@ -188,22 +199,23 @@ Bytes PackTable(const Table& t)
             n += a[i] != b[i];
         return n;
     };
-    for (const auto& r : t.rows)
+    for (const auto& r : all)
     {
         uint32_t best = size + 1;
         for (const Bytes* s : shared)
-            best = std::min(best, differ(*s, r.second));
+            best = std::min(best, differ(*s, *r.second));
         if (best > size / 6 && shared.size() < 64)
-            shared.push_back(&r.second);
+            shared.push_back(r.second);
     }
     // each row as bytes before the codes
     std::vector<Bytes> plain;
     std::array<uint64_t, 256> count{};
-    for (const auto& r : t.rows)
+    for (const auto& r : all)
     {
+        const Bytes& value = *r.second;
         uint32_t best = size + 1, at = 0;
         for (uint32_t i = 0; i < shared.size(); i++)
-            if (const uint32_t n = differ(*shared[i], r.second); n < best)
+            if (const uint32_t n = differ(*shared[i], value); n < best)
                 best = n, at = i;
         Bytes b;
         if (best == 0)
@@ -213,16 +225,16 @@ Bytes PackTable(const Table& t)
             b.push_back(uint8_t(0x80 | at));
             b.resize(1 + (size + 7) / 8, 0);
             for (uint32_t i = 0; i < size; i++)
-                if (r.second[i] != (*shared[at])[i])
+                if (value[i] != (*shared[at])[i])
                     b[1 + i / 8] |= uint8_t(1 << (i % 8));
             for (uint32_t i = 0; i < size; i++)
-                if (r.second[i] != (*shared[at])[i])
-                    b.push_back(r.second[i]);
+                if (value[i] != (*shared[at])[i])
+                    b.push_back(value[i]);
         }
         else
         {
             b.push_back(0x40);
-            b.insert(b.end(), r.second.begin(), r.second.end());
+            b.insert(b.end(), value.begin(), value.end());
         }
         if (b.size() > 255)
             return {};
@@ -312,10 +324,10 @@ Bytes PackTable(const Table& t)
     rows.resize(rows.size() + 8, 0); // (the game reads four bytes past a row's last)
 
     Bytes out{ 'G', 'T', 'D', 'B', uint8_t(t.flags | 1), uint8_t((t.flags | 1) >> 8), uint8_t(t.kind), uint8_t(t.kind >> 8) };
-    Put32(out, uint32_t(t.rows.size()));
+    Put32(out, uint32_t(all.size()));
     Put32(out, size);
     size_t i = 0;
-    for (const auto& r : t.rows)
+    for (const auto& r : all)
         Put32(out, r.first), Put32(out, offsets[i++]);
     std::vector<std::pair<uint64_t, uint8_t>> longs; // every code, by length and then code (func_00449558 searches those of 9 bits and more)
     for (const int c : order)
@@ -348,7 +360,8 @@ Bytes WriteTable(const Table& t)
         if (Bytes packed = PackTable(t); !packed.empty())
         {
             Table back; // read back as the game will, or it goes plain
-            if (ReadTable(packed.data(), packed.size(), back) && back.rows == t.rows)
+            const bool asList = !t.list.empty();
+            if (ReadTable(packed.data(), packed.size(), back, asList) && (asList ? back.list == t.list : back.rows == t.rows))
                 return packed;
             Log("vspec: a packed table did not read back the same: written plain");
         }
