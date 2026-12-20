@@ -1,4 +1,5 @@
 #include "types.h"
+#include "vspec.h"
 
 struct Rep {
     s32 len;
@@ -80,8 +81,9 @@ extern "C" void MCarData__GetPrice(s32 *arg0, s32 arg1, VObj **arg2) {
         pu = &u;
         vcall(pu, *arg2);
         func_004487D8(c_str(&pu->s), dest);
+        s32 price = gt4_vspec_sale_price(c_str(&pu->s), func_00448868(dest)); /* GT4 port: a maker's sale, with Vspec */
         release(&pu->s);
-        func_002FE278(pu, func_00448868(dest));
+        func_002FE278(pu, price);
         if (arg0 != pu->h) {
             newVal = pu->h[0];
             if (newVal != 0) {

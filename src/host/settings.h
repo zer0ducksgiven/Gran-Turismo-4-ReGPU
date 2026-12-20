@@ -114,6 +114,25 @@ struct Settings
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
     // nearest lap (gt4_career_laps, src/game/include/grid_ext.h); GT4_LAP_MULTIPLIER overrides it. 1 is GT4's own.
     float lapMultiplier = 1.0f;
+    // trigger_response_left / _right = 0.5..3: how a controller trigger's travel becomes its pressure, travel^this
+    // (1 linear; above 1 gentler at first, finer throttle or brake control; below 1 quicker)
+    float triggerResponse[2] = { 1.0f, 1.0f }; // L2, R2
+    // race_view_bumper / _bonnet / _chase: GT4's race views (its numbers 0, 1, 2) in the change-view cycle.
+    // One switched off is passed over; with the chase view off, Ultracam (if on) takes its place.
+    bool raceViews[3] = { true, true, true };
+    // bumper_lean: the bumper view leans with the body on its springs, as GT4's does; off, it keeps to the road's own slope
+    bool bumperLean = true;
+    // crash_blur: GT4's smear of the last picture over the bumper view after a knock
+    bool crashBlur = true;
+    // stick_shift: while driving, the right stick up and down changes gear, and only turns the view left and right
+    bool stickShift = false;
+    // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
+    bool vspec = false;
+    std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
+    // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
+    // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
+    bool randomPrizes = false, randomTracks = false;
+    std::string randomSeed;
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;
@@ -233,6 +252,9 @@ struct Settings
     // The memory card in port 1: a folder in memcard beside the exe (memory_card = its name, picked on
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
     std::string memoryCard;
+    std::string specIIImage; // specii_image: the user's own Spec II v1.10 image, for its sounds, course, events and cars (docs/SPECII-ASSETS.md)
+    bool specIIEventChanges = true; // specii_event_changes: with that image, GT4's own events as Spec II changed them
+    bool specIISounds = true; // specii_sounds: with that image, the disc's cars take Spec II's engine sounds (off: the disc's own)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
     // aspect, centred (x, y, w, h).

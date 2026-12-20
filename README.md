@@ -3,11 +3,18 @@
 A native Windows port of **Gran Turismo 4** (NTSC-U, SCUS-97328 v1.01). It is not an emulator: the
 game's own code is compiled to native x86 from the [gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)
 decompilation, and the PlayStation 2's hardware is replaced with native PC code, including a Direct3D 12
-renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It also runs the fan mod
-[Gran Turismo 4 Spec II](#gran-turismo-4-spec-ii).
+renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
+overhaul of GT Mode.
 
-**Latest release: [0.8.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.8.1-beta)**
-(18 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+**Latest release: [0.9.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.0-beta), Z-tune**
+(20 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+
+<a href="#z-tune">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ztune-logo-on-dark.png">
+  <img alt="Z-tune" src="docs/images/ztune-logo-on-light.png" width="420">
+  </picture>
+</a>
 
 Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with Claude Code.
 
@@ -128,6 +135,11 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **Race options,** each GT4's own way unless you choose otherwise: every race with a rolling or a standing start,
   the long waits in missions 25 to 34 skipped (the other cars keep their head start), and ASM and TCS off in GT
   Mode without changing every car. In the launcher's Racing panel and on the game's own Options screen.
+- **Your own events:** races and championships you write as small text files join GT Mode's event halls, with your
+  choice of courses, cars, rules and prizes. See [Your own events](#your-own-events). Not in Spec II.
+- **Data patches:** small text files change the numbers of GT4's cars and events: power, weight, gears, prices, laps,
+  prizes and more. See [Data patches](#data-patches). Not in Spec II.
+- **Your own paint colours** for GT4's cars, from small text files. See [Your own paints](#your-own-paints). Not in Spec II.
 - **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
   and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
   handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
@@ -137,8 +149,8 @@ their order. Use the launcher to replace the preset's values together in a fully
   be set under Controller on the launcher's Enhancements tab.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
   Its settings page opens from the race pause menu and changes the view live.
-- **GT3 camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
-  the camera in corners. By [Silent](https://github.com/CookiePLMonster). Off by default; switch it on in the launcher
+- **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
+  the camera in corners. Off by default; switch it on in the launcher
   (Enhancements, Racing) or on the game's own Options screen (ReGPU, Cameras).
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
@@ -208,20 +220,35 @@ What limits it:
   second after a minute, lower the internal resolution.
 - Compare settings back to back: busy background programs and Windows' core sharing can move the frame rate by 30%.
 
-## Gran Turismo 4 Spec II
+## Z-tune
 
-The launcher's **Spec II** tab runs [Gran Turismo 4 Spec II](https://www.theadmiester.co.uk/specii/) as a second
+Z-tune is this port's GT Mode overhaul: new rules, cars, parts, menus and events for retail GT4, on your own GT4 disc
+and your own GT4 save.
+
+- **Every feature its own switch:** 56 of them, so you keep the changes you like and leave the rest.
+- **Its own events and seasons:** the Event Synthesizer, the Championship Builder (seasons of your own, saved) and
+  randomizers run by a seed you can share.
+- **Native on PC:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
+- **Spec II's content, if you have it:** add Spec II's new cars, Circuit Valencia, its events and its engine sounds,
+  read from a Spec II disc image of your own while the game runs. Z-tune is complete without it.
+
+Turn it on, choose its features and add the Spec II image on the launcher's **Z-tune** tab (gt4.ini `vspec`, `evo_off`).
+
+## Gran Turismo 4 Spec II (legacy)
+
+The launcher's **Spec II** tab runs Gran Turismo 4 Spec II as a second
 game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
-fan mod of the GT4 Online Public Beta, made by its own team.
+fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
+(hidden unless Settings > Legacy shows it).
 
-Nothing from the beta or from Spec II comes with the port. You need two files of your own:
+**Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
+wrong, please send a report from the launcher's Report tab or open an
+[issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves tab).
 
-- the **GT4 Online Public Beta** disc image (NTSC-U, SCUS-97436): the plain `.iso`, not a pre-modded build.
-  2,654,109,696 bytes, MD5 `3306538778dda2ded87ceaf52c944a98`;
-- the **Spec II 1.10 (Full)** download from the Spec II team, as it comes (`.zip`).
-
-Choose both in the Spec II tab and press **Make Spec II disc image** (it needs about 3.7 GB of free space; your
-beta image is never changed), then **Play Spec II**. Spec II keeps its saves on its own memory card.
+Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the disc image: you need
+your own **Spec II 1.10** disc image (the GT4 Online Public Beta, NTSC-U SCUS-97436, already patched with Spec II
+1.10). Choose it on the Z-tune tab, under Spec II content, then **Play Spec II**. Spec II keeps its saves on its own
+memory card.
 
 Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, races, and saving and loading.
 
@@ -264,12 +291,10 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   ([third_party/regpu](third_party/regpu)).
 - **[GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)** (MIT), the engine of
   [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited): the sound filters' table and design,
-  how PCSX2 names the pictures of a texture pack, what the DualSense's triggers do, the idea and settings of
+  how PCSX2 names the pictures of a texture pack, the format of event files, the columns of GT4's car tables, how a car's paints are kept, what the DualSense's triggers do, the idea and settings of
   your own race cameras
   ([third_party/gt3-revisited](third_party/gt3-revisited)), and the form of mods that add cars, with GT4 Revisited's
   code that reads them ([src/hal/gt4r](src/hal/gt4r)).
-- **[Console Cheat Codes](https://github.com/CookiePLMonster/Console-Cheat-Codes)** by Silent (Adrian Zdanowicz, MIT):
-  the GT3 camera's values ([third_party/silent-cheats](third_party/silent-cheats)).
 - [PCSX2](https://pcsx2.net/): the reference the picture and sound were checked against. No PCSX2 code is
   used.
 - [xxHash](https://github.com/Cyan4973/xxHash) by Yann Collet (BSD 2-Clause, [third_party/xxhash](third_party/xxhash)).
@@ -394,6 +419,9 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
+| `vspec` | `true`, `false` (default) | Z-tune, the GT Mode overhaul: new rules, cars and events |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
+| `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `look_camera` | `true` (default), `false` | use the right stick to turn the race camera |
 | `showroom_rotate` | `true` (default), `false` | the right stick turns the car on show in the dealerships, the garage and Arcade's car selection; clicking it zooms |
@@ -440,6 +468,66 @@ views as before; after GT4's chase view (and the Ultracam) come your cameras in 
 pitching and rolling with it), the eye's place from the car's middle in metres (`x` right, `y` up, `z` back), the
 view's `yaw`, `pitch` and `roll` in degrees, and its `fov`. The game reads the file again when it changes, so you
 can edit a camera with a race running. The idea comes from GT3 Revisited's race cameras.
+### Your own events
+
+Make a folder named `events` beside `gt4pc.exe`, copy [event.ini.example](event.ini.example) (in `docs` in a release)
+into it as `my_event.ini`, and edit it. One file is one event: up to ten single races, or a championship. It goes to
+the end of the list in the hall it names. At its first start with an event there, the game writes `names.txt` into the
+folder, with the names of your disc's courses, cars and races. Changes show the next time you start the game.
+
+The files use [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)'s format. These of its keys do nothing
+here: `icon`, `picture`, `prize_cars`, `points`, `grid`, `place`, `start`, and tunes for opponents.
+
+Your save stays a normal GT4 save. Results of your events are kept beside it, in `modevents.ini` in the memory card's
+folder; they don't count towards the game's completion, and the diary has the races as ones at a family cup. Take an
+event's file away and the event is gone; if you were halfway through its championship, that championship is given up.
+
+### Data patches
+
+Make a folder named `patches` beside `gt4pc.exe`, copy [patch.ini.example](patch.ini.example) (in `docs` in a release)
+into it as `my_patch.ini`, and edit it:
+
+```ini
+[car:civic_r_97]
+power = +10%
+weight = 980
+
+[event:am_sunday]
+prizes = x2
+```
+
+A number is the new value, or a change of the old one (`+10%`, `-50`, `x1.5`). Files work together, in the order of their
+names. At its first start with a patch there, the game writes `names.txt` into the folder: every car and event of your
+disc, with its numbers. Changes show the next time you start the game, and the log says what it could not use.
+
+- A change to a car is for every one of that car: yours, the computer's and the dealer's.
+- Your save isn't changed: take a patch away and your cars are back to normal. What you won or spent stays. The garage
+  list keeps showing a parked car's old power until you get in it.
+- Replays hold what the driver did, not the car's numbers. One recorded with other numbers won't play back as it was
+  driven, GT4's own demonstrations of the licence tests and its title replays included.
+
+### Your own paints
+
+Make a folder named `paints` beside `gt4pc.exe`, copy [paint.ini.example](paint.ini.example) (in `docs` in a release)
+into it as `my_paints.ini`, and edit it:
+
+```ini
+[paint]
+name = Sunday Blue
+cars = civic_*
+color = #1E3A8A
+```
+
+At its first start with a file there, the game writes `cars.txt` into the folder: the names of the cars. The colour comes
+after the car's own paints at the dealers and in Arcade. The game makes it from the car's own paints, so
+lights, windows, trim and wheels stay as they are. The computer's cars and the used cars keep GT4's paints.
+
+- A car bought in your colour keeps it, also when you take the file away: the folder's `numbers.txt` remembers it. Keep
+  that file with your save. Without it the car shows its first paint, or another of yours.
+- **Don't take a save with such a car, or a replay of it, to an older ReGPU, a PS2 or PCSX2:** GT4 itself stops on a paint number it doesn't
+  know. Sell the car first.
+- Cars with a single paint (about 200, most of them race cars) can't have more, and a race car whose paints are whole
+  liveries takes a new colour less well.
 
 ### Controls
 
@@ -468,7 +556,7 @@ Wine prefix.
 ## Licence
 
 The port's own code is MIT ([LICENSE](LICENSE)). Sources from gt4-decomp keep their MIT licence;
-ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), and so are the GT3 camera's values
+ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), and so are the GT3 style camera's values
 ([third_party/silent-cheats/LICENSE](third_party/silent-cheats/LICENSE)); zlib under the zlib licence; libchdr and
 what it bundles under their own ([third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt));
 TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).

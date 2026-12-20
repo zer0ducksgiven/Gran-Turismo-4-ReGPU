@@ -10,6 +10,11 @@ namespace hal
 {
 void GifPath1(const uint8_t* mem, uint32_t qaddr); // XGKICK from VU1 data memory
 void GifPath3(const uint8_t* data, uint32_t qwc);
+// PATH3 data a chain's REF tag points at in the game's memory (GT4_P3REF): passed on by its address, not copied
+bool GifPath3RefOn(uint32_t qwc);
+void GifPath3Ref(const uint8_t* data, uint32_t qwc, uint32_t addr);
+// whether such data in [lo, hi) (the tags' addresses) is still waiting for the GS thread (gt4_dmac_wait_refs)
+bool GifPath3Pending(uint32_t lo, uint32_t hi);
 uint64_t GifPath3Images();
 // VU1 batch identity (frame interpolation): every XGKICK's GS packet carries a key made of the
 // program's entry, the EE address and size of the last REF'd data before its MSCAL (a model's

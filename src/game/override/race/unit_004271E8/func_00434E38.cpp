@@ -1,4 +1,5 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+#include "vspec.h"
 extern "C" void gt4_dtor_func_0043A408(void *, int) __asm__("_func_0043A408");
 extern "C" void gt4_dtor_func_00444210(void *, int) __asm__("_func_00444210");
 struct W { unsigned long long b0 : 1; unsigned long long b1 : 1; unsigned long long b2 : 7; unsigned long long b9 : 18; unsigned long long b27 : 5; unsigned long long b32 : 13; unsigned long long b45 : 19; };
@@ -30,6 +31,7 @@ extern "C" void func_00434E38(O *o, long long a1, int a2, int a3) {
     o->f10 = o->f10 & (int)0xFF000000;
     func_0043DC20(sp);
     func_00440EC8(sp, a1);
+    gt4_vspec_new_car(sp, a1); /* GT4 port */
     func_00441298(sp, a2);
     func_003434A8(sp + 0x4A0, o->q.f14);
     func_00440F78(sp);

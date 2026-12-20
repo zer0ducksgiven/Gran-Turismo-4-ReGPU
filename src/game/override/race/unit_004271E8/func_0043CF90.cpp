@@ -54,6 +54,12 @@ static void wheel_extras(void *out) {
     const int id = gt4_wheel_shift();
     if (id >= 0) func_00438870(out, id, 1);
 }
+/* port: the right stick as a shift lever (gt4.ini stick_shift, src/hal/iop_pad.cpp), by the same functions */
+extern "C" int gt4_stick_shift(void);
+static void stick_shift(void *out) {
+    const int id = gt4_stick_shift();
+    if (id >= 0) func_00438870(out, id, 1);
+}
 static inline int word(char *p) { return M2C_FIELD(p,u16 *,2); }
 static inline int has(int v, int mask) { return (v & mask) == mask; }
 static inline int modeIs(int v, int k) { return v == k; }
@@ -112,6 +118,7 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
             if (__builtin_expect(temp_v0, 0)) {
                 func_0043BBC0(arg0 + 0x18, arg1, arg2, arg3);
                 if (temp_v0 == 5) linear_pressures(arg0 + 0x18, arg1, temp_s0, arg3); /* port */
+                stick_shift(arg1); /* port */
             }
         }
         var_v1 = word(arg2) & 0xF;

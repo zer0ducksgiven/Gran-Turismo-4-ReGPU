@@ -40,6 +40,9 @@ char *g_ro_25C110(char *widget) __asm__("_func_0025C110");               /* its 
 void g_ro_235C80(char *root, char *widget) __asm__("_func_00235C80");    /* MRootWindow.setFocus */
 void g_ro_2C9898(char *menu, char *context, int index) __asm__("_func_002C9898"); /* MOptionMenu.setIndex */
 
+void g_ro_245270(char *text, char **str) __asm__("_func_00245270");      /* MTextFace.text = */
+void g_ro_2455C0(char *text) __asm__("_func_002455C0");                  /* MTextFace.adjustScale */
+
 extern int gt4_regpu_rows(int page);           /* -1: no such page */
 extern const char *gt4_regpu_page(int page);   /* its name */
 extern const char *gt4_regpu_title(int page);
@@ -47,6 +50,8 @@ extern const char *gt4_regpu_tile(int page);
 extern int gt4_regpu_get(int page, int row);
 extern void gt4_regpu_apply(int page, const int *index, int n);
 extern void gt4_dbg(const char *, ...);
+extern int gt4_vspec_on(void);
+extern int gt4_vspec_feature(const char *key);
 extern char *g_ro_game __asm__("_D_00622F4C");
 extern void gt4_wide_apply(int *config); /* func_004365B8's override */
 
@@ -232,9 +237,12 @@ static const char *const hidden_rows[][2] = {
    they do nothing on a PC: Screen (3: widescreen follows the picture's shape, func_004365B8; 480p / 1080i
    run as normal, func_00436640; the picture's place on a TV), LAN Settings (9), Network (10) and Course Registration (11, LAN Battle's courses); the GT Force (25, 26) and Driving Force (27, 28)
    and the player 2 Driving Force Pro (24): the port has one wheel, a Driving Force Pro. */
+#define GT_SECRET 100 /* (with Vspec on) GT4's own hidden page: Arcade Mode with favourite cars, courses or one maker only.
+                         GT4 shows it for a button sequence on controller 2. Course Registration makes its course list.
+                         The page hidden with it, Monitor, is a TV's shape, which follows the window here */
 static const signed char gt_groups[GT_GROUPS][12] = {
     { 0, 1, 2, 4, 5, 0 },                            /* General: Race, Replay, Picture Quality, Sound */
-    { 6, 7, 8, 0 },                                  /* Arcade Mode: Arcade, 2 Player Battle */
+    { 6, 7, 8, GT_SECRET, 11, 0 },                   /* Arcade Mode: Arcade, 2 Player Battle; with Vspec on the next two */
     { 12, 13, 0 },                                   /* Photo Mode: Photo Lab */
     { 18, 19, 20, 21, 22, 23, 0 },                   /* Controllers: Vibration, DUALSHOCK 2 1P and 2P, Steering,
                                                         Driving Force Pro 1P */
@@ -252,12 +260,26 @@ static int add_group(int *order, int k, char *used, int n, int header, const sig
     return k;
 }
 
+/* The registered courses (the player's record, func_0043ACC0: a list of 64-bit ids, func_004303F8): early builds of the
+   port saved them without the upper word, the number of the courses' table, and a course of those is taken for a car */
+#define GT_COURSE_TABLE 0x22 /* (func_00447C78) */
+static void repair_courses(void)
+{
+    char *list = g_ro_game + 0x348 + 0x38728;
+    int *id = (int *)(list + 0x10), n, i;
+    if (!g_ro_game) return;
+    n = *(int *)(list + 0xC);
+    for (i = 0; i < n && i < 0x20; i++)
+        if (id[2 * i + 1] == 0) id[2 * i + 1] = GT_COURSE_TABLE;
+}
+
 /* A page is about to run its onInitialize. */
 void gt4_regpu_init(char *root)
 {
     char *list, *cls, *project;
-    int p, n, had, i, k, pages, *v, order[MAX_OPTIONS], old[MAX_OPTIONS];
+    int p, n, had, i, k, pages, secret, *v, order[MAX_OPTIONS], old[MAX_OPTIONS];
     char used[MAX_OPTIONS];
+    repair_courses();
     if (!named(root, "OptionRoot")) return;
     list = member(root, "options");
     cls = member(root, "OptionPage");
@@ -274,18 +296,29 @@ void gt4_regpu_init(char *root)
     for (p = 0; gt4_regpu_rows(p) >= 0; p++)
         push(cls, list, gt4_regpu_title(p), member(project, gt4_regpu_page(p)), 0, gt4_regpu_tile(p));
     pages = p;
+    secret = 0;
+    if (gt4_vspec_feature("secret_options") && member(project, "SecretRoot"))
+        secret = g_ro_array_size(list), push(cls, list, "Arcade Limits", member(project, "SecretRoot"), 0, "Misc");
     for (i = 0; i < 4 * GT_GROUPS; i++) push(cls, list, "Dummy", 0, 0, 0); /* (fill a group's last row) */
     n = g_ro_array_size(list);
     if (n > MAX_OPTIONS) n = MAX_OPTIONS;
     for (i = 0; i < n; i++) used[i] = 0;
     k = 0;
     for (p = 0; p < GT_GROUPS; p++) {
-        k = add_group(order, k, used, n, gt_groups[p][0], gt_groups[p] + 1, pages);
+        signed char tiles[12];
+        int c = 0;
+        for (i = 1; gt_groups[p][i]; i++) {
+            int t = gt_groups[p][i];
+            if (p == 1 && (t == 11 || t == GT_SECRET) && !secret) continue;
+            tiles[c++] = (signed char)(t == GT_SECRET ? secret : t);
+        }
+        tiles[c] = 0;
+        k = add_group(order, k, used, n, gt_groups[p][0], tiles, pages + (secret != 0));
         if (p == 0) { /* ReGPU, after General */
             signed char own[2 * PER_ROW + 1];
             for (i = 0; i < pages && i < 2 * PER_ROW; i++) own[i] = (signed char)(GT_OPTIONS + 1 + i);
             own[i] = 0;
-            k = add_group(order, k, used, n, GT_OPTIONS, own, pages);
+            k = add_group(order, k, used, n, GT_OPTIONS, own, pages + (secret != 0));
         }
     }
     had = k;
@@ -298,11 +331,37 @@ void gt4_regpu_init(char *root)
     *(int **)(list + 0x18) = v + had;
 }
 
+/* Vspec: the Status page's number of cars, with how many different ones of the 721 the game sells or gives away
+   (src/hal/vspec_used.h adds none to those). The garage (func_004351A8): 1000 records, the car's id and flags, bit 0 taken */
+#define GT_CARS 721
+extern void gt4_vspec_cars_text(char *out, int size, int count, int different, int all);
+static void status_cars(char *root)
+{
+    const char *garage = g_ro_game + 0x348 + 0xB8E8 + 8;
+    char *value = member(member(root, "NumberOfCars"), "value"), *s, text[64];
+    int i, k, count = 0, different = 0;
+    if (!value) return;
+    for (i = 0; i < 1000; i++) {
+        const char *car = garage + i * 0x20;
+        if (!(*(int *)(car + 8) & 1)) continue;
+        count++;
+        for (k = 0; k < i; k++)
+            if ((*(int *)(garage + k * 0x20 + 8) & 1) && *(long long *)(garage + k * 0x20) == *(long long *)car) break;
+        different += k == i;
+    }
+    gt4_vspec_cars_text(text, sizeof text, count, different, GT_CARS);
+    str_init(&s, text);
+    g_ro_245270(value, &s);
+    str_release(&s);
+    g_ro_2455C0(value);
+}
+
 /* ... and has run it */
 void gt4_regpu_page_init(char *root, char *context)
 {
     int p = page_of(root), r, n;
     char *first;
+    if (named(root, "StatusRoot") && gt4_vspec_feature("cars_owned_count")) status_cars(root);
     for (r = 0; r < (int)(sizeof hidden_rows / sizeof hidden_rows[0]); r++)
         if (named(root, hidden_rows[r][0])) {
             char *pane = member(root, "Pane"), *row = member(pane, hidden_rows[r][1]), *bg = member(pane, "bg");

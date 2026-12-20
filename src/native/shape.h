@@ -36,6 +36,8 @@ constexpr uint32_t kVertexBytes = 40; // position xyz, texture xyz, colour xyzw 
 
 // VU1 thread. A shape taken: true (nothing of the program is left to run)
 bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry);
+// Every shape's culling is in its indices: all draw with culling 1 (shape.cpp, GT4_SHAPE_CULL)
+bool FoldedCull();
 // The renderer's word on whether shapes may come at all (screen-space lighting and frame interpolation
 // still want triangles)
 void Allow(bool on);

@@ -21,6 +21,7 @@ struct Target {
     char pad184[4];
     s32 value188;
 };
+#include "vspec.h"
 extern "C" s32 func_00435110(const Source *);
 extern "C" s32 func_00440EC8(s32, long long);
 extern "C" void func_00441298(s32, s32);
@@ -36,6 +37,7 @@ extern "C" s32 func_00145B20(Target *self, const Source *src, s32 index) {
         self->value188 = src->member18 & 0x3FF;
         result = func_00440EC8(self->car, src->word0);
         if (result != 0) {
+            gt4_vspec_new_car((void *)self->car, src->word0); /* GT4 port */
             func_00441298(self->car, (s32)(src->word8 << 30 >> 32) & 0x7F);
             func_003434A8(self->car + 0x4A0, src->member14);
             func_00440F78(self->car);

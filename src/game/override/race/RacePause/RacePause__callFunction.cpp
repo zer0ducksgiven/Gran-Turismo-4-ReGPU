@@ -20,7 +20,7 @@ static inline bool eq(void *s,const char *t) { return func_005FBDD0(s,t,0,func_0
    CAMSTEP(dir, name) moves it a step, 1 if it moved. The sliders are named CAM0.. after the Ultracam's settings. */
 extern "C" const char *gt4_cam_text(const char *name);
 extern "C" int gt4_cam_step(const char *name, int dir);
-extern "C" int gt4_envflag(const char *name);
+extern "C" int gt4_envint(const char *name);
 extern "C" Result RacePause__callFunction(Pause *p, void *name, int n, Stack *stack, int gt4_p4 = 0) {
  if(eq(name,"CAMTEXT")) {
   const char *t=gt4_cam_text(strobe__Any__toString(stack->end-8));
@@ -59,7 +59,7 @@ extern "C" Result RacePause__callFunction(Pause *p, void *name, int n, Stack *st
   else if(func_0057F238(s,"continue")==0) p->state=3;
   if(p->state!=4) p->c=0;
  } else if(eq(name,"RETRYENABLE")) {
-  func_00480FA0(stack,n); return Result(p->retry || gt4_envflag("GT4_PAUSE_RETRY") ? 1.0f:0.0f); /* GT4 port: a test switch */
+  func_00480FA0(stack,n); return Result(p->retry || gt4_envint("GT4_PAUSE_RETRY")==1 ? 1.0f:0.0f); /* GT4 port: a test switch */
  } else if(eq(name,"SCREENSETTINGENABLE")) {
   func_00480FA0(stack,n); return Result(p->screen ? 1.0f:0.0f);
  } else if(eq(name,"CONFIRMEXIT")) {

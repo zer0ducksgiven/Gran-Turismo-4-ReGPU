@@ -3,6 +3,18 @@
 // The same page as the FM2 and PGR4 launchers', with GT4's settings.
 
 const $ = (id) => document.getElementById(id)
+
+// ---- theme: light or dark colours, or follow Windows; remembered here too so the next start draws in it at once
+const darkQuery = matchMedia("(prefers-color-scheme: dark)")
+let themeChoice = localStorage.getItem("launcherTheme") || "system"
+function applyTheme(choice) {
+  themeChoice = choice === "light" || choice === "dark" ? choice : "system"
+  try { localStorage.setItem("launcherTheme", themeChoice) } catch {}
+  const dark = themeChoice === "dark" || (themeChoice === "system" && darkQuery.matches)
+  document.documentElement.dataset.theme = dark ? "dark" : "light"
+}
+darkQuery.addEventListener("change", () => applyTheme(themeChoice))
+applyTheme(themeChoice)
 let state = null
 let update = null
 let nextId = 1
@@ -126,14 +138,14 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "specii", "saves", "graphics", "triple", "vr", "enhancements", "mods", "wheel", "settings", "report", "updates"]
+const PAGES = ["play", "evo", "specii", "saves", "graphics", "triple", "vr", "enhancements", "mods", "wheel", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
   if (b.dataset.tab === "saves") loadSaves()
-  else if (b.dataset.tab === "specii") loadSpecII()
+  else if (b.dataset.tab === "specii" || b.dataset.tab === "evo") loadSpecII()
   else if (b.dataset.tab === "report") loadReport()
   else if (b.dataset.tab === "wheel") { refresh(); wheelTab(true) }
   else refresh()
@@ -217,7 +229,11 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  renderEvo(set)
+  $("launcherTheme").value = set.launcherTheme || "system"; applyTheme(set.launcherTheme)
+  $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Z-tune replaces it
+  if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
   if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
   for (const id of ["telemetryFormat-field", "telemetryTarget-field"]) $(id).classList.toggle("off", !set.telemetry)
@@ -262,6 +278,13 @@ function render() {
     if (document.activeElement !== $(k)) $(k).value = v
     $(k + "-v").textContent = set[k] >= 0 ? v + " %" : "auto"
   }
+  for (const k of ["randomPrizes", "randomTracks"]) {
+    $(k).classList.toggle("on", set.vspec && set[k])
+    $(k).disabled = !set.vspec
+  }
+  $("random-off").hidden = set.vspec
+  $("seed-field").hidden = $("seed-hint").hidden = !set.vspec || !(set.randomPrizes || set.randomTracks)
+  if (document.activeElement !== $("randomSeed")) $("randomSeed").value = set.randomSeed
   const gauges = $("raceGauge")
   if (gauges.children.length !== o.raceGauges.length)
     gauges.replaceChildren(...o.raceGauges.map((g) => {
@@ -358,6 +381,7 @@ $("resolution").onchange = (e) => change({ resolution: e.target.value })
 $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("carDetail").onchange = (e) => change({ carDetail: e.target.value })
+$("launcherTheme").onchange = (e) => change({ launcherTheme: e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ raceGauge: b.dataset.value }) }
@@ -371,7 +395,7 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 $("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
@@ -382,6 +406,102 @@ $("vibrance").oninput = (e) => change({ vibrance: +e.target.value })
 $("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
 $("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
 $("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
+
+// ---- the Z-tune tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
+
+const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
+// a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
+function evoRow(f, full) {
+  const row = el("div", "toggle-row evo-row")
+  if (f.about) row.dataset.tip = f.about
+  const text = el("div")
+  text.append(el("div", "toggle-title", f.name))
+  if (full && f.about) text.append(el("div", "toggle-sub", f.about))
+  const sw = el("button", "switch")
+  sw.setAttribute("role", "switch")
+  sw.dataset.evo = f.key
+  sw.onclick = () => {
+    const off = evoOffSet(state.settings)
+    if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
+    change({ evoOff: [...off].join(",") })
+  }
+  row.append(text, sw)
+  return row
+}
+// the groups, each with its own On and Off
+function evoGroups(box, full) {
+  if (box.childElementCount) return
+  for (const group of [...new Set(EVO_FEATURES.map((f) => f.group))]) {
+    const keys = EVO_FEATURES.filter((f) => f.group === group)
+    const sec = el("div", "evo-group")
+    const head = el("div", "evo-group-head")
+    head.append(el("span", "", group))
+    for (const [label, on] of [["On", true], ["Off", false]]) {
+      const b = el("button", "link-button", label)
+      b.dataset.evoGroup = group
+      b.onclick = () => {
+        const off = evoOffSet(state.settings)
+        for (const f of keys) if (on) off.delete(f.key); else off.add(f.key)
+        change({ evoOff: [...off].join(",") })
+      }
+      head.append(b)
+    }
+    const rows = el("div", full ? "evo-rows" : "evo-rows two")
+    for (const f of keys) rows.append(evoRow(f, full))
+    sec.append(head, rows)
+    box.append(sec)
+  }
+}
+function evoRows() {
+  evoGroups($("evo-features"), false)
+  evoGroups($("evo-pop-features"), true)
+}
+function renderEvo(set) {
+  evoRows()
+  const off = evoOffSet(set)
+  for (const sw of document.querySelectorAll("[data-evo]")) {
+    sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
+    sw.disabled = !set.vspec
+  }
+  $("evo-features-off").hidden = set.vspec
+  $("evo-pop-off").hidden = set.vspec
+  for (const b of [$("evo-all-on"), $("evo-all-off"), $("evo-pop-all-on"), $("evo-pop-all-off"), ...document.querySelectorAll("[data-evo-group]")]) b.disabled = !set.vspec
+  // a group whose features are all on (or all off) has nothing for that button to do
+  for (const b of document.querySelectorAll("[data-evo-group]")) {
+    const keys = EVO_FEATURES.filter((f) => f.group === b.dataset.evoGroup).map((f) => f.key)
+    if (set.vspec) b.disabled = b.textContent === "On" ? keys.every((k) => !off.has(k)) : keys.every((k) => off.has(k))
+  }
+  const image = !!(spec && spec.disc)
+  $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
+  $("useSpecIIImage").disabled = !set.vspec || !image
+  for (const k of ["specIISounds", "specIIEventChanges"]) {
+    $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
+    $(k).disabled = !set.vspec || !set.useSpecIIImage || !image
+  }
+  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image below first"
+}
+$("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
+$("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
+$("evo-pop").onclick = () => { $("evo-modal").hidden = false }
+$("evo-story-open").onclick = () => { $("evo-story").hidden = false }
+$("evo-story-close").onclick = () => { $("evo-story").hidden = true }
+$("evo-story").onclick = (e) => { if (e.target === $("evo-story")) $("evo-story").hidden = true }
+$("evo-modal-close").onclick = () => { $("evo-modal").hidden = true }
+$("evo-modal").onclick = (e) => { if (e.target === $("evo-modal")) $("evo-modal").hidden = true }
+
+// the randomizer's seed: typed, or eight letters and digits that are hard to mix up
+function newSeed() {
+  const from = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // (32 of them: each as likely as the next)
+  const s = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => from[n % 32]).join("")
+  return s.slice(0, 4) + "-" + s.slice(4)
+}
+for (const k of ["randomPrizes", "randomTracks"]) $(k).onclick = () => {
+  const s = state.settings
+  change({ [k]: !s[k], randomSeed: s.randomSeed || newSeed() })
+}
+$("randomSeed").oninput = (e) => change({ randomSeed: e.target.value })
+$("randomSeed").onblur = () => { if (!state.settings.randomSeed.trim()) change({ randomSeed: newSeed() }); else render() }
+$("seed-new").onclick = () => change({ randomSeed: newSeed() })
 
 // ---- wheel page
 
@@ -817,7 +937,6 @@ $("gt2-remove").onclick = async () => {
 
 let spec = null
 let specBusy = false // a disc check or download running: the page's buttons wait for it
-let specMaking = false // a Spec II disc image being made: Stop shows
 async function loadSpecII() {
   await guarded(async () => { spec = await call("specii.state"); state = await call("state"); render(); renderSpecII() })
 }
@@ -825,22 +944,11 @@ function renderSpecII() {
   const p = spec
   if (!p) return
   const running = p.running || (state && state.checks.running)
-  const mk = p.make || {}
-  $("sp-disc-name").textContent = p.discName || "Not made yet"
+  $("sp-disc-name").textContent = p.discName || "None chosen"
   $("sp-disc-name").classList.toggle("missing", !p.disc)
-  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: make it again, or choose it again."
-    : p.disc ? "Checked: Spec II 1.10." : "Already patched the beta with Spec II 1.10 yourself? Choose that image instead."
-  // making it: shown until there's a checked image (and while one is being made)
-  $("sp-make").hidden = p.disc && !mk.making
-  $("sp-beta-name").textContent = mk.beta || "None picked"
-  $("sp-beta-name").classList.toggle("missing", !mk.beta)
-  $("sp-mod-name").textContent = mk.mod || "None picked"
-  $("sp-mod-name").classList.toggle("missing", !mk.mod)
-  $("sp-make-note").textContent = mk.output ? `Makes ${mk.output} (${size(p.discBytes)}), beside the beta disc image.`
-    : "The new image goes beside the beta disc image and needs about 3.7 GB free there."
-  for (const b of ["sp-disc-pick", "sp-beta-pick", "sp-mod-pick"]) $(b).disabled = specBusy || running
-  $("sp-make-go").disabled = specBusy || running || !mk.beta || !mk.mod
-  $("sp-stop").hidden = !(mk.making || specMaking)
+  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: choose it again."
+    : p.disc ? "Checked: Spec II 1.10." : "Choose your own Spec II 1.10 disc image."
+  $("sp-disc-pick").disabled = specBusy || running
   const cl = $("sp-checklist")
   cl.replaceChildren()
   const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
@@ -857,6 +965,7 @@ function renderSpecII() {
   // "Spec II started." stays while it runs; a launch error stays until the next try
   if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
   $("sp-log").disabled = !p.log
+  if (state) renderEvo(state.settings)
 }
 function onSpecIIProgress(d) {
   $("sp-progress").querySelector(".bar").style.width = Math.round(d.p * 100) + "%"
@@ -864,7 +973,6 @@ function onSpecIIProgress(d) {
 }
 async function specTask(cmd, done) {
   specBusy = true
-  specMaking = cmd === "specii.make"
   $("sp-status").textContent = ""
   $("sp-status").className = "status"
   renderSpecII()
@@ -875,9 +983,7 @@ async function specTask(cmd, done) {
   try {
     const before = spec || {}
     spec = await call(cmd)
-    const changed = cmd === "specii.beta" ? spec.make.beta && spec.make.beta !== (before.make || {}).beta
-      : cmd === "specii.mod" ? spec.make.mod && spec.make.mod !== (before.make || {}).mod
-      : spec.disc && (!before.disc || before.discName !== spec.discName)
+    const changed = spec.disc && (!before.disc || before.discName !== spec.discName)
     $("sp-progress-text").className = "status done"
     $("sp-progress-text").textContent = changed ? done : ""
   } catch (e) {
@@ -885,16 +991,11 @@ async function specTask(cmd, done) {
     $("sp-progress-text").textContent = e.message
   } finally {
     specBusy = false
-    specMaking = false
     $("sp-progress").classList.remove("on")
     renderSpecII()
   }
 }
 $("sp-disc-pick").onclick = () => specTask("specii.disc", "Disc image checked: Spec II 1.10.")
-$("sp-beta-pick").onclick = () => specTask("specii.beta", "Beta disc image checked.")
-$("sp-mod-pick").onclick = () => specTask("specii.mod", "Spec II 1.10 download checked.")
-$("sp-make-go").onclick = () => specTask("specii.make", "Spec II disc image made and checked.")
-$("sp-stop").onclick = () => guarded(() => call("specii.stop"))
 $("sp-log").onclick = () => guarded(() => call("specii.log"))
 $("sp-launch").onclick = () => guarded(async () => {
   const status = $("sp-status")
@@ -944,7 +1045,7 @@ $("about").addEventListener("click", (e) => {
   if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
   if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
 })
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true } })
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true; $("evo-modal").hidden = true; $("evo-story").hidden = true } })
 
 // (once every script is in: wheelmap.js, after this one, has the Wheel tab's wheelTab)
 document.addEventListener("DOMContentLoaded", () => {
@@ -954,5 +1055,5 @@ document.addEventListener("DOMContentLoaded", () => {
 refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
   if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
-  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
+  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden || !$("page-evo").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
 }, 5000)

@@ -136,16 +136,40 @@ void gt4_irq_take(void);
 #define EE_DIV_INIT u32 cs = MANT(x) << 2, cc = 1, q = 0, r = 0x800000u /* digit +1 and its carry-in */
 #endif
 
+/* (defined in src/hal/gs.cpp, which sets gt4_div_cache from GT4_DIV_CACHE) */
+extern unsigned gt4_div_cache;
+extern u64 gt4_div_counts[2];
+struct DivSlot { u64 key; u32 q; };
+extern struct DivSlot gt4_div_slots[16384];
 u32 gt4_ee_div(u32 x, u32 y)
 {
     IRQ_POLL();
     const s32 ea = (s32)EXP(x), eb = (s32)EXP(y);
     const u32 sign = (x ^ y) & 0x80000000u;
     if (__builtin_expect(!ea || !eb, 0)) return !ea && eb ? sign : sign | 0x7FFFFFFFu;
-    const u32 bm = MANT(y) << 2;
-    EE_DIV_INIT;
-    for (int i = 0; i < 24; i++) EE_STEP();
-    q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
+    /* The quotient's digits depend on the two mantissas alone, so the last ones met are kept: about half of a race's
+       divides find theirs (gt4_div_cache, on by default: src/hal/gs.cpp; 2 counts the hits too). Only the game's threads
+       divide, one at a time, and an interrupt is taken only at IRQ_POLL above, so the table needs no lock. Replays
+       trace bit for bit with it on. */
+    u32 qv;
+    const u64 key = (u64)MANT(x) << 24 | MANT(y);
+    const u32 slot = (u32)((key * 0x9E3779B97F4A7C15ull) >> 50);
+    if (gt4_div_cache && gt4_div_slots[slot].key == key)
+    {
+        qv = gt4_div_slots[slot].q;
+        if (gt4_div_cache == 2) gt4_div_counts[1]++;
+    }
+    else
+    {
+        const u32 bm = MANT(y) << 2;
+        EE_DIV_INIT;
+        for (int i = 0; i < 24; i++) EE_STEP();
+        q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
+        qv = q;
+        if (gt4_div_cache) gt4_div_slots[slot].key = key, gt4_div_slots[slot].q = q;
+    }
+    if (gt4_div_cache == 2) gt4_div_counts[0]++;
+    u32 q = qv;
     s32 e = ea - eb + 126;
     const u32 top = q >> 24;
     e += (s32)top, q >>= top;

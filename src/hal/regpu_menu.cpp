@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
 #include "host/presenter.h"
@@ -51,9 +52,11 @@ struct Page
 
 Settings& S() { return GetSettings(); }
 // rows that take effect at the next start show what was chosen, not what runs
-double g_scale = -1, g_grid = -1;
+double g_scale = -1, g_grid = -1, g_vspecOn = -1;
 
 const std::vector<Choice> kOnOff{ { "On", 1, "true" }, { "Off", 0, "false" } };
+const std::vector<Choice> kRandom{ { "Original", 0, "false" }, { "Randomized", 1, "true" } };
+const std::vector<Choice> kTriggerFeel{ { "Quick", 0.7, "0.7" }, { "Linear", 1, "1" }, { "Gentle", 1.5, "1.5" }, { "Very gentle", 2.2, "2.2" } };
 const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false" } };
 // a race HUD element's row (src/game/include/hud_show.h's ids; gt4.ini kHudKeys)
 template <int I> Row HudRow(const char* label, const char* tip)
@@ -63,7 +66,8 @@ template <int I> Row HudRow(const char* label, const char* tip)
 
 const std::vector<Page>& Pages()
 {
-    static const std::vector<Page> pages{
+    static const std::vector<Page> pages = [] {
+    std::vector<Page> all{
         { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Color",
           {
               { "Display mode", "A window, or the whole screen.", "fullscreen", [] { return double(PresenterIsFullscreen()); },
@@ -86,13 +90,28 @@ const std::vector<Page>& Pages()
               { "Max FPS", "A cap on pictures a second.", "max_fps", [] { return double(S().maxFps); }, [](double v) { S().maxFps = uint32_t(v); },
                 { { "No limit", 0, "0" }, { "60", 60, "60" }, { "120", 120, "120" }, { "144", 144, "144" }, { "165", 165, "165" }, { "240", 240, "240" } } },
           } },
-        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, bigger grids, race starts and laps.", "Race",
+        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Misc",
           {
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
                 { { "Original", 0, "original" }, { "Console", 1, "console" }, { "Sweep", 2, "sweep" }, { "Heritage", 3, "heritage" } } },
+              { "Throttle trigger", "How R2's travel becomes throttle. Gentle gives finer control at first.", "trigger_response_right",
+                [] { return double(S().triggerResponse[1]); }, [](double v) { S().triggerResponse[1] = float(v); }, kTriggerFeel },
+              { "Brake trigger", "How L2's travel becomes braking. Gentle gives finer control at first.", "trigger_response_left",
+                [] { return double(S().triggerResponse[0]); }, [](double v) { S().triggerResponse[0] = float(v); }, kTriggerFeel },
               { "Trigger effects", "A DualSense's triggers: brake resistance, ABS and wheelspin.", "trigger_effects", [] { return double(S().triggerEffects); },
                 [](double v) { S().triggerEffects = v != 0; }, kOnOff },
+              { "Sound filter", "The PS2's own soft sound, or a clearer one.", "sound_filter", [] { return double(S().clearSound); }, [](double v) { S().clearSound = v != 0; },
+                { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
+              { "Z-tune", "Our GT Mode overhaul. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
+                { { "On", 1, "true" }, { "Off", 0, "false" } } },
+              { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
+                [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },
+              { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
+                [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },
+          } },
+        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, driving aids and physics.", "Race",
+          {
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
                   { "13", 13, "13" }, { "14", 14, "14" }, { "15", 15, "15" }, { "16", 16, "16" }, { "18", 18, "18" },
@@ -110,8 +129,6 @@ const std::vector<Page>& Pages()
                 [](double v) { S().drivingAids = uint32_t(v); }, { { "Original", 0, "original" }, { "TCS only", 1, "tcs" }, { "Off", 2, "off" } } },
               { "Physics rate", "How often a race steps its cars. 60 Hz is the PS2's own.", "physics_hz", [] { return double(S().physicsHz); }, [](double v) { S().physicsHz = uint32_t(v); },
                 { { "60 Hz", 60, "60" }, { "120 Hz", 120, "120" }, { "180 Hz", 180, "180" }, { "240 Hz", 240, "240" }, { "360 Hz", 360, "360" } } },
-              { "Sound filter", "The PS2's own soft sound, or a clearer one.", "sound_filter", [] { return double(S().clearSound); }, [](double v) { S().clearSound = v != 0; },
-                { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
           } },
         { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Steering",
           {
@@ -150,17 +167,34 @@ const std::vector<Page>& Pages()
               HudRow<HUD_AIDS>("Warning lights", "The driving aid, brake and oil lights."),
               HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed."),
           } },
-        { "RegpuCamera", "Cameras", "The race views: GT3 camera, Ultracam and looking around.", "Replay",
+        { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Replay",
           {
-              { "GT3 camera", "The chase view follows the car loosely in corners, as GT3's did.", "gt3_camera", [] { return double(S().gt3Camera); },
+              { "GT3 style camera", "The chase view follows the car loosely in corners, as GT3's did.", "gt3_camera", [] { return double(S().gt3Camera); },
                 [](double v) { S().gt3Camera = v != 0; }, kOnOff },
+              { "Bumper view", "In the view cycle: the view from the front bumper.", "race_view_bumper", [] { return double(S().raceViews[0]); },
+                [](double v) { S().raceViews[0] = v != 0; }, kOnOff },
+              { "Bonnet view", "In the view cycle: the view over the bonnet.", "race_view_bonnet", [] { return double(S().raceViews[1]); },
+                [](double v) { S().raceViews[1] = v != 0; }, kOnOff },
+              { "Chase view", "In the view cycle: GT4's chase view. Off, Ultracam takes its place if it is on.", "race_view_chase",
+                [] { return double(S().raceViews[2]); }, [](double v) { S().raceViews[2] = v != 0; }, kOnOff },
+              { "Bumper view lean", "The bumper view leans in corners with the car's body.", "bumper_lean", [] { return double(S().bumperLean); },
+                [](double v) { S().bumperLean = v != 0; }, kOnOff },
+              { "Crash blur", "Blurs the bumper view after a knock.", "crash_blur", [] { return double(S().crashBlur); },
+                [](double v) { S().crashBlur = v != 0; }, kOnOff },
               { "Ultracam", "A close chase view, after GT4's own when you change view.", "chase_camera", [] { return double(S().chase.inCycle); },
                 [](double v) { S().chase.inCycle = v != 0; }, kOnOff },
               { "Look around", "Turns the race camera with the right stick.", "look_camera", [] { return double(S().lookCamera); }, [](double v) { S().lookCamera = v != 0; }, kOnOff },
+              { "Stick shifting", "Right stick up and down changes gear; left and right still looks.", "stick_shift", [] { return double(S().stickShift); },
+                [](double v) { S().stickShift = v != 0; }, kOnOff },
               { "Showroom cars", "The right stick turns showroom and garage cars; click it to zoom.", "showroom_rotate", [] { return double(S().showroomRotate); },
                 [](double v) { S().showroomRotate = v != 0; }, kOnOff },
           } },
     };
+    if (!hal::VspecOn()) // Vspec's own rows
+        for (Page& p : all)
+            std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
+    return all;
+    }();
     return pages;
 }
 
@@ -327,6 +361,7 @@ bool AddPages(std::string& t)
 const void* g_reading = nullptr; // the hFileIO being served
 std::string g_text;
 size_t g_at = 0;
+std::string g_vspec; // a script or layout with Vspec's changes in, about to be read
 const Page* PageAt(int p) { return p >= 0 && p < int(Pages().size()) ? &Pages()[p] : nullptr; }
 const Row* RowAt(int p, int r)
 {
@@ -347,6 +382,11 @@ extern "C" int GT4_GAME_ABI gt4_regpu_file(const void* io, const char* path, int
     const size_t n = path ? strlen(path) : 0, w = sizeof want - 1;
     if (n >= w && !strcmp(path + n - w, want))
         return 1;
+    if (std::string changed; hal::VspecFile(path, changed))
+    {
+        g_vspec.swap(changed);
+        return 1;
+    }
     if (io == g_reading)
         g_reading = nullptr;
     return 0;
@@ -360,6 +400,11 @@ extern "C" int GT4_GAME_ABI gt4_regpu_read(const void* io, int start, char* buf,
         g_reading = io;
         g_text.clear();
         g_at = 0;
+        g_text.swap(g_vspec);
+        g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
+    }
+    if (start && g_text.empty())
+    {
         size_t close = 0;
         for (int sectors = 0; sectors < 2048; sectors++)
         {
@@ -375,6 +420,7 @@ extern "C" int GT4_GAME_ABI gt4_regpu_read(const void* io, int start, char* buf,
         const size_t had = g_text.size();
         const bool ok = AddPages(g_text);
         Log("regpu options: the option screen's project (%u bytes) %s", unsigned(had), ok ? "with the ReGPU pages" : "not as expected: left as it is");
+        hal::VspecOptions(g_text);
         g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
     }
     const size_t n = std::min<size_t>(0x800, g_text.size() - g_at);
@@ -395,6 +441,8 @@ extern "C" const char* GT4_GAME_ABI gt4_regpu_tip(const char* key)
     for (const Page& p : Pages())
         if (!strcmp(key, p.title))
             return p.tip;
+    if (!strcmp(key, "Arcade Limits")) // (with Vspec on: GT4's hidden page, regpu_options.c)
+        return "Arcade Mode with your favorite cars, your registered courses or one maker only.";
     return nullptr;
 }
 // a row's setting, as the index of its choice (the nearest, for a value set by hand)
@@ -423,7 +471,7 @@ extern "C" void GT4_GAME_ABI gt4_regpu_apply(int p, const int* index, int n)
         if (row->set)
             row->set(c.value);
         else
-            (strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
+            (!strcmp(row->key, "vspec") ? g_vspecOn : strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
         want.emplace_back(row->key, c.ini);
         Event("option", "%s = %s%s", row->key, c.ini, row->set ? "" : " (from the next start)");
     }

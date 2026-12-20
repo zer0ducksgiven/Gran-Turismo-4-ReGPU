@@ -88,6 +88,14 @@ unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its histor
    note theirs here; the replay loaders below set it from the replay's tag
    (no tag: a PS2 replay, 60 Hz). */
 int gt4port_replay_div = 1;
+/* Vspec changes cars' weight, grip, engines (src/hal/vspec_cars.h). A replay needs the cars it was recorded with, so one
+   without our tag (GT4's licence and title demos, older saves) has the disc's numbers while its cars are made:
+   the replay loaders note the tag, RaceBase__setRunMode starts the race or its replay, the rows are read
+   (SPEC_DATABASE__DatabaseStorage__getRow_2), and the first frame here ends it. */
+int gt4port_disc_cars = 0;          /* row reads give the disc's numbers */
+static int replay_has_disc_cars = 0; /* the replay last loaded has no tag */
+static int race_has_disc_cars = 0;   /* this race or replay was started so */
+int gt4_vspec_cars(void) throw();
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
@@ -219,6 +227,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     f32 throttle[GT4_GRID_MAX]; /* GT4 port: grid > 6 cars: was [8] */
     f32 wheel[GT4_GRID_MAX][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
 
+    gt4port_disc_cars = 0; /* the cars are made */
     if (div < 1 || func_003C0E78(self->race))
         div = 1;
     /* run mode 2 and up is playback (RaceBase+0xCC8) */
@@ -501,6 +510,13 @@ struct ReplayStartTag { /* after the rate's: only for a start the player chose *
 };
 static const char replay_start_magic[8] = {'G', 'T', '4', 'P', 'C', 'S', 'T', 0};
 
+struct ReplayCarsTag { /* after the start's: only for a race with Vspec's cars */
+    char magic[8];
+    int version; /* of the numbers in vspec_cars.h */
+    int check;
+};
+extern "C" void gt4_dbg(const char *, ...);
+static const char replay_cars_magic[8] = {'G', 'T', '4', 'P', 'C', 'V', 'C', 0};
 static const char replay_rate_magic[8] = {'G', 'T', '4', 'P', 'C', 'H', 'Z', 0};
 
 extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
@@ -517,10 +533,30 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     same = 1;
     for (int i = 0; i < 8; i++)
         same &= s->magic[i] == replay_start_magic[i];
+    const ReplayCarsTag *c = (const ReplayCarsTag *)(replay + 0xE8);
+    int cars = 1;
+    for (int i = 0; i < 8; i++)
+        cars &= c->magic[i] == replay_cars_magic[i];
+    replay_has_disc_cars = !(cars && c->check == (c->version ^ 0x5A17C0DE));
     gt4port_start_used = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start == 1 || s->start == 2) ? s->start : 0;
 }
 
+/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with */
+extern "C" void gt4port_cars_begin(unsigned mode) throw() {
+    race_has_disc_cars = mode >= 2 && replay_has_disc_cars;
+    gt4port_disc_cars = race_has_disc_cars && gt4_vspec_cars();
+    if (gt4port_disc_cars)
+        gt4_dbg("replay: from before Vspec's car changes, its cars have the disc's numbers");
+}
+
 extern "C" void gt4port_replay_rate_save(char *replay) throw() {
+    if (gt4_vspec_cars() && !race_has_disc_cars) {
+        ReplayCarsTag *c = (ReplayCarsTag *)(replay + 0xE8);
+        for (int i = 0; i < 8; i++)
+            c->magic[i] = replay_cars_magic[i];
+        c->version = 1;
+        c->check = 1 ^ 0x5A17C0DE;
+    }
     if (gt4port_start_used != 0) {
         ReplayStartTag *s = (ReplayStartTag *)(replay + 0xD8);
         for (int i = 0; i < 8; i++)

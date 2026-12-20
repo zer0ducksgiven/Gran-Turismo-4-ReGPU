@@ -1,4 +1,5 @@
-/* GT4 port: a text the disc doesn't have may be a mod's (src/hal/mod_cars.cpp). */
+/* GT4 port: a text the disc doesn't have may be a mod event's (src/hal/mod_events.cpp) or a mod car's (src/hal/mod_cars.cpp). */
+#include "mod_events.h"
 struct Obj {
     void *data;
 };
@@ -11,6 +12,8 @@ extern "C" int func_00486028(Obj *o, void *key, void *value) {
     int text = 0;
     if (o->data != 0)
         text = func_00485FF0(o, func_00485F48(o, key), value);
+    if (!text) /* GT4 port: a mod event's title (src/hal/mod_events.cpp) */
+        text = (int)gt4_modevent_text((const char *)key, (const char *)value);
     if (!text)
         text = (int)gt4_mod_text((const char *)key, (const char *)value);
     return text;

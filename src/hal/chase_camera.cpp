@@ -19,6 +19,7 @@
 // last two steps' states, as the game's own getters blend the cars.
 //
 // gt4.ini chase_* (host/settings.h ChaseCamSettings), set live on the page; GT4_CHASELOG=1 traces it.
+#include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "chase_camera.h"
 
@@ -40,8 +41,6 @@
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
-#include "game_abi.h"
-#include "low_memory.h"
 #include "pause_menu.h"
 #include "triple.h"
 
@@ -101,7 +100,7 @@ double Noise(double t, double seed) // smooth, about -1..1
 void Step(State& s, const float* pivot, double yaw, double pitch, unsigned gap)
 {
     const ChaseCamSettings& c = GetSettings().chase;
-    // The orbit: GT3's chase view's heading spring (GT4's own, func_00345658, with the 30 and 10 of Silent's GT3 camera),
+    // The orbit: GT3's chase view's heading spring (GT4's own, func_00345658, with the 30 and 10 of the GT3 style camera),
     // stepped as GT4 steps it: once each 1/60 s, the velocity from the mean of the last and this step's force, the
     // angle wrapped. Just under critical damping (10 / 2 sqrt 30 = 0.91), so the car turns in front of the camera and the
     // camera swings round after it. Orbit lag 50 % is GT3's; 0 % four times stiffer, 100 % four times softer, the
@@ -856,29 +855,30 @@ int CamRow(const char* name)
 }
 }
 
+static const char* impl_gt4_cam_text(const char* name);
 extern "C" const char* GT4_GAME_ABI gt4_cam_text(const char* name)
 {
-#if defined(_M_X64)
-    static char (*text)[24] = static_cast<char (*)[24]>(hal::LowAlloc(kRowCount * 24)); // (the game reads it: below 2 GB)
-#else
+    return hal::GameString(impl_gt4_cam_text(name));
+}
+static const char* impl_gt4_cam_text(const char* name)
+{
     static char text[kRowCount][24];
-#endif
     const int row = CamRow(name);
     if (row < 0)
         return "";
     const ChaseCamSettings& c = GetSettings().chase;
     char* o = text[row];
     if (row == 0)
-        strcpy_s(o, 24, c.inCycle ? "On" : "Off");
+        strcpy_s(text[row], c.inCycle ? "On" : "Off");
     else if (row == kOrbitRow)
-        strcpy_s(o, 24, kOrbitNames[std::clamp(c.orbit, 0, 2)]);
+        strcpy_s(text[row], kOrbitNames[std::clamp(c.orbit, 0, 2)]);
     else
     {
         const Row& r = kRows[row];
-        auto res = std::to_chars(o, o + 24 - 8, double(c.*r.field), std::chars_format::fixed, r.decimals);
+        auto res = std::to_chars(o, o + sizeof text[row] - 8, double(c.*r.field), std::chars_format::fixed, r.decimals);
         *res.ptr = 0;
         if (!strchr(r.unit, '%')) // (GT4's text takes % for a code)
-            strcat_s(o, 24, r.unit);
+            strcat_s(text[row], r.unit);
     }
     return o;
 }

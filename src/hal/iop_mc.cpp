@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "hal/cheats.h"
+#include "hal/mod_events.h"
 #include "hal/iop.h"
 #include "hal/memory.h"
 #include "host/log.h"
@@ -75,7 +76,7 @@ int32_t FreeClusters()
     int64_t rootEntries = 0;
     for (const auto& e : fs::directory_iterator(Root(), ec))
     {
-        if (e.path().filename() == hal::kCheatsFile)
+        if (e.path().filename() == hal::kCheatsFile || e.path().filename() == hal::kModEventsFile)
             continue;
         rootEntries++;
         if (e.is_directory(ec))
@@ -306,7 +307,7 @@ int32_t GetDir(const PathCall& c)
     for (const auto& e : fs::directory_iterator(hdir, ec))
     {
         const std::string name = e.path().filename().string();
-        if (dir == "/" && name == hal::kCheatsFile)
+        if (dir == "/" && (name == hal::kCheatsFile || name == hal::kModEventsFile))
             continue;
         if (Match(pat.c_str(), name.c_str()))
             found.push_back({ name, e.path() });
@@ -429,7 +430,7 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     }
     case 4: result = Seek(s); break;
     case 5: result = Read(s); break;
-    case 6: result = Write(s); break;
+    case 6: result = Write(s); hal::ModEventsSave(); break;
     case 10: result = 0; break; // Flush: host writes are already through
     case 16: case 17: result = 0; break; // Format / Unformat: the folder is always formatted
     case 21: result = 1; break; // GetSlotMax: one slot per port (no multitap)
