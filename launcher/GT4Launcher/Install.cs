@@ -94,6 +94,8 @@ public sealed class GameSettings
     /// <summary>Graphics, 32-bit game: start gt4pc-x86.exe, the 32-bit build beside the 64-bit one, instead (game_32bit;
     /// a fallback, Game.ExeFor).</summary>
     public bool Game32 { get; set; }
+    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Spec II Evo replaces it).</summary>
+    public bool LegacySpecII { get; set; }
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
@@ -268,6 +270,7 @@ public sealed class GameSettings
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
                 case "game_32bit": s.Game32 = Bool(v); break;
+                case "legacy_specii": s.LegacySpecII = Bool(v); break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
@@ -383,6 +386,7 @@ public sealed class GameSettings
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
             ("game_32bit", B(Game32)),
+            ("legacy_specii", B(LegacySpecII)),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),

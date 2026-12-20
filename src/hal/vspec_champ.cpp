@@ -1257,7 +1257,7 @@ const char* hal::ChampCommand(const char* what)
     std::string w = what ? what : "";
     LoadChoices();
     if (!g_ready)
-        text = w == "start" ? "The Championship Builder needs Vspec" : "";
+        text = w == "start" ? "The Championship Builder needs Spec II Evo" : "";
     else if (!w.compare(0, 4, "car|")) // car|label|power|weight|km|oil life
     {
         std::vector<std::string> f;

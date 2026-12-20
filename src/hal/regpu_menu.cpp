@@ -90,7 +90,7 @@ const std::vector<Page>& Pages()
               { "Max FPS", "A cap on pictures a second.", "max_fps", [] { return double(S().maxFps); }, [](double v) { S().maxFps = uint32_t(v); },
                 { { "No limit", 0, "0" }, { "60", 60, "60" }, { "120", 120, "120" }, { "144", 144, "144" }, { "165", 165, "165" }, { "240", 240, "240" } } },
           } },
-        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Vspec.", "Misc",
+        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Spec II Evo.", "Misc",
           {
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
@@ -103,7 +103,7 @@ const std::vector<Page>& Pages()
                 [](double v) { S().triggerEffects = v != 0; }, kOnOff },
               { "Sound filter", "The PS2's own soft sound, or a clearer one.", "sound_filter", [] { return double(S().clearSound); }, [](double v) { S().clearSound = v != 0; },
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
-              { "Vspec", "New rules and events for GT Mode. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
+              { "Spec II Evo", "Spec II remade, and more. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
               { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
                 [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },

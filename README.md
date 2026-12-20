@@ -396,8 +396,8 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
-| `vspec` | `true`, `false` (default) | Vspec: new rules, cars and events for GT Mode |
-| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Vspec: the events' prize cars and tracks dealt out again, by the seed |
+| `vspec` | `true`, `false` (default) | Spec II Evo (Spec II remade, and more): new rules, cars and events for GT Mode |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Spec II Evo: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `look_camera` | `true` (default), `false` | use the right stick to turn the race camera |
