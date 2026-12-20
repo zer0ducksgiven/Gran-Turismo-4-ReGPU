@@ -10,7 +10,8 @@ namespace hal
 {
 // The folder (at the start), and the reading of it (once the disc is open)
 void ModEventsFolder(const std::filesystem::path& dir);
-void ModEventsStart();
+void ModEventsStart(); // once, whoever asks first
+void ModEventsStartOnce();
 // An event of Vspec's own (the Event Synthesizer): series as a mod event's code (am_zzsynthx), its single race's row
 // series_0001 in edits (a copy of base's), at the end of the script's list
 void ModEventsOwn(const std::string& series, const std::string& title, const std::string& about, const std::string& base, const std::string& list,

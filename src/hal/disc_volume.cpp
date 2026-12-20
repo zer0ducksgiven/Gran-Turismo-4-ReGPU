@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/mod_events.h"
 #include "hal/pause_menu.h"
 #include "hal/vspec.h"
 
@@ -783,6 +784,8 @@ void PlaceFiles()
     std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
         own.push_back({ "menu/common/pause.strb", std::move(pause) });
+    if (hal::VspecOn() && hal::SpecIIOn())
+        hal::ModEventsStart(); // (first: Spec II's files make the tables, and its own races and the Synthesizer's must be in them)
     const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :
         std::vector<std::pair<std::string, std::string>>{};
     guard.lock();

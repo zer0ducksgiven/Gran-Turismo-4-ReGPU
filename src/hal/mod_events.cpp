@@ -440,6 +440,11 @@ std::filesystem::path RecordFile() { return hal::CardRoot() / hal::kModEventsFil
 void hal::ModEventsFolder(const std::filesystem::path& dir) { g_dir = dir; }
 void hal::ModEventsStart()
 {
+    static std::once_flag once; // (once: the disc's files ask for it first when Spec II's need the tables, disc_volume.cpp)
+    std::call_once(once, [] { ModEventsStartOnce(); });
+}
+void hal::ModEventsStartOnce()
+{
     SynthStart(); // (Vspec's own events, with or without files)
     ChampStart();
     for (const SpecIIEvent& e : SpecIIEvents()) // Spec II's, from the user's own image: Spec II's rows (vspec.cpp), its flyers
