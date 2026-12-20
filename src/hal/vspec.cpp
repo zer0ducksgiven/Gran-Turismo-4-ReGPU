@@ -431,6 +431,7 @@ struct Edit
     uint32_t key = 0;               // a new row's own key (+name=key), else one made from its name
     std::vector<Set> sets;
     bool car = false; // one of the car changes, which old replays must not have
+    bool append = false; // rows: after the disc's rows of that key (VARIATION: Spec II's extra paints for a disc car)
     std::vector<Bytes> rows; // a new row whole (several for VARIATION): Spec II's cars, from the user's image
 };
 
@@ -701,23 +702,42 @@ void SpecIICars(std::vector<Edit>& edits)
     // their paints (a row each: the model, its number, the model, the paint's name), unless the disc has them under that key
     Names names, disc;
     Table t;
-    const Bytes discNames = hal::DiscVolumeFile((kDir + std::string("VARIATIONamerican.idi")).c_str());
+    const Bytes discNames = hal::DiscVolumeFile((kDir + std::string("VARIATIONamerican.idi")).c_str()),
+        discPaints = hal::DiscVolumeFile((kDir + std::string("VARIATIONamerican.dbt")).c_str());
+    Table discTable;
+    std::map<uint32_t, std::set<uint32_t>> discNumbers; // the disc's paints a key, by their numbers
+    if (ReadTable(discPaints.data(), discPaints.size(), discTable, true))
+        for (const auto& r : discTable.list)
+            if (r.second.size() >= 8)
+                discNumbers[r.first].insert(U32(&r.second[4]));
     std::set<std::string> models;
+    unsigned morePaints = 0, moreCars = 0;
     if (table("VARIATIONamerican", names, t, true) && ReadNames(discNames.data(), discNames.size(), disc))
         for (const auto& [n, key] : names)
         {
-            if (!variations.count(key))
-                continue;
+            // a disc car Spec II gives more paints (13 cars, 15 paints): the new paints after the disc's (whose order a save's
+            // car keeps), and the models from the image, whose Pat0 patches hold the colours (the disc's the same in them)
+            bool more = false;
             if (disc.count(n))
             {
                 if (disc.at(n) != key)
+                {
                     Log("Spec II image: paints %s are %08X on the disc, %08X in Spec II", n.c_str(), unsigned(disc.at(n)), unsigned(key));
-                continue;
+                    continue;
+                }
+                const auto& ours = discNumbers[key];
+                const unsigned extra = unsigned(std::count_if(t.list.begin(), t.list.end(),
+                    [&](const auto& r) { return r.first == key && r.second.size() >= 8 && !ours.count(U32(&r.second[4])); }));
+                if (ours.empty() || !extra || variations.count(key))
+                    continue;
+                more = true, morePaints += extra, moreCars++;
             }
+            else if (!variations.count(key))
+                continue;
             Edit e;
-            e.table = "VARIATIONamerican", e.name = n, e.key = key;
+            e.table = "VARIATIONamerican", e.name = n, e.key = key, e.append = more;
             for (const auto& [k, row] : t.list)
-                if (k == key && row.size() >= 16)
+                if (k == key && row.size() >= 16 && !(more && discNumbers[key].count(U32(&row[4]))))
                 {
                     Bytes b = row;
                     const uint32_t model = text(strs, U32(&b[0])), paint = text(strs, U32(&b[12]));
@@ -728,6 +748,8 @@ void SpecIICars(std::vector<Edit>& edits)
             if (!e.rows.empty())
                 edits.push_back(std::move(e));
         }
+    if (moreCars)
+        Log("Spec II image: %u more paints for %u of the disc's cars", morePaints, moreCars);
     // the files they need: models, wheels, pictures, the per-car files, engine sounds
     const auto file = [](const std::string& ours, const std::string& theirs) {
         Edit e;
@@ -943,7 +965,10 @@ const SpecIIEventsData& SpecIIEventsMade()
                             {
                                 Tab& s = tab(t);
                                 const bool theirs = s.nameOf.count(k) && !s.disc.count(s.nameOf[k]);
-                                ok = !theirs || (strcmp(t, "ENGINE") && copy(t, k));
+                                // a part of one of Spec II's cars Vspec adds (its engine too) is in already, with that key
+                                const bool newCar = theirs && std::any_of(std::begin(kSpecIICars), std::end(kSpecIICars),
+                                    [&](const char* c) { return s.nameOf[k].find(c) != std::string::npos; });
+                                ok = ok && (!theirs || newCar || (strcmp(t, "ENGINE") && copy(t, k)));
                             }
                     }
                     ok = ok && copy("DEFAULT_PARTS", parts);
@@ -951,6 +976,38 @@ const SpecIIEventsData& SpecIIEventsMade()
                 ok = ok && (param == ~0u || copy("DEFAULT_PARAM", param)) && copy("ENEMY_CARS", key);
             }
             return enemyOk[key] = ok;
+        };
+        // an opponent whose car or tune this game has not: Spec II's copies of the disc's cars under its own names (the Vauxhalls are the
+        // disc's Opels, the Altezzas its Lexus IS) race as the disc's own car, its gt4sample opponent (stock); the 2001 Esso
+        // Supra and the 1998 Mini Cooper 1.3i, which the disc has not, as the nearest it has
+        static const std::pair<const char*, const char*> kStandIns[] = {
+            { "vauxhall_vx220_00", "opel_speedster_00" }, { "vauxhall_vx220_turbo_00", "opel_speedster_turbo_00" },
+            { "vauxhall_tigra_16i_99", "opel_tigra_16i_99" }, { "vauxhall_vectra_32v6_jp_03", "opel_vectra_32v6_jp_03" },
+            { "vauxhall_corsa_comf_14_3dr_01", "opel_corsa_comf_14_3dr_01" }, { "vauxhall_calibra_race_94", "opel_calibra_race_94" },
+            { "altezza_rs200_98", "lexus_is200_rs200_98" }, { "altezza_as200_98", "lexus_is200_rs200_98" },
+            { "altezza_gita_as300_01", "lexus_is300_sc_us_01" }, { "gt_one_race_99", "gt_one_race_exxon_99" },
+            { "esso_supra_01", "au_supra_01" }, { "mini_cooper_13i_98", "mini_one_02" } };
+        unsigned stoodIn = 0;
+        const auto standIn = [&](uint32_t key) -> uint32_t {
+            Tab& x = tab("ENEMY_CARS");
+            const auto r = x.t.rows.find(key);
+            if (r == x.t.rows.end() || r->second.size() < 8)
+                return 0;
+            Tab& g = tab("GENERIC_CAR");
+            const auto car = g.nameOf.find(U32(&r->second[0]));
+            if (car == g.nameOf.end())
+                return 0;
+            std::string ours = car->second; // a disc car whose Spec II tune this game cannot make (an engine only Spec II has): stock
+            for (const auto& [theirs, disc] : kStandIns)
+                if (car->second == theirs)
+                    ours = disc;
+            for (const char* pre : { "gt4sample_", "gt4sample_d_", "gt4sample_s_" })
+                if (const auto d = x.disc.find(pre + ours); d != x.disc.end())
+                    return stoodIn++, d->second;
+            static std::set<std::string> told;
+            if (told.insert(car->second).second)
+                Log("Spec II image: no opponent for %s", car->second.c_str());
+            return 0;
         };
         Tab& race = tab("RACE");
         Tab& allow = tab("ALLOW_ENTRY");
@@ -1017,6 +1074,8 @@ const SpecIIEventsData& SpecIIEventsMade()
                 for (uint32_t i = 0, n = f.size() >= 8 ? U32(&f[0]) : 0; i < n && 8 + 16 * size_t(i) + 16 <= f.size(); i++)
                     if (const uint32_t k = U32(&f[8 + 16 * i]); enemy(k))
                         pool.push_back(k);
+                    else if (const uint32_t d = standIn(k))
+                        pool.push_back(d);
                     else
                         dropped++;
                 e.pools.emplace_back(code, std::move(pool));
@@ -1095,11 +1154,14 @@ const SpecIIEventsData& SpecIIEventsMade()
                     for (uint32_t i = 0, count = U32(&f[0]); i < count && 8 + 16 * size_t(i) + 16 <= f.size(); i++)
                         if (const uint32_t k = U32(&f[8 + 16 * i]); enemy(k))
                             pool.push_back(k);
+                        else if (const uint32_t d = standIn(k))
+                            pool.push_back(d);
                     if (!pool.empty())
                         out.changedPools.emplace_back(key, std::move(pool)), changedPools++;
                 }
         }
         Log("Spec II image: %u of the disc's races changed, %u with other opponents", changedRows, changedPools);
+        Log("Spec II image: %u opponents race as the disc's own stock car (Opel for Vauxhall, ...)", stoodIn);
         // the cars' engine layouts, for the cylinder rules: Spec II's tables name the disc's cars as the disc does
         {
             const std::vector<std::string> unistr = ReadTexts(hal::SpecIIFile((std::string(kSpecIIDir) + "UnistrDB.sdb").c_str()));
@@ -1760,10 +1822,14 @@ extern "C" int gt4_vspec_table(const char* path, const void* data, int size)
                             added.emplace_back(car.first, std::move(b));
                         }
         for (const Edit& e : s.edits)
-            if (e.table == table && !e.rows.empty() && std::none_of(t.list.begin(), t.list.end(), [&](const auto& r) { return r.first == e.key; }))
-                for (const Bytes& b : e.rows)
-                    if (b.size() == t.size)
-                        added.emplace_back(e.key, b);
+        {
+            if (e.table != table || e.rows.empty() || std::any_of(e.rows.begin(), e.rows.end(), [&](const Bytes& b) { return b.size() != t.size; }))
+                continue;
+            if (!e.append && std::any_of(t.list.begin(), t.list.end(), [&](const auto& r) { return r.first == e.key; }))
+                continue;
+            for (const Bytes& b : e.rows)
+                added.emplace_back(e.key, b);
+        }
         t.list.insert(t.list.end(), added.begin(), added.end());
         // the game searches by key, and a mod's new cars have keys among ours
         std::stable_sort(t.list.begin(), t.list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
