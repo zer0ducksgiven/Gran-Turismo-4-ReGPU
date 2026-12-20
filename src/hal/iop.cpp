@@ -6,6 +6,7 @@
 // the EE-side entry points (src/game/runtime/sif_native.c) call into this file, which answers each
 // server's calls with native code (src/hal/iop_*.cpp).
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "hal/iop.h"
 
 #include <windows.h>
@@ -70,7 +71,7 @@ void SifSetDma(const uint32_t* t, uint32_t n)
     {
         const uint32_t ee = EeAddress(t[0]);
         const uint32_t iop = t[1] & (kIopRamBytes - 1), size = std::min(t[2], kIopRamBytes - iop);
-        memcpy(ram + iop, reinterpret_cast<const uint8_t*>(uintptr_t(ee)), size); // guest memory is mapped at its own addresses
+        memcpy(ram + iop, reinterpret_cast<const uint8_t*>(hal::Ptr(ee)), size); // guest memory is mapped at its own addresses
     }
 }
 

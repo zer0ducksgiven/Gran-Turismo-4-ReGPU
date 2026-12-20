@@ -23,7 +23,7 @@
       <button data-tab="vr" class="win-only">VR</button>
       <button data-tab="enhancements">Enhancements</button>
       <button data-tab="mods">Mods</button>
-      <button data-tab="wheel">Wheel</button>
+      <button data-tab="wheel" class="not-mac">Wheel</button>
       <button data-tab="settings">Settings</button>
       <button data-tab="report">Report</button>
       <button data-tab="updates">Updates <span class="dot-badge" id="update-badge" hidden></span></button>
@@ -157,7 +157,7 @@
         <div><div class="toggle-title">Deflicker</div><div class="toggle-sub">The PS2's TV filter</div></div>
         <button class="switch" id="deflicker" role="switch"></button>
       </div>
-      <div class="toggle-row" data-tip="A fallback: draws races the way version 0.7.3 and earlier did. Turn it on if races crash, flicker or look wrong. Usually slower, and screen-space lighting, ray-traced shadows, clear-coat paint and sharper textures are off while it is on. Takes effect the next time the game starts.">
+      <div class="toggle-row not-mac" data-tip="A fallback: draws races the way version 0.7.3 and earlier did. Turn it on if races crash, flicker or look wrong. Usually slower, and screen-space lighting, ray-traced shadows, clear-coat paint and sharper textures are off while it is on. Takes effect the next time the game starts.">
         <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
         <button class="switch" id="oldRenderer" role="switch"></button>
       </div>

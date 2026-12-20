@@ -66,6 +66,7 @@ public sealed class Bridge
         switch (cmd)
         {
             case "state": return State();
+            case "trace": LauncherLog.Note("page: " + a?.GetValue<string>()); return null;
             case "save":
                 {
                     var s = a.Deserialize<GameSettings>(Json) ?? throw new ArgumentException("No settings.");
@@ -207,6 +208,7 @@ public sealed class Bridge
                 {
                     // (the patch is the Windows install's files)
                     if (Platform.Linux) throw new InvalidOperationException("On Linux, download GT4-ReGPU-Linux from the release page and unpack it over this folder.");
+                    if (Platform.Mac) throw new InvalidOperationException("On a Mac, download GT4-ReGPU-Mac from the release page and unpack it over this folder.");
                     _latest ??= await Updater.LatestAsync();
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
@@ -358,7 +360,7 @@ public sealed class Bridge
             page = _latest?.Page,
             published = _latest?.Published,
             patchBytes = _latest?.PatchBytes ?? 0,
-            hasPatch = !Platform.Linux && _latest?.PatchUrl is not null,
+            hasPatch = OperatingSystem.IsWindows() && _latest?.PatchUrl is not null,
             available = _latest is not null && Updater.IsNewer(_latest.Version, installed),
             repo = Updater.Repo,
         };
@@ -376,7 +378,7 @@ public sealed class Bridge
         return new
         {
             settings,
-            platform = Platform.Linux ? "linux" : "windows",
+            platform = Platform.Mac ? "mac" : Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
             version = Updater.InstalledVersion(),
             paths = new { root = Paths.Root, game = Paths.GameDir, settings = Paths.SettingsFile, memcard = mc },

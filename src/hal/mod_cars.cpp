@@ -119,6 +119,10 @@ Image Picture(const std::string& path)
 // a name written out, for what has no picture
 Image Words(const std::string& text, int w, int h)
 {
+#if GT4_MACOS
+    (void)text, (void)w, (void)h; // (CoreText to come: the picture stays out for now)
+    return {};
+#else
     std::wstring wide(size_t(MultiByteToWideChar(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0)), 0);
     MultiByteToWideChar(CP_UTF8, 0, text.c_str(), int(text.size()), wide.data(), int(wide.size()));
     BITMAPINFO info = {};
@@ -145,6 +149,7 @@ Image Words(const std::string& text, int w, int h)
     for (size_t i = 0; i < size_t(w) * h; i++) out.rgba[i * 4 + 3] = static_cast<const uint8_t*>(bits)[i * 4];
     SelectObject(dc, was), DeleteObject(map), DeleteDC(dc);
     return out;
+#endif
 }
 
 // ---- rims (wheels/*.ini)

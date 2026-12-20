@@ -24,10 +24,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#if !GT4_MACOS
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mferror.h>
+#endif
 
 #include "host/log.h"
 
@@ -248,6 +250,7 @@ void Tags(Song& s)
         s.genre = "mp3";
 }
 
+#if !GT4_MACOS
 // Media Foundation, per decoding thread.
 struct MfUse
 {
@@ -337,6 +340,7 @@ public:
         return got;
     }
 };
+#endif
 }
 
 void hal::Mp3Start(const std::filesystem::path& dir)
@@ -380,6 +384,10 @@ std::unique_ptr<hal::Mp3Stream> hal::Mp3Stream::Open(int song)
 {
     if (song < 0 || size_t(song) >= g_songs.size())
         return nullptr;
+#if GT4_MACOS
+    LOG_ONCE("mp3: not on the Mac yet");
+    return nullptr;
+#else
     MfUse mf;
     if (!mf.ok)
     {
@@ -429,6 +437,7 @@ std::unique_ptr<hal::Mp3Stream> hal::Mp3Stream::Open(int song)
         PropVariantClear(&d);
     }
     return s;
+#endif
 }
 
 // The game's side (func_0045FDF8.cpp, func_0045FFF8.cpp).

@@ -6,6 +6,7 @@
 // A GIF packet is a GIFtag and its data in PACKED, REGLIST or IMAGE form; each becomes GS register
 // writes or a local-memory upload for the GS back end (src/hal/gs.cpp).
 #include "hal/low_memory.h"
+#include "hal/memory.h"
 #include "hal/game_abi.h"
 #include "hal/gif.h"
 #include "native/shape.h"
@@ -1039,7 +1040,7 @@ struct VifState
 VifState g_vif1;
 bool g_vifLogged = false;
 
-volatile uint32_t& IoReg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(address)); }
+volatile uint32_t& IoReg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(address)); }
 constexpr uint32_t kVif1Stat = 0x10003C00, kVif1Fbrst = 0x10003C10, kVif1Code = 0x10003C80;
 
 // A VIFcode with bit 31 set: VIF1 stops after it (STAT.VIS, STAT.INT, CODE = the VIFcode) and
@@ -1466,7 +1467,7 @@ void GifPath3(const uint8_t* data, uint32_t qwc)
 uint64_t GifPath3Images() { return g_path3Images; }
 void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
 {
-    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
+    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12000000));
     // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
     // (a triple screen pass's view goes in a third quadword: GsFrame::view)
     const uint64_t regs[6] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8], uint64_t(view + 1) | uint64_t(pose) << 8, 0 };

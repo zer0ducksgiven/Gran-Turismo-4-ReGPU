@@ -3,6 +3,7 @@
 // biggest groups. Two dumps at the same place (the menu before and after a race) show what a race
 // leaves behind.
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include <cstdint>
 #include <cstdlib>
 #include <mutex>
@@ -30,7 +31,15 @@ bool On()
     return on;
 }
 // the code's range (the image), from the linker's symbols
+#if GT4_MACOS
+} // namespace
+#include <mach-o/ldsyms.h>
+namespace
+{
+#define __ImageBase _mh_execute_header
+#else
 extern "C" char __ImageBase;
+#endif
 }
 
 extern "C" void GT4_GAME_ABI gt4_heap_note(int op, uint32_t ptr, uint32_t size)
@@ -40,7 +49,7 @@ extern "C" void GT4_GAME_ABI gt4_heap_note(int op, uint32_t ptr, uint32_t size)
     if (op == 0)
     {
         Rec r{ size, {} };
-        const uint32_t lo = uint32_t(uintptr_t(&__ImageBase)), hi = lo + 0x04000000;
+        const uint32_t lo = hal::GameCode(&__ImageBase), hi = lo + 0x04000000; // (game code addresses as the game stores them)
         const uint32_t* sp = reinterpret_cast<const uint32_t*>(_AddressOfReturnAddress());
         int n = 0;
         for (int i = 1; i < 256 && n < kDepth; i++)
@@ -62,7 +71,7 @@ extern "C" void GT4_GAME_ABI gt4_heap_note(int op, uint32_t ptr, uint32_t size)
 extern "C" unsigned GT4_GAME_ABI gt4_guest_ram_top(void); // hal/memory.cpp
 extern "C" void gt4_heap_summary()
 {
-    const uint32_t* h = reinterpret_cast<const uint32_t*>(uintptr_t(0x008744D0));
+    const uint32_t* h = reinterpret_cast<const uint32_t*>(hal::Ptr(0x008744D0));
     const uint32_t lo = h[2], hi = h[1]; // the first block can sit 16 bytes past the start, for its data's alignment
     if (lo < 0x00100000 || hi > gt4_guest_ram_top() || lo >= hi)
         return;
@@ -70,7 +79,7 @@ extern "C" void gt4_heap_summary()
     uint32_t largest = 0, blocks = 0;
     for (uint32_t b = lo; b >= lo && b < hi && blocks < 1000000; blocks++)
     {
-        const uint32_t* k = reinterpret_cast<const uint32_t*>(uintptr_t(b));
+        const uint32_t* k = reinterpret_cast<const uint32_t*>(hal::Ptr(b));
         const uint32_t next = k[1];
         if (next <= b || next > hi)
         {

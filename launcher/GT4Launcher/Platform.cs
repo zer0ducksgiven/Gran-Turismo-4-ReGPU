@@ -3,12 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace GT4Launcher;
 
-/// <summary>What differs between Windows and Linux outside the window: opening folders, files and links, message boxes
-/// before there is a window, the desktop entry. On Linux the game itself runs through Proton or Wine (Game.Command), as
-/// in the FM2 launcher.</summary>
+/// <summary>What differs between Windows, Linux and macOS outside the window: opening folders, files and links, message
+/// boxes before there is a window, the desktop entry. On Linux the game itself runs through Proton or Wine (Game.Command),
+/// as in the FM2 launcher; on macOS it is a native program (gt4pc, no .exe) started directly, as on Windows.</summary>
 public static class Platform
 {
     public static bool Linux => OperatingSystem.IsLinux();
+    public static bool Mac => OperatingSystem.IsMacOS();
 
     /// <summary>Linux: Wayland takes a window's icon from the .desktop file named by the app id, not from the window,
     /// so name the app before GTK starts and keep a .desktop file for it (with the icon) in the user's applications.
@@ -40,33 +41,42 @@ public static class Platform
     /// <summary>A folder in Explorer, or the desktop's file manager.</summary>
     public static void OpenFolder(string path)
     {
-        if (Linux) Start("xdg-open", path);
+        if (Mac) Start("open", path);
+        else if (Linux) Start("xdg-open", path);
         else Process.Start("explorer.exe", $"\"{path}\"");
     }
 
     /// <summary>A file in the program that opens its kind (gt4.log: a text editor).</summary>
     public static void OpenFile(string path)
     {
-        if (Linux) Start("xdg-open", path);
+        if (Mac) Start("open", path);
+        else if (Linux) Start("xdg-open", path);
         else Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
     public static void OpenUrl(string url)
     {
-        if (Linux) Start("xdg-open", url);
+        if (Mac) Start("open", url);
+        else if (Linux) Start("xdg-open", url);
         else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
     /// <summary>An error before (or without) a window: --play from a shortcut, no web view.</summary>
     public static void Error(string title, string text)
     {
-        if (!Linux) { MessageBoxW(IntPtr.Zero, text, title, 0x10); return; }
+        if (OperatingSystem.IsWindows()) { MessageBoxW(IntPtr.Zero, text, title, 0x10); return; }
         Console.Error.WriteLine($"{title}: {text}");
+        if (Mac)
+        {
+            // osascript's alert (the text as arguments, not inside the script)
+            try { Start("osascript", "-e", "on run a", "-e", "display alert (item 1 of a) message (item 2 of a) as critical", "-e", "end run", title, text)?.WaitForExit(); } catch { }
+            return;
+        }
         try { Start("zenity", "--error", "--no-markup", "--title", title, "--text", text)?.WaitForExit(); } catch { }
     }
 
-    /// <summary>What a file or folder name can't hold for the game (a Windows program on either system): Windows'
-    /// own list, which on Linux .NET cuts down to '/' and NUL.</summary>
+    /// <summary>What a file or folder name can't hold for the game (a Windows program under Wine): Windows' own list,
+    /// which on Linux .NET cuts down to '/' and NUL. (Kept on macOS too: memory card names travel between systems.)</summary>
     public static readonly char[] BadNameChars =
         [.. Enumerable.Range(0, 32).Select(c => (char)c), '"', '<', '>', '|', ':', '*', '?', '\\', '/'];
 
@@ -76,6 +86,10 @@ public static class Platform
     /// <summary>A path the Windows game wrote or was given (Z:\home\...) as this side opens it.</summary>
     public static string HostPath(string path) =>
         Linux && path.Length > 2 && (path[0] is 'Z' or 'z') && path[1] == ':' ? path[2..].Replace('\\', '/') : path;
+
+    /// <summary>macOS runs an unsigned app from a downloaded zip from a random read-only copy (App Translocation)
+    /// until its quarantine is cleared: the game beside it can't be found from there.</summary>
+    public static bool Translocated => Mac && AppContext.BaseDirectory.Contains("/AppTranslocation/", StringComparison.Ordinal);
 
     static Process? Start(string file, params string[] args)
     {

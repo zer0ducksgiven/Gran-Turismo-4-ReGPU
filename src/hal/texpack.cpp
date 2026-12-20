@@ -14,6 +14,12 @@
 #include "../../third_party/xxhash/xxhash.h"
 
 #include "host/log.h"
+#if GT4_MACOS
+#include <strings.h>
+#include <cwchar>
+static int _wcsicmp(const wchar_t* a, const wchar_t* b) { return wcscasecmp(a, b); }
+static int _wcsicmp(const char* a, const wchar_t* b) { std::wstring w; for (; *a; a++) w += wchar_t(*a); return wcscasecmp(w.c_str(), b); }
+#endif
 
 namespace
 {

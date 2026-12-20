@@ -35,13 +35,13 @@ constexpr uint32_t kChannelBase[10] = { 0x10008000, 0x10009000, 0x1000A000, 0x10
                                         0x1000C000, 0x1000C400, 0x1000C800, 0x1000D000, 0x1000D400 };
 constexpr uint32_t CHCR = 0x00, MADR = 0x10, QWC = 0x20, TADR = 0x30;
 
-volatile uint32_t& Reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(address)); }
+volatile uint32_t& Reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(address)); }
 
 // A DMA address: main RAM (any mirror), or scratchpad when bit 31 (SPR) is set.
 const uint8_t* Source(uint32_t address, bool spr)
 {
     if (spr || (address & 0x70000000) == 0x70000000)
-        return reinterpret_cast<const uint8_t*>(uintptr_t(hal::kScratchpad + (address & 0x3FF0)));
+        return reinterpret_cast<const uint8_t*>(hal::Ptr(hal::kScratchpad + (address & 0x3FF0)));
     address = hal::RamPhys(address) & ~15u;
 #if GT4_SPECII
     // The RAM below the executable (0x80000-0xFFFFF), which Spec II leaves free: the Rygar Edition's
@@ -51,7 +51,7 @@ const uint8_t* Source(uint32_t address, bool spr)
 #endif
     if (address < hal::kRamFirst)
         return nullptr; // the code region: never a DMA source in this build
-    return reinterpret_cast<const uint8_t*>(uintptr_t(address));
+    return reinterpret_cast<const uint8_t*>(hal::Ptr(address));
 }
 
 // A chain's tag. At start-up the game sends channels 0 and 1 a packet it built on its stack, here a host thread's and

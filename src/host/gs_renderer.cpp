@@ -919,9 +919,11 @@ host::ShaderCompiler LoadedCompiler()
         return c;
     c.found = true;
     c.wine = host::IsWineBuiltin(m, 0x80);
+#if !GT4_MACOS
     if (const HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16))) // (RT_VERSION)
         if (const HGLOBAL g = LoadResource(m, r))
             c.version = host::FixedFileVersion(LockResource(g), SizeofResource(m, r));
+#endif
     const unsigned a = unsigned(c.version >> 48), b = unsigned(c.version >> 32) & 0xFFFF, d = unsigned(c.version >> 16) & 0xFFFF, e = unsigned(c.version) & 0xFFFF;
     if (c.wine)
         Log("gs renderer: shaders compile with Wine's own d3dcompiler_47 (%u.%u.%u.%u), which can't build some of them and gets "
@@ -2749,7 +2751,7 @@ void DrawTripleGrid(ID3D12GraphicsCommandList* list, UINT bw, UINT bh, float sca
         return v;
     }();
     const UINT sw = bw / 3;
-    const LONG dot = std::max(2L, LONG(std::lround(2 * scale)));
+    const LONG dot = std::max<LONG>(2, LONG(std::lround(2 * scale)));
     const float step = float(dot) * 1.5f;
     std::vector<D3D12_RECT> rects[3];
     for (int slot = 0; slot < 3; slot++)
@@ -4646,6 +4648,9 @@ void VideoWriter()
         g_video.room.notify_all();
         if (job.video == 2 || job.w != w || job.h != h)
             close();
+#if GT4_MACOS
+        continue; // (GT4_VIDEO: not on the Mac yet)
+#else
         if (!in)
         {
             SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
@@ -4681,6 +4686,7 @@ void VideoWriter()
             CloseHandle(in), in = nullptr, CloseHandle(proc), proc = nullptr;
         }
         pictures++;
+#endif
     }
 }
 struct

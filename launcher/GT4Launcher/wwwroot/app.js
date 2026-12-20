@@ -225,6 +225,7 @@ function render() {
   for (const e of document.querySelectorAll(".new-renderer-only")) e.classList.toggle("off", set.oldRenderer)
   $("game32-row").hidden = !state.checks.has32 // only an install with both builds
   document.body.classList.toggle("linux", state.platform === "linux")
+  document.body.classList.toggle("mac", state.platform === "mac")
   if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
   $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
   if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
@@ -297,7 +298,8 @@ function renderUpdate() {
   if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
   else if (u.available) {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
-    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.`
+      : state && state.platform === "mac" ? `Version ${u.latest} is available: download GT4-ReGPU-Mac from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
@@ -613,7 +615,7 @@ async function loadSaves() {
   await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
 }
 function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
-function specCard(x) { return !(state && state.platform === "linux") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
+function specCard(x) { return !(state && (state.platform === "linux" || state.platform === "mac")) && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
 const CHEATS = { "cheat-money": "money", "cheat-licenses": "licenses", "cheat-arcade": "arcade" }
 function cheatsOn(x) { return !!x.cheats && Object.values(CHEATS).some((k) => x.cheats[k]) }
 function when(d) { return d ? new Date(d).toLocaleString() : "never" }
@@ -947,11 +949,28 @@ $("about").addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true } })
 
 // (once every script is in: wheelmap.js, after this one, has the Wheel tab's wheelTab)
+// GT4_LAUNCHER_TAB=play&selftest (tests on a machine with no screen to look at): what the page shows goes to
+// launcher.log, then Play is pressed and the outcome noted
+const selfTest = location.hash.includes("&selftest")
+function traceView(when) {
+  const shown = (e) => e && e.offsetParent !== null
+  const tabs = [...document.querySelectorAll("#tabs button")].filter(shown).map((b) => b.dataset.tab).join(",")
+  const r = $("launch").getBoundingClientRect()
+  return call("trace", `${when}: body "${document.body.className}", tabs ${tabs}, window ${innerWidth}x${innerHeight}, ` +
+    `Play "${$("launch").textContent}" ${$("launch").disabled ? "disabled" : "enabled"} at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}, ` +
+    `status "${$("status").textContent}", version "${$("version").textContent}"`).catch(() => {})
+}
 document.addEventListener("DOMContentLoaded", () => {
-  const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
+  const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1).split("&")[0]}"]`)
   if (startTab) startTab.click()
 })
-refresh().then(() => { loadChime(true); checkUpdates(true) })
+refresh().then(async () => {
+  loadChime(true); checkUpdates(true)
+  if (!selfTest) return
+  await traceView("loaded")
+  $("launch").click()
+  setTimeout(() => traceView("after Play"), 8000)
+})
 setInterval(() => {
   if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
   if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }

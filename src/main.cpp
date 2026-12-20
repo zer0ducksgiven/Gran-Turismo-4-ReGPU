@@ -14,6 +14,14 @@
 #include <tlhelp32.h>
 #include <atomic>
 #include <bcrypt.h>
+#if GT4_MACOS
+#include <CommonCrypto/CommonDigest.h>
+#include <execinfo.h>
+#include <mach-o/ldsyms.h>
+#include <signal.h>
+#include <sys/ucontext.h>
+#include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <cstring>
@@ -71,6 +79,7 @@ extern "C" void gt4_recomp_dump(); // src/hal/game.cpp (GT4_RECOMP_TRACE)
 namespace
 {
 // the thread's FXSAVE area: x87 and SSE state
+#if !GT4_MACOS
 BYTE* FxArea(CONTEXT* c)
 {
 #if defined(_M_X64)
@@ -79,6 +88,7 @@ BYTE* FxArea(CONTEXT* c)
     return c->ExtendedRegisters;
 #endif
 }
+#endif
 const BYTE* FxArea(const CONTEXT* c) { return FxArea(const_cast<CONTEXT*>(c)); }
 DWORD StackBase() { return DWORD(uintptr_t(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase)); }
 
@@ -88,7 +98,11 @@ constexpr const char* kCoreSha1 = "30031137ce494323816bb707b90d3ec0d07937d2";
 std::string Sha1Hex(const std::vector<uint8_t>& data)
 {
     uint8_t hash[20] = {};
+#if GT4_MACOS
+    CC_SHA1(data.data(), CC_LONG(data.size()), hash);
+#else
     BCryptHash(BCRYPT_SHA1_ALG_HANDLE, nullptr, 0, const_cast<PUCHAR>(data.data()), ULONG(data.size()), hash, sizeof(hash));
+#endif
     char hex[41];
     for (int i = 0; i < 20; i++)
         snprintf(hex + i * 2, 3, "%02x", hash[i]);
@@ -142,6 +156,7 @@ int CheckDisc(const std::filesystem::path& path)
     return known ? 0 : 2;
 }
 
+#if !GT4_MACOS
 // Logs a crash's code, address and registers, then lets it end the process. Addresses resolve to
 // game functions through build\Release\gt4pc.map (tools/addr2func.py).
 // The EE's div never traps (dividing by zero leaves LO/HI undefined, the game carries on); x86's
@@ -1308,6 +1323,113 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
     LogFlush();
     ExitProcess(0xDEAD);
 }
+#else
+// ---- macOS: the Windows build's x86 diagnostics (FPE stepping, exec watch, profiler) aren't here ----
+extern "C" void gt4_watch_set(unsigned) {}
+extern "C" void gt4_watch_enter(const char*) {}
+extern "C" void gt4_fpe_thread_init() {}
+namespace
+{
+void WatchStart() {}
+void ExecWatchStart() {}
+// a crash's signal and where it happened, then the process ends
+void CrashSignal(int sig, siginfo_t* info, void* uc)
+{
+    const auto* mc = static_cast<ucontext_t*>(uc)->uc_mcontext;
+    const uint64_t pc = mc ? mc->__ss.__pc : 0, lr = mc ? mc->__ss.__lr : 0;
+    const uintptr_t base = uintptr_t(&_mh_execute_header);
+    const int64_t guest = int64_t(uintptr_t(info->si_addr)) - int64_t(uintptr_t(gt4_guest_base));
+    {
+        // straight to stderr first: the log's own lock may be held by the thread that crashed. Code addresses
+        // in the image's mirror (game code reached through a game function pointer) are shown as image offsets.
+        auto img = [&](uint64_t a) {
+            const uint64_t m = a - uint64_t(gt4_mirror_delta);
+            return (unsigned long long)((m >= base && m < base + 0x40000000 ? m : a) - base);
+        };
+        char raw[2048];
+        int n = snprintf(raw, sizeof raw, "crash: signal %d at pc image +0x%llX, lr image +0x%llX, address guest 0x%llX\ncrash: frames", sig,
+                         img(pc), img(lr), (long long)guest);
+        uint64_t fp = mc ? mc->__ss.__fp : 0;
+        for (int k = 0; k < 24 && fp && n < int(sizeof raw) - 24; k++) // frame-pointer walk: backtrace() can't start from the faulting frame
+        {
+            const uint64_t* f = reinterpret_cast<const uint64_t*>(fp);
+            n += snprintf(raw + n, sizeof raw - n, " %llX", img(f[1]));
+            if (f[0] <= fp)
+                break;
+            fp = f[0];
+        }
+        if (mc)
+        {
+            n += snprintf(raw + n, sizeof raw - n, "\ncrash: x0 %llX x1 %llX x2 %llX x3 %llX sp %llX fp %llX", (unsigned long long)mc->__ss.__x[0],
+                          (unsigned long long)mc->__ss.__x[1], (unsigned long long)mc->__ss.__x[2], (unsigned long long)mc->__ss.__x[3],
+                          (unsigned long long)mc->__ss.__sp, (unsigned long long)mc->__ss.__fp);
+            n += snprintf(raw + n, sizeof raw - n, "\ncrash:");
+            for (int r = 4; r <= 28; r++)
+                n += snprintf(raw + n, sizeof raw - n, " x%d %llX", r, (unsigned long long)mc->__ss.__x[r]);
+            // GT4_CRASH_PEEK=<n>: 24 words at register x<n>, and 8 at the guest address in its word 17 (a debugging aid)
+            if (const char* pk = getenv("GT4_CRASH_PEEK"))
+            {
+                const uint32_t* w = reinterpret_cast<const uint32_t*>(mc->__ss.__x[atoi(pk) & 31]);
+                n += snprintf(raw + n, sizeof raw - n, "\ncrash: peek");
+                for (int k = 0; k < 24; k++)
+                    n += snprintf(raw + n, sizeof raw - n, " %08X", w[k]);
+                if (w[17])
+                {
+                    const uint32_t* v = reinterpret_cast<const uint32_t*>(hal::Ptr(w[17]));
+                    n += snprintf(raw + n, sizeof raw - n, "\ncrash: peek [17]");
+                    for (int k = 0; k < 8; k++)
+                        n += snprintf(raw + n, sizeof raw - n, " %08X", v[k]);
+                }
+            }
+            // GT4_CRASH_GUEST=<hex>,<hex>,...: 8 words at each guest address (a debugging aid)
+            if (const char* gl = getenv("GT4_CRASH_GUEST"))
+                for (const char* q = gl; *q;)
+                {
+                    char* e = nullptr;
+                    const uint32_t ga = uint32_t(strtoul(q, &e, 16));
+                    if (e == q) break;
+                    const uint32_t* v = reinterpret_cast<const uint32_t*>(hal::Ptr(ga));
+                    n += snprintf(raw + n, sizeof raw - n, "\ncrash: guest %08X:", ga);
+                    for (int k = 0; k < 8; k++)
+                        n += snprintf(raw + n, sizeof raw - n, " %08X", v[k]);
+                    q = *e == ',' ? e + 1 : e;
+                }
+            // return addresses left on the stack: a caller that kept no frame pointer still shows here
+            const uint64_t* st = reinterpret_cast<const uint64_t*>(mc->__ss.__sp);
+            n += snprintf(raw + n, sizeof raw - n, "\ncrash: stack code");
+            for (int k = 0; k < 64 && n < int(sizeof raw) - 24; k++)
+            {
+                const unsigned long long o = img(st[k]);
+                if (o < 0x02000000)
+                    n += snprintf(raw + n, sizeof raw - n, " %llX", o);
+            }
+        }
+        raw[n++] = '\n';
+        write(2, raw, size_t(n));
+    }
+    Log("crash: signal %d at pc %p (image +0x%llX), lr image +0x%llX, address %p (guest 0x%llX), thread %lu", sig, (void*)pc,
+        (unsigned long long)(pc - base), (unsigned long long)(lr - base), info->si_addr, (long long)guest, GetCurrentThreadId());
+    void* frames[48];
+    const int n = backtrace(frames, 48);
+    char line[48 * 14 + 64];
+    int len = snprintf(line, sizeof line, "crash: stack (image offsets):");
+    for (int k = 0; k < n && len < int(sizeof line) - 14; k++)
+        len += snprintf(line + len, sizeof line - len, " %llX", (unsigned long long)(uintptr_t(frames[k]) - base));
+    Log("%s", line);
+    EventsDump();
+    LogFlush();
+    _exit(0xAD);
+}
+void CrashHandlersInstall()
+{
+    struct sigaction sa{};
+    sa.sa_sigaction = CrashSignal;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (const int sig : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP })
+        sigaction(sig, &sa, nullptr);
+}
+}
+#endif
 
 std::filesystem::path ExeDir()
 {
@@ -1322,12 +1444,17 @@ std::filesystem::path ExeDir()
 void AbortHandler(int)
 {
     void* frames[48];
+#if GT4_MACOS
+    const int n = backtrace(frames, 48);
+#else
     const USHORT n = RtlCaptureStackBackTrace(0, 48, frames, nullptr);
+#endif
     char line[48 * 10 + 64];
     int len = snprintf(line, sizeof line, "crash: abort() from thread %lu:", GetCurrentThreadId());
-    for (USHORT k = 0; k < n && len < int(sizeof line) - 10; k++)
+    for (int k = 0; k < int(n) && len < int(sizeof line) - 10; k++)
         len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(frames[k])));
     Log("%s", line);
+#if !GT4_MACOS
     if (t_throwCount)
     {
         len = snprintf(line, sizeof line, "crash: last C++ throw on this thread (%s):", t_throwWhat);
@@ -1335,6 +1462,7 @@ void AbortHandler(int)
             len += snprintf(line + len, sizeof line - len, " %08lX", DWORD(uintptr_t(t_throwFrames[k])));
         Log("%s", line);
     }
+#endif
     EventsDump();
     LogFlush();
 }
@@ -1346,15 +1474,19 @@ int wmain(int argc, wchar_t** argv)
     // The game's threads, the device threads and the renderer hand work to one another many times a
     // frame; on a busy machine each hand-over would wait behind other programs for a time slice (the
     // intro movie drops to two thirds speed with the processors loaded). Run ahead of normal work.
+#if GT4_MACOS
+    CrashHandlersInstall();
+#else
     SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     AddVectoredExceptionHandler(1, CrashHandler);
+#endif
     if (GetEnvironmentVariableW(L"GT4_VUF_TEST", nullptr, 0))
     {
         const int bad = gt4_vuf_selftest();
         LogFlush();
         return bad;
     }
-    if (!GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0))
+    if (!GT4_MACOS && !GetEnvironmentVariableW(L"GT4_GUEST_PROCESS", nullptr, 0)) // (the Mac maps it in this process)
     {
         const int rc = hal::RunWithGuestMemory();
         LogFlush(); // why it couldn't start, if it couldn't
@@ -1604,3 +1736,17 @@ int wmain(int argc, wchar_t** argv)
     PresenterShutdown();
     return 0;
 }
+
+#if GT4_MACOS
+int main(int argc, char** argv)
+{
+    std::vector<std::wstring> wide;
+    std::vector<wchar_t*> args;
+    for (int i = 0; i < argc; i++)
+        wide.push_back(gt4_widen(argv[i]));
+    for (std::wstring& w : wide)
+        args.push_back(w.data());
+    args.push_back(nullptr);
+    return wmain(argc, args.data());
+}
+#endif

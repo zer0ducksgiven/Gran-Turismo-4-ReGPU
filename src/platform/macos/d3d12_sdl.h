@@ -1,0 +1,22 @@
+// The Mac presenter's way into the D3D12 stand-in (d3d12_sdl.cpp): the SDL3 GPU device behind it, and
+// the window's picture.
+#pragma once
+#include <cstdint>
+#include "d3d12.h"
+
+struct SDL_Window;
+struct SDL_GPUDevice;
+struct SDL_GPUTexture;
+
+namespace gpu_shim
+{
+bool Start(SDL_Window* window, bool debug); // the device, the window claimed for it
+SDL_GPUDevice* Gpu();
+ID3D12Device* Device();
+ID3D12CommandQueue* Queue();
+ID3D12Resource* MakeTexture(uint32_t w, uint32_t h, DXGI_FORMAT format, bool target); // (one reference, the caller's)
+SDL_GPUTexture* Texture(ID3D12Resource* r);
+void SetView(D3D12_CPU_DESCRIPTOR_HANDLE at, ID3D12Resource* r); // a render target view
+bool Present(SDL_Window* window, ID3D12Resource* picture); // the picture scaled into the window, after the work sent so far
+void WaitIdle();
+}

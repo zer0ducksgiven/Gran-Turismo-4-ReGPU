@@ -233,7 +233,7 @@ extern "C" int GT4_GAME_ABI gt4_fcall(unsigned target, const int* ia, const int*
     }
     const FsigEntry* end = gt4_fsig_table + gt4_fsig_count;
     const FsigEntry* e = std::lower_bound(gt4_fsig_table, end, ps2, [](const FsigEntry& x, unsigned a) { return x.ps2 < a; });
-    const char* sig = e != end && e->ps2 == ps2 && ps2 ? reinterpret_cast<const char*>(uintptr_t(e->sig)) : nullptr;
+    const char* sig = e != end && e->ps2 == ps2 && ps2 ? reinterpret_cast<const char*>(hal::Ptr(e->sig)) : nullptr;
     // GT4_TRACE_FCALL=<hex PS2 address>: log the arguments of calls through a pointer to that function
     // (first 8 calls), to see what a float argument holds (task NAN); off by default
     static const unsigned traceFcall = getenv("GT4_TRACE_FCALL") ? unsigned(strtoul(getenv("GT4_TRACE_FCALL"), nullptr, 16)) : 0;
@@ -248,29 +248,29 @@ extern "C" int GT4_GAME_ABI gt4_fcall(unsigned target, const int* ia, const int*
             Log("fcall: 0x%08X sig %s ints %08X %08X %08X %08X floats %08X (%g) %08X (%g) nf %X", ps2, sig ? sig : "?", ia[0], ia[1], ia[2], ia[3],
                 fa[0], f0, fa[1], f1, nf);
             // the object this+0 and its table entries +0x48 / +0x50 (short delta, short index, code pointer)
-            const unsigned obj = *reinterpret_cast<const unsigned*>(uintptr_t(ia[0]));
+            const unsigned obj = *reinterpret_cast<const unsigned*>(hal::Ptr(ia[0]));
             if (obj >= 0x00100000 && obj < 0x02000000)
             {
-                const unsigned tab = *reinterpret_cast<const unsigned*>(uintptr_t(obj));
+                const unsigned tab = *reinterpret_cast<const unsigned*>(hal::Ptr(obj));
                 if (tab >= 0x00100000 && tab < 0x02000000)
                 {
-                    const unsigned* e48 = reinterpret_cast<const unsigned*>(uintptr_t(tab + 0x48));
-                    const unsigned* e50 = reinterpret_cast<const unsigned*>(uintptr_t(tab + 0x50));
+                    const unsigned* e48 = reinterpret_cast<const unsigned*>(hal::Ptr(tab + 0x48));
+                    const unsigned* e50 = reinterpret_cast<const unsigned*>(hal::Ptr(tab + 0x50));
                     Log("fcall:   object %08X table %08X  +48: %08X %08X  +50: %08X %08X", obj, tab, e48[0], e48[1], e50[0], e50[1]);
                     // call the slot +0x50 getter (func_003D72A0: x, y, z of wheel i) and show its inputs
                     typedef void(GT4_GAME_ABI* VecFn)(float*, const void*, int, int);
                     for (int i = 0; i < 4; i++)
                     {
                         float v[3] = {};
-                        reinterpret_cast<VecFn>(uintptr_t(e50[1]))(v, reinterpret_cast<const void*>(uintptr_t(obj)), i, fa[0]);
+                        reinterpret_cast<VecFn>(hal::Ptr(e50[1]))(v, reinterpret_cast<const void*>(hal::Ptr(obj)), i, fa[0]);
                         unsigned h[3];
                         memcpy(h, v, 12);
-                        const unsigned self = *reinterpret_cast<const unsigned*>(uintptr_t(obj + 4));
-                        const int n = *reinterpret_cast<const signed char*>(uintptr_t(obj + i + 12));
+                        const unsigned self = *reinterpret_cast<const unsigned*>(hal::Ptr(obj + 4));
+                        const int n = *reinterpret_cast<const signed char*>(hal::Ptr(obj + i + 12));
                         Log("fcall:   wheel %d -> %08X %08X %08X; self %08X n %d  self+0x554 %08X  self+0x16C+236n %08X  self+0x900+4n %08X", i, h[0], h[1],
-                            h[2], self, n, *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x554)),
-                            *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x16C + 236 * n)),
-                            *reinterpret_cast<const unsigned*>(uintptr_t(self + 0x900 + 4 * n)));
+                            h[2], self, n, *reinterpret_cast<const unsigned*>(hal::Ptr(self + 0x554)),
+                            *reinterpret_cast<const unsigned*>(hal::Ptr(self + 0x16C + 236 * n)),
+                            *reinterpret_cast<const unsigned*>(hal::Ptr(self + 0x900 + 4 * n)));
                     }
                 }
                 else
@@ -303,12 +303,12 @@ extern "C" int GT4_GAME_ABI gt4_fcall(unsigned target, const int* ia, const int*
     // nf bit 8: the caller reads f0 after the call, so the target returns a float
     if ((sig && sig[0] == 'f') || (nf & 0x100))
     {
-        const float r = reinterpret_cast<FloatFn>(uintptr_t(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7],
+        const float r = reinterpret_cast<FloatFn>(hal::Ptr(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7],
                                                                       argv[8], argv[9], argv[10], argv[11]);
         memcpy(f0, &r, 4);
         return 0;
     }
-    const int r = reinterpret_cast<IntFn>(uintptr_t(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8],
+    const int r = reinterpret_cast<IntFn>(hal::Ptr(target))(argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8],
                                                              argv[9], argv[10], argv[11]);
     gt4_x87_drop();
     return r;
@@ -321,7 +321,7 @@ void* NativeFunction(uint32_t ps2Address)
     const FuncEntry* begin = gt4_functable;
     const FuncEntry* end = gt4_functable + gt4_functable_count;
     const FuncEntry* it = std::lower_bound(begin, end, ps2Address, [](const FuncEntry& e, uint32_t a) { return e.ps2 < a; });
-    return it != end && it->ps2 == ps2Address ? reinterpret_cast<void*>(uintptr_t(it->native)) : nullptr;
+    return it != end && it->ps2 == ps2Address ? reinterpret_cast<void*>(hal::Ptr(it->native)) : nullptr;
 }
 
 uint32_t RelocateCodePointers(uint32_t first, uint32_t last)
@@ -421,7 +421,7 @@ bool LoadGame(const std::filesystem::path& disc)
         hugeFixed++;
     }
     Log("game: %d EE huge-float constants made finite for the host FPU", hugeFixed);
-    CdvdInit(disc.c_str());
+    CdvdInit(disc.wstring().c_str());
     PadInit();
     PdiInit();
     McInit();
@@ -452,7 +452,7 @@ extern "C" int gt4_rcx_count;
 void ApplyRcx()
 {
     const char* e = getenv("GT4_RCX");
-    if (!e || !gt4_rcx_count)
+    if (!e || !gt4_rcx_count || GT4_MACOS) // (x86 jumps written into the code: not on the Mac)
         return;
     int n = 0;
     while (*e)
@@ -601,3 +601,33 @@ extern "C" int GT4_GAME_ABI gt4_envflag(const char* name)
     DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
     return n > 0 && n < sizeof buf && !(n == 1 && buf[0] == '0');
 }
+
+#if GT4_MACOS
+// A full-size Mac jmp_buf for each game setjmp buffer (tools/macos/build_game.py sjlj(): the game's
+// buffers hold only the 5 words of the compiler's built-in setjmp, which ARM can't lower). Kept by
+// the buffer's address and never freed; a decoder object reused at the same address reuses its slot.
+extern "C" void* gt4_jmpbuf(const void* key)
+{
+    struct Slot { const void* key; alignas(16) unsigned char buf[512]; };
+    static Slot slots[256];
+    static std::atomic<int> used{0};
+    static std::mutex lock;
+    const int n = used.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++)
+        if (slots[i].key == key) return slots[i].buf;
+    std::lock_guard<std::mutex> g(lock);
+    const int m = used.load(std::memory_order_relaxed);
+    for (int i = n; i < m; i++)
+        if (slots[i].key == key) return slots[i].buf;
+    if (m == 256) { fprintf(stderr, "gt4_jmpbuf: more than 256 setjmp buffers\n"); abort(); }
+    slots[m].key = key;
+    used.store(m + 1, std::memory_order_release);
+    return slots[m].buf;
+}
+
+// The system's _setjmp/_longjmp for game code under names the game doesn't define (its own _setjmp is renamed
+// gt4g__setjmp at the link, and game calls to _setjmp follow it). A plain branch keeps the caller's frame and
+// return address, which is all setjmp saves.
+__asm__(".text\n.globl _gt4_setjmp\n.p2align 2\n_gt4_setjmp:\n\tb __setjmp\n"
+        ".globl _gt4_longjmp\n.p2align 2\n_gt4_longjmp:\n\tb __longjmp\n");
+#endif

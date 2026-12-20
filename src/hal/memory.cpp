@@ -131,6 +131,7 @@ uint32_t GuestRamSize()
     return g_ramSize = mb << 20;
 }
 
+#if !GT4_MACOS // the Mac maps it in src/platform/macos/guest_memory.cpp
 namespace
 {
 std::vector<View> Views()
@@ -538,3 +539,6 @@ extern "C" int GT4_GAME_ABI gt4_guest_hole(int n, unsigned* lo, unsigned* hi)
     *lo = hal::g_holes[n].lo, *hi = hal::g_holes[n].hi;
     return 1;
 }
+#else
+} // namespace hal
+#endif // !GT4_MACOS

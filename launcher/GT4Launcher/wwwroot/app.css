@@ -243,6 +243,8 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 [hidden] { display: none !important; }
 /* Linux: what needs Windows itself (HDR output, DXR, VR, triple screens, Spec II, the Windows patch) */
 body.linux .win-only, body.linux .hdr-only { display: none !important; }
+/* macOS: the native game has no Spec II, Triple, VR, HDR, ray tracing, Discord, wheels or older renderer yet */
+body.mac .win-only, body.mac .hdr-only, body.mac .not-mac { display: none !important; }
 .linux-only { display: none; }
 body.linux .linux-only { display: block; }
 

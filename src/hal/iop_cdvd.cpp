@@ -4,6 +4,7 @@
 // Servers (libcdvd): 0x80000592 init, 0x80000593 S-commands (clock, media mode, ...),
 // 0x80000595 N-commands (read), 0x80000596 file search, 0x80000597 disk ready.
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include <thread>
 #include <memory>
 #include <atomic>
@@ -29,7 +30,7 @@ bool g_open = false;
 std::mutex g_mutex;
 
 // A guest pointer as a host pointer.
-uint8_t* Ee(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(hal::EeAddress(address))); }
+uint8_t* Ee(uint32_t address) { return reinterpret_cast<uint8_t*>(hal::Ptr(hal::EeAddress(address))); }
 
 void Dump(const char* what, const void* p, uint32_t n)
 {

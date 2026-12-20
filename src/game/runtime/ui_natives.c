@@ -1,5 +1,5 @@
 /* UI helpers with no decomp source (asm-only), from the R5900 disassembly. */
-#include <emmintrin.h>
+#include "gt4_simd.h"
 
 /* 0x0026EE28: the context mRootWindow's focus/rebuild propagation walks with (func_00234810):
  * +0 mode, +4/+8 direction (x, y) normalised, or (1, 0) when zero, +0x14 = 1, +0x18/+0x28 two
@@ -23,7 +23,7 @@ void game_26EE28(char *c, int mode, float x, float y)
     *(int *)(c + 0x48) = 0;
     *(int *)(c + 0x4C) = 0;
     *(int *)(c + 0x50) = 0;
-    len = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x * x + y * y)));
+    len = gt4_sqrtss(x * x + y * y);
     if (0.0f < len)
     {
         *(float *)(c + 0x8) = y / len;
@@ -114,7 +114,9 @@ void game_231508(char *self, void *w)
     /* The x87 register stack is empty on entry to any function (cdecl), but calls elsewhere that
      * drop a float return value leave it full; the float return below would then read as NaN and
      * every child window's alpha with it. Reset it to the state the ABI guarantees. */
+#if !GT4_MACOS
     __asm__ volatile("emms");
+#endif
     const int depth = ++*(int *)(self + 0x1D00);
     char *s0 = self + depth * 0x38;
     float *p = (float *)(s0 + 0x6E8), *e = (float *)(s0 + 0x720), *m = e + 4;
@@ -260,7 +262,7 @@ int native_26F0A8(const char *o, const float *r, const float *q, float *dist, fl
         float deg;
         near = al < at ? lead : trail;
         deg = func_0057D118(gap, near) / 3.14159274f * 180.0f;
-        *dist = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(near * near + gap * gap)));
+        *dist = gt4_sqrtss(near * near + gap * gap);
         *angle = deg;
         return deg < *(const float *)(o + 0xC);
     }

@@ -3,6 +3,7 @@
 #include "hal/game_abi.h"
 #include "host/log.h"
 
+#if !GT4_MACOS // the Mac's: src/platform/macos/guest_memory.cpp
 namespace hal
 {
 #if GT4_X64
@@ -84,3 +85,4 @@ HANDLE CreateGameThread(size_t stack, LPTHREAD_START_ROUTINE entry, void* param)
 }
 #endif
 }
+#endif

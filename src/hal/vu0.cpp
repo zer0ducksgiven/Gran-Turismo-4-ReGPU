@@ -145,7 +145,7 @@ void UnpackAny(uint32_t code, const uint32_t* payload)
 // the VIF0 interrupt; it goes on when the game writes FBRST.STC (Vif0Resume). Spec II's VU0
 // batches (0x0059A3A0) poll STAT for it, run a VU0 program over the data, then resume VIF0 for the
 // next batch. Parsing stops there; the words after it wait in g_vif0Pend (dmac.cpp Ch0Service).
-volatile uint32_t& Io0(uint32_t a) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(a)); }
+volatile uint32_t& Io0(uint32_t a) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(a)); }
 bool g_vif0Stalled = false;
 unsigned g_vif0Stops = 0;
 void Vif0Interrupt(uint32_t code)

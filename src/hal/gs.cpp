@@ -6,6 +6,7 @@
 // TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
 // layout, from which the renderer decodes textures.
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "hal/low_memory.h"
 #include "hal/packed_args.h"
 #include <iterator>
@@ -1022,6 +1023,15 @@ void BackPrim(const hal::GsPrim& src)
                 else
                     known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t, npal ? pal : nullptr) ? std::move(t) : nullptr;
                 known.second = true;
+                // GT4_TEX_DUMP=tbp: each texture decoded from that base, raw RGBA, to texdump_<tbp>_<n>_<w>x<h>.rgba (to compare builds)
+                if (static const int dumpTbp = getenv("GT4_TEX_DUMP") ? atoi(getenv("GT4_TEX_DUMP")) : -1; dumpTbp >= 0 && known.first && int(p.tex0 & 0x3FFF) == dumpTbp)
+                {
+                    static int dumped = 0;
+                    char name[96];
+                    snprintf(name, sizeof name, "texdump_%d_%d_%ux%u.rgba", dumpTbp, dumped++, known.first->w, known.first->h);
+                    if (FILE* df = fopen(name, "wb"))
+                        fwrite(known.first->pixels.data(), 4, known.first->pixels.size(), df), fclose(df);
+                }
                 if (known.first)
                     g_texByContentBytes += size_t(4) << (std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)) + std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF)));
             }
@@ -1377,8 +1387,8 @@ void GsWrite(int address, uint64_t value)
     case 0x60: // SIGNAL: CSR.SIGNAL and its interrupt unless IMR.SIGMSK
     case 0x61: // FINISH: drawing is synchronous here, so it is done now: CSR.FINISH, the interrupt unless IMR.FINISHMSK
     {
-        volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000)); // shared with the VBLANK timer
-        const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12001010));
+        volatile long* csr = reinterpret_cast<volatile long*>(hal::Ptr(0x12001000)); // shared with the VBLANK timer
+        const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12001010));
         const uint64_t bit = address == 0x60 ? 1 : 2;
         _InterlockedOr(csr, long(bit));
         if (!(*imr & (bit << 8)))
@@ -1633,14 +1643,14 @@ bool LampFinishAtGs()
 bool GsLampFinish()
 {
     static const bool off = getenv("GT4_LAMP_SYNC") && atoi(getenv("GT4_LAMP_SYNC")) != 0;
-    const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12001010));
+    const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12001010));
     {
         std::lock_guard lock(g_lamp.m);
         if (off || g_lamp.done || g_lamp.good < kLampSteady || LampNs() - g_lamp.at > 250000000 || (*imr & 0x200))
             return false;
         g_lamp.skip++;
         g_lamp.done = g_lamp.ahead = true;
-        _InterlockedOr(reinterpret_cast<volatile long*>(uintptr_t(0x12001000)), 2);
+        _InterlockedOr(reinterpret_cast<volatile long*>(hal::Ptr(0x12001000)), 2);
     }
     hal::RaiseIntc(hal::kIntcGs);
     return true;

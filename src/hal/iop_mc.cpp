@@ -133,8 +133,12 @@ void PutTime(uint8_t* d, fs::file_time_type t)
     // (MSVC's file_clock counts FILETIME's 100 ns ticks from 1601. clock_cast goes through
     // utc_clock, whose leap-second table comes from the time zone database: ICU, which Wine lacks,
     // so it threw there)
+#if GT4_MACOS
+    std::time_t tt = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(fs::file_time_type::clock::to_sys(t)));
+#else
     static_assert(std::is_same_v<fs::file_time_type::duration, std::chrono::duration<long long, std::ratio<1, 10000000>>>);
     std::time_t tt = std::time_t(t.time_since_epoch().count() / 10000000 - 11644473600ll);
+#endif
     std::tm tm{};
     localtime_s(&tm, &tt);
     d[0] = 0;

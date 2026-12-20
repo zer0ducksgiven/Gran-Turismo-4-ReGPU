@@ -1,0 +1,375 @@
+# Running GT4 ReGPU on macOS (and later Linux) natively
+
+Plan drafted 2026-12-19. Test bench: the user's MacBook Air M1, reached over the network.
+
+## Decisions (user, 2026-12-19)
+
+| Question | Choice |
+|---|---|
+| First milestone | Try today's Windows build through Wine first, then go native |
+| How the game code runs | Native Apple Silicon (arm64), not Rosetta |
+| Graphics | SDL3 GPU (Metal on Mac, Vulkan on Linux, D3D12 on Windows), shaders converted by SDL_shadercross |
+| Windows afterwards | Decide later, once the new renderer can be compared with D3D12 |
+| Windows, input, sound, timing | SDL3 |
+| Linux | Mac first; keep the shared code Linux-ready; native Linux after Mac |
+| Mac release | Unsigned zip for now (players clear the quarantine flag once) |
+| First Mac build includes | The launcher, and controllers with DualSense effects. Wheels/force feedback, co-op and Discord come later |
+
+## What ties the port to Windows today
+
+- **Game memory below 2 GB.** The 64-bit build compiles the game for x32 (64-bit code, 4-byte pointers;
+  `tools/x64_obj.py`), so every address the game sees is a real address below 2 GB. On Apple Silicon a
+  native app cannot map memory below 4 GB: `__PAGEZERO` must be 4 GB, and Apple calls changing it
+  unsupported. **This is the one hard problem.** The game's memory has to live somewhere else and every
+  game address must be offset by a base.
+- **SSE instructions** in generated code: `src/game/runtime/recomp_gen*.c` (~3,000 uses each),
+  `src/hal/vu1_fast.cpp`, `vu1_gen.cpp`, `vu0_gen.cpp`, `src/vumath`. SSE2 to SSE4.1 only (blend,
+  mullo_epi32, insert, cvtepu8...). MXCSR is set for VU maths (flush-to-zero, rounding).
+- **Win32 / D3D12:** 19 host and 26 hal files include `windows.h`.
+  - D3D12/DXGI (renderer, presenter): one 707-line HLSL file. No compute shaders, no ROVs, no
+    bindless resources. It uses SV_Depth, discard, clip distances, MSAA resolves, readbacks, two
+    ExecuteIndirect calls and placed resources.
+  - Input: XInput, DirectInput (wheels), the DS4/DualSense HID reader.
+  - Audio: WASAPI (one file).
+  - System: threads and events, `CreateFile` I/O (29 files), `VirtualAlloc`, sockets (co-op,
+    telemetry), named pipes (Discord), the crash handler (vectored exceptions).
+- **Launcher:** .NET with Photino, which already runs on Linux (WebKitGTK) and supports macOS (WKWebView).
+
+## Phases
+
+### 0. Test bench (first)
+SSH from this PC to the MacBook with key login. On the Mac:
+- Xcode Command Line Tools, Homebrew, cmake, ninja, Python 3, LLVM if Apple's clang falls short, SDL3.
+- A copy of the user's GT4 disc image.
+- A run script like the Windows ones: hidden window, GT4_SHOT pictures and logs copied back here.
+Screenshots come from the game itself (GT4_SHOT), so there are no screen-recording permissions to grant.
+
+### 1. Wine baseline (about a day, no code)
+Run the released 0.8.2 Windows build on the Mac through CrossOver (trial) or Apple's Game Porting
+Toolkit (D3DMetal translates D3D12). Measure fps in a race, check the picture, pads and sound.
+This gives a speed target for the native build, and possibly a stop-gap for Mac players.
+
+### 2. Low-memory check and address design (short spike)
+- On the Mac, confirm that an arm64 program cannot map below 4 GB. Expected; one small test program.
+- Prototype the address step on one game file: every game pointer becomes
+  `game_base + zero_extend(32-bit address)`. Two ways to get there:
+  - an LLVM IR pass after clang's i686 front end (the same place `x64_obj.retarget` works now);
+  - clang's `arm64_32` (ILP32 AArch64) code generator plus a base added on loads and stores.
+- Measure the cost: one extra add per memory access, with the base kept in a register.
+
+### 3. Game code on arm64 (the biggest job)
+- The address pass across all ~30,000 game objects. Covers loads/stores, `ptrtoint`/`inttoptr`,
+  function pointers (game addresses to host functions: a table, as recompiled calls use now),
+  and memcpy/memset.
+- Host-game boundary: host code turns game addresses into host pointers through one helper.
+  LowAlloc gives game addresses; GT4_GAME_ABI calls follow the AArch64 convention.
+- SSE to NEON: `sse2neon` or SIMDe for the generated code. MXCSR settings become FPCR (flush to zero,
+  rounding mode). Check min/max NaN rules and that no fused multiply-add sneaks in (`-ffp-contract=off`).
+- Proof it matches Windows:
+  - the 16-car physics trace bit-identical to the Windows build (`phys_trace` tools);
+  - the George V replay demo and licence demos still decrypt and play (exact EE float maths);
+  - VU1 checks (`tools/native_check.cpp`) pass.
+
+### 4. Platform layer on SDL3
+A thin `src/platform` interface with a Win32 version (today's code, moved) and an SDL3 version:
+- window and fullscreen;
+- timing, threads and events;
+- files (the CreateFile users);
+- reserving and committing memory;
+- sockets (BSD);
+- crash reports (signals instead of vectored exceptions);
+- audio (an SDL audio stream in place of WASAPI);
+- input: SDL gamepads with rumble and DualSense trigger effects, and the keyboard.
+Windows keeps its own path until the SDL3 one is proven there too.
+
+### 5. Renderer on SDL3 GPU
+- Port `gs_renderer.cpp` and the presenter. `gs.hlsl` goes through SDL_shadercross (HLSL to SPIR-V to MSL).
+- Readbacks (lamp flares, photos) become download transfers.
+- MSAA resolves become resolve targets; ExecuteIndirect becomes indirect draws.
+- Placed resources become plain textures, with a texture budget.
+- Compare against D3D12 with `tools/render_compare.py` and race screenshots, then against PCSX2.
+- After that, decide whether Windows moves to it (see Decisions).
+
+### 6. Launcher and package
+- Photino on macOS with a `.app` bundle.
+- The game path, disc picker, settings and mods tabs.
+- Hide Windows-only rows: Spec II 32-bit, triple screens, VR, HDR, wheels until they work.
+- An unsigned zip from the release script, with a README line on clearing quarantine
+  (`xattr -dr com.apple.quarantine`).
+
+### 7. Later
+Wheels and force feedback through SDL haptics, co-op and Discord (Unix socket), native Linux
+(SDL3 + Vulkan; needs a real Linux GPU to test), Spec II/Vspec on Mac.
+
+## Risks
+- **The address pass.** Any pointer the pass misses crashes, or worse, reads the wrong memory.
+  `tools/abi_scan.py` and the x64 experience (about 35 faults found) suggest a similar shake-out.
+- **Float exactness on ARM.** Replays and physics must stay bit-identical. The exact EE float code is
+  portable C, but the SSE-to-NEON translation of VU maths has to keep flush-to-zero and rounding.
+- **M1 Air speed.** The game thread at 360 Hz physics and VU1 on 4 performance cores, with no fan
+  (it throttles). Start at render scale 1 or 2; check RAM (8 or 16 GB).
+- **SDL3 GPU gaps.** It has no placed or aliased resources, and its push-constant model differs.
+  Video memory use needs watching (see the video memory fix notes).
+
+## Test bench access (user, 2026-12-19)
+- MacBook Air M1, **8 GB**: keep test runs one at a time, render scale 1-2.
+- SSH with key login from the Windows PC (the target is `GT4_MAC`, user@host), macOS 27.0.1. The owner has their own screen sharing.
+- Already there: Xcode Command Line Tools, Homebrew (user-owned, `/opt/homebrew/bin/brew`) with cmake, ninja and Python 3.12, and CrossOver. About 26 GB free. sudo needs a password, so installs go through Homebrew or into the home folder.
+- All developer tools may be installed (Xcode CLT, Homebrew, cmake, ninja, Python, LLVM, SDL3, .NET SDK).
+- The disc image is copied from this PC over SSH, for testing only.
+
+## Phase 1 result: Wine baseline (2026-12-19)
+- **Build:** main f09bd92 (0.8.2 plus PR 18), the Windows x64 exe unchanged.
+- **Setup:** CrossOver 26 on macOS 27.0.1, M1 8 GB. Bottle `GT4ReGPU` (win10_64), D3DMetal (`CX_GRAPHICS_BACKEND=d3dmetal`), MS `d3dcompiler_47.dll` with `WINEDLLOVERRIDES=d3dcompiler_47=n`.
+- **Test scripts:** `~/gt4test/run.sh` starts a run; `~/gt4test/gui.sh` runs it inside the desktop session through a launchd job, because from plain SSH `CreateWindow` fails (error 1400).
+- **Works:** boot, title, attract demo, a Tsukuba direct race. The game's below-2 GB memory layout works under Wine and Rosetta. D3D12 reported 10.9 GB of video memory available; the attract demo used about 2.3 GB.
+- **Race speed** (Tsukuba, 360 Hz physics, autodrive; times from present stamps, since D3DMetal's GPU timestamps are garbage):
+
+  | Render scale | fps | p99 frame | Frames over 33 ms |
+  |---|---|---|---|
+  | 1 | 101 | 15.8 ms | 1 |
+  | 2 | 94 | 17.2 ms | 13 |
+
+  Scale barely matters, so it's CPU-bound: Rosetta translating the game. This is the number a native arm64 build has to beat.
+- **Not checked yet:** sound output, controllers, the launcher, longer runs (heat), vsync behaviour.
+
+## Phase 2 result: low memory and the address step (2026-12-19)
+Prototype and tests in `tools/macos/guestptr/` (README there has the commands).
+
+**The limit is real.** A native arm64 program on macOS 27 can't map anything below 4 GB: `MAP_FIXED`
+there is refused, and linking with a smaller `__PAGEZERO` gets the process killed at launch (exit
+137). Raising the program's load address with `-image_base` is ignored: the kernel always loads it
+just above 4 GB.
+
+**Design that works:**
+- **The window.** Reserve 5 GB anywhere (`mmap`, `PROT_NONE`) and call its 64 KB-aligned start
+  `base`. Guest memory goes at `base + PS2 address`: EE RAM at `base + 0x00600000`, the mirrors,
+  scratchpad, and the game heap, exactly as the Windows build uses low memory today.
+- **The mirror.** `mach_vm_remap` maps the program's own image (code and data) a second time at
+  `base + 0xC0000000`. Writes through the mirror land in the real globals, and calls through it run
+  the real code. So every global's and function's address fits in 32 bits as an offset.
+- **The pass (GuestPtr, an LLVM 23 plugin).** The game is compiled for `arm64_32` (32-bit pointers,
+  the EE's struct layout, NEON rather than SSE), cleaned up (`sroa`, `instcombine`, `simplifycfg`),
+  then rewritten to `arm64-apple-macosx`:
+  - every pointer kept in memory becomes an `i32` guest offset (types map `ptr` to `i32`, so every
+    struct keeps its size and field offsets; the pass checks this);
+  - loading a pointer gives `base + offset`, and storing one stores `p - base`; `ptrtoint` and
+    `inttoptr` convert the same way;
+  - a global's or function's address is taken through the mirror; a fixed PS2 address constant
+    becomes `base + address`;
+  - pointer initialisers in data become link-time constants: `(symbol - image header) + 0xC0000000`;
+  - pointers in registers are plain 64-bit host addresses, so calls into host code pass real
+    pointers.
+  - Pointers are rebuilt with `inttoptr`, not GEPs on `base`. Otherwise LLVM assumes a rebuilt
+    pointer can't reach a local, and drops writes (a real bug the test caught).
+- **Null.** Two options. `-guestptr-nullbase` makes guest 0 the window's base, so there's no check
+  on each pointer load; null constants in game code become `base`, and host functions must treat
+  `base` as null at the boundary. The default keeps host null and pays a compare and select per load.
+- **Game stacks** must sit inside the window (each game thread gets a stack in it), so a local's
+  address fits in 32 bits.
+
+**Results on the M1:**
+- **Correctness:** the test program (`ptrtest.c`) gives the 32-bit answers in every variant:
+  - structs keep the EE's layout: Node 20 bytes, against 40 when built plainly for 64 bits;
+  - PS2 records at 0x00600000 walk correctly;
+  - lists, qsort with a game comparator, function and string tables, pointer/integer round trips
+    and a local's address kept in a struct all work.
+- **Speed**, pointer chasing (`bench.c`), ns per node:
+
+  | Build | Fits in cache | Memory-bound |
+  |---|---|---|
+  | Plain 64-bit | 1.17 | 6.6 |
+  | GuestPtr, pass first | 3.40 | 3.7 |
+  | GuestPtr after clean-up | 2.21 | 2.9 |
+  | ... plus null as base | **1.80** | **2.5** |
+
+  So the worst case, pure pointer chasing in cache, is about 1.5x slower, and memory-heavy code is
+  faster because the structs are half the size. Real game code is mostly float maths and field
+  reads.
+- **Real game files:** 13 sampled across race, engine, gamedata, startup, media and libstream all
+  compiled through the pass, with no problems reported. Code size went up 1-10% on most and 19% on
+  one; tiny functions grow more. One needed `instcombine<no-verify-fixpoint>`. These were compiled
+  only, not run: running them needs the whole game.
+
+**Still open for phase 3** (in order):
+1. **Wire it into `tools/port_build.py`** as a third target next to i686 and x32: build all 30k files
+   and link a macOS executable.
+2. **SSE:** `recomp_gen*.c`, the VU code and `vumath` use SSE intrinsics. Compile them through
+   sse2neon (or SIMDe) on `arm64_32`, and replace MXCSR with FPCR (flush-to-zero, rounding).
+3. **Varargs:** game functions that define `...` use arm64_32's `va_arg` layout. Lower them to
+   arm64 Darwin's 8-byte slots in the pass, or route them through the host the way
+   `scan_variadic` does today.
+4. **The host boundary:** host code that hands pointers to the game, or reads game structs that hold
+   pointers (`gt4_vu0`, the function table, `gt4_fcall`, kernel and IOP calls) has to convert with
+   `base`. List host symbols for the pass, and audit the places Windows today relies on "address =
+   pointer".
+5. **Code pointers in game data:** `RelocateCodePointers` writes the mirror offset
+   (`fn + delta - base`) instead of the host address.
+6. **Exactness:** run the physics trace, the George V replay demo and the VU1 checks against
+   Windows, bit for bit.
+7. **Speed:** keep `base` in a reserved register (`-ffixed-x28`) if the per-function load shows up,
+   and look at which hot loops lose the most.
+
+## Phase 3 result: the whole game as native ARM (2026-12-19)
+- tools/macos/build_game.py builds every game source on the Mac through the same i686 front end and
+  x32 slot rewrite as the 64-bit Windows build (port_build.to_x64), then strips x86 attributes and
+  COMDATs, runs GuestPtr and llc to arm64 Mach-O objects. Objects use port_build's names, so
+  tools/port_link.py's symbol rules run unchanged on them.
+- 30,333 of 30,459 game sources compile (about 16 minutes on the M1, 6 jobs), 0 GuestPtr problems.
+  The 126 that fail also fail with the Windows build's own flags (no Windows object either): 93 are
+  decomp errors (missing struct members, ambiguous conversions) and 33 hold PS2 MIPS/VU asm. The
+  Windows link stubs them the same way, so the Mac game matches the Windows one.
+- All 71 runtime files compile (src/game/runtime/gt4_simd.h: NEON-able forms under GT4_MACOS, SSE2 on
+  Windows; unimplemented.c writes through host calls on the Mac).
+- tools/macos/link_game.py: port_link's stubs, function table and redirections (ld64 -alias_list),
+  then a link check of all 30,298 kept objects. Nothing game-side is missing: the only undefined
+  symbols are the 191 host functions (gt4_*, plus gt4port_cross_min_out_frames) that the Mac host
+  layer has to provide (build/game/macos/host_needs.txt on the Mac).
+- Not done yet: game code pointers in data still need the mirror's offset at load
+  (RelocateCodePointers), guest memory and thread stacks inside the window, and exactness checks;
+  all need a running host, so they move into phase 4.
+
+## Phase 4 scope (host layer)
+- src/hal + src/host: 61 files, about 68,000 lines (plus 8,700 renderer lines); 42 use Windows APIs
+  (threads/events, timers, files, XInput/DirectInput, WASAPI, D3D12, sockets).
+- Order: a headless host first (guest memory window + mirror, kernel threads, files, timers, the 191
+  host calls), boot to the first game frame with no picture, compare against a Windows trace; then
+  SDL3 window/input/audio; then the SDL3 GPU renderer (phase 5).
+
+## Phase 4 progress: headless boot (2026-12-19)
+- The Mac program links (host + game, 0 undefined) and starts: guest window mapped, data placed, CD server up,
+  SDK, C runtime and library initialisers run, and game `main` (0x00107F08) starts.
+- Windows reference: `t_macref` (hidden, `GT4_HEADLESS=1 GT4_RUN_SECONDS=40`) reaches the memory-card
+  ConfirmDialog after ~5 s, 229 log lines. The Mac run has to match it.
+- Host fixes: every guest address cast goes through `hal::Ptr` (identity on Windows); guest code pointers
+  (32-bit mirror offsets) are called through `hal::Ptr` too (kernel handlers, alarms, SIF callbacks, thread entry,
+  `Call()`); packed `%s` keeps 0 as null; x86-only code (GT4_RCX jump patches, stack scan) is off on the Mac.
+- Address-step (GuestPtr) fixes found by booting:
+  - global/function addresses are `base + 0xC0000000 + (G - image start)`, not `G + delta`: code reached through
+    a game function pointer runs in the mirror, where `G + delta` added the offset twice;
+  - pointer parameters arriving below 4 GB (an int in one decomp file's prototype, a pointer in another's) are
+    rebased on entry; with null-is-base, 0 is rebased too;
+  - calls into the host turn the game's null (the base) into a real null and a returned null into the base;
+  - struct results: AArch64 passes the hidden pointer in x8, the PS2 and x86-64 as the first argument; decomp
+    callers pass it as a plain first argument, so game code drops `sret` and both sides use x0.
+- Class tables (`__ZTV…`) the link reports missing are added to `abs_syms.txt` by `tools/macos/add_vtables.py`
+  (the game's vtable - 8, as tools/port_link.py does).
+- Crash reports on the Mac go straight to stderr: pc/lr as image offsets (mirror folded back), x0-x3, and the
+  return addresses left on the stack (`atos -o gt4pc -l 0x100000000 <0x100000000 + offset>`).
+
+## Phase 4: headless boot matches Windows (2026-12-20)
+The Mac build boots headless to the memory-card dialog (LoadRoot 4.19 s, CheckRoot, ConfirmDialog), in every run,
+with totals within 1% of the Windows reference over 40 s (2397 vsyncs, 49,906 DMA transfers, 844,583 GS
+primitives; Windows 2397 / 49,538 / 838,247). What it took, in order:
+- **Faster builds: `tools/macos/build_wsl.sh`.** The game and runtime objects are built in WSL (LLVM 23.1.7 release
+  tarball in `~/llvm23`, the tree in `/root/gt4mac`), only objects newer than the last send go to the Mac, and the
+  Mac links. A pass-only rebuild is ~3 min (the M1 took ~8), the full flow ~5 min, a few files ~20-40 s.
+  `build_game.py` keeps each object's pre-pass IR (`.pre.bc`), so a pass change reruns only the pass and codegen.
+- **setjmp/longjmp.** AArch64 can't lower `llvm.eh.sjlj.*`: `for_arm` rewrites them to `gt4_setjmp`/`gt4_longjmp`
+  on a full-size jmp_buf the host keeps per game buffer (`gt4_jmpbuf`, src/hal/game.cpp).
+- **Label addresses** (`&&label`, the Adhoc interpreter's hThread::execute0) and every other code/data address
+  go through `inMirror` (raw < base ? raw + delta : raw): llc mixed absolute and PC-relative forms.
+- **Pointer results and parameters** that arrive as 32-bit offsets are rebased, zero- or sign-extended alike.
+- **Everything below 2 GB.** Game code treats addresses as signed ints, so the low heap (0x40000000), thread
+  stacks (0x58000000) and image mirror (0x60000000) now sit below 0x80000000, as on Windows.
+- **Stub-only system names** (bzero, ...) stay the system's: the back end writes calls to them itself.
+- **No alignment promises.** Clang marks C++ `this`/references `align 8`; the optimiser folded the 32-bit mask
+  into `& 0xFFFFFFF8` and a 4-aligned GT4.VOL result was copied 4 bytes low (every file open failed with 9).
+  The pass drops `align` on pointer parameters, results and `!align` loads.
+- **Host calls by real address, found by `callee()`.** `getCalledFunction()` is null when the call's type differs
+  from the declaration's (the x64 rewrites leave such calls), so some runtime calls to host functions stayed
+  direct `bl`s and ran the host function from the mirror, where its statics are mirror copies. That was the
+  random module-load stall (lost wake-ups, a stuck log mutex).
+- **`GT4_GUARD_HOST=<host_pages.txt>`** maps the mirror's host-only data pages read-only (the list comes from the
+  link map, `link_mac.py host_pages`), so a game write into host data faults where it happens. It caught the
+  last bug on the first try.
+- Debug prints in game files: a `dbghex` helper calling `gt4_tty`, rebuilt with
+  `build_game.py --force --frontend --only <name>` in WSL; restore the file from `D:\GT4\build\game\src` after.
+- Still to do: window, input, sound (SDL3, phase 5), the renderer (phase 6). Nothing here is committed.
+
+## Phase 5: SDL3 window, sound and controllers (2026-12-20)
+- `src/platform/macos/sdl_host.cpp` (new) replaces the window, sound and PlayStation-pad stand-ins:
+  - **Window:** an SDL3 window (Metal renderer, Retina pixels: 2560x1374 on the Air), events pumped on the main thread.
+    Keys go to the Win32 stand-in's key table as Windows virtual-key codes, so `iop_pad.cpp` reads the keyboard as on
+    Windows. Alt+Enter or Cmd+Ctrl+F toggles fullscreen. Nothing is drawn yet (phase 6), so the window is black.
+  - **Sound:** an SDL3 audio stream pulls the SPU2 mix at 48 kHz. The device opens on its own thread while the mix
+    runs on the clock, then the device callback takes over (never both). `GT4_AUDIO_DEVICE=<name part>` picks an output.
+    The bench Mac's default output is Jump Desktop's virtual device, which takes 5 to 40+ s to open: the game stays
+    responsive and silent, logs a warning at 5 s, and plays once it opens.
+  - **Controllers:** SDL3 gamepads. Xbox-style pads answer `XInputGetState`/`SetState` (the Mac's `LoadLibraryW`
+    hands `iop_pad.cpp` a stand-in XInput module); DualShock 4 / DualSense answer `PsPadRead`, and the DualSense's
+    trigger effects use the same report bytes (`pspad::Build`, now shared: `ps_pad.cpp`'s HID reader is Windows-only)
+    through `SDL_SendGamepadEffect`. Rumble through `SDL_RumbleGamepad`.
+- **IPU register pages:** Windows protects the IPU's four 4 KB register pages and emulates each access (`IpuTrap`);
+  the Mac had no trap, so the movie player's channel-4 start went to plain memory and the intro movie hung (and its
+  sound with it). The Mac's 16 KB pages can't protect just those, so the GuestPtr step now turns every load and store
+  based on a fixed address in 0x10002000 / 0x10007000 / 0x1000B000 / 0x1000E000 (variable offsets too: `IPU_IN[i]`)
+  into `gt4_ipu_rd` / `gt4_ipu_wr` calls. The intro movie now plays: by 10 s 98,801 DMA transfers vs Windows' 96,731.
+- `tools/macos/run_gui.sh SECS VAR=VALUE...`: runs `mac1/gt4pc` in the logged-in desktop session (a launchd gui job;
+  plain SSH can't open a window). It deletes the old binary before copying: copying over a signed binary in place
+  keeps the kernel's cached signature and the new one is killed at once (exit 137).
+- Checks: the same `GT4_INPUT` route (movie, TopRoot, GameRoot, CategoryRoot, CourseRoot, MakerRoot) reaches the same
+  pages at the same times on both builds. The first sound effect is identical to Windows (RMS 1477 vs 1473, peak 9741).
+- Test-card lesson: compare against Windows on the same card (`GT4_MEMCARD`): the Windows exe's default card is the
+  user's real one next to the exe (it has a save: intro movie), an empty card shows the create-save dialog instead.
+- Not tested: a real controller, the DualSense triggers or rumble on the Mac, and keys typed into the window (nobody at
+  the Mac). Wheels stay stubbed.
+
+## Phase 6: the renderer on SDL3 GPU (Metal) (2026-12-20)
+The Direct3D 12 renderer runs unchanged on the Mac through a D3D12 stand-in on SDL3 GPU
+(`src/platform/macos/d3d12_sdl.cpp`): command lists are recorded and replayed as SDL passes at `ExecuteCommandLists`,
+upload heaps are staged into one transfer buffer per list, constant buffers become uniform pushes, and `D3DCompile`
+turns the HLSL into SPIR-V (glslang) and then Metal (SPIRV-Cross).
+- **Works and matches Windows:** the title, High Speed Ring and Deep Forest races (side by side with a hidden Windows run:
+  same positions, speeds, cars, sky, HUD), and the menus: Arcade, Single Race, course select with its preview movie, car
+  makers, the Ford dealer, the car colour page and its 3D car. Every draw is done (`GT4_SDL_STATS=1`: 0 dropped).
+- **Speed:** 60 pictures a second in races at render scale 2, about 1.2 cores and 800 MB. vsync off still gives 60: the
+  Mac presenter has no in-between pictures yet (`PacedNs`/`KeepPicture` are stubs), so that is full speed for now.
+- **Fixes this phase:**
+  - **Binding collision (the black 3D):** glslang gives `b2`, `t2` and `s2` the same binding, so remapping textures and
+    samplers overwrote constant buffer S2's slot (native shapes' constants). Constant buffers now map from 1000+register,
+    samplers from 2000+register before the remap.
+  - **Depth-only pipelines** (depth-first) have no pixel shader; Metal needs one: an empty `nothingps`.
+  - **Stack arguments (GuestPtr):** Apple's arm64 ABI packs stack arguments at their natural size, so a pointer or small
+    int past the 8th register argument lined up differently between recompiled int callers and pointer callees
+    (func_00420AA8's 12th argument). The step now passes those as i32 on both sides.
+  - **Struct-return pointers** are rebased like other pointer arguments (RacePS2Base__render_cars), and every non-host
+    call's pointer result is rebased (CourseData__getRunway is declared to return int).
+  - **Small things:** textures at least 1x1, a 1x1 shader-panel picture, constant blocks past a buffer's end padded with
+    zeros, Metal shaders compiled with relaxed maths and no contraction (`GT4_SDL_FPMODE`, `GT4_SDL_FPCONTRACT`;
+    `GT4_SDL_FASTMATH=1`: as SDL has it), texel reads bounds-checked on request (`GT4_SDL_BOUND=1`), new render and depth
+    targets cleared to 0 as D3D12 hands them out (`GT4_SDL_NOZERO=1`: not), vsync off = immediate or mailbox present.
+- **Texture rows (the striped popup boxes, fixed):** SDL's Metal copy takes a texture upload's rows as packed (the
+  region's width) whatever `pixels_per_row` says, while D3D's rows sit `RowPitch` apart (256-byte aligned). Every texture
+  under 64 texels wide came out with every other row empty and only its top half used: the Driving Options popup's
+  dropdown boxes, its difficulty bar and the cursor hand. Uploads and readbacks whose rows are not packed now go one row
+  at a time. Found by reading the bar texture back from the GPU (`GT4_SDL_BINDLOG=WxH` with `GT4_SDL_BINDLOG_FROM=<s>`:
+  the bindings and constants of draws whose t0 is WxH, and t0's texels to `gpudump_WxH.rgba`); `GT4_TEX_DUMP=<tbp>`
+  writes the CPU-decoded textures to compare (`GT4_TEX_WORKERS=0` so they are decoded there).
+- **Rain speed (wet Tsukuba, render scale 2, lap timer at 30 s; Windows 16.8 s):** safe maths ran the race at half speed
+  (8.7 s); relaxed maths 14.5 s; fast maths with no pragmas and no bounds checks 16.3 s; render scale 1 16.5 s. The other
+  pragma mixes all land at 14.3-15.0 s, within the noise of single runs on the fanless Air, which slows as it heats over
+  back-to-back runs. Default: relaxed, no contraction. A proper in-run frame-time measure is still to do.
+- Also checked: Motegi (dusk sun) and wet Tsukuba (spray, wet road) render as on Windows; the race HUD matches.
+- Not done: Windows relinked only for the debug switch (no Windows race check this phase), in-between pictures, MSAA,
+  the launcher (phase 7).
+- Also noted: the GS CSR updates use `volatile long*` with `_InterlockedOr/And` (gs.cpp, kernel.cpp): on the Mac `long`
+  is 8 bytes, so they touch 0x12001004 too. Harmless today (atomic, upper half unused) but should be `int32_t`.
+
+## Launcher and package (2026-12-20)
+- The Photino launcher runs on macOS (WKWebView): `Platform.Mac`, pages on `gt4://launcher/` as on Linux, `open` for
+  folders/files/links, `osascript` alerts before a window, the native `gt4pc` (no .exe) started directly, display sizes
+  from `system_profiler`. The page gets `body.mac`: Spec II, Triple, VR, Wheel, HDR, ray-traced shadows, Discord and
+  Older renderer are hidden. Updates point at the Mac zip (no patch install).
+- Publish on Windows: `dotnet publish launcher/GT4Launcher -c Release -r osx-arm64 --self-contained true -o <dir>`
+  (Photino.Native.dylib is universal); then on the Mac `tools/macos/make_mac.sh OUT GAME LAUNCHER_DIR REPO VERSION`:
+  the folder `GT4-ReGPU-Mac` (gt4pc, lib/ with SDL3, glslang and SPIRV-Tools from Homebrew re-pointed at
+  `@executable_path/lib` and `@loader_path`, fonts, docs, README-MAC.md, version.txt) and `GT4 ReGPU.app` (the launcher,
+  icon from assets/icon.png), all signed ad hoc, zipped with ditto: 42 MB.
+- The player's files stay beside gt4pc, outside the app. An app run from a quarantined download is translocated, so the
+  launcher says to clear the quarantine (`xattr -dr com.apple.quarantine`), as README-MAC.md does.
+- Tested on the M1 from a fresh unzip: the page loads with the Mac tabs, Play starts the game from the bundled libraries
+  and it boots into the intro movie. Test hooks: `GT4_LAUNCHER_TAB="play&selftest"` writes what the page shows to
+  launcher.log and presses Play; `GT4_LAUNCHER_TRACE=1` logs the page files served. (No screenshots: the SSH session
+  has no screen-recording permission.)
+- Not checked by eye: the launcher's look on the Mac, file dialogs (disc picker), the other tabs' buttons.

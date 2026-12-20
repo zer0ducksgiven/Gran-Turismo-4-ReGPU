@@ -60,14 +60,22 @@ internal static class Program
         if (Platform.Linux && Environment.GetEnvironmentVariable("WEBKIT_DISABLE_COMPOSITING_MODE") == null)
             setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 0);
         if (Platform.Linux) Platform.DesktopEntry();
+        // macOS: an app run from its quarantined download is moved somewhere random first, away from the game
+        if (Platform.Translocated)
+        {
+            Platform.Error(Title, "macOS is running the launcher from a temporary copy, so it can't find the game beside it. " +
+                "Move the GT4 ReGPU folder where you want it, then in Terminal run:\n\nxattr -dr com.apple.quarantine <the GT4 ReGPU folder>\n\nand open the launcher again.");
+            return 1;
+        }
+        LauncherLog.Note($"launcher: {Environment.OSVersion}, game {Paths.Exe}");
         Photino.NET.PhotinoWindow window;
         // GT4_LAUNCHER_TAB=graphics: open on that tab (screenshots, tests)
         var tab = Environment.GetEnvironmentVariable("GT4_LAUNCHER_TAB");
-        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab)), 1190, 720, 800, 544); }
+        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab).Replace("%26", "&")), 1190, 720, 800, 544); }
         catch (Exception ex)
         {
-            Platform.Error(Title, (Platform.Linux
-                ? "The launcher needs WebKitGTK (libwebkit2gtk-4.1) and GTK 3."
+            Platform.Error(Title, (Platform.Mac ? "The launcher's window couldn't open."
+                : Platform.Linux ? "The launcher needs WebKitGTK (libwebkit2gtk-4.1) and GTK 3."
                 : "The launcher needs Microsoft Edge WebView2 (part of Windows 11; a free download for Windows 10).") + "\n\n" + ex.Message);
             return 1;
         }
