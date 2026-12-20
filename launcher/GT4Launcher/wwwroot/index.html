@@ -857,22 +857,34 @@
         <div>
           <h2><button class="title-link" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU" data-tip="Open the project on GitHub">Gran Turismo 4 ReGPU</button></h2>
           <div class="about-ver" id="about-version"></div>
-          <div class="about-by">Created by <button class="title-link" data-url="https://github.com/zer0ducksgiven" data-tip="zeroducksgiven on GitHub">zeroducksgiven</button>, sole developer of this port and a gt4-decomp contributor</div>
+          <div class="about-by">Created by <button class="title-link" data-url="https://github.com/zer0ducksgiven" data-tip="zeroducksgiven on GitHub">zeroducksgiven</button>, with help from the contributors below</div>
         </div>
       </div>
-      <p>A native Windows port of Gran Turismo 4 (NTSC-U, SCUS-97328). It isn't an emulator: the game's own code
-        runs as native PC code, rebuilt from the gt4-decomp project's decompiled C and C++. On Linux the same Windows
-        game runs through Proton.</p>
+      <p>A native PC port of Gran Turismo 4 (NTSC-U, SCUS-97328). It isn't an emulator: the game's own code runs as
+        native PC code, rebuilt from the gt4-decomp project's decompiled C and C++. It runs on Windows, and on Linux
+        through Proton.</p>
+      <h3>Where it is today</h3>
+      <ul>
+        <li>The whole game plays: GT Mode, Arcade, licences, missions, replays, Photo Mode and the music.</li>
+        <li>Beyond the PS2: any resolution and ultrawide, high frame rate races with 360 Hz physics, HDR, triple
+          screens and VR, wheels with force feedback, texture packs and file mods.</li>
+        <li>Z-tune, our GT Mode overhaul: new rules, cars, parts and events, each its own switch.</li>
+      </ul>
       <h3>How it was made</h3>
       <ul>
-        <li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl. Every place the PS2 and the PC
-          disagree (calling conventions, float maths, 64-bit values) was found and fixed one function at a time.</li>
+        <li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl (with a 32-bit build kept as a fallback). Every place the PS2 and the PC disagree (calling conventions,
+          float maths, 64-bit values) was found and fixed one function at a time.</li>
         <li>The PS2's hardware is replaced, not emulated: a Direct3D 12 renderer modelled on ReGPU in place of the
           Graphics Synthesizer, the VU1 microcode translated to native code, and the SPU2 sound chip and the IOP's
           disc, memory card and music servers rewritten natively.</li>
-        <li>Pictures were matched against PCSX2 screenshots, then taken further: any resolution, widescreen and
-          high frame rate races.</li>
-        <li>Created by zeroducksgiven, developed with Claude Code, Anthropic's AI coding assistant.</li>
+        <li>Pictures were matched against PCSX2 screenshots, then taken further.</li>
+        <li>Developed with Claude Code, Anthropic's AI coding assistant.</li>
+      </ul>
+      <h3>Contributors</h3>
+      <ul class="about-people">
+        <li><button class="title-link" data-url="https://github.com/zer0ducksgiven" data-tip="zeroducksgiven on GitHub">zeroducksgiven</button>: creator and lead developer</li>
+        <li><button class="title-link" data-url="https://github.com/RygarNelson" data-tip="RygarNelson on GitHub">RygarNelson</button>: native renderer stability, PS2-style presets and its split into modules; Linux builds; automated testing</li>
+        <li><button class="title-link" data-url="https://github.com/braaap-stututu" data-tip="braaap-stututu on GitHub">braaap-stututu</button>: VU1 shapes on the GPU, triple screens and VR, MSAA, HDR highlight roll-off</li>
       </ul>
       <p class="about-note">Your disc is the only source of game data: nothing from Sony or Polyphony Digital is
         included. Even this cube is GT4's own save icon, and its chime the menus' sound, both read from your disc.
