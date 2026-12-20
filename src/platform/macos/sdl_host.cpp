@@ -519,11 +519,14 @@ void PresenterShutdown()
 // screens), this holds with vsync off too: macOS composites every window and shows at most one picture a refresh, so
 // pictures past it were drawn and never seen. On the M1 Air (60 Hz) the showroom's menu in-betweens (InBetweenPlan,
 // which budgets the CPU's time, not the GPU's) were 3 extra pictures a frame that the GPU could not keep up with, and the
-// car select fell to ~13 fps at native scale. GT4_MAC_UNCAPPED=1: no limit with vsync off, as before.
+// car select fell to ~13 fps at native scale. Races with vsync off are not limited (the present thread, d3d12_sdl.cpp,
+// keeps them from waiting on the screen): the menus are. GT4_MAC_UNCAPPED=1: no limit anywhere with vsync off,
+// =0: the screen's limit in races too.
+bool RaceRunning(); // (hal/iop_pad.cpp)
 unsigned PresenterPicturesPerFrame()
 {
-    static const bool uncapped = getenv("GT4_MAC_UNCAPPED") && atoi(getenv("GT4_MAC_UNCAPPED")) != 0;
-    if ((uncapped && !GetSettings().vsync) || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+    static const int uncapped = getenv("GT4_MAC_UNCAPPED") && *getenv("GT4_MAC_UNCAPPED") ? atoi(getenv("GT4_MAC_UNCAPPED")) : -1;
+    if ((!GetSettings().vsync && (uncapped == 1 || (uncapped < 0 && RaceRunning()))) || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
         return 0;
     float hz = 60.0f;
     if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)); m && m->refresh_rate > 1.0f)

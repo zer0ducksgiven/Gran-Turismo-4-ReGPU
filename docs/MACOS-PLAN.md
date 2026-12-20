@@ -489,3 +489,5 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
   worst 5 s stretches 38-42 -> 48-58 fps, 50 ms+ gaps there 17-34 -> 0-10. Lamp readbacks the game sees:
   mean 193-197 old vs 186-209 new over two runs each (run-to-run noise), similar hidden/visible shares.
 - Next: each lamp test still splits the render pass (a copy between draws on the same target).
+- Races with vsync off are now uncapped by default (sdl_host.cpp PresenterPicturesPerFrame: RaceRunning()); menus
+  keep the screen's limit (the showroom's in-betweens). GT4_MAC_UNCAPPED=1 lifts it everywhere, =0 keeps it in races.
