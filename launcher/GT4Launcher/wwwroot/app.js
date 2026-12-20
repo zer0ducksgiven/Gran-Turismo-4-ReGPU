@@ -3,6 +3,18 @@
 // The same page as the FM2 and PGR4 launchers', with GT4's settings.
 
 const $ = (id) => document.getElementById(id)
+
+// ---- theme: light or dark colours, or follow Windows; remembered here too so the next start draws in it at once
+const darkQuery = matchMedia("(prefers-color-scheme: dark)")
+let themeChoice = localStorage.getItem("launcherTheme") || "system"
+function applyTheme(choice) {
+  themeChoice = choice === "light" || choice === "dark" ? choice : "system"
+  try { localStorage.setItem("launcherTheme", themeChoice) } catch {}
+  const dark = themeChoice === "dark" || (themeChoice === "system" && darkQuery.matches)
+  document.documentElement.dataset.theme = dark ? "dark" : "light"
+}
+darkQuery.addEventListener("change", () => applyTheme(themeChoice))
+applyTheme(themeChoice)
 let state = null
 let update = null
 let nextId = 1
@@ -214,6 +226,7 @@ function render() {
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
+  $("launcherTheme").value = set.launcherTheme || "system"; applyTheme(set.launcherTheme)
   $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Z-tune replaces it
   if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
@@ -349,6 +362,7 @@ $("resolution").onchange = (e) => change({ resolution: e.target.value })
 $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("carDetail").onchange = (e) => change({ carDetail: e.target.value })
+$("launcherTheme").onchange = (e) => change({ launcherTheme: e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ raceGauge: b.dataset.value }) }
