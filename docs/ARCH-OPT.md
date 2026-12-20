@@ -193,3 +193,75 @@ and camera matrices, seven GPU replays and seven 360-frame physics traces.
 The comparison steps the race (`GT4_RACE_FREE=0`); the free-running waits that
 `GT4_ARCH_EEWAIT` and `GT4_ARCH_PACE` change are covered by the benchmarks'
 physics traces only.
+
+## Fourth set: sound filter, ring hand-off, what did not help
+
+These changes are not behind switches: each gives the same output as before.
+
+Every thread now has a name (`gt4 ...`, visible to profilers and debuggers).
+`GT4_THREAD_LIST=t` logs, after `t` seconds, each thread's name, start module
+and CPU time. It showed that the 42 ms a second of an unnamed thread was the
+SPU2 mixer, not the timer or IPU threads (some 7 ms a second together). The
+mixer runs even when muted, because the game reads envelope levels back.
+
+- **Sound filter.** The mixer's default 16-tap sinc filter now runs eight taps
+  at a time (SSE2 `pmaddwd`). Samples are 16-bit and no weight is -32768, so
+  every product and pair sum is exact. A unit test
+  (`tests/renderer/spu2_sinc.cpp`) checks 786,432 histories against the scalar
+  filter: every band and phase, extremes and the worst case. The audio thread
+  fell from 0.69 to 0.50 ms per picture at 60 FPS.
+- **Idle IPU.** With no output pending, the IPU thread waits 50 ms instead of
+  500 µs. This drops some 870 idle wakes a second. Intro movie screenshots
+  differ from the previous build no more than two runs of the previous build
+  differ from each other.
+- **Ring hand-off.** The DMA walker batches a picture's VU1 records. When the
+  VU1 ring still held records, each batch was appended to it, copying it a
+  second time: some 470 MB a second at 144 FPS (`GT4_DMA_STATS=1`: `ringstats`).
+  Batches now queue behind the ring's buffer in order, and the VU1 thread takes
+  them in turn. The DMA thread's CPU per picture fell from 1.7–1.9 to 1.2 ms at
+  144 FPS.
+
+`GT4_DMA_STATS=1` also logs how VIF1 interrupts end (`vifstats`). Four in five
+resume within 2 µs. The stall time is a few hundred long waits for the previous
+picture, not CPU. `GT4_PHASES=1` logs the renderer's phase sums without
+`GT4_PROF`'s sampler.
+
+Tried and not kept:
+
+| Change | Result |
+| --- | --- |
+| ThinLTO for host code | 5.61 vs 5.66 ms per picture at 144 FPS, within noise |
+| Instrumented PGO | Not possible: the bundled LLVM has no Windows profile runtime and no `llvm-profdata` |
+| VU1 inline on the DMA thread (`GT4_MTVU=0`) | 7.35 vs 5.66 ms per picture |
+| `GT4_DMA_SPINS=64` | About 0.15 ms per picture less CPU, but 111 vs 114 FPS under a 70% quota |
+| Fewer renderer barriers | Drawing is ~0.97 of the renderer's ~1.3 ms per picture (~835 draws, 125–145 barriers, ~100 of them display-alpha transitions). The GPU is 18–21% busy. Estimated gain 2–3%, not worth the risk of a GPU hazard |
+| Fusing GS and GS back | At most ~0.05 ms per picture |
+| Coarser emulated timer | It is the emulated clock: alarm and hsync timing depend on it |
+
+Hong Kong's timer-found VIF1 starts are now some 2.4 a second, each under 1 ms.
+
+The previous `arch-opt` commit (ef5949d) against this one, both with
+`GT4_ARCH_OPT=1`, run alternately on the same two pinned cores (CPU ms per
+presented frame, two runs each):
+
+| Case | ef5949d | This set |
+| --- | ---: | ---: |
+| 60 FPS | 7.88, 7.89 | 7.22, 7.36 |
+| 144 FPS | 6.08, 6.09 | 5.72, 5.68 |
+| 240 FPS | 5.38, 5.35 (235 FPS, p99 10.4 ms) | 4.87, 4.86 (239 FPS, p99 8.6–9.1 ms) |
+| 60 FPS, 70% quota | 7.01 | 6.73 |
+| 144 FPS, 70% quota: FPS, p99 ms | 107.2, 48.0 | 116.7, 41.9 |
+| 144 FPS, 100% quota: FPS, p99 ms | 140.1, 23.5 | 143.0, 12.3 |
+
+Every benchmark run matched 540 physics frames of the reference. Against the
+previous `arch-opt` executable with all switches off, the same seven tracks as
+above again matched 23 frames exactly in RGB, display alpha and camera
+matrices, plus seven GPU replays and seven 360-frame physics traces.
+
+Known limit of `GT4_ARCH_PACE`: in one of 24 runs at 60 FPS (with ef5949d), one
+frame stayed queued for most of the run, for a frame age of 36 ms instead of
+18 ms. The take pacer's lead of four periods is spent only once. If a hitch
+spends it while the game runs at exactly the cap's rate, the queue drains only
+when the game falls behind. Refilling the lead would let takes exceed the cap
+when the game runs faster than it (menus at 59.94 Hz under a 30 FPS cap). This
+is not changed.
