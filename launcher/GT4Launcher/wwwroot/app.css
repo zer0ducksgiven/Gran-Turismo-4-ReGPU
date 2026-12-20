@@ -432,6 +432,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 :root[data-theme="dark"] .segmented button.on { box-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
 :root[data-theme="dark"] .switch { background: #3a414e; box-shadow: 0 1px 2px rgba(0, 0, 0, .4) inset; }
 :root[data-theme="dark"] .switch::after { background: #e9ecf0; }
+:root[data-theme="dark"] .switch.on { background: var(--accent); }
 :root[data-theme="dark"] .launch {
   background: linear-gradient(180deg, #3a414e 0%, #2c323d 40%, #20252e 52%, #2a303a 100%); color: var(--text);
   border-color: #4a5262; box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 8px 24px rgba(0, 0, 0, .45);
