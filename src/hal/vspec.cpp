@@ -1964,7 +1964,7 @@ static const char* impl_gt4_vspec_menu(const char* what)
 {
     static std::string text;
     if (!strcmp(what, "version"))
-        text = "ReGPU " GT4PC_VERSION " Vspec";
+        text = "ReGPU " GT4PC_VERSION " Spec II Evo";
     else if (!strncmp(what, "Dealer", 6))
         for (text = what + 6; char& c : text)
             c = char(tolower(uint8_t(c)));
