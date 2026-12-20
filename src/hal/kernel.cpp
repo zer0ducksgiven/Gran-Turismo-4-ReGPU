@@ -1417,19 +1417,17 @@ std::chrono::steady_clock::time_point LastVblankTime()
 }
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
 
-const arch::Policy& arch::Scheduling()
+unsigned arch::AvailableCores()
 {
-    static const Policy policy = [] {
-        if (!Enabled("GT4_ARCH_SCHED"))
-            return ForCores(0);
+    static const unsigned available = [] {
         DWORD_PTR mask, system;
         if (!GetProcessAffinityMask(GetCurrentProcess(), &mask, &system))
-            return ForCores(0);
+            return 0u;
         ULONG len = 0;
         GetSystemCpuSetInformation(nullptr, 0, &len, GetCurrentProcess(), 0);
         std::vector<uint8_t> buf(len);
         if (!len || !GetSystemCpuSetInformation(reinterpret_cast<SYSTEM_CPU_SET_INFORMATION*>(buf.data()), len, &len, GetCurrentProcess(), 0))
-            return ForCores(0);
+            return 0u;
         bool seen[256] = {};
         unsigned cores = 0;
         for (ULONG at = 0; at < len;)
@@ -1440,14 +1438,20 @@ const arch::Policy& arch::Scheduling()
                 continue;
             const auto& c = i->CpuSet;
             if (c.Group || c.LogicalProcessorIndex >= sizeof(mask) * 8)
-                return ForCores(0); // ambiguous affinity on multi-group systems
+                return 0u; // ambiguous affinity on multi-group systems
             if ((mask & (DWORD_PTR(1) << c.LogicalProcessorIndex)) && (!c.Allocated || c.AllocatedToTargetProcess) && !seen[c.CoreIndex])
                 seen[c.CoreIndex] = true, cores++;
         }
         if (const char* e = getenv("GT4_SPREAD"); e && atoi(e) > 1)
             cores = std::min(cores, unsigned(atoi(e)));
-        return ForCores(cores);
+        return cores;
     }();
+    return available;
+}
+
+const arch::Policy& arch::Scheduling()
+{
+    static const Policy policy = ForCores(Enabled("GT4_ARCH_SCHED") ? AvailableCores() : 0);
     return policy;
 }
 

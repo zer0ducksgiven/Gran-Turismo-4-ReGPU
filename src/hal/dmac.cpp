@@ -9,6 +9,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/dmac.h"
+#include "hal/dma_wake.h"
 
 #include <windows.h>
 
@@ -375,8 +376,10 @@ void RunChannelLocked(int ch)
         g_vif1AtIrq = true;
 }
 
+thread_local bool t_walker = false;
 DWORD WINAPI DmacThread(void*)
 {
+    t_walker = true;
     hal::DmaThreadHere();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     hal::BusyThread();
@@ -420,6 +423,8 @@ namespace
 const bool g_nudgeOn = !(getenv("GT4_DMA_NUDGE") && atoi(getenv("GT4_DMA_NUDGE")) == 0);
 const HANDLE g_nudge = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 std::atomic<bool> g_dmaAsleep{ false };
+const bool g_wake = hal::arch::Enabled("GT4_ARCH_WAKE");
+hal::DmaWake g_walkerWake;
 }
 extern "C" void GT4_GAME_ABI gt4_dma_nudge(void) { hal::DmacNudge(); }
 namespace hal
@@ -427,7 +432,7 @@ namespace hal
 bool DmacLazyFlush() { return g_lazyFlush; }
 void DmacNudge()
 {
-    if (g_nudgeOn && g_dmaAsleep.load(std::memory_order_seq_cst))
+    if (g_nudgeOn && (g_wake ? g_walkerWake.Nudge() : g_dmaAsleep.load(std::memory_order_seq_cst)))
         SetEvent(g_nudge);
 }
 void DmacStart()
@@ -470,12 +475,23 @@ void DmacIdle(unsigned& spins)
     if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0))
     {
         // or at once when the game waits for a transfer or a handler restarts one (DmacNudge)
-        if (g_nudgeOn)
+        // Game-side reference and readback waits also call DmacIdle.
+        // They must not consume the walker's auto-reset event.
+        if (g_nudgeOn && (!g_wake || t_walker))
         {
             const HANDLE both[2] = { g_nudge, timer };
-            g_dmaAsleep.store(true, std::memory_order_seq_cst);
-            WaitForMultipleObjects(2, both, FALSE, INFINITE);
-            g_dmaAsleep.store(false, std::memory_order_relaxed);
+            if (g_wake)
+            {
+                if (g_walkerWake.Arm())
+                    WaitForMultipleObjects(2, both, FALSE, INFINITE);
+                g_walkerWake.Disarm();
+            }
+            else
+            {
+                g_dmaAsleep.store(true, std::memory_order_seq_cst);
+                WaitForMultipleObjects(2, both, FALSE, INFINITE);
+                g_dmaAsleep.store(false, std::memory_order_relaxed);
+            }
             CancelWaitableTimer(timer);
         }
         else

@@ -13,6 +13,10 @@ registers in one pass. The GS still processes the original packet in order.
 | `GT4_ARCH_GEOMETRY` | Rehashing unchanged vertex arrays | Compare the input bytes and strip lengths, check mesh generation and ring lifetime. Recompute visibility, transforms and lighting. Uses about 3 MiB. |
 | `GT4_ARCH_DEPS` | Rescanning previous draws for a readback and copying covered 32-bit pixels individually | Index final destinations as needed. Keep existing fences and fallback for incomplete or ambiguous reads. |
 | `GT4_ARCH_SCHED` | Busy waits and excess texture workers on up to four available physical cores | Preserve explicit overrides, VU1 worker and normal behavior on unknown or larger topologies. |
+| `GT4_ARCH_WORKERS` | Renderer helper threads (pairing, vertices, blending) beyond the available physical cores: none on two, one on three or four | The same eight partitions run in order on the renderer thread. Unknown topology keeps the normal count. |
+| `GT4_ARCH_RECYCLE` | Reallocating and page-faulting the shape and texture-reference arrays each frame | Only empty arrays go back, under the frame queue lock. References are released where the frame was destroyed before. |
+| `GT4_ARCH_COPY` | Two extra copies of each native shape primitive and of its 23 constant rows | Bytes written to upload memory are identical, in ascending order, never read back (unit test with random bit patterns). |
+| `GT4_ARCH_WAKE` | A nudge arriving just before the DMA walker sleeps, which waited out its timer; game-side waits consuming the walker's event | A nudge before arming cancels the sleep. Only the walker waits on the event. Spurious wakes only rescan. |
 
 ## Comparing against main
 
@@ -84,3 +88,36 @@ and `GT4_ARCH_OPT=1`. The latter two share the PATH3 scanner.
 At the 240 cap these runs reached 214.8, 234.5 and 234.3 FPS respectively.
 For low core counts, try scheduling first. The differences between the two
 branch configurations are too small to rank reliably from one run.
+
+## Second set: workers, recycle, copy, wake
+
+Same machine and race, `GT4_ARCH_SCHED=1` in both columns, the four switches
+above added in the second. One executable, 13-second runs, CPU from schedstat
+over seconds 4 to 11. Frame age is presentation minus world state.
+`GT4_FRAMELOG` now also records when a frame was queued (`ready`) and taken
+by the renderer (`picked`); `tools/framelog.py` prints the median of each stage.
+
+| FPS cap | Scheduling only, CPU ms/frame | Plus the four, CPU ms/frame | Scheduling only, FPS | Plus the four, FPS |
+| ---: | ---: | ---: | ---: | ---: |
+| 60 | 13.57¹, 9.63, 9.59 | 9.64, 9.55, 9.34 | 60.0 | 60.0 |
+| 144 | 10.33 | 10.48 | 144.0 | 144.0 |
+| 240 | 6.71, 6.87 | 6.72, 6.72 | 238.4, 239.1 | 238.2, 238.6 |
+
+¹ First run of the session.
+
+Single switches at 60 FPS: wake 9.56, workers 9.48, recycle 9.27, copy 9.51.
+All of these are within run-to-run noise: **no measurable gain on this race**.
+The worker limit only matters in heavy scenes (garage, showroom, in-between
+pictures), which this benchmark does not exercise.
+
+At 60 FPS frame age is bimodal in both configurations: 18 ms or 30–39 ms.
+The difference is time the finished frame waits in the queue before the
+renderer takes it (ready to picked: 0.05 ms, or 12–16 ms), not CPU work or
+DMA wake-ups. `GT4_ARCH_WAKE` does not remove it. It looks like a pacing
+phase between frame close and the renderer's 60 FPS wait.
+
+All 16 benchmark runs matched 540 physics frames of the reference. With every
+switch on, Tsukuba (360 Hz), wet Tsukuba (360 Hz) and Hong Kong (original_hd)
+matched 11 frames exactly in RGB and display alpha against the previous
+`arch-opt` executable with all switches off, plus the 360-frame physics
+traces and three GPU replays.

@@ -154,6 +154,7 @@ struct GsFrame
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
+    int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
 };
 
@@ -163,7 +164,7 @@ void GsTilesQuiet(bool on);                              // (registers only, no 
 void TilesLearned(uint64_t hash);                        // the renderer: a set it can do with the first tile alone
 bool GsTakeFrame(GsFrame& out);
 void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
-void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
+void GsRecycle(GsFrame& done); // its empty arrays go back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
 // picture (func_001016E8 override): Tick right after the VBLANK flip, Mid ones later in the frame

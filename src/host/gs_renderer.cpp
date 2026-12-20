@@ -13,6 +13,7 @@
 #include "host/automation.h"
 #include "gs_renderer.h"
 #include "hal/kernel.h"
+#include "hal/arch_opt.h"
 
 #include <d3d12.h>
 #include <emmintrin.h>
@@ -53,6 +54,7 @@
 #include "settings.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
+#include "renderer/shape_rows.h"
 #include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;
@@ -3606,6 +3608,14 @@ public:
     template <class F> void Run(F&& fn)
     {
         Start();
+        if (threads_.empty())
+        {
+            // Pairing and blending use part-indexed scratch arrays. Preserve
+            // the partitions even when the renderer does all the work.
+            for (unsigned part = 0; part < kInParts; ++part)
+                fn(part);
+            return;
+        }
         const auto call = [](void* c, unsigned part) { (*static_cast<std::remove_reference_t<F>*>(c))(part); };
         uint32_t gen;
         {
@@ -3625,7 +3635,9 @@ private:
     {
         if (!threads_.empty())
             return;
-        const unsigned n = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u);
+        static const unsigned n = hal::arch::RenderHelpers(
+            hal::arch::Enabled("GT4_ARCH_WORKERS") ? hal::arch::AvailableCores() : 0,
+            std::clamp(std::thread::hardware_concurrency() / 4, 1u, 3u));
         for (unsigned k = 0; k < n; k++)
             threads_.emplace_back([this] { Loop(); }).detach();
     }
@@ -4989,6 +5001,7 @@ void GsRendererFrame()
         const hal::RacePic r = hal::RacePicture(f.racePic);
         FrameLogLine l;
         l.n = f.racePic, l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        l.ready = f.readyAt, l.picked = f.pickedAt;
         l.taken = std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt.time_since_epoch()).count();
         PresenterFrameLog(l);
     }

@@ -43,6 +43,7 @@
 
 #include "hal/bytes.h"
 #include "hal/gs_source.h"
+#include "hal/frame_storage.h"
 #include "hal/gs_dependencies.h"
 #include "hal/gif.h"
 #include "hal/kernel.h"
@@ -817,7 +818,7 @@ struct DecodePool
 
 // The back thread's part of a drawing kick: the primitive into the frame being built, its texture
 // as local memory holds it now, the pages it draws into
-void BackPrim(const hal::GsPrim& src);
+void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex = ~0u);
 // A local -> local transfer (TRXDIR 2): from a frame buffer the renderer drew, a copy primitive
 // (hal::GsPrim::LocalCopy) between its targets in draw order; from local memory, here
 void LocalCopy(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
@@ -924,7 +925,7 @@ void FrameIntoDepth(const hal::GsPrim& src)
 }
 #endif
 
-void BackPrim(const hal::GsPrim& src)
+void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
 {
 #if GT4_SPECII
     // (another of the strips keeps the run going; anything else draws after the waiting depth sprites)
@@ -933,6 +934,8 @@ void BackPrim(const hal::GsPrim& src)
 #endif
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
     CopyFixed<sizeof p>(&p, &src);
+    if (shapeIndex != ~0u)
+        p.shapeIndex = shapeIndex;
     PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
@@ -1934,6 +1937,9 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock);
 // The primitive arrays are some 12 MB a frame: allocated anew, each frame's first touch of every
 // page faulted (a fresh zero page from the system), on the GS thread. They go round instead.
 std::vector<std::vector<hal::GsPrim>> g_primPool;
+const bool g_recycle = hal::arch::Enabled("GT4_ARCH_RECYCLE");
+hal::FrameStorage<native::ShapeDraw> g_shapePool;
+hal::FrameStorage<std::shared_ptr<const hal::GsTexture>> g_texturePool;
 
 // A readback of a frame buffer the frame being built draws into: that frame goes to the renderer
 // early (shown with the last VBLANK's display registers) and this waits until it has been drawn
@@ -2084,14 +2090,21 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 break;
             }
             BackTimed timed(2);
-            GsPrim q;
-            CopyFixed<sizeof q>(&q, prim);
-            q.shapeIndex = uint32_t(g_building.shapes.size());
+            const auto index = uint32_t(g_building.shapes.size());
             const uint8_t* shape = d;
             if (borrowed)
                 memcpy(&shape, d, sizeof shape);
             memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
-            BackPrim(q);
+            static const bool direct = arch::Enabled("GT4_ARCH_COPY");
+            if (direct)
+                BackPrim(*prim, index);
+            else
+            {
+                GsPrim q;
+                CopyFixed<sizeof q>(&q, prim);
+                q.shapeIndex = index;
+                BackPrim(q);
+            }
             break;
         }
         case kBkTiles:
@@ -2410,6 +2423,8 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             g_primPool.push_back(std::move(g_building.prims));
         g_building.prims = std::move(d);
     }
+    if (g_building.racePic && PresenterFrameLogOn())
+        g_building.readyAt = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     g_done = std::move(g_building);
     g_doneFrames = frames;
     g_done.merged = uint8_t(std::min(frames, 255u));
@@ -2431,6 +2446,11 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     }
     if (g_building.prims.capacity() < prims + prims / 4)
         g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
+    if (g_recycle)
+    {
+        g_shapePool.Take(g_building.shapes);
+        g_texturePool.Take(g_building.textures);
+    }
     g_building.textures.reserve(textures + textures / 4);
     g_building.shapes.reserve(shapes + shapes / 4);
     g_buildSerial++;
@@ -2503,7 +2523,17 @@ void GsRecycle(GsFrame& done)
     if (done.prims.capacity() == 0)
         return;
     done.prims.clear(), done.tileSets.clear();
+    if (g_recycle)
+    {
+        done.shapes.clear();
+        done.textures.clear(); // last release can be expensive, outside g_mutex
+    }
     std::lock_guard lock(g_mutex);
+    if (g_recycle)
+    {
+        g_shapePool.Give(done.shapes);
+        g_texturePool.Give(done.textures);
+    }
     if (g_primPool.size() < 3)
         g_primPool.push_back(std::move(done.prims));
 }
@@ -2532,6 +2562,8 @@ bool GsTakeFrame(GsFrame& out)
     g_doneBehind.store(unsigned(g_ready.size()) + (g_haveDone ? g_doneFrames : 0u), std::memory_order_relaxed);
     g_rendering.store(1, std::memory_order_relaxed);
     g_lastTake = std::chrono::steady_clock::now();
+    if (out.readyAt)
+        out.pickedAt = std::chrono::duration_cast<std::chrono::nanoseconds>(g_lastTake.time_since_epoch()).count();
     g_frameTaken.notify_all();
     return true;
 }

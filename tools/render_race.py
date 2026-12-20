@@ -33,7 +33,7 @@ def capture(args, name, exe, native):
     if args.arch_opt:
         env["GT4_ARCH_OPT"] = "1" if name == "candidate" else "0"
         if name == "reference":
-            for feature in ("VIF", "STATE", "BORROW", "GEOMETRY", "DEPS", "SCHED"):
+            for feature in ("VIF", "STATE", "BORROW", "GEOMETRY", "DEPS", "SCHED", "WORKERS", "RECYCLE", "COPY", "WAKE"):
                 env[f"GT4_ARCH_{feature}"] = "0"
         # Give both boots time to draw the same startup fields. Masked
         # display alpha can retain the logo for the rest of the race.
@@ -68,9 +68,11 @@ def capture(args, name, exe, native):
                 game.screenshot(root / channel / f"{step:06}.png", alpha=channel == "alpha")
             print(f"{name} captured at race step {current}", flush=True)
     finally:
-        if instance.log_path.exists():
-            shutil.copyfile(instance.log_path, root / "gt4.log")
-        instance.close()
+        try:
+            if instance.log_path.exists():
+                shutil.copyfile(instance.log_path, root / "gt4.log")
+        finally:
+            instance.close()
     if args.arch_opt or (name == "candidate" and args.replay_at):
         log = (root / "gt4.log").read_text(errors="replace")
         if args.arch_opt:

@@ -29,5 +29,14 @@ constexpr Policy ForCores(unsigned cores)
         return {2000, 0, 0, 1};
     return {20000, 200, 1, 8};
 }
+unsigned AvailableCores();
+constexpr unsigned RenderHelpers(unsigned cores, unsigned automatic)
+{
+    if (cores && cores <= 2)
+        return 0;
+    if (cores && cores <= 4 && automatic > 1)
+        return 1;
+    return automatic;
+}
 const Policy& Scheduling();
 }

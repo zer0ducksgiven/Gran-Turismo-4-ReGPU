@@ -302,10 +302,12 @@ DWORD WINAPI GsThread(void*)
     hal::OwnCore(2);
     t_busy = &g_busyGs;
     if (getenv("GT4_ARCH_OPT"))
-        Log("arch-opt: VIF %d, borrow %d, state %d, geometry %d, deps %d, sched %d",
+        Log("arch-opt: VIF %d, borrow %d, state %d, geometry %d, deps %d, sched %d, workers %d, recycle %d, copy %d, wake %d",
             hal::arch::Enabled("GT4_ARCH_VIF"), hal::arch::Enabled("GT4_ARCH_BORROW"),
             hal::arch::Enabled("GT4_ARCH_STATE"), hal::arch::Enabled("GT4_ARCH_GEOMETRY"),
-            hal::arch::Enabled("GT4_ARCH_DEPS"), hal::arch::Enabled("GT4_ARCH_SCHED"));
+            hal::arch::Enabled("GT4_ARCH_DEPS"), hal::arch::Enabled("GT4_ARCH_SCHED"),
+            hal::arch::Enabled("GT4_ARCH_WORKERS"), hal::arch::Enabled("GT4_ARCH_RECYCLE"),
+            hal::arch::Enabled("GT4_ARCH_COPY"), hal::arch::Enabled("GT4_ARCH_WAKE"));
     std::deque<Bytes> local;
     std::vector<Bytes> held;
     std::vector<std::shared_ptr<Bytes>> sheld;
