@@ -55,6 +55,13 @@ inline int32_t GaussSample(const int32_t* p, uint32_t counter)
         ((kGauss[i] * p[3]) >> 15);
 }
 
+inline int32_t GaussSample(const int16_t* p, uint32_t counter)
+{
+    const uint32_t i = (counter >> 4) & 0xFF;
+    return ((kGauss[0x0FF - i] * int32_t(p[0])) >> 15) + ((kGauss[0x1FF - i] * int32_t(p[1])) >> 15) +
+        ((kGauss[0x100 + i] * int32_t(p[2])) >> 15) + ((kGauss[i] * int32_t(p[3])) >> 15);
+}
+
 // The clear filter: a 16-tap windowed sinc (Kaiser, beta 6) in four bands. A voice played faster than
 // its own rate takes a lower band, so high engine notes don't alias. Every row sums to 0x7FFF.
 constexpr int kSincTaps = 16, kSincPhases = 256, kSincBands = 4;
@@ -98,12 +105,17 @@ inline const SincTable& SincWeights()
     return *table;
 }
 
-inline const int16_t* SincRow(const SincTable& table, uint32_t counter, uint32_t pitch)
+inline int SincBand(uint32_t pitch)
 {
     int b = 0;
     while (b < kSincBands - 1 && pitch > kSincBandPitch[b])
         b++;
-    return table[b][(counter >> 4) & 0xFF].data();
+    return b;
+}
+
+inline const int16_t* SincRow(const SincTable& table, uint32_t counter, uint32_t pitch)
+{
+    return table[SincBand(pitch)][(counter >> 4) & 0xFF].data();
 }
 
 // p: the last 16 samples, oldest first (the reference: tests/renderer/spu2_sinc.cpp checks SincSample against it)
@@ -116,9 +128,37 @@ inline int32_t SincSampleScalar(const SincTable& table, const int32_t* p, uint32
     return int32_t(std::clamp<int64_t>(acc >> 15, -0x8000, 0x7FFF));
 }
 
-// The same sum, eight multiply-adds at a time. Exact: the samples are 16-bit (a voice's decoded samples,
-// NextSample), so packing them loses nothing, and no weight is -0x8000 (every row is rounded to sum to
-// 0x7FFF), so a pair of products stays within 2^31 - 1; the eight pair sums add up in 64 bits as before.
+inline int32_t SincSampleScalar(const SincTable& table, const int16_t* p, uint32_t counter, uint32_t pitch)
+{
+    const int16_t* w = SincRow(table, counter, pitch);
+    int64_t acc = 0;
+    for (int k = 0; k < kSincTaps; k++)
+        acc += int64_t(w[k]) * p[k];
+    return int32_t(std::clamp<int64_t>(acc >> 15, -0x8000, 0x7FFF));
+}
+
+// 16-tap dot product from pre-selected weight row and 16-bit history, reduced in 32-bit SSE registers.
+// Exact: across all 4 bands x 256 phases, max sum(|w[k]|) = 59,259, so every partial and final sum has
+// |acc| <= 59,259 * 32,768 = 1,941,798,912 < INT32_MAX (2,147,483,647) with zero overflow possible.
+inline int32_t SincSampleRow(const int16_t* w, const int16_t* p)
+{
+    static_assert(kSincTaps == 16);
+    const __m128i lo = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+    const __m128i hi = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 8));
+    const __m128i a = _mm_madd_epi16(lo, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w)));
+    const __m128i b = _mm_madd_epi16(hi, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w + 8)));
+    __m128i sum = _mm_add_epi32(a, b);
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(2, 3, 0, 1)));
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(1, 0, 3, 2)));
+    const int32_t acc = _mm_cvtsi128_si32(sum);
+    return std::clamp<int32_t>(acc >> 15, -0x8000, 0x7FFF);
+}
+
+inline int32_t SincSample(const SincTable& table, const int16_t* p, uint32_t counter, uint32_t pitch)
+{
+    return SincSampleRow(SincRow(table, counter, pitch), p);
+}
+
 inline int32_t SincSample(const SincTable& table, const int32_t* p, uint32_t counter, uint32_t pitch)
 {
     static_assert(kSincTaps == 16);
@@ -127,12 +167,10 @@ inline int32_t SincSample(const SincTable& table, const int32_t* p, uint32_t cou
     const __m128i hi = _mm_packs_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 8)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 12)));
     const __m128i a = _mm_madd_epi16(lo, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w)));
     const __m128i b = _mm_madd_epi16(hi, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w + 8)));
-    alignas(16) int32_t pairs[8];
-    _mm_store_si128(reinterpret_cast<__m128i*>(pairs), a);
-    _mm_store_si128(reinterpret_cast<__m128i*>(pairs + 4), b);
-    int64_t acc = 0;
-    for (int32_t x : pairs)
-        acc += x;
-    return int32_t(std::clamp<int64_t>(acc >> 15, -0x8000, 0x7FFF));
+    __m128i sum = _mm_add_epi32(a, b);
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(2, 3, 0, 1)));
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(1, 0, 3, 2)));
+    const int32_t acc = _mm_cvtsi128_si32(sum);
+    return std::clamp<int32_t>(acc >> 15, -0x8000, 0x7FFF);
 }
 }
