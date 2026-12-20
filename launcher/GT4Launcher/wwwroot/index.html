@@ -63,7 +63,7 @@
     <section class="panel hero">
       <div class="panel-head"><h2>Spec II (legacy)</h2></div>
       <p class="warn-note">Legacy: no longer supported. Z-tune, on its own tab, replaces it. Hide this tab under Settings, Legacy.</p>
-      <p class="hint">The Spec II disc image is made or chosen on the Z-tune tab, under Spec II content.</p>
+      <p class="hint">The Spec II disc image is chosen on the Z-tune tab, under Spec II content.</p>
     </section>
 
     <section class="panel launch-panel">
@@ -82,12 +82,12 @@
   </main>
 
   <!-- GRAPHICS -->
-  <!-- Z-TUNE: a Spec II remake, and more (src/hal/vspec_features.h); every feature its own switch -->
+  <!-- Z-TUNE: our GT Mode overhaul (src/hal/vspec_features.h); every feature its own switch -->
   <main class="page grid3 flow evo-page" id="page-evo" hidden>
     <section class="panel">
       <div class="panel-head"><h2>Z-tune</h2></div>
       <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
-        <div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Spec II remade natively and taken further: no beta disc, every feature its own switch, and a Championship Builder of its own</div></div>
+        <div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Our GT Mode overhaul: new rules, cars, parts, menus and events, each its own switch. Add Spec II's content below if you have it</div></div>
         <button class="switch" id="vspec" role="switch"></button>
       </div>
       <div class="sub-head">Randomizer</div>
@@ -121,7 +121,7 @@
 
     <section class="panel">
       <div class="panel-head"><h2>Spec II content</h2></div>
-      <p class="hint">What Spec II has that we can't ship: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. With Z-tune on.</p>
+      <p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
       <div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image below while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
         <div><div class="toggle-title">Use my Spec II disc image</div><div class="toggle-sub" id="evo-image-sub">Needs a checked Spec II 1.10 disc image</div></div>
         <button class="switch" id="useSpecIIImage" role="switch"></button>
@@ -135,33 +135,12 @@
         <button class="switch" id="specIIEventChanges" role="switch"></button>
       </div>
       <div class="sub-head">Disc image</div>
-      <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
-      <div id="sp-make" style="margin-bottom: 18px">
-        <div class="field" data-tip="Your GT4 Online Public Beta disc (NTSC-U, SCUS-97436) as an .iso: the plain disc, not a pre-modded build. It's read to check it and to make the Spec II image; it's never changed.">
-          <span>1. GT4 Online Public Beta disc image</span>
-          <div class="file-row">
-            <div class="file-name" id="sp-beta-name">None picked</div>
-            <button class="ghost small" id="sp-beta-pick">Choose…</button>
-          </div>
-        </div>
-        <div class="field" data-tip="The Spec II 1.10 download from the Spec II site: the .zip as it comes (or the .xdelta patch inside it).">
-          <span>2. Spec II 1.10 download (.zip)</span>
-          <div class="file-row">
-            <div class="file-name" id="sp-mod-name">None picked</div>
-            <button class="ghost small" id="sp-mod-pick">Choose…</button>
-          </div>
-        </div>
-        <div class="buttons-col">
-          <button class="primary" id="sp-make-go" data-tip="Patches the beta disc image with Spec II into a new disc image beside it, and checks the result.">Make Spec II disc image</button>
-          <button class="ghost" id="sp-stop" hidden>Stop</button>
-        </div>
-        <div class="hint" id="sp-make-note"></div>
-      </div>
-      <div class="field" data-tip="The Spec II 1.10 disc image the game runs: the one made here, or one you patched with Spec II's own patcher. It's checked once and never changed.">
+      <p class="hint">Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the image: bring your own.</p>
+      <div class="field" data-tip="The Spec II 1.10 disc image the game reads: the beta patched with Spec II 1.10. It's checked once and never changed.">
         <span>Spec II disc image</span>
         <div class="file-row">
-          <div class="file-name" id="sp-disc-name">Not made yet</div>
-          <button class="ghost small" id="sp-disc-pick" data-tip="Already patched the beta with Spec II 1.10? Choose that image.">Choose…</button>
+          <div class="file-name" id="sp-disc-name">None chosen</div>
+          <button class="ghost small" id="sp-disc-pick" data-tip="Choose your Spec II 1.10 disc image.">Choose…</button>
         </div>
       </div>
       <div class="hint" id="sp-disc-note"></div>

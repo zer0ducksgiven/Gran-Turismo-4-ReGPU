@@ -212,18 +212,17 @@ What limits it:
 
 ## Gran Turismo 4 Spec II
 
-Z-tune is Gran Turismo 4 Spec II remade, and taken further: Spec II's rules, cars, parts, menus and events rebuilt
-natively in retail GT4. What it has over Spec II:
+Z-tune is this port's GT Mode overhaul: new rules, cars, parts, menus and events for retail GT4, on your own GT4 disc
+and your own GT4 save.
 
-- **No beta disc, no patching:** it runs on your own GT4 disc and your own GT4 save.
 - **Every feature its own switch:** 55 of them, so you keep the changes you like and leave the rest.
-- **More than Spec II has:** the Championship Builder (seasons of your own, saved), and randomizers run by a seed you
-  can share, not by your profile's name.
-- **Native on PC, no emulator:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
+- **Its own events and seasons:** the Event Synthesizer, the Championship Builder (seasons of your own, saved) and
+  randomizers run by a seed you can share.
+- **Native on PC:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
+- **Spec II's content, if you have it:** add Spec II's new cars, Circuit Valencia, its events and its engine sounds,
+  read from a Spec II disc image of your own while the game runs. Z-tune is complete without it.
 
-Turn it on and choose its features on the launcher's **Z-tune** tab (gt4.ini `vspec`,
-`evo_off`). Spec II's content that can't be shipped (its new cars, Valencia, its engine sounds) is read from a
-Spec II disc image of your own, made or chosen on the same tab.
+Turn it on, choose its features and add the Spec II image on the launcher's **Z-tune** tab (gt4.ini `vspec`, `evo_off`).
 
 ## Gran Turismo 4 Spec II (legacy)
 
@@ -232,14 +231,10 @@ game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics a
 fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
 (hidden unless Settings > Legacy shows it).
 
-Nothing from the beta or from Spec II comes with the port. You need two files of your own:
-
-- the **GT4 Online Public Beta** disc image (NTSC-U, SCUS-97436): the plain `.iso`, not a pre-modded build.
-  2,654,109,696 bytes, MD5 `3306538778dda2ded87ceaf52c944a98`;
-- the **Spec II 1.10 (Full)** download, as it comes (`.zip`).
-
-Choose both in the Spec II tab and press **Make Spec II disc image** (it needs about 3.7 GB of free space; your
-beta image is never changed), then **Play Spec II**. Spec II keeps its saves on its own memory card.
+Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the disc image: you need
+your own **Spec II 1.10** disc image (the GT4 Online Public Beta, NTSC-U SCUS-97436, already patched with Spec II
+1.10). Choose it on the Z-tune tab, under Spec II content, then **Play Spec II**. Spec II keeps its saves on its own
+memory card.
 
 Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, races, and saving and loading.
 
@@ -410,7 +405,7 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
-| `vspec` | `true`, `false` (default) | Z-tune (Spec II remade, and taken further): new rules, cars and events for GT Mode |
+| `vspec` | `true`, `false` (default) | Z-tune, the GT Mode overhaul: new rules, cars and events |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
