@@ -2521,8 +2521,11 @@ bool QuickMenu(std::string& d)
             Pane::version.text = main::menu::MUtility::GetFormatString("@menu", "version");
             car = main::game.garage.riding_car;
             if (car != nil) {
-                Pane::Dealer::label.text = context.translate(TopRoot, "TunerName", car.getTunerList()[0]) + " Dealer";
-                Pane::Dealer::label.adjustScale();
+                tuners = car.getTunerList();
+                if (tuners.size > 0) {
+                    Pane::Dealer::label.text = context.translate(TopRoot, "TunerName", tuners[0]) + " Dealer";
+                    Pane::Dealer::label.adjustScale();
+                }
             }
             Pane::UsedUS::label.adjustScale();
             Pane::UsedEU::label.adjustScale();
@@ -2602,7 +2605,9 @@ bool QuickMenu(std::string& d)
                 vspecLeave(context);
                 return map["GTAuto"]["onActivate"](context);
             }
-            maker = main::game.garage.riding_car.getTunerList()[0];
+            tuners = main::game.garage.riding_car.getTunerList();
+            if (tuners.size == 0) { main::sound.play("disable"); return 2; }
+            maker = tuners[0];
             town = NationData[maker];
             if (town == nil) { main::sound.play("disable"); return 2; }
             main::sound.play("ok");
