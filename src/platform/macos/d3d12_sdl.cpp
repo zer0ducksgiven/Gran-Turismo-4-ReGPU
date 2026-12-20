@@ -21,11 +21,10 @@
 #include <spirv_cross/spirv_cross_c.h>
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
-#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <cmath>
 #include <chrono>
 #include <regex>
 #include <string>
@@ -40,6 +39,8 @@ namespace perf
 {
 struct Counts
 {
+    std::atomic<uint64_t> copiesHeld{ 0 }, copiesSaved{ 0 };
+    std::atomic<uint64_t> pipes{ 0 }, pipeNs{ 0 }, shaders{ 0 }, shaderNs{ 0 }, texMade{ 0 }, texNs{ 0 };
     std::atomic<uint64_t> lists{ 0 }, draws{ 0 }, kept{ 0 }, clearsFolded{ 0 }, passes{ 0 }, copyPasses{ 0 }, splits{ 0 }, stages{ 0 }, stageBytes{ 0 }, presents{ 0 };
     std::atomic<uint64_t> idleNs{ 0 }, recordNs{ 0 }, beginNs{ 0 }, endNs{ 0 }, drawNs{ 0 }, copyNs{ 0 }, replayNs{ 0 }, fenceWaitNs{ 0 }, acquireNs{ 0 }, submitNs{ 0 }, stageNs{ 0 };
 };
@@ -66,6 +67,24 @@ inline void FirstCmd()
     if (const uint64_t e = g_presentEnd.load(std::memory_order_relaxed))
         C().idleNs += t - e;
 }
+// gaps between presents: the worst and how many were long, per Tick; a gap over 100 ms is logged when it happens
+struct Gaps { uint64_t last = 0, worst = 0; unsigned over25 = 0, over50 = 0, n = 0; double sum2 = 0, sum = 0; };
+inline Gaps& G() { static Gaps g; return g; }
+inline void Gap()
+{
+    if (!On()) return;
+    Gaps& g = G();
+    const uint64_t now = Now();
+    if (g.last)
+    {
+        const uint64_t d = now - g.last;
+        g.worst = std::max(g.worst, d), g.n++, g.sum += double(d), g.sum2 += double(d) * double(d);
+        g.over25 += d > 25000000ull, g.over50 += d > 50000000ull;
+        if (d > 100000000ull)
+            Log("sdl perf: a %.0f ms gap between pictures", double(d) / 1e6);
+    }
+    g.last = now;
+}
 inline void Tick()
 {
     if (!On()) return;
@@ -81,6 +100,21 @@ inline void Tick()
         c.replayNs / n / 1e6, c.stageNs / n / 1e6, c.submitNs / n / 1e6, c.fenceWaitNs / n / 1e6, c.acquireNs / n / 1e6);
     Log("sdl perf: ms a present in the replay: pass begins %.2f, pass ends %.2f, draws %.2f, copies %.2f; before it: waiting for a picture %.2f, recording %.2f",
         c.beginNs / n / 1e6, c.endNs / n / 1e6, c.drawNs / n / 1e6, c.copyNs / n / 1e6, c.idleNs / n / 1e6, c.recordNs / n / 1e6);
+    if (c.copiesHeld)
+        Log("sdl perf: %.1f target copies a present held back, %.1f of them never made (the draws read the target itself)", c.copiesHeld / n, c.copiesSaved / n);
+    c.copiesHeld = 0, c.copiesSaved = 0;
+    if (c.pipes || c.shaders || c.texMade)
+        Log("sdl perf: made %llu pipeline variants (%.0f ms), %llu shaders (%.0f ms), %llu textures (%.0f ms)", (unsigned long long)c.pipes.load(), c.pipeNs / 1e6,
+            (unsigned long long)c.shaders.load(), c.shaderNs / 1e6, (unsigned long long)c.texMade.load(), c.texNs / 1e6);
+    for (auto* a : { &c.pipes, &c.pipeNs, &c.shaders, &c.shaderNs, &c.texMade, &c.texNs })
+        a->store(0);
+    if (Gaps& g = G(); g.n)
+    {
+        const double mean = g.sum / g.n, sd = std::sqrt(std::max(0.0, g.sum2 / g.n - mean * mean));
+        Log("sdl perf: picture gaps: mean %.1f ms, spread %.1f ms, worst %.1f ms, %u over 25 ms, %u over 50 ms", mean / 1e6, sd / 1e6, double(g.worst) / 1e6, g.over25, g.over50);
+        const uint64_t keep = g.last;
+        g = Gaps{}, g.last = keep;
+    }
     for (auto* a : { &c.lists, &c.draws, &c.kept, &c.clearsFolded, &c.passes, &c.copyPasses, &c.splits, &c.stages, &c.stageBytes, &c.presents, &c.replayNs, &c.idleNs, &c.recordNs, &c.beginNs, &c.endNs, &c.drawNs, &c.copyNs, &c.fenceWaitNs, &c.acquireNs, &c.submitNs, &c.stageNs })
         a->store(0);
 }
@@ -458,12 +492,17 @@ struct ShaderHeader
     uint32_t nUniform, uniformReg[4], uniformSize[4]; // uniform slots: their b registers, their sizes
     uint32_t nStorage, storageReg[4];                 // storage buffer slots: their t registers
     uint32_t entryLen, srcLen;
+    uint32_t fetchLen[2]; // after the source: the same shader reading render target 0 / 1 where it draws for dstc (DSTC_FETCH), or none
 };
 
 struct Shader
 {
     ShaderHeader h{};
     SDL_GPUShader* gpu = nullptr;
+    std::string entry, fetchSrc[2]; // (the DSTC_FETCH variants' Metal source, built when first wanted)
+    SDL_GPUShader* fetch[2]{};
+    bool fetchTried[2]{};
+    SDL_GPUShader* Fetch(int k);
 };
 
 std::mutex g_shaderMutex;
@@ -489,10 +528,16 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     }
     auto s = std::make_shared<Shader>();
     memcpy(&s->h, code.pShaderBytecode, sizeof s->h);
-    if (memcmp(s->h.magic, "GMSL", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen > code.BytecodeLength)
+    if (memcmp(s->h.magic, "GMS2", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen + s->h.fetchLen[0] + s->h.fetchLen[1] > code.BytecodeLength)
         return Warn("a shader that is not one of D3DCompile's"), nullptr;
     const char* entry = static_cast<const char*>(code.pShaderBytecode) + sizeof s->h;
     const std::string name(entry, s->h.entryLen);
+    s->entry = name;
+    {
+        const char* f = entry + s->h.entryLen + s->h.srcLen;
+        for (int k = 0; k < 2; f += s->h.fetchLen[k], k++)
+            s->fetchSrc[k].assign(f, s->h.fetchLen[k]);
+    }
     SDL_GPUShaderCreateInfo ci{};
     ci.code = reinterpret_cast<const Uint8*>(entry + s->h.entryLen);
     ci.code_size = s->h.srcLen;
@@ -502,7 +547,15 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     ci.num_samplers = s->h.samplers;
     ci.num_storage_buffers = s->h.nStorage;
     ci.num_uniform_buffers = s->h.nUniform;
+    const uint64_t t0 = perf::On() ? perf::Now() : 0;
     s->gpu = SDL_CreateGPUShader(g_dev, &ci);
+    if (t0)
+    {
+        const uint64_t d = perf::Now() - t0;
+        perf::C().shaders++, perf::C().shaderNs += d;
+        if (d > 5000000ull)
+            Log("sdl perf: shader %s took %.1f ms to build", name.c_str(), double(d) / 1e6);
+    }
     if (!s->gpu)
     {
         Log("d3d12 on sdl: shader %s did not build: %s", name.c_str(), SDL_GetError());
@@ -510,6 +563,27 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     }
     std::lock_guard lock(g_shaderMutex);
     return g_shaders.emplace(key, s).first->second;
+}
+
+SDL_GPUShader* Shader::Fetch(int k)
+{
+    std::lock_guard lock(g_shaderMutex);
+    if (fetchTried[k])
+        return fetch[k];
+    fetchTried[k] = true;
+    if (fetchSrc[k].empty())
+        return nullptr;
+    SDL_GPUShaderCreateInfo ci{};
+    ci.code = reinterpret_cast<const Uint8*>(fetchSrc[k].data());
+    ci.code_size = fetchSrc[k].size();
+    ci.entrypoint = entry.c_str();
+    ci.format = SDL_GPU_SHADERFORMAT_MSL;
+    ci.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+    ci.num_samplers = h.samplers, ci.num_storage_buffers = h.nStorage, ci.num_uniform_buffers = h.nUniform;
+    fetch[k] = SDL_CreateGPUShader(g_dev, &ci);
+    if (!fetch[k])
+        Log("d3d12 on sdl: shader %s reading target %d did not build: %s", entry.c_str(), k, SDL_GetError());
+    return fetch[k];
 }
 
 // ---- pipelines ----
@@ -521,6 +595,7 @@ struct PipelineKey
     uint32_t colors;
     SDL_GPUTextureFormat color[4];
     SDL_GPUTextureFormat depth;
+    uint32_t fetch; // 0, or 1 + the render target the pixel shader reads where it draws (Shader::Fetch)
     bool operator==(const PipelineKey& o) const { return !memcmp(this, &o, sizeof *this); }
 };
 
@@ -550,7 +625,7 @@ struct Pso final : Com<ID3D12PipelineState>
         SDL_GPUGraphicsPipelineCreateInfo ci{};
         ci.vertex_shader = vs ? vs->gpu : nullptr;
         // (no pixel shader, a depths-only pass: SDL wants one, so one that writes nothing)
-        ci.fragment_shader = ps ? ps->gpu : NothingPs();
+        ci.fragment_shader = ps ? (k.fetch ? ps->Fetch(int(k.fetch) - 1) : ps->gpu) : NothingPs();
         if (!ci.vertex_shader || !ci.fragment_shader)
         {
             made.push_back({ k, nullptr });
@@ -621,7 +696,13 @@ struct Pso final : Com<ID3D12PipelineState>
         ci.target_info.num_color_targets = k.colors;
         ci.target_info.has_depth_stencil_target = k.depth != SDL_GPU_TEXTUREFORMAT_INVALID;
         ci.target_info.depth_stencil_format = k.depth;
+        const uint64_t t0 = perf::On() ? perf::Now() : 0;
         SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(g_dev, &ci);
+        if (t0)
+        {
+            const uint64_t d = perf::Now() - t0;
+            perf::C().pipes++, perf::C().pipeNs += d;
+        }
         if (!p)
             Log("d3d12 on sdl: a pipeline did not build: %s", SDL_GetError());
         made.push_back({ k, p });
@@ -1462,6 +1543,62 @@ struct Replayer
         return b;
     }
 
+    // Copies of a target the open pass draws into, held back (CopyTexture): the renderer copies the box a draw covers before
+    // a draw that reads its target where it draws (TEST.DATE's alpha bytes, its own blend: dstc in gs.hlsl), and each copy
+    // ended the pass, storing and reloading every target (the showroom: ~60 a picture, 12 fps at native scale). A draw that
+    // reads one as dstc reads the target itself instead (Shader::Fetch, DSTC_FETCH); any other use makes it first.
+    // GT4_SDL_FETCH=0: off.
+    struct HeldCopy { SDL_GPUTexture* dst; SDL_GPUTexture* src; UINT slot; SDL_GPUTextureLocation from, to; Uint32 w, h; };
+    std::vector<HeldCopy> heldCopies;
+    std::vector<std::pair<SDL_GPUTexture*, std::pair<SDL_GPUTexture*, UINT>>> fetched; // copies read so: dst -> its target, slot
+    static bool FetchOn() { static const bool on = !getenv("GT4_SDL_FETCH") || atoi(getenv("GT4_SDL_FETCH")) != 0; return on; }
+    void MakeHeld(SDL_GPUTexture* only = nullptr, bool except = false)
+    {
+        for (size_t i = 0; i < heldCopies.size();)
+        {
+            const HeldCopy hc = heldCopies[i];
+            if (only && (hc.dst == only) == except)
+            {
+                i++;
+                continue;
+            }
+            heldCopies.erase(heldCopies.begin() + i);
+            SDL_CopyGPUTextureToTexture(Copy(), &hc.from, &hc.to, hc.w, hc.h, 1, false);
+        }
+    }
+    SDL_GPUTexture* DstcTexture() // the texture the pixel shader reads as dstc (t4)
+    {
+        if (!pso || !pso->ps || pso->ps->h.samplers <= 4)
+            return nullptr;
+        const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, 4);
+        const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+        return v && v->res ? v->res->tex : nullptr;
+    }
+    // the draw's DSTC_FETCH variant (1 + the target it reads), or 0: held copies it does not read so are made first
+    uint32_t FetchFor(SDL_GPUTexture* d4)
+    {
+        for (const auto& [dst, sl] : fetched)
+            if (dst == d4)
+            {
+                if (sl.second < open.n && open.color[sl.second] == sl.first && pso->ps->Fetch(int(sl.second)))
+                    return 1 + sl.second;
+                Warn("a copy read where the draw draws after its target was no longer drawn into");
+                return 0;
+            }
+        for (size_t i = 0; i < heldCopies.size(); i++)
+        {
+            const HeldCopy& hc = heldCopies[i];
+            if (hc.dst != d4 || hc.slot >= open.n || open.color[hc.slot] != hc.src || !pso->ps->Fetch(int(hc.slot)))
+                continue;
+            fetched.push_back({ hc.dst, { hc.src, hc.slot } });
+            const uint32_t f = 1 + hc.slot;
+            heldCopies.erase(heldCopies.begin() + i);
+            perf::C().copiesSaved++;
+            return f;
+        }
+        return 0;
+    }
+
     // full clears not yet done (Clear): each the load of the next pass that has its target, or a pass of its own before
     // anything else reads or copies it. GT4_SDL_DEFER_CLEARS=0: a pass of its own at once, as before.
     struct PendingClear { SDL_GPUTexture* tex; UINT mip; bool depth; SDL_FColor color; float value; };
@@ -1576,7 +1713,20 @@ struct Replayer
         StatsTick();
         if (!pso) { st.noPso++; return; }
         FlushSampledClears();
+        SDL_GPUTexture* const d4 = heldCopies.empty() && fetched.empty() ? nullptr : DstcTexture();
+        if (!heldCopies.empty())
+            MakeHeld(d4, true); // (the held copies this draw does not read as dstc: made before it, as the renderer had them)
         if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots())) { st.noPass++; return; }
+        uint32_t fetch = 0;
+        if (d4)
+        {
+            fetch = FetchFor(d4);
+            if (!fetch && !heldCopies.empty())
+            {
+                MakeHeld(); // (made after all, then the pass again)
+                if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots())) { st.noPass++; return; }
+            }
+        }
         if (ScissorEmpty()) { st.noScissor++; return; }
         PipelineKey k{};
         k.strides[0] = vb[0].StrideInBytes, k.strides[1] = vb[1].StrideInBytes;
@@ -1588,11 +1738,20 @@ struct Replayer
         for (UINT i = 0; i < nTargets; i++)
             k.color[i] = FormatOf(rtv[i]);
         k.depth = open.depth ? FormatOf(dsv) : SDL_GPU_TEXTUREFORMAT_INVALID;
+        k.fetch = fetch;
+        if (fetch)
+            for (UINT i = 0; i < nTargets && i < open.n; i++)
+                k.color[i] = open.fmt[i]; // (the pass's own formats: a kept slot's)
         SDL_GPUGraphicsPipeline* p;
         if (pso == lastPso && k == lastKey && !Rebind())
             p = lastPipe;
         else
+        {
+            const uint64_t t0 = perf::On() ? perf::Now() : 0;
             p = pso->For(k), lastPso = pso, lastKey = k, lastPipe = p;
+            if (t0 && perf::Now() - t0 > 5000000ull)
+                Log("sdl perf: a draw waited %.1f ms for its pipeline", double(perf::Now() - t0) / 1e6);
+        }
         if (!p) { st.noPipe++; return; }
         st.done++;
         if (p != boundPipe)
@@ -1638,6 +1797,7 @@ struct Replayer
 
     void Clear(const Cmd& c, bool depth)
     {
+        MakeHeld();
         const View* v = ViewAt(c.clear.view);
         if (!v || !v->res || !v->res->tex)
             return;
@@ -1704,6 +1864,7 @@ struct Replayer
 
     void CopyBuffer(Resource* dst, uint64_t dstOff, Resource* src, uint64_t srcOff, uint64_t bytes)
     {
+        MakeHeld();
         if (!dst || !src || !bytes)
             return;
         // the CPU's shadow of the destination (constant views read it)
@@ -1742,6 +1903,8 @@ struct Replayer
 
     void CopyTexture(const Cmd& c)
     {
+        if (!heldCopies.empty() && !(c.copyTex.dst.Type == D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX && c.copyTex.src.Type == D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX))
+            MakeHeld();
         if (!pendingClears.empty())
         {
             if (auto* r = static_cast<Resource*>(c.copyTex.dst.pResource); r && r->tex)
@@ -1834,6 +1997,22 @@ struct Replayer
                 return Warn("a texture copy between formats (skipped)");
             SDL_GPUTextureLocation from{ sr->tex, smip, s.SubresourceIndex / smips, x0, y0, 0 };
             SDL_GPUTextureLocation to{ dr->tex, dmip, d.SubresourceIndex / dmips, c.copyTex.x, c.copyTex.y, c.copyTex.z };
+            std::erase_if(fetched, [&](const auto& f) { return f.first == dr->tex || f.first == sr->tex; });
+            if (FetchOn() && pass && smip == 0 && dmip == 0 && x0 == c.copyTex.x && y0 == c.copyTex.y && !c.copyTex.z && sr->tex != dr->tex)
+                for (UINT i = 0; i < open.n && i < 2; i++)
+                    if (open.color[i] == sr->tex && open.mip[i] == 0)
+                    {
+                        std::erase_if(heldCopies, [&](const HeldCopy& hc) { return hc.dst == dr->tex && hc.from.x == x0 && hc.from.y == y0 && hc.w == w && hc.h == h; });
+                        heldCopies.push_back({ dr->tex, sr->tex, i, from, to, w, h });
+                        perf::C().copiesHeld++;
+                        if (perf::PassLog())
+                            Log("passlog: copy of target %u held", i);
+                        return;
+                    }
+            MakeHeld();
+            if (perf::PassLog())
+                Log("passlog: copy %p (%llux%u) %u,%u %ux%u -> %p (%llux%u) %u,%u%s", (void*)sr->tex, (unsigned long long)sr->desc.Width, sr->desc.Height, x0, y0, w, h, (void*)dr->tex,
+                    (unsigned long long)dr->desc.Width, dr->desc.Height, c.copyTex.x, c.copyTex.y, pass ? " (a pass open)" : "");
             SDL_CopyGPUTextureToTexture(Copy(), &from, &to, w, h, 1, false);
             return;
         }
@@ -1842,6 +2021,9 @@ struct Replayer
 
     void CopyWhole(Resource* dst, Resource* src)
     {
+        MakeHeld();
+        if (dst)
+            std::erase_if(fetched, [&](const auto& f) { return f.first == dst->tex; });
         if (!pendingClears.empty())
         {
             if (dst && dst->tex)
@@ -1970,6 +2152,8 @@ struct Replayer
             case Op::ClearDepth: Clear(c, true); break;
             case Op::Indirect: Indirect(c); break;
             }
+        MakeHeld();
+        fetched.clear();
         FlushClears();
         EndPasses();
     }
@@ -2238,7 +2422,11 @@ struct Device final : Com<ID3D12Device>
         ti.layer_count_or_depth = std::max<UINT>(d.DepthOrArraySize, 1);
         ti.num_levels = std::max<UINT>(d.MipLevels, 1);
         ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        r->tex = SDL_CreateGPUTexture(g_dev, &ti);
+        {
+            perf::Timer tt(perf::C().texNs);
+            r->tex = SDL_CreateGPUTexture(g_dev, &ti);
+            perf::C().texMade++;
+        }
         if (!r->tex)
         {
             Log("d3d12 on sdl: a %ux%u texture was not made: %s", ti.width, ti.height, SDL_GetError());
@@ -2387,6 +2575,7 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
         spvc_compiler_create_compiler_options(comp, &opts);
         spvc_compiler_options_set_uint(opts, SPVC_COMPILER_OPTION_MSL_VERSION, SPVC_MAKE_MSL_VERSION(2, 3, 0));
         spvc_compiler_options_set_uint(opts, SPVC_COMPILER_OPTION_MSL_PLATFORM, SPVC_MSL_PLATFORM_MACOS);
+        spvc_compiler_options_set_bool(opts, SPVC_COMPILER_OPTION_MSL_FRAMEBUFFER_FETCH_SUBPASS, SPVC_TRUE); // (DSTC_FETCH: [[color(n)]])
         spvc_compiler_install_compiler_options(comp, opts);
         spvc_resources res = nullptr;
         spvc_compiler_create_shader_resources(comp, &res);
@@ -2510,7 +2699,7 @@ HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR, const D3D_SHADER_MACRO* def
         *errors = nullptr;
     const bool fragment = target && target[0] == 'p';
     ShaderHeader h{};
-    memcpy(h.magic, "GMSL", 4);
+    memcpy(h.magic, "GMS2", 4);
     h.stage = fragment;
     std::string err;
     const std::string msl = CompileMsl(static_cast<const char*>(src), size, defines, entry, fragment, h, err);
@@ -2520,12 +2709,32 @@ HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR, const D3D_SHADER_MACRO* def
             *errors = MakeBlob(err.c_str(), err.size() + 1);
         return E_FAIL;
     }
-    const std::string& name = err; // (the Metal entry point's name)
+    const std::string name = err; // (the Metal entry point's name)
+    // a pixel shader that reads dstc: its variants that read the render target where they draw instead (DSTC_FETCH, gs.hlsl)
+    std::string fetch[2];
+    if (fragment && msl.find("dstc") != std::string::npos && std::string_view(static_cast<const char*>(src), size).find("DSTC_FETCH") != std::string_view::npos)
+        for (int k = 0; k < 2; k++)
+        {
+            std::vector<D3D_SHADER_MACRO> more;
+            for (const D3D_SHADER_MACRO* d = defines; d && d->Name; d++)
+                more.push_back(*d);
+            more.push_back({ "DSTC_FETCH", k ? "1" : "0" }), more.push_back({ nullptr, nullptr });
+            ShaderHeader hk = h;
+            std::string e2;
+            fetch[k] = CompileMsl(static_cast<const char*>(src), size, more.data(), entry, true, hk, e2);
+            if (fetch[k].empty())
+                Log("d3d12 on sdl: %s reading target %d where it draws did not compile: %s", entry, k, e2.c_str());
+            else if (e2 != name || hk.samplers != h.samplers || hk.nUniform != h.nUniform || hk.nStorage != h.nStorage)
+                fetch[k].clear(); // (laid out differently: not used)
+        }
     h.entryLen = uint32_t(name.size()), h.srcLen = uint32_t(msl.size());
-    std::vector<uint8_t> b(sizeof h + name.size() + msl.size());
+    h.fetchLen[0] = uint32_t(fetch[0].size()), h.fetchLen[1] = uint32_t(fetch[1].size());
+    std::vector<uint8_t> b(sizeof h + name.size() + msl.size() + fetch[0].size() + fetch[1].size());
     memcpy(b.data(), &h, sizeof h);
     memcpy(b.data() + sizeof h, name.data(), name.size());
     memcpy(b.data() + sizeof h + name.size(), msl.data(), msl.size());
+    memcpy(b.data() + sizeof h + name.size() + msl.size(), fetch[0].data(), fetch[0].size());
+    memcpy(b.data() + sizeof h + name.size() + msl.size() + fetch[0].size(), fetch[1].data(), fetch[1].size());
     *code = MakeBlob(b.data(), b.size());
     return S_OK;
 }
@@ -2616,6 +2825,7 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
     SDL_GPUTexture* swap = nullptr;
     Uint32 w = 0, h = 0;
     perf::C().presents++, perf::g_frame++;
+    perf::Gap();
     perf::Tick();
     bool got;
     {
