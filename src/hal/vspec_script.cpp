@@ -3532,16 +3532,26 @@ bool SynthLayout(std::string& t)
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
 
-    // its place on the map, between the Replay Theater, Japan and the Professional Events (for the d-pad: the free grid cell
-    // left of Japan's, (992, 544)), a hall of the game's own
+    // its place on the map, between the Replay Theater, Japan and the Professional Events, a hall of the game's own. For the
+    // d-pad and stick it takes the Replay Theater's grid cell, (1120, 640), under Japan's, as its picture is; the Replay Theater
+    // goes to the free cell left of Japan's, (992, 544). (In the free cell itself, only left from Japan and up from the
+    // Beginner Events found it: down from Japan, the way its picture lies, went past it to the Replay Theater.)
     const std::string model = "model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
                               "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
                               "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 160 215 255}\nl0_dif RGBA {150 200 255 255}\nl0_spe RGBA {127 127 127 255}\n";
-    const std::string place = Node("Composite", Box("Synthesizer", "1072 788 80 134", "can_focus digit {1}\nnavigate_source region {-80 -244 -16 -180}\nnavigate_target region {-80 -244 -16 -180}\ntooltip digit {1}\nhas_script digit {1}\n"
+    const std::string place = Node("Composite", Box("Synthesizer", "1072 788 80 134", "can_focus digit {1}\nnavigate_source region {48 -148 112 -84}\nnavigate_target region {48 -148 112 -84}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
             Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
     std::string now = t;
+    const size_t replay = now.find("name string {\"ReplayTheater\"}");
+    for (const char* which : { "navigate_source region {203 -174 267 -110}", "navigate_target region {203 -174 267 -110}" })
+    {
+        const size_t at = replay == std::string::npos ? replay : now.find(which, replay);
+        if (at == std::string::npos || at - replay > 400)
+            return false;
+        now.replace(at + 23, strlen(which) - 23, "{75 -270 139 -206}");
+    }
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
         !AddPage(now, "RootWindow {\nname string {\"SynthMenu\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"keep\"}\n}\n"))
         return false;
