@@ -277,28 +277,6 @@ public sealed class Bridge
                     await Task.Run(() => SpecII.SetDisc(files[0], (p, text) => Push("specii", new { p, text })));
                     return SpecII.State(_latest);
                 }
-            case "specii.beta":
-                {
-                    var files = await _window.ShowOpenFileAsync("Choose your GT4 Online Public Beta disc image", null, false,
-                        [("PS2 disc images", ["*.iso"]), ("All files", ["*.*"])]);
-                    if (files is not { Length: > 0 }) return SpecII.State(_latest);
-                    await Task.Run(() => SpecII.SetBeta(files[0], (p, text) => Push("specii", new { p, text })));
-                    return SpecII.State(_latest);
-                }
-            case "specii.mod":
-                {
-                    var files = await _window.ShowOpenFileAsync("Choose the Spec II download", null, false,
-                        [("Spec II download", ["*.zip", "*.xdelta"]), ("All files", ["*.*"])]);
-                    if (files is not { Length: > 0 }) return SpecII.State(_latest);
-                    await Task.Run(() => SpecII.SetMod(files[0], (p, text) => Push("specii", new { p, text })));
-                    return SpecII.State(_latest);
-                }
-            case "specii.make":
-                await Task.Run(() => SpecII.MakeDisc((p, text) => Push("specii", new { p, text })));
-                return SpecII.State(_latest);
-            case "specii.stop":
-                SpecII.CancelMake();
-                return null;
             case "specii.launch":
                 {
                     _watch.Stop();

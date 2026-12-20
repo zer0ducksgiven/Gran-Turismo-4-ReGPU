@@ -102,7 +102,7 @@ const std::vector<Page>& Pages()
                 [](double v) { S().triggerEffects = v != 0; }, kOnOff },
               { "Sound filter", "The PS2's own soft sound, or a clearer one.", "sound_filter", [] { return double(S().clearSound); }, [](double v) { S().clearSound = v != 0; },
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
-              { "Z-tune", "Spec II remade, and taken further. Restart to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
+              { "Z-tune", "Our GT Mode overhaul. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
               { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
                 [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },

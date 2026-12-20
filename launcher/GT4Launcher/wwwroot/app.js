@@ -444,7 +444,7 @@ function renderEvo(set) {
     $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
     $(k).disabled = !set.vspec || !set.useSpecIIImage || !image
   }
-  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Make or choose a Spec II 1.10 disc image below first"
+  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image below first"
 }
 $("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
 $("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
@@ -900,7 +900,6 @@ $("gt2-remove").onclick = async () => {
 
 let spec = null
 let specBusy = false // a disc check or download running: the page's buttons wait for it
-let specMaking = false // a Spec II disc image being made: Stop shows
 async function loadSpecII() {
   await guarded(async () => { spec = await call("specii.state"); state = await call("state"); render(); renderSpecII() })
 }
@@ -908,22 +907,11 @@ function renderSpecII() {
   const p = spec
   if (!p) return
   const running = p.running || (state && state.checks.running)
-  const mk = p.make || {}
-  $("sp-disc-name").textContent = p.discName || "Not made yet"
+  $("sp-disc-name").textContent = p.discName || "None chosen"
   $("sp-disc-name").classList.toggle("missing", !p.disc)
-  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: make it again, or choose it again."
-    : p.disc ? "Checked: Spec II 1.10." : "Already patched the beta with Spec II 1.10 yourself? Choose that image instead."
-  // making it: shown until there's a checked image (and while one is being made)
-  $("sp-make").hidden = p.disc && !mk.making
-  $("sp-beta-name").textContent = mk.beta || "None picked"
-  $("sp-beta-name").classList.toggle("missing", !mk.beta)
-  $("sp-mod-name").textContent = mk.mod || "None picked"
-  $("sp-mod-name").classList.toggle("missing", !mk.mod)
-  $("sp-make-note").textContent = mk.output ? `Makes ${mk.output} (${size(p.discBytes)}), beside the beta disc image.`
-    : "The new image goes beside the beta disc image and needs about 3.7 GB free there."
-  for (const b of ["sp-disc-pick", "sp-beta-pick", "sp-mod-pick"]) $(b).disabled = specBusy || running
-  $("sp-make-go").disabled = specBusy || running || !mk.beta || !mk.mod
-  $("sp-stop").hidden = !(mk.making || specMaking)
+  $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: choose it again."
+    : p.disc ? "Checked: Spec II 1.10." : "Choose your own Spec II 1.10 disc image."
+  $("sp-disc-pick").disabled = specBusy || running
   const cl = $("sp-checklist")
   cl.replaceChildren()
   const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
@@ -948,7 +936,6 @@ function onSpecIIProgress(d) {
 }
 async function specTask(cmd, done) {
   specBusy = true
-  specMaking = cmd === "specii.make"
   $("sp-status").textContent = ""
   $("sp-status").className = "status"
   renderSpecII()
@@ -959,9 +946,7 @@ async function specTask(cmd, done) {
   try {
     const before = spec || {}
     spec = await call(cmd)
-    const changed = cmd === "specii.beta" ? spec.make.beta && spec.make.beta !== (before.make || {}).beta
-      : cmd === "specii.mod" ? spec.make.mod && spec.make.mod !== (before.make || {}).mod
-      : spec.disc && (!before.disc || before.discName !== spec.discName)
+    const changed = spec.disc && (!before.disc || before.discName !== spec.discName)
     $("sp-progress-text").className = "status done"
     $("sp-progress-text").textContent = changed ? done : ""
   } catch (e) {
@@ -969,16 +954,11 @@ async function specTask(cmd, done) {
     $("sp-progress-text").textContent = e.message
   } finally {
     specBusy = false
-    specMaking = false
     $("sp-progress").classList.remove("on")
     renderSpecII()
   }
 }
 $("sp-disc-pick").onclick = () => specTask("specii.disc", "Disc image checked: Spec II 1.10.")
-$("sp-beta-pick").onclick = () => specTask("specii.beta", "Beta disc image checked.")
-$("sp-mod-pick").onclick = () => specTask("specii.mod", "Spec II 1.10 download checked.")
-$("sp-make-go").onclick = () => specTask("specii.make", "Spec II disc image made and checked.")
-$("sp-stop").onclick = () => guarded(() => call("specii.stop"))
 $("sp-log").onclick = () => guarded(() => call("specii.log"))
 $("sp-launch").onclick = () => guarded(async () => {
   const status = $("sp-status")
