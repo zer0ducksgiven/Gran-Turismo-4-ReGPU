@@ -51,6 +51,7 @@
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "perf_overlay.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
 #include "ui_font.h"
@@ -2668,6 +2669,36 @@ void DrawMouseToast(ID3D12GraphicsCommandList* list)
     if (!g_toast.told)
         g_toast.told = true, Log("gs renderer: mouse toast shown (the mouse moved while the controller or keyboard drives the menus)");
     CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
+}
+
+// The frame rate overlay (perf_overlay.h): over the top middle, redrawn each shown picture
+OverlayPicture g_perfPanel;
+void DrawPerfOverlay(ID3D12GraphicsCommandList* list)
+{
+    PerfOverlayNote();
+    if (!PerfOverlayOn())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 3.0f);
+    uint32_t w, h;
+    PerfOverlayCompose(scale, w, h, g_perfPanel.px);
+    const UINT margin = UINT(16 * scale);
+    if (w + margin > bd.Width || h + margin > bd.Height || !UploadOverlay(list, g_perfPanel, w, h))
+        return;
+    if (!g_perfPanel.told)
+        g_perfPanel.told = true, Log("gs renderer: perf overlay shown");
+    // GT4_PERF_OVERLAY_PNG=file@t: the panel as drawn t seconds into the game, to a PNG (a test aid)
+    static const char* dump = getenv("GT4_PERF_OVERLAY_PNG");
+    if (dump)
+        if (const char* at = strrchr(dump, '@'); at && hal::GameSeconds() >= atof(at + 1))
+        {
+            WritePng(std::string(dump, at), w, h, g_perfPanel.px);
+            Log("gs renderer: perf overlay written to %.*s", int(at - dump), dump);
+            dump = nullptr;
+        }
+    // top middle: GT4's race HUD leaves it clear (position and lap left, lap times right, the race clock lower)
+    CopyOverlay(list, g_perfPanel, bb, UINT((bd.Width - w) / 2), margin / 2);
 }
 
 // The chase camera's page (over the game at the left, middle height, while open) and the chip that
@@ -6910,6 +6941,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list);
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
@@ -7010,6 +7042,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
@@ -7266,6 +7299,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawMouseToast(list);
     DrawChaseOverlay(list);
     DrawTripleOverlay(list);
+    DrawPerfOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();
     g_slotFence[g_r.frame] = PresenterLastFence();

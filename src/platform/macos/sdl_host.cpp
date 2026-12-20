@@ -26,6 +26,7 @@
 
 #include "hal/game_abi.h"
 #include "hal/spu2.h"
+#include "host/perf_overlay.h"
 #include "host/audio.h"
 #include "host/log.h"
 #include "host/presenter.h"
@@ -461,6 +462,8 @@ bool PresenterPump()
                 g_fullscreenWanted = !g_fullscreen;
                 break;
             }
+            if (down && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F8) // the frame rate overlay (fn+F8 on a Mac keyboard)
+                PerfOverlayToggle();
             Key(e.key.scancode, down);
             break;
         }

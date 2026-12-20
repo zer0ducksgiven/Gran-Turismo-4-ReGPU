@@ -31,6 +31,10 @@
 #include <unordered_map>
 #include <vector>
 #include "host/log.h"
+// the Objective-C runtime, declared here: its headers' BOOL clashes with the Windows shim's
+extern "C" void* objc_getClass(const char*);
+extern "C" void* sel_registerName(const char*);
+extern "C" void objc_msgSend(void);
 #include "host/settings.h"
 #include "platform/macos/d3d12_sdl.h"
 
@@ -2892,6 +2896,37 @@ HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR, const D3D_SHADER_MACRO* def
     *code = MakeBlob(b.data(), b.size());
     return S_OK;
 }
+// the CAMetalLayer under the window's content view (SDL's Metal view is a subview of it): its drawable count
+static void SetDrawables(SDL_Window* window, int n)
+{
+    void* nswin = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
+    if (!nswin)
+        return Log("d3d12 on sdl: no Cocoa window for the drawable count");
+    const auto obj = reinterpret_cast<void* (*)(void*, void*)>(objc_msgSend);
+    const auto isKind = reinterpret_cast<signed char (*)(void*, void*, void*)>(objc_msgSend);
+    const auto setCount = reinterpret_cast<void (*)(void*, void*, unsigned long)>(objc_msgSend);
+    const auto count = reinterpret_cast<unsigned long (*)(void*, void*)>(objc_msgSend);
+    const auto at = reinterpret_cast<void* (*)(void*, void*, unsigned long)>(objc_msgSend);
+    void* metalLayer = objc_getClass("CAMetalLayer");
+    std::vector<void*> views{ obj(nswin, sel_registerName("contentView")) };
+    for (size_t k = 0; k < views.size() && k < 64; k++)
+    {
+        if (!views[k])
+            continue;
+        void* layer = obj(views[k], sel_registerName("layer"));
+        if (layer && metalLayer && isKind(layer, sel_registerName("isKindOfClass:"), metalLayer))
+        {
+            setCount(layer, sel_registerName("setMaximumDrawableCount:"), (unsigned long)n);
+            return Log("d3d12 on sdl: %d drawables", n);
+        }
+        void* subs = obj(views[k], sel_registerName("subviews"));
+        const unsigned long c = subs ? count(subs, sel_registerName("count")) : 0;
+        for (unsigned long i = 0; i < c; i++)
+            views.push_back(at(subs, sel_registerName("objectAtIndex:"), i));
+    }
+    Log("d3d12 on sdl: no Metal layer found for the drawable count");
+}
+
 
 // ---- for the Mac's presenter (d3d12_sdl.h) ----
 
@@ -2915,6 +2950,10 @@ bool Start(SDL_Window* window, bool debug)
         if (!SDL_SetGPUSwapchainParameters(g_dev, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
             Log("d3d12 on sdl: vsync stays on: %s", SDL_GetError());
     }
+    // GT4_SDL_DRAWABLES=2|3: the window layer's drawables (CAMetalLayer maximumDrawableCount; macOS's default 3).
+    // With vsync on, each picture waited behind two others shown or queued: 2 takes a refresh off the latency.
+    if (const char* e = getenv("GT4_SDL_DRAWABLES"); window && e && (atoi(e) == 2 || atoi(e) == 3))
+        SetDrawables(window, atoi(e));
     // GT4_SDL_INFLIGHT=n: frames the CPU may run ahead of the GPU (SDL's default 2, at most 3)
     if (const char* e = getenv("GT4_SDL_INFLIGHT"); e && atoi(e) >= 1 && atoi(e) <= 3)
         SDL_SetGPUAllowedFramesInFlight(g_dev, Uint32(atoi(e)));

@@ -103,6 +103,7 @@ public sealed class GameSettings
     public string CarDetail { get; set; } = "high";
     public bool Ultrawide { get; set; } = true;
     public bool Deflicker { get; set; }
+    public bool PerfOverlay { get; set; }
     /// <summary>Graphics, GT7 tone mapping (tonemap, src/host/tonemap.h) and HDR10 out (hdr; hdr_peak: the display's peak in
     /// nits, 0 as Windows reports it; hdr_highlights: how far the brightest parts are pushed up).</summary>
     public bool Tonemap { get; set; }
@@ -270,6 +271,7 @@ public sealed class GameSettings
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
+                case "perf_overlay": s.PerfOverlay = Bool(v); break;
                 case "tonemap": s.Tonemap = Bool(v); break;
                 case "hdr": s.Hdr = Bool(v); break;
                 case "hdr_peak": s.HdrPeak = Num(v, 0, 10000, 0); break;
@@ -381,6 +383,7 @@ public sealed class GameSettings
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
             ("deflicker", B(Deflicker)),
+            ("perf_overlay", B(PerfOverlay)),
             ("tonemap", B(Tonemap)),
             ("hdr", B(Hdr)),
             ("hdr_peak", N(Math.Clamp(HdrPeak, 0, 10000))),

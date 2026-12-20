@@ -441,3 +441,22 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
   `GT4_SDL_PASSLOG_N=<count>`, `GT4_SDL_DRAWLOG=1` (each draw's count, scissor, viewport, shader), copy passes tagged
   with their cause, whole-resource copies logged; `GT4_SDL_PASSTIME=1` (each pass waited on: per-pass GPU ms, with a
   ~0.3 ms floor); `GT4_SDL_INFLIGHT=n`; `GT4_SDL_GAPLOG=t`.
+
+## Perf pass 4 (2026-12-20): FPS counter, vsync latency
+- **FPS counter** (all platforms): `perf_overlay = true` in gt4.ini, the launcher's "FPS counter" switch,
+  `GT4_PERF_OVERLAY=1`, or F8 in the game (fn+F8 on a Mac keyboard). Frames a second, average and worst frame time,
+  the 1% low and a graph of the last 240 frame times (lines at 60 and 30), over the top middle of the window: GT4's
+  race HUD leaves that clear. host/perf_overlay.cpp draws it with its own 5x7 pixel font (no GDI), the renderer copies
+  it on like the shader panel. `GT4_PERF_OVERLAY_PNG=file@t` writes the panel t seconds in (a test aid).
+- **Real on-screen times** (SDL test hook, Mac screen unlocked), Tsukuba 6 cars, scale 2:
+  - vsync off: 5-6% of pictures shown a refresh early or late (judder), ~15 ms pad-to-screen.
+  - vsync on: 0.1%, but **~150 ms** from pad to screen. The race load left a backlog that never drained: a capped
+    race's frames close at VBLANK like menu frames, so the menu rule (no merges) held them too, and producer and
+    screen run at the same 60. Now a race may merge to drain a backlog in its first 6 s (or 6 s after a pause),
+    while the renderer keeps up (56+ presents a second) and the waiting frame is over two refreshes late
+    (gs.cpp; `RaceRunningFor` in iop_pad.cpp). Vsync on: **~55 ms**, every picture on its own refresh.
+  - Merging whenever the renderer kept up cost the 16-car night race at native ~15% (merged frames draw twice):
+    tested and dropped. `GT4_MAC_RACE_NOMERGE=1` = never merge races (A/B).
+  - `GT4_SDL_DRAWABLES=2` (CAMetalLayer maximumDrawableCount, objc runtime from d3d12_sdl.cpp): another ~8 ms off
+    with vsync on, but double buffering halves the rate when the GPU misses a refresh, so it stays opt-in.
+- presentedTime reads 0 while the Mac's screen is locked: check `ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked`.

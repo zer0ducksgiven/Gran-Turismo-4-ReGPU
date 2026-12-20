@@ -38,6 +38,12 @@
 #include <thread>
 #include <unordered_map>
 
+bool RaceRunning(); // (hal/iop_pad.cpp)
+double RaceRunningFor();
+#if defined(__APPLE__)
+bool PresenterKeepingUp(); // (platform/macos/sdl_presenter.cpp)
+#endif
+
 #include <windows.h>
 
 #include "hal/bytes.h"
@@ -2282,11 +2288,23 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // that takes a little over a frame to draw one (the M1 Air's showroom at native scale, ~18 ms) can never catch
     // up by merging, as a merge draws every frame in it: the merges grew to the limit of four and the car select
     // showed 14 pictures a second of the 55 drawn. Waiting, the menu runs as fast as the GPU draws (~55 a second, the
-    // turntable a little slower) and each picture is shown. Races keep merging (they keep to real time).
+    // turntable a little slower) and each picture is shown. A race capped at the screen's 60 closes its frames at
+    // VBLANK too (racePic 0): held back from merging, a race with vsync on kept the backlog of its load (~150 ms from
+    // pad to screen) for minutes, but merging freely, a 16-car night race at native scale (GPU ~19 ms a frame) ran
+    // away to 4-frame merges and 11 pictures a second, and merging whenever the renderer kept up still cost it ~15%
+    // (each merge is a frame drawn twice as long). The backlog builds while the race loads, so a race merges only to
+    // drain it: in its first 6 s (or 6 s after a pause), while the renderer keeps up (56+ presents a second) and the
+    // waiting frame is over two refreshes late; otherwise it waits, as menus do. GT4_MAC_RACE_NOMERGE=1: never.
     // GT4_MERGE_MENU=n: n at most for menu frames.
     static const unsigned menuMost = getenv("GT4_MERGE_MENU") && atoi(getenv("GT4_MERGE_MENU")) > 0 ? unsigned(atoi(getenv("GT4_MERGE_MENU"))) : 1u;
     const auto menuFrame = [](const hal::GsFrame& q) { return q.why == uint8_t(GsClose::Vblank) && !q.racePic; };
-    if (g_haveDone && menuFrame(g_done) && menuFrame(g_building) && !g_building.sync && !g_done.sync)
+    // the frame waiting for the renderer is more than two refreshes past its VBLANK: a backlog, not a slow frame
+    const auto Behind = [](const hal::GsFrame& q) {
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return q.vblankAt && now - q.vblankAt > 2 * 16'683'333LL;
+    };
+    if (g_haveDone && menuFrame(g_done) && menuFrame(g_building) && !g_building.sync && !g_done.sync &&
+        !(RaceRunningFor() >= 0 && RaceRunningFor() < 6 && PresenterKeepingUp() && Behind(g_done) && !getenv("GT4_MAC_RACE_NOMERGE")))
         most = std::min(most, menuMost);
 #endif
     if (g_haveDone && (g_doneFrames >= most || views || mids))

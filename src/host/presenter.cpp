@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include "automation.h"
+#include "perf_overlay.h"
 #include "events.h"
 #include "log.h"
 #include "png.h"
@@ -599,6 +600,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Log("settings: sharp textures %s (F6)", GetSettings().sharpTextures ? "on" : "off");
             SaveSharpTextures();
         }
+        if (wp == VK_F8 && !(lp & (1 << 30))) // the frame rate overlay on and off
+            PerfOverlayToggle();
         if (wp == VK_F9 && !(lp & (1 << 30))) // (not a repeat)
         {
             g_captures++;

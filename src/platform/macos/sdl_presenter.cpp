@@ -89,12 +89,37 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
 }
 
 static void FrameLogPresented(); // (GT4_FRAMELOG, below)
+
+// presents in the last half second (any thread): whether the renderer keeps up with the game's 60 (gs.cpp's merges)
+static std::mutex g_paceLock;
+static std::deque<std::chrono::steady_clock::time_point> g_presentTimes;
+static void NotePresentTime()
+{
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard lk(g_paceLock);
+    g_presentTimes.push_back(now);
+    while (!g_presentTimes.empty() && now - g_presentTimes.front() > std::chrono::milliseconds(500))
+        g_presentTimes.pop_front();
+}
+bool PresenterKeepingUp()
+{
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard lk(g_paceLock);
+    unsigned n = 0;
+    for (auto it = g_presentTimes.rbegin(); it != g_presentTimes.rend() && now - *it <= std::chrono::milliseconds(500); ++it)
+        n++;
+    return n >= 28; // 56 a second or more
+}
+
 void PresenterEndFrame()
 {
     g_list->Close();
     ID3D12CommandList* lists[] = { g_list.Get() };
     gpu_shim::Queue()->ExecuteCommandLists(1, lists);
-    if (!g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get()) && PresenterFrameLogOn())
+    const bool shown = !g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get());
+    if (shown)
+        NotePresentTime();
+    if (shown && PresenterFrameLogOn())
         FrameLogPresented();
     g_hold = false;
     gpu_shim::Queue()->Signal(g_fence.Get(), ++g_fenceValue);
