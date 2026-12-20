@@ -4,6 +4,7 @@
 #include <memory>
 #include "hal/gs_tex.h"
 #include "native/shape.h"
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
@@ -166,6 +167,7 @@ bool GsTakeFrame(GsFrame& out);
 void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
 void GsRecycle(GsFrame& done); // its empty arrays go back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
+std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last took a frame
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
 // picture (func_001016E8 override): Tick right after the VBLANK flip, Mid ones later in the frame
 // (at afterVblankNs past the VBLANK: the presenter waits for it).

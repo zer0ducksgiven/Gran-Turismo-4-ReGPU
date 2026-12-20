@@ -26,6 +26,13 @@ bool IntcEnabled(int cause); // the cause's INTC mask bit (EnableIntc / DisableI
 bool DmacPending(); // a DMAC interrupt raised and not handled yet
 void KernelBarrier(); // returns once no interrupt handler or kernel call is in progress
 void RaiseIntc(int cause); // from a device thread: the game's INTC handlers run at the next kernel entry or tick
+// GT4_ARCH_EEWAIT (src/hal/arch_opt.h): the game thread's race waits (gs.cpp gt4_race_free_wait) block
+// instead of spinning. EeWake: after changing anything such a wait checks (a VBLANK, a pending interrupt,
+// a reschedule, a picture closed, taken or drawn). EeWait: until EeWake, the steady_clock deadline
+// untilNs (0: none) or mostNs from now, whichever comes first.
+bool EeWaitOn();
+void EeWake();
+void EeWait(int64_t untilNs, int64_t mostNs);
 
 struct VideoMode
 {

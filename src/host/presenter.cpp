@@ -29,6 +29,9 @@
 #include "precise_sleep.h"
 #include "settings.h"
 #include "hal/triple.h"
+#include "hal/gs.h"
+#include "hal/arch_opt.h"
+#include "host/take_pace.h"
 #include "xr.h"
 
 #if GT4_SPECII
@@ -1723,6 +1726,20 @@ void PresenterEndFrame()
         const auto now = std::chrono::steady_clock::now();
         if (g_p.nextFrame < now - std::chrono::milliseconds(50))
             g_p.nextFrame = now; // fell far behind (a drag, a breakpoint): don't sprint to catch up
+        // GT4_ARCH_PACE: the cap's grid and the game's pictures run on clocks of their own (the race's
+        // picture starts on a max_fps grid of the game thread's, menus at the 59.94 Hz VBLANK), so a frame
+        // finished just after this sleep began waited for the next slot, and with the game a frame ahead
+        // it stayed so (the GS thread holding the next one back meanwhile): a race's frame age 18 ms or
+        // 40-70 ms by the run, at the same CPU time. The takes are capped instead (host::TakePace): a frame
+        // waiting is taken a little sooner each time until none waits. (A lead of one period drained one
+        // frame, and the game, as far behind its own grid as it is allowed, made it up: the frame age stayed
+        // 40-56 ms in four runs of six. Four periods: 18 ms in all.) Pictures with no frame taken keep the grid.
+        static const bool pace = hal::arch::Enabled("GT4_ARCH_PACE");
+        static host::TakePace paceTakes;
+        static auto paced = std::chrono::steady_clock::time_point{};
+        if (pace)
+            if (const auto took = hal::GsLastTake(); took != paced)
+                paced = took, g_p.nextFrame = paceTakes.Next(took, std::chrono::nanoseconds(1'000'000'000LL / s.maxFps));
         PreciseSleepUntil(g_p.nextFrame, 500);
     }
 }

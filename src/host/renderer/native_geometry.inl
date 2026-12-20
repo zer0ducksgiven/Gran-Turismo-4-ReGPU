@@ -104,10 +104,8 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const bool textured = r.textured;
     const float dy = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
     const float ox = float(int32_t(p.xyoffset & 0xFFFF)) / 16.0f, oy = float(int32_t((p.xyoffset >> 32) & 0xFFFF)) / 16.0f;
-    static const bool direct = hal::arch::Enabled("GT4_ARCH_COPY");
-    alignas(16) float k[26][4];
-    if (!direct)
-        memcpy(k, s.k, sizeof s.k);
+    alignas(16) float k[26][4]{};
+    memcpy(k, s.k, sizeof s.k);
     k[23][0] = s.k[4][0], k[23][1] = s.k[4][1], k[23][2] = s.k[4][2], k[23][3] = 1.0f / r.zmax;
     k[24][0] = s.k[5][0], k[24][1] = s.k[5][1], k[24][2] = s.k[5][2], k[24][3] = r.zNear;
     k[25][0] = 0.5f - ox, k[25][1] = 0.5f - oy + dy;
@@ -118,8 +116,5 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25;
     memcpy(&k[5][3], &flags, 4);
     static_assert(sizeof k <= kShapeBytes);
-    if (direct)
-        renderer::WriteShapeRows(out, s.k, k);
-    else
-        memcpy(out, k, sizeof k);
+    memcpy(out, k, sizeof k);
 }

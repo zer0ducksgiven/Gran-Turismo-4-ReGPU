@@ -9,7 +9,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/dmac.h"
-#include "hal/dma_wake.h"
+#include "hal/wake_gate.h"
 
 #include <windows.h>
 
@@ -377,6 +377,11 @@ void RunChannelLocked(int ch)
 }
 
 thread_local bool t_walker = false;
+// GT4_DMA_STATS: how the walker came to find each transfer (after a spin, an awake round, a nudge
+// or its timer), logged every 5 s. Set by DmacIdle on the walker only.
+enum WakeHow { kWokeSpin, kWokeAwake, kWokeNudge, kWokeTimer, kWokeKinds };
+WakeHow g_woke = kWokeSpin;
+const bool g_dmaStats = getenv("GT4_DMA_STATS") != nullptr;
 DWORD WINAPI DmacThread(void*)
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 dma");
@@ -388,6 +393,7 @@ DWORD WINAPI DmacThread(void*)
     while (g_run)
     {
         bool any = false;
+        uint32_t ran = 0;
         for (int ch = 0; ch < 10; ch++)
         {
             if (ch == 2 && (g_path3Held || (Reg(kChannelBase[1] + CHCR) & 0x100)))
@@ -398,6 +404,7 @@ DWORD WINAPI DmacThread(void*)
             {
                 RunChannel(ch);
                 any = true;
+                ran |= 1u << ch;
             }
         }
         // a chain stopped for the light flares' test, its handler and PATH3's run: no wait for the GS
@@ -407,6 +414,34 @@ DWORD WINAPI DmacThread(void*)
             hal::GsLampFinish();
         }
         // spin briefly after activity, then sleep: transfers come in bursts each frame
+        if (g_dmaStats)
+        {
+            static uint64_t found[kWokeKinds], wakes[kWokeKinds], timerCh[10];
+            if (g_woke == kWokeTimer)
+                for (int ch = 0; ch < 10; ch++)
+                    timerCh[ch] += (ran >> ch) & 1;
+            static ULONGLONG next = GetTickCount64() + 5000;
+            wakes[g_woke]++;
+            found[g_woke] += any;
+            if (GetTickCount64() >= next)
+            {
+                next += 5000;
+                Log("dmastats: found after spin %llu/%llu, awake %llu/%llu, nudge %llu/%llu, timer %llu/%llu (5 s)",
+                    (unsigned long long)found[0], (unsigned long long)wakes[0], (unsigned long long)found[1], (unsigned long long)wakes[1],
+                    (unsigned long long)found[2], (unsigned long long)wakes[2], (unsigned long long)found[3], (unsigned long long)wakes[3]);
+                static int64_t stallBefore = 0;
+                static uint32_t stallsBefore = 0;
+                const int64_t stall = hal::g_vifStall.load();
+                const uint32_t stalls = hal::g_vifStalls.load();
+                Log("dmastats: VIF1 interrupt stalls %u, %.1f ms (5 s)", stalls - stallsBefore, double(stall - stallBefore) * 1e-4);
+                stallBefore = stall, stallsBefore = stalls;
+                Log("dmastats: timer found ch0 %llu ch1 %llu ch2 %llu ch5 %llu ch6 %llu ch7 %llu ch8 %llu ch9 %llu", (unsigned long long)timerCh[0],
+                    (unsigned long long)timerCh[1], (unsigned long long)timerCh[2], (unsigned long long)timerCh[5], (unsigned long long)timerCh[6],
+                    (unsigned long long)timerCh[7], (unsigned long long)timerCh[8], (unsigned long long)timerCh[9]);
+                memset(found, 0, sizeof found), memset(wakes, 0, sizeof wakes), memset(timerCh, 0, sizeof timerCh);
+            }
+            g_woke = kWokeSpin;
+        }
         if (any)
             idle = 0;
         else
@@ -425,7 +460,7 @@ const bool g_nudgeOn = !(getenv("GT4_DMA_NUDGE") && atoi(getenv("GT4_DMA_NUDGE")
 const HANDLE g_nudge = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 std::atomic<bool> g_dmaAsleep{ false };
 const bool g_wake = hal::arch::Enabled("GT4_ARCH_WAKE");
-hal::DmaWake g_walkerWake;
+hal::WakeGate g_walkerWake;
 }
 extern "C" void GT4_GAME_ABI gt4_dma_nudge(void) { hal::DmacNudge(); }
 namespace hal
@@ -455,6 +490,8 @@ void DmacIdle(unsigned& spins)
     {
         since = 0;
         YieldProcessor();
+        if (t_walker)
+            g_woke = kWokeSpin;
         return;
     }
     if (const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count(); awake && now - HfrRaceAt() < 100000000)
@@ -465,6 +502,8 @@ void DmacIdle(unsigned& spins)
         {
             for (int i = 0; i < 8; i++)
                 YieldProcessor();
+            if (t_walker)
+                g_woke = kWokeAwake;
             return;
         }
     }
@@ -473,6 +512,12 @@ void DmacIdle(unsigned& spins)
     thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     LARGE_INTEGER due;
     due.QuadPart = -1000; // 100 us, relative
+    // GT4_ARCH_WAKE: every send of the graphics library and every handler nudges, so the walker's
+    // timer is only a backstop (GT4_DMA_BACKSTOP_US, 1 ms): in a race it woke some 4,700 times a
+    // second and found nothing (GT4_DMA_STATS).
+    static const int64_t backstop = getenv("GT4_DMA_BACKSTOP_US") ? int64_t(atoi(getenv("GT4_DMA_BACKSTOP_US"))) : 1000;
+    if (g_wake && t_walker && g_nudgeOn)
+        due.QuadPart = -10 * backstop;
     if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0))
     {
         // or at once when the game waits for a transfer or a handler restarts one (DmacNudge)
@@ -481,22 +526,29 @@ void DmacIdle(unsigned& spins)
         if (g_nudgeOn && (!g_wake || t_walker))
         {
             const HANDLE both[2] = { g_nudge, timer };
+            DWORD r = WAIT_OBJECT_0;
             if (g_wake)
             {
                 if (g_walkerWake.Arm())
-                    WaitForMultipleObjects(2, both, FALSE, INFINITE);
+                    r = WaitForMultipleObjects(2, both, FALSE, INFINITE);
                 g_walkerWake.Disarm();
             }
             else
             {
                 g_dmaAsleep.store(true, std::memory_order_seq_cst);
-                WaitForMultipleObjects(2, both, FALSE, INFINITE);
+                r = WaitForMultipleObjects(2, both, FALSE, INFINITE);
                 g_dmaAsleep.store(false, std::memory_order_relaxed);
             }
+            if (t_walker)
+                g_woke = r == WAIT_OBJECT_0 ? kWokeNudge : kWokeTimer;
             CancelWaitableTimer(timer);
         }
         else
+        {
             WaitForSingleObject(timer, INFINITE);
+            if (t_walker)
+                g_woke = kWokeTimer;
+        }
     }
     else
         Sleep(0);

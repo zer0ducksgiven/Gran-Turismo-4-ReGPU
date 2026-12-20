@@ -43,7 +43,6 @@
 
 #include "hal/bytes.h"
 #include "hal/gs_source.h"
-#include "hal/frame_storage.h"
 #include "hal/gs_dependencies.h"
 #include "hal/gif.h"
 #include "hal/kernel.h"
@@ -819,7 +818,7 @@ struct DecodePool
 
 // The back thread's part of a drawing kick: the primitive into the frame being built, its texture
 // as local memory holds it now, the pages it draws into
-void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex = ~0u);
+void BackPrim(const hal::GsPrim& src);
 // A local -> local transfer (TRXDIR 2): from a frame buffer the renderer drew, a copy primitive
 // (hal::GsPrim::LocalCopy) between its targets in draw order; from local memory, here
 void LocalCopy(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
@@ -926,7 +925,7 @@ void FrameIntoDepth(const hal::GsPrim& src)
 }
 #endif
 
-void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
+void BackPrim(const hal::GsPrim& src)
 {
 #if GT4_SPECII
     // (another of the strips keeps the run going; anything else draws after the waiting depth sprites)
@@ -935,8 +934,6 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
 #endif
     hal::GsPrim& p = g_building.prims.emplace_back(hal::GsPrim::Fill{}); // unzeroed (it showed in profiles)
     CopyFixed<sizeof p>(&p, &src);
-    if (shapeIndex != ~0u)
-        p.shapeIndex = shapeIndex;
     PageIntoBuffer(p);
     const uint32_t texBp = uint32_t(p.tex0 & 0x3FFF);
     // Runs of primitives share a texture: when nothing the lookup below reads has changed since
@@ -1938,9 +1935,6 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock);
 // The primitive arrays are some 12 MB a frame: allocated anew, each frame's first touch of every
 // page faulted (a fresh zero page from the system), on the GS thread. They go round instead.
 std::vector<std::vector<hal::GsPrim>> g_primPool;
-const bool g_recycle = hal::arch::Enabled("GT4_ARCH_RECYCLE");
-hal::FrameStorage<native::ShapeDraw> g_shapePool;
-hal::FrameStorage<std::shared_ptr<const hal::GsTexture>> g_texturePool;
 
 // A readback of a frame buffer the frame being built draws into: that frame goes to the renderer
 // early (shown with the last VBLANK's display registers) and this waits until it has been drawn
@@ -2091,21 +2085,14 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 break;
             }
             BackTimed timed(2);
-            const auto index = uint32_t(g_building.shapes.size());
+            GsPrim q;
+            CopyFixed<sizeof q>(&q, prim);
+            q.shapeIndex = uint32_t(g_building.shapes.size());
             const uint8_t* shape = d;
             if (borrowed)
                 memcpy(&shape, d, sizeof shape);
             memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
-            static const bool direct = arch::Enabled("GT4_ARCH_COPY");
-            if (direct)
-                BackPrim(*prim, index);
-            else
-            {
-                GsPrim q;
-                CopyFixed<sizeof q>(&q, prim);
-                q.shapeIndex = index;
-                BackPrim(q);
-            }
+            BackPrim(q);
             break;
         }
         case kBkTiles:
@@ -2448,11 +2435,6 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     }
     if (g_building.prims.capacity() < prims + prims / 4)
         g_building.prims.reserve(prims + prims / 4); // the next frame is about as big
-    if (g_recycle)
-    {
-        g_shapePool.Take(g_building.shapes);
-        g_texturePool.Take(g_building.textures);
-    }
     g_building.textures.reserve(textures + textures / 4);
     g_building.shapes.reserve(shapes + shapes / 4);
     g_buildSerial++;
@@ -2514,6 +2496,11 @@ bool GsWaitFrame(unsigned ms)
     std::unique_lock lock(g_mutex);
     return g_frameReady.wait_for(lock, std::chrono::milliseconds(ms), [] { return g_haveDone || !g_ready.empty(); });
 }
+std::chrono::steady_clock::time_point GsLastTake()
+{
+    std::lock_guard lock(g_mutex);
+    return g_lastTake;
+}
 
 void GsRecycle(GsFrame& done)
 {
@@ -2522,20 +2509,11 @@ void GsRecycle(GsFrame& done)
     if (!done.shapes.empty())
         native::RetireMeshes(done.shapes.back().ticket);
     g_rendering.store(0, std::memory_order_relaxed);
+    hal::EeWake(); // (FreeOnTheWay fell: gt4_race_free_wait)
     if (done.prims.capacity() == 0)
         return;
     done.prims.clear(), done.tileSets.clear();
-    if (g_recycle)
-    {
-        done.shapes.clear();
-        done.textures.clear(); // last release can be expensive, outside g_mutex
-    }
     std::lock_guard lock(g_mutex);
-    if (g_recycle)
-    {
-        g_shapePool.Give(done.shapes);
-        g_texturePool.Give(done.textures);
-    }
     if (g_primPool.size() < 3)
         g_primPool.push_back(std::move(done.prims));
 }
@@ -2567,6 +2545,7 @@ bool GsTakeFrame(GsFrame& out)
     if (out.readyAt)
         out.pickedAt = std::chrono::duration_cast<std::chrono::nanoseconds>(g_lastTake.time_since_epoch()).count();
     g_frameTaken.notify_all();
+    hal::EeWake(); // (gt4_hfr_render_behind may have cleared: gt4_race_free_wait)
     return true;
 }
 
@@ -2937,6 +2916,7 @@ extern "C" uint64_t gt4_free_closed(void)
     const int64_t now = SteadyNs();
     const int64_t last = g_freeClosedAt.exchange(now, std::memory_order_relaxed);
     const uint64_t n = g_freeClosed.fetch_add(1, std::memory_order_relaxed) + 1;
+    hal::EeWake(); // (FreeAhead fell: gt4_race_free_wait)
     static const bool flog = getenv("GT4_FREE_LOG") != nullptr;
     if (flog)
         Log("freelog: close %llu at %.3f", (unsigned long long)n, double(now) * 1e-6);
@@ -3041,6 +3021,26 @@ static bool FreePipeRoom()
         return true;
     return FreeOnTheWay() < (PresenterGpuBound() ? std::min(kFreePipeGpu, kFreePipeMax) : kFreePipeMax);
 }
+// GT4_EE_STATS: where the EE thread's time between pictures goes in gt4_race_free_wait (the VBLANK
+// wait's sleeps and yields, the pipeline / cap wait's rounds), logged every 5 s
+struct EeWaitStats
+{
+    const bool on = getenv("GT4_EE_STATS") != nullptr;
+    int64_t vblankNs = 0, pipeNs = 0, from = 0;
+    uint64_t sleeps = 0, yields = 0, pipeRounds = 0, calls = 0;
+    void Report()
+    {
+        if (!from)
+            from = SteadyNs();
+        if (SteadyNs() - from < 5000000000ll)
+            return;
+        Log("eestats: %llu waits; VBLANK wait %.1f ms (%llu Sleep(1), %llu yields), pipeline/cap wait %.1f ms (%llu rounds) (5 s)",
+            (unsigned long long)calls, double(vblankNs) * 1e-6, (unsigned long long)sleeps, (unsigned long long)yields,
+            double(pipeNs) * 1e-6, (unsigned long long)pipeRounds);
+        vblankNs = pipeNs = 0, sleeps = yields = pipeRounds = calls = 0;
+        from = SteadyNs();
+    }
+} g_eeStats;
 extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
 {
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
@@ -3065,14 +3065,19 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
             if (!g_freeLater && !latch)
                 g_freeCost += (3e6 - g_freeCost) * 0.1, g_freeDev += (1e6 - g_freeDev) * 0.1;
             g_freeLater = false;
+            const int64_t waitFrom = g_eeStats.on ? SteadyNs() : 0;
             while (unsigned(hal::VsyncCount()) == vs)
             {
                 hal::KernelPoll();
-                if (next - std::chrono::steady_clock::now() > std::chrono::milliseconds(2))
-                    Sleep(1);
+                if (hal::EeWaitOn())
+                    hal::EeWait(0, 4000000), g_eeStats.sleeps++; // (the VBLANK wakes it: kernel.cpp TimerThread)
+                else if (next - std::chrono::steady_clock::now() > std::chrono::milliseconds(2))
+                    Sleep(1), g_eeStats.sleeps++;
                 else
-                    SwitchToThread();
+                    SwitchToThread(), g_eeStats.yields++;
             }
+            if (g_eeStats.on)
+                g_eeStats.vblankNs += SteadyNs() - waitFrom, g_eeStats.calls++, g_eeStats.Report();
             return 0;
         }
         const int why = gt4_hfr_render_behind() ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() ? 2 : 3;
@@ -3098,9 +3103,29 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
             }
         }
         if (!capped && why == 3)
+        {
+            if (g_eeStats.on)
+                g_eeStats.calls++, g_eeStats.Report();
             return 1;
-        YieldProcessor();
-        SwitchToThread();
+        }
+        const int64_t roundFrom = g_eeStats.on ? SteadyNs() : 0;
+        if (hal::EeWaitOn())
+        {
+            // Until something checked above changes (EeWake: a VBLANK, an interrupt, a picture closed,
+            // taken or drawn), the cap's next start or the step's last start for a picture. The GPU's
+            // progress (PresenterGpuPending) has no wake-up of its own: polled every 250 us meanwhile.
+            int64_t until = std::chrono::duration_cast<std::chrono::nanoseconds>((next + late - cost).time_since_epoch()).count();
+            if (capped)
+                until = std::min(until, g_freeCapNext);
+            hal::EeWait(until, why == 2 ? 250000 : 2000000);
+        }
+        else
+        {
+            YieldProcessor();
+            SwitchToThread();
+        }
+        if (g_eeStats.on)
+            g_eeStats.pipeNs += SteadyNs() - roundFrom, g_eeStats.pipeRounds++;
     }
 }
 // a race step with no high frame rate loop of ours (the Spec II build's race runs the game's own

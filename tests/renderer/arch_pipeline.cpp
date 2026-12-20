@@ -1,7 +1,6 @@
 #include "hal/arch_opt.h"
-#include "hal/dma_wake.h"
-#include "hal/frame_storage.h"
-#include "host/renderer/shape_rows.h"
+#include "hal/wake_gate.h"
+#include "host/take_pace.h"
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -14,7 +13,7 @@ int main()
     static_assert(RenderHelpers(3, 3) == 1 && RenderHelpers(4, 1) == 1);
 
     // Every ordering of a nudge relative to the walker's sleep window.
-    hal::DmaWake wake;
+    hal::WakeGate wake;
     assert(!wake.Nudge()); // before arm: consume on next poll without sleeping
     assert(!wake.Nudge());
     assert(!wake.Arm());
@@ -29,51 +28,32 @@ int main()
     assert(!wake.Arm());
     wake.Disarm();
 
-    using Ref = std::shared_ptr<int>;
-    hal::FrameStorage<Ref> pool;
-    std::vector<Ref> frame, next;
-    frame.reserve(100);
-    frame.push_back(std::make_shared<int>(17));
-    const auto* memory = frame.data();
-    std::weak_ptr<int> ref = frame.front();
-    pool.Give(frame);
-    pool.Take(next);
-    assert(next.capacity() == 0 && *frame.front() == 17);
-    frame.clear();
-    pool.Give(frame);
-    assert(ref.expired() && !frame.capacity());
-    pool.Take(next);
-    assert(next.empty() && next.data() == memory);
-    std::vector<int> buffers[4];
-    hal::FrameStorage<int> shapes;
-    for (unsigned i = 0; i < 4; ++i)
+    // Take pacing: a game a frame ahead of the cap's grid is caught up with, a late game is followed, and a game
+    // ahead by any amount gets the cap's rate.
     {
-        buffers[i].reserve(10 * (i + 1));
-        shapes.Give(buffers[i]);
-    }
-    assert(buffers[3].capacity() >= 40);
-    shapes.Take(buffers[0]);
-    assert(buffers[0].capacity() >= 30);
-
-    // Include arbitrary float bit patterns, packed integer flags and
-    // padding beyond the last shader row in the comparison.
-    float source[23][4], draw[26][4], original[32][4], direct[128];
-    uint32_t bits = 1;
-    auto fill = [&](void* dest, size_t bytes) {
-        auto* p = static_cast<uint8_t*>(dest);
-        for (size_t i = 0; i < bytes; ++i)
-            p[i] = uint8_t((bits = bits * 1664525u + 1013904223u) >> 24);
-    };
-    for (int i = 0; i < 1024; ++i)
-    {
-        fill(source, sizeof source);
-        fill(draw, sizeof draw);
-        memset(original, 0x5a, sizeof original);
-        memset(direct, 0x5a, sizeof direct);
-        memcpy(original, source, sizeof source);
-        memcpy(original + 4, draw + 4, 2 * sizeof draw[0]);
-        memcpy(original + 23, draw + 23, 3 * sizeof draw[0]);
-        renderer::WriteShapeRows(direct, source, draw);
-        assert(!memcmp(original, direct, sizeof original));
+        using namespace std::chrono;
+        using T = host::TakePace::Clock::time_point;
+        const nanoseconds period(1'000'000'000LL / 60);
+        // The game's frames ready one a period apart, `ahead` of the takes; take(i) is when frame i is taken.
+        const auto run = [&](nanoseconds ready0, nanoseconds every, int frames, auto check) {
+            host::TakePace pace;
+            T took{}, allowed{};
+            for (int i = 0; i < frames; i++)
+            {
+                const T ready = T{} + ready0 + i * every;
+                took = std::max(allowed, ready);
+                check(i, took, ready);
+                allowed = pace.Next(took, period);
+                assert(allowed > took);
+            }
+        };
+        // Frames all there from the start (a game far ahead): never sooner than the cap's grid plus the lead.
+        run(nanoseconds(0), nanoseconds(0), 600, [&](int i, T took, T) { assert(took - T{} >= i * period - host::TakePace::kLead * period); });
+        // A game a frame ahead at the cap's rate: the waiting is gone within some 40 frames, and stays so.
+        run(-period, period, 600, [&](int i, T took, T ready) { assert(i < 40 || took - ready < microseconds(1)); });
+        // A late game (59.94 Hz): every frame taken when it is there.
+        run(nanoseconds(0), nanoseconds(16'683'350), 600, [&](int, T took, T ready) { assert(took == ready); });
+        // Takes never closer together than a period less the slack.
+        run(nanoseconds(0), nanoseconds(0), 100, [&, last = T{} - period](int, T took, T) mutable { assert(took - last >= period - milliseconds(2)); last = took; });
     }
 }

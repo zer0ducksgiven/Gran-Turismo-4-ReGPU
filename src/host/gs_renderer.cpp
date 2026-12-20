@@ -54,7 +54,6 @@
 #include "settings.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
-#include "renderer/shape_rows.h"
 #include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;

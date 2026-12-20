@@ -33,7 +33,7 @@ def capture(args, name, exe, native):
     if args.arch_opt:
         env["GT4_ARCH_OPT"] = "1" if name == "candidate" else "0"
         if name == "reference":
-            for feature in ("VIF", "STATE", "BORROW", "GEOMETRY", "DEPS", "SCHED", "WORKERS", "RECYCLE", "COPY", "WAKE"):
+            for feature in ("VIF", "STATE", "BORROW", "GEOMETRY", "DEPS", "SCHED", "WORKERS", "WAKE", "EEWAIT", "PACE"):
                 env[f"GT4_ARCH_{feature}"] = "0"
         # Give both boots time to draw the same startup fields. Masked
         # display alpha can retain the logo for the rest of the race.
