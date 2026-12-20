@@ -25,7 +25,9 @@
 #include <mutex>
 #include <set>
 
+#include "hal/game_abi.h"
 #include "hal/ini_text.h"
+#include "hal/low_memory.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -161,8 +163,12 @@ template <typename F> void Blocks(const uint8_t* pat, int paint, F f)
     uint16_t n[2];
     memcpy(n, pat + 0x10, 4);
     for (int i = 0; i < n[1]; i++)
-        if (const Block* b = reinterpret_cast<Block* const*>(pat + 0x20)[paint * n[1] + i])
+    {
+        uint32_t at; // (the game's own 4-byte addresses, also in the 64-bit build)
+        memcpy(&at, pat + 0x20 + 4 * (paint * n[1] + i), 4);
+        if (const Block* b = reinterpret_cast<const Block*>(uintptr_t(at)))
             f(*b);
+    }
 }
 
 Words Collect(const uint8_t* pat, const uint8_t* body, int paints)
@@ -275,27 +281,27 @@ void hal::PaintsStart()
     Log("paints: %d on %d cars, %d more kept from files that are gone", here, int(g_cars.size()), int(g_paints.size()) - here);
 }
 
-extern "C" int gt4_paint_count(unsigned variation)
+extern "C" int GT4_GAME_ABI gt4_paint_count(unsigned variation)
 {
     const auto at = g_cars.find(variation);
     return at == g_cars.end() ? 0 : int(at->second.size());
 }
-extern "C" int gt4_paint_listed(unsigned variation)
+extern "C" int GT4_GAME_ABI gt4_paint_listed(unsigned variation)
 {
     int n = gt4_paint_count(variation);
     while (n && !g_paints[g_cars[variation][n - 1]].here)
         n--;
     return n;
 }
-extern "C" int gt4_paint_find(unsigned variation, int n)
+extern "C" int GT4_GAME_ABI gt4_paint_find(unsigned variation, int n)
 {
     return n < 0 || n >= gt4_paint_count(variation) ? -1 : g_cars[variation][n];
 }
-extern "C" unsigned gt4_paint_variation(int paint) { return g_paints[paint].car; }
-extern "C" unsigned gt4_paint_rgb(int paint) { return g_paints[paint].rgb; }
-extern "C" const char* gt4_paint_name(int paint) { return g_paints[paint].name.c_str(); }
+extern "C" unsigned GT4_GAME_ABI gt4_paint_variation(int paint) { return g_paints[paint].car; }
+extern "C" unsigned GT4_GAME_ABI gt4_paint_rgb(int paint) { return g_paints[paint].rgb; }
+extern "C" const char* GT4_GAME_ABI gt4_paint_name(int paint) { return hal::GameString(g_paints[paint].name.c_str()); }
 
-extern "C" int gt4_paint_finish(int paint, const unsigned* chips, int paints)
+extern "C" int GT4_GAME_ABI gt4_paint_finish(int paint, const unsigned* chips, int paints)
 {
     if (paint < 0 || paint >= int(g_paints.size()) || paints <= 0)
         return 0;
@@ -308,7 +314,7 @@ extern "C" int gt4_paint_finish(int paint, const unsigned* chips, int paints)
     return best;
 }
 
-extern "C" void gt4_paint_put(int paint, const void* patches, void* to, const unsigned* chips, int paints)
+extern "C" void GT4_GAME_ABI gt4_paint_put(int paint, const void* patches, void* to, const unsigned* chips, int paints)
 {
     const uint8_t* pat = static_cast<const uint8_t*>(patches);
     uint8_t* body = static_cast<uint8_t*>(to);
@@ -373,7 +379,7 @@ extern "C" void gt4_paint_put(int paint, const void* patches, void* to, const un
     Log("paints: \"%s\" put on, %d of %d colours, finish of paint %d", g_paints[paint].name.c_str(), moved, int(w.at.size()), finish + 1);
 }
 
-extern "C" void gt4_paint_model_file(const void* model, const char* path)
+extern "C" void GT4_GAME_ABI gt4_paint_model_file(const void* model, const char* path)
 {
     if (g_paints.empty())
         return;
@@ -382,7 +388,7 @@ extern "C" void gt4_paint_model_file(const void* model, const char* path)
     std::lock_guard lock(g_lock);
     g_menuModels[model] = at == g_models.end() ? 0 : at->second;
 }
-extern "C" unsigned gt4_paint_model_variation(const void* model)
+extern "C" unsigned GT4_GAME_ABI gt4_paint_model_variation(const void* model)
 {
     std::lock_guard lock(g_lock);
     const auto at = g_menuModels.find(model);

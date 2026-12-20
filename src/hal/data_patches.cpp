@@ -20,6 +20,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -427,6 +428,9 @@ const std::string& hal::DataPatchesEdits() { return g_edits; }
 
 void hal::DataPatchesStart()
 {
+    static std::atomic<bool> started{ false }; // (the tables ask first: vspec.cpp makes them before the game's own start reaches here)
+    if (started.exchange(true))
+        return;
     const std::vector<std::filesystem::path> files = IniFiles(g_dir);
     if (files.empty())
         return;

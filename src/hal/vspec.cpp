@@ -1455,6 +1455,7 @@ const State& Get()
         char path[MAX_PATH];
         if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC_TABLES", path, sizeof path); n && n < sizeof path)
             Parse(ReadTextFile(path), path, s.edits);
+        hal::DataPatchesStart(); // (its edits too, which game.cpp's start would bring too late)
         hal::ModEventsStart(); // (its rows must be in: without the Spec II image nothing has started it before the tables are made)
         Parse(hal::DataPatchesEdits(), "the data patches", s.edits); // (before the mod events, which copy rows)
         Parse(hal::ModEventsEdits(), "the mod events", s.edits);
