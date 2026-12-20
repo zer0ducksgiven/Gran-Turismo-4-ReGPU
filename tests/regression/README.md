@@ -1,0 +1,79 @@
+# Regression tests
+
+Player journeys through GT Mode, played on the real `gt4pc.exe` with the pad, on every combination of game
+and save that players run. They exist because releases have needed hotfixes for crashes a short play would
+have shown (0.9.1: every visit to a used car lot crashed; Select in the Quick Menu before the first car
+crashed). **Every new feature and every bug fix adds or extends one**.
+
+## The matrix
+
+Each test runs once per combination; a test method per combination, named `test_<game>_<save>_save`:
+
+| game           | gt4.ini                                  | new save                         | existing save                     |
+|----------------|------------------------------------------|----------------------------------|-----------------------------------|
+| `original`     | `vspec = false`                          | `test_original_new_save`         | `test_original_existing_save`     |
+| `ztune`        | `vspec = true`                           | `test_ztune_new_save`            | `test_ztune_existing_save`        |
+| `ztune_specii` | `vspec = true`, `specii_image = <image>` | `test_ztune_specii_new_save`     | `test_ztune_specii_existing_save` |
+
+- **New save**: an empty memory card. The game creates GT4's game data on the way in (the dialogs, a driver's
+  name), as on a first start.
+- **Existing save**: a card with GT Mode under way. By default it is made once per run (per process: run the
+  files together with `unittest discover` to make it once) by the original game
+  (a new game, a cheap used car bought, back to the map) and used by all three games, as players bring
+  their GT4 save to Z-tune. `GT4_REGRESSION_SAVE=<card folder>` uses a card of your own instead (the folder
+  holding `BASCUS-97328GAMEDATA`, e.g. `memcard/port0`; it needs credits for a used car). Save files are
+  not committed: they hold Sony's save icon and look encrypted, so they would not diff anyway.
+- Each run checks it got the game it asked for, from the game itself: Z-tune's Quick Menu or the extra
+  Garage button on an event's info dialog, and the `Spec II image:` lines in `gt4.log`.
+
+## Tests
+
+| file | journey | covers |
+|------|---------|--------|
+| `test_sunday_cup.py` | The Japanese used car lot: buy the first car the credits allow, get in it. Beginner Hall, Sunday Cup: its info dialog, the first race, Entry, Start. The race (the B-spec driver at the wheel, fast-forwarded) to the prize screen. OK, Exit, back to the GT Mode map. | 0.9.1 used car lots; the Sunday Cup's info dialog crashing automated runs |
+| `test_sunday_cup_win.py` | The same, won: the opponents are held on the grid, so the prize screen is a win's (the gold trophy). | 0.9.2: with Z-tune the prize screen after a win stayed on the loading screen (no heap for its model) |
+| `test_used_cars_and_quick_menu.py` | Select on the map: Z-tune's Quick Menu, its Dealer button ("Please get in a car." without a car, the maker's dealer with one); the original game opens nothing. The three used car lots and a car's page in each. Buy a car; the Quick Menu's Dealer again. | 0.9.1: used car lots crashed on every visit; Select before the first car crashed (issue 80) |
+
+When a test is a release's hotfix, its docstring names the bug, and it was seen to fail on the release
+before the fix.
+
+## Running
+
+Needs a built `gt4pc.exe` (`linux/build.sh`, or `build64.cmd` on Windows), your GT4 disc image and, for
+the Spec II rows, your Spec II 1.10 image. Wine or Proton on Linux, as for `tests/automation`.
+
+```bash
+export GT4_EXE=$PWD/build/linux/gt4pc.exe          # default: build/linux, ../app, build/Release
+export GT4_DISC=/path/to/GT4.iso                   # default: the disc in ../app/gt4.ini
+export GT4_SPECII_IMAGE=/path/to/SpecII-1.10.iso   # default: specii_image in ../app/gt4.ini; else skipped
+python3 -m unittest discover -s tests/regression -v           # every test, about 30 minutes
+python3 tests/regression/test_sunday_cup.py -v                 # one test's six, about 10 minutes
+python3 tests/regression/test_sunday_cup.py -v -k ztune_new    # one
+GT4_REGRESSION_VERBOSE=1 python3 tests/regression/test_sunday_cup.py -v -k original_existing  # each button
+```
+
+Every scenario boots its own game (hidden window, menus at 3x speed, races at 8x). Screenshots of each
+step land in `build/regression/<scenario>/`; a failed one adds `diagnostics.json` (UI, race and log state
+from `tools/gt4_auto.py`), `steps.txt` (each button pressed) and `gt4.log`. A crash fails with the screens
+before it and the crash lines of `gt4.log`; `tools/addr2func.py` names the addresses.
+
+## Writing one
+
+Write it in `tests/regression/test_<journey>.py`, one method per row of the matrix calling a shared
+scenario function `(test, variant, save)`, as `test_sunday_cup.py` does (`sunday_cup_scenario`). Drive
+the game with `gtmode.GTModeSession`:
+
+- `boot_to_map()`: start to the GT Mode map, through a new save's setup when the card is empty.
+- `move_focus_to(name)`: the d-pad to a widget by name (map icons: `BeginnerHall`, `UsedCarAsia`, `Home`,
+  `GTAuto`, `License`, ... ; the whole tree: `GT4Client.get_ui_state()`).
+- `open_map_icon(icon, page)`, `back_to_map()`, `buy_used_car()`, `visit_used_car_lot(lot)`,
+  `open_quick_menu()`, `quick_menu_dealer()`, `close_quick_menu()`, `enter_sunday_cup()`, `run_race(win=...)`,
+  `prize_screen()`, `leave_event_to_map()`; `existing_save_card()` for the existing-save rows.
+- `press(button)`, `wait_page(page, focus=...)`, `look()` (stay on a screen as a player would: some
+  crashes only come a moment after a screen opens), `screenshot(label)`.
+
+Play it as a player: the pad, never `focus_widget` or `write_mem` shortcuts, so the test goes where a player
+goes. Find a screen's page and widget names by playing it once with `GT4_REGRESSION_VERBOSE=1` or with
+`tools/gt4_auto.py --port <port> ...` on a running game. Assert what the player would see (the page, the
+focused button, a race result), and check the test fails without your fix before calling it a regression
+test.

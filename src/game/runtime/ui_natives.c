@@ -162,7 +162,11 @@ void game_231508(char *self, void *w)
         char *cw = (char *)w;
         int sym = *(int *)(cw + 0x10);
         const char *name = sym ? gt4_sym_name(sym) : 0;
-        unsigned focus = (unsigned)func_00235C00(self);
+        /* The focus is asked of the widget's own root window, as MouseSelectRow does: `self` is
+         * not always one (opening an event's EventInfoDialog, e.g. the Sunday Cup, it held a float
+         * where the focus slot is, and the automated run crashed in func_003284E8). */
+        void *root = mWidget__getRootWindow(w);
+        unsigned focus = root ? (unsigned)func_00235C00(root) : 0;
         gt4_auto_ui_widget((unsigned)(unsigned long)cw,
                            *(unsigned *)(cw + 0x54),
                            *(unsigned *)(cw + 4),
