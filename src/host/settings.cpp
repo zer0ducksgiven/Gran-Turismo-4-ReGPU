@@ -288,6 +288,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "triple_angle_left") s.triple.angleLeft = ParseFloat(value, 0.0f, 89.0f, s.triple.angleLeft);
         else if (key == "triple_angle_right") s.triple.angleRight = ParseFloat(value, 0.0f, 89.0f, s.triple.angleRight);
         else if (key == "triple_resolution" || key == "triple_fullscreen" || key == "vr_resolution" || key == "vr_mode") {} // the launcher's (a Triple screens / VR run's window: GT4_RESOLUTION, GT4_FULLSCREEN)
+        else if (key == "legacy_specii") {} // the launcher's: shows its Spec II tab (legacy)
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else

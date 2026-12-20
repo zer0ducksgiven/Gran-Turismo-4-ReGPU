@@ -16,7 +16,7 @@
     </div>
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
-      <button data-tab="specii">Spec II</button>
+      <button data-tab="specii" id="tab-specii" hidden>Spec II</button>
       <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
       <button data-tab="triple">Triple</button>
@@ -60,7 +60,8 @@
   <!-- SPEC II: the fan mod of the GT4 Online beta, its own exe in the specii folder (SpecII.cs) -->
   <main class="page grid2" id="page-specii" hidden>
     <section class="panel hero">
-      <div class="panel-head"><h2>Spec II</h2></div>
+      <div class="panel-head"><h2>Spec II (legacy)</h2></div>
+      <p class="warn-note">Legacy: no longer supported. Spec II Evo, on the Enhancements page, replaces it. Hide this tab under Settings, Legacy.</p>
       <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
       <div id="sp-make" style="margin-bottom: 18px">
         <div class="field" data-tip="Your GT4 Online Public Beta disc (NTSC-U, SCUS-97436) as an .iso: the plain disc, not a pre-modded build. It's read to check it and to make the Spec II image; it's never changed.">
@@ -617,6 +618,14 @@
         <input type="text" id="telemetryTarget" spellcheck="false" autocomplete="off">
       </label>
       <p class="hint">In SimHub, choose Forza Motorsport 7 as the game and use the same port there.</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Legacy</h2></div>
+      <div class="toggle-row" data-tip="Shows the Spec II tab again, for the old Spec II build (the fan mod of the GT4 Online beta, its own exe). It is no longer supported: Spec II Evo, on the Enhancements page, replaces it.">
+        <div><div class="toggle-title">Spec II tab</div><div class="toggle-sub">Legacy, no longer supported</div></div>
+        <button class="switch" id="legacySpecII" role="switch"></button>
+      </div>
     </section>
   </main>
 
