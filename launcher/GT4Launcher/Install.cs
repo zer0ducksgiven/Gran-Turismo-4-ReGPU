@@ -135,7 +135,7 @@ public sealed class GameSettings
     public string UiUpscale { get; set; } = "off";
     /// <summary>The upscaler's PC font, not on any page now: an installed font family or a font file; empty: the game's own lettering (uiFont).</summary>
     public string UiFont { get; set; } = Options.BundledFont;
-    /// <summary>Enhancements, GT3 camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
+    /// <summary>Enhancements, GT3 style camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
     public bool Gt3Camera { get; set; }
     /// <summary>Enhancements, Ultracam: the chase camera in the change-view cycle (chase_camera; its own settings,
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
