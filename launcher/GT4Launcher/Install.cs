@@ -96,6 +96,8 @@ public sealed class GameSettings
     public bool Game32 { get; set; }
     /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
     public bool LegacySpecII { get; set; }
+    /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
+    public string LauncherTheme { get; set; } = "system";
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
@@ -279,6 +281,7 @@ public sealed class GameSettings
                 case "old_renderer": s.OldRenderer = Bool(v); break;
                 case "game_32bit": s.Game32 = Bool(v); break;
                 case "legacy_specii": s.LegacySpecII = Bool(v); break;
+                case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
@@ -399,6 +402,7 @@ public sealed class GameSettings
             ("old_renderer", B(OldRenderer)),
             ("game_32bit", B(Game32)),
             ("legacy_specii", B(LegacySpecII)),
+            ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),

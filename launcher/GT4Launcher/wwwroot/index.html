@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>Gran Turismo 4 ReGPU</title>
   <link rel="stylesheet" href="app.css">
+  <script>try { const t = localStorage.getItem("launcherTheme") || "system"; document.documentElement.dataset.theme = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light" } catch {}</script>
 </head>
 <body>
   <header class="top">
@@ -653,6 +654,18 @@
         <div><div class="toggle-title">Discord status</div><div class="toggle-sub">Takes effect the next time the game starts</div></div>
         <button class="switch" id="discordStatus" role="switch"></button>
       </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Appearance</h2></div>
+      <label class="field" data-tip="The launcher's colours. Match Windows follows the light or dark setting in Windows' own colour settings. The game itself isn't changed.">
+        <span>Launcher theme</span>
+        <select id="launcherTheme">
+          <option value="system">Match Windows</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </section>
 
     <section class="panel win-only"><!-- the old Spec II build is Windows only -->
