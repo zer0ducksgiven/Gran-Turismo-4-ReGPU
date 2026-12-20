@@ -3393,8 +3393,8 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
     else
         CopyWhole(list, c.tex.Get(), t.tex.Get());
     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80)
-    if (withAb && !box)
+    // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80), the box's alone with one
+    if (withAb)
     {
         if (!c.ab)
         {
@@ -3405,7 +3405,15 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
         }
         AbTransition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
         AbTransition(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
-        CopyWhole(list, c.ab.Get(), t.ab.Get());
+        const D3D12_RESOURCE_DESC ad = t.ab->GetDesc(), cd = c.ab->GetDesc();
+        if (box && ad.Width == cd.Width && ad.Height == cd.Height && box->right <= ad.Width && box->bottom <= ad.Height)
+        {
+            D3D12_TEXTURE_COPY_LOCATION dst{ c.ab.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ t.ab.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+            dst.SubresourceIndex = src.SubresourceIndex = 0;
+            g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&dst, box->left, box->top, 0, &src, box);
+        }
+        else
+            CopyWhole(list, c.ab.Get(), t.ab.Get());
         AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
     c.w = t.w, c.h = t.h;
@@ -5764,7 +5772,49 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             static const int inPlaceMode = getenv("GT4_SELF_INPLACE") ? atoi(getenv("GT4_SELF_INPLACE")) : 1; // (2: every other second)
             const bool inPlace = inPlaceMode != 0;
             const bool readsItself = inPlace && (inPlaceMode != 2 || (int(hal::GameSeconds()) & 1)) && selfTex && !date && !shaderBlend && uint32_t(p0.frame >> 32) == 0xFFFFFFFFu;
-            Target* dc = readsItself ? &t : selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, nullptr, selfTex) : ontoDisplay ? &TargetFor(uint32_t(p0.composite.scene), list) : nullptr;
+            // A draw reading its own target as a texture copies only the box its run's UVs cover, when they are known and
+            // stay inside the texture (clamped, or repeat well inside it): GT4's light tests (a lamp's patch of the scene
+            // copied into the target's spare rows, ~70 a night picture) copied all of a 2816x2748 target and its alpha bytes
+            // each, several GB a picture at native scale on the Mac. GT4_SELFTEX_BOX=0: all of it, as before.
+            static const bool selfTexBoxes = !getenv("GT4_SELFTEX_BOX") || atoi(getenv("GT4_SELFTEX_BOX")) != 0;
+            D3D12_BOX selfBox{ 0, 0, 0, 0, 0, 1 };
+            const D3D12_BOX* selfBoxAt = nullptr;
+            if (selfTex && !readsItself && !fullCopies && selfTexBoxes && !(t.msLive && !t.msSynced) && !p0.Mem() && p0.type != native::kPrimShape && p0.type != kCurvePass)
+            {
+                const bool fst = (p0.prim >> 8) & 1;
+                const float tw = float(1u << ((p0.tex0 >> 26) & 0xF)), th = float(1u << ((p0.tex0 >> 30) & 0xF));
+                const unsigned wms = unsigned(p0.clamp & 3), wmt = unsigned((p0.clamp >> 2) & 3);
+                float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+                bool known = wms != 3 && wmt != 3; // (region repeat: masks read anywhere)
+                for (size_t k = i; k < f.prims.size() && known; k++)
+                {
+                    const hal::GsPrim& q = f.prims[k];
+                    if (k > i && (q.fbTex != p0.fbTex || q.tex0 != p0.tex0 || q.clamp != p0.clamp || q.type == native::kPrimShape || q.type == kDeadPrim || q.type == kCurvePass || q.frame != p0.frame))
+                        break;
+                    for (int n = 0; n < q.count; n++)
+                    {
+                        const hal::GsVertex& v = q.v[n];
+                        if (!fst && !(v.q > 0.0f))
+                        {
+                            known = false;
+                            break;
+                        }
+                        const float u = fst ? v.s : v.s / v.q * tw, w = fst ? v.t : v.t / v.q * th;
+                        u0 = std::min(u0, u), u1 = std::max(u1, u), v0 = std::min(v0, w), v1 = std::max(v1, w);
+                    }
+                }
+                known = known && u0 >= -1.0f && v0 >= -1.0f && u1 <= tw + 1.0f && v1 <= th + 1.0f && u1 >= u0 && v1 >= v0;
+                known = known && (wms != 0 || (u0 >= 2.0f && u1 <= tw - 3.0f)) && (wmt != 0 || (v0 >= 2.0f && v1 <= th - 3.0f)); // (repeat: no wrap at the edges)
+                if (known)
+                {
+                    const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
+                    selfBox = { UINT(std::clamp((std::floor(u0) - 2.0f) * t.sx, 0.0f, float(td.Width))), UINT(std::clamp((std::floor(v0) - 2.0f) * t.sy, 0.0f, float(td.Height))), 0,
+                                UINT(std::clamp((std::ceil(u1) + 3.0f) * t.sx, 0.0f, float(td.Width))), UINT(std::clamp((std::ceil(v1) + 3.0f) * t.sy, 0.0f, float(td.Height))), 1 };
+                    if (selfBox.right > selfBox.left && selfBox.bottom > selfBox.top)
+                        selfBoxAt = &selfBox;
+                }
+            }
+            Target* dc = readsItself ? &t : selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, selfBoxAt, selfTex) : ontoDisplay ? &TargetFor(uint32_t(p0.composite.scene), list) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             // another view's last picture read as this one's: this view's own copy of it (ViewHistory)
             if (fb && !selfTex && g_drawView >= 0 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)

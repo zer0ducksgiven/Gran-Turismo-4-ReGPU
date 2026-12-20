@@ -474,3 +474,18 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
 - Night race (Route 5 Club, 16 cars, native, normal 60 cap), fps per 5 s: before 65/56/59/33/43/49/59/61,
   now 69/59/53/39/58/64/59/61. Showroom native unchanged (~58-60).
 - Not checked on screen: the Mac was locked, so these count pictures sent, not shown.
+
+## Perf pass 6: rect clears and self-read copies (2026-12-20)
+- Native race: GPU ~8.3 ms a picture (~120 fps uncapped). Not shader maths (FASTMATH/FPCONTRACT no change).
+- Rect clears (a rectangle of a full-size target) each took a pass of their own: a whole load and store for a
+  small clear, 9 of 27 passes in a native race picture. Now drawn in the open pass when it has the target, or
+  left pending and drawn at the start of the next pass that has it (`LayoutClearPipe`, `clearps4`; integer
+  formats and rects outside the pass's area go in their own pass as before). GT4_SDL_FOLD_RECTS=0: off.
+  29 -> 21 passes a picture, attachment traffic -20%, native race +2-3% (121 -> 123 fps).
+- Night races: ~70 lamp tests a picture each read their own target as a texture (selfTex), and the renderer
+  copied all of it and its alpha bytes for each (2816x2748 at native: several GB a picture). gs_renderer.cpp
+  now copies only the box the run's UVs cover (clamped or well inside, no region repeat; GT4_SELFTEX_BOX=0:
+  whole). Shared with Windows (race check passes, night flares match). Route 5 Club, 16 cars, native, 60 cap:
+  worst 5 s stretches 38-42 -> 48-58 fps, 50 ms+ gaps there 17-34 -> 0-10. Lamp readbacks the game sees:
+  mean 193-197 old vs 186-209 new over two runs each (run-to-run noise), similar hidden/visible shares.
+- Next: each lamp test still splits the render pass (a copy between draws on the same target).

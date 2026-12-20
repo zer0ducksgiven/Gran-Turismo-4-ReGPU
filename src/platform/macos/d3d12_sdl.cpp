@@ -1030,6 +1030,8 @@ struct VOut { float4 p [[position]]; };
 vertex VOut clearvs(uint id [[vertex_id]]) { VOut o; float2 u = float2((id << 1) & 2, id & 2); o.p = float4(u * float2(2, -2) + float2(-1, 1), 0, 1); return o; }
 struct C { float4 c; };
 fragment float4 clearps(VOut i [[stage_in]], constant C& k [[buffer(0)]]) { return k.c; }
+struct C4 { float4 a [[color(0)]]; float4 b [[color(1)]]; float4 c [[color(2)]]; float4 d [[color(3)]]; };
+fragment C4 clearps4(VOut i [[stage_in]], constant C& k [[buffer(0)]]) { C4 o; o.a = o.b = o.c = o.d = k.c; return o; }
 struct D { float d [[depth(any)]]; };
 fragment D cleardepthps(VOut i [[stage_in]], constant C& k [[buffer(0)]]) { D o; o.d = k.c.x; return o; }
 fragment void nothingps() {}
@@ -1081,6 +1083,63 @@ SDL_GPUGraphicsPipeline* ClearPipe(SDL_GPUTextureFormat f, bool depth)
         ci.target_info.num_color_targets = 1;
     }
     p = SDL_CreateGPUGraphicsPipeline(g_dev, &ci);
+    return p;
+}
+
+// A rect clear drawn inside a pass with other targets: the pass's layout, only `slot` written (-1: the depth).
+// Float/normalised colour formats only (clearps4 writes float4 to every slot).
+bool ClearFoldable(SDL_GPUTextureFormat f)
+{
+    switch (f)
+    {
+    case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM: case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM: case SDL_GPU_TEXTUREFORMAT_R8_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_R8G8_UNORM: case SDL_GPU_TEXTUREFORMAT_R16_UNORM: case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_R16_FLOAT: case SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT: case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT:
+    case SDL_GPU_TEXTUREFORMAT_R32_FLOAT: case SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT: case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT:
+    case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM: case SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT:
+        return true;
+    default:
+        return false;
+    }
+}
+SDL_GPUGraphicsPipeline* LayoutClearPipe(const SDL_GPUTextureFormat* fmts, UINT n, SDL_GPUTextureFormat depthFmt, int slot)
+{
+    static std::map<std::vector<int>, SDL_GPUGraphicsPipeline*> pipes;
+    std::vector<int> key{ int(n), int(depthFmt), slot };
+    for (UINT i = 0; i < n; i++)
+        key.push_back(int(fmts[i]));
+    auto it = pipes.find(key);
+    if (it != pipes.end())
+        return it->second;
+    static SDL_GPUShader* ps4 = MakeMsl("clearps4", true, 1);
+    if (!g_clearVs)
+        g_clearVs = MakeMsl("clearvs", false, 0), g_clearPs = MakeMsl("clearps", true, 1), g_clearDepthPs = MakeMsl("cleardepthps", true, 1);
+    SDL_GPUGraphicsPipelineCreateInfo ci{};
+    ci.vertex_shader = g_clearVs;
+    ci.fragment_shader = slot < 0 ? g_clearDepthPs : ps4;
+    ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    SDL_GPUColorTargetDescription ct[4]{};
+    for (UINT i = 0; i < n; i++)
+    {
+        ct[i].format = fmts[i];
+        ct[i].blend_state.enable_color_write_mask = true;
+        ct[i].blend_state.color_write_mask = int(i) == slot ? SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B | SDL_GPU_COLORCOMPONENT_A : 0;
+    }
+    ci.target_info.color_target_descriptions = ct;
+    ci.target_info.num_color_targets = n;
+    if (depthFmt != SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        ci.target_info.has_depth_stencil_target = true;
+        ci.target_info.depth_stencil_format = depthFmt;
+        ci.depth_stencil_state.enable_depth_test = slot < 0;
+        ci.depth_stencil_state.enable_depth_write = slot < 0;
+        ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_ALWAYS;
+    }
+    SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(g_dev, &ci);
+    if (!p)
+        Log("d3d12 on sdl: rect clear pipeline: %s", SDL_GetError());
+    pipes[key] = p;
     return p;
 }
 
@@ -1387,6 +1446,34 @@ struct Replayer
             if (copy)
                 SDL_EndGPUCopyPass(copy), copy = nullptr;
         }
+        SDL_GPUTextureFormat wantDepthFmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+        if (want.depth)
+            if (const View* v = ViewAt(depth))
+                wantDepthFmt = v->res->fmt;
+        bool rectsHere = false;
+        {
+            bool foldable = true;
+            for (UINT i = 0; i < n; i++)
+                foldable = foldable && ClearFoldable(want.fmt[i]);
+            for (size_t k = 0; k < pendingClears.size(); k++)
+            {
+                const PendingClear& pc = pendingClears[k];
+                if (pc.rects.empty())
+                    continue;
+                bool in = pc.depth && pc.tex == want.depth;
+                for (UINT i = 0; i < n && !in; i++)
+                    in = !pc.depth && want.color[i] == pc.tex && want.mip[i] == pc.mip;
+                if (!in)
+                    continue;
+                if (foldable && RectsFit(pc, want.w, want.h))
+                    rectsHere = true;
+                else
+                {
+                    FlushClears(pc.tex); // (this target's clears in order, in passes of their own)
+                    k = size_t(-1);
+                }
+            }
+        }
         SDL_GPUColorTargetInfo ct[4]{};
         for (UINT i = 0; i < n; i++)
         {
@@ -1395,7 +1482,7 @@ struct Replayer
             if (clearColor)
                 ct[i].clear_color = *clearColor;
             for (size_t k = 0; k < pendingClears.size(); k++)
-                if (pendingClears[k].tex == want.color[i] && !pendingClears[k].depth && pendingClears[k].mip == want.mip[i])
+                if (pendingClears[k].tex == want.color[i] && !pendingClears[k].depth && pendingClears[k].mip == want.mip[i] && pendingClears[k].rects.empty())
                 {
                     ct[i].load_op = SDL_GPU_LOADOP_CLEAR, ct[i].clear_color = pendingClears[k].color;
                     pendingClears.erase(pendingClears.begin() + k);
@@ -1411,7 +1498,7 @@ struct Replayer
             dt.load_op = clearDepth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
             dt.clear_depth = clearDepth ? *clearDepth : 0.0f;
             for (size_t k = 0; k < pendingClears.size(); k++)
-                if (pendingClears[k].tex == want.depth && pendingClears[k].depth)
+                if (pendingClears[k].tex == want.depth && pendingClears[k].depth && pendingClears[k].rects.empty())
                 {
                     dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.clear_depth = pendingClears[k].value;
                     pendingClears.erase(pendingClears.begin() + k);
@@ -1443,10 +1530,24 @@ struct Replayer
         if (splitOpen && !memcmp(&want, &lastWant, sizeof want) && !clearColor && !clearDepth)
             perf::C().splits++;
         splitOpen = false, lastWant = want;
-        open = want;
+        open = want, openDepthFmt = wantDepthFmt;
         boundPipe = nullptr, dirtyView = dirtyBlend = true;
         bound = {}; // (a new encoder: nothing bound)
         memset(pushed, 0, sizeof pushed);
+        if (pass && rectsHere)
+            for (size_t k = 0; k < pendingClears.size();)
+            {
+                const PendingClear& pc = pendingClears[k];
+                const int slot = pc.rects.empty() ? -2 : SlotOf(pc.tex, pc.mip, pc.depth);
+                if (slot == -2)
+                {
+                    k++;
+                    continue;
+                }
+                const float kc[4] = { pc.depth ? pc.value : pc.color.r, pc.color.g, pc.color.b, pc.color.a };
+                DrawRectClear(pc.rects.data(), pc.rects.size(), slot, kc);
+                pendingClears.erase(pendingClears.begin() + k);
+            }
         return pass != nullptr;
     }
 
@@ -1721,7 +1822,70 @@ struct Replayer
 
     // full clears not yet done (Clear): each the load of the next pass that has its target, or a pass of its own before
     // anything else reads or copies it. GT4_SDL_DEFER_CLEARS=0: a pass of its own at once, as before.
-    struct PendingClear { SDL_GPUTexture* tex; UINT mip; bool depth; SDL_FColor color; float value; };
+    struct PendingClear
+    {
+        SDL_GPUTexture* tex; UINT mip; bool depth; SDL_FColor color; float value;
+        std::vector<D3D12_RECT> rects = {}; // a rect clear (drawn, not a load); empty: the whole target
+        SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+        UINT w = 0, h = 0; // the target's size at mip
+    };
+    SDL_GPUTextureFormat openDepthFmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    // GT4_SDL_FOLD_RECTS=0: rect clears in a pass of their own each, as before (a whole target loaded and stored
+    // to clear a rectangle of it: about a third of a native race picture's passes)
+    static bool FoldRects() { static const bool on = !getenv("GT4_SDL_FOLD_RECTS") || atoi(getenv("GT4_SDL_FOLD_RECTS")) != 0; return on; }
+    // the open pass's slot holding tex at mip (-1: the depth, -2: not in it)
+    int SlotOf(SDL_GPUTexture* tex, UINT mip, bool depth) const
+    {
+        if (depth)
+            return open.depth == tex ? -1 : -2;
+        for (UINT i = 0; i < open.n; i++)
+            if (open.color[i] == tex && open.mip[i] == mip)
+                return int(i);
+        return -2;
+    }
+    bool OpenFoldable() const
+    {
+        for (UINT i = 0; i < open.n; i++)
+            if (!ClearFoldable(open.fmt[i]))
+                return false;
+        return true;
+    }
+    // a rect clear drawn in the open pass (slot from SlotOf); the next draw binds its own state again
+    void DrawRectClear(const D3D12_RECT* rects, size_t nr, int slot, const float k[4])
+    {
+        SDL_GPUGraphicsPipeline* p = LayoutClearPipe(open.fmt, open.n, open.depth ? openDepthFmt : SDL_GPU_TEXTUREFORMAT_INVALID, slot);
+        if (!p)
+            return;
+        SDL_BindGPUGraphicsPipeline(pass, p);
+        SDL_GPUViewport vp{ 0, 0, float(open.w), float(open.h), 0, 1 };
+        SDL_SetGPUViewport(pass, &vp);
+        SDL_PushGPUFragmentUniformData(cb, 0, k, 16);
+        for (size_t i = 0; i < nr; i++)
+        {
+            const D3D12_RECT& r = rects[i];
+            const long x0 = std::clamp<long>(r.left, 0, long(open.w)), y0 = std::clamp<long>(r.top, 0, long(open.h));
+            const long x1 = std::clamp<long>(r.right, x0, long(open.w)), y1 = std::clamp<long>(r.bottom, y0, long(open.h));
+            if (x1 <= x0 || y1 <= y0)
+                continue;
+            SDL_Rect sr{ int(x0), int(y0), int(x1 - x0), int(y1 - y0) };
+            SDL_SetGPUScissor(pass, &sr);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+        boundPipe = nullptr, dirtyView = true;
+        pushed[1][0] = 0;
+        perf::C().clearsFolded++;
+    }
+    // every rect lies inside the open pass's area (clamped to the target's own size first)
+    static bool RectsFit(const PendingClear& pc, UINT w, UINT h)
+    {
+        for (const D3D12_RECT& r : pc.rects)
+        {
+            const long x1 = std::min<long>(r.right, long(pc.w)), y1 = std::min<long>(r.bottom, long(pc.h));
+            if ((x1 > r.left && x1 > long(w)) || (y1 > r.top && y1 > long(h)))
+                return false;
+        }
+        return true;
+    }
     std::vector<PendingClear> pendingClears;
     static bool DeferClears() { static const bool on = !getenv("GT4_SDL_DEFER_CLEARS") || atoi(getenv("GT4_SDL_DEFER_CLEARS")) != 0; return on; }
     // t's pending clears (any, when t is null) done now, in passes of their own
@@ -1740,6 +1904,43 @@ struct Replayer
             SDL_GPUColorTargetInfo ct{};
             SDL_GPUDepthStencilTargetInfo dt{};
             SDL_GPURenderPass* rp;
+            if (!pc.rects.empty())
+            {
+                if (pc.depth)
+                {
+                    dt.texture = pc.tex, dt.load_op = SDL_GPU_LOADOP_LOAD, dt.store_op = SDL_GPU_STOREOP_STORE;
+                    dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                    rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
+                }
+                else
+                {
+                    ct.texture = pc.tex, ct.mip_level = pc.mip, ct.load_op = SDL_GPU_LOADOP_LOAD, ct.store_op = SDL_GPU_STOREOP_STORE;
+                    rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
+                }
+                perf::C().passes++;
+                if (!rp)
+                    continue;
+                if (SDL_GPUGraphicsPipeline* p = ClearPipe(pc.fmt, pc.depth))
+                {
+                    SDL_BindGPUGraphicsPipeline(rp, p);
+                    SDL_GPUViewport vp{ 0, 0, float(pc.w), float(pc.h), 0, 1 };
+                    SDL_SetGPUViewport(rp, &vp);
+                    const float k[4] = { pc.depth ? pc.value : pc.color.r, pc.color.g, pc.color.b, pc.color.a };
+                    SDL_PushGPUFragmentUniformData(cb, 0, k, sizeof k);
+                    for (const D3D12_RECT& r : pc.rects)
+                    {
+                        const long x0 = std::clamp<long>(r.left, 0, long(pc.w)), y0 = std::clamp<long>(r.top, 0, long(pc.h));
+                        const long x1 = std::clamp<long>(r.right, x0, long(pc.w)), y1 = std::clamp<long>(r.bottom, y0, long(pc.h));
+                        if (x1 <= x0 || y1 <= y0)
+                            continue;
+                        SDL_Rect sr{ int(x0), int(y0), int(x1 - x0), int(y1 - y0) };
+                        SDL_SetGPUScissor(rp, &sr);
+                        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+                    }
+                }
+                SDL_EndGPURenderPass(rp);
+                continue;
+            }
             if (pc.depth)
             {
                 dt.texture = pc.tex, dt.clear_depth = pc.value, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
@@ -1974,6 +2175,7 @@ struct Replayer
                 if (in)
                     ClosePass(), open = {};
             }
+            std::erase_if(pendingClears, [&](const PendingClear& pc) { return !pc.rects.empty() && pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth; });
             for (PendingClear& pc : pendingClears)
                 if (pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth)
                 {
@@ -1981,6 +2183,31 @@ struct Replayer
                     return;
                 }
             pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth });
+            return;
+        }
+        // rectangles: drawn in the open pass when it has the target, else left pending for the next pass that has it
+        if (DeferClears() && FoldRects())
+        {
+            const UINT mip = depth ? 0 : v->mip;
+            const float k[4] = { depth ? c.clear.depth : c.clear.color[0], c.clear.color[1], c.clear.color[2], c.clear.color[3] };
+            const int slot = pass ? SlotOf(v->res->tex, mip, depth) : -2;
+            const bool queued = std::any_of(pendingClears.begin(), pendingClears.end(), [&](const PendingClear& pc) { return pc.tex == v->res->tex; });
+            if (slot != -2 && !queued && OpenFoldable())
+            {
+                PendingClear probe{ v->res->tex, mip, depth, {}, 0.0f, std::vector<D3D12_RECT>(l.rects.begin() + c.clear.at, l.rects.begin() + c.clear.at + c.clear.rects),
+                                    v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) };
+                if (RectsFit(probe, open.w, open.h))
+                {
+                    DrawRectClear(&l.rects[c.clear.at], c.clear.rects, slot, k);
+                    return;
+                }
+            }
+            if (slot != -2)
+                ClosePass(), open = {}; // (what was drawn before the clear is stored as it was)
+            const SDL_FColor col{ c.clear.color[0], c.clear.color[1], c.clear.color[2], c.clear.color[3] };
+            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth,
+                                      std::vector<D3D12_RECT>(l.rects.begin() + c.clear.at, l.rects.begin() + c.clear.at + c.clear.rects),
+                                      v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) });
             return;
         }
         // rectangles: a pass over the view alone, a draw of the clear colour (or depth) scissored to each
