@@ -396,38 +396,67 @@ $("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
 // ---- the Spec II Evo tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
 
 const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
-function evoRows() {
-  const box = $("evo-features")
-  if (box.childElementCount) return
-  let group = ""
-  for (const f of EVO_FEATURES) {
-    if (f.group !== group) { group = f.group; box.append(el("div", "sub-head", group)) }
-    const row = el("div", "toggle-row")
-    if (f.about) row.dataset.tip = f.about
-    const text = el("div")
-    text.append(el("div", "toggle-title", f.name))
-    if (f.about) text.append(el("div", "toggle-sub", f.about))
-    const sw = el("button", "switch")
-    sw.setAttribute("role", "switch")
-    sw.dataset.evo = f.key
-    sw.onclick = () => {
-      const off = evoOffSet(state.settings)
-      if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
-      change({ evoOff: [...off].join(",") })
-    }
-    row.append(text, sw)
-    box.append(row)
+// a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
+function evoRow(f, full) {
+  const row = el("div", "toggle-row evo-row")
+  if (f.about) row.dataset.tip = f.about
+  const text = el("div")
+  text.append(el("div", "toggle-title", f.name))
+  if (full && f.about) text.append(el("div", "toggle-sub", f.about))
+  const sw = el("button", "switch")
+  sw.setAttribute("role", "switch")
+  sw.dataset.evo = f.key
+  sw.onclick = () => {
+    const off = evoOffSet(state.settings)
+    if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
+    change({ evoOff: [...off].join(",") })
   }
+  row.append(text, sw)
+  return row
+}
+// the groups, each with its own On and Off
+function evoGroups(box, full) {
+  if (box.childElementCount) return
+  for (const group of [...new Set(EVO_FEATURES.map((f) => f.group))]) {
+    const keys = EVO_FEATURES.filter((f) => f.group === group)
+    const sec = el("div", "evo-group")
+    const head = el("div", "evo-group-head")
+    head.append(el("span", "", group))
+    for (const [label, on] of [["On", true], ["Off", false]]) {
+      const b = el("button", "link-button", label)
+      b.dataset.evoGroup = group
+      b.onclick = () => {
+        const off = evoOffSet(state.settings)
+        for (const f of keys) if (on) off.delete(f.key); else off.add(f.key)
+        change({ evoOff: [...off].join(",") })
+      }
+      head.append(b)
+    }
+    const rows = el("div", full ? "evo-rows" : "evo-rows two")
+    for (const f of keys) rows.append(evoRow(f, full))
+    sec.append(head, rows)
+    box.append(sec)
+  }
+}
+function evoRows() {
+  evoGroups($("evo-features"), false)
+  evoGroups($("evo-pop-features"), true)
 }
 function renderEvo(set) {
   evoRows()
   const off = evoOffSet(set)
-  for (const sw of $("evo-features").querySelectorAll("[data-evo]")) {
+  for (const sw of document.querySelectorAll("[data-evo]")) {
     sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
     sw.disabled = !set.vspec
   }
   $("evo-features-off").hidden = set.vspec
-  $("evo-all-on").disabled = $("evo-all-off").disabled = !set.vspec
+  $("evo-pop-off").hidden = set.vspec
+  for (const b of [$("evo-all-on"), $("evo-all-off"), $("evo-pop-all-on"), $("evo-pop-all-off"), ...document.querySelectorAll("[data-evo-group]")]) b.disabled = !set.vspec
+  // a group whose features are all on (or all off) has nothing for that button to do
+  for (const b of document.querySelectorAll("[data-evo-group]")) {
+    const keys = EVO_FEATURES.filter((f) => f.group === b.dataset.evoGroup).map((f) => f.key)
+    if (set.vspec) b.disabled = b.textContent === "On" ? keys.every((k) => !off.has(k)) : keys.every((k) => off.has(k))
+  }
   const image = !!(spec && spec.disc)
   $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
   $("useSpecIIImage").disabled = !set.vspec || !image
@@ -437,8 +466,11 @@ function renderEvo(set) {
   }
   $("evo-image-sub").textContent = !set.vspec ? "Turn Spec II Evo on first" : image ? `Reads ${spec.discName}` : "Make or choose a Spec II 1.10 disc image below first"
 }
-$("evo-all-on").onclick = () => change({ evoOff: "" })
-$("evo-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
+$("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
+$("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
+$("evo-pop").onclick = () => { $("evo-modal").hidden = false }
+$("evo-modal-close").onclick = () => { $("evo-modal").hidden = true }
+$("evo-modal").onclick = (e) => { if (e.target === $("evo-modal")) $("evo-modal").hidden = true }
 
 // the randomizer's seed: typed, or eight letters and digits that are hard to mix up
 function newSeed() {
@@ -1016,7 +1048,7 @@ $("about").addEventListener("click", (e) => {
   if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
   if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
 })
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true } })
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true; $("evo-modal").hidden = true } })
 
 // (once every script is in: wheelmap.js, after this one, has the Wheel tab's wheelTab)
 document.addEventListener("DOMContentLoaded", () => {
