@@ -1669,6 +1669,12 @@ extern "C" const char* gt4_vspec_about(const char* label, int lines)
 
 // Car names: GT4's have runs of spaces ("3000GT    SL"), years and codes without one ("(J)`95"), the maker twice
 // ("Mazda Mazda6"), and a few slips. The year keeps its `, which the game looks for.
+// the open model type GT Mode's scripts see: Spec II's cars whose roof is always down (its MX-5) count as convertibles, so the
+// halls take them (GT4 keeps its own always-open cars out of events); the race still loads their open model
+extern "C" int gt4_vspec_open_type(const char* label, int type)
+{
+    return type == 2 && label && hal::VspecOn() && hal::SpecIIOn() && SpecIICar(label) ? 1 : type;
+}
 extern "C" const char* gt4_vspec_car_name(const char* name)
 {
     if (!name || !*name || !hal::VspecOn())
