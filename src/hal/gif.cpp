@@ -342,7 +342,7 @@ DWORD WINAPI GsThread(void*)
     if (getenv("GT4_ARCH_OPT"))
         Log("arch-opt: VIF %d, borrow %d, state %d, geometry %d, deps %d, sched %d, workers %d, wake %d, eewait %d, pace %d",
             hal::arch::Enabled("GT4_ARCH_VIF"), hal::arch::Enabled("GT4_ARCH_BORROW"),
-            hal::arch::Enabled("GT4_ARCH_STATE"), hal::arch::Enabled("GT4_ARCH_GEOMETRY"),
+            hal::arch::Enabled("GT4_ARCH_STATE"), hal::arch::Explicit("GT4_ARCH_GEOMETRY"),
             hal::arch::Enabled("GT4_ARCH_DEPS"), hal::arch::Enabled("GT4_ARCH_SCHED"),
             hal::arch::Enabled("GT4_ARCH_WORKERS"), hal::arch::Enabled("GT4_ARCH_WAKE"),
             hal::arch::Enabled("GT4_ARCH_EEWAIT"), hal::arch::Enabled("GT4_ARCH_PACE"));

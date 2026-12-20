@@ -100,4 +100,12 @@ int main()
     mem[128 * 16 + 15] = 0;
     call.pre = 1;
     assert(!saved.Matches(mem, call));
+
+    // LightRows matches shape_math.inl's constant rows for every lighting routine 0..14.
+    assert(native::LightRows(0) == 0);
+    assert(native::LightRows(1) == 9 && native::LightRows(2) == 9 && native::LightRows(3) == 9 && native::LightRows(4) == 9);
+    assert(native::LightRows(5) == 5 && native::LightRows(8) == 5 && native::LightRows(14) == 5);
+    assert(native::LightRows(6) == 6 && native::LightRows(9) == 6);
+    assert(native::LightRows(7) == 3 && native::LightRows(10) == 1);
+    assert(native::LightRows(11) == 16 && native::LightRows(12) == 16 && native::LightRows(13) == 16);
 }

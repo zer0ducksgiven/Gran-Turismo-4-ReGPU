@@ -12,6 +12,13 @@ inline bool Enabled(const char* overrideName)
     return value && atoi(value) == 1;
 }
 
+// Opt in only when explicitly requested by name (not inherited from GT4_ARCH_OPT).
+inline bool Explicit(const char* overrideName)
+{
+    const char* value = getenv(overrideName);
+    return value && atoi(value) == 1;
+}
+
 // Unknown topology keeps the normal policy. An explicit wait or worker
 // setting takes precedence at each call site.
 struct Policy
