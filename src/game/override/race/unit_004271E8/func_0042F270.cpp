@@ -1,7 +1,7 @@
 #include "mod_events.h"
 // Name pointer and full64 key are independently traced through 00443E00.
 // Existing void metadata for this mutator and queue helper remains unasserted.
-struct Packet{unsigned char kind,a,b;int value;long data;};
+struct Packet{unsigned char kind,a,b;int value;long long data;}; /* GT4 port: the id whole (a long left its top half unwritten: MCalendar__getEvent) */
 extern "C" long long func_00447C50(const char*);
 extern "C" void func_0042F0E0(void*,Packet*);
 extern "C" void func_0042F448(void*,void*,int,unsigned char,unsigned char,int);
