@@ -24,6 +24,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
+#include <thread>
 #include <cmath>
 #include <chrono>
 #include <regex>
@@ -35,6 +37,7 @@
 extern "C" void* objc_getClass(const char*);
 extern "C" void* sel_registerName(const char*);
 extern "C" void objc_msgSend(void);
+bool RaceRunning(); // (hal/iop_pad.cpp)
 #include "host/settings.h"
 #include "platform/macos/d3d12_sdl.h"
 
@@ -3011,10 +3014,151 @@ void SetView(D3D12_CPU_DESCRIPTOR_HANDLE at, ID3D12Resource* r)
     *ViewAt(at.ptr) = { static_cast<Resource*>(r), r ? static_cast<Resource*>(r)->desc.Format : DXGI_FORMAT_UNKNOWN, 0 };
 }
 
+// Present thread (vsync off; GT4_SDL_PRESENT_THREAD=0 turns it off, =1 forces it with vsync on).
+// Getting a window texture (CAMetalLayer nextDrawable) waits until the GPU has finished the frame before,
+// so the render thread sat ~5 ms a picture while the GPU worked, and the processor and GPU took turns
+// (races stopped near 112 fps at any scale). Now the picture is copied into one of three textures of our
+// own on the frame's queue, and this thread waits for the window texture and draws the newest copy into
+// it: the render thread goes straight on to the next frame. A copy not yet drawn is replaced by a newer one.
+namespace pt
+{
+struct Slot
+{
+    SDL_GPUTexture* tex = nullptr;
+    Uint32 w = 0, h = 0;
+};
+Slot g_slots[3];
+int g_pending = -1, g_busy = -1; // slot waiting for the thread; slot the thread is drawing
+SDL_Window* g_window = nullptr;
+bool g_working = false;
+std::mutex g_m;
+std::condition_variable g_cv;
+
+bool On()
+{
+    static const int on = [] {
+        const char* e = getenv("GT4_SDL_PRESENT_THREAD");
+        if (e && *e)
+            return atoi(e) != 0 ? 1 : 0;
+        return GetSettings().vsync ? 0 : 1;
+    }();
+    return on != 0;
+}
+
+void Run()
+{
+    for (;;)
+    {
+        int k;
+        SDL_Window* window;
+        {
+            std::unique_lock lk(g_m);
+            g_cv.wait(lk, [] { return g_pending >= 0; });
+            k = g_pending, g_pending = -1, g_busy = k, g_working = true;
+            window = g_window;
+        }
+        SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev);
+        if (cb)
+        {
+            SDL_GPUTexture* swap = nullptr;
+            Uint32 w = 0, h = 0;
+            {
+                perf::Timer t(perf::C().acquireNs);
+                if (!SDL_WaitAndAcquireGPUSwapchainTexture(cb, window, &swap, &w, &h))
+                    swap = nullptr;
+            }
+            if (swap)
+            {
+                SDL_GPUBlitInfo bi{};
+                bi.source = { g_slots[k].tex, 0, 0, 0, 0, g_slots[k].w, g_slots[k].h };
+                bi.destination = { swap, 0, 0, 0, 0, w, h };
+                bi.load_op = SDL_GPU_LOADOP_DONT_CARE;
+                bi.filter = SDL_GPU_FILTER_LINEAR;
+                SDL_BlitGPUTexture(cb, &bi);
+            }
+            SDL_SubmitGPUCommandBuffer(cb);
+        }
+        {
+            std::lock_guard lk(g_m);
+            g_busy = -1, g_working = false;
+        }
+        g_cv.notify_all();
+    }
+}
+
+// the frame's picture copied into a free slot and handed to the thread
+bool Hand(SDL_Window* window, Resource* p)
+{
+    static std::once_flag started;
+    std::call_once(started, [] { std::thread(Run).detach(); });
+    if (!p || !p->tex)
+        return false;
+    int k;
+    {
+        std::lock_guard lk(g_m);
+        k = 0;
+        while (k == g_pending || k == g_busy)
+            k++;
+    }
+    Slot& sl = g_slots[k];
+    const Uint32 w = Uint32(p->desc.Width), h = p->desc.Height;
+    if (!sl.tex || sl.w != w || sl.h != h)
+    {
+        if (sl.tex)
+            SDL_ReleaseGPUTexture(g_dev, sl.tex);
+        SDL_GPUTextureCreateInfo ti{};
+        ti.type = SDL_GPU_TEXTURETYPE_2D, ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ti.width = w, ti.height = h, ti.layer_count_or_depth = ti.num_levels = 1;
+        sl.tex = SDL_CreateGPUTexture(g_dev, &ti), sl.w = w, sl.h = h;
+        if (!sl.tex)
+            return false;
+    }
+    SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev);
+    if (!cb)
+        return false;
+    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUTextureLocation from{ p->tex, 0, 0, 0, 0, 0 }, to{ sl.tex, 0, 0, 0, 0, 0 };
+    SDL_CopyGPUTextureToTexture(cp, &from, &to, w, h, 1, false);
+    SDL_EndGPUCopyPass(cp);
+    auto s = std::make_shared<Submitted>();
+    s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
+    g_lastSubmit = s;
+    {
+        std::lock_guard lk(g_m);
+        g_pending = k, g_window = window; // a copy still waiting is dropped for this newer one
+    }
+    g_cv.notify_all();
+    return true;
+}
+
+void Drain()
+{
+    std::unique_lock lk(g_m);
+    g_cv.wait(lk, [] { return g_pending < 0 && !g_working; });
+}
+}
+
 // the picture to the window: a command buffer of its own after the frame's, the swapchain texture filled
-// by a blit (scaled to fit), then sent
+// by a blit (scaled to fit), then sent. Races go through the present thread; menus (paced at 60 by the
+// game, nothing to gain) present here as before, once the thread has finished.
 bool Present(SDL_Window* window, ID3D12Resource* picture)
 {
+    const bool threaded = pt::On() && (RaceRunning() || getenv("GT4_SDL_PRESENT_THREAD"));
+    if (pt::On() && !threaded)
+        pt::Drain();
+    if (threaded)
+    {
+        perf::C().presents++, perf::g_frame++;
+        perf::Gap();
+        perf::Tick();
+        const bool ok = pt::Hand(window, static_cast<Resource*>(picture));
+        if (ok)
+            g_presentsMade++;
+        if (perf::On())
+            perf::g_presentEnd = perf::Now(), perf::g_firstCmd = 0;
+        return ok;
+    }
+
     SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev);
     if (!cb)
         return false;
@@ -3054,6 +3198,8 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
 
 void WaitIdle()
 {
+    if (g_dev && pt::On())
+        pt::Drain();
     if (g_dev)
         SDL_WaitForGPUIdle(g_dev);
 }

@@ -460,3 +460,17 @@ Left, at native scale: the GPU (swapchain waits 5-10 ms a picture). ~28 render p
   - `GT4_SDL_DRAWABLES=2` (CAMetalLayer maximumDrawableCount, objc runtime from d3d12_sdl.cpp): another ~8 ms off
     with vsync on, but double buffering halves the rate when the GPU misses a refresh, so it stays opt-in.
 - presentedTime reads 0 while the Mac's screen is locked: check `ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked`.
+
+## Perf pass 5: present thread (2026-12-20)
+- Uncapped races stopped near 112 fps at every render scale. `SDL_WaitAndAcquireGPUSwapchainTexture` spent
+  ~5.3 ms a picture in `[CAMetalLayer nextDrawable]` (SDL's own fence wait was 0), which only returns once the
+  GPU has finished the frame before; the GPU idled while the render thread replayed the next frame, so the
+  two took turns (8.9 ms = ~3.5 CPU + ~5.3 GPU). Found with timers added to a test SDL build.
+- Fix (`d3d12_sdl.cpp`, `pt::`): in races with vsync off, the picture is copied into one of three textures
+  on the frame's queue and a present thread waits for the drawable and blits the newest copy (an older copy
+  not yet drawn is dropped). Menus present on the render thread as before (after `pt::Drain`).
+  `GT4_SDL_PRESENT_THREAD=0` turns it off, `=1` forces it everywhere, vsync on is unchanged.
+- Tsukuba, 6 cars, uncapped: scale 1 114 -> 237 fps, scale 2 111 -> 219, native 112 -> 114 (GPU-bound there).
+- Night race (Route 5 Club, 16 cars, native, normal 60 cap), fps per 5 s: before 65/56/59/33/43/49/59/61,
+  now 69/59/53/39/58/64/59/61. Showroom native unchanged (~58-60).
+- Not checked on screen: the Mac was locked, so these count pictures sent, not shown.
