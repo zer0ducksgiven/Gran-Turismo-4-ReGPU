@@ -36,6 +36,22 @@ bash tests/automation/run_all.sh --unit-only
 python3 tests/automation/test_e2e_automation.py TestRaceAutomationE2E.test_05_custom_spline_following -v
 ```
 
+### Regression tests (GT Mode journeys)
+
+`tests/regression/` plays player journeys through GT Mode with the pad (buy a used car, race the Sunday Cup,
+the prize screen, back to the map) on the original game, Z-tune and Z-tune with Spec II, each with a new and
+an existing save; the 0.9.1 and 0.9.2 hotfixes each have one. Every feature and fix adds or extends one:
+see `tests/regression/README.md` and `AGENTS.md`.
+
+```bash
+python3 -m unittest discover -s tests/regression -v   # every test, six scenarios each, ~30 minutes
+python3 tests/regression/test_sunday_cup.py -v        # one test's six scenarios, ~10 minutes
+```
+
+`GT4Instance.launch()` takes `ini_extra=[...]` (more `gt4.ini` lines, e.g. `"vspec = true"`) and
+`extra_env={...}` (a `None` value removes a variable the game would inherit, e.g. `GT4_SPECII_IMAGE`);
+`GT4_EXE` picks the `gt4pc.exe`.
+
 ### Spawn & control a race from Python (`tools/gt4_auto.py`)
 
 ```python
