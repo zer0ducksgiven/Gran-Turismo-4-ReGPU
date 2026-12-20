@@ -16,6 +16,7 @@
     </div>
     <nav class="tabs" id="tabs">
       <button data-tab="play" class="on">Play</button>
+      <button data-tab="evo">Spec II Evo</button>
       <button data-tab="specii" id="tab-specii" hidden>Spec II</button>
       <button data-tab="saves">Saves</button>
       <button data-tab="graphics">Graphics</button>
@@ -61,7 +62,79 @@
   <main class="page grid2" id="page-specii" hidden>
     <section class="panel hero">
       <div class="panel-head"><h2>Spec II (legacy)</h2></div>
-      <p class="warn-note">Legacy: no longer supported. Spec II Evo, on the Enhancements page, replaces it. Hide this tab under Settings, Legacy.</p>
+      <p class="warn-note">Legacy: no longer supported. Spec II Evo, on its own tab, replaces it. Hide this tab under Settings, Legacy.</p>
+      <p class="hint">The Spec II disc image is made or chosen on the Spec II Evo tab, under Spec II content.</p>
+    </section>
+
+    <section class="panel launch-panel">
+      <div class="panel-head"><h2>Ready</h2></div>
+      <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, "Spec II" on the Saves page, tagged Spec II there beside your GT4 cards.</p>
+      <div class="checklist" id="sp-checklist"></div>
+      <div class="launch-box">
+        <button class="launch" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button>
+        <div class="status" id="sp-status"></div>
+      </div>
+      <div class="buttons-col">
+        <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini and gt4.log. Its memory card is with GT4's (Saves page).">Open Spec II folder</button>
+        <button class="ghost" id="sp-log" data-tip="Spec II's gt4.log, from the last time it ran: send it with bug reports about Spec II.">Open Spec II gt4.log</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- GRAPHICS -->
+  <!-- SPEC II EVO: Spec II remade, and more (src/hal/vspec_features.h); every feature its own switch -->
+  <main class="page grid3 flow evo-page" id="page-evo" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Spec II Evo</h2></div>
+      <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
+        <div><div class="toggle-title">Spec II Evo</div><div class="toggle-sub">Spec II remade, and more: new rules, cars and events for GT Mode</div></div>
+        <button class="switch" id="vspec" role="switch"></button>
+      </div>
+      <div class="sub-head">Randomizer</div>
+      <div class="toggle-row" data-tip="The cars that GT Mode events give are dealt out again. Every prize car can still be won, at another event. Licences and missions keep theirs. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
+        <div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Events give each other's prize cars</div></div>
+        <button class="switch" id="randomPrizes" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="GT Mode events and championships race on other tracks, with the laps changed so that each race stays about as long. Endurance races, special conditions, licences and missions keep their tracks. In the game, the Options screen (ReGPU, Enhancements, Event tracks) turns it on and off too.">
+        <div><div class="toggle-title">Event tracks</div><div class="toggle-sub">Events race on other tracks, about as long as before</div></div>
+        <button class="switch" id="randomTracks" role="switch"></button>
+      </div>
+      <div class="field" id="seed-field" data-tip="Any word, name or number, up to 32 characters. Capital letters don't matter. It has nothing to do with your profile name or your save.">
+        <span>Seed</span>
+        <div class="seed-row">
+          <input id="randomSeed" maxlength="32" spellcheck="false" autocomplete="off" aria-label="Seed">
+          <button class="ghost" id="seed-new">New seed</button>
+        </div>
+      </div>
+      <p class="hint" id="random-off">Turn Spec II Evo on to use the randomizer.</p>
+      <p class="hint" id="seed-hint">The same seed always gives the same prize cars and tracks, so you can share it or use it again. A new seed changes every event, but what you've already won stays yours. Takes effect the next time the game starts.</p>
+    </section>
+
+    <section class="panel evo-features-panel">
+      <div class="panel-head"><h2>Features</h2>
+        <div class="head-buttons"><button class="ghost small" id="evo-all-on">All on</button><button class="ghost small" id="evo-all-off">All off</button></div>
+      </div>
+      <p class="hint" id="evo-features-off">Turn Spec II Evo on to choose its features.</p>
+      <div id="evo-features"></div>
+      <p class="hint">Each takes effect the next time the game starts. Your save works with any of them on or off.</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Spec II content</h2></div>
+      <p class="hint">What Spec II has that we can't ship: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. With Spec II Evo on.</p>
+      <div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image below while it runs. Off: Spec II Evo without them. Takes effect the next time the game starts.">
+        <div><div class="toggle-title">Use my Spec II disc image</div><div class="toggle-sub" id="evo-image-sub">Needs a checked Spec II 1.10 disc image</div></div>
+        <button class="switch" id="useSpecIIImage" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="642 of the disc's cars take the engine sound Spec II gives them. Off: the disc's own sounds.">
+        <div><div class="toggle-title">Spec II's engine sounds</div><div class="toggle-sub">From your image</div></div>
+        <button class="switch" id="specIISounds" role="switch"></button>
+      </div>
+      <div class="toggle-row" data-tip="208 of GT4's own races take the cars, laps and rules Spec II gave them. Off: GT4's own events, with Spec II's new events beside them.">
+        <div><div class="toggle-title">GT4's events as Spec II changed them</div><div class="toggle-sub">From your image</div></div>
+        <button class="switch" id="specIIEventChanges" role="switch"></button>
+      </div>
+      <div class="sub-head">Disc image</div>
       <p class="hint">Gran Turismo 4 Spec II is a fan mod of the GT4 Online beta by its own team. Nothing from the beta or from Spec II comes with the port: the launcher makes the Spec II disc image from two files of yours, your GT4 Online Public Beta disc image and the Spec II 1.10 download.</p>
       <div id="sp-make" style="margin-bottom: 18px">
         <div class="field" data-tip="Your GT4 Online Public Beta disc (NTSC-U, SCUS-97436) as an .iso: the plain disc, not a pre-modded build. It's read to check it and to make the Spec II image; it's never changed.">
@@ -95,23 +168,8 @@
       <div class="progress" id="sp-progress"><div class="bar"></div></div>
       <div class="status" id="sp-progress-text"></div>
     </section>
-
-    <section class="panel launch-panel">
-      <div class="panel-head"><h2>Ready</h2></div>
-      <p class="hint">Spec II uses your Graphics, Enhancements and Wheel settings. Its saves are on its own memory card, "Spec II" on the Saves page, tagged Spec II there beside your GT4 cards.</p>
-      <div class="checklist" id="sp-checklist"></div>
-      <div class="launch-box">
-        <button class="launch" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button>
-        <div class="status" id="sp-status"></div>
-      </div>
-      <div class="buttons-col">
-        <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini and gt4.log. Its memory card is with GT4's (Saves page).">Open Spec II folder</button>
-        <button class="ghost" id="sp-log" data-tip="Spec II's gt4.log, from the last time it ran: send it with bug reports about Spec II.">Open Spec II gt4.log</button>
-      </div>
-    </section>
   </main>
 
-  <!-- GRAPHICS -->
   <main class="page grid3" id="page-graphics" hidden>
     <section class="panel">
       <div class="panel-head"><h2>Display</h2></div>
@@ -376,7 +434,6 @@
     <nav class="enh-nav" id="enh-nav">
       <button class="item pick on" data-enh="display"><span class="main"><span class="title">Race display</span><span class="meta">Sharp UI, race gauge</span></span></button>
       <button class="item pick" data-enh="racing"><span class="main"><span class="title">Racing</span><span class="meta">Cameras, starts, aids, grid</span></span></button>
-      <button class="item pick" data-enh="vspec"><span class="main"><span class="title">Spec II Evo</span><span class="meta">New GT Mode rules, randomizer</span></span></button>
       <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI and mp3 songs</span></span></button>
       <button class="item pick" data-enh="controller"><span class="main"><span class="title">Controller</span><span class="meta">Triggers, showroom, deadzones</span></span></button>
       <p class="hint">Changes take effect the next time the game starts. Point at a setting to read more about it.</p>
@@ -425,31 +482,6 @@
           <select id="lapMultiplier" aria-label="Career race laps"></select>
         </div>
         <p class="hint">You always start last, so a bigger grid is a harder race. More laps give you more time to work up from the back.</p>
-      </section>
-      <section class="panel" data-enh="vspec" hidden>
-        <div class="panel-head"><h2>Spec II Evo</h2></div>
-        <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
-          <div><div class="toggle-title">Spec II Evo</div><div class="toggle-sub">Spec II remade, and more: new rules, cars and events for GT Mode</div></div>
-          <button class="switch" id="vspec" role="switch"></button>
-        </div>
-        <div class="sub-head">Randomizer</div>
-        <div class="toggle-row" data-tip="The cars that GT Mode events give are dealt out again. Every prize car can still be won, at another event. Licences and missions keep theirs. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
-          <div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Events give each other's prize cars</div></div>
-          <button class="switch" id="randomPrizes" role="switch"></button>
-        </div>
-        <div class="toggle-row" data-tip="GT Mode events and championships race on other tracks, with the laps changed so that each race stays about as long. Endurance races, special conditions, licences and missions keep their tracks. In the game, the Options screen (ReGPU, Enhancements, Event tracks) turns it on and off too.">
-          <div><div class="toggle-title">Event tracks</div><div class="toggle-sub">Events race on other tracks, about as long as before</div></div>
-          <button class="switch" id="randomTracks" role="switch"></button>
-        </div>
-        <div class="field" id="seed-field" data-tip="Any word, name or number, up to 32 characters. Capital letters don't matter. It has nothing to do with your profile name or your save.">
-          <span>Seed</span>
-          <div class="seed-row">
-            <input id="randomSeed" maxlength="32" spellcheck="false" autocomplete="off" aria-label="Seed">
-            <button class="ghost" id="seed-new">New seed</button>
-          </div>
-        </div>
-        <p class="hint" id="random-off">Turn Spec II Evo on to use the randomizer.</p>
-        <p class="hint" id="seed-hint">The same seed always gives the same prize cars and tracks, so you can share it or use it again. A new seed changes every event, but what you've already won stays yours. Takes effect the next time the game starts.</p>
       </section>
       <section class="panel" data-enh="sound" hidden>
         <div class="panel-head"><h2>Sound</h2></div>
@@ -787,6 +819,7 @@
   <script src="icon_model.js"></script>
   <script src="mark.js"></script>
   <script src="host.js"></script>
+  <script src="evo_features.js"></script>
   <script src="app.js"></script>
   <script src="triple.js"></script>
   <script src="wheelmap.js"></script>

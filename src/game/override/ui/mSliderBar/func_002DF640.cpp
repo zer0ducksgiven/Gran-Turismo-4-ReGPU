@@ -17,7 +17,7 @@ static int slider_jump(Slider *self, int up) {
 extern "C" int func_002DF640(Slider *self, void *arg, Event *ev) {
  int changed = 0;
  int key = ev->key;
- const int jump = gt4_vspec_on();
+ const int jump = gt4_vspec_feature("l1r1_jump");
  if (jump && (key == 0xFFC8 || key == 0xFF55)) changed = slider_jump(self, 0);
  else if (jump && (key == 0xFFD2 || key == 0xFF56)) changed = slider_jump(self, 1);
  else if (self->vertical == 0) {

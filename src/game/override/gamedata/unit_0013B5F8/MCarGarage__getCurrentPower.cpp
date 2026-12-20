@@ -42,7 +42,7 @@ extern "C" void MCarGarage__getCurrentPower(s32 *arg0, void *arg1) {
     p_s2 = buf1;
     func_0013BDC0(p_s2, arg1); /* (the original passes it on undeclared) */
     f32 power = func_001465D8((struct Obj001465D8 *)*p_s2);
-    if (gt4_vspec_on()) power = func_004729A0(PDISTD__UNIT_MANAGER, power);
+    if (gt4_vspec_feature("power_limits")) power = func_004729A0(PDISTD__UNIT_MANAGER, power);
     func_002FE278(buf0, (s32)(power + 0x1.0p-1f));
     if (arg0 != buf0) {
         newVal = buf0[0];

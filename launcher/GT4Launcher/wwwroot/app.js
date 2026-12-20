@@ -126,14 +126,14 @@ function hideTip() {
 
 // ---- tabs
 
-const PAGES = ["play", "specii", "saves", "graphics", "triple", "vr", "enhancements", "mods", "wheel", "settings", "report", "updates"]
+const PAGES = ["play", "evo", "specii", "saves", "graphics", "triple", "vr", "enhancements", "mods", "wheel", "settings", "report", "updates"]
 $("tabs").onclick = (e) => {
   const b = e.target.closest("button")
   if (!b) return
   for (const t of $("tabs").children) t.classList.toggle("on", t === b)
   for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
   if (b.dataset.tab === "saves") loadSaves()
-  else if (b.dataset.tab === "specii") loadSpecII()
+  else if (b.dataset.tab === "specii" || b.dataset.tab === "evo") loadSpecII()
   else if (b.dataset.tab === "report") loadReport()
   else if (b.dataset.tab === "wheel") { refresh(); wheelTab(true) }
   else refresh()
@@ -212,7 +212,8 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  renderEvo(set)
   $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Spec II Evo replaces it
   if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
@@ -361,7 +362,7 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 $("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
@@ -371,6 +372,53 @@ $("vibrance").oninput = (e) => change({ vibrance: +e.target.value })
 $("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
 $("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
 $("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
+
+// ---- the Spec II Evo tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
+
+const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
+function evoRows() {
+  const box = $("evo-features")
+  if (box.childElementCount) return
+  let group = ""
+  for (const f of EVO_FEATURES) {
+    if (f.group !== group) { group = f.group; box.append(el("div", "sub-head", group)) }
+    const row = el("div", "toggle-row")
+    if (f.about) row.dataset.tip = f.about
+    const text = el("div")
+    text.append(el("div", "toggle-title", f.name))
+    if (f.about) text.append(el("div", "toggle-sub", f.about))
+    const sw = el("button", "switch")
+    sw.setAttribute("role", "switch")
+    sw.dataset.evo = f.key
+    sw.onclick = () => {
+      const off = evoOffSet(state.settings)
+      if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
+      change({ evoOff: [...off].join(",") })
+    }
+    row.append(text, sw)
+    box.append(row)
+  }
+}
+function renderEvo(set) {
+  evoRows()
+  const off = evoOffSet(set)
+  for (const sw of $("evo-features").querySelectorAll("[data-evo]")) {
+    sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
+    sw.disabled = !set.vspec
+  }
+  $("evo-features-off").hidden = set.vspec
+  $("evo-all-on").disabled = $("evo-all-off").disabled = !set.vspec
+  const image = !!(spec && spec.disc)
+  $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
+  $("useSpecIIImage").disabled = !set.vspec || !image
+  for (const k of ["specIISounds", "specIIEventChanges"]) {
+    $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
+    $(k).disabled = !set.vspec || !set.useSpecIIImage || !image
+  }
+  $("evo-image-sub").textContent = !set.vspec ? "Turn Spec II Evo on first" : image ? `Reads ${spec.discName}` : "Make or choose a Spec II 1.10 disc image below first"
+}
+$("evo-all-on").onclick = () => change({ evoOff: "" })
+$("evo-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
 
 // the randomizer's seed: typed, or eight letters and digits that are hard to mix up
 function newSeed() {
@@ -860,6 +908,7 @@ function renderSpecII() {
   // "Spec II started." stays while it runs; a launch error stays until the next try
   if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
   $("sp-log").disabled = !p.log
+  if (state) renderEvo(state.settings)
 }
 function onSpecIIProgress(d) {
   $("sp-progress").querySelector(".bar").style.width = Math.round(d.p * 100) + "%"
@@ -954,5 +1003,5 @@ if (startTab) startTab.click()
 refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
   if (document.hidden || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
-  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
+  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden || !$("page-evo").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
 }, 5000)

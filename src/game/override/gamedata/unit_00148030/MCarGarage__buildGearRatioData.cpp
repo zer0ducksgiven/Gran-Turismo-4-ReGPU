@@ -44,7 +44,7 @@ extern "C" void MCarGarage__buildGearRatioData(void **dst, void *arg1, int count
     *(float *)(v+4)=g; *(float *)(v+8)=x/max; *(float *)(v+12)=f/scale; *(float *)(v+16)=y/max; v+=16;
    } while(n);
   }
-  if(gt4_vspec_on() && initial>0) {
+  if(gt4_vspec_feature("gear_lines") && initial>0) {
    float top=0.0f; int i,k;
    for(i=0;i<initial;i++) if(top<sp.d[i]/scale) top=sp.d[i]/scale;
    for(k=1;k<=9 && k*(100.0f/3.6f/100.0f)<top && out->n+2<=256;k++) {

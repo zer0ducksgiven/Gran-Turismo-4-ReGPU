@@ -72,10 +72,10 @@ extern "C" int mRootWindow__onKeyPress(Obj*self,Context*ctx,Event*event) {
         else if(k==0xFF51||k==0xFF96||k==0xFF53||k==0xFF98) lastAxis=0;
         switch(event->key) {
         case 0xFFC8: case 0xFF55:
-            if(ctx->mode && gt4_vspec_on()) r=jump(self,0,buf);
+            if(ctx->mode && gt4_vspec_feature("l1r1_jump")) r=jump(self,0,buf);
             break;
         case 0xFFD2: case 0xFF56:
-            if(ctx->mode && gt4_vspec_on()) r=jump(self,1,buf);
+            if(ctx->mode && gt4_vspec_feature("l1r1_jump")) r=jump(self,1,buf);
             break;
         case 0xFF0D:
             r=0;

@@ -446,6 +446,7 @@ public static class SpecII
         var s = GameSettings.Load();
         s.Disc = disc;
         s.MemoryCard = own.MemoryCard;
+        s.UseSpecIIImage = false; // (Spec II's exe runs the image itself)
         s.Save(SettingsFile);
         CopyFonts();
         // not on an empty card while the saves are left behind

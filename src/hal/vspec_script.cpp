@@ -4031,74 +4031,75 @@ struct Patch
 {
     const char *file, *what;
     bool (*apply)(std::string& d);
+    const char* feature; // its switch (src/hal/vspec_features.h); "": on with Spec II Evo
 };
 constexpr Patch kPatches[] = {
-    { "projects/gtmode/gtmode.adc", "Extreme Events at International B", ExtremeAtInternationalB },
-    { "projects/gtmode/gtmode.adc", "Endurance events at 20%", EnduranceAt20 },
-    { "projects/gtmode/gtmode.adc", "A question before the Replay Theater", ConfirmTheater },
-    { "projects/gtmode/gtmode.adc", "Garage makers A to Z", MakersAToZ },
-    { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice },
-    { "projects/gtmode/gtmode.adc", "The tip about a new car's tyres", TyreTip },
-    { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit },
-    { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom },
-    { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots },
-    { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek },
-    { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts },
-    { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint },
-    { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints },
-    { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar },
-    { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar },
-    { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents },
-    { "projects/gtmode/gtmode.adc", "Spec II's cylinder rules", CylinderRule },
-    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys },
-    { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys },
-    { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout },
-    { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout },
-    { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop },
-    { "projects/gtmode/gtmode.mproject", "GT Auto's Full Restoration, its button", RestoreLayout },
-    { "projects/gtmode/gtmode.adc", "GT Auto's Full Restoration", Restore },
-    { "projects/gtmode/gtmode.mproject", "To the garage from an event's page, its mark", EventGarageLayout },
-    { "projects/gtmode/gtmode.adc", "To the garage from an event's page", EventGarage },
-    { "projects/gtmode/gtmode.mproject", "A Garage button on events' info windows, its place", EventInfoGarageLayout },
-    { "projects/gtmode/gtmode.adc", "A Garage button on events' info windows", EventInfoGarage },
-    { "projects/gtmode/gtmode.mproject", "This week's sales, Home's line", SalesLayout },
-    { "projects/gtmode/gtmode.adc", "This week's sales at the showrooms", Sales },
-    { "projects/gtmode/gtmode.mproject", "Maker wheels at the Wheel Shop, the pages", WheelLayout },
-    { "projects/gtmode/gtmode.adc", "Maker wheels at the Wheel Shop", WheelShop },
-    { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar },
-    { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom },
-    { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout },
-    { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView },
-    { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet },
-    { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout },
-    { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu },
-    { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout },
-    { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth },
-    { "projects/gtmode/gtmode.mproject", "Championship Builder, its page", ChampLayout },
-    { "projects/gtmode/gtmode.mproject", "Championship Builder, L2/R2 on the course screen", CourseHintLayout },
-    { "projects/gtmode/gtmode.adc", "Championship Builder", Champ },
-    { "projects/gtmode/gtmode.adc", "Championship Builder, its prize car", ChampPrize },
-    { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout },
-    { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes },
-    { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout },
-    { "projects/gtmode/gtmode.adc", "Prize cars in the licence hall", LicensePrizes },
-    { "projects/gtmode/gtmode.mproject", "Prize cars of the missions, their line", MissionPrizesLayout },
-    { "projects/gtmode/gtmode.adc", "Prize cars of the missions", MissionPrizes },
-    { "projects/gtmode/gtmode.mproject", "The next prize car and course in Game Status, their lines", NextPrizesLayout },
-    { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes },
-    { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName },
-    { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts },
-    { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit },
-    { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle },
-    { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle },
-    { "projects/setting/setting.adc", "Power limits as shown", PowerLimit },
-    { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses },
-    { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT },
-    { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden },
-    { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall },
-    { "projects/gtmode/US_carlist.adc", "Spec II's cars at their makers'", SellSpecII },
-    { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes },
-    { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes },
+    { "projects/gtmode/gtmode.adc", "Extreme Events at International B", ExtremeAtInternationalB, "extreme_b" },
+    { "projects/gtmode/gtmode.adc", "Endurance events at 20%", EnduranceAt20, "endurance_20" },
+    { "projects/gtmode/gtmode.adc", "A question before the Replay Theater", ConfirmTheater, "confirm_theater" },
+    { "projects/gtmode/gtmode.adc", "Garage makers A to Z", MakersAToZ, "makers_az" },
+    { "projects/gtmode/gtmode.adc", "Rigidity Refresher at a quarter of the car's value", RefresherPrice, "refresher_price" },
+    { "projects/gtmode/gtmode.adc", "The tip about a new car's tyres", TyreTip, "road_tyres" },
+    { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit, "power_limits" },
+    { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
+    { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
+    { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
+    { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
+    { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
+    { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints, "best_points" },
+    { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar, "any_car_won" },
+    { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar, "prize_car" },
+    { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents, "opponents" },
+    { "projects/gtmode/gtmode.adc", "Spec II's cylinder rules", CylinderRule, "cylinder_rules" },
+    { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys, "garage_columns" },
+    { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys, "garage_columns" },
+    { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout, "home_car" },
+    { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout, "paint_shop" },
+    { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop, "paint_shop" },
+    { "projects/gtmode/gtmode.mproject", "GT Auto's Full Restoration, its button", RestoreLayout, "restoration" },
+    { "projects/gtmode/gtmode.adc", "GT Auto's Full Restoration", Restore, "restoration" },
+    { "projects/gtmode/gtmode.mproject", "To the garage from an event's page, its mark", EventGarageLayout, "event_garage" },
+    { "projects/gtmode/gtmode.adc", "To the garage from an event's page", EventGarage, "event_garage" },
+    { "projects/gtmode/gtmode.mproject", "A Garage button on events' info windows, its place", EventInfoGarageLayout, "event_garage" },
+    { "projects/gtmode/gtmode.adc", "A Garage button on events' info windows", EventInfoGarage, "event_garage" },
+    { "projects/gtmode/gtmode.mproject", "This week's sales, Home's line", SalesLayout, "sales" },
+    { "projects/gtmode/gtmode.adc", "This week's sales at the showrooms", Sales, "sales" },
+    { "projects/gtmode/gtmode.mproject", "Maker wheels at the Wheel Shop, the pages", WheelLayout, "maker_wheels" },
+    { "projects/gtmode/gtmode.adc", "Maker wheels at the Wheel Shop", WheelShop, "maker_wheels" },
+    { "projects/gtmode/gtmode.adc", "Your car's power, weight and engine on the Home page", HomeCar, "home_car" },
+    { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom, "descriptions" },
+    { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout, "descriptions" },
+    { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
+    { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
+    { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
+    { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
+    { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout, "synth" },
+    { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth, "synth" },
+    { "projects/gtmode/gtmode.mproject", "Championship Builder, its page", ChampLayout, "champ" },
+    { "projects/gtmode/gtmode.mproject", "Championship Builder, L2/R2 on the course screen", CourseHintLayout, "champ" },
+    { "projects/gtmode/gtmode.adc", "Championship Builder", Champ, "champ" },
+    { "projects/gtmode/gtmode.adc", "Championship Builder, its prize car", ChampPrize, "champ" },
+    { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout, "licence_times" },
+    { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes, "licence_times" },
+    { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout, "licence_prizes" },
+    { "projects/gtmode/gtmode.adc", "Prize cars in the licence hall", LicensePrizes, "licence_prizes" },
+    { "projects/gtmode/gtmode.mproject", "Prize cars of the missions, their line", MissionPrizesLayout, "licence_prizes" },
+    { "projects/gtmode/gtmode.adc", "Prize cars of the missions", MissionPrizes, "licence_prizes" },
+    { "projects/gtmode/gtmode.mproject", "The next prize car and course in Game Status, their lines", NextPrizesLayout, "next_prizes" },
+    { "projects/gtmode/gtmode.adc", "The next prize car and course in Game Status", NextPrizes, "next_prizes" },
+    { "projects/gtmode/gtmode.adc", "The AWD conversion's name in the tune shop", AwdName, "awd" },
+    { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts, "instant_parts" },
+    { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit, "instant_parts" },
+    { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle, "awd" },
+    { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle, "synth" },
+    { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
+    { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
+    { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT, "plain_ford_gt" },
+    { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden, "hidden_cars" },
+    { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall, "vauxhall" },
+    { "projects/gtmode/US_carlist.adc", "Spec II's cars at their makers'", SellSpecII, "" },
+    { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes, "" },
+    { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes, "earned_prizes" },
 };
 
 bool Same(const char* path, const char* file)
@@ -4211,6 +4212,11 @@ bool hal::VspecFile(const char* path, std::string& text)
     {
         if (!VspecOn() || !Same(path, p.file))
             continue;
+        if (*p.feature && !VspecFeature(p.feature))
+        {
+            Log("vspec: %s: left out (%s is off)", p.what, p.feature);
+            continue;
+        }
         if (const char* skip = getenv("GT4_VSPEC_SKIP"); skip && *skip && strstr(p.what, skip)) // (tests: leave out the changes whose names have this in)
         {
             Log("vspec: %s: left out (GT4_VSPEC_SKIP)", p.what);
@@ -4226,7 +4232,7 @@ bool hal::VspecFile(const char* path, std::string& text)
         Log("vspec: %s: %s", p.what, done ? "in" : "the file is not as expected, left as it is");
     }
     const char* used = path ? strstr(path, "usedcar/") : nullptr;
-    if (used && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
+    if (used && VspecOn() && VspecFeature("used_cars") && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
     {
         const unsigned week = strtoul(used + 15, nullptr, 10);
         const std::vector<uint8_t> d = DiscVolumeFile(used);
@@ -4254,7 +4260,7 @@ bool hal::VspecFile(const char* path, std::string& text)
 // the option screen's project: Arcade and 2 Player races up to 99 laps (GT4: 50), the range of their sliders
 void hal::VspecOptions(std::string& text)
 {
-    if (!VspecOn())
+    if (!VspecFeature("arcade_laps"))
         return;
     int n = 0;
     for (size_t at = 0; (at = text.find("{\"RaceLaps\"}", at)) != std::string::npos; at++)

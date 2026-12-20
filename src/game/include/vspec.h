@@ -6,6 +6,7 @@
 extern "C" {
 #endif
 int gt4_vspec_on(void);
+int gt4_vspec_feature(const char *key); /* one feature of Spec II Evo is on (src/hal/vspec_features.h) */
 /* a table file has loaded: its size with the edits, or 0 to keep it; then copy puts it into a block of that size */
 int gt4_vspec_table(const char *path, const void *data, int size);
 void gt4_vspec_table_copy(void *to);
