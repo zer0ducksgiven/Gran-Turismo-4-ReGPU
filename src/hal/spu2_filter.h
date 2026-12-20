@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <emmintrin.h>
 
 namespace hal::spu2
 {
@@ -97,16 +98,41 @@ inline const SincTable& SincWeights()
     return *table;
 }
 
-// p: the last 16 samples, oldest first
-inline int32_t SincSample(const SincTable& table, const int32_t* p, uint32_t counter, uint32_t pitch)
+inline const int16_t* SincRow(const SincTable& table, uint32_t counter, uint32_t pitch)
 {
     int b = 0;
     while (b < kSincBands - 1 && pitch > kSincBandPitch[b])
         b++;
-    const int16_t* w = table[b][(counter >> 4) & 0xFF].data();
+    return table[b][(counter >> 4) & 0xFF].data();
+}
+
+// p: the last 16 samples, oldest first (the reference: tests/renderer/spu2_sinc.cpp checks SincSample against it)
+inline int32_t SincSampleScalar(const SincTable& table, const int32_t* p, uint32_t counter, uint32_t pitch)
+{
+    const int16_t* w = SincRow(table, counter, pitch);
     int64_t acc = 0;
     for (int k = 0; k < kSincTaps; k++)
         acc += int64_t(w[k]) * p[k];
+    return int32_t(std::clamp<int64_t>(acc >> 15, -0x8000, 0x7FFF));
+}
+
+// The same sum, eight multiply-adds at a time. Exact: the samples are 16-bit (a voice's decoded samples,
+// NextSample), so packing them loses nothing, and no weight is -0x8000 (every row is rounded to sum to
+// 0x7FFF), so a pair of products stays within 2^31 - 1; the eight pair sums add up in 64 bits as before.
+inline int32_t SincSample(const SincTable& table, const int32_t* p, uint32_t counter, uint32_t pitch)
+{
+    static_assert(kSincTaps == 16);
+    const int16_t* w = SincRow(table, counter, pitch);
+    const __m128i lo = _mm_packs_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 4)));
+    const __m128i hi = _mm_packs_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 8)), _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 12)));
+    const __m128i a = _mm_madd_epi16(lo, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w)));
+    const __m128i b = _mm_madd_epi16(hi, _mm_loadu_si128(reinterpret_cast<const __m128i*>(w + 8)));
+    alignas(16) int32_t pairs[8];
+    _mm_store_si128(reinterpret_cast<__m128i*>(pairs), a);
+    _mm_store_si128(reinterpret_cast<__m128i*>(pairs + 4), b);
+    int64_t acc = 0;
+    for (int32_t x : pairs)
+        acc += x;
     return int32_t(std::clamp<int64_t>(acc >> 15, -0x8000, 0x7FFF));
 }
 }

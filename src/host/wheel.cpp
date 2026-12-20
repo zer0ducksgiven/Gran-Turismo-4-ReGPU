@@ -936,6 +936,7 @@ void Poll()
 
 void Thread()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 wheel");
     for (;;)
     {
         Poll();

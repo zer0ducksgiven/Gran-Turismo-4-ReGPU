@@ -263,6 +263,7 @@ void ExecWatchHit(CONTEXT* c, int slot)
 }
 DWORD WINAPI ExecWatchThread(LPVOID)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 exec watch");
     std::set<DWORD> armed, dataArmed;
     DWORD dataAddr = 0;
     // GT4_WATCH_VPTR=<vptr>:<delta>:<offset> (hex): once an object whose vtable pointer is <vptr>
@@ -560,6 +561,7 @@ void X87Step(CONTEXT* c)
 }
 DWORD WINAPI FpeFlusher(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 fpe");
     int done = 0, x87Done = 0;
     long lastTotal = 0;
     for (;;)
@@ -907,8 +909,49 @@ void ProfDump()
         Log("prof: %6lu %s%08lX t%lu", g_prof[b].n, (g_prof[b].eip & 0x80000000u) ? "w " : "  ", g_prof[b].eip & 0x7FFFFFFFu, g_prof[b].tid);
     }
 }
+// GT4_THREAD_LIST=t (diagnostics): at t seconds, every thread of the process with its name, where it
+// started (module and offset) and the CPU time it used, in gt4.log. Finds threads that the system or
+// a library made, which carry no name of ours.
+void ThreadListLater(double at)
+{
+    std::thread([at] {
+        Sleep(DWORD(at * 1000));
+        using Query = LONG(WINAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+        static const auto query = reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+        const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        THREADENTRY32 te{ sizeof te };
+        for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+        {
+            if (te.th32OwnerProcessID != GetCurrentProcessId())
+                continue;
+            const HANDLE h = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+            if (!h)
+                continue;
+            void* start = nullptr;
+            if (query)
+                query(h, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof start, nullptr);
+            HMODULE mod = nullptr;
+            wchar_t path[MAX_PATH] = L"?";
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(start), &mod))
+                GetModuleFileNameW(mod, path, MAX_PATH);
+            PWSTR name = nullptr;
+            GetThreadDescription(h, &name);
+            FILETIME c, e, k, u;
+            GetThreadTimes(h, &c, &e, &k, &u);
+            const auto ms = [](FILETIME f) { return double(uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 1e4; };
+            const wchar_t* file = wcsrchr(path, L'\\');
+            Log("threads: %lu \"%ls\" start %ls+0x%llX, user %.0f ms, kernel %.0f ms", te.th32ThreadID, name ? name : L"", file ? file + 1 : path,
+                (unsigned long long)(uintptr_t(start) - uintptr_t(mod)), ms(u), ms(k));
+            if (name)
+                LocalFree(name);
+            CloseHandle(h);
+        }
+        CloseHandle(snap);
+    }).detach();
+}
 DWORD WINAPI X87Sampler(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 x87");
     int best[256] = {};
     const char* profEnv = getenv("GT4_PROF");
     const double profAt = profEnv ? atof(profEnv) : -1;
@@ -1368,6 +1411,8 @@ int wmain(int argc, wchar_t** argv)
     }
     WatchStart();
     ExecWatchStart();
+    if (const char* t = getenv("GT4_THREAD_LIST"))
+        ThreadListLater(atof(t));
 #ifdef GT4PC_VERSION
     Log("gt4pc %s", GT4PC_VERSION);
 #endif

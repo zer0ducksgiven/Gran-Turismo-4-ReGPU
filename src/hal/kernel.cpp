@@ -411,6 +411,7 @@ std::atomic<int64_t> g_clockWaitSince{ 0 };
 // The interrupt source: NTSC timing, 15734 hsyncs and 59.94 vsyncs a second.
 DWORD WINAPI TimerThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 timer");
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
@@ -602,6 +603,11 @@ DWORD WINAPI ThreadMain(void* param)
     {
         KLock lock;
         t = &g_threads[id];
+    }
+    {
+        wchar_t name[32];
+        swprintf(name, 32, L"gt4 ee %d", id);
+        SetThreadDescription(GetCurrentThread(), name);
     }
     WaitForSingleObject(t->event, INFINITE);
 #if GT4_SPECII
