@@ -10,9 +10,9 @@ extern "C" void func_003438A0(void*,float);
 extern "C" void func_00343978(void*,float);
 extern "C" void *func_00441248(void*);
 extern "C" int func_00441298(void*,int);
-extern "C" long func_004454C0(void*);
+extern "C" long long func_004454C0(void*); /* MIPS: ld v0 - the 64-bit row id (upper 32 = the table) */
 extern "C" int gt4_paint_disc(void*); /* GT4 port: a used car's paint is one of the disc's, not the player's own */
-extern "C" int func_00448820(long,Spec*);
+extern "C" int func_00448820(long long,Spec*); /* MIPS: a0 is the 64-bit row id; `long` is 32 bits on Windows */
 extern "C" void func_005792E8(int*,int);
 extern "C" float mBlockTransition__getBlock(int*,float,float);
 extern "C" void func_00440FB8(char *self,int seed,int variation,int amount) {
