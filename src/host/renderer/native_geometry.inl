@@ -104,7 +104,7 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const bool textured = r.textured;
     const float dy = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
     const float ox = float(int32_t(p.xyoffset & 0xFFFF)) / 16.0f, oy = float(int32_t((p.xyoffset >> 32) & 0xFFFF)) / 16.0f;
-    alignas(16) float k[26][4]{};
+    alignas(16) float k[26][4]; // (every row is written below: 0..22 from the shape, 23..25 here)
     memcpy(k, s.k, sizeof s.k);
     k[23][0] = s.k[4][0], k[23][1] = s.k[4][1], k[23][2] = s.k[4][2], k[23][3] = 1.0f / r.zmax;
     k[24][0] = s.k[5][0], k[24][1] = s.k[5][1], k[24][2] = s.k[5][2], k[24][3] = r.zNear;

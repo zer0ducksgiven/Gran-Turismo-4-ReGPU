@@ -197,7 +197,7 @@ HOST_USES = ("gt4_functable", "gt4_functable_count", "gt4_fsig_table", "gt4_fsig
 
 def host_names():
     """Host functions the game calls (marked GT4_GAME_ABI) and host data it reads."""
-    names = {"gt4_irq_gfx", "gt4_recomp_tracing", "gt4_vu0"}
+    names = {"gt4_irq_gfx", "gt4_recomp_tracing", "gt4_vu0", "gt4_div_cache", "gt4_div_counts", "gt4_div_slots"}
     for d in ("src/hal", "src/host", "src"):
         for src in (ROOT / d).glob("*.cpp"):
             names |= set(re.findall(r"GT4_GAME_ABI (\w+)\(", src.read_text(errors="replace")))
