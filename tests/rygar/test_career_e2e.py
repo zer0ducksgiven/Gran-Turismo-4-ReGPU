@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Rygar Edition in GT Mode, through its menus: qualifying, the grid, what a race pays.
+
+  python3 tests/rygar/test_career_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
+"""
+import re
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from career import Career, rich  # noqa: E402
+from common import Track, run  # noqa: E402
+
+PLAYER = "Honda CIVIC 1500 3door 25i `83"  # the car on the test's card
+NO_LAP = "--'--.---"
+
+
+def ms(lap):
+    m = re.fullmatch(r"(\d+)'(\d\d)\.(\d{3})", lap)
+    return int(m[1]) * 60000 + int(m[2]) * 1000 + int(m[3]) if m else None
+
+
+class Game(unittest.TestCase):
+    variant, ini, card, env, autodrive = "ztune", ("rygar = true",), staticmethod(lambda: True), {}, True
+
+    def setUp(self):
+        self.s = Career.start(type(self).__name__, self.variant, ini=self.ini, card=self.card(), env=self.env, autodrive=self.autodrive)
+        self.addCleanup(lambda: self.s.close(bool(self._outcome and getattr(self._outcome, "success", True) is False)))
+        self.s.boot_to_map()
+
+    def sunday_cup(self):
+        self.s.enter_sunday_cup()
+
+    def session(self, laps=1):
+        s = self.s
+        s.press("cross", settle=1.0)
+        s.laps(laps) if laps else s.c.wait_for_race(timeout=60, min_cars=2)
+        s.leave_session()
+
+    def places(self):
+        """The player's place on the page's grid, 1 first."""
+        cars = [car for car, _ in self.s.grid()]
+        self.assertIn(PLAYER, cars)
+        return cars.index(PLAYER) + 1
+
+
+class TestSingleEvent(Game):
+    """Sunday Cup: the session, the grid by its times, the race, the prize, Retry, B-Spec."""
+
+    def test_the_weekend(self):
+        s = self.s
+        self.sunday_cup()
+        self.assertEqual(self.places(), 6)
+        self.assertEqual([t for _, t in s.grid()], [""] * 6)
+        self.assertIn("Qualifying", s.tip())
+        s.screenshot("before")
+
+        self.session()
+        s.wait_page("RaceEventRoot", focus="Start", timeout=40)
+        s.look(1.5)
+        grid = s.grid()
+        laps = [ms(t) for _, t in grid]
+        self.assertEqual(len(grid), 6, grid)
+        self.assertNotIn(None, laps, grid)
+        self.assertEqual(laps, sorted(laps), grid)
+        place = self.places()
+        self.assertIn(grid[place - 1][1], s.tip())
+        self.assertRegex(s.tip(), r"^Race: you start \d\w\w\. ")
+        s.screenshot("qualified")
+
+        # the race: the cars stand as the session put them
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertEqual(st["cars"][0]["rank"], place, [c["rank"] for c in st["cars"]])
+        self.assertEqual(st["total_laps"], 2)
+        car = {}
+        s.c.set_speed(8)
+        for rival in range(1, 6):
+            s.c.set_car_control(car=rival, throttle=0.0, brake=1.0, steer=0.0)
+        s.wait_page("PrizeRoot", timeout=90, focus="OK")
+        s.c.clear_inputs()
+        s.c.set_speed(4)
+        s.screenshot("prize")
+        s.press("cross", settle=1.5)
+        for _ in range(4):  # (a win can bring more pages: a prize car, a message)
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.5)
+        s.wait_page("AfterRoot", timeout=30)
+
+        # Retry: a new attempt, with its own session; left without a lap, the player starts last
+        s.look(1.0)
+        s.move_focus_to("Start")
+        s.press("cross", settle=1.0)
+        s.wait_page("RaceEventRoot", focus="Start", timeout=40)
+        s.look(1.0)
+        self.assertIn("Qualifying", s.tip())
+        self.assertEqual({t for _, t in s.grid()}, {""})
+        self.session(0)
+        s.wait_page("RaceEventRoot", focus="Start", timeout=40)
+        s.look(1.5)
+        self.assertEqual(self.places(), 6)
+        self.assertEqual(s.grid()[5][1], NO_LAP)
+        self.assertIn("last", s.tip())
+        s.screenshot("no_lap")
+
+
+class TestBigGrid(Game):
+    """Sixteen cars: they all run the session, and the list that scrolls through them has their laps."""
+    ini = ("rygar = true", "grid = true", "grid_cars = 16")
+
+    def rows(self):
+        s, seen = self.s, {}
+        for button, end in (("l1", 1), ("r1", 16)):  # (the list opens where the player is)
+            for _ in range(20):
+                seen.update({row[0]: row[1:] for row in s.rows()})
+                if end in seen:
+                    break
+                s.press(button, settle=0.3)
+        return [seen[k] for k in sorted(seen)]
+
+    def test_all_of_them(self):
+        s = self.s
+        self.sunday_cup()
+        s.look(1.0)
+        self.assertEqual([t for _, t in self.rows()], [""] * 16)
+        self.session()
+        s.wait_page("RaceEventRoot", focus="Start", timeout=60)
+        s.look(1.5)
+        s.screenshot("qualified")
+        rows = self.rows()
+        self.assertEqual(len(rows), 16, rows)
+        laps = [ms(t) or 10 ** 9 for _, t in rows]
+        self.assertEqual(laps, sorted(laps), rows)
+        place = [car for car, _ in rows].index(PLAYER) + 1
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=16)
+        self.assertEqual(st["cars"][0]["rank"], place, rows)
+
+
+class TestBSpec(Game):
+    """B-Spec has no session and starts last, also after the player took a good place."""
+
+    def test_last(self):
+        s = self.s
+        self.sunday_cup()
+        self.session()
+        s.wait_page("RaceEventRoot", focus="Start", timeout=40)
+        s.look(1.0)
+        self.assertLess(self.places(), 6)  # (the game's driver beats some of the field in this car)
+        s.move_focus_to("Spectator")
+        s.look(0.5)
+        self.assertIn("starts last", s.tip())
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertEqual(st["cars"][0]["rank"], 6)
+
+
+class TestQualifyingOff(Game):
+    ini = ("rygar = true", "rygar_off = qualifying")
+
+    def test_straight_to_the_race(self):
+        s = self.s
+        self.sunday_cup()
+        self.assertNotIn("Qualifying", s.tip())
+        self.assertEqual({t for _, t in s.grid()}, {""})
+        s.press("cross", settle=1.0)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertFalse(s.logged("qualifying: "))
+        self.assertGreater(s.c.get_race_state()["total_laps"], 0)
+
+
+class TestModuleOff(TestQualifyingOff):
+    ini = ("rygar = false",)
+
+    def test_straight_to_the_race(self):
+        super().test_straight_to_the_race()
+        self.assertFalse(self.s.logged("rygar"), self.s.logged("rygar")[:3])
+
+
+class TestReplay(Game):
+    """The replay of a race is the race: its start in two files, its penalties, every car where it was."""
+    ini, env, autodrive = ("rygar = true", "rygar_off = qualifying"), {"GT4_RYGAR_START": "1"}, False
+
+    def watch(self, mode, until=10 ** 9):
+        """Every car's place on the course by the race's clock, while the race runs (mode 0) or is shown again (2)."""
+        c, seen, end = self.s.c, {}, time.monotonic() + 70
+        while time.monotonic() < end:
+            st = c.get_race_state()
+            if st.get("in_race") and st["run_mode"] == mode:
+                clock = st["race_clock_ms"]
+                if clock > until:
+                    break
+                seen[clock] = [(car["lap"], round(car["pos"][0], 2), round(car["pos"][2], 2)) for car in st["cars"]], st["rygar"]["penalties"]
+            elif seen:
+                break
+            time.sleep(0.01)
+        return seen
+
+    def test_the_same_race(self):
+        s = self.s
+        self.sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        starts = len(s.logged("two files"))
+        self.assertGreater(starts, 0)
+        s.c.set_speed(4)
+        s.c.set_input(buttons=["cross"])  # (by the pad: what GT4 records)
+        while not s.c.get_race_state()["cars"][0]["lap"]:
+            time.sleep(0.05)
+        s.c.set_input(buttons=["left", "cross"], replace=True)  # into the wall: a penalty, or the end of the race
+        driven = self.watch(0, 60000)
+        s.c.clear_inputs()
+        self.assertGreater(max(n for _, n in driven.values()), 0)
+        s.wait_page("AfterRoot", timeout=30, focus="Start")
+        s.look(1.0)
+        s.move_focus_to("Replay")
+        s.press("cross", settle=0.2)
+        shown = self.watch(2, max(driven) - 1000)
+        self.assertGreater(len(s.logged("two files")), starts)
+        both = sorted(k for k in set(driven) & set(shown) if k < max(driven) - 1000)
+        self.assertGreater(len(both), 50)
+        away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
+        self.assertFalse(away[:3])
+        self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
+
+
+class TestDisqualified(Game):
+    """An impact too hard ends the race: last, without a time or a prize."""
+    ini, autodrive = ("rygar = true", "rygar_off = qualifying"), False
+
+    def test_the_result(self):
+        s = self.s
+        self.sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        time.sleep(3)  # (the countdown, at the harness' speed)
+        s.c.pause()
+        s.c.set_car_control(car=0, throttle=1.0)
+        Track(s.c).put(300, 0, 55, turn=1.5)
+        st = run(s.c, 240, lambda q: q["rygar"]["out"], step=1)
+        self.assertEqual(st["rygar"]["out"], 1)
+        s.screenshot("out")
+        s.c.clear_inputs()
+        s.c.resume()
+        s.c.set_speed(6)
+        s.wait_page("AfterRoot", timeout=30, focus="Start")  # (no page for a prize)
+        s.look(1.0)
+        s.screenshot("result")
+        grid = s.grid()
+        self.assertEqual(len(grid), 6)
+        self.assertEqual((grid[5][0], grid[5][1].replace("\x7f", "-")), (PLAYER, NO_LAP))  # (7F: the dash of GT4's time font)
+        self.assertFalse(s.logged("payout"))
+
+
+class Compact(Game):
+    """Up to the first page of the World Compact Car Race, by a player with every licence."""
+    card = staticmethod(rich)
+
+    def info(self):
+        s = self.s
+        s.open_map_icon("ProfessionalHall", "EventHallRoot")
+        for _ in range(6):
+            s.press("down", settle=0.35)
+        self.assertEqual(s.focus(s.ui()), "EventItem5")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventInfoDialog", focus="OK")
+        s.look(1.0)
+
+    def enter(self):
+        s = self.s
+        s.press("cross", settle=1.5)
+        s.wait_page("EventCourseRoot", focus="CourseItem")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventCourseRoot", focus="ModeItem")
+        s.press("cross", settle=1.0)
+        s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
+        s.look(1.0)
+
+    def race(self):
+        s = self.s
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        s.c.set_speed(12)
+        s.wait_page("AfterRoot", timeout=100)
+        s.c.set_speed(4)
+        s.look(1.0)
+        return st
+
+
+class TestChampionship(Compact):
+    """World Compact Car Race, by a player with every licence: what it pays, and a session before every round."""
+    def test_rounds(self):
+        s = self.s
+        self.info()
+        said = [t["words"] for t in s.ui()["words"]]
+        for prize in ("11,300", "7,500", "3,800"):
+            self.assertIn(prize, said)
+        self.assertTrue(any("45,000" in w for w in said), said)
+        self.enter()
+        for round_ in (1, 2):
+            self.assertIn("Qualifying", s.tip())
+            if round_ == 2:
+                break
+            icons = {n: s.widget(s.ui(), n)["x"] for n in ("Start", "Spectator", "Setting", "Abandon", "Option", "Exit")}
+            self.assertEqual({b - a for a, b in zip(sorted(icons.values()), sorted(icons.values())[1:])}, {76.0}, icons)  # (GT4's Free Qualify isn't among them)
+            self.session()
+            s.wait_page("ChampionshipRoot", focus="Start", timeout=40)
+            s.look(1.0)
+            grid, place = s.grid(), self.places()
+            laps = [ms(t) for _, t in grid]
+            self.assertNotIn(None, laps, grid)
+            self.assertEqual(laps, sorted(laps), grid)
+            s.screenshot(f"round{round_}")
+            self.assertEqual(self.race()["cars"][0]["rank"], place)
+            s.screenshot("after")
+            s.move_focus_to("Next")
+            s.press("cross", settle=1.5)
+            s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
+            s.look(1.0)
+            self.assertEqual({t for _, t in s.grid()}, {""})
+
+
+class TestSeasonRules(Compact):
+    """A championship left after a round and taken up another day keeps the rules it began with; a new one has today's."""
+    ini = ("rygar = true", "rygar_off = qualifying", "rygar_penalty_s = 3")
+
+    def test_kept(self):
+        s = self.s
+        self.info()
+        self.enter()
+        self.assertEqual(self.race()["rygar"]["penalty_s"], 3)
+        s.screenshot("after")
+        s.move_focus_to("Exit")
+        s.press("cross", settle=1.5)
+        s.wait_page("ConfirmDialog", focus="Yes")
+        s.screenshot("leaving")
+        s.press("cross", settle=1.5)
+        s.wait_page("TopRoot", timeout=40)
+        s.look(3.0)
+        card = s.save_card(s.artifacts / "card")
+        self.assertIn("penalty_s=3", (card / "rygar.ini").read_text())
+
+        s.close()
+        self.s = s = Career.start("TestSeasonRules2", self.variant, ini=("rygar = true", "rygar_penalty_s = 9"), card=card)
+        s.boot_to_map()
+        s.open_map_icon("ProfessionalHall", "ConfirmDialog")  # (GT4 asks to go on with the series under way)
+        s.look(0.5)
+        s.screenshot("going_on")
+        s.press("cross", settle=1.0)
+        s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
+        s.look(1.0)
+        s.screenshot("again")
+        self.assertNotIn("Qualifying", s.tip())
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertEqual(st["rygar"]["penalty_s"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

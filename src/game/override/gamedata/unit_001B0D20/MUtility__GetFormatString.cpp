@@ -1,5 +1,6 @@
 #include "types.h"
 #include "vspec.h"
+#include "rygar.h"
 extern "C" int strcmp(const char *, const char *);
 
 struct Rep {
@@ -98,11 +99,12 @@ extern "C" void MUtility__GetFormatString(s32 *arg0, void *arg1, s32 arg2) {
         s32 eligible = !strcmp((const char *)v_s1, "@eligible");
         s32 menu = !strcmp((const char *)v_s1, "@menu");
         s32 synth = !strcmp((const char *)v_s1, "@synth"); /* the Event Synthesizer's page (src/hal/vspec_synth.cpp) */
-        if (synth || awd || oil || menu || eligible || restore || sale || about || engine || rival || number || event || paint || wheel || !strcmp((const char *)v_s1, "@owned")) {
+        s32 rygar = !strcmp((const char *)v_s1, "@rygar"); /* Rygar Edition's texts for the menus (src/hal/rygar/scripts.cpp) */
+        if (rygar || synth || awd || oil || menu || eligible || restore || sale || about || engine || rival || number || event || paint || wheel || !strcmp((const char *)v_s1, "@owned")) {
             const char *label;
             func_00312370(buf0, arg2 + 0x4);
             label = (const char *)func_00314AD8(buf0[0]);
-            owned = synth ? gt4_vspec_synth(label) : awd ? gt4_vspec_awd(label) : oil ? gt4_vspec_oil(label) : menu ? gt4_vspec_menu(label) : eligible ? gt4_vspec_eligible(label) : restore ? gt4_vspec_restore(label) : sale ? gt4_vspec_sale(label) : rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : paint ? gt4_vspec_paint(label) : wheel ? gt4_vspec_wheel((const char *)v_s1 + 6, label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
+            owned = rygar ? gt4_rygar_text(label) : synth ? gt4_vspec_synth(label) : awd ? gt4_vspec_awd(label) : oil ? gt4_vspec_oil(label) : menu ? gt4_vspec_menu(label) : eligible ? gt4_vspec_eligible(label) : restore ? gt4_vspec_restore(label) : sale ? gt4_vspec_sale(label) : rival ? rivals(label) : number ? gt4_vspec_number(label) : event ? gt4_vspec_event(label) : paint ? gt4_vspec_paint(label) : wheel ? gt4_vspec_wheel((const char *)v_s1 + 6, label) : about ? gt4_vspec_about(label, lines) : engine ? gt4_vspec_engine(label) : gt4_vspec_owned(label);
             func_00312318(buf0, 0x2);
         } else {
             func_002FC8C8(buf0, arg2 + 0x4);

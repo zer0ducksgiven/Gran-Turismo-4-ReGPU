@@ -251,6 +251,11 @@ struct UiWidgetInfo
     bool visible, enabled, focused;
     std::string text;
 };
+struct UiWordsInfo
+{
+    uint32_t addr, parent;
+    std::string name, words;
+};
 struct RaceMenuNodeInfo
 {
     uint32_t addr;
@@ -266,6 +271,7 @@ struct UiMgr
     ULONGLONG uiAtMs = 0;
     std::vector<UiWidgetInfo> building;
     std::vector<UiWidgetInfo> widgets;
+    std::vector<UiWordsInfo> wordsBuilding, words; // the text faces drawn: their name, their parent's address, what they say
 
     uint32_t raceMenuItem = 0;
     ULONGLONG raceMenuAtMs = 0;
@@ -894,6 +900,17 @@ Value HandleCommand(const Value& req)
             warr.Push(std::move(wo));
         }
         r.Set("widgets", std::move(warr));
+        Value texts = Value::Array();
+        for (const auto& t : g_ui.words)
+        {
+            Value to = Value::Object();
+            to.Set("addr", Value::Int(t.addr));
+            to.Set("parent", Value::Int(t.parent));
+            to.Set("name", Value::Str(t.name));
+            to.Set("words", Value::Str(t.words));
+            texts.Push(std::move(to));
+        }
+        r.Set("words", std::move(texts));
         r.Set("race_menu_active", Value::Bool(now - g_ui.raceMenuAtMs < 500));
         Value rm = Value::Array();
         for (const auto& n : g_ui.raceMenu)
@@ -2511,6 +2528,8 @@ extern "C" void GT4_GAME_ABI gt4_auto_ui_begin_frame(uint32_t root_win, uint32_t
     std::lock_guard lk(g_ui.m);
     g_ui.widgets.swap(g_ui.building);
     g_ui.building.clear();
+    g_ui.words.swap(g_ui.wordsBuilding);
+    g_ui.wordsBuilding.clear();
     g_ui.rootWin = root_win;
     g_ui.focusWidget = focus_widget;
     g_ui.hoverWidget = hover_widget;
@@ -2548,6 +2567,12 @@ extern "C" void GT4_GAME_ABI gt4_auto_race_menu_node(uint32_t node, float x, flo
     g_ui.raceMenuBuilding.push_back({ node, x, y, current != 0 });
 }
 
+extern "C" void GT4_GAME_ABI gt4_auto_ui_words(uint32_t face, uint32_t parent, const char* name, const char* words)
+{
+    std::lock_guard lk(g_ui.m);
+    if (g_ui.wordsBuilding.size() < 1024 && words && *words)
+        g_ui.wordsBuilding.push_back({ face, parent, name ? name : "", words });
+}
 extern "C" int GT4_GAME_ABI gt4_auto_ui_take_focus(uint32_t* out_widget)
 {
     if (!host::AutomationActive() || !out_widget) return 0;

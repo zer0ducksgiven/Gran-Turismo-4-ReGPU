@@ -271,6 +271,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     if (run) {
         VCALLI(run, 8, 3)
     }
+    gt4_rygar_qualify_reset(0); /* GT4 port */
     func_001242B8(0);
     if (hud) {
         func_00127F70(hud, 3);

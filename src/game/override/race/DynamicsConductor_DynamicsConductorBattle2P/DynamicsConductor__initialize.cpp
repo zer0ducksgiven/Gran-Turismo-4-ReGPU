@@ -184,7 +184,7 @@ static inline VEntry *ventry(Conductor *self, int off) {
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
 extern "C" int gt4_course_cannot_roll(void);
-static void gt4_choose_start(Conductor *self) {
+static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     const int replay = base && *(unsigned *)(base + 0xCC8) >= 2;
     const char *info = *(const char **)((char *)self->owner + 0x70);
@@ -202,15 +202,15 @@ static void gt4_choose_start(Conductor *self) {
         self->xF886 = 0;
         if (!replay)
             gt4port_start_used = GT4_START_STANDING;
-        return;
+        return 0;
     }
     if (want == GT4_START_GAME || (want == GT4_START_ROLLING) == rolls)
-        return;
+        return rolls;
     if (self->vtbl != DynamicsConductorSinglePlayer__vtable || info[0x40] != 2 || self->count < 2 || ((u8 *)self)[0xCBDE] == 1)
-        return;
+        return rolls;
     for (i = 0; i < self->xF858 + 1; i++)
         if (GRID_DELAY(self, i) || GRID_F86C(self, i) || GRID_F866(self, i))
-            return;
+            return rolls;
     if (want == GT4_START_STANDING) {
         self->xF886 = 0;
     } else {
@@ -224,6 +224,7 @@ static void gt4_choose_start(Conductor *self) {
         self->xF887 = src->x25 ? src->x25 : 20;
     }
     gt4port_start_used = want;
+    return want == GT4_START_ROLLING;
 }
 
 extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
@@ -262,7 +263,7 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
                 self->xF886 = 0;
         }
     }
-    gt4_choose_start(self); /* GT4 port */
+    gt4_rygar_start_chosen(self, gt4_choose_start(self)); /* GT4 port */
     self->xCBE4 = 0;
     self->xCBE3 = 0;
     self->xCBF4 = 0;

@@ -1,0 +1,138 @@
+// Rygar Edition's changes to the menus' scripts and layouts (script_patch.h), and what the scripts ask of it: the game's
+// GetFormatString with "@rygar" (MUtility__GetFormatString.cpp) comes to gt4_rygar_text.
+#include "hal/rygar/scripts.h"
+
+#include <cstdlib>
+#include <cstring>
+
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
+#include "hal/modules.h"
+#include "hal/rygar/features.h"
+#include "hal/rygar/texts.h"
+#include "hal/script_patch.h"
+#include "host/log.h"
+
+// the game's side (src/game/runtime/rygar_qualify.c)
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_asked();
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_due();
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_time(int place);
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_place();
+
+namespace
+{
+using namespace hal::script;
+using hal::rygar::Say;
+
+// The menu before a race (RaceEventRoot, ChampionshipRoot): Start says what it does now, and the grid has a lap time a row
+// once there was a session. The rows of a grid of more than six scroll: src/game/runtime/grid_list.c writes theirs.
+const char kStartText[] = R"~(
+    rygarTip = main::menu::MUtility::GetFormatString("@rygar", "start");
+    if (rygarTip != "") {
+        PAGE::Buttons::Start.tooltip_key = rygarTip;
+        PAGE::Buttons::Spectator.tooltip_key = main::menu::MUtility::GetFormatString("@rygar", "bspec");
+        rygarRow = 1;
+        while (rygarRow <= 6) {
+            rygarTime = PAGE["Grid" + rygarRow]["Time"];
+            rygarTime.text = main::menu::MUtility::GetFormatString("@rygar", "time:" + rygarRow);
+            if (rygarRow == quick_work.playerGridNumber + 1) { rygarTime.color = PAGE::Hidden::MyGridColor.color; }
+            rygarRow = rygarRow + 1;
+        }
+    }
+)~";
+std::string For(std::string text, const std::string& page)
+{
+    for (size_t at; (at = text.find("PAGE")) != text.npos;)
+        text.replace(at, 4, page);
+    return text;
+}
+bool TimeColumn(std::string& t, const char* page, const char* rect)
+{
+    std::string now = t;
+    for (const char* row : { "Grid1", "Grid2", "Grid3", "Grid4", "Grid5", "Grid6" })
+        if (!AddChild(now, { page, row }, Node("TextFace", Box("Time", rect, "visible_compare digit {8}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\n"))))
+            return false;
+    t.swap(now);
+    return true;
+}
+uint32_t SlotOf(const std::string& d, const Function& f, const char* name) // a function's own variable
+{
+    const std::string own = Word(1) + Text(name);
+    for (const Instruction& i : f.list)
+        if (i.op == kVariablePush && !d.compare(i.operands, own.size(), own))
+        {
+            uint32_t slot;
+            memcpy(&slot, &d[i.operands + own.size()], 4);
+            return slot;
+        }
+    return ~0u;
+}
+bool StartPage(std::string& d, const char* page, const char* known)
+{
+    Function f;
+    if (!Find(d, "onInitialize", known, f))
+        return false;
+    const uint32_t work = SlotOf(d, f, "quick_work");
+    return work != ~0u && InsertText(d, "onInitialize", known, f.list.size() - 1, { { "quick_work", work } }, For(kStartText, page).c_str());
+}
+bool EventTimes(std::string& t) { return TimeColumn(t, "RaceEventRoot", "450 0 110 32"); }
+bool EventStart(std::string& d) { return StartPage(d, "RaceEventRoot", "BestScore"); }
+bool ChampTimes(std::string& t) { return TimeColumn(t, "ChampionshipRoot", "360 0 110 32"); }
+// (GT4's own Free Qualify is what Start does first here)
+bool ChampStart(std::string& d)
+{
+    return InsertText(d, "onInitialize", "startStreamEx|ColorChip|ChampionshipRoot", 0, {}, R"~(
+        if (main::menu::MUtility::GetFormatString("@rygar", "start") != "") { ChampionshipRoot::Buttons::FreeQualify.visible = 0; }
+    )~") && StartPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot");
+}
+
+constexpr Patch kPatches[] = {
+    { "projects/quick-event/quick-event.mproject", "Lap times on the grid before a race", EventTimes, "qualifying" },
+    { "projects/quick-event/quick-event.adc", "Start: qualifying, then the race", EventStart, "qualifying" },
+    { "projects/quick-championship/quick-championship.mproject", "Lap times on the grid before a round", ChampTimes, "qualifying" },
+    { "projects/quick-championship/quick-championship.adc", "Start: qualifying, then the round", ChampStart, "qualifying" },
+};
+}
+
+bool hal::rygar::MenuFile(const char* path, std::string& text)
+{
+    return ModuleOn(kId) && Apply(path, text, kPatches, "rygar", kId, [](const Patch& p) { return *p.feature && !ModuleFeatureOn(kId, p.feature) ? std::string(p.feature) + " is off" : std::string(); });
+}
+std::vector<std::string> hal::rygar::MenuFiles()
+{
+    std::vector<std::string> files;
+    for (const Patch& p : kPatches)
+        files.push_back(p.file);
+    return files;
+}
+
+extern "C" const char* GT4_GAME_ABI gt4_rygar_say(const char* key)
+{
+    return hal::GameString(Say(key));
+}
+
+extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
+{
+    static const char* const kPlace[] = { "st", "nd", "rd" };
+    char b[160] = "";
+    const bool asked = gt4_rygar_qualify_asked(), due = gt4_rygar_qualify_due();
+    const auto lap = [](int ms) {
+        char t[32];
+        snprintf(t, sizeof t, "%d'%02d.%03d", ms / 60000, ms / 1000 % 60, ms % 1000);
+        return ms > 0 ? std::string(t) : std::string("--'--.---");
+    };
+    if (!what)
+        ;
+    else if (!strcmp(what, "start") && asked)
+    {
+        const int place = gt4_rygar_qualify_place(), ms = due ? 0 : gt4_rygar_qualify_time(place);
+        const int last = place / 10 % 10 == 1 ? 0 : place % 10; /* (11th, but 21st) */
+        const std::string n = std::to_string(place) + (last >= 1 && last <= 3 ? kPlace[last - 1] : "th");
+        snprintf(b, sizeof b, Say(due ? "start.qualify" : ms ? "start.race" : "start.last"), n.c_str(), lap(ms).c_str());
+    }
+    else if (!strcmp(what, "bspec") && asked)
+        snprintf(b, sizeof b, "%s", Say("bspec.last"));
+    else if (!strncmp(what, "time:", 5) && asked && !due)
+        snprintf(b, sizeof b, "%s", lap(gt4_rygar_qualify_time(atoi(what + 5))).c_str());
+    return hal::GameString(b);
+}

@@ -5,6 +5,7 @@
  * without a lap still opens the race, from the last place. B-Spec has no session and starts last.
  * Adapted from the PS2 mod's rygar_qualify.c by its author's permission.
  */
+#include "../include/grid_ext.h"
 #include "../include/rygar.h"
 
 #define I(p, o) (*(int *)((char *)(p) + (o)))
@@ -21,25 +22,29 @@ extern void RaceOrganization__movePosition(void *race, int from, int to);
 static struct
 {
     int asked, done; /* the event has a session, and it is behind us */
-    int time, place; /* the player's (0: no lap) */
+    int player;      /* the player's place from it, 1 first */
+    int n, lap[GT4_GRID_MAX]; /* the laps in the grid's order, 0: none */
 } g;
 
 static int entries(char *race) { return I(P(race, 0x60), 0); }
 static char *entry(char *race, int i) { return P(P(P(race, 0x60), 8), i * 4); }
 static int timed(unsigned ms) { return ms > 0 && ms < NO_LAP; }
 
-/* A new event, round or attempt */
+/* A new event, round or attempt; 0: the event is left */
 void gt4_rygar_qualify_reset(void *race)
 {
     Gt4RygarRules r;
-    gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), &r);
+    r.qualifying = 0;
+    if (race)
+        gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), &r);
     g.asked = r.qualifying;
-    g.done = g.time = g.place = 0;
+    g.done = g.player = g.n = 0;
 }
 /* What Start does now: 1 the session, 0 the race */
 int gt4_rygar_qualify_due(void) { return g.asked && !g.done; }
-int gt4_rygar_qualify_time(void) { return g.time; }
-int gt4_rygar_qualify_place(void) { return g.place; }
+int gt4_rygar_qualify_asked(void) { return g.asked; }
+int gt4_rygar_qualify_place(void) { return g.player; }
+int gt4_rygar_qualify_time(int place) { return place > 0 && place <= g.n ? g.lap[place - 1] : 0; }
 
 /* Before the session: only laps of this one count */
 void gt4_rygar_qualify_begin(void *race)
@@ -56,43 +61,49 @@ unsigned gt4_rygar_qualify_lap(void *race, int i)
     return timed(ms) ? ms : g.asked && i == 0 ? 0xFFFFFFFFu : g.asked ? NO_LAP : ms;
 }
 
+/* Its place on the grid, 0 first: equal times keep the order of the entries, as func_003EE808 does for a championship */
+static int place_of(void *race, int i, int n)
+{
+    const unsigned mine = gt4_rygar_qualify_lap(race, i);
+    int j, place = 0;
+    for (j = 0; j < n; j++)
+    {
+        const unsigned other = gt4_rygar_qualify_lap(race, j);
+        place += other < mine || (other == mine && j < i);
+    }
+    return place;
+}
+
 /* After it, while its cars are still there. 1: a grid is to be made */
 int gt4_rygar_qualify_end(void *race)
 {
-    const unsigned ms = gt4_rygar_qualify_lap(race, 0);
-    int i, n = 0;
+    int i, laps = 0;
     if (!g.asked)
-        return ms != NO_LAP; /* GT4's own Free Qualify */
+        return gt4_rygar_qualify_lap(race, 0) != NO_LAP; /* GT4's own Free Qualify */
     g.done = 1;
-    g.time = timed(ms) ? (int)ms : 0;
-    g.place = 1;
-    for (i = 1; i < entries((char *)race); i++)
+    g.n = entries((char *)race) < GT4_GRID_MAX ? entries((char *)race) : GT4_GRID_MAX;
+    for (i = 0; i < g.n; i++)
     {
-        const unsigned t = gt4_rygar_qualify_lap(race, i);
-        g.place += t < ms;
-        n += timed(t) != 0;
+        const unsigned ms = gt4_rygar_qualify_lap(race, i);
+        const int place = place_of(race, i, g.n);
+        g.lap[place] = timed(ms) ? (int)ms : 0;
+        laps += timed(ms);
+        if (i == 0)
+            g.player = place + 1;
     }
-    gt4_rygar_log("qualifying", timed(ms) ? "seconds and place" : "no lap: last", (float)g.time / 1000.0f, (float)g.place);
-    gt4_rygar_log("qualifying", "rivals with a lap", (float)n, (float)(entries((char *)race) - 1));
+    gt4_rygar_log("qualifying", "seconds, place", (float)g.lap[g.player - 1] / 1000.0f, (float)g.player);
+    gt4_rygar_log("qualifying", "cars with a lap", (float)laps, (float)g.n);
     return 1;
 }
 
-/* The grid of a single event (a championship's: func_003EE808). Equal times keep the order of the entries. */
+/* The grid of a single event (a championship's: func_003EE808) */
 void gt4_rygar_qualify_grid(void *race)
 {
-    unsigned lap[64];
-    int i, j, n = entries((char *)race);
-    if (n > 64)
-        n = 64;
-    for (i = 0; i < n; i++)
-        lap[i] = gt4_rygar_qualify_lap(race, i);
-    for (i = 0; i < n; i++)
-    {
-        int place = 0;
-        for (j = 0; j < n; j++)
-            place += lap[j] < lap[i] || (lap[j] == lap[i] && j < i);
-        I(entry((char *)race, i), SLOT) = place;
-    }
+    int i, place[GT4_GRID_MAX];
+    for (i = 0; i < g.n; i++)
+        place[i] = place_of(race, i, g.n);
+    for (i = 0; i < g.n; i++)
+        I(entry((char *)race, i), SLOT) = place[i];
 }
 
 /* B-Spec: last, also after a session */

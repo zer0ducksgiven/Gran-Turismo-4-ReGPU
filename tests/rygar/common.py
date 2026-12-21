@@ -2,6 +2,7 @@
 import fcntl
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -19,6 +20,12 @@ GAMES = int(os.environ.get("GT4_TEST_GAMES", "2"))  # at once, over all the test
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # (a test stopped by its time limit closes its game too)
 
 
+def running():
+    """The folders of the test games alive now, whoever started them (Wine shows a game's path with backslashes)."""
+    out = subprocess.run(["pgrep", "-af", r"gt4_auto_[^/\\\\]+.bin.gt4pc\.exe"], capture_output=True, text=True).stdout
+    return set(re.findall(r"gt4_auto_[^/\\]+(?=[/\\]bin[/\\]gt4pc\.exe)", out))
+
+
 def slot():
     """Waits for one of the GAMES places; the open file is the place, given back when it closes or this process ends."""
     folder = Path("/tmp/gt4_rygar_slots")
@@ -28,15 +35,29 @@ def slot():
             f = open(folder / str(i), "w")
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return f
+                if len(running()) < GAMES:  # (a game left behind by a killed test counts too)
+                    return f
             except OSError:
-                f.close()
+                pass
+            f.close()
         time.sleep(0.5)
+
+
+def watch():
+    """Ends every game this process leaves behind, however it ends (also killed while a game starts): they carry its number."""
+    if os.environ.get("GT4_TEST_OWNER") == str(os.getpid()):
+        return
+    me = os.environ["GT4_TEST_OWNER"] = str(os.getpid())
+    subprocess.Popen(["env", "-u", "GT4_TEST_OWNER", "sh", "-c", f"""while kill -0 {me} 2>/dev/null; do sleep 1; done
+        for round in 1 2 3; do for p in $(pgrep -f "gt4pc[.]exe"); do
+            tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null | grep -qx GT4_TEST_OWNER={me} && kill -9 $p; done; sleep 1; done"""],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
 
 
 def launch(**how):
     """tools/gt4_auto.py's launch at low priority, in turn with the other tests' games; the game never outlives this process."""
     place = slot()
+    watch()
     if os.nice(0) < 10:
         os.nice(10)
     inst = gt4_auto.GT4Instance.launch(**how)
@@ -47,8 +68,6 @@ def launch(**how):
         close()
         place.close()
     inst.close = closed
-    subprocess.Popen(["sh", "-c", f"while kill -0 {os.getpid()} 2>/dev/null && [ -d {inst.work_dir} ]; do sleep 2; done; pkill -f {inst.work_dir.name}/bin; true"],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
     return inst
 
 

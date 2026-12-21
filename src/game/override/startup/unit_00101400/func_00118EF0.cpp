@@ -121,7 +121,6 @@ extern "C" void func_00118EF0() {
  func_0044CA98(0x30000,2,6,0xbc8000);
  gt4_champ_slots = gt4_grid_on() ? gt4_grid_cars() : 6;
  int resumed = D_00622F4C->f38C20 != 0;
- gt4_rygar_championship(resumed ? 2 : 1); /* GT4 port: Rygar Edition's rules stay what they are for the whole series */
  Info *info=(Info *)exception__structor_0(0x180 + gt4_champ_slots * 0x188);
  RaceChampionshipInformation__structor_0(info);
  func_001197B8(info);
@@ -132,6 +131,7 @@ extern "C" void func_00118EF0() {
  Hud *mode=hud;
  Course *course=func_003B7850(info);
  course->f0=gt4_career_laps(course->f0,SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
+ gt4_rygar_championship(resumed ? 2 : 1, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Rygar Edition's rules stay what they are for the whole series */
  CAR(course)->f345C=D_00622F4C->f3D0;
  void *mem=func_00575DC8(0x24140);
  Championship *initial=new(mem) Championship;
@@ -253,7 +253,7 @@ extern "C" void func_00118EF0() {
  func_0044CB10();
  if(info) {VCALLI(info,8,3)}
  gt4_champ_slots = 6;
- gt4_rygar_championship(0); /* GT4 port */
+ gt4_rygar_championship(0, 0); gt4_rygar_qualify_reset(0); /* GT4 port */
  {Stats *s=&D_00622F4C->f348;s->f70+=guard.a;}
  {Stats *s=&D_00622F4C->f348;s->f78+=guard.b;}
 }

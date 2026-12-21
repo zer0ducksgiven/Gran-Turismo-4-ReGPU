@@ -39,6 +39,10 @@ if a.out and os.path.exists(a.out):  # goes on with a check that was stopped
     todo.queue = type(todo.queue)(c for c in todo.queue if c not in found)
 
 
+class Slow(Exception):
+    pass
+
+
 def drive(course):
     with launch(direct_race={"course": course, "car": a.car, "race": "am_sunday_0001", "opponents": ["today_g_85"], "grid_cars": 2, "laps": 1, "skip_countdown": True},
                                      hidden=True, speed=8.0, width=320, height=240, autodrive=True, physics_hz=60, ini_extra=["rygar = true"], extra_env={"GT4_RYGAR_JUDGE": "1"}, startup_timeout=30) as g:
@@ -47,8 +51,13 @@ def drive(course):
             return "not tarmac"
         seen, best, last = [], 0.0, None  # (best: the metres driven; a grid is just behind the line)
         until = min(end, time.time() + 150)  # (the longest, the Nürburgring's 24 h layout, takes about 110 s)
+        began, steps = time.time(), st["race_step"]
         while time.time() < until:
             st = g.get_race_state()
+            if began and time.time() - began > 8:  # (of two games started together one now and then crawls)
+                if st["race_step"] - steps < 480:
+                    raise Slow
+                began = 0
             c = st["cars"][0]
             if st["rygar"]["penalties"] > len(seen):
                 seen.append((round(c["course_v"]), [round(p, 1) for p in c["pos"]], round(c["speed"], 1)))
@@ -74,7 +83,12 @@ def work():
         except queue.Empty:
             return
         try:
-            r = drive(course)
+            for _ in range(4):
+                try:
+                    r = drive(course)
+                    break
+                except Slow:
+                    r = "not finished: the game crawled four times"
         except Exception as e:  # noqa: BLE001 (a course that does not start is a result too)
             r = f"did not start: {str(e).splitlines()[0][:120]}"
         with lock:

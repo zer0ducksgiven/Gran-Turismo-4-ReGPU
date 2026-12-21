@@ -6,6 +6,7 @@
  * under B-Spec, on autopilot or past the line. In a replay the race's rules come from its header and the same things happen
  * at the same frames, as its physics do.
  */
+#include "../include/race_options.h"
 #include "../include/rygar.h"
 #include "../include/rygar_rules.h"
 
@@ -22,6 +23,8 @@ typedef unsigned short u16;
 extern char *func_0034C190(void *conductor, int i);
 extern int func_0034C210(void *conductor); /* counting down */
 extern char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *spec);
+extern int SPEC_DATABASE__DatabaseStorage__getRow_2(void *db, int key, int table, void *row);
+extern char D_006235A8[];
 extern u8 DynamicsConductor__getCourseType(void *conductor);
 extern void AutomobileSetCrashPenalty(void *body, int seconds);
 extern u16 AutomobileGetCrashPenalty(void *body);
@@ -35,7 +38,7 @@ extern char DynamicsConductorFreePractice__vtable[];
 extern void gt4_dbg(const char *, ...);
 
 enum { NONE, CONTACT, WALL, CONE, LIMITS, IMPACT };
-static const char *const kReason[] = { "", "Contact", "Wall", "Cone", "Track limits", "" };
+static const char *const kReason[] = { "", "reason.contact", "reason.wall", "reason.cone", "reason.limits", "" };
 #define DQ_FRAMES 180 /* the message's three seconds before the race ends */
 
 static struct
@@ -84,6 +87,14 @@ static int ours(char *conductor) /* the single player's races, and their qualify
     return P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable || P(conductor, 0x10140) == DynamicsConductorFreePractice__vtable;
 }
 
+/* A course for one or two, laid out as a circuit or a stage: the rally stages, the snow and Fuji's slalom keep GT4's own rules
+ * (the drag strips, for two as well, have a layout of their own) */
+static int for_two(char *race)
+{
+    unsigned char row[32] __attribute__((aligned(8)));
+    return SPEC_DATABASE__DatabaseStorage__getRow_2(D_006235A8, I(P(race, 0x70), 0xA0), 0x22, row) && row[17] <= 2 && row[18] == 0;
+}
+
 static void rules(char *conductor, Gt4RygarRules *to)
 {
     static const Gt4RygarRules none;
@@ -96,11 +107,11 @@ static void rules(char *conductor, Gt4RygarRules *to)
         *to = g_replay;
     else
         gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), to);
-    if (type == 2 || type == 3) /* dirt and snow: GT4's own rules */
+    if (type == 2 || type == 3 || for_two(race)) /* (2 dirt, 3 snow) */
         to->penalties = to->dq = 0;
 }
 
-int gt4_rygar_start(void *conductor)
+int gt4_rygar_start(void *conductor) /* the cup's */
 {
     Gt4RygarRules r;
     if (P(conductor, 0x10140) != DynamicsConductorSinglePlayer__vtable || replaying(conductor))
@@ -223,25 +234,34 @@ int gt4_rygar_display(void *display, void *message, void *car)
     if (g.out)
     {
         const int now = (int)(g.force * 10.0f + 0.5f);
-        func_0057DA20(g.under, "Impact %d.%d g, limit %d.%d g", now / 10, now % 10, g.rules.dq / 10, g.rules.dq % 10);
+        func_0057DA20(g.under, gt4_rygar_say("dq.under"), now / 10, now % 10, g.rules.dq / 10, g.rules.dq % 10);
         return 1;
     }
     if (g.reason)
-        func_0057DA20(g.under, "%s", kReason[g.reason]);
+        func_0057DA20(g.under, "%s", gt4_rygar_say(kReason[g.reason]));
     return 0;
 }
 const char *gt4_rygar_under(void *message) { return message == g.message && g.under[0] ? g.under : 0; }
 
 /* The rules a race was driven with, in its replay's header behind the port's own tags (func_0034DB30.cpp): only when it had any,
  * so that a replay without them is what GT4 writes, and plays without them */
-typedef struct Tag
+typedef struct Tag /* 80 bytes are free there */
 {
     char magic[8];
-    u8 version, penalties, dq, weather;
+    u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
+    u8 later[18];
     int check;
 } Tag;
 static const char kMagic[8] = { 'G', 'T', '4', 'P', 'C', 'R', 'Y', 0 };
-static int check_of(const Tag *t) { return (t->version | t->penalties << 8 | t->dq << 16 | t->weather << 24) ^ 0x5A17C0DE; }
+static u8 g_room[2], g_replay_room[2];
+static int check_of(const Tag *t)
+{
+    unsigned h = 2166136261u;
+    int i;
+    for (i = 0; i < (int)sizeof *t - 4; i++)
+        h = (h ^ ((const u8 *)t)[i]) * 16777619u;
+    return (int)h;
+}
 
 void gt4_rygar_replay_load(const char *replay)
 {
@@ -255,19 +275,47 @@ void gt4_rygar_replay_load(const char *replay)
     {
         g_replay.penalties = t->penalties;
         g_replay.dq = t->dq;
+        g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
+        g_replay_room[0] = t->room[0];
+        g_replay_room[1] = t->room[1];
     }
 }
 void gt4_rygar_replay_save(char *replay)
 {
-    Tag *t = (Tag *)(replay + 0xF8);
+    static const Tag none;
+    Tag *t = (Tag *)(replay + 0xF8), tag = none;
+    u8 room[2];
     int i;
-    if (!g.rules.penalties && !g.rules.dq)
+    tag.rolling = (u8)gt4_rygar_roll_room(room);
+    if (!g.rules.penalties && !g.rules.dq && !tag.rolling)
         return;
     for (i = 0; i < 8; i++)
-        t->magic[i] = kMagic[i];
-    t->version = 1;
-    t->penalties = (u8)g.rules.penalties;
-    t->dq = (u8)g.rules.dq;
-    t->weather = 0;
-    t->check = check_of(t);
+        tag.magic[i] = kMagic[i];
+    tag.version = 1;
+    tag.penalties = (u8)g.rules.penalties;
+    tag.dq = (u8)g.rules.dq;
+    tag.room[0] = g_room[0];
+    tag.room[1] = g_room[1];
+    tag.check = check_of(&tag);
+    *t = tag;
+}
+
+/* After the start is chosen (DynamicsConductor__initialize.cpp). rolls: the race rolls to the line */
+void gt4_rygar_start_chosen(void *conductor, int rolls)
+{
+    static const Gt4RygarRules none;
+    Gt4RygarRules r = none;
+    const int again = replaying(conductor);
+    if (P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable)
+        rules(conductor, &r);
+    if (!rolls || r.start != GT4_START_ROLLING)
+        r.start = GT4_START_GAME;
+    gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0);
+    gt4_rygar_roll_room(g_room); /* (as it begins: a wall met on the way changes it) */
+    if (!again) /* the race just driven is shown again from memory: nothing is loaded then */
+    {
+        g_replay = r;
+        g_replay_room[0] = g_room[0];
+        g_replay_room[1] = g_room[1];
+    }
 }

@@ -3,6 +3,7 @@
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "regression"))
@@ -16,7 +17,7 @@ CARD = common.ROOT / "build" / "rygar_card"  # git-ignored; delete it to have it
 
 class Career(gtmode.GTModeSession):
     @classmethod
-    def start(cls, name, variant="ztune", ini=("rygar = true",), card=True, hz=60, env=None, speed=3.0, autodrive=True, **more):
+    def start(cls, name, variant="ztune", ini=("rygar = true",), card=True, hz=60, env=None, speed=4.0, autodrive=True, **more):
         inst = common.launch(hidden=True, speed=speed, movie_cut=1.0, autodrive=autodrive, clock_seed=4, physics_hz=hz,
                              memcard_template=saved() if card is True else card, ini_extra=[*gtmode.variant_ini(variant), *ini],
                              extra_env={"GT4_SPECII_IMAGE": None, **(env or {})}, keep_dir=True, startup_timeout=120.0, **more)
@@ -24,6 +25,46 @@ class Career(gtmode.GTModeSession):
 
     def rygar(self):
         return self.c.get_race_state().get("rygar", {})
+
+    def words(self, name, inside=None, ui=None):
+        """What the text faces called name say on the screen now (inside: the box they are in)."""
+        ui = ui or self.ui()
+        boxes = {w["addr"] for w in ui["widgets"] if w.get("text") == inside and w.get("visible")}
+        return [t["words"].strip() for t in ui["words"] if t["name"] == name and (inside is None or t["parent"] in boxes)]
+
+    def grid(self, ui=None):
+        """The rows of the grid on a page before or after a race: (car, time)."""
+        ui = ui or self.ui()
+        rows = [(self.words("CarName", f"Grid{i}", ui), self.words("Time", f"Grid{i}", ui)) for i in range(1, 7)]
+        return [(car[0], time[0] if time else "") for car, time in rows if car]
+
+    def rows(self, ui=None):
+        """Those rows with the number each shows (a list longer than six scrolls): (number, car, time)."""
+        ui = ui or self.ui()
+        return [(int(self.words("GridNumber", f"Grid{i}", ui)[0]), *row) for i, row in enumerate(self.grid(ui), 1)]
+
+    def tip(self):
+        """The line at the bottom of the screen."""
+        return " ".join(self.words("tip", "ToolTip"))
+
+    def leave_session(self):
+        """Out of a race or a session by the pause menu's Exit."""
+        self.press("start", settle=0.6)
+        self.press("down", settle=0.4)
+        self.press("cross", settle=1.0)
+
+    def laps(self, n, timeout=75.0, speed=12.0):
+        """The player's car round until it has begun lap n + 1; the state then."""
+        st = self.c.wait_for_race(timeout=60, min_cars=2)
+        self.c.set_speed(speed)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            st = self.c.get_race_state()
+            if st["cars"][0]["lap"] > n and st["cars"][0]["course_v"] > 20:
+                self.c.set_speed(4.0)
+                return st
+            time.sleep(0.05)
+        raise AssertionError(f"no {n} laps in {timeout:.0f} s: {st['cars'][0]}")
 
     def logged(self, what="rygar"):
         return [line for line in self.game_log() if what in line]
@@ -47,3 +88,13 @@ def saved():
     finally:
         s.close(failed)
     return CARD
+
+
+def rich():
+    """That card with the port's cheats: every licence held, and money for any car."""
+    card = CARD.with_name("rygar_card_rich")
+    if not (card / "cheats.ini").is_file():
+        shutil.rmtree(card, ignore_errors=True)
+        shutil.copytree(saved(), card)
+        (card / "cheats.ini").write_text("[cheats]\ninfinite_money=1\nall_licenses=1\n")
+    return card

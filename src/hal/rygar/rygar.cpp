@@ -10,6 +10,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "game/include/rygar_rules.h"
 #include "hal/modules.h"
@@ -17,6 +19,7 @@
 #include "hal/rygar/road_data.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/scope.h"
+#include "hal/rygar/storage.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -81,14 +84,33 @@ const uint8_t* Pointer(const void* p, int offset) { return reinterpret_cast<cons
 
 extern "C" int GT4_GAME_ABI gt4_rygar_feature(const char* key) { return On(key); }
 
-extern "C" void GT4_GAME_ABI gt4_rygar_championship(int on)
+// A championship's rules are those it began with, also when it goes on from a save another day (rygar.ini, [season])
+extern "C" void GT4_GAME_ABI gt4_rygar_championship(int on, const char* race)
 {
-    const Rules now = Now();
-    std::lock_guard guard(g_lock);
+    std::optional<Rules> season;
     if (on)
-        g_season = now;
-    else
-        g_season.reset();
+    {
+        season = Now();
+        const std::string series = Of(race).series;
+        const std::vector<std::pair<const char*, int>> all = { { "qualifying", season->qualifying }, { "start_types", season->starts }, { "payouts", season->payouts },
+            { "penalty_s", season->penalty }, { "dq_tenths", season->dq }, { "payout_tenths", season->payout } };
+        std::map<std::string, std::string> kept = rygar::KeptSection("season");
+        if (on == 2 && ModuleOn(rygar::kId) && kept["series"] == series)
+        {
+            const auto number = [&](const char* key, int normal) { const auto at = kept.find(key); return at == kept.end() ? normal : atoi(at->second.c_str()); };
+            *season = { number("qualifying", 0) != 0, number("start_types", 0) != 0, number("payouts", 0) != 0, number("penalty_s", 0), number("dq_tenths", 0), number("payout_tenths", 10) };
+            Log("rygar: championship %s goes on with the rules it began with", series.c_str());
+        }
+        else if (ModuleOn(rygar::kId))
+        {
+            kept = { { "series", series } };
+            for (const auto& [key, value] : all)
+                kept[key] = std::to_string(value);
+            rygar::KeepSection("season", kept);
+        }
+    }
+    std::lock_guard guard(g_lock);
+    g_season = season;
 }
 
 extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to)
@@ -100,6 +122,9 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     to->dq = judged ? r.dq : 0;
     to->start = r.starts ? rygar::StartFor(e) : 0;
     to->qualifying = r.qualifying && rygar::QualifyingFor(e);
+    static const int start = [] { char v[4]; return GetEnvironmentVariableA("GT4_RYGAR_START", v, sizeof v) ? atoi(v) : 0; }(); // tests: every race's
+    if (start)
+        to->start = start;
     static const bool judge = [] { char v[4]; return GetEnvironmentVariableA("GT4_RYGAR_JUDGE", v, sizeof v) && v[0] == '1'; }();
     to->judge = judge;
     static std::string said;

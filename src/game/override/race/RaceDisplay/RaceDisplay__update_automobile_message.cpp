@@ -37,7 +37,7 @@ extern "C" void RaceDisplay__update_automobile_message(Self *self, Arg *arg) {
         n = 1;
     if (n > 0) {
         if (out)
-            func_0057DA20(buf, (char *)"%s", "Disqualified!");
+            func_0057DA20(buf, (char *)"%s", gt4_rygar_say("dq"));
         else
         func_0057DA20(buf, DisplayRText__rtext_ptrs_->name, n);
         RaceMessageDisplay__setFont(m, D_006A0470, 1);
