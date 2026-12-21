@@ -12,7 +12,6 @@
 #include "hal/gif.h"
 #include "hal/kernel.h"
 #include "host/log.h"
-#include "host/settings.h"
 #include "native/shape_decode.h"
 #include "native/geometry_cache.h"
 
@@ -420,9 +419,12 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     bool behind = false;
     const bool visible = mesh && Box(c, *mesh, s, behind);
     // VU1 clips before calculating fog for the new vertices. A vertex at
-    // or behind the eye has no usable projected fog value for interpolation
-    // on the GPU. Fall back before emitting any registers or GIF commands.
-    if (visible && behind && c.clips && (prim & 32) && GetSettings().profile != Profile::Enhanced)
+    // or behind the eye has no usable projected fog value for noperspective
+    // interpolation on the GPU (negative W reverses the gradient and can
+    // push fog below 0, matching the pixel shader's fog-off sentinel and
+    // flashing bright patches on the road). Fall back on every profile
+    // before emitting any registers or GIF commands.
+    if (visible && behind && c.clips && (prim & 32))
         return g_n.left++, false;
     if (c.loads)
     {
