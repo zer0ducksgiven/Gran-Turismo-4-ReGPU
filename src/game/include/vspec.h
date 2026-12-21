@@ -47,10 +47,10 @@ int gt4_used_rare(const char *label);
 const char *gt4_used_tag_text(int rare, int tuned);
 void gt4_used_fitted(int kind, int stage, unsigned row, int price); /* for the log */
 int gt4_used_week(void);
-void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds);
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1);
 /* "used:" and a label: the parts of the lot's car whose price was asked last, if it is that model, for its page */
 const char *gt4_used_parts(const char *label);
-const char *gt4_used_parts_text(const int *kinds, int count);
+const char *gt4_used_parts_text(const int *kinds, int count, const char *unit, int power0, int power1, int kg0, int kg1);
 /* a lot's car has been bought into the garage at idx: its parts go onto the car built from that record (func_00435568) */
 void gt4_used_bought(void *garage, int idx, void *car);
 void gt4_used_fit(void *garage, int idx, long long id, void *car);

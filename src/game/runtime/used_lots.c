@@ -12,6 +12,8 @@ s32 func_0042F530(void *calendar);                   /* weeks since the first da
 s64 func_00443E00(void *database, const char *label, s32 table);
 void *func_00441248(void *car);                      /* the car's setup */
 s64 func_004454C0(void *setup);                      /* its row's id */
+const char *func_004726B8(char *units);              /* the options' power unit's name */
+extern char PDISTD__UNIT_MANAGER[];
 extern char g_ul_database[] __asm__("_D_006235A8");
 extern char *g_ul_game __asm__("_D_00622F4C");
 
@@ -31,6 +33,9 @@ typedef struct
     s32 add, permille, tuned;
     s64 parts[kParts];
     s32 kinds[kParts]; /* kind << 8 | grade */
+    float ps0, ps1;    /* power before and after the parts, worn as the car is (PS) */
+    s32 cat;           /* the list's power (the catalogue's, in the options' unit) */
+    s32 kg0, kg1;      /* weight before and after */
 } UsedNote;
 enum { kNotes = 128 };
 static UsedNote g_notes[kNotes];
@@ -40,7 +45,7 @@ static const void *g_priced; /* the note of the car whose price was asked last: 
 static s64 used_id(void *car) { return func_004454C0(func_00441248(car)); }
 static u32 used_odometer(void *car) { return *(u32 *)((char *)car + 0x4A0); }
 
-void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds)
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1)
 {
     UsedNote *n = &g_notes[g_next];
     s32 i;
@@ -50,6 +55,7 @@ void gt4_used_note(void *car, int add, int permille, int count, const long long 
     n->add = add;
     n->permille = permille;
     n->tuned = count < kParts ? count : kParts;
+    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->kg0 = kg0, n->kg1 = kg1;
     for (i = 0; i < n->tuned; i++)
     {
         n->parts[i] = parts[i];
@@ -106,10 +112,12 @@ const char *gt4_used_parts(const char *label)
 {
     const UsedNote *n = (const UsedNote *)g_priced;
     if (!label || label[0] != 'u' || label[1] != 's' || label[2] != 'e' || label[3] != 'd' || label[4] != ':')
-        return gt4_used_parts_text(0, 0);
+        return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
     if (!n || n->tuned <= 0 || !gt4_used_salt() || func_00443E00(g_ul_database, label + 5, 0) != n->id)
-        return gt4_used_parts_text(0, 0);
-    return gt4_used_parts_text(n->kinds, n->tuned);
+        return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
+    /* the list's power, and that with the parts' gain on it */
+    return gt4_used_parts_text(n->kinds, n->tuned, func_004726B8(PDISTD__UNIT_MANAGER), n->cat,
+                               n->ps0 > 0 ? (int)(n->cat * n->ps1 / n->ps0 + 0.5f) : n->cat, n->kg0, n->kg1);
 }
 
 /* Bought: the garage keeps the car as a record (model, paint, mileage) and builds it again from that when you first get in

@@ -28,7 +28,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
 - Never tyres (event rules), and no maintenance-only "upgrades".
 - Only parts the car can really take: GT4's own parts tables decide what each car can have.
 - **Premium:** the car's price plus about 20% of each fitted part's shop price.
-- **Shown before buying:** a **Tuned** tag on the car's button, and a **Parts** button by Purchase and Description on the car's page, which opens GT4's own message window with the parts, one a line.
+- **Shown before buying:** a **Tuned** tag on the car's button, and a **Parts** button by Purchase and Description on the car's page, which opens GT4's own message window with the car's power and weight, stock and tuned, then its parts, one a line.
 
 ## How it works
 
@@ -37,7 +37,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
 - **Each car:** `MCarGarage::makeUsed` is overridden (`src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp`): a paint and mileage from the card's number, 1 in 7 a hard life (high mileage and wear), then the parts, then a price swing of up to 6 %. What it did is noted by model and odometer (`src/game/runtime/used_lots.c`).
 - **Price:** `func_00441128` (getUsedPrice, used by the list, the page and the purchase) adds the swing and 20 % of the parts, rounded to hundreds.
 - **Buying:** the garage keeps a record of model, paint and mileage only, and builds the car from it when you first get in. `MGarage::addUsedCar` hands the parts to the card's `usedcars.ini` (`[bought]`, by garage slot and model), and `func_00435568` (the build) fits them and clears the line. So "No" to "Get in this car now?" and a restart still keep them. From then on the car is kept whole, like one tuned at a shop.
-- **Tags and parts list:** script patches add `GetFormatString("@usedtag", label)` to each row's name and a Parts button to the showroom (`UsedPartsLayout`, `UsedLotParts`): set_car_desc shows it for a tuned car, with `"@usedparts"` as its text, and moves Purchase and Description over so the three stay centred; it opens the same window as Description. Its picture is the tuning shop's turbo kit, put in the showrooms' pack.
+- **Tags and parts list:** script patches add `GetFormatString("@usedtag", label)` to each row's name and a Parts button to the showroom (`UsedPartsLayout`, `UsedLotParts`): set_car_desc shows it for a tuned car, with `"@usedparts"` as its text, and moves Purchase and Description over so the three stay centred; it opens the same window as Description. Its picture, a chrome spanner on a cog, is drawn by `tools/parts_icon.py` (`assets/parts_icon.png`, `src/hal/parts_icon.h`) and put in the showrooms' pack. Stock power is the list's (the catalogue's, which parts don't change); tuned power is that times the gain the parts give the car as it is (`updateCurrentStatus` before and after fitting, worn engine and all); weight is the car's before and after.
 - **Old saves:** sold marks are kept by place, so in the week a save switches over, a mark may sit on a different car than the one bought. Only that week.
 
 ## Tests (2026-12-21, 64-bit build, copies of the user's card)

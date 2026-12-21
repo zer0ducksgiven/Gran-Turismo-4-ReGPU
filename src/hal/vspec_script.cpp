@@ -21,6 +21,7 @@
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
+#include "hal/parts_icon.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -1354,16 +1355,16 @@ bool AboutInShowroom(std::string& d)
     }, 0);
 }
 // A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
-// window with the parts it comes with, one a line (its picture is one of the tuning shop's, put in the showrooms' pack by
-// VspecVolume). Its layout:
-const char kPartsPicture[] = "image/gtmode/tuneshop/parts/TURBINE_KIT_STAGE2.png";
+// window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
+// spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
+const char kPartsPicture[] = "image/gtmode/dealer/parts.png";
 bool g_partsPicture = false;
 bool UsedPartsLayout(std::string& t)
 {
     const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Parts\"}\n";
     Lines parts{ Node("TextFace", Box("label", "-20 54 100 28", label)), Node("TextFace", Box("title", "0 0 1 1", "visible digit {0}\n")), Node("TextFace", Box("text", "0 0 1 1", "visible digit {0}\n")) };
     if (g_partsPicture)
-        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-11 -14 82 70", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
+        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-4 -12 68 68", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
     return AddChild(t, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts))));
 }
 // and, after Description's lines at the end of set_car_desc (the buttons stay centred under the car):
@@ -4367,14 +4368,12 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
             g_sheet = true;
             break;
         }
-    if (hal::VspecFeature("random_lots"))
-        for (const Picture& p : Unpack(read(kTunePack)))
-            if (p.name == kPartsPicture && !showroom.empty())
-            {
-                put(showroom, p);
-                g_partsPicture = true;
-                break;
-            }
+    if (hal::VspecFeature("random_lots") && !showroom.empty())
+    {
+        const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);
+        if (!icon.empty())
+            put(showroom, { kPartsPicture, mods::MakePicture(icon, icon.w, icon.h, 256) }), g_partsPicture = true;
+    }
     if (g_sheet || g_partsPicture)
         files.push_back({ kShowroomPack, Pack(showroom) });
     if (!g_sheet)

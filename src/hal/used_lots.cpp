@@ -136,8 +136,9 @@ extern "C" const char* GT4_GAME_ABI gt4_used_tag_text(int rare, int tuned)
     return hal::GameString(rare && tuned ? " (Rare, Tuned)" : rare ? " (Rare)" : tuned ? " (Tuned)" : "");
 }
 extern "C" unsigned GT4_GAME_ABI gt4_used_salt(void) { return hal::UsedLotsSalt(); }
-// A lot's car's parts, by kind and grade, one a line, for its Parts window: "Racing Exhaust\nSports Suspension"
-extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int count)
+// A lot's car's Parts window: its power and weight as it left the factory and now, then its parts, by kind and grade,
+// one a line ("Stock: 53 HP, 740 kg\nTuned: 61 HP, 740 kg (+8 HP)\n\nRacing Exhaust\nSports Suspension")
+extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int count, const char* unit, int power0, int power1, int kg0, int kg1)
 {
     static const char* const kGrade[] = { "", "Sports", "Semi-racing", "Racing" };
     static const char* const kClutch[] = { "", "Single-plate", "Twin-plate", "Triple-plate" };
@@ -176,6 +177,17 @@ extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int co
             name.erase(0, 1);
         t += t.empty() ? "" : "\n";
         t += name;
+    }
+    if (!t.empty() && unit && power0 > 0 && kg0 > 0)
+    {
+        const std::string u = unit;
+        std::string change;
+        if (power1 != power0)
+            change += (power1 > power0 ? "+" : "") + std::to_string(power1 - power0) + " " + u;
+        if (kg1 != kg0)
+            change += (change.empty() ? "" : ", ") + std::string(kg1 > kg0 ? "+" : "") + std::to_string(kg1 - kg0) + " kg";
+        t = "Stock: " + std::to_string(power0) + " " + u + ", " + std::to_string(kg0) + " kg\nTuned: " + std::to_string(power1) + " " + u + ", " +
+            std::to_string(kg1) + " kg" + (change.empty() ? "" : "  (" + change + ")") + "\n\n" + t;
     }
     return hal::GameString(t.c_str());
 }
