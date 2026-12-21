@@ -296,7 +296,7 @@ const char* hal::AuctionCommand(const char* what)
     else if (verb == "state")
         text = l->state == kSold ? "sold" : l->state == kWon ? "won" : "";
     else if (verb == "listprice")
-        text = l->state == kSold || l->state == kWon ? Money(l->price) : "Bid from " + Money(l->start); // (a stamp says which)
+        text = Money(l->state == kSold || l->state == kWon ? l->price : l->start); // the opening bid, or what it went for (a stamp says which)
     else if (verb == "open") // the bid page opens on this car
     {
         g_current = g_focus = atoi(arg.c_str());
@@ -320,7 +320,8 @@ const char* hal::AuctionCommand(const char* what)
     else if (verb == "credits")
         text = "Your credits " + Money(gt4_credits_now());
     else if (verb == "after") // what you would have left after your next bid
-        text = (l->state == kOpen || l->state == kBidding) && !l->youLead ? "After this bid " + Money((long long)gt4_credits_now() - NextBid(*l)) : "";
+        text = (l->state == kOpen || l->state == kBidding) && !l->youLead && (long long)gt4_credits_now() >= NextBid(*l)
+            ? "After this bid " + Money((long long)gt4_credits_now() - NextBid(*l)) : "";
     else if (verb == "can") // "" when you may bid, else why not
     {
         if (l->state == kSold || l->state == kWon)

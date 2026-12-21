@@ -27,8 +27,10 @@ extern "C" void mUpdateContextPS2__virtual_53(void *self, Str *a, Str *b) {
     const char *project = c_str(a);
     if (!strcmp(page, "ChampMenu") || !strcmp(page, "SynthMenu"))
         project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder and Event Synthesizer, whole screens in the option pages' look */
-    else if (!strcmp(page, "AuctionMenu") || !strcmp(page, "AuctionBid"))
-        page = "BuyCarRoot"; /* Z-tune: the Auction's pages (src/hal/vspec_script.cpp), with the showroom's car view and buttons */
+    else if (!strcmp(page, "AuctionMenu"))
+        page = "UsedCarRoot"; /* Z-tune: the Auction's list (src/hal/vspec_script.cpp), drawn as the used car lots' */
+    else if (!strcmp(page, "AuctionBid"))
+        page = "BuyCarRoot"; /* and its bid page, as the showroom (its car view) */
     else if (!strcmp(page, "QuickMenu") || !strcmp(page, "ChampRules"))
         project = "/projects/arcade", page = "SettingPopup"; /* Vspec: our pages (src/hal/vspec_script.cpp) are drawn with the Arcade settings popup's pictures */
     func_0057DA20(buf, D_00697AA0, project, middle, page);
