@@ -2323,7 +2323,7 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
         bt.SrcBlend = src;
         bt.DestBlend = dst;
         bt.BlendOp = op;
-        bt.SrcBlendAlpha = D3D12_BLEND_ONE;
+        bt.SrcBlendAlpha = blend & 0x800 ? D3D12_BLEND_ZERO : D3D12_BLEND_ONE; // (0x800: 0 written, the reflections' first pass)
         bt.DestBlendAlpha = D3D12_BLEND_ZERO;
         bt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
     }
@@ -6449,8 +6449,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
-                for (int failing = 0; failing < 2; failing++)
+                // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
+                // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
+                // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
+                // whole square and the edges of mirrors shone twice.
+                static const bool onceOn = !getenv("GT4_REFLECT_ONCE") || atoi(getenv("GT4_REFLECT_ONCE"));
+                const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
+                                  uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
+                for (int step = 0; step < 3; step++)
                 {
+                    const bool alphaPass = step == 2;
+                    const int failing = step == 1;
+                    if (alphaPass && !once)
+                        continue;
                     bool zw = zwrite, colour = true;
                     if (!failing && atst == 0)
                         continue;
@@ -6471,6 +6482,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (int c = 0; colour && c < 4; c++)
                         if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && noAlpha))
                             mask |= 1u << c;
+                    if (alphaPass)
+                        mask = 8;
                     // a flat rectangle over everything: a clear (below)
                     if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7)))
                     {
@@ -6517,7 +6530,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             continue;
                         zw = false; // (its depths are written)
                     }
-                    const unsigned eq = blend && colour ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) : 0;
+                    const unsigned eq = blend && colour && !alphaPass ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) | (once ? 0x800 : 0) : 0;
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
