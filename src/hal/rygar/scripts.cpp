@@ -9,7 +9,9 @@
 #include "hal/low_memory.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
+#include "hal/rygar/forecast.h"
 #include "hal/rygar/texts.h"
+#include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
 #include "host/log.h"
 
@@ -40,6 +42,8 @@ const char kStartText[] = R"~(
         }
     }
 )~";
+// and the weather it starts in, under the grid
+const char kForecastText[] = R"~(PAGE::RygarWeather.text = main::menu::MUtility::GetFormatString("@rygar", "forecast");)~";
 std::string For(std::string text, const std::string& page)
 {
     for (size_t at; (at = text.find("PAGE")) != text.npos;)
@@ -86,11 +90,29 @@ bool ChampStart(std::string& d)
     )~") && StartPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot");
 }
 
+bool ForecastLine(std::string& t, const char* page)
+{
+    return AddChild(t, { page }, Node("TextFace", Box("RygarWeather", "40 344 560 18", "visible_compare digit {64}\nfont string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")));
+}
+bool ForecastPage(std::string& d, const char* page, const char* known)
+{
+    Function f;
+    return Find(d, "onInitialize", known, f) && InsertText(d, "onInitialize", known, f.list.size() - 1, {}, For(kForecastText, page).c_str());
+}
+bool EventWeather(std::string& t) { return ForecastLine(t, "RaceEventRoot"); }
+bool EventForecast(std::string& d) { return ForecastPage(d, "RaceEventRoot", "BestScore"); }
+bool ChampWeather(std::string& t) { return ForecastLine(t, "ChampionshipRoot"); }
+bool ChampForecast(std::string& d) { return ForecastPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot"); }
+
 constexpr Patch kPatches[] = {
     { "projects/quick-event/quick-event.mproject", "Lap times on the grid before a race", EventTimes, "qualifying" },
     { "projects/quick-event/quick-event.adc", "Start: qualifying, then the race", EventStart, "qualifying" },
     { "projects/quick-championship/quick-championship.mproject", "Lap times on the grid before a round", ChampTimes, "qualifying" },
     { "projects/quick-championship/quick-championship.adc", "Start: qualifying, then the round", ChampStart, "qualifying" },
+    { "projects/quick-event/quick-event.mproject", "The weather before a race", EventWeather, "weather" },
+    { "projects/quick-event/quick-event.adc", "The weather before a race", EventForecast, "weather" },
+    { "projects/quick-championship/quick-championship.mproject", "The weather before a round", ChampWeather, "weather" },
+    { "projects/quick-championship/quick-championship.adc", "The weather before a round", ChampForecast, "weather" },
 };
 }
 
@@ -129,6 +151,12 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
         const int last = place / 10 % 10 == 1 ? 0 : place % 10; /* (11th, but 21st) */
         const std::string n = std::to_string(place) + (last >= 1 && last <= 3 ? kPlace[last - 1] : "th");
         snprintf(b, sizeof b, Say(due ? "start.qualify" : ms ? "start.race" : "start.last"), n.c_str(), lap(ms).c_str());
+    }
+    else if (!strcmp(what, "forecast"))
+    {
+        const hal::rygar::WeatherShown w = hal::rygar::Weather();
+        if (w.on)
+            return hal::GameString(hal::rygar::Forecast(w.plan).c_str());
     }
     else if (!strcmp(what, "bspec") && asked)
         snprintf(b, sizeof b, "%s", Say("bspec.last"));

@@ -20,6 +20,7 @@
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/scope.h"
 #include "hal/rygar/storage.h"
+#include "hal/rygar/weather.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -34,11 +35,13 @@ struct Rules
 {
     bool qualifying, starts, payouts;
     int penalty, dq, payout; // seconds, tenths of a g, tenths
+    int weather;             // its odds in tenths, -1: none
 };
 Rules Now()
 {
     return { On("qualifying"), On("start_types"), On("payouts"), On("penalties") ? int(Option("penalty_s")) : 0,
-        On("disqualification") ? int(std::lround(Option("dq_g") * 10)) : 0, int(std::lround(Option("payout") * 10)) };
+        On("disqualification") ? int(std::lround(Option("dq_g") * 10)) : 0, int(std::lround(Option("payout") * 10)),
+        On("weather") ? int(std::lround(Option("weather_odds") * 10)) : -1 };
 }
 std::mutex g_lock;
 std::optional<Rules> g_season; // a championship's, as they were when it began
@@ -73,14 +76,9 @@ const std::set<uint32_t>& BeginnerRows()
     return rows;
 }
 
-template <class T> T At(const void* p, int offset)
-{
-    T v;
-    memcpy(&v, static_cast<const uint8_t*>(p) + offset, sizeof v);
-    return v;
 }
-const uint8_t* Pointer(const void* p, int offset) { return reinterpret_cast<const uint8_t*>(uintptr_t(At<uint32_t>(p, offset))); }
-}
+
+int hal::rygar::WeatherOdds() { return Current().weather; }
 
 extern "C" int GT4_GAME_ABI gt4_rygar_feature(const char* key) { return On(key); }
 
@@ -93,12 +91,14 @@ extern "C" void GT4_GAME_ABI gt4_rygar_championship(int on, const char* race)
         season = Now();
         const std::string series = Of(race).series;
         const std::vector<std::pair<const char*, int>> all = { { "qualifying", season->qualifying }, { "start_types", season->starts }, { "payouts", season->payouts },
-            { "penalty_s", season->penalty }, { "dq_tenths", season->dq }, { "payout_tenths", season->payout } };
+            { "penalty_s", season->penalty }, { "dq_tenths", season->dq }, { "payout_tenths", season->payout },
+            { "weather_tenths", season->weather } };
         std::map<std::string, std::string> kept = rygar::KeptSection("season");
         if (on == 2 && ModuleOn(rygar::kId) && kept["series"] == series)
         {
             const auto number = [&](const char* key, int normal) { const auto at = kept.find(key); return at == kept.end() ? normal : atoi(at->second.c_str()); };
-            *season = { number("qualifying", 0) != 0, number("start_types", 0) != 0, number("payouts", 0) != 0, number("penalty_s", 0), number("dq_tenths", 0), number("payout_tenths", 10) };
+            *season = { number("qualifying", 0) != 0, number("start_types", 0) != 0, number("payouts", 0) != 0, number("penalty_s", 0), number("dq_tenths", 0), number("payout_tenths", 10),
+                number("weather_tenths", season->weather) };
             Log("rygar: championship %s goes on with the rules it began with", series.c_str());
         }
         else if (ModuleOn(rygar::kId))
@@ -164,14 +164,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_log(const char* what, const char* reason,
 extern "C" const unsigned char* GT4_GAME_ABI gt4_rygar_road(const void* runway, int* triangles)
 {
     *triangles = 0;
-    if (!runway || memcmp(runway, "RNW4", 4))
-        return nullptr;
     rygar::RoadMesh m;
-    m.checkpoints = Pointer(runway, 0x60), m.checkpointCount = At<uint16_t>(runway, 0x3C);
-    m.vertices = reinterpret_cast<const float*>(Pointer(runway, 0x74)), m.vertexCount = At<uint16_t>(runway, 0x46);
-    m.triangles = Pointer(runway, 0x78), m.triangleCount = At<uint16_t>(runway, 0x48);
-    m.boxes = reinterpret_cast<const float*>(m.checkpoints - 96);
-    if (!m.triangles || !m.triangleCount)
+    if (!rygar::MeshOf(runway, m))
         return nullptr;
     const uint32_t hash = rygar::RoadMeshHash(m.triangles, m.triangleCount);
     static std::map<std::pair<uint32_t, int>, rygar::RoadMap> maps;

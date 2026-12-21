@@ -26,6 +26,27 @@ def running():
     return set(re.findall(r"gt4_auto_[^/\\]+(?=[/\\]bin[/\\]gt4pc\.exe)", out))
 
 
+def mine():
+    """Those of them started by these tests (watch below gives them their owner's number)."""
+    out = set()
+    for p in subprocess.run(["pgrep", "-f", r"gt4_auto_[^/\\]+.bin.gt4pc\.exe"], capture_output=True, text=True).stdout.split():
+        try:
+            if b"GT4_TEST_OWNER=" in Path(f"/proc/{p}/environ").read_bytes():
+                out |= set(re.findall(r"gt4_auto_[^/\\]+(?=[/\\]bin[/\\]gt4pc\.exe)", Path(f"/proc/{p}/cmdline").read_text(errors="replace")))
+        except OSError:
+            pass
+    return out
+
+
+def room():
+    """Whether one more game may start: GAMES in all; beside somebody else's games one of ours, while memory is plentiful."""
+    n = len(running())
+    if n < GAMES:
+        return True
+    free = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 1e6
+    return n < GAMES + 2 and not mine() and free > 16 and os.getloadavg()[0] < 1.25 * (os.cpu_count() or 1)
+
+
 def slot():
     """Waits for one of the GAMES places; the open file is the place, given back when it closes or this process ends."""
     folder = Path("/tmp/gt4_rygar_slots")
@@ -35,7 +56,7 @@ def slot():
             f = open(folder / str(i), "w")
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if len(running()) < GAMES:  # (a game left behind by a killed test counts too)
+                if room():  # (a game left behind by a killed test counts too)
                     return f
             except OSError:
                 pass
@@ -71,9 +92,9 @@ def launch(**how):
     return inst
 
 
-def race(course="autumn", race="am_sunday_0001", car="ka_01", cars=2, ini=("rygar = true",), hz=60, env=None, speed=4.0, **more):
+def race(course="autumn", race="am_sunday_0001", car="ka_01", cars=2, ini=("rygar = true",), hz=60, env=None, speed=4.0, scale=1.0, **more):
     spec = {"course": course, "car": car, "race": race, "opponents": ["today_g_85"] * (cars - 1), "grid_cars": cars, "skip_countdown": True, **more}
-    return launch(direct_race=spec, hidden=True, speed=speed, physics_hz=hz, clock_seed=42, ini_extra=list(ini), extra_env=env, startup_timeout=60)
+    return launch(direct_race=spec, hidden=True, speed=speed, render_scale=scale, physics_hz=hz, clock_seed=42, ini_extra=list(ini), extra_env=env, startup_timeout=60)
 
 
 def ready(g, cars=2):

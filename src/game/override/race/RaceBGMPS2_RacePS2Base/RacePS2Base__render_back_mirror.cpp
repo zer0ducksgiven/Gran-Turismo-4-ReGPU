@@ -45,6 +45,9 @@ void func_004A7890(float,float,float);
 void func_004AA168(int);
 void func_004AB040(int);
 void gt4_wide_squeeze(float *); /* port: src/hal/ultrawide.cpp */
+void gt4_rygar_mirror_projection(void); /* port: Rygar Edition's night (runtime/rygar_scene.c) */
+void gt4_rygar_mirror_begin(void *,const float *);
+void gt4_rygar_mirror_end(void);
 }
 extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  Buf b,aux;
@@ -77,11 +80,13 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
     does on a 16:9 one, in the same shape */
  gt4_wide_squeeze(&ratio);
  func_004A7890(ratio*scale,scale,1.0f);
+ gt4_rygar_mirror_projection(); /* port */
  func_00456918(1.0f);
  RaceEntryCar__update(0); func_004A7454(self, out, flag);
  func_004A7890(1.0f,1.0f,-1.0f);
  V *e18=(V *)(P(cam,0)+0x18);
  ((Act)e18->fn)(cam+e18->d,0.0f);
+ gt4_rygar_mirror_begin(self,(float *)(self+0xE2E0)); /* port */
  func_00397CE0(scene);
  func_00397DA0(scene+0xA90,1.0f);
  func_00397DF8(scene);
@@ -99,6 +104,7 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  V *er=(V *)(P(self,0x64)+0x380);
  ((Render)er->fn)(self+er->d,&aux,2,0,0.0f,-1);
  func_004AB040(5);func_004AB040(4);func_004AB040(6);
+ gt4_rygar_mirror_end(); /* port */
  int width=b.v[6];
  int height=func_001058A0(&b)-1;
  func_004AA168(0);

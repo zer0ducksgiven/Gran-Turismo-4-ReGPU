@@ -8,11 +8,17 @@ const MODULES = [
       {"key": "disqualification", "group": "Rules", "name": "Disqualification", "about": "A very hard impact ends your race.", "when": "race"},
       {"key": "payouts", "group": "Economy", "name": "Higher payouts", "about": "The top three are paid more, the others nothing.", "when": "race"},
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
+      {"key": "weather", "group": "Weather and night", "name": "Weather and time of day", "about": "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "when": "race"},
     ],
     "options": [
       {"key": "penalty_s", "feature": "penalties", "name": "Length", "about": "How long a penalty lasts.", "unit": "s", "least": 1, "most": 10, "step": 1, "normal": 5},
       {"key": "dq_g", "feature": "disqualification", "name": "Impact", "about": "The force that ends your race.", "unit": "g", "least": 4, "most": 12, "step": 0.5, "normal": 6},
       {"key": "payout", "feature": "payouts", "name": "Multiplier", "about": "What the top three are paid, against GT4's prizes.", "unit": "x", "least": 1, "most": 3, "step": 0.1, "normal": 1.5},
+      {"key": "weather_odds", "feature": "weather", "name": "How often", "about": "The odds of rain, snow and fog, from never to twice as often.", "unit": "x", "least": 0, "most": 2, "step": 0.1, "normal": 1},
+      {"key": "weather_quality", "feature": "weather", "name": "Quality", "about": "Beams, reflections and drops drawn. Changes only the picture.", "unit": "", "least": 0, "most": 2, "step": 1, "normal": 1, "choices": ["low", "medium", "high"]},
+      {"key": "night_light", "feature": "weather", "name": "Night brightness", "about": "How bright the night is. Changes only the picture.", "unit": "x", "least": 1, "most": 3, "step": 0.1, "normal": 1},
+      {"key": "arcade_time", "feature": "weather", "name": "Arcade: time of day", "about": "The hour of Arcade mode's single races.", "unit": "", "least": 0, "most": 5, "step": 1, "normal": 0, "choices": ["random", "dawn", "morning", "noon", "dusk", "night"]},
+      {"key": "arcade_sky", "feature": "weather", "name": "Arcade: weather", "about": "The weather of Arcade mode's single races.", "unit": "", "least": 0, "most": 6, "step": 1, "normal": 0, "choices": ["random", "clear", "clouds", "rain", "storm", "snow", "fog"]},
     ],
   },
 ]

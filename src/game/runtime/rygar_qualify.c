@@ -30,13 +30,14 @@ static int entries(char *race) { return I(P(race, 0x60), 0); }
 static char *entry(char *race, int i) { return P(P(P(race, 0x60), 8), i * 4); }
 static int timed(unsigned ms) { return ms > 0 && ms < NO_LAP; }
 
-/* A new event, round or attempt; 0: the event is left */
+/* A new event, round or attempt; 0: the event is left. (It is also where an event's weather begins and ends.) */
 void gt4_rygar_qualify_reset(void *race)
 {
     Gt4RygarRules r;
     r.qualifying = 0;
     if (race)
         gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), &r);
+    gt4_rygar_weather_event(race ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0);
     g.asked = r.qualifying;
     g.done = g.player = g.n = 0;
 }

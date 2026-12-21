@@ -1,15 +1,17 @@
-"""The hand-made track data of the PS2 mod "Gran Turismo 4 Rygar Edition" -> src/hal/rygar/road_data.h and light_data.h.
+"""The hand-made track data of the PS2 mod "Gran Turismo 4 Rygar Edition" -> src/hal/rygar/road_data.h, light_data.h and weather_data.h.
 
   py -3 -I tools/rygar_data.py MOD_REPOSITORY GT4.iso    (the mod's own repository, at the commit it is on; the user's disc)
 
 The author's annotations only: which triangles of a course's collision mesh are road (numbers), and where each light stands,
-its colour and where it shines. Nothing of the disc goes in: the disc is read to check that each drawing is of the mesh the
+its colour and where it shines; and what weather each series of races has. Nothing of the disc goes in: the disc is read to check that each drawing is of the mesh the
 disc has, and to give that mesh the short check value the game compares (hal::rygar::RoadMeshHash).
 """
+import ast
 import hashlib
 import json
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -35,11 +37,22 @@ def triangles(rnw):
     return n, rnw[at:at + 12 * n]
 
 
-def fnv(data):
-    h = 2166136261
+def checkpoints(rnw):
+    n, = struct.unpack_from("<H", rnw, 0x3C)
+    at, = struct.unpack_from("<I", rnw, 0x60)
+    return rnw[at:at + 40 * n]
+
+
+def fnv(data, h=2166136261):
     for w, in struct.iter_unpack("<I", data):
         h = (h ^ w) * 16777619 & 0xFFFFFFFF
     return h
+
+
+def which(vol, files, layout):
+    """The check value of a layout: its mesh and its checkpoints (a course driven the other way round has the same mesh)"""
+    rnw = course(vol, files, layout)
+    return fnv(checkpoints(rnw), fnv(triangles(rnw)[1]))
 
 
 def wrapped(items, width=150):
@@ -81,7 +94,7 @@ def main():
             for l in d["lights"]:
                 on, off = (int(t[:2]) * 60 + int(t[3:]) for t in (l["from"], l["to"]))
                 lights.append((*l["pos"], int(l["colour"][1:], 16), l["intensity"], l["radius"], l["yaw"], l["pitch"], l["cone"], on, off))
-            layouts.append((layout, first, len(lights) - first))
+            layouts.append((layout, which(vol, files, layout), first, len(lights) - first))
     top = f"#pragma once\n// Made by tools/rygar_data.py from the author's own annotations (Rygar Edition's repository, {commit}). Not to be edited here.\n"
     out = top + "#include <cstdint>\n\nnamespace hal::rygar\n{\n"
     out += "// The limits drawn by hand: a course's collision mesh by its check value and number of triangles, its runs in kDrawnRuns\n"
@@ -94,11 +107,22 @@ def main():
     out = top + "#include <cstdint>\n\nnamespace hal::rygar\n{\n"
     out += "// A light beside the track: where (GT4's metres), colour, strength, reach, where it points (degrees: yaw 0 = +z, 90 = +x;\n// pitch -90 = down), its cone, and the minutes of the day it is lit from and to\n"
     out += "struct TrackLight\n{\n    float x, y, z;\n    uint32_t colour;\n    float strength, reach, yaw, pitch, cone;\n    uint16_t from, to;\n};\n"
-    out += "struct TrackLights\n{\n    const char* layout;\n    int first, count;\n};\n"
-    out += "inline constexpr TrackLights kTrackLights[] = {\n" + "".join(f'    {{ "{l}", {a}, {c} }},\n' for l, a, c in layouts) + "};\n"
+    out += "// a layout by the check value of its mesh and checkpoints (RoadPlaces::course)\nstruct TrackLights\n{\n    const char* layout;\n    uint32_t course;\n    int first, count;\n};\n"
+    out += "inline constexpr TrackLights kTrackLights[] = {\n" + "".join(f'    {{ "{l}", 0x{h:08X}u, {a}, {c} }},\n' for l, h, a, c in layouts) + "};\n"
     out += "inline constexpr TrackLight kLights[] = {\n"
     out += wrapped([f"{{ {num(x)}, {num(y)}, {num(z)}, 0x{c:06X}, {num(s)}, {num(r)}, {num(yw)}, {num(p)}, {num(cn)}, {a}, {b} }}" for x, y, z, c, s, r, yw, p, cn, a, b in lights]) + "\n};\n}\n"
     (ROOT / "src/hal/rygar/light_data.h").write_text(out, encoding="utf-8", newline="\n")
+    # the series' weather: the mod's own table (scripts/weather-catalog.py made it), and the roofed stretches it checked by eye
+    series = re.findall(r"/\* (\w+): category (\d), (\d+) min, (\d+) laps \*/", git("show", "HEAD:native/rygar_weather_catalog.h"))
+    roofs = ast.literal_eval(re.search(r"^ROOFED = (.*)$", git("show", "HEAD:scripts/storm-module.py"), re.M)[1])
+    out = top + "#include <cstdint>\n\nnamespace hal::rygar\n{\n"
+    out += "// A series' weather (RW_*, src/game/include/rygar_weather.h): the minutes its races are planned for, and for the\n// endurance races that go by laps how many those minutes are\n"
+    out += "struct SeriesWeather\n{\n    const char* series;\n    uint8_t category;\n    uint16_t minutes, laps;\n};\n"
+    out += "inline constexpr SeriesWeather kSeriesWeather[] = {\n" + "".join(f'    {{ "{n}", {c}, {m}, {l} }},\n' for n, c, m, l in sorted(series)) + "};\n"
+    out += "// Road under a roof, in metres from the line\nstruct RoofedRoad\n{\n    const char* layout;\n    uint32_t course;\n    float from, to;\n};\n"
+    out += "inline constexpr RoofedRoad kRoofedRoads[] = {\n" + "".join(f'    {{ "{l}", 0x{which(vol, files, l):08X}u, {num(a)}, {num(b)} }},\n' for l, r in sorted(roofs.items()) for a, b in r) + "};\n}\n"
+    (ROOT / "src/hal/rygar/weather_data.h").write_text(out, encoding="utf-8", newline="\n")
+    print(f"{len(series)} series with weather")
     print(f"{len(roads)} roads ({len(runs)} runs), {len(lights)} lights on {len(layouts)} layouts; not on this disc: {', '.join(skipped) or 'none'}")
 
 

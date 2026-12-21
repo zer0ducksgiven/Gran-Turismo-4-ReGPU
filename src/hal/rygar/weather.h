@@ -1,0 +1,34 @@
+#pragma once
+// Rygar Edition's weather for the host: what the game shows now (told by src/game/runtime/rygar_weather.c) and the ground it
+// falls on, for the picture (src/host/envlight.cpp) and the sound.
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "game/include/rygar_weather.h"
+#include "hal/rygar/road_place.h"
+
+namespace hal::rygar
+{
+struct WeatherShown
+{
+    bool on = false, racing = false; // racing: a race or its replay, else a menu around it
+    uint32_t ms = 0;
+    RygarWeatherPlan plan{};
+};
+WeatherShown Weather(); // the game thread's
+int WeatherOdds();      // the switch and "How often" in tenths, -1 off: in a championship those it began with
+
+// The course under it: the collision mesh and where each triangle of it lies
+struct CourseGround
+{
+    uint32_t serial = 0; // another one: another number
+    RoadPlaces places;
+    std::vector<float> vertices;    // x, y, z each
+    std::vector<uint32_t> indices;  // three a triangle
+};
+std::shared_ptr<const CourseGround> Ground();
+// What is heard at the camera: once a picture of a race (the sound dies away when none comes)
+void Storm(float rain, float wind, float roofed, float volume);
+void Thunder(float metres);
+}

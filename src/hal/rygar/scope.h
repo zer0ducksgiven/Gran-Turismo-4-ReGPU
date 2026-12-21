@@ -1,6 +1,8 @@
 #pragma once
 // Which races each of Rygar Edition's rules is for (docs/RYGAR-EDITION-PLAN.md, 4.5)
+#include "game/include/rygar_weather.h"
 #include "hal/event_info.h"
+#include "hal/rygar/weather_data.h"
 
 namespace hal::rygar
 {
@@ -25,5 +27,32 @@ inline int StartFor(const EventInfo& e)
         if (e.series == s)
             return 1;
     return 0;
+}
+// Its weather: the author's table for GT4's and Spec II's series, else by the hall. Rally, licences and missions keep GT4's own.
+struct WeatherOf
+{
+    int category = RW_NONE, minutes = 4, laps = 0; // laps: the clock goes by them (endurance races)
+    bool anyDay = false;                           // a random day of the year instead of the career's
+};
+inline WeatherOf WeatherFor(const EventInfo& e)
+{
+    if (e.origin == EventOrigin::None || e.hall == Hall::Rally)
+        return {};
+    if (e.origin == EventOrigin::Arcade)
+        return { RW_EXTREME, 22, 0, true };
+    if (e.origin == EventOrigin::Synthesizer)
+        return { RW_LIGHT_IA, 92, 0, true };
+    if (e.origin == EventOrigin::Builder || e.origin == EventOrigin::ModEvent)
+        return { RW_LIGHT_IB, 20, 0, false };
+    for (const SeriesWeather& s : kSeriesWeather)
+        if (e.series == s.series)
+            return { s.category, s.minutes, s.laps, false };
+    switch (e.hall)
+    {
+    case Hall::Beginner: return { RW_BEGINNER };
+    case Hall::Extreme: return { RW_EXTREME, 20 };
+    case Hall::Endurance: return { RW_ENDURANCE, 240 };
+    default: return { RW_LIGHT, 10 };
+    }
 }
 }

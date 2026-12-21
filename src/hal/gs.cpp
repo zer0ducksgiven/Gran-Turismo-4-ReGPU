@@ -499,7 +499,7 @@ bool MemTexture(hal::GsPrim& p)
 // carry. The back thread takes what reads or writes local memory and the frame being built, in the
 // front's order: each primitive's texture (the lookups, decodes and page bookkeeping), CLUT loads,
 // uploads, and the frames' close. They go over as records in chunks (GsFlushFront).
-enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp };
+enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp, kBkMark };
 bool g_quiet = false; // the front: kicks draw nothing (GsTilesQuiet)
 struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
 struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, pad2; };
@@ -1436,6 +1436,10 @@ void GsWrite(int address, uint64_t value)
     case 0x53: // TRXDIR: start of a transfer (the back thread's): BITBLTBUF, TRXPOS, TRXREG, TRXDIR
         memcpy(OutRecord(kBkTrx, 32), &g_regs[0x50], 32);
         break;
+    case 0x62: // LABEL: a mark of the port's own (GsPrim::Mark)
+        if (value >> 48 == hal::GsPrim::kMark >> 48)
+            memcpy(OutRecord(kBkMark, 8), &value, 8);
+        break;
     default: break;
     }
     if (raise)
@@ -2190,6 +2194,17 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             g_trxLeft = uint32_t(r[2] & 0xFFF) * uint32_t((r[2] >> 32) & 0xFFF);
             if ((r[3] & 3) == 2)
                 LocalCopy(r[0], r[1], r[2]);
+            break;
+        }
+        case kBkMark:
+        {
+            hal::GsPrim& p = g_building.prims.emplace_back();
+            p = {};
+            p.type = hal::GsPrim::kLocalCopy;
+            p.frame = 0x1FF | uint64_t(hal::GsPrim::kLocalCopyMark) << 9 | 0xFFFFFFFFull << 32; // (of nothing, onto nothing)
+            p.tex0 = 0x3FFF;
+            memcpy(&p.test, d, 8);
+            g_primCount++;
             break;
         }
         case kBkLamp:

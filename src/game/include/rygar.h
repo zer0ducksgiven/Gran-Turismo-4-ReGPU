@@ -3,6 +3,7 @@
 #ifndef GT4_RYGAR_H
 #define GT4_RYGAR_H
 #include "rygar_rules.h"
+#include "rygar_weather.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -50,6 +51,35 @@ int gt4_rygar_qualify_place(void);        /* the player's place from it, 1 first
 int gt4_rygar_qualify_time(int place);    /* the lap of the car there, ms; 0: none */
 const char *gt4_rygar_text(const char *what); /* the menus' scripts: GetFormatString("@rygar", what) (src/hal/rygar/scripts.cpp) */
 const char *gt4_rygar_say(const char *key);   /* a text of ours in the player's language (src/hal/rygar/texts.h) */
+
+/* src/game/runtime/rygar_weather.c: the weather of an event and its race */
+void gt4_rygar_weather_event(const char *label); /* entered; 0: left */
+void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int ours, int qualifying);
+void gt4_rygar_weather_frame(void *conductor);
+void gt4_rygar_weather_tyres(void *car, int wheels);
+void gt4_rygar_weather_picture(void);
+const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
+void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
+int gt4_rygar_weather_splash(void *car, int wheel); /* the wheel runs on a wet road */
+int gt4_rygar_weather_rains(void);                   /* there can be one in this race */
+int gt4_rygar_weather_lamps(void);
+int gt4_rygar_weather_sunless(void);
+int gt4_rygar_weather_state(int what);
+/* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
+void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
+void gt4_rygar_scene_end(void);
+void gt4_rygar_mirror_projection(void);                   /* the mirror's: on top now */
+void gt4_rygar_mirror_begin(void *race, const float *rect); /* its view is; rect: x, y, w, h */
+void gt4_rygar_mirror_end(void);
+/* the host's (src/host/envlight.cpp) */
+/* the picture's number; 0: nothing to do. projection, rect: the mirror's (0: the view's own) */
+int gt4_rygar_env_begin(int screen, const float *view, const float *projection, const float *rect, float volume, float own);
+void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
+/* the host's (src/hal/rygar/weather.cpp) */
+void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
+void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);
+void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan);
+const RygarRoadTriangle *gt4_rygar_weather_road(const void *runway, int mode, unsigned seed, int *triangles);
 
 void gt4_rygar_replay_load(const char *replay); /* the replay's rules from its header, and into it */
 void gt4_rygar_replay_save(char *replay);

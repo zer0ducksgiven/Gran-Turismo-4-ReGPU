@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Rygar Edition's weather and night in the running game: its clock, the grip, the noises, the picture, the menus' forecast.
+
+  python3 tests/rygar/test_weather_e2e.py [-v] [Test...]     (tests/rygar/side_by_side.sh runs the classes two at once)
+"""
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import career  # noqa: E402
+import test_career_e2e as menus  # noqa: E402
+from common import ROOT, Track, logged, race, ready, run  # noqa: E402
+
+DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
+CLEAR, CLOUDS, RAIN, STORM, SNOW, FOG = range(1, 7)
+SHOTS = ROOT / "build" / "rygar" / "weather"
+
+
+def sky(time_=0, sky_=0, seed=5, **more):
+    return {"GT4_RYGAR_SEED": str(seed), "GT4_RYGAR_TIME": str(time_), "GT4_RYGAR_SKY": str(sky_), **more}
+
+
+def light(path):
+    """The mean light of a picture's upper and lower half, 0..255."""
+    from PIL import Image
+    im = Image.open(path).convert("L")
+    w, h = im.size
+    def mean(box):
+        hist = im.crop(box).histogram()
+        return sum(i * n for i, n in enumerate(hist)) / sum(hist)
+    return mean((0, int(h * .12), w, h // 3)), mean((0, int(h * .55), w, int(h * .85)))
+
+
+class Race(unittest.TestCase):
+    settings, env, cars = {}, {}, 2
+
+    @classmethod
+    def setUpClass(cls):
+        # (the unattended car hits walls: that must not end its race)
+        cls.inst = race(cars=cls.cars, env=cls.env, **{"ini": ("rygar = true", "rygar_off = penalties,disqualification"), **cls.settings})
+        cls.addClassCleanup(cls.inst.close)
+        cls.g = cls.inst.client
+        cls.start = ready(cls.g, cls.cars)
+        cls.g.pause()
+        cls.track = Track(cls.g)
+
+    def weather(self):
+        return self.g.get_race_state()["weather"]
+
+    def lap(self):
+        """Over the line: the clock of the weather starts there."""
+        if self.g.get_race_state()["cars"][0]["lap"] < 1:
+            self.track.put(self.track.length - 15, 0, 30)
+            run(self.g, 180, lambda s: s["cars"][0]["lap"] >= 1)
+
+    def wait(self, seconds):
+        self.g.set_speed(20)
+        for _ in range(seconds // 10):
+            self.g.step(600)
+        self.g.set_speed(1)
+
+    def stop(self, d=100.0, off=0.0):
+        """Frames from 40 m/s to a standstill, all brakes on."""
+        self.g.set_car_control(0, throttle=0, brake=1.0)
+        self.track.put(d, off, 40)
+        n = 0
+        while self.g.get_race_state()["cars"][0]["speed"] > 2 and n < 900:
+            self.g.step(5)
+            n += 5
+        self.g.clear_inputs()
+        return n
+
+    def picture(self, name, d=740.0):
+        """The course there, once the picture's shaders are ready."""
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not logged(self.g, "envlight: shaders"):
+            self.g.step(1)
+            time.sleep(0.2)
+        self.lap()
+        self.g.step(120)  # (the screen has faded in)
+        self.track.put(d + 25, 2, 10, car=1)
+        self.track.put(d, 0, 10)
+        self.g.step(12)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / f"{name}.png"))
+        return light(SHOTS / f"{name}.png")
+
+
+class TestStorm(Race):
+    env = sky(NIGHT, STORM)
+
+    def test_1_it_storms_from_the_grid(self):
+        w = self.start["weather"]
+        self.assertEqual((w["on"], w["lamps"], w["seed"], w["where"]), (1, 1, 5, 0))
+        self.assertGreater(w["rain"], 600)
+        self.assertGreater(w["road_triangles"], 0)
+        self.assertEqual(w["wet_noise"], 1)
+
+    def test_2_the_clock_runs_from_the_line(self):
+        a = self.weather()["ms"]
+        if self.g.get_race_state()["cars"][0]["lap"] < 1:
+            self.g.step(60)
+            self.assertEqual(self.weather()["ms"], a)
+            self.assertEqual(a, 0)
+        self.lap()
+        a = self.weather()["ms"]
+        self.g.step(120)
+        self.assertAlmostEqual(self.weather()["ms"] - a, 2000, delta=20)
+
+    def test_3_the_tyres_throw_the_water(self):
+        self.track.put(300, 0, 25)
+        self.g.step(20)
+        self.assertEqual(self.weather()["splash"], 4)
+
+    def test_4_it_takes_longer_to_stop(self):
+        self.lap()
+        self.wait(120)  # (the water gathers)
+        n = self.stop()
+        self.assertLess(self.weather()["grip_wet"], 9000)
+        self.assertGreater(n, 182)  # (dry: 170, TestClear)
+        self.assertLess(n, 230)
+
+    def test_5_the_wet_road_grips_less_as_it_fills(self):
+        self.lap()
+        self.wait(20)
+        self.assertGreaterEqual(self.weather()["wet"], 600)
+
+
+class TestStorm360(TestStorm):
+    settings = {"hz": 360}
+
+
+class TestClear(Race):
+    env = sky(NOON, CLEAR)
+
+    def test_1_dry(self):
+        w = self.start["weather"]
+        self.assertEqual((w["on"], w["lamps"], w["rain"], w["wet"], w["snow"], w["wet_noise"]), (1, 0, 0, 0, 0, 0))
+        self.assertEqual(w["grip_wet"], 10000)
+
+    def test_2_it_stops_as_gt4_does(self):
+        self.lap()
+        self.assertAlmostEqual(self.stop(), 170, delta=6)
+        self.assertEqual(self.weather()["splash"], 0)
+
+
+class TestSnow(Race):
+    env = sky(MORNING, SNOW)
+
+    def test_the_road_is_white(self):
+        self.lap()
+        self.wait(180)
+        w = self.weather()
+        self.assertGreater(w["snow"], 0)
+        self.assertGreater(w["white"], 300)
+        self.assertLess(w["grip_snow"], 9400)
+        self.assertGreater(self.stop(), 180)
+
+
+class Pictures(Race):
+    """The light of every hour, on a course painted at noon."""
+    expect = None
+
+    def test_the_light(self):
+        self.assertEqual(self.start["weather"]["on"], 1)
+        up, down = self.picture(type(self).__name__)
+        lo, hi, dlo, dhi = self.expect
+        self.assertTrue(lo <= up <= hi, f"sky and trees {up:.0f}, road {down:.0f}")
+        self.assertTrue(dlo <= down <= dhi, f"sky and trees {up:.0f}, road {down:.0f}")
+        self.assertFalse(logged(self.g, "envlight: error"))
+
+
+class TestNoon(Pictures):
+    env, expect = sky(NOON, CLEAR), (88, 110, 54, 70)  # (GT4's own: 97 and 62, TestOff)
+
+
+class TestNight(Pictures):
+    env, expect = sky(NIGHT, CLEAR), (8, 70, 8, 80)
+
+
+class TestDuskRain(Pictures):
+    env, expect = sky(DUSK, RAIN), (30, 150, 20, 130)
+
+
+class TestSeed(Race):
+    """A seed is a weather: the same in every run, on any day the same number."""
+    env = {"GT4_RYGAR_SEED": "77"}
+
+    def test_the_same_again(self):
+        keys = ("kind", "seed", "minute", "rain", "wet", "snow", "clouds", "fog", "lamps", "where")
+        first = [self.start["weather"][k] for k in keys]
+        other = race(cars=2, env=self.env, hz=120)
+        try:
+            again = ready(other.client, 2)["weather"]
+        finally:
+            other.close()
+        self.assertEqual(first, [again[k] for k in keys])
+
+
+class TestOff(Race):
+    """The switch off: GT4's own race, picture and tyres."""
+    settings = {"ini": ("rygar = true", "rygar_off = weather,penalties,disqualification")}
+    env = sky(NIGHT, STORM)
+
+    def test_nothing(self):
+        self.assertFalse(any(v for k, v in self.start["weather"].items()), self.start["weather"])
+        self.lap()
+        self.assertAlmostEqual(self.stop(), 170, delta=6)
+        self.track.put(740, 0, 10)
+        self.g.step(12)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / "off.png"))
+        self.assertGreater(light(SHOTS / "off.png")[0], 90)
+        self.assertFalse(logged(self.g, "envlight"))
+
+
+class TestModuleOff(TestOff):
+    settings = {"ini": ("rygar = false",)}
+
+
+class TestRally(Race):
+    """A dirt course: weather in the air, GT4's own ground."""
+    settings, env = {"course": "capri", "race": "rh_capri_e_0001"}, sky(DUSK, RAIN)
+
+    def test_it_runs(self):
+        self.g.step(120)
+        self.assertIn(self.weather()["on"], (0, 1))
+
+
+class TestMenus(menus.Game):
+    """The forecast on the event's page is the weather of its race; Retry and the replay have the same."""
+    ini, env = ("rygar = true", "rygar_off = qualifying,penalties"), sky(NIGHT, STORM)
+
+    def test_the_forecast(self):
+        s = self.s
+        self.sunday_cup()
+        s.look(1.0)
+        line = " ".join(s.words("RygarWeather"))
+        self.assertIn("23:00", line)
+        self.assertIn("rain", line)
+        s.press("cross", settle=0.5)
+        st = s.laps(1)["weather"]
+        self.assertEqual((st["on"], st["seed"]), (1, 5))
+        self.assertGreater(st["ms"], 0)
+        s.leave_session()
+        s.look(1.0)
+        again = s.c.get_race_state()["weather"]
+        self.assertEqual((again["on"], again["seed"]), (1, 5))
+
+
+class TestReplayOfAStorm(menus.TestReplay):
+    """Every car where it was, on the same wet road."""
+    env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}
+
+
+class TestQualifyingIsDry(menus.Game):
+    """The session has the start's weather, standing still."""
+    env = sky(NIGHT, STORM)
+
+    def test_the_clock_stands(self):
+        s = self.s
+        self.sunday_cup()
+        s.press("cross", settle=1.0)
+        st = s.laps(1)["weather"]
+        self.assertEqual((st["on"], st["ms"]), (1, 0))
+        s.leave_session()
+
+
+# (the classes these are made of have their own file)
+def load_tests(loader, _tests, _pattern):
+    suite = unittest.TestSuite()
+    for thing in list(globals().values()):
+        if isinstance(thing, type) and issubclass(thing, unittest.TestCase) and thing.__module__ == __name__ and thing.__name__.startswith("Test"):
+            suite.addTests(loader.loadTestsFromTestCase(thing))
+    return suite
+
+
+if __name__ == "__main__":
+    unittest.main()

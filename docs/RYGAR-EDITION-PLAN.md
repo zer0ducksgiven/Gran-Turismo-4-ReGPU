@@ -784,4 +784,15 @@ Data, compared file by file:
 | `rygar_game.h` | Not used: Spec II addresses, and names from GT4Hooks |
 | `mod/gt4-custom-campaign/` | **Not read, not used**: derived from OpenAdhoc |
 
+What each finished file here comes from:
+
+| File | Origin |
+|---|---|
+| `src/game/include/rygar_weather.h` | Planner, odds and grip adapted from `rygar_weather_plan.c`, `rygar_weather_render.c`, `rygar_grip.c`. Compared over 420,000 plans: identical |
+| `src/game/runtime/rygar_weather.c`, `rygar_scene.c` | Written for this port, on retail GT4's functions |
+| `src/hal/rygar/weather_data.h` | The hour and length of each event, from `rygar_weather_catalog.h` |
+| `src/hal/rygar/road_data.h`, `light_data.h` | `game/tracks/*.json` and `game/lamps.json`, the author's drawings, converted by `tools/rygar_data.py` |
+| `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
+| `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |
+
 Before a file is adapted, its origin is checked line by line for anything from GT4Hooks or Spec II, and noted here.

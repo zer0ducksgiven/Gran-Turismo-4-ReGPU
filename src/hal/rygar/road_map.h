@@ -32,6 +32,21 @@ struct RoadMap
     bool drawn = false;         // the author's own limits (road_data.h)
 };
 
+// The mesh of a course the game has loaded
+inline bool MeshOf(const void* runway, RoadMesh& m)
+{
+    if (!runway || memcmp(runway, "RNW4", 4))
+        return false;
+    const uint8_t* r = static_cast<const uint8_t*>(runway);
+    const auto count = [&](int at) { uint16_t v; memcpy(&v, r + at, 2); return int(v); };
+    const auto pointer = [&](int at) { uint32_t v; memcpy(&v, r + at, 4); return reinterpret_cast<const uint8_t*>(uintptr_t(v)); };
+    m.checkpoints = pointer(0x60), m.checkpointCount = count(0x3C);
+    m.vertices = reinterpret_cast<const float*>(pointer(0x74)), m.vertexCount = count(0x46);
+    m.triangles = pointer(0x78), m.triangleCount = count(0x48);
+    m.boxes = reinterpret_cast<const float*>(m.checkpoints - 96);
+    return m.triangles && m.triangleCount && m.vertices;
+}
+
 // FNV-1a over the triangles, a 32-bit word at a time: which mesh it is
 inline uint32_t RoadMeshHash(const uint8_t* triangles, int count)
 {

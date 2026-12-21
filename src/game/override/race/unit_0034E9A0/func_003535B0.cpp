@@ -31,11 +31,13 @@ extern "C" int func_003F1F78(void *);
 extern "C" int func_003F1F88(void *);
 
 extern "C" int gt4port_phys_last; /* func_0034DB30 */
+extern "C" void gt4_rygar_weather_tyres(void *car, int wheels); /* port: Rygar Edition's wet and snowy road (runtime/rygar_weather.c) */
 
 extern "C" void func_003535B0(Car *c) {
     func_003511A0(c);
     func_003534A0(c);
     func_00351850(c);
+    gt4_rygar_weather_tyres(c, func_00359510(c->info)->cnt); /* port */
     int f = 0;
     char *a = (char *)c + 0x104;
     signed char t = *(signed char *)(a + 0x466);

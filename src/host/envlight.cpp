@@ -1,0 +1,788 @@
+// Rygar Edition's night and weather in the race's picture (envlight.h): each picture's own numbers from the game's thread, and
+// the pass that draws them (its shaders: envlight_hlsl.h).
+#include "envlight.h"
+
+#include <d3dcompiler.h>
+#include <windows.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "envlight_hlsl.h"
+#include "hal/game_abi.h"
+#include "hal/modules.h"
+#include "hal/rygar/light_data.h"
+#include "hal/rygar/weather.h"
+#include "log.h"
+#include "settings.h"
+#include "sslight.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+struct Vec
+{
+    float x = 0, y = 0, z = 0;
+    Vec operator+(const Vec& o) const { return { x + o.x, y + o.y, z + o.z }; }
+    Vec operator-(const Vec& o) const { return { x - o.x, y - o.y, z - o.z }; }
+    Vec operator*(float k) const { return { x * k, y * k, z * k }; }
+    float Dot(const Vec& o) const { return x * o.x + y * o.y + z * o.z; }
+    float Length() const { return std::sqrt(Dot(*this)); }
+    Vec Unit() const
+    {
+        const float l = Length();
+        return l > 0 ? *this * (1 / l) : *this;
+    }
+};
+struct Car
+{
+    int index;
+    Vec at, right, up, ahead; // in the view (z ahead of it)
+    std::vector<Vec> heads, tails; // the lenses, in the view
+    Vec colour{ 1, .97f, .85f };   // the headlights'
+};
+// What one picture of the race is drawn with, by its number
+struct Picture
+{
+    uint32_t id = 0;
+    int view = -1;
+    float own = 0;       // the course is painted as a night itself (1), or as an evening
+    bool mirror = false; // the mirror's: with its own camera, in a rectangle of the picture (GS pixels)
+    float camera[4]{}, rect[4]{};
+    float to[3][4]{}; // the world into the view: rows, x right, y up, z ahead
+    Vec eye;          // the camera in the world
+    hal::rygar::WeatherShown shown;
+    std::shared_ptr<const hal::rygar::CourseGround> ground;
+    std::vector<Car> cars;
+    float rain = 0, snow = 0, roofed = 0; // at the camera
+    Vec fall;                              // how the drops come past the camera, in the world, metres a second
+    float fallen = 0, drift = 0, clock = 0;
+    float flash = 0;
+    int quality = 1;
+    float light = 1; // the night's brightness
+};
+std::mutex g_lock;
+std::map<uint32_t, std::shared_ptr<Picture>> g_pictures; // the last ones
+std::shared_ptr<Picture> g_now;                          // (the game's thread's)
+
+double Seconds()
+{
+    static LARGE_INTEGER f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v; }();
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return double(t.QuadPart) / double(f.QuadPart);
+}
+
+// Where on the lap the camera is, whether under a roof: the nearest triangle of the course, looked for a few times a second
+struct Place
+{
+    uint32_t ground = 0;
+    double at = 0;
+    float along = 0, roofed = 0;
+};
+void Find(Place& p, const hal::rygar::CourseGround& g, const Vec& eye, double now)
+{
+    if (p.ground == g.serial && now - p.at < .1)
+        return;
+    float best = 1e30f;
+    const hal::rygar::RoadPlace* found = nullptr;
+    for (const hal::rygar::RoadPlace& t : g.places.places)
+        if (t.road)
+        {
+            const float dx = t.x - eye.x, dy = (t.y - eye.y) * 3, dz = t.z - eye.z, d = dx * dx + dy * dy + dz * dz;
+            if (d < best)
+                best = d, found = &t;
+        }
+    if (found)
+        p.along = found->along, p.roofed = found->roofed;
+    p.ground = g.serial, p.at = now;
+}
+
+struct Eye // of each screen: how it moves, for the drops
+{
+    Vec at, moves;
+    double when = 0, fallen = 0;
+    float shelter = 0;
+    Place place;
+};
+float g_flash = 0;
+Eye g_eyes[5]; // the screens or eyes, the ordinary view, the mirror
+}
+
+bool envlight::On()
+{
+    static const bool on = hal::ModuleFeatureOn("rygar", "weather") && !OldRenderer();
+    return on;
+}
+
+// The game's thread: a picture of the race's world begins
+extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, const float* projection, const float* rect, float volume, float own)
+{
+    g_now.reset();
+    if (!envlight::On())
+        return 0;
+    auto p = std::make_shared<Picture>();
+    p->shown = hal::rygar::Weather();
+    if (!p->shown.on)
+        return 0;
+    p->ground = hal::rygar::Ground();
+    p->view = screen, p->own = own;
+    if (projection && rect) // (as SsLightCameraFromMatrix)
+    {
+        p->mirror = true;
+        p->camera[0] = projection[0], p->camera[1] = -projection[8], p->camera[2] = projection[5], p->camera[3] = -projection[9];
+        std::copy_n(rect, 4, p->rect);
+    }
+    // the game's matrix: a place (row) times it is in the view, x right, y up, z behind. Its rows can have a scale
+    float scale = 0;
+    for (int r = 0; r < 3; r++)
+        scale += m[r * 4] * m[r * 4] + m[r * 4 + 1] * m[r * 4 + 1] + m[r * 4 + 2] * m[r * 4 + 2];
+    scale = std::sqrt(scale / 3);
+    if (!(scale > 1e-6f))
+        return 0;
+    for (int a = 0; a < 3; a++) // the view's axis a
+    {
+        const float turn = a == 2 ? -1.0f : 1.0f;
+        for (int r = 0; r < 4; r++)
+            p->to[a][r] = m[r * 4 + a] * turn / (r < 3 ? scale : scale);
+    }
+    const Vec shift{ p->to[0][3], p->to[1][3], p->to[2][3] };
+    p->eye = { -(p->to[0][0] * shift.x + p->to[1][0] * shift.y + p->to[2][0] * shift.z), -(p->to[0][1] * shift.x + p->to[1][1] * shift.y + p->to[2][1] * shift.z),
+        -(p->to[0][2] * shift.x + p->to[1][2] * shift.y + p->to[2][2] * shift.z) };
+    const RygarWeatherRow& now = p->shown.plan.now;
+    Eye& e = g_eyes[p->mirror ? 4 : screen >= 0 && screen < 3 ? screen : 3];
+    const double t = Seconds(), dt = std::clamp(t - e.when, 0.0, 0.1);
+    if (p->ground)
+        Find(e.place, *p->ground, p->eye, t);
+    // how hard it falls here
+    const float heavy = rygar_weather_heavy(&p->shown.plan, e.place.along), shower = rygar_weather_shower(&now, e.place.along);
+    const bool under = e.place.roofed && p->shown.plan.sheltered;
+    e.shelter += (float(under) - e.shelter) * float(std::min(1.0, dt * 4));
+    p->rain = (now.rain + (p->shown.plan.heavy_rain - now.rain) * heavy) * shower * (1 - e.shelter);
+    p->snow = now.snow * (1 - e.shelter);
+    const Vec moved = p->eye - e.at;
+    if (dt > 0 && moved.Length() < 6)
+        e.moves = e.moves + (moved * float(1 / dt) - e.moves) * float(std::min(1.0, dt * 12));
+    e.at = p->eye, e.when = t;
+    const Vec drops = p->snow > p->rain ? Vec{ now.wind_x * .35f, -1.5f, now.wind_z * .35f } : Vec{ now.wind_x * .5f, -8.5f, now.wind_z * .5f };
+    p->fall = drops - e.moves;
+    e.fallen += p->fall.Length() * dt;
+    if (e.fallen > 4000)
+        e.fallen -= 4000;
+    p->fallen = float(e.fallen);
+    static double drift = 0, driftAt = 0;
+    if (driftAt > 0)
+        drift += std::clamp(t - driftAt, 0.0, .1) * now.cloud_speed;
+    driftAt = t;
+    p->drift = float(std::fmod(drift, 100000.0));
+    if (!p->mirror && screen <= 0)
+    {
+        // lightning in the worst of it; its thunder follows
+        static double strike = 0, struck = -10;
+        static float power = 0;
+        static std::mt19937 random{ 7 };
+        const auto draw = [&] { return float(random() >> 8) * (1.0f / 16777216); };
+        const bool storm = now.rain + p->shown.plan.heavy_rain > .7f && now.clouds > 1.5f && p->shown.racing;
+        if (!storm || t - strike > 60)
+            strike = t + 4 + 14 * draw();
+        else if (t >= strike)
+        {
+            const float metres = 400 + 4200 * draw();
+            struck = t, power = std::clamp(1.1f - metres / 4600, .15f, 1.0f), strike = t + 9 + 26 * draw();
+            hal::rygar::Thunder(metres);
+        }
+        const float since = float(t - struck);
+        g_flash = since < .7f ? power * (std::exp(-since * 9) + (since > .16f ? .7f * std::exp(-(since - .16f) * 11) : 0)) * std::min(since * 40, 1.0f) : 0;
+        const float wind = std::min(std::sqrt(now.wind_x * now.wind_x + now.wind_z * now.wind_z) / 7, 1.0f);
+        if (p->shown.racing)
+            hal::rygar::Storm(p->rain, wind * std::clamp(now.clouds * .5f + p->rain + p->snow, .15f, 1.0f), e.place.roofed ? 1.0f : 0.0f, volume);
+    }
+    p->flash = g_flash;
+    p->clock = float(std::fmod(t, 1000.0));
+    p->quality = int(hal::ModuleOptionValue("rygar", "weather_quality"));
+    p->light = float(hal::ModuleOptionValue("rygar", "night_light"));
+    static uint32_t next = 0;
+    p->id = ++next;
+    g_now = p;
+    std::lock_guard guard(g_lock);
+    g_pictures[p->id] = p;
+    while (g_pictures.size() > 64)
+        g_pictures.erase(g_pictures.begin());
+    return int(p->id);
+}
+
+// A car's lamps: groups of 0x70 bytes each (RaceCarModel__virtual_35): the ones always lit at +0x18, reversing's at +0x20, the
+// brakes' at +0x28, a count and a pointer
+extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void* lamps)
+{
+    if (!g_now)
+        return;
+    const auto row = [&](int r) { return Vec{ m[r * 4], m[r * 4 + 1], -m[r * 4 + 2] }; };
+    Car c;
+    c.index = i;
+    const Vec x = row(0), y = row(1), z = row(2); // (a car's own axes: z behind it)
+    c.at = row(3), c.right = x.Unit(), c.up = y.Unit(), c.ahead = z.Unit() * -1;
+    if (const auto* groups = static_cast<const uint32_t*>(lamps))
+        for (uint32_t k = 0; k < std::min(groups[6], 12u) && groups[7]; k++)
+        {
+            const float* f = reinterpret_cast<const float*>(uintptr_t(groups[7]) + k * 0x70) + 18; // the lens, and its colour
+            const Vec at = c.at + x * f[0] + y * f[1] + z * f[2];
+            if (f[2] < 0)
+                c.heads.push_back(at), c.colour = { f[3], f[4], f[5] };
+            else
+                c.tails.push_back(at);
+        }
+    g_now->cars.push_back(std::move(c));
+}
+
+bool envlight::Has(uint32_t picture)
+{
+    std::lock_guard guard(g_lock);
+    return g_pictures.count(picture) != 0;
+}
+
+// --- the renderer's thread ---
+namespace
+{
+constexpr int kTilesX = 32, kTilesY = 18, kTile = 32; // (as in the shader)
+struct Light
+{
+    Vec pos;
+    float reach = 0;
+    Vec colour;
+    float kind = 0; // 0 a lamp beside the track, 1 a car's beam, 2 a point, 3 a car's box
+    Vec dir{ 0, 0, 1 };
+    float cosOuter = -2;
+    Vec up{ 0, 1, 0 };
+    float cosInner = 0;
+};
+static_assert(sizeof(Light) == 64);
+struct Corner
+{
+    float pos[3], along;
+    uint32_t what;
+};
+static_assert(sizeof(Corner) == 20);
+struct Constants // the shader's C
+{
+    float toWorld[3][4], toView[3][4];
+    float area[4];
+    float texSize[2], fx, ox;
+    float fy, oy, depthK, clock;
+    Vec ambient; float night;
+    Vec skyTint; float warm;
+    Vec fogColour; float fog;
+    float clouds, rain, snow, stars;
+    float wet, white, wetMode, rainLevel;
+    Vec moon; float moonOn;
+    Vec fall; float fallSpeed;
+    float fallen, drift, albedo, flash;
+    uint32_t groundSeed, airSeed, lights, quality;
+    float cloudAt[2], wetSoak, showerStart;
+    float showerLength, showerOn, depthBase, debug;
+    Vec skyDay; float own;
+};
+static_assert(sizeof(Constants) == 21 * 16);
+
+struct Pass
+{
+    std::atomic<int> state{ 0 }; // 0 nothing yet, 1 on its way, 2 ready, 3 failed
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12PipelineState> ground, env;
+    ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
+    UINT srvStep = 0, next = 0;
+    ComPtr<ID3D12Resource> mask;
+    UINT maskW = 0, maskH = 0;
+    // memory a frame slot: a new frame starts at its beginning
+    struct Upload
+    {
+        ComPtr<ID3D12Resource> memory;
+        uint8_t* at = nullptr;
+        UINT64 size = 0, used = 0, frame = ~0ull;
+    } uploads[8];
+    // the course's corners
+    ComPtr<ID3D12Resource> corners, staging;
+    uint32_t course = 0;
+    UINT cornerCount = 0;
+    std::deque<std::pair<double, ComPtr<ID3D12Resource>>> dead; // let go of a second later
+};
+Pass g;
+constexpr UINT kRing = 384; // descriptors, three a draw
+
+void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
+{
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition = { r, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to };
+    list->ResourceBarrier(1, &b);
+}
+ComPtr<ID3D12Resource> Buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state)
+{
+    D3D12_HEAP_PROPERTIES hp{};
+    hp.Type = heap;
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    rd.Width = size, rd.Height = 1, rd.DepthOrArraySize = 1, rd.MipLevels = 1, rd.SampleDesc.Count = 1;
+    rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ComPtr<ID3D12Resource> r;
+    device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&r));
+    return r;
+}
+
+// The shaders and what goes with them: on a thread of its own, the game goes on by day meanwhile
+bool Make(ID3D12Device* device)
+{
+    const char* source = envlight::kShader;
+    size_t length = sizeof envlight::kShader - 1;
+    std::string file;
+    if (const char* path = getenv("GT4_ENV_HLSL")) // (while they are worked on)
+        if (FILE* f = fopen(path, "rb"))
+        {
+            char part[4096];
+            for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;)
+                file.append(part, n);
+            fclose(f);
+            source = file.data(), length = file.size();
+        }
+    ComPtr<ID3DBlob> full, groundVs, groundPs, envPs, err, sig;
+    const auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& out) {
+        if (SUCCEEDED(D3DCompile(source, length, "envlight", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
+            return true;
+        Log("envlight: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
+        return false;
+    };
+    if (!compile("FullVS", "vs_5_0", full) || !compile("GroundVS", "vs_5_0", groundVs) || !compile("GroundPS", "ps_5_0", groundPs) || !compile("EnvPS", "ps_5_0", envPs))
+        return false;
+    // b0 the constants; t0..t2 the scene, its depth, the mask; t3 the lights, t4 the tiles, t5 the course
+    D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0, 0 };
+    D3D12_ROOT_PARAMETER params[5]{};
+    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable = { 1, &range };
+    params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    for (UINT k = 2; k < 5; k++)
+        params[k].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV, params[k].Descriptor.ShaderRegister = k + 1;
+    const D3D12_ROOT_SIGNATURE_DESC rd{ 5, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
+    if (FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err)) ||
+        FAILED(device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(), IID_PPV_ARGS(&g.root))))
+        return Log("envlight: root signature failed"), false;
+    const auto pipeline = [&](ID3DBlob* vs, ID3DBlob* ps, ComPtr<ID3D12PipelineState>& out) {
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = g.root.Get();
+        pd.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
+        pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        pd.SampleMask = ~0u;
+        pd.NumRenderTargets = 1;
+        pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        pd.SampleDesc.Count = 1;
+        return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
+    };
+    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground) || !pipeline(full.Get(), envPs.Get(), g.env))
+        return Log("envlight: pipelines failed"), false;
+    D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kRing, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
+    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
+    if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g.srvs))) || FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&g.rtvs))))
+        return false;
+    g.srvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    return true;
+}
+bool Ready(ID3D12Device* device)
+{
+    int none = 0;
+    if (g.state.compare_exchange_strong(none, 1))
+    {
+        ComPtr<ID3D12Device> held = device;
+        std::thread([held] {
+            const double t = Seconds();
+            const bool made = Make(held.Get());
+            Log("envlight: shaders %s in %.0f ms", made ? "ready" : "failed", (Seconds() - t) * 1000);
+            g.state = made ? 2 : 3;
+        }).detach();
+    }
+    return g.state == 2;
+}
+
+// A piece of this frame's memory
+uint8_t* Take(ID3D12Device* device, const envlight::Target& t, UINT64 size, D3D12_GPU_VIRTUAL_ADDRESS& gpu)
+{
+    Pass::Upload& u = g.uploads[t.slot % 8];
+    if (u.frame != t.frame)
+        u.frame = t.frame, u.used = 0;
+    size = (size + 255) & ~255ull;
+    if (u.used + size > u.size)
+    {
+        if (u.memory)
+            g.dead.emplace_back(Seconds(), std::move(u.memory));
+        u.size = std::max(u.size * 2, std::max(size, UINT64(1) << 19)), u.used = 0, u.at = nullptr;
+        u.memory = Buffer(device, u.size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        const D3D12_RANGE none{ 0, 0 };
+        if (!u.memory || FAILED(u.memory->Map(0, &none, reinterpret_cast<void**>(&u.at))))
+            return u.memory.Reset(), u.size = 0, nullptr;
+    }
+    gpu = u.memory->GetGPUVirtualAddress() + u.used;
+    uint8_t* at = u.at + u.used;
+    u.used += size;
+    return at;
+}
+bool MaskFor(ID3D12Device* device, UINT w, UINT h)
+{
+    if (g.mask && g.maskW == w && g.maskH == h)
+        return true;
+    if (g.mask)
+        g.dead.emplace_back(Seconds(), std::move(g.mask));
+    D3D12_HEAP_PROPERTIES hp{};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = w, rd.Height = h, rd.DepthOrArraySize = 1, rd.MipLevels = 1, rd.SampleDesc.Count = 1;
+    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = rd.Format;
+    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&g.mask))))
+        return g.mask.Reset(), false;
+    device->CreateRenderTargetView(g.mask.Get(), nullptr, g.rtvs->GetCPUDescriptorHandleForHeapStart());
+    g.maskW = w, g.maskH = h;
+    return true;
+}
+void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround* ground)
+{
+    if (!ground || g.course == ground->serial)
+        return;
+    g.course = ground->serial, g.cornerCount = 0;
+    if (g.corners)
+        g.dead.emplace_back(Seconds(), std::move(g.corners));
+    if (g.staging)
+        g.dead.emplace_back(Seconds(), std::move(g.staging));
+    const size_t n = std::min(ground->places.places.size() * 3, ground->indices.size());
+    if (!n)
+        return;
+    const UINT64 size = n * sizeof(Corner);
+    g.corners = Buffer(device, size, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+    g.staging = Buffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+    Corner* to = nullptr;
+    const D3D12_RANGE none{ 0, 0 };
+    if (!g.corners || !g.staging || FAILED(g.staging->Map(0, &none, reinterpret_cast<void**>(&to))))
+        return;
+    for (size_t i = 0; i < n; i++)
+    {
+        const hal::rygar::RoadPlace& p = ground->places.places[i / 3];
+        memcpy(to[i].pos, &ground->vertices[ground->indices[i] * 3], 12);
+        to[i].along = p.along, to[i].what = (p.road ? 1u : 2u) | (p.roofed ? 4u : 0u);
+    }
+    g.staging->Unmap(0, nullptr);
+    Barrier(list, g.corners.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyBufferRegion(g.corners.Get(), 0, g.staging.Get(), 0, size);
+    Barrier(list, g.corners.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    g.cornerCount = UINT(n);
+}
+
+Vec Mix(const Vec& a, const Vec& b, float t) { return a + (b - a) * t; }
+Vec Times(const Vec& a, const Vec& b) { return { a.x * b.x, a.y * b.y, a.z * b.z }; }
+
+// The lamps this picture is lit by, the cars' boxes first
+void LightsOf(const Picture& p, std::vector<Light>& out)
+{
+    static constexpr int kBeams[] = { 4, 10, 24 }, kTrack[] = { 32, 80, 200 };
+    const int quality = std::clamp(p.quality, 0, 2);
+    std::vector<const Car*> cars;
+    for (const Car& c : p.cars)
+        cars.push_back(&c);
+    std::sort(cars.begin(), cars.end(), [](const Car* a, const Car* b) { return a->at.Length() < b->at.Length(); });
+    for (const Car* c : cars)
+        if (c->at.Length() < 150)
+        {
+            Light l;
+            l.kind = 3, l.reach = 3.4f, l.pos = c->at + c->up * .6f, l.dir = c->ahead, l.up = c->up;
+            out.push_back(l);
+        }
+    if (p.shown.plan.lamps)
+    {
+        int beams = 0;
+        for (const Car* c : cars)
+        {
+            const float away = c->at.Length();
+            if (away > 400 || c->heads.empty())
+                continue;
+            Light l;
+            l.kind = 1, l.reach = 85, l.up = c->up;
+            l.dir = (c->ahead - c->up * .035f).Unit();
+            l.colour = Mix({ 1, .98f, .94f }, c->colour, .2f) * (c->index ? 2.0f : 3.2f);
+            // two beams from the outer lenses; far away, and past the first cars, one from their middle
+            const Vec *left = &c->heads[0], *right = left;
+            for (const Vec& h : c->heads)
+            {
+                if ((h - c->at).Dot(c->right) < (*left - c->at).Dot(c->right))
+                    left = &h;
+                if ((h - c->at).Dot(c->right) > (*right - c->at).Dot(c->right))
+                    right = &h;
+            }
+            if (beams < kBeams[quality] && away < 90 && left != right)
+            {
+                l.pos = *left, out.push_back(l);
+                l.pos = *right, out.push_back(l);
+                beams += 2;
+            }
+            else
+            {
+                l.pos = (*left + *right) * .5f, l.colour = l.colour * 1.7f;
+                if (beams < kBeams[quality] * 2 + 8)
+                    out.push_back(l), beams++;
+            }
+        }
+        for (const Car* c : cars)
+            if (c->at.Length() < 160)
+                for (const Vec& t : c->tails)
+                {
+                    Light l;
+                    l.kind = 2, l.reach = 25, l.pos = t, l.dir = c->ahead * -1, l.up = c->up, l.colour = { .55f, .02f, .01f };
+                    out.push_back(l);
+                }
+    }
+    // beside the track, from dusk to dawn
+    const int minute = int(p.shown.plan.now.minute) % 1440;
+    std::vector<Light> track;
+    if (p.ground)
+        for (const hal::rygar::TrackLights& t : hal::rygar::kTrackLights)
+            if (t.course == p.ground->places.course)
+            {
+                for (int i = t.first; i < t.first + t.count; i++)
+                {
+                    const hal::rygar::TrackLight& k = hal::rygar::kLights[i];
+                    if (k.from <= k.to ? minute < k.from || minute >= k.to : minute < k.from && minute >= k.to)
+                        continue;
+                    const auto turn = [&](float x, float y, float z) { return Vec{ p.to[0][0] * x + p.to[0][1] * y + p.to[0][2] * z, p.to[1][0] * x + p.to[1][1] * y + p.to[1][2] * z, p.to[2][0] * x + p.to[2][1] * y + p.to[2][2] * z }; };
+                    Light l;
+                    l.pos = turn(k.x, k.y, k.z) + Vec{ p.to[0][3], p.to[1][3], p.to[2][3] };
+                    if (l.pos.z < -k.reach || l.pos.Length() > 500 + k.reach)
+                        continue;
+                    const float d = 3.14159265f / 180, cp = std::cos(k.pitch * d);
+                    const auto part = [&](int shift) { const float v = float(k.colour >> shift & 255) / 255; return std::pow(v, 1.5f); };
+                    l.colour = Vec{ part(16), part(8), part(0) } * (k.strength * .75f);
+                    l.reach = k.reach;
+                    l.dir = turn(std::sin(k.yaw * d) * cp, std::sin(k.pitch * d), std::cos(k.yaw * d) * cp);
+                    if (k.cone < 180)
+                        l.cosOuter = std::cos(k.cone * d), l.cosInner = std::cos(k.cone * .75f * d);
+                    track.push_back(l);
+                }
+                break;
+            }
+    std::sort(track.begin(), track.end(), [](const Light& a, const Light& b) { return a.pos.Length() - a.reach * .5f < b.pos.Length() - b.reach * .5f; });
+    if (track.size() > size_t(kTrack[quality]))
+        track.resize(size_t(kTrack[quality]));
+    out.insert(out.end(), track.begin(), track.end());
+}
+// Which of them each part of the picture needs: to be lit by, and to see the lamp itself (LIT, SEEN in the shader)
+void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* tiles)
+{
+    constexpr uint32_t kLit = 0x10000, kSeen = 0x20000;
+    memset(tiles, 0, sizeof(uint32_t) * kTilesX * kTilesY * kTile);
+    struct Range
+    {
+        int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
+        bool Has(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    };
+    const auto cover = [&](const Vec& p, float r) { // the tiles a ball is in
+        Range k;
+        if (p.z + r < .1f)
+            return k;
+        k = { 0, kTilesX - 1, 0, kTilesY - 1 };
+        if (p.z - r > .3f)
+        {
+            const float n = 1 / (p.z - r), f = 1 / (p.z + r);
+            const auto range = [&](float v, float scale, float o, int count, bool down, int& a, int& b) {
+                float lo = std::min((v - r) * n, (v - r) * f) * scale + o, hi = std::max((v + r) * n, (v + r) * f) * scale + o;
+                if (down)
+                    std::swap(lo, hi), lo = -lo, hi = -hi;
+                a = std::clamp(int(std::floor((lo + 1) * .5f * count)), 0, count), b = std::clamp(int(std::floor((hi + 1) * .5f * count)), -1, count - 1);
+            };
+            range(p.x, cam[0], cam[1], kTilesX, false, k.x0, k.x1);
+            range(p.y, cam[2], cam[3], kTilesY, true, k.y0, k.y1);
+        }
+        return k;
+    };
+    for (size_t i = 0; i < std::min<size_t>(lights.size(), 0xFFFF); i++)
+    {
+        const Light& l = lights[i];
+        // the ball around what it lights: a beam's reaches forward only, a cone's sits before its lamp
+        Vec at = l.pos;
+        float r = l.reach;
+        if (l.kind == 1)
+            at = l.pos + l.dir * (l.reach * .5f), r = l.reach * .56f;
+        else if (l.kind == 0 && l.cosOuter > 0)
+            at = l.pos + l.dir * (l.reach * std::min(l.cosOuter, .7071f)), r = l.reach * (l.cosOuter < .7071f ? std::sqrt(1 - l.cosOuter * l.cosOuter) : .7071f);
+        const Range lit = cover(at, r), seen = l.kind < 3 ? cover(l.pos, 5) : Range{};
+        for (int y = std::min(lit.y1 >= lit.y0 ? lit.y0 : kTilesY, seen.y1 >= seen.y0 ? seen.y0 : kTilesY); y <= std::max(lit.y1, seen.y1); y++)
+            for (int x = std::min(lit.x1 >= lit.x0 ? lit.x0 : kTilesX, seen.x1 >= seen.x0 ? seen.x0 : kTilesX); x <= std::max(lit.x1, seen.x1); x++)
+                if (const uint32_t what = (lit.Has(x, y) ? kLit : 0) | (seen.Has(x, y) ? kSeen : 0))
+                {
+                    uint32_t* t = tiles + (y * kTilesX + x) * kTile;
+                    if (t[0] < uint32_t(kTile - 1))
+                        t[++t[0]] = uint32_t(i) | what;
+                }
+    }
+}
+
+void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float cam[4], UINT w, UINT h)
+{
+    memset(&c, 0, sizeof c);
+    const RygarWeatherPlan& plan = p.shown.plan;
+    const RygarWeatherRow& now = plan.now;
+    for (int a = 0; a < 3; a++)
+        for (int k = 0; k < 3; k++)
+            c.toView[a][k] = p.to[a][k], c.toWorld[k][a] = p.to[a][k];
+    for (int a = 0; a < 3; a++)
+        c.toView[a][3] = p.to[a][3], c.toWorld[a][3] = (&p.eye.x)[a];
+    c.texSize[0] = float(w), c.texSize[1] = float(h);
+    c.area[2] = float(w), c.area[3] = float(h);
+    if (p.mirror)
+        c.area[0] = std::round(p.rect[0] * t.sx), c.area[1] = std::round(p.rect[1] * t.sy), c.area[2] = std::round(p.rect[2] * t.sx), c.area[3] = std::round(p.rect[3] * t.sy);
+    c.fx = cam[0], c.ox = cam[1], c.fy = cam[2], c.oy = cam[3], c.depthK = t.depthK, c.depthBase = t.depthBase, c.clock = p.clock;
+    const float n = rygar_weather_night(now.minute), warm = rygar_weather_warm(now.minute), grey = std::min(now.clouds * .5f, 1.0f);
+    // what is left of the painted daylight (of squared colours)
+    const Vec day = Times(Mix({ 1, 1, 1 }, { .50f, .54f, .60f }, grey), Mix({ 1, 1, 1 }, { .95f, .62f, .40f }, warm * (1 - grey * .6f)));
+    const Vec dark = Mix(Vec{ .030f, .038f, .060f }, Vec{ .024f, .027f, .035f }, grey) * (p.light * p.light);
+    const auto between = [&](float a, float b) { return std::pow(a, 1 - n) * std::pow(b, n); };
+    c.ambient = { between(day.x, dark.x), between(day.y, dark.y), between(day.z, dark.z) };
+    c.night = n, c.warm = warm;
+    c.skyTint = Vec{ 1, 1, 1 } * p.light;
+    const float falls = std::max(p.rain, p.snow);
+    c.fog = now.fog * now.fog * .030f + p.rain * .0014f + p.snow * .0045f + falls * .0004f;
+    c.fogColour = Mix(Times(Vec{ .52f, .56f, .62f }, Mix({ 1, 1, 1 }, { 1, .74f, .55f }, warm)) * (1 - grey * .45f), Vec{ .0085f, .0100f, .0135f } * p.light, n);
+    c.clouds = now.clouds, c.rain = p.rain, c.snow = p.snow, c.stars = n;
+    c.wet = now.wet, c.white = now.cover, c.wetMode = float(now.ground_mode), c.rainLevel = rygar_weather_rain_level(p.rain);
+    // the moon goes over from the evening to the morning; how full it is by the day of the month
+    const float m = std::fmod(now.minute + 360, 1440.0f) / 720; // 0 at 18:00, 1 at 06:00
+    if (m < 1)
+    {
+        const float phase = std::fmod(plan.day + plan.month * 1.5f, 29.5f) / 29.5f, full = .35f + .65f * (.5f - .5f * std::cos(phase * 6.2831853f));
+        const float a = m * 3.14159265f, high = .55f;
+        c.moon = Vec{ std::cos(a), std::sin(a) * high + .05f, .62f }.Unit();
+        c.moonOn = full * n * std::clamp(m * 8, 0.0f, 1.0f) * std::clamp((1 - m) * 8, 0.0f, 1.0f);
+    }
+    else
+        c.moon = { 0, 1, 0 };
+    const float speed = p.fall.Length();
+    const Vec f = speed > .01f ? p.fall * (1 / speed) : Vec{ 0, -1, 0 };
+    c.fall = { p.to[0][0] * f.x + p.to[0][1] * f.y + p.to[0][2] * f.z, p.to[1][0] * f.x + p.to[1][1] * f.y + p.to[1][2] * f.z, p.to[2][0] * f.x + p.to[2][1] * f.y + p.to[2][2] * f.z };
+    c.fallSpeed = speed, c.fallen = p.fallen, c.albedo = 1;
+    const float wind = std::sqrt(now.wind_x * now.wind_x + now.wind_z * now.wind_z);
+    c.cloudAt[0] = p.drift * .012f * (wind > .01f ? now.wind_x / wind : 1), c.cloudAt[1] = p.drift * .012f * (wind > .01f ? now.wind_z / wind : 0);
+    c.drift = p.drift;
+    c.groundSeed = now.ground_seed, c.airSeed = now.air_seed, c.quality = uint32_t(std::clamp(p.quality, 0, 2));
+    if (now.ground_mode == RW_PATCHES && now.air_seed && now.rain > 0) // (rygar_weather_wet_at)
+        c.wetSoak = rygar_weather_rain_level(now.rain), c.showerStart = (now.air_seed & 65535) * (1.0f / 65536), c.showerLength = .20f + .20f * (now.air_seed >> 16) * (1.0f / 65536);
+    c.showerOn = plan.sheltered ? -1.0f : 1.0f;
+    c.skyDay = Times(Mix({ .34f, .48f, .72f }, { .42f, .45f, .50f }, grey), day);
+    static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
+    c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
+}
+}
+
+bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t)
+{
+    std::shared_ptr<const Picture> p;
+    {
+        std::lock_guard guard(g_lock);
+        if (const auto at = g_pictures.find(picture); at != g_pictures.end())
+            p = at->second;
+    }
+    float cam[4];
+    if (!p || !Ready(device))
+        return false;
+    if (p->mirror)
+        std::copy_n(p->camera, 4, cam);
+    else if (!SsLightCameraGet(t.view, cam))
+        return false;
+    while (!g.dead.empty() && Seconds() - g.dead.front().first > 1)
+        g.dead.pop_front();
+    const UINT w = UINT(std::lround(t.gsW * t.sx)), h = UINT(std::lround(t.gsH * t.sy));
+    if (!w || !h || !MaskFor(device, w, h))
+        return false;
+    CourseFor(device, list, p->ground.get());
+
+    std::vector<Light> lights;
+    LightsOf(*p, lights);
+    D3D12_GPU_VIRTUAL_ADDRESS constantsAt, lightsAt, tilesAt;
+    auto* c = reinterpret_cast<Constants*>(Take(device, t, sizeof(Constants), constantsAt));
+    auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
+    auto* tiles = reinterpret_cast<uint32_t*>(Take(device, t, sizeof(uint32_t) * kTilesX * kTilesY * kTile, tilesAt));
+    if (!c || !l || !tiles)
+        return false;
+    Constants made;
+    Fill(made, *p, t, cam, w, h);
+    if (c && getenv("GT4_ENV_DEBUG") && g.next % 60 == 0 && !p->cars.empty())
+        Log("envlight: car 0 at %.3f %.3f %.3f, up %.3f %.3f %.3f, eye %.3f %.3f %.3f, view up %.4f %.4f %.4f", p->cars[0].at.x, p->cars[0].at.y, p->cars[0].at.z, p->cars[0].up.x, p->cars[0].up.y, p->cars[0].up.z, p->eye.x, p->eye.y, p->eye.z, p->to[0][1], p->to[1][1], p->to[2][1]);
+    made.lights = uint32_t(lights.size());
+    memcpy(c, &made, sizeof made);
+    memcpy(l, lights.data(), lights.size() * sizeof(Light));
+    static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile); // (not worked out in the upload memory, which is slow to read)
+    TilesOf(lights, cam, table.data());
+    memcpy(tiles, table.data(), table.size() * 4);
+
+    const UINT at = (g.next++ % (kRing / 3)) * 3;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srvs->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = g.srvs->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += SIZE_T(at) * g.srvStep, gpu.ptr += UINT64(at) * g.srvStep;
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.Texture2D.MipLevels = 1;
+    const std::pair<ID3D12Resource*, DXGI_FORMAT> views[] = { { t.scene, DXGI_FORMAT_R8G8B8A8_UNORM }, { t.depth, DXGI_FORMAT_R32_FLOAT }, { g.mask.Get(), DXGI_FORMAT_R8G8B8A8_UNORM } };
+    for (const auto& [r, format] : views)
+        sd.Format = format, device->CreateShaderResourceView(r, &sd, cpu), cpu.ptr += g.srvStep;
+
+    Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    Barrier(list, g.mask.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
+    list->SetDescriptorHeaps(1, heaps);
+    list->SetGraphicsRootSignature(g.root.Get());
+    list->SetGraphicsRootConstantBufferView(0, constantsAt);
+    list->SetGraphicsRootDescriptorTable(1, gpu);
+    list->SetGraphicsRootShaderResourceView(2, lightsAt);
+    list->SetGraphicsRootShaderResourceView(3, tilesAt);
+    list->SetGraphicsRootShaderResourceView(4, g.corners ? g.corners->GetGPUVirtualAddress() : lightsAt);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const float* a = made.area;
+    const D3D12_VIEWPORT vp{ a[0], a[1], a[2], a[3], 0, 1 };
+    const D3D12_RECT rect{ LONG(a[0]), LONG(a[1]), LONG(std::min(a[0] + a[2], float(w))), LONG(std::min(a[1] + a[3], float(h))) };
+    list->RSSetViewports(1, &vp);
+    list->RSSetScissorRects(1, &rect);
+    const D3D12_CPU_DESCRIPTOR_HANDLE maskRtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    list->OMSetRenderTargets(1, &maskRtv, FALSE, nullptr);
+    const float nothing[4]{};
+    list->ClearRenderTargetView(maskRtv, nothing, 0, nullptr);
+    if (g.cornerCount && (made.wet > 0 || made.wetSoak > 0 || made.white > 0))
+    {
+        list->SetPipelineState(g.ground.Get());
+        list->DrawInstanced(g.cornerCount, 1, 0, 0);
+    }
+    Barrier(list, g.mask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    list->OMSetRenderTargets(1, &t.rtv, FALSE, nullptr);
+    list->SetPipelineState(g.env.Get());
+    list->DrawInstanced(3, 1, 0, 0);
+    Barrier(list, t.depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    static int told = 0;
+    if (told < 3 || (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0))
+        told++, Log("envlight: view %d%s: %ux%u, %02d:%02d, night %.2f, %zu cars, %zu lights, %u corners of the course; camera %.3f %.3f %.3f %.3f, depth %.5f %.7f", t.view, p->mirror ? " mirror" : "", w, h, int(p->shown.plan.now.minute) % 1440 / 60, int(p->shown.plan.now.minute) % 60, made.night,
+            p->cars.size(), lights.size(), g.cornerCount, cam[0], cam[1], cam[2], cam[3], t.depthK, t.depthBase);
+    return true;
+}

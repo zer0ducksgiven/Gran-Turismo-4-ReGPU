@@ -58,6 +58,7 @@ static struct
     char *message;
     char under[64];
 } g;
+static RygarWeatherSeed g_none;
 static Gt4RygarRules g_replay; /* the rules the replay last loaded was driven with */
 
 static int g_test_reason; /* (read by the automation: the last reason, kept) */
@@ -120,6 +121,15 @@ int gt4_rygar_start(void *conductor) /* the cup's */
     return r.start;
 }
 
+extern void func_00360348(void *conductor);
+static void weather(char *conductor)
+{
+    char *race = P(conductor, 0), *base = race ? P(race, 0x84) : 0;
+    const int type = DynamicsConductor__getCourseType(conductor);
+    gt4_rygar_weather_scene(conductor, race && P(race, 0x70) ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0, base ? I(base, 0xCC8) : 0,
+        ours(conductor) && type != 2 && type != 3, g.qualifying);
+}
+
 void gt4_rygar_race_begin(void *conductor)
 {
     static const RygarWheelRule wheels;
@@ -135,6 +145,8 @@ void gt4_rygar_race_begin(void *conductor)
     rules(conductor, &g.rules);
     if (g.rules.penalties && P(conductor, 0xCBD8))
         g.road = gt4_rygar_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), &g.triangles);
+    weather(conductor);
+    func_00360348(conductor); /* the tyres' sounds for its ground, asked for before the weather was known */
 }
 
 static int driven(char *entrant) /* by the player, still racing */
@@ -183,6 +195,7 @@ void gt4_rygar_frame(void *conductor)
     double g_now;
     if (conductor != g.conductor || I(conductor, 0xF8A0) < 1)
         return;
+    gt4_rygar_weather_frame(conductor);
     if (g.rules.penalties)
     {
         U8(conductor, 0xF860) = 20; /* a car */
@@ -249,7 +262,8 @@ typedef struct Tag /* 80 bytes are free there */
 {
     char magic[8];
     u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
-    u8 later[18];
+    u8 later[2];
+    RygarWeatherSeed weather;
     int check;
 } Tag;
 static const char kMagic[8] = { 'G', 'T', '4', 'P', 'C', 'R', 'Y', 0 };
@@ -278,7 +292,10 @@ void gt4_rygar_replay_load(const char *replay)
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
+        gt4_rygar_weather_replay(&t->weather);
     }
+    else
+        gt4_rygar_weather_replay(&g_none);
 }
 void gt4_rygar_replay_save(char *replay)
 {
@@ -287,7 +304,7 @@ void gt4_rygar_replay_save(char *replay)
     u8 room[2];
     int i;
     tag.rolling = (u8)gt4_rygar_roll_room(room);
-    if (!g.rules.penalties && !g.rules.dq && !tag.rolling)
+    if (!g.rules.penalties && !g.rules.dq && !tag.rolling && !gt4_rygar_weather_kept())
         return;
     for (i = 0; i < 8; i++)
         tag.magic[i] = kMagic[i];
@@ -296,6 +313,8 @@ void gt4_rygar_replay_save(char *replay)
     tag.dq = (u8)g.rules.dq;
     tag.room[0] = g_room[0];
     tag.room[1] = g_room[1];
+    if (gt4_rygar_weather_kept())
+        tag.weather = *gt4_rygar_weather_kept();
     tag.check = check_of(&tag);
     *t = tag;
 }

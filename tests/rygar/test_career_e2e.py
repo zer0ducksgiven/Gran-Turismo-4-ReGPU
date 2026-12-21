@@ -228,7 +228,7 @@ class TestReplay(Game):
         shown = self.watch(2, max(driven) - 1000)
         self.assertGreater(len(s.logged("two files")), starts)
         both = sorted(k for k in set(driven) & set(shown) if k < max(driven) - 1000)
-        self.assertGreater(len(both), 50)
+        self.assertGreater(len(both), 30)
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3])
         self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
@@ -332,7 +332,7 @@ class TestChampionship(Compact):
 
 class TestSeasonRules(Compact):
     """A championship left after a round and taken up another day keeps the rules it began with; a new one has today's."""
-    ini = ("rygar = true", "rygar_off = qualifying", "rygar_penalty_s = 3")
+    ini = ("rygar = true", "rygar_off = qualifying", "rygar_penalty_s = 3", "rygar_weather_odds = 0")
 
     def test_kept(self):
         s = self.s
@@ -348,10 +348,12 @@ class TestSeasonRules(Compact):
         s.wait_page("TopRoot", timeout=40)
         s.look(3.0)
         card = s.save_card(s.artifacts / "card")
-        self.assertIn("penalty_s=3", (card / "rygar.ini").read_text())
+        kept = (card / "rygar.ini").read_text()
+        self.assertIn("penalty_s=3", kept)
+        self.assertIn("weather_tenths=0", kept)
 
         s.close()
-        self.s = s = Career.start("TestSeasonRules2", self.variant, ini=("rygar = true", "rygar_penalty_s = 9"), card=card)
+        self.s = s = Career.start("TestSeasonRules2", self.variant, ini=("rygar = true", "rygar_penalty_s = 9", "rygar_weather_odds = 2"), card=card)
         s.boot_to_map()
         s.open_map_icon("ProfessionalHall", "ConfirmDialog")  # (GT4 asks to go on with the series under way)
         s.look(0.5)

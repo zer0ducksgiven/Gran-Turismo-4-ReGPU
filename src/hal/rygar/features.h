@@ -15,10 +15,16 @@ inline constexpr ModuleFeature kFeatures[] = {
     { "disqualification", "Rules", "Disqualification", "A very hard impact ends your race.", "race" },
     { "payouts", "Economy", "Higher payouts", "The top three are paid more, the others nothing.", "race" },
     { "beginner_wear", "Economy", "No wear in Beginner events", "Beginner races use no fuel and no tyres.", "start" },
+    { "weather", "Weather and night", "Weather and time of day", "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "race" },
 };
 inline constexpr ModuleOption kOptions[] = {
     { "penalty_s", "penalties", "Length", "How long a penalty lasts.", "s", 1, 10, 1, 5 },
     { "dq_g", "disqualification", "Impact", "The force that ends your race.", "g", 4, 12, 0.5, 6 },
     { "payout", "payouts", "Multiplier", "What the top three are paid, against GT4's prizes.", "x", 1, 3, 0.1, 1.5 },
+    { "weather_odds", "weather", "How often", "The odds of rain, snow and fog, from never to twice as often.", "x", 0, 2, 0.1, 1 },
+    { "weather_quality", "weather", "Quality", "Beams, reflections and drops drawn. Changes only the picture.", "", 0, 2, 1, 1, "low|medium|high" },
+    { "night_light", "weather", "Night brightness", "How bright the night is. Changes only the picture.", "x", 1, 3, 0.1, 1 },
+    { "arcade_time", "weather", "Arcade: time of day", "The hour of Arcade mode's single races.", "", 0, 5, 1, 0, "random|dawn|morning|noon|dusk|night" },
+    { "arcade_sky", "weather", "Arcade: weather", "The weather of Arcade mode's single races.", "", 0, 6, 1, 0, "random|clear|clouds|rain|storm|snow|fog" },
 };
 }

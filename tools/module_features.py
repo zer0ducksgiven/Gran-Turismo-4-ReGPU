@@ -44,6 +44,8 @@ def module(key):
         o.update(zip(("least", "most", "step", "normal"), map(number, m.group(6, 7, 8, 9))))
         if m.group(10):
             o["choices"] = words(m, 10)[0].split("|")
+            if words(m, 10)[0] != words(m, 10)[0].lower():
+                sys.exit(f"{o['key']}: its choices are written in lower case (the ini is read that way; the launcher gives them capitals)")
         options.append(o)
     if len(options) != rows:
         sys.exit(f"module_features: {rows - len(options)} of {key}'s options are written in a way this can't read")
