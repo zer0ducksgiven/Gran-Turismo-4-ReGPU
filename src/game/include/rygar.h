@@ -61,6 +61,9 @@ unsigned *gt4_rygar_ce_record(const char *code); /* its record word; 0: not a tr
 int gt4_rygar_ce_next(const char *code, char *to); /* the trial after it: 1 and its code; 0: the circuit's last; -1: not a trial */
 void gt4_rygar_ce_race(const char *code);        /* a race is set up */
 int gt4_rygar_ce_section(float length, int sections, float ends[2], float grid[4]); /* its course has loaded: 1 a sector and where, 2 a full lap, 0 no trial */
+int gt4_rygar_ce_gates(const void *own, void *stands, int room, int *count); /* its START and FINISH: where the pieces stand, 32 bytes each; the bytes of its objects with more added, or 0 */
+void gt4_rygar_ce_objects(void *to); /* those */
+void gt4_rygar_ce_course_over(void); /* the course goes: src/game/runtime/rygar_circuit.c */
 int gt4_rygar_ce_paid(const char *code, unsigned time, int cup); /* a run ended with a cup, now in its records: the credits it earns */
 const char *gt4_rygar_ce_title(void);            /* the trial now set up, for its result; 0: none */
 int gt4_rygar_ce_azure(unsigned time);          /* the trial now set up was run in it: 1 a platinum */

@@ -7,16 +7,20 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "hal/disc_volume.h"
 #include "hal/modules.h"
 #include "hal/rygar/circuit.h"
 #include "hal/rygar/circuit_data.h"
+#include "hal/rygar/circuit_gates.h"
 #include "hal/rygar/features.h"
+#include "hal/rygar/gadgets.h"
 #include "hal/rygar/storage.h"
 #include "hal/rygar/texts.h"
 #include "hal/vspec.h"
@@ -26,6 +30,14 @@ namespace
 {
 using namespace hal;
 using rygar::Circuit;
+using rygar::Gadgets;
+using rygar::GadgetMerge;
+using rygar::Gate;
+using rygar::GateCourse;
+using rygar::GateSet;
+using rygar::kGateCourses;
+using rygar::kGates;
+using rygar::kGateSets;
 using rygar::kCircuits;
 using rygar::kTrials;
 using rygar::Trial;
@@ -356,6 +368,66 @@ extern "C" int GT4_GAME_ABI gt4_rygar_ce_section(float length, int sections, flo
     ends[0] = t.start, ends[1] = t.goal >= CircuitOf(t).length ? t.goal - 8 : t.goal; // (a goal on the lap's own line is never crossed as a section's)
     memcpy(grid, t.grid, sizeof t.grid);
     return t.full ? 2 : 1;
+}
+// The START and FINISH gates of the sector: `own` are the loaded course's objects. Where their pieces stand, up to `room` in
+// GT4's 32 bytes each, and how many; returns the bytes of the course's objects with those of other courses added
+// (gt4_rygar_ce_objects gives them, as a file has them), or 0 if its own do
+namespace
+{
+std::vector<uint8_t> g_objects;
+struct Stand { uint32_t object, zero; float x, y, z, zero2, heading, roll; };
+static_assert(sizeof(Stand) == 32);
+}
+extern "C" int GT4_GAME_ABI gt4_rygar_ce_gates(const void* own, Stand* stands, int room, int* count)
+{
+    *count = 0;
+    if (g_now < 0 || !own)
+        return 0;
+    const auto set = std::find_if(std::begin(kGateSets), std::end(kGateSets), [](const GateSet& s) { return s.code == kTrials[g_now].code; });
+    const char* const name = CircuitOf(kTrials[g_now]).course;
+    const auto course = std::find_if(std::begin(kGateCourses), std::end(kGateCourses), [&](const GateCourse& c) { return !strcmp(c.course, name); });
+    if (set == std::end(kGateSets) || course == std::end(kGateCourses) || set->count > room)
+        return 0;
+    uint32_t objects;
+    memcpy(&objects, static_cast<const uint8_t*>(own) + 0x1C, 4);
+    if (objects != course->own)
+    {
+        Log("rygar: circuit: no gates: %s has %u objects, not %u", name, objects, course->own);
+        return 0;
+    }
+    g_objects.clear();
+    if (course->more)
+    {
+        const auto read = [](const char* c) { return std::make_unique<Gadgets>(hal::DiscVolumeFile((std::string("crs/") + c).c_str())); };
+        std::map<std::string, std::unique_ptr<Gadgets>> from;
+        std::vector<GadgetMerge::More> more;
+        for (int i = 0; i < course->more; i++)
+        {
+            auto& f = from[course->from[i].course];
+            if (!f)
+                f = read(course->from[i].course);
+            more.push_back({ f.get(), course->from[i].object });
+        }
+        GadgetMerge merge;
+        g_objects = merge.Make(*read(name), more, course->night);
+        if (g_objects.empty())
+        {
+            Log("rygar: circuit: no gates on %s: %s", name, merge.what());
+            return 0;
+        }
+    }
+    for (int i = 0; i < set->count; i++)
+    {
+        const Gate& g = kGates[set->first + i];
+        stands[i] = { g.object, 0, g.x, g.y, g.z, 0, g.heading, g.roll };
+    }
+    *count = set->count;
+    return int(g_objects.size());
+}
+extern "C" void GT4_GAME_ABI gt4_rygar_ce_objects(void* to)
+{
+    memcpy(to, g_objects.data(), g_objects.size());
+    g_objects = {};
 }
 hal::rygar::TrialNow hal::rygar::CircuitTrial(int trial)
 {

@@ -68,12 +68,12 @@ uint32_t GridCarsEarly()
     return cars.empty() ? 6 : strtoul(cars.c_str(), nullptr, 10);
 }
 // Rygar Edition's used car dealer (src/hal/rygar/dealer.cpp) shows six cars at once: their models, and the longer display
-// lists (func_001077F8.cpp)
-bool DealerEarly()
+// lists (func_001077F8.cpp). Its Circuit Experience adds its gates' models to a course (circuit.cpp)
+bool RygarRoomEarly()
 {
     char on[8] = "";
     const std::string rygar = GetEnvironmentVariableA("GT4_RYGAR", on, sizeof on) ? on : IniEarly("rygar");
-    return (rygar.starts_with("true") || rygar.starts_with("1")) && IniEarly("rygar_off").find("dealer") == std::string::npos;
+    return (rygar.starts_with("true") || rygar.starts_with("1")) && (IniEarly("rygar_off").find("dealer") == std::string::npos || IniEarly("rygar_off").find("circuit") == std::string::npos);
 }
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
@@ -143,7 +143,7 @@ uint32_t GuestRamSizeInit()
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
-        if (DealerEarly())
+        if (RygarRoomEarly())
             more += 16;
         mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
