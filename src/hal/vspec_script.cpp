@@ -22,6 +22,7 @@
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
+#include "hal/map_models.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -2969,6 +2970,55 @@ std::string Dimmed(std::string page)
         page.insert(at, Node("ColorFace", Box("dim", "0 0 640 480", "color [1] {\nRGBA {0 0 0 140}\n}\n")));
     return page;
 }
+// our places' icons on the World Map: 3D models in the manner of the map's own (tools/map_models.py), added to its pack
+const char kMapPack[] = "projects/gtmode/US/TopRoot.gpb";
+struct MapIcon
+{
+    const char *feature, *path;
+    const MapModel& model;
+    bool on; // it is in the pack
+};
+MapIcon g_mapChamp{ "champ", "image/gtmode/map/championship.mdl", kTrophy, false },
+    g_mapSynth{ "synth", "image/gtmode/map/synthesizer.mdl", kDesk, false };
+mods::Model IconModel(const MapModel& from)
+{
+    mods::Model g;
+    constexpr uint32_t side = kMapModelSide;
+    mods::Image i{ side, side, mods::Bytes(size_t(side) * side * 4, 255) };
+    for (uint32_t y = 0; y < side; y++) // a column a colour, dark (a corner that gets little light) to light
+        for (uint32_t x = 0; x < side; x++)
+            for (int k = 0; k < 3; k++)
+                i.rgba[(size_t(y) * side + x) * 4 + k] = uint8_t(std::lround(from.colours[x * from.colourCount / side][k] * (0.42 + 0.58 * y / (side - 1))));
+    g.images.push_back(std::move(i));
+    mods::Material m;
+    m.name = "icon", m.image = 0;
+    g.materials.push_back(m);
+    mods::Mesh mesh;
+    for (unsigned n = 0; n < from.vertexCount; n++)
+    {
+        const float* v = from.vertices[n];
+        mesh.vertices.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7] } });
+    }
+    mesh.indices.assign(from.triangles, from.triangles + from.numberCount);
+    g.meshes.push_back(std::move(mesh));
+    return g;
+}
+// the place's ModelFace, seen as the map's own are; without its model, one of the map's in a light of our colour. (Its name
+// is bg: the game's script turns that one under the cursor, and back when on_leave has no third argument; the halls, round,
+// have one and stay as they are.)
+struct MapLook
+{
+    std::string box, path;
+    int turn;
+    const char *ambient = "212 212 212", *diffuse = "255 255 255", *specular = "127 127 127";
+};
+std::string MapFace(const MapIcon& icon, const MapLook& ours, const MapLook& theirs)
+{
+    const MapLook& l = icon.on ? ours : theirs;
+    return Node("ModelFace", Box("bg", l.box, "model_set_path string {\"" + (icon.on ? std::string(icon.path) : l.path) + "\"}\nmodel_rotate vector3 {15 " + std::to_string(l.turn) +
+        " 0}\nview_angle digit {7.3}\nfar digit {50}\ncamera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+        "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {" + l.ambient + " 255}\nl0_dif RGBA {" + l.diffuse + " 255}\nl0_spe RGBA {" + l.specular + " 255}\n"));
+}
 bool ChampLayout(std::string& t)
 {
     namespace m = menu_text;
@@ -3096,13 +3146,10 @@ bool ChampLayout(std::string& t)
 
     // its place on the map, between Germany, the 1990s used cars and the Jukebox; for the d-pad, the map's grid cell (992, 256)
     // (the map moves its cursor between cells of a grid, 128 x 96, not between the pictures)
-    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {200 170 90 255}\nl0_dif RGBA {255 220 120 255}\nl0_spe RGBA {255 240 200 255}\n";
     const std::string place = Node("Composite", Box("Championship", "1060 284 80 134", "can_focus digit {1}\nnavigate_source region {-68 -28 -4 36}\nnavigate_target region {-68 -28 -4 36}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+            MapFace(g_mapChamp, { "-10 0 100 81.82", "", 25 }, { "-10 0 100 81.82", "image/gtmode/map/extreme_hall_L.mdl", 30, "200 170 90", "255 220 120", "255 240 200" }) })));
     // the Seasons page, before the builder: a card for each saved season, to go on with or change, or an empty one for a new season
     Lines cards;
     for (int i = 0; i < 8; i++)
@@ -3566,7 +3613,7 @@ bool Champ(std::string& d)
             return 2;
         )"),
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Championship); return 1;)"),
-        FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship, 1); return 1;)") };
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship); return 1;)") };
     std::string now = d;
     if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
         !AddFunctions(now, { "GTmodeProject", "ChampSeasons" }, seasons, true, { "GTmodeProject", "WheelPopup" }))
@@ -3874,13 +3921,10 @@ bool SynthLayout(std::string& t)
     // d-pad and stick it takes the Replay Theater's grid cell, (1120, 640), under Japan's, as its picture is; the Replay Theater
     // goes to the free cell left of Japan's, (992, 544). (In the free cell itself, only left from Japan and up from the
     // Beginner Events found it: down from Japan, the way its picture lies, went past it to the Replay Theater.)
-    const std::string model = "model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 160 215 255}\nl0_dif RGBA {150 200 255 255}\nl0_spe RGBA {127 127 127 255}\n";
     const std::string place = Node("Composite", Box("Synthesizer", "1072 788 80 134", "can_focus digit {1}\nnavigate_source region {48 -148 112 -84}\nnavigate_target region {48 -148 112 -84}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+            MapFace(g_mapSynth, { "-10 0 100 81.82", "", 25 }, { "-10 0 100 81.82", "image/gtmode/map/hall_M.mdl", 30, "120 160 215", "150 200 255" }) })));
     std::string now = t;
     const size_t replay = now.find("name string {\"ReplayTheater\"}");
     for (const char* which : { "navigate_source region {203 -174 267 -110}", "navigate_target region {203 -174 267 -110}" })
@@ -4091,7 +4135,7 @@ bool Synth(std::string& d)
             return 2;
         )"),
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
-        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer); return 1;)") };
     std::string now = d;
     if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
         return false;
@@ -4478,6 +4522,21 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
             g_sheet = true;
             break;
         }
+    std::vector<Picture> map = Unpack(read(kMapPack));
+    mods::Bytes home;
+    for (const Picture& p : map)
+        if (p.name == "image/gtmode/map/home.mdl") home = p.data;
+    for (MapIcon* icon : { &g_mapChamp, &g_mapSynth })
+        if (!home.empty() && VspecFeature(icon->feature))
+        {
+            const float* w = icon->model.shadow;
+            const mods::Bytes made = mods::MakeIcon(home, IconModel(icon->model), { w[0], w[1], w[2], w[3] });
+            if (icon->on = !made.empty(); icon->on)
+                put(map, { icon->path, made });
+            Log("vspec: the map's %s, %zu bytes", icon->path, made.size());
+        }
+    if (g_mapChamp.on || g_mapSynth.on)
+        files.push_back({ kMapPack, Pack(map) });
     if (hal::VspecFeature("random_lots") && !showroom.empty())
     {
         const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);
