@@ -4408,13 +4408,14 @@ bool Auction(std::string& d)
             bar = main::menu::MProgress();
             bar.value = 1.0;
             R["bar"].progress = bar;
+            context.sync(0.25);
             k = 0;
             step = 0;
             while (k < 50) {
                 if (step == 0) { R["barword"].text = main::menu::MUtility::GetFormatString("@synth", "au:bar|" + k.toString()); }
                 context.sync(0.02);
                 step = step + 1;
-                bar.value = 1.0 - (k * 5 + step) * 0.004;
+                bar.value = 1.0 - 0.004 * (k * 5 + step);
                 if (step == 5) {
                     step = 0;
                     r = main::menu::MUtility::GetFormatString("@synth", "au:tick|" + k.toString());
