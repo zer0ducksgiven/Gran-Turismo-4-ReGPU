@@ -10,6 +10,7 @@ namespace hal
 // A file out of GT4.VOL, the disc's big archive ("music/us/map.ins"), unpacked; empty when it is not there.
 // For the port's own reading: the game has its own way in. Safe from any thread.
 std::vector<uint8_t> DiscVolumeFile(const char* path);
+std::vector<uint8_t> DiscUnpacked(std::vector<uint8_t> file); // one of its files, or a part of one, as it is packed there
 // Where that file is: its byte offset in the disc image, and its size. False when it is not there.
 bool DiscVolumeWhere(const char* path, uint64_t& at, uint32_t& bytes);
 

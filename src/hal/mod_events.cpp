@@ -32,6 +32,7 @@
 
 #include "hal/cheats.h"
 #include "hal/ini_text.h"
+#include "hal/rygar/circuit.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -588,6 +589,8 @@ extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
     if (const int n = hal::SynthPool(key, to))
         return n;
     if (const int n = hal::ChampPool(key, to))
+        return n;
+    if (const int n = hal::rygar::CircuitPool(key, to))
         return n;
     const auto p = g_pools.find(key);
     if (p == g_pools.end())

@@ -52,6 +52,20 @@ int gt4_rygar_qualify_time(int place);    /* the lap of the car there, ms; 0: no
 const char *gt4_rygar_text(const char *what); /* the menus' scripts: GetFormatString("@rygar", what) (src/hal/rygar/scripts.cpp) */
 const char *gt4_rygar_say(const char *key);   /* a text of ours in the player's language (src/hal/rygar/texts.h) */
 
+void gt4_rygar_loaded(int career); /* the game loaded a save: the career itself (1), or another's to look into (0) */
+
+/* the Circuit Experience (src/hal/rygar/circuit.cpp). code: a race's, "usl0e0301" or as the licences' own functions have it, "l0e0301" */
+int gt4_rygar_ce_kind(const char *code);         /* 0: not one of its trials; 1 a sector, 2 a full lap */
+void *gt4_rygar_ce_unit(const char *code);       /* its ten best runs, as a licence test's; 0: not a trial */
+unsigned *gt4_rygar_ce_record(const char *code); /* its record word; 0: not a trial */
+int gt4_rygar_ce_next(const char *code, char *to); /* the trial after it: 1 and its code; 0: the circuit's last; -1: not a trial */
+void gt4_rygar_ce_race(const char *code);        /* a race is set up */
+int gt4_rygar_ce_section(float length, int sections, float ends[2], float grid[4]); /* its course has loaded: 1 a sector and where, 2 a full lap, 0 no trial */
+int gt4_rygar_ce_paid(const char *code, unsigned time, int cup); /* a run ended with a cup, now in its records: the credits it earns */
+const char *gt4_rygar_ce_title(void);            /* the trial now set up, for its result; 0: none */
+int gt4_rygar_ce_azure(unsigned time);          /* the trial now set up was run in it: 1 a platinum */
+void gt4_rygar_ce_course(void *race_course);     /* src/game/runtime/rygar_circuit.c */
+
 /* src/game/runtime/rygar_weather.c: the weather of an event and its race */
 void gt4_rygar_weather_event(const char *label); /* entered; 0: left */
 void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int ours, int qualifying);

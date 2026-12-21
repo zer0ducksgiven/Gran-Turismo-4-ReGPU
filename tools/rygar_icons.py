@@ -140,8 +140,21 @@ def owned():  # a tick
     return i
 
 
+def no_cup():  # an empty place for a cup
+    i = Icon()
+    i.d.ellipse(u(19.5, 17, 44.5, 47), outline=(255, 255, 255, 130), width=int(4.5 * K))  # (shown wider than high, as GT4's cups)
+    return i
+
+
+def lock():  # a padlock
+    i = Icon()
+    i.ring(32, 24, 13, w=6), i.d.rounded_rectangle(u(14, 28, 50, 56), int(S * 0.07), fill=WHITE)
+    i.disc(32, 40, 4, INK), i.line(32, 40, 32, 48, w=4, fill=INK)
+    return i
+
+
 ICONS = {"qualifying": qualifying, "standing": standing, "rolling": rolling, "penalty": penalty, "dq": disqualification,
-         **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night")}, "best": best, "owned": owned}
+         **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night")}, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock}
 
 if __name__ == "__main__":
     folder = ROOT / "assets/rygar"

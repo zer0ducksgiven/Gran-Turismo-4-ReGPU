@@ -10,5 +10,7 @@ std::string Kept(const std::string& section, const std::string& key); // "": not
 std::map<std::string, std::string> KeptSection(const std::string& section);
 void Keep(const std::string& section, const std::string& key, const std::string& value); // "": forgets it
 void KeepSection(const std::string& section, const std::map<std::string, std::string>& all); // in place of what it had
-void SaveKept(); // the game saves
+void SaveKept(); // the game saves its career
+void LoadKept(); // it loaded one: back to what the file has
+inline constexpr const char* kKeptFile = "rygar.ini";
 }

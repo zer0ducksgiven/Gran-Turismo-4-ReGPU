@@ -16,6 +16,7 @@ inline constexpr ModuleFeature kFeatures[] = {
     { "payouts", "Economy", "Higher payouts", "The top three are paid more, the others nothing.", "race" },
     { "beginner_wear", "Economy", "No wear in Beginner events", "Beginner races use no fuel and no tyres.", "start" },
     { "dealer", "Economy", "Used car dealer", "All used cars on one page, with filters, and Buy Used on the event page.", "start" },
+    { "circuit", "Circuit Experience", "Circuit Experience", "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "start" },
     { "weather", "Weather and night", "Weather and time of day", "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "race" },
 };
 inline constexpr ModuleOption kOptions[] = {

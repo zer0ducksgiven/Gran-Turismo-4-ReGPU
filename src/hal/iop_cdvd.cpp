@@ -26,7 +26,7 @@ namespace
 {
 IsoImage g_iso;
 bool g_open = false;
-std::mutex g_mutex;
+std::recursive_mutex g_mutex; // (a file made as it is read reads others: src/hal/disc_volume.cpp)
 
 // A guest pointer as a host pointer.
 uint8_t* Ee(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(hal::EeAddress(address))); }

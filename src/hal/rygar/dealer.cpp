@@ -13,6 +13,7 @@
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/icons.h"
+#include "hal/rygar/page.h"
 #include "hal/rygar/texts.h"
 #include "hal/vspec.h"
 #include "host/log.h"
@@ -20,8 +21,7 @@
 namespace
 {
 using namespace hal::script;
-using hal::rygar::DealerList;
-using hal::rygar::Say;
+using namespace hal::rygar;
 
 constexpr int kTop = 128, kCardW = 288, kCardH = 98, kStep = 101, kColumn[2] = { 22, 317 }, kBarH = 2 * kStep + kCardH;
 struct Menu
@@ -43,24 +43,6 @@ struct State
     std::string open;        // the number of the car whose own page is open
 } g;
 
-std::string N(int n) { return std::to_string(n); }
-std::string Rgba(int r, int g_, int b, int a) { return "RGBA {" + N(r) + " " + N(g_) + " " + N(b) + " " + N(a) + "}\n"; }
-std::string Plain(const char* name, const std::string& rect, const std::string& rgba, const std::string& more = {})
-{
-    return Node("ColorFace", Box(name, rect, more + "color [1] {\n" + rgba + "}\n"));
-}
-std::string Shade(const char* name, const std::string& rect, std::initializer_list<std::string> corners)
-{
-    std::string c;
-    for (const std::string& k : corners)
-        c += k;
-    return Node("ColorFace", Box(name, rect, "color [4] {\n" + c + "}\n"));
-}
-std::string Words(const char* name, const std::string& rect, const std::string& rgba, const char* font, const char* align, const char* scale, const std::string& more = {}, const std::string& text = {})
-{
-    return Node("TextFace", Box(name, rect, "text_color " + rgba + "font string {\"" + font + "\"}\nalign digit {" + align + "}\nscale_x digit {" + scale + "}\nscale_y digit {" + scale + "}\n" + more +
-        (text.empty() ? "" : "text string {\"" + text + "\"}\n")));
-}
 std::string Mark(const char* name, const std::string& rect, const char* picture)
 {
     return Node("ImageFace", Box(name, rect, "visible digit {0}\nimage_path string {\"image/rygar/" + std::string(picture) + ".png\"}\n"));
@@ -339,12 +321,7 @@ const char kBought[] = R"~(
         }
     }
 )~";
-std::string Asking(std::string text) // DEALER("x")  ->  main::menu::MUtility::GetFormatString("@rygar", "dealer|x")
-{
-    for (size_t at; (at = text.find("DEALER(\"")) != text.npos;)
-        text.replace(at, 8, "main::menu::MUtility::GetFormatString(\"@rygar\", \"dealer|");
-    return text;
-}
+std::string Asking(const std::string& text) { return hal::rygar::HostCalls(text, "DEALER", "dealer"); }
 }
 
 bool hal::rygar::DealerLayout(std::string& t)
@@ -378,10 +355,6 @@ bool hal::rygar::DealerLayout(std::string& t)
             menus.push_back(DropDown(m.name, m.x, 97, m.w, m.w)), items.push_back(MenuItem(m));
     Lines page{
         Node("ImageFace", Box("bg", "0 0 640 480", "image_path string {\"image/gtmode/usedcar/used_bg.png\"}\n")),
-        Shade("ColorFace0", "0 0 640 80", { Rgba(0, 0, 0, 50), Rgba(0, 0, 0, 25), Rgba(0, 0, 0, 0), Rgba(0, 0, 0, 0) }), // (GT4's own shades)
-        Shade("ColorFace", "0 0 640 47", { Rgba(72, 123, 160, 255), Rgba(72, 123, 160, 12), Rgba(72, 123, 160, 0), Rgba(72, 123, 160, 101) }),
-        Shade("ColorFace2", "0 47 320 32", { Rgba(121, 121, 127, 25), Rgba(20, 20, 20, 127), Rgba(20, 20, 20, 127), Rgba(121, 121, 127, 25) }),
-        Shade("ColorFace1", "320 47 320 32", { Rgba(20, 20, 20, 127), Rgba(121, 121, 127, 25), Rgba(121, 121, 127, 25), Rgba(20, 20, 20, 127) }),
         Shade("bg0", "0 400 640 80", { Rgba(0, 0, 0, 0), Rgba(0, 0, 0, 0), Rgba(0, 0, 0, 255), Rgba(0, 0, 0, 255) }),
         Words("Count", "22 50 200 28", Rgba(255, 255, 255, 255), "hb_24", "3", "0.85", "shadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n"),
         Words("Event", "226 50 392 28", Rgba(255, 190, 80, 255), "hb_24", "5", "0.85", "shadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n"),
@@ -394,6 +367,8 @@ bool hal::rygar::DealerLayout(std::string& t)
         // GT4's own list, which its script names: never seen
         Node("ScrollBox", Box("ScrollBox", "0 0 1 1", "visible digit {0}\n" + Children({ Node("SelectBox", Box("SelectBox", "0 0 1 1", "has_script digit {1}\n")) }))),
     };
+    const Lines head = Head(); // (GT4's own shades)
+    page.insert(page.begin() + 1, head.begin(), head.end());
     t.replace(at, end - at, "RootWindow {\nname string {\"UsedCarRoot\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"MAP\"}\n}\n");
     return true;
 }
@@ -584,16 +559,8 @@ std::string hal::rygar::DealerText(const char* what)
     return "";
 }
 
-std::vector<hal::rygar::VolumeFile> hal::rygar::VolumeFiles(const std::function<std::vector<uint8_t>(const char*)>& read)
+void hal::rygar::DealerFiles(const ReadVolume& read, std::vector<VolumeFile>& files)
 {
-    std::vector<VolumeFile> files;
-    if (!ModuleOn(kId))
-        return files;
-    for (const Icon& i : kIcons) // for the pages that take a picture from the disc (event_page.cpp)
-        if (const mods::Image picture = mods::ReadImage(i.png, i.size); !picture.empty())
-            files.push_back({ "piece/rygar/" + std::string(i.name) + ".img", mods::MakePicture(picture, picture.w, picture.h, 256) });
-    if (!ModuleFeatureOn(kId, "dealer"))
-        return files;
     constexpr const char* kLot = "projects/gtmode/US/UsedCarRoot.gpb";
     std::vector<Picture> lot = Unpack(read(kLot));
     size_t n = 0;
@@ -609,5 +576,4 @@ std::vector<hal::rygar::VolumeFile> hal::rygar::VolumeFiles(const std::function<
     if (n)
         files.push_back({ kLot, Pack(lot) });
     Log("rygar: the used car dealer's pictures, %zu", n);
-    return files;
 }

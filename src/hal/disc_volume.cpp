@@ -8,7 +8,7 @@
 #include "hal/disc_volume.h"
 #include "hal/mod_events.h"
 #include "hal/pause_menu.h"
-#include "hal/rygar/dealer.h"
+#include "hal/rygar/volume.h"
 #include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -16,9 +16,11 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <filesystem>
 #include <cstring>
+#include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -332,6 +334,12 @@ std::vector<uint8_t> hal::DiscVolumeFile(const char* path)
 // changed are packed again into the room the old ones had. The game then finds and reads the files itself.
 namespace
 {
+struct Made // a file made when it is first read
+{
+    std::function<std::vector<uint8_t>()> make;
+    std::vector<uint8_t> bytes;
+    std::once_flag once;
+};
 struct Patch
 {
     uint64_t at;
@@ -339,6 +347,7 @@ struct Patch
     HANDLE file = nullptr; // the file's own, read when asked for (big files stay on disk)
     uint64_t size = 0;
     uint64_t from = 0; // where in that file (the Spec II image's files)
+    std::shared_ptr<Made> made; // or this
 };
 std::vector<Patch> g_patches; // set before the game reads, then only read
 std::filesystem::path g_modsDir;
@@ -351,6 +360,12 @@ void Overlay(uint64_t offset, void* out, size_t size)
         if (from >= to)
             continue;
         uint8_t* dst = static_cast<uint8_t*>(out) + (from - offset);
+        if (p.made)
+        {
+            std::call_once(p.made->once, [&] { p.made->bytes = p.made->make(), p.made->bytes.resize(size_t(p.size)); });
+            memcpy(dst, p.made->bytes.data() + (from - p.at), size_t(to - from));
+            continue;
+        }
         if (!p.file)
         {
             memcpy(dst, p.bytes.data() + (from - p.at), size_t(to - from));
@@ -436,6 +451,8 @@ extern "C" int GT4_GAME_ABI gt4_mod_file(const char* path, unsigned* page, unsig
     *page = it->second.page, *size = it->second.size;
     return 1;
 }
+
+std::vector<uint8_t> hal::DiscUnpacked(std::vector<uint8_t> file) { return Unpacked(std::move(file)); }
 
 void hal::DiscModsStart()
 {
@@ -783,8 +800,12 @@ void PlaceFiles()
         return Unpacked(std::move(d));
     };
     std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
+    std::vector<hal::rygar::VolumeFile> later;
     for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(read))
-        own.push_back({ f.path, std::move(f.bytes) });
+        if (f.make)
+            later.push_back(std::move(f));
+        else
+            own.push_back({ f.path, std::move(f.bytes) });
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
         own.push_back({ "menu/common/pause.strb", std::move(pause) });
     if (hal::VspecOn() && hal::SpecIIOn())
@@ -794,11 +815,19 @@ void PlaceFiles()
     std::vector<std::pair<std::string, std::vector<uint8_t>>> keptCars = hal::VspecSpecIICachedFiles(); // (none with the image)
     guard.lock();
     unsigned carFiles = 0;
+    decltype(own) repainted;
     for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
     {
         const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/") || !path.compare(0, 6, "sound/"); // (Spec II's take the place of the disc's)
-        if (g_added.count(Lower(path)) || (!own && known.count(Lower(path))))
+        if (g_added.count(Lower(path)))
             continue;
+        if (!own && known.count(Lower(path)))
+        {
+            if (hal::VspecSpecIIReplaces(path)) // (a car with more paints there: the model that has them)
+                if (std::vector<uint8_t> d = SpecIIFileLocked(theirs.c_str()); !d.empty())
+                    repainted.push_back({ path, std::move(d) });
+            continue;
+        }
         Volume* v = SpecII();
         const uint8_t* node = v ? SpecIINode(theirs.c_str()) : nullptr;
         if (node && node[0] == 1) // a plain file: read from the image when the game asks for it
@@ -815,7 +844,8 @@ void PlaceFiles()
         carFiles++;
     }
     if (!specIICars.empty())
-        Log("Spec II image: %u files for its cars", carFiles);
+        Log("Spec II image: %u files for its cars, %zu in the place of the disc's", carFiles, repainted.size());
+    std::move(repainted.begin(), repainted.end(), std::back_inserter(own));
     for (auto& [path, d] : keptCars) // without the image: its cars' files from specii_cars.bin (vspec.cpp), for saves with them
     {
         const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/");
@@ -824,6 +854,14 @@ void PlaceFiles()
         const size_t bytes = d.size();
         AddFile(*volume, path, { 0, std::move(d), nullptr, bytes });
     }
+    for (hal::rygar::VolumeFile& f : later)
+        if (!g_added.count(Lower(f.path)) && !known.count(Lower(f.path)))
+        {
+            Patch p{ 0, {}, nullptr, f.size };
+            p.made = std::make_shared<Made>();
+            p.made->make = std::move(f.make);
+            AddFile(*volume, f.path, std::move(p));
+        }
     if (wanted.empty() && own.empty())
         return;
     for (const auto& [path, w] : wanted)

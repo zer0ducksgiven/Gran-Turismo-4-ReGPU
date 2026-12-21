@@ -15,6 +15,8 @@ bool VspecOn();
 // Whether the randomizer deals out "prizes" or "tracks", and then the number its seed gives for them. GT4_VSPEC_RANDOM
 // (any of the two words) and GT4_VSPEC_SEED override gt4.ini's random_prizes, random_tracks and random_seed
 bool VspecSeed(const char* what, uint64_t& number);
+// The randomizer's car for a prize that is not one of GT4's events' ("circuit 3"): always the same one for a seed. "": not dealt out
+std::string VspecDealtCar(const std::string& what);
 // a table of the disc with Vspec's edits to its rows (not its new rows): the rows' names and what is in them, by key
 bool VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // The script or layout at path with Vspec's changes in; false when it has none, or the file is not as expected
@@ -35,6 +37,7 @@ bool VspecNames(const char* table, std::map<std::string, uint32_t>& names);
 bool VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // Spec II's cars' files (the user's image): { the path the game asks for, the path in the image }
 std::vector<std::pair<std::string, std::string>> VspecSpecIIFiles();
+bool VspecSpecIIReplaces(const std::string& path); // whether one of those takes the disc's place: its cars with more paints
 // Spec II's cars' files from specii_cars.bin when the image is not there (none when it is)
 std::vector<std::pair<std::string, std::vector<uint8_t>>> VspecSpecIICachedFiles();
 // How many rows each key has, of any table (VARIATION has one a paint)

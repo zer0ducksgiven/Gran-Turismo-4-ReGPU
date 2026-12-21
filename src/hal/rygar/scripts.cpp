@@ -8,6 +8,7 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/modules.h"
+#include "hal/rygar/circuit_page.h"
 #include "hal/rygar/dealer.h"
 #include "hal/rygar/event_page.h"
 #include "hal/rygar/features.h"
@@ -121,6 +122,9 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Buy Used on an event's page", hal::rygar::BuyUsedScript, "dealer" },
     { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
     { "projects/gtmode/gtmode.adc", "An event's rules on its page", hal::rygar::EventRulesScript, "" },
+    { "projects/gtmode/gtmode.mproject", "The Circuit Experience, its pages", hal::rygar::CircuitLayout, "circuit" },
+    { "projects/gtmode/gtmode.adc", "The Circuit Experience", hal::rygar::CircuitScript, "circuit" },
+    { "projects/quick-license/quick-license.adc", "The Circuit Experience, the menu before a run", hal::rygar::TrialMenuScript, "circuit" },
 };
 }
 
@@ -146,6 +150,8 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
     static const char* const kPlace[] = { "st", "nd", "rd" };
     if (what && !strncmp(what, "dealer|", 7))
         return hal::GameString(hal::rygar::DealerText(what + 7).c_str());
+    if (what && !strncmp(what, "circuit|", 8))
+        return hal::GameString(hal::rygar::CircuitText(what + 8).c_str());
     if (what && !strncmp(what, "rules|", 6))
         return hal::GameString(hal::rygar::EventRulesText(what + 6).c_str());
     char b[160] = "";

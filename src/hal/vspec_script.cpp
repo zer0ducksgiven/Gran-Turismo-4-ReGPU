@@ -243,6 +243,7 @@ bool ReadPrizes(const std::string& d, Prizes& p)
     return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
 }
 
+std::vector<std::string> g_prizePool; // the cars of the events' prizes, with the randomizer on
 // The randomizer's prize cars (hal::VspecSeed): the cars the events give, dealt out again by the seed. The same seed
 // always gives the same list, every car can still be won, and no event keeps its own. A number after a car
 // is its colour and goes with it, a word (ending) belongs to the event. Licences, missions and the rest keep theirs
@@ -258,6 +259,9 @@ bool ShufflePrizes(std::string& d)
     for (size_t i = 0; i < p.condition.size(); i++)
         if (StringAt(d, p.condition[i]) == "win")
             rows.push_back(i);
+    g_prizePool.clear();
+    for (const size_t i : rows)
+        g_prizePool.push_back(StringAt(d, p.content[i]));
     std::vector<size_t> from = rows;
     for (size_t i = from.size(); i-- > 1;) // (one cycle through them all: none stays)
     {
@@ -1081,7 +1085,7 @@ bool ChampPrize(std::string& d)
         return false;
     if (!InsertText(d, "play", "get_movie", 0, { { "context", 0 } }, R"(
         if (current_idx < current_list.size) {
-            if (current_list[current_idx] < 0) {
+            if (current_list[current_idx] == 0 - 1) {
                 current_idx = current_idx + 1;
                 CarPane.visible = 1;
                 PaperPane.visible = 0;
@@ -3547,6 +3551,16 @@ std::vector<std::string> hal::VspecFiles()
         files.push_back(name);
     }
     return files;
+}
+
+std::string hal::VspecDealtCar(const std::string& what)
+{
+    uint64_t z;
+    if (!VspecSeed("prizes", z) || g_prizePool.empty())
+        return {};
+    for (const char c : what)
+        z = (z ^ uint8_t(c)) * 0x100000001B3;
+    return g_prizePool[size_t((z ^ z >> 32) % g_prizePool.size())];
 }
 
 bool hal::VspecFile(const char* path, std::string& text)

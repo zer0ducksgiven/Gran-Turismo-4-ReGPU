@@ -1,3 +1,4 @@
+#include "hal/rygar/circuit.h"
 #include "hal/rygar/storage.h"
 
 #include <mutex>
@@ -10,10 +11,10 @@ namespace
 {
 using Sections = std::map<std::string, std::map<std::string, std::string>>;
 std::mutex g_lock;
-bool g_read = false;
+bool g_read = false, g_loaded = false; // the file read; a career loaded (until then a new one is played, whose file is empty)
 Sections g_now, g_saved;
 
-std::filesystem::path File() { return hal::CardRoot() / "rygar.ini"; }
+std::filesystem::path File() { return hal::CardRoot() / hal::rygar::kKeptFile; }
 Sections& Now()
 {
     if (!g_read)
@@ -21,8 +22,9 @@ Sections& Now()
         g_read = true;
         for (const hal::IniSection& s : hal::IniParse(hal::IniRead(File())))
             for (const auto& [k, v] : s.keys)
-                g_now[s.name][k] = v;
-        g_saved = g_now;
+                g_saved[s.name][k] = v;
+        if (g_loaded)
+            g_now = g_saved;
     }
     return g_now;
 }
@@ -53,8 +55,18 @@ void hal::rygar::KeepSection(const std::string& section, const std::map<std::str
     std::lock_guard guard(g_lock);
     Now()[section] = all;
 }
+void hal::rygar::LoadKept()
+{
+    {
+        std::lock_guard guard(g_lock);
+        g_read = false, g_loaded = true;
+        g_now.clear(), g_saved.clear();
+    }
+    CircuitForget();
+}
 void hal::rygar::SaveKept()
 {
+    CircuitKeep();
     std::lock_guard guard(g_lock);
     if (!g_read || g_now == g_saved)
         return;
