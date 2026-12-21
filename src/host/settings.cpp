@@ -164,6 +164,29 @@ static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entr
     return profile;
 }
 
+// The parent maps guest RAM before the game process loads settings. Keep its two
+// sizing options in sync with the normal parser, including profiles and repeated keys.
+static bool MemorySetting(Settings& s, const std::string& key, const std::string& value)
+{
+    if (key == "grid_cars")
+        s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
+    else if (key == "vspec")
+        s.vspec = ParseBool(value);
+    else
+        return false;
+    return true;
+}
+
+Settings ReadMemorySettings(const std::filesystem::path& ini)
+{
+    std::ifstream in(ini);
+    SettingsProfile::Keys entries;
+    Settings s = ReadProfile(in, &entries).Defaults();
+    for (const auto& [key, value] : entries)
+        MemorySetting(s, key, value);
+    return s;
+}
+
 void LoadSettings(const std::filesystem::path& ini)
 {
     g_iniPath = ini;
@@ -185,7 +208,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "settings_version" || key == "profile") {} // already applied
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
-        else if (key == "grid_cars") s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
+        else if (MemorySetting(s, key, value)) {}
         else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
         else if (key == "crash_blur") s.crashBlur = ParseBool(value);
         else if (key == "stick_shift") s.stickShift = ParseBool(value);
@@ -195,7 +218,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "trigger_response_left") s.triggerResponse[0] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "trigger_response_right") s.triggerResponse[1] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
-        else if (key == "vspec") s.vspec = ParseBool(value);
         else if (key == "evo_off") s.evoOff = value;
         else if (key == "random_prizes") s.randomPrizes = ParseBool(value);
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
