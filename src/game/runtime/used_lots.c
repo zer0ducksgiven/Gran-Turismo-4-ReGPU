@@ -98,14 +98,15 @@ int gt4_used_price(void *car, int price)
     return price;
 }
 
-/* for a script: " (Rare)", " (Tuned)" or both after the newest car's name, "" for none */
-const char *gt4_used_tag(const char *label)
+/* for a script: "1" if the newest car is Rare (rare) or Tuned, "" if not; the list's rows show badges by these */
+const char *gt4_used_badge(const char *label, int rare)
 {
     const UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
-    const s32 tuned = n && n->tuned && label && func_00443E00(g_ul_database, label, 0) == n->id;
-    if (!gt4_used_salt())
-        return gt4_used_tag_text(0, 0);
-    return gt4_used_tag_text(label && gt4_used_rare(label), tuned);
+    if (!label || !gt4_used_salt())
+        return "";
+    if (rare)
+        return gt4_used_rare(label) ? "1" : "";
+    return n && n->tuned && func_00443E00(g_ul_database, label, 0) == n->id ? "1" : "";
 }
 
 const char *gt4_used_parts(const char *label)

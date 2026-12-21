@@ -131,10 +131,6 @@ extern "C" int GT4_GAME_ABI gt4_used_rare(const char* label)
     std::lock_guard guard(g_lock);
     return label && g_rare.count(label);
 }
-extern "C" const char* GT4_GAME_ABI gt4_used_tag_text(int rare, int tuned)
-{
-    return hal::GameString(rare && tuned ? " (Rare, Tuned)" : rare ? " (Rare)" : tuned ? " (Tuned)" : "");
-}
 extern "C" unsigned GT4_GAME_ABI gt4_used_salt(void) { return hal::UsedLotsSalt(); }
 // A lot's car's Parts window: its power and weight as it left the factory and now, then its parts, by kind and grade,
 // one a line ("Stock: 53 HP, 740 kg\nTuned: 61 HP, 740 kg (+8 HP)\n\nRacing Exhaust\nSports Suspension")

@@ -824,18 +824,28 @@ bool OwnedInUsedLots(std::string& d)
         return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) });
     });
 }
-// and Z-tune's random lots tag a car Rare or Tuned (src/game/runtime/used_lots.c):  ... short_name + tag(cg.getCarLabel())
+// and Z-tune's random lots tag a car Rare or Tuned (src/game/runtime/used_lots.c) with badges in its row (UsedTagsLayout):
+//   item["TagRare"].visible = GetFormatString("@usedrare", cg.getCarLabel()) != "";  and the same of "TagTuned" with "@usedtuned"
 bool UsedLotTags(std::string& d)
 {
     Function f;
     if (!Find(d, "onInitialize", "usedcar/", f))
         return false;
-    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign);
-    return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
-        return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) }, "@usedtag");
+    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign); // the assignment's Pop
+    return at < f.list.size() && Insert(d, f, at + 1, [](uint32_t slot, uint32_t) {
+        const std::string eval = Line(kEval);
+        std::vector<std::string> c;
+        for (const char* tag : { "Rare", "Tuned" })
+        {
+            c.insert(c.end(), { Line(kVariablePush, Word(1) + Text("item") + Word(26)), eval, Line(kStringConst, Text(std::string("Tag") + tag)), Line(kBinaryOperator, Text("[]")), eval,
+                Line(kAttributePush, Text("visible")), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), eval,
+                Line(kStringConst, Text(std::string("@used") + (tag[0] == 'R' ? "rare" : "tuned"))), Line(kVariablePush, Word(1) + Text("cg") + Word(30)), eval,
+                Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kStringConst, Text("")),
+                Line(kBinaryOperator, Text("!=")), Line(kAssign), Line(kPop) });
+        }
+        return c;
     });
 }
-
 // Home's number of days with the week, which is when the used cars change:
 //   Status::Days::value.text = game_days;  ->  = game_days.toString() + " (week " + (main::game.calendar.getElapsedWeek(100000) + 1).toString() + ")"
 bool HomeWeek(std::string& d)
@@ -1354,6 +1364,19 @@ bool AboutInShowroom(std::string& d)
         return c;
     }, 0);
 }
+// the badges: a box with a coloured edge and its word in that colour, on the right of the row under the price, Rare above
+// Tuned; hidden until the lines above show them
+bool UsedTagsLayout(std::string& t)
+{
+    const auto badge = [](const char* name, const char* word, const char* colour, int y) {
+        const std::string rgba = std::string("RGBA {") + colour + " 255}";
+        Lines parts{ Node("ColorFace", Box("edge", "0 0 66 17", "color [1] {\n" + rgba + "\n}\n")), Node("ColorFace", Box("fill", "2 2 62 13", "color [1] {\nRGBA {255 250 240 235}\n}\n")),
+            Node("TextFace", Box("label", "0 0.5 66 17", "text_color " + rgba + "\nfont string {\"hb_24\"}\nalign digit {4}\nscale_x digit {0.62}\nscale_y digit {0.62}\ntext string {\"" + word + "\"}\n")) };
+        return Node("Composite", Box(name, "462 " + std::to_string(y) + " 66 17", "visible digit {0}\n" + Children(parts)));
+    };
+    return AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagRare", "RARE", "150 20 20", 31)) && AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagTuned", "TUNED", "230 120 0", 50));
+}
+
 // A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
 // window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
 // spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
@@ -4269,7 +4292,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
-    { "projects/gtmode/gtmode.adc", "Rare and Tuned cars tagged at the used car lots", UsedLotTags, "random_lots" },
+    { "projects/gtmode/gtmode.adc", "Rare and Tuned cars with badges at the used car lots", UsedLotTags, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "Rare and Tuned badges at the used car lots, the rows", UsedTagsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },

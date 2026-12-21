@@ -44,7 +44,6 @@ int gt4_vspec_next_car(void *cars, int i);
  * price with it, and the tag after the newest car's name */
 unsigned gt4_used_salt(void);
 int gt4_used_rare(const char *label);
-const char *gt4_used_tag_text(int rare, int tuned);
 void gt4_used_fitted(int kind, int stage, unsigned row, int price); /* for the log */
 int gt4_used_week(void);
 void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1);
@@ -57,7 +56,7 @@ void gt4_used_fit(void *garage, int idx, long long id, void *car);
 void gt4_used_keep(int slot, const unsigned *words, int count);
 int gt4_used_take(int slot, unsigned id_lo, unsigned id_hi, unsigned *words, int max);
 int gt4_used_price(void *car, int price);
-const char *gt4_used_tag(const char *label);
+const char *gt4_used_badge(const char *label, int rare);
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);
 /* this week's sale in the showrooms: a car's price with it (src/game/runtime/vspec_car.c); for a script " (was 14,500)" or
