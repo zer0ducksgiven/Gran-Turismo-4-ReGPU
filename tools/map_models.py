@@ -128,27 +128,28 @@ def gavel():
     return tris, [(142, 80, 50), (208, 166, 88), (100, 56, 38), (168, 104, 68)], (0.0, 0.0, 1.7, 2.0)
 
 
+# these two in the colours of the map's own: white, with black chequers or charcoal parts and one flat accent
 def trophy():
-    GOLD, PALE, BLACK, WHITE = range(4)
+    BODY, BLACK, WHITE, YELLOW = range(4)
     sides = 16
-    # the plinth: a chequered drum, as the map's halls have, with a black step under it and a gold top
-    tris = turned([[(0.60, 0.0), (0.60, 0.09)], [(0.60, 0.09), (0.52, 0.09)]], sides, [BLACK, BLACK])
+    # the plinth: a chequered drum, as the map's halls have, on a step
+    tris = turned([[(0.60, 0.0), (0.60, 0.09)], [(0.60, 0.09), (0.52, 0.09)]], sides, [BODY, BODY])
     for row in range(2):
         for i, t in enumerate(turned([[(0.52, 0.09 + 0.16 * row), (0.52, 0.25 + 0.16 * row)]], sides, [0])):
             tris.append(tuple((p, n, BLACK if (i // 2 + row) & 1 else WHITE) for p, n, _ in t))
-    tris += turned([[(0.52, 0.41), (0.30, 0.41)]], sides, [BLACK])
+    tris += turned([[(0.52, 0.41), (0.30, 0.41)]], sides, [BODY])
     # the foot, the stem and its ring, the bowl, its lip, and down inside
     tris += turned([[(0.32, 0.41), (0.30, 0.47), (0.13, 0.56), (0.08, 0.68)], [(0.08, 0.68), (0.15, 0.73), (0.08, 0.78)],
                     [(0.08, 0.78), (0.28, 0.86), (0.45, 1.04), (0.52, 1.30), (0.54, 1.66)], [(0.54, 1.66), (0.60, 1.68), (0.60, 1.75)], [(0.60, 1.75), (0.51, 1.75)],
-                    [(0.51, 1.75), (0.48, 1.30), (0.30, 1.02), (0.0, 0.94)]], sides, [GOLD, PALE, GOLD, PALE, PALE, GOLD])
+                    [(0.51, 1.75), (0.48, 1.30), (0.30, 1.02), (0.0, 0.94)]], sides, [BODY, BODY, BODY, BODY, BODY, YELLOW])
     ear = [(0.55, 1.55, 0), (0.70, 1.62, 0), (0.87, 1.55, 0), (0.92, 1.38, 0), (0.83, 1.18, 0), (0.64, 1.04, 0), (0.46, 1.03, 0)]
     for side in (1, -1):
-        tris += tube([(x * side, y, z) for x, y, z in ear], 0.062, 6, PALE)
-    return tris, [(246, 190, 70), (250, 208, 108), (44, 44, 48), (226, 226, 226)], (0.0, 0.0, 2.0, 1.7)
+        tris += tube([(x * side, y, z) for x, y, z in ear], 0.062, 6, BODY)
+    return tris, [(240, 240, 240), (44, 44, 46), (240, 240, 240), (236, 196, 40)], (0.0, 0.0, 2.0, 1.7)
 
 
 def desk():
-    BODY, TOP, SLOT, RED, YELLOW, GREEN, WHITE, DARK = range(8)
+    BODY, SLOT, RED, WHITE = range(4)
     # a wedge, its top tilted to the front, with a chequered strip along the front edge
     W, D, low, high = 0.98, 0.70, 0.30, 0.74
     def up(x, v, h=0.0):  # a place on the top: v from the front, 0, to the back, 1; h: how far off it
@@ -157,30 +158,32 @@ def desk():
     tris = flat([(-W, 0, D), (W, 0, D), (W, low, D), (-W, low, D)], BODY)
     tris += flat([(W, 0, -D), (-W, 0, -D), (-W, high, -D), (W, high, -D)], BODY)
     tris += flat([(W, 0, D), (W, 0, -D), (W, high, -D), (W, low, D)], BODY) + flat([(-W, 0, -D), (-W, 0, D), (-W, low, D), (-W, high, -D)], BODY)
-    tris += flat([up(-W, 0), up(W, 0), up(W, 1), up(-W, 1)], TOP, (8, 6))
+    tris += flat([up(-W, 0), up(W, 0), up(W, 1), up(-W, 1)], BODY, (8, 6))
     for row in range(2):
         for i in range(12):
             x, X = -W + 2 * W * i / 12, -W + 2 * W * (i + 1) / 12
             y, Y = 0.04 + 0.11 * row, 0.15 + 0.11 * row
-            tris += flat([(x, y, D + 0.004), (X, y, D + 0.004), (X, Y, D + 0.004), (x, Y, D + 0.004)], DARK if (i + row) & 1 else WHITE)
+            tris += flat([(x, y, D + 0.004), (X, y, D + 0.004), (X, Y, D + 0.004), (x, Y, D + 0.004)], SLOT if (i + row) & 1 else WHITE)
 
     def raised(x, X, v, V, h, colour, side):  # a box on the tilted top
         a, b, c, d = (up(x, v, h), up(X, v, h), up(X, V, h), up(x, V, h))
         e, f, g, i = (up(x, v), up(X, v), up(X, V), up(x, V))
         return flat([a, b, c, d], colour) + flat([e, f, b, a], side) + flat([f, g, c, b], side) + flat([g, i, d, c], side) + flat([i, e, a, d], side)
     # three faders in their slots, and two knobs
-    for x, at, colour in ((-0.70, 0.62, RED), (-0.32, 0.30, YELLOW), (0.06, 0.48, GREEN)):
+    for x, at, colour in ((-0.70, 0.62, RED), (-0.32, 0.30, RED), (0.06, 0.48, RED)):
         tris += flat([up(x - 0.045, 0.10, 0.006), up(x + 0.045, 0.10, 0.006), up(x + 0.045, 0.90, 0.006), up(x - 0.045, 0.90, 0.006)], SLOT, (1, 4))
         tris += raised(x - 0.135, x + 0.135, at - 0.10, at + 0.10, 0.16, colour, colour)
     tilt = math.atan2(high - low, 2 * D)
     m = np.array([[1, 0, 0], [0, math.cos(tilt), -math.sin(tilt)], [0, math.sin(tilt), math.cos(tilt)]])
     for v, turn in ((0.74, 40), (0.27, -50)):
-        knob = turned([[(0.21, 0.0), (0.19, 0.17)], [(0.19, 0.17), (0.0, 0.17)]], 14, [DARK, SLOT])
+        knob = turned([[(0.21, 0.0), (0.19, 0.17)], [(0.19, 0.17), (0.0, 0.17)]], 14, [SLOT, SLOT])
         a = math.radians(turn)
         s, c = math.sin(a), math.cos(a)
         mark = [np.array([x * c + z * s, 0.175, -x * s + z * c]) for x, z in ((-0.03, -0.04), (0.03, -0.04), (0.03, -0.18), (-0.03, -0.18))]
         tris += moved(knob + flat(mark, WHITE), m, np.array(up(0.60, v)))
-    return tris, [(98, 132, 180), (146, 172, 204), (52, 58, 70), (214, 62, 52), (238, 186, 58), (84, 170, 92), (228, 228, 228), (48, 50, 56)], (0.0, 0.0, 2.7, 2.1)
+    # a little off the map, over a shadow nearly twice as wide, as the map's own are: a flat box hides a smaller one
+    tris = moved(tris, np.eye(3), np.array([0, 0.17, 0]))
+    return tris, [(218, 218, 218), (58, 58, 60), (222, 66, 62), (226, 226, 226)], (0.0, 0.0, 3.7, 3.1)
 
 
 def open_sky(P, N):
