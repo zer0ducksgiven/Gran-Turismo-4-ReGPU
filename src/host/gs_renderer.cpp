@@ -6089,6 +6089,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.Operation() != operation || (darkens && p.composite != p0.composite))
                     break;
+                // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
+                // height, and again. Each step reads what the one before drew.
+                if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
+                    break;
                 if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
                     p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
@@ -6521,6 +6525,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
+                    const unsigned scanMask = (p0.regBits >> 4) & 3;
+                    if (scanMask >= 2)
+                        psoKinds = 0;
                     // (LEAN: a target over the screen, one sample a pixel; GT4_LEAN=0: not, 2: every other second)
                     static const int leanMode = getenv("GT4_LEAN") ? atoi(getenv("GT4_LEAN")) : 1;
                     if (leanMode && (leanMode != 2 || (int(hal::GameSeconds()) & 1)) && fb && !selfTex && !date && !mem && !failing && atst == 1 && p0.type == 6 && tfx == 0 && !((p0.prim >> 5) & 1) && GetSettings().clarity &&
@@ -6560,6 +6567,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         consts[40] = paintCoat, consts[41] = ssl.f.depthK, consts[42] = paintCam[0], consts[43] = paintCam[2], consts[44] = paintCam[1],
                         consts[45] = paintCam[3], consts[46] = float(ssl.f.gsW), consts[47] = float(ssl.f.gsH),
                         consts[51] = SsLightSunGet(g_drawView, consts + 48) ? 1.0f : 0.0f;
+                    else if (scanMask >= 2)
+                        consts[51] = -float(scanMask);
                     g_bound.Constants(list, consts);
                     const bool solid = depthFirst && shapes && !failing && plain && atst == 1 && !eq && !blend && zw && ztst == 2 && mask == 15 && writesAlpha && t.sx == zb.sx && t.sy == zb.sy;
                     if (solid && fbp != uint32_t(f.displayFb & 0x1FF) * 32 && needW >= 512)

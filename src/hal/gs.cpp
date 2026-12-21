@@ -516,6 +516,13 @@ struct BackQueue
 constexpr size_t kChunk = 512u << 10, kBackLimit = 32u << 20;
 alignas(64) hal::BackChunk g_front;
 hal::Bytes& g_out = g_front.records;
+// SCANMSK (2: even lines not drawn, 3: odd ones) in regBits 4 and 5, only for a buffer 64 pixels wide: GT4's wheel
+// blur. The same mask on a car in the picture itself is for a field of an interlaced one.
+uint32_t ScanMask(uint64_t frame)
+{
+    return ((frame >> 16) & 0x3F) <= 1 ? uint32_t(g_regs[0x22] & 3) << 4 : 0;
+}
+
 constexpr uint32_t kBorrowed = 1u << 31, kSameState = 1u << 30;
 // Exactly the fixed registers through XYOFFSET. All per-vertex and derived
 // fields after this prefix (including regBits) still travel with each draw.
@@ -636,7 +643,7 @@ void Kick(uint32_t xyz_x, uint32_t xyz_y, uint32_t z, uint8_t fog, bool drawing)
     p.xyoffset = g_regs[0x18 + ctx];
     p.texa = g_regs[0x3B];
     p.fogcol = g_regs[0x3D];
-    p.regBits = uint32_t(g_regs[0x46] & 1) | uint32_t(g_regs[0x49] & 1) << 1 | uint32_t(g_regs[0x4A + ctx] & 1) << 2 | uint32_t(g_regs[0x45] & 1) << 3;
+    p.regBits = uint32_t(g_regs[0x46] & 1) | uint32_t(g_regs[0x49] & 1) << 1 | uint32_t(g_regs[0x4A + ctx] & 1) << 2 | uint32_t(g_regs[0x45] & 1) << 3 | ScanMask(p.frame);
     p.count = need;
     p.batch = g_batch;
     p.vtx = g_batchVtx;
@@ -671,7 +678,7 @@ void KickShape(const uint8_t* data, hal::GsSource* source)
     p.xyoffset = g_regs[0x18 + ctx];
     p.texa = g_regs[0x3B];
     p.fogcol = g_regs[0x3D];
-    p.regBits = uint32_t(g_regs[0x46] & 1) | uint32_t(g_regs[0x49] & 1) << 1 | uint32_t(g_regs[0x4A + ctx] & 1) << 2 | uint32_t(g_regs[0x45] & 1) << 3;
+    p.regBits = uint32_t(g_regs[0x46] & 1) | uint32_t(g_regs[0x49] & 1) << 1 | uint32_t(g_regs[0x4A + ctx] & 1) << 2 | uint32_t(g_regs[0x45] & 1) << 3 | ScanMask(p.frame);
     p.count = 2;
     p.batch = g_batch;
     p.vtx = g_batchVtx;
