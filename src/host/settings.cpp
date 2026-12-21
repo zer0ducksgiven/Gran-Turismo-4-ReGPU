@@ -164,6 +164,8 @@ static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entr
     return profile;
 }
 
+const std::filesystem::path& SettingsPath() { return g_iniPath; }
+
 void LoadSettings(const std::filesystem::path& ini)
 {
     g_iniPath = ini;
@@ -197,6 +199,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
         else if (key == "vspec") s.vspec = ParseBool(value);
         else if (key == "evo_off") s.evoOff = value;
+        else if (key == "rygar") s.rygar = ParseBool(value);
+        else if (key == "rygar_off") s.rygarOff = value;
+        else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;
         else if (key == "random_prizes") s.randomPrizes = ParseBool(value);
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
         else if (key == "random_seed") s.randomSeed = value;

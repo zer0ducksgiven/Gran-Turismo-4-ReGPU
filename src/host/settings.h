@@ -3,6 +3,7 @@
 // Unknown keys are logged and ignored; a missing file means defaults.
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -129,6 +130,11 @@ struct Settings
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
+    // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
+    // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
+    bool rygar = false;
+    std::string rygarOff;
+    std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
     bool randomPrizes = false, randomTracks = false;
@@ -266,6 +272,7 @@ struct Settings
 Settings& GetSettings();
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
 void LoadSettings(const std::filesystem::path& ini);
+const std::filesystem::path& SettingsPath(); // that gt4.ini
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
 bool SaveTripleSettings(); // the triple screen layout keys (its in-game page)

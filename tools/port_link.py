@@ -192,13 +192,13 @@ def compile_x64(clang, src, obj, args, ee=False):
 # what the host takes from the game side by name (src/hal/game.cpp)
 HOST_USES = ("gt4_functable", "gt4_functable_count", "gt4_fsig_table", "gt4_fsig_count", "gt4_rcx_table", "gt4_rcx_count",
              "gt4_ee_add", "func_004AB548", "func_004AB6D8",
-             "gt4_grid_slot", "gt4_grid_cars", "gt4_vspec_label_name", "gt4_vspec_car_price", "gt4_vspec_event_won", "gt4_vspec_owned", "gt4_vspec_car_maker", "gt4_vspec_car_for_sale", "func_003069F8", "func_00309378", "HSymID__GetID", "HSymID__GetName")
+             "gt4_grid_slot", "gt4_grid_cars", "gt4_vspec_label_name", "gt4_vspec_car_price", "gt4_vspec_event_won", "gt4_vspec_owned", "gt4_vspec_car_maker", "gt4_vspec_car_for_sale", "gt4_rygar_state", "func_003069F8", "func_00309378", "HSymID__GetID", "HSymID__GetName")
 
 
 def host_names():
     """Host functions the game calls (marked GT4_GAME_ABI) and host data it reads."""
     names = {"gt4_irq_gfx", "gt4_recomp_tracing", "gt4_vu0", "gt4_div_cache", "gt4_div_counts", "gt4_div_slots"}
-    for d in ("src/hal", "src/host", "src"):
+    for d in ("src/hal", "src/hal/rygar", "src/host", "src"):
         for src in (ROOT / d).glob("*.cpp"):
             names |= set(re.findall(r"GT4_GAME_ABI (\w+)\(", src.read_text(errors="replace")))
     return names - set(HOST_USES)
@@ -220,11 +220,21 @@ def main():
     # it defines is resolved, not stubbed.
     rt_objs, stale = [], []
     newest_header = max([h.stat().st_mtime for h in RUNTIME.glob("*.h")] + [0])
+    included = {}  # a header of src/game/include -> its time, or that of a newer one it includes
+
+    def header_time(path):
+        if path not in included:
+            included[path] = 0
+            if path.exists():
+                included[path] = max([path.stat().st_mtime] + [header_time(path.parent / n) for n in re.findall(r'#include "(\w+\.h)"', path.read_text(errors="replace"))])
+        return included[path]
     for src in sorted(RUNTIME.glob("*.c")):
         obj = GEN / ("rt_" + src.stem + ".o")
         rt_objs.append(obj)
         # up to date: the object is newer than its source and every header beside it
-        if not (obj.exists() and obj.stat().st_mtime > max(src.stat().st_mtime, newest_header)):
+        if not (obj.exists() and obj.stat().st_mtime > max(
+                [src.stat().st_mtime, newest_header] + [header_time(src.parent.parent / "include" / n) for n in
+                 ([] if src.stem.startswith("recomp_gen") else re.findall(r'#include "\.\./include/(\w+\.h)"', src.read_text(errors="replace")))])):
             stale.append((src, obj))
     for obj in GEN.glob("rt_recomp_gen*.o"):  # a chunk tools/gen_recomp.py no longer writes
         if obj not in rt_objs:

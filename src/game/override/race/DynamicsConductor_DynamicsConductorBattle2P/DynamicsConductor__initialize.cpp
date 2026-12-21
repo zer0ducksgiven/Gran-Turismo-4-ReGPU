@@ -180,6 +180,7 @@ static inline VEntry *ventry(Conductor *self, int off) {
    has no run-up). A replay starts as its race did: gt4port_start_used is what the race ran with, kept in the
    replay's header beside its physics rate (func_0034DB30.cpp). */
 #include "race_options.h"
+#include "rygar.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
 extern "C" int gt4_course_cannot_roll(void);
@@ -187,7 +188,9 @@ static void gt4_choose_start(Conductor *self) {
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     const int replay = base && *(unsigned *)(base + 0xCC8) >= 2;
     const char *info = *(const char **)((char *)self->owner + 0x70);
-    const int want = replay ? gt4port_start_used : gt4_start_type();
+    int want = replay ? gt4port_start_used : gt4_start_type();
+    if (!replay && want == GT4_START_GAME) /* the player's own choice comes first, then the cup's rule */
+        want = gt4_rygar_start(self);
     const int rolls = self->code[0] != 0 && self->xF886 != 0;
     int i;
     if (!replay)
@@ -345,4 +348,5 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     }
     for (i = 0; i < self->count; i++)
         func_003F71A0(func_0034C190(self, i), 0);
+    gt4_rygar_race_begin(self); /* GT4 port */
 }

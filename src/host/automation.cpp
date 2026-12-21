@@ -35,6 +35,8 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
+extern "C" int GT4_GAME_ABI gt4_rygar_state(int what); // src/game/runtime/rygar_race.c
+
 namespace
 {
 
@@ -574,6 +576,13 @@ Value BuildRaceStateJson()
     res.Set("course_length", Value::Num(metaCopy.course_length));
     res.Set("total_laps", Value::Int(metaCopy.total_laps));
     res.Set("start_type_used", Value::Int(metaCopy.start_type_used));
+    {
+        static const char* const names[] = { "reason", "penalties", "out", "peak_cg", "last_reason", "penalty_s", "dq_tenths", "road_triangles" };
+        Value r = Value::Object(); // Rygar Edition's race (src/game/runtime/rygar_race.c)
+        for (int i = 0; i < 8; i++)
+            r.Set(names[i], Value::Int(gt4_rygar_state(i)));
+        res.Set("rygar", r);
+    }
     res.Set("phys_div", Value::Int(metaCopy.phys_div));
     res.Set("phys_ai_div", Value::Int(metaCopy.phys_ai_div));
     res.Set("race_base_addr", Value::Int(metaCopy.race_base_addr));
