@@ -68,6 +68,8 @@ slots stops with a diagnostic. Lower `GT4_SRV_TRIM`, `GT4_SRV_LIMIT` or `GT4_MES
 
 ## Reproducing the checks
 
+For the optional CPU paths and exact main-to-branch comparisons, see [CPU optimizations](ARCH-OPT.md).
+
 Use a fresh output directory and a build with automation enabled. The Python image tools
 require NumPy and Pillow. Supply the path to your own disc image and optionally `--exe PATH`.
 

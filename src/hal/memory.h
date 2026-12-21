@@ -28,8 +28,11 @@ constexpr uint32_t kVuMemory = 0x11000000;     // VU0/VU1 micro and data memory
 constexpr uint32_t kGsPrivileged = 0x12000000; // PMODE ... CSR, IMR, SIGLBLID
 constexpr uint32_t kScratchpadSize = 16u << 10;
 
-// Guest main RAM's size: kRamSize, more with the bigger grid option (memory.cpp)
-uint32_t GuestRamSize();
+// Guest main RAM's size: kRamSize, more with the bigger grid option (memory.cpp).
+// Fast path stays inline so callers (DMAC tag/address checks) avoid the slow path's stack frame.
+extern uint32_t g_ramSize;
+uint32_t GuestRamSizeInit();
+inline uint32_t GuestRamSize() { return g_ramSize ? g_ramSize : GuestRamSizeInit(); }
 // A main RAM address as the DMAC (and IPU) reach it: the mirror bits off and, as on the PS2, wrapped
 // at 32 MB, except where the guest RAM is bigger: the heap then runs past 32 MB, and textures and
 // packets placed there are read where they are.

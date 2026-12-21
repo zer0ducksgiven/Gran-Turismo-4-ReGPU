@@ -492,6 +492,7 @@ void ApplyRcx()
 
 DWORD WINAPI GameThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 ee");
     hal::BusyThread();
     ApplyRcx();
     gt4_fpe_thread_init();

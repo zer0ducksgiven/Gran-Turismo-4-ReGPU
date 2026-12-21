@@ -81,8 +81,6 @@ bool ModCarsEarly()
     return false;
 }
 
-uint32_t g_ramSize = 0;
-
 // Memory inside the guest RAM's range that isn't ours. Kaspersky, for one, puts a few 4 KB blocks into every new 32-bit
 // process before we can map anything (seen at 0x01FE0000 and 0x01FF0000, every time). They are left alone: the RAM
 // section is mapped around them, in 64 KB steps, and the game heap keeps off them (gt4_guest_hole).
@@ -107,7 +105,14 @@ struct HoleNote
 constexpr uint32_t kHoleMagic = 0x454C4F48;
 }
 
-uint32_t GuestRamSize()
+uint32_t g_ramSize = 0;
+
+#ifdef _MSC_VER
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+uint32_t GuestRamSizeInit()
 {
     if (g_ramSize)
         return g_ramSize;

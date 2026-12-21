@@ -29,6 +29,10 @@
 #include "precise_sleep.h"
 #include "settings.h"
 #include "hal/triple.h"
+#include "hal/gs.h"
+#include "hal/arch_opt.h"
+#include "hal/ring_queue.h"
+#include "host/take_pace.h"
 #include "xr.h"
 
 #if GT4_SPECII
@@ -335,10 +339,11 @@ void Check(HRESULT hr, const char* what)
 struct QueueOp { ID3D12CommandList* list; UINT64 signal; bool present; UINT flags; };
 std::mutex g_presentMutex;
 std::condition_variable g_presentWake, g_presentDone;
-std::deque<QueueOp> g_queueOps;  // (the one being done is still in)
+hal::RingQueue<QueueOp> g_queueOps;  // (the one being done is still in)
 unsigned g_presentsLeft = 0;
 void PresentThread()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 present");
     std::unique_lock lock(g_presentMutex);
     for (;;)
     {
@@ -1023,7 +1028,8 @@ static void NotePresentGap(std::chrono::steady_clock::time_point t)
 char g_phasePicture[512]; // (GT4_HITCH: this picture's phases so far, for its hitch line)
 void PhaseMark(const char* name)
 {
-    static const bool on = getenv("GT4_PROF") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
+    // (GT4_PHASES: these sums alone, without GT4_PROF's sampler)
+    static const bool on = getenv("GT4_PROF") != nullptr || getenv("GT4_PHASES") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
     if (!on && !hitch)
         return;
     if (hitch)
@@ -1189,9 +1195,10 @@ static void FrameLogWrite(UINT index, uint64_t gpuA, uint64_t gpuB)
     const auto ms = [](int64_t ns) { return double(ns - base) * 1e-6; };
     const auto gpuMs = [&](uint64_t t) { return (double(cpuAt) * qpcNs - double(base)) * 1e-6 + double(int64_t(t - gpuAt)) * g_p.tickMs; };
     if (!used)
-        used = snprintf(buf, sizeof buf, n == 1 ? "n,first,merged,prims,start,end,world,closed,taken,present,gpustart,gpuend,wait\n" : "");
-    used += snprintf(buf + used, sizeof buf - size_t(used), "%llu,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long long)f.line.n, f.line.first, f.line.merged,
-                     f.line.prims, ms(f.line.start), ms(f.line.end), ms(f.line.world), ms(f.line.closed), ms(f.line.taken), ms(f.present), gpuMs(gpuA), gpuMs(gpuB), f.waitMs);
+        used = snprintf(buf, sizeof buf, n == 1 ? "n,first,merged,prims,start,end,world,closed,taken,present,gpustart,gpuend,wait,ready,picked\n" : "");
+    used += snprintf(buf + used, sizeof buf - size_t(used), "%llu,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long long)f.line.n, f.line.first, f.line.merged,
+                     f.line.prims, ms(f.line.start), ms(f.line.end), ms(f.line.world), ms(f.line.closed), ms(f.line.taken), ms(f.present), gpuMs(gpuA), gpuMs(gpuB), f.waitMs,
+                     ms(f.line.ready), ms(f.line.picked));
     if (used > int(sizeof buf) - 512)
     {
         DWORD wrote;
@@ -1721,6 +1728,20 @@ void PresenterEndFrame()
         const auto now = std::chrono::steady_clock::now();
         if (g_p.nextFrame < now - std::chrono::milliseconds(50))
             g_p.nextFrame = now; // fell far behind (a drag, a breakpoint): don't sprint to catch up
+        // GT4_ARCH_PACE: the cap's grid and the game's pictures run on clocks of their own (the race's
+        // picture starts on a max_fps grid of the game thread's, menus at the 59.94 Hz VBLANK), so a frame
+        // finished just after this sleep began waited for the next slot, and with the game a frame ahead
+        // it stayed so (the GS thread holding the next one back meanwhile): a race's frame age 18 ms or
+        // 40-70 ms by the run, at the same CPU time. The takes are capped instead (host::TakePace): a frame
+        // waiting is taken a little sooner each time until none waits. (A lead of one period drained one
+        // frame, and the game, as far behind its own grid as it is allowed, made it up: the frame age stayed
+        // 40-56 ms in four runs of six. Four periods: 18 ms in all.) Pictures with no frame taken keep the grid.
+        static const bool pace = hal::arch::Enabled("GT4_ARCH_PACE");
+        static host::TakePace paceTakes;
+        static auto paced = std::chrono::steady_clock::time_point{};
+        if (pace)
+            if (const auto took = hal::GsLastTake(); took != paced)
+                paced = took, g_p.nextFrame = paceTakes.Next(took, std::chrono::nanoseconds(1'000'000'000LL / s.maxFps));
         PreciseSleepUntil(g_p.nextFrame, 500);
     }
 }

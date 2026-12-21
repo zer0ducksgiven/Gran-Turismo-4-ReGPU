@@ -30,10 +30,23 @@ def capture(args, name, exe, native):
            "GT4_PHYS_TRACE_FRAMES": str(args.steps[-1])}
     if args.profile:
         del env["GT4_SHARP_HUD"], env["GT4_CAR_DETAIL"]
+    if args.arch_opt:
+        env["GT4_ARCH_OPT"] = "1" if name == "candidate" else "0"
+        if name == "reference":
+            for feature in ("VIF", "STATE", "BORROW", "GEOMETRY", "DEPS", "SCHED", "WORKERS", "WAKE", "EEWAIT", "PACE"):
+                env[f"GT4_ARCH_{feature}"] = "0"
+        # Give both boots time to draw the same startup fields. Masked
+        # display alpha can retain the logo for the rest of the race.
+        env["GT4_SPEED"] = "0.1"
+        env["GT4_SPEED_UNTIL"] = "0.35"
+        # Capture the same simulation phase. Uncapped timing is tested separately.
+        env["GT4_RACE_FREE"] = "0"
+        if not args.profile:
+            env["GT4_PHYS_DIV"] = str(args.physics_hz // 60)
     if name == "candidate" and args.replay_at:
         env["GT4_COMMAND_REPLAY"] = str(args.replay_at)
     instance = GT4Instance.launch(exe=exe, disc=args.disc, direct_race={"course": args.track, "skip_countdown": True}, autodrive=True,
-                                  clock_seed=42, physics_hz=60, extra_env=env, profile=args.profile,
+                                  clock_seed=42, physics_hz=args.physics_hz, extra_env=env, profile=args.profile,
                                   width=args.size[0], height=args.size[1])
     try:
         game = instance.client
@@ -55,14 +68,23 @@ def capture(args, name, exe, native):
                 game.screenshot(root / channel / f"{step:06}.png", alpha=channel == "alpha")
             print(f"{name} captured at race step {current}", flush=True)
     finally:
-        if instance.log_path.exists():
-            shutil.copyfile(instance.log_path, root / "gt4.log")
-        instance.close()
-    if name == "candidate" and args.replay_at:
+        try:
+            if instance.log_path.exists():
+                shutil.copyfile(instance.log_path, root / "gt4.log")
+        finally:
+            instance.close()
+    if args.arch_opt or (name == "candidate" and args.replay_at):
         log = (root / "gt4.log").read_text(errors="replace")
-        if "command replay: PASS" not in log or "command replay: FAIL" in log:
+        if args.arch_opt:
+            if name == "candidate" and "arch-opt: VIF " not in log:
+                raise ValueError(f"candidate lacks architecture switches in {root}")
+            if args.physics_hz == 360 and "physics: 6 ticks a frame (360 Hz)" not in log:
+                raise ValueError(f"missing 360 Hz simulation in {root}")
+            if "rbfast: DIFFERS" in log or "UnpackRows differs" in log:
+                raise ValueError(f"reference check failed in {root}")
+        if name == "candidate" and args.replay_at and ("command replay: PASS" not in log or "command replay: FAIL" in log):
             raise ValueError(f"GPU replay missing or mismatched in {root}")
-    frames = phys_trace.load(trace)
+    frames = phys_trace.load(trace, strict=args.arch_opt)
     if (len(frames) != args.steps[-1] or not all(cars for _, cars, _ in frames)
             or sum(16 + len(clock) + sum(map(len, cars)) for _, cars, clock in frames) != trace.stat().st_size
             or any(len(car) != 0x10A0 for _, cars, _ in frames for car in cars)):
@@ -81,6 +103,8 @@ def main():
     parser.add_argument("--profile", choices=["original", "original_hd"], help="use the profile's timing and graphics defaults")
     parser.add_argument("--size", type=int, nargs=2, default=[640, 480], metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--steps", type=int, nargs="+", default=[180, 181, 360])
+    parser.add_argument("--arch-opt", action="store_true", help="compare native reference and architecture paths with exact RGB, alpha and retail traces")
+    parser.add_argument("--physics-hz", type=int, choices=[60, 360], default=60)
     parser.add_argument("--baseline", type=Path, help="compare two native builds instead of CPU and native")
     parser.add_argument("--replay-at", type=int, help="require an exact GPU replay of the Nth eligible native picture")
     parser.add_argument("--check-alpha", action="store_true", help="also gate display alpha, which can retain boot art")
@@ -91,12 +115,18 @@ def main():
         parser.error("size must be between 320x240 and 16384x16384")
     if args.replay_at is not None and args.replay_at < 1:
         parser.error("--replay-at must be positive")
+    if args.physics_hz != 60 and (args.profile or not args.arch_opt):
+        parser.error("360 Hz requires --arch-opt without an Original profile")
+    if args.arch_opt:
+        if args.tolerance or args.fraction:
+            parser.error("--arch-opt requires zero tolerance")
+        args.check_alpha = True
     args.out.mkdir(parents=True)
-    a = capture(args, "reference", args.baseline or args.exe, int(bool(args.baseline)))
+    a = capture(args, "reference", args.baseline or args.exe, int(bool(args.baseline or args.arch_opt)))
     b = capture(args, "candidate", args.exe, 1)
-    if [f[0] for f in phys_trace.load(a)] != [f[0] for f in phys_trace.load(b)]:
+    if not args.arch_opt and [f[0] for f in phys_trace.load(a)] != [f[0] for f in phys_trace.load(b)]:
         raise ValueError("simulation frame numbers differ")
-    failed = phys_trace.cmd_diff(a, b)
+    failed = phys_trace.cmd_strict(a, b) if args.arch_opt else phys_trace.cmd_diff(a, b)
     for step in args.steps:
         camera = f"{step:06}.json"
         if (a.parent / camera).read_bytes() != (b.parent / camera).read_bytes():

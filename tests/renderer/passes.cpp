@@ -68,11 +68,11 @@ int main()
     display.v[1].t = 448;
     f.prims = {glare, dark, copy, display};
     FoldDarken(f);
-    assert(f.prims.size() == 3 && f.prims[0].composite.fix == 127);
+    assert(f.prims.size() == 4 && f.prims[1].type == kDeadPrim && f.prims[0].composite.fix == 127);
     FoldScene(f);
     assert(f.prims[0].type == 6); // source overwritten before display
-    f.prims[1].frame = 4;
+    f.prims[2].frame = 4;
     FoldScene(f);
-    assert(f.prims[0].type == kDeadPrim && f.prims[2].composite.scene == 0);
-    assert(f.prims[2].ReadsTarget(0) && f.prims[2].ReadsTarget(96));
+    assert(f.prims[0].type == kDeadPrim && f.prims[3].composite.scene == 0);
+    assert(f.prims[3].ReadsTarget(0) && f.prims[3].ReadsTarget(96));
 }

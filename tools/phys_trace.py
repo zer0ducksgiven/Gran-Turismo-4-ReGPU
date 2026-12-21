@@ -2,6 +2,7 @@
 
   py -3 -P tools/phys_trace.py info A.bin                 frames, cars, a few fields of car 0
   py -3 -P tools/phys_trace.py diff A.bin B.bin           first frame and fields where two runs part
+  py -3 -P tools/phys_trace.py strict A.bin B.bin         require complete matching retail traces with one heap delta
   py -3 -P tools/phys_trace.py drift A.bin B.bin [cars]   how far each car's position drifts, by frame
 
 A car block is the conductor's entrant (stride 0x10A0, the Automobile with its sub block at +0x104).
@@ -9,21 +10,28 @@ Known fields: dt +0x54C, 1/dt +0x550, engine omega +0x600, gear +0x624, throttle
 """
 import struct
 import sys
+from pathlib import Path
 
 HEAD = struct.Struct("<4I")
 
 
-def load(path):
-    data = open(path, "rb").read()
+def load(path, *, strict=False):
+    data = Path(path).read_bytes()
+    if len(data) < HEAD.size:
+        raise ValueError(f"{path}: missing trace header")
     frames = []
     at = 0
     # the conductor block (0x100 bytes) came in later: files without it have the next record
     # right after the cars
     magic, frame, count, size = HEAD.unpack_from(data, 0)
     nxt = HEAD.size + count * size
-    clock_size = 0 if len(data) > nxt + 4 and struct.unpack_from("<I", data, nxt)[0] == 0x52544850 else 0x100
+    clock_size = 0 if not strict and len(data) > nxt + 4 and struct.unpack_from("<I", data, nxt)[0] == 0x52544850 else 0x100
     while at + HEAD.size <= len(data):
         magic, frame, count, size = HEAD.unpack_from(data, at)
+        if strict and (magic != 0x52544850 or size != 0x10A0 or not 1 <= count <= 64
+                       or at + HEAD.size + clock_size + count * size > len(data)
+                       or (frames and frame <= frames[-1][0])):
+            raise ValueError(f"{path}: incomplete or invalid retail record at {at:#x}")
         if magic != 0x52544850:
             raise SystemExit(f"{path}: bad record at {at:#x}")
         at += HEAD.size
@@ -32,6 +40,8 @@ def load(path):
         cars = [data[at + i * size: at + (i + 1) * size] for i in range(count)]
         at += count * size
         frames.append((frame, cars, clock))
+    if strict and at != len(data):
+        raise ValueError(f"{path}: trailing bytes")
     return frames
 
 
@@ -88,6 +98,37 @@ def is_ptr(block, off):
     return 0x00100000 <= v < 0x02000000
 
 
+# Retail entrant pointers observed in the six-car trace. Require the same
+# relocation across cars, fields and time. Never broadly mask RAM-like words
+# in the rest of the car or the conductor (e.g. small counters).
+RELOCATIONS = (0, 4, 8, 12, 16, 0xF8, 0xFC, 0x100, 0xD0C, 0x107C)
+
+
+def cmd_strict(a, b):
+    fa, fb = load(a, strict=True), load(b, strict=True)
+    if len(fa) != len(fb):
+        print(f"trace lengths differ: {len(fa)} vs {len(fb)}")
+        return 1
+    delta = u32(fb[0][1][0], 0) - u32(fa[0][1][0], 0)
+    for (ia, ca, ka), (ib, cb, kb) in zip(fa, fb):
+        if ia != ib or not ca or len(ca) != len(cb) or ka != kb:
+            print(f"frame, car count or conductor mismatch at {ia} / {ib}")
+            return 1
+        for k, (x, y) in enumerate(zip(ca, cb)):
+            if x == y:
+                continue
+            fixed = bytearray(y)
+            for off in RELOCATIONS:
+                if is_ptr(x, off) and is_ptr(y, off) and u32(y, off) - u32(x, off) == delta:
+                    fixed[off:off + 4] = x[off:off + 4]
+            if x != fixed:
+                off = next(i for i, (l, r) in enumerate(zip(x, fixed)) if l != r)
+                print(f"first difference at frame {ia}, car {k}, byte {off:#x}")
+                return 1
+    print(f"{len(fa)} frames match with heap relocation {delta:+#x}")
+    return 0
+
+
 def cmd_diff(a, b):
     fa, fb = load(a), load(b)
     n = min(len(fa), len(fb))
@@ -141,6 +182,8 @@ if __name__ == "__main__":
         cmd_info(sys.argv[2])
     elif op == "diff":
         sys.exit(cmd_diff(sys.argv[2], sys.argv[3]))
+    elif op == "strict":
+        sys.exit(cmd_strict(sys.argv[2], sys.argv[3]))
     elif op == "drift":
         cmd_drift(sys.argv[2], sys.argv[3], [int(c) for c in sys.argv[4:]] or None)
     else:
