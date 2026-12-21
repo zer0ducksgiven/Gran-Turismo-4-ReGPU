@@ -19,6 +19,7 @@ extern "C" int func_00435568(char *o, int idx, char *b) {
             func_00441298(b, ((F2 *)&e->w)->y & 0x7F);
             func_003434A8(b + 0x4A0, e->f14);
             func_00440F78(b);
+            gt4_used_fit(o, idx, e->f0, b); /* GT4 port: a used car's parts from Z-tune's random lots */
             *(int *)(o - 0x7E0C + 0x10000) = 1;
             return 1;
         }

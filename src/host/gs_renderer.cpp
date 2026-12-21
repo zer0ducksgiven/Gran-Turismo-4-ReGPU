@@ -7,6 +7,7 @@
 // triangles, strips, fans and sprites; flat and Gouraud colour; PSMCT32/24 textures decoded from
 // the GS local memory (modulate/decal); alpha blending (Cs-Cd)*As+Cd; the alpha test with its
 // failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, points.
+#include "hal/debug_panel.h"
 #include "hal/game_abi.h"
 #include <set>
 #include <string>
@@ -2707,6 +2708,39 @@ void DrawMouseToast(ID3D12GraphicsCommandList* list)
     if (!g_toast.told)
         g_toast.told = true, Log("gs renderer: mouse toast shown (the mouse moved while the controller or keyboard drives the menus)");
     CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
+}
+
+// The debug panel (src/hal/debug_panel.cpp), at the picture's right, a little down, while open
+OverlayPicture g_debugPanel;
+uint32_t g_debugPanelVersion = 0;
+void DrawDebugPanel(ID3D12GraphicsCommandList* list)
+{
+    if (!hal::DebugPanelOpen())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    hal::DebugPanelView v{};
+    hal::DebugPanelGet(v);
+    OverlayPicture& o = g_debugPanel;
+    if (!o.have || scale != o.scale || v.version != g_debugPanelVersion)
+    {
+        uint32_t w, h;
+        DebugPanelCompose(scale, v.status, v.note, v.labels, hal::kDebugButtons, v.flash, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, g_debugPanelVersion = v.version;
+    }
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    const UINT margin = UINT(24 * scale);
+    if (o.w + margin > pw || o.h + margin > ph)
+        return;
+    const UINT x = UINT(px + pw - o.w - margin), y = UINT(py + std::min<uint32_t>(ph - o.h, uint32_t(ph * 0.12f)));
+    hal::DebugPanelPlaced(int(x), int(y), int(o.w), int(o.h), scale, int(bd.Width), int(bd.Height));
+    if (!o.told)
+        o.told = true, Log("gs renderer: debug panel shown at %u,%u (%ux%u, scale %.2f) of %llux%u", x, y, o.w, o.h, scale, (unsigned long long)bd.Width, bd.Height);
+    CopyOverlay(list, o, bb, x, y);
 }
 
 // The chase camera's page (over the game at the left, middle height, while open) and the chip that
@@ -7107,6 +7141,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list);
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawDebugPanel(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
@@ -7207,6 +7242,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawDebugPanel(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
@@ -7462,6 +7498,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawShaderPanel(list);
     DrawMouseToast(list);
     DrawChaseOverlay(list);
+    DrawDebugPanel(list);
     DrawTripleOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();

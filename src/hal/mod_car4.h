@@ -52,6 +52,10 @@ void NameWheel(Bytes& wheel, const std::string& name);
 // A car file with another rim inside (a wheel/lod or wheel/menu file); empty when the car file isn't as expected
 Bytes WithWheel(const Bytes& car, const Bytes& wheel);
 
+// a place's model on GT4's World Map (image/gtmode/map/<name>.mdl), over the donor's soft shadow. donor: the map's
+// home.mdl. shadow: its middle and its width along x and z. Empty when the donor isn't as expected
+Bytes MakeIcon(const Bytes& donor, const Model& model, const std::array<float, 4>& shadow);
+
 // a menu picture as piece/.../<label>.img: 16 or 256 colours
 Bytes MakePicture(const Image& image, uint32_t w, uint32_t h, uint32_t colours);
 }

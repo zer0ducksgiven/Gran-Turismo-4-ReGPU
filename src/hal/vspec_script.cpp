@@ -5,6 +5,8 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -18,6 +20,9 @@
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
+#include "hal/used_lots.h"
+#include "hal/parts_icon.h"
+#include "hal/map_models.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -667,18 +672,19 @@ bool MakersAToZ(std::string& d)
 // A week's used cars, usedcar/US_used0000.adc to 0099: per lot "usedcar_00_carlist" and "color_00_carlist", two lists of
 // strings with one entry per car. Some of the everyday cars become cars of ours (vspec_used.h). The lists keep their
 // length and order, since the save remembers what was sold by its place.
-bool UsedCars(std::string& d, uint32_t week, int& swapped)
+std::string UsedString(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
+// where each lot's two lists have their strings
+bool UsedLists(const std::string& d, std::vector<size_t> (&cars)[3], std::vector<size_t> (&colours)[3])
 {
     Function f;
     if (!Find(d, "", "UsedCarData", f))
         return false;
-    const auto text = [&](const Instruction& i) { return d.substr(i.operands + 2, uint8_t(d[i.operands]) | uint8_t(d[i.operands + 1]) << 8); };
-    std::vector<size_t> cars[3], colours[3], *list = nullptr;
+    std::vector<size_t>* list = nullptr;
     for (const Instruction& i : f.list)
     {
         if (i.op == kStaticDefine)
         {
-            const std::string name = text(i);
+            const std::string name = UsedString(d, i.operands);
             list = nullptr;
             for (int lot = 0; lot < 3; lot++)
             {
@@ -689,7 +695,17 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
         else if (i.op == kStringConst && list)
             list->push_back(i.operands);
     }
-    const auto string = [&](size_t at) { return text({ kStringConst, at }); };
+    for (int lot = 0; lot < 3; lot++)
+        if (cars[lot].size() != colours[lot].size())
+            return false;
+    return true;
+}
+bool UsedCars(std::string& d, uint32_t week, int& swapped)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    const auto string = [&](size_t at) { return UsedString(d, at); };
     struct Lot
     {
         const UsedCar* cars;
@@ -699,8 +715,6 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     std::vector<std::pair<size_t, std::string>> now; // where, and the new string
     for (int lot = 0; lot < 3; lot++)
     {
-        if (cars[lot].size() != colours[lot].size())
-            return false;
         size_t n = 0;
         for (size_t i = 0; i < cars[lot].size() && n < lots[lot].count; i++)
         {
@@ -724,6 +738,96 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     return true;
 }
 
+// Z-tune's random lots (random_lots, src/hal/used_lots.cpp): each lot's cars are drawn every week from all those it has in
+// any of GT4's hundred weeks (and Vspec's older ones, with used_cars), the card's own number deciding which; dearer cars come
+// less often (a weight of one over the square root of the price), and the dearest tenth of a lot are tagged Rare. A list
+// keeps its length, as the save marks what was sold by its place.
+extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label); // src/game/runtime/vspec_car.c
+extern "C" int GT4_GAME_ABI gt4_used_week(void);                    // src/game/runtime/used_lots.c
+struct UsedPoolCar
+{
+    std::string label;
+    int price;
+};
+const std::vector<UsedPoolCar>& UsedPool(int lot)
+{
+    static std::vector<UsedPoolCar> pools[3];
+    static bool made = false;
+    if (made)
+        return pools[lot];
+    made = true;
+    std::vector<std::string> labels[3];
+    const auto add = [&](int l, const std::string& label) {
+        if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
+            labels[l].push_back(label);
+    };
+    for (int w = 0; w < 100; w++)
+    {
+        char path[32];
+        snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
+        const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
+        const std::string d(b.begin(), b.end());
+        std::vector<size_t> cars[3], colours[3];
+        if (!d.empty() && UsedLists(d, cars, colours))
+            for (int l = 0; l < 3; l++)
+                for (const size_t at : cars[l])
+                    add(l, UsedString(d, at));
+    }
+    if (hal::VspecFeature("used_cars"))
+    {
+        for (const UsedCar& c : kUsed80s)
+            add(0, c.name);
+        for (const UsedCar& c : kUsed90s)
+            add(1, c.name);
+        for (const UsedCar& c : kUsedLate)
+            add(2, c.name);
+    }
+    for (int l = 0; l < 3; l++)
+    {
+        for (const std::string& label : labels[l])
+            if (const int price = gt4_vspec_car_price(hal::GameString(label.c_str())); price > 0)
+                pools[l].push_back({ label, price });
+        std::sort(pools[l].begin(), pools[l].end(), [](const UsedPoolCar& a, const UsedPoolCar& b) { return a.price < b.price || (a.price == b.price && a.label < b.label); });
+        const size_t rare = pools[l].size() - pools[l].size() / 10;
+        for (size_t i = 0; i < pools[l].size(); i++)
+            hal::UsedLotsRare(pools[l][i].label, i >= rare);
+        Log("used lots: lot %d draws from %zu cars (%zu without a price left out), Rare from %d Cr.", l, pools[l].size(), labels[l].size() - pools[l].size(),
+            pools[l].empty() ? 0 : pools[l][std::min(rare, pools[l].size() - 1)].price);
+    }
+    return pools[lot];
+}
+bool RandomUsedCars(std::string& d, uint32_t week, uint32_t salt)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (int lot = 0; lot < 3; lot++)
+    {
+        const std::vector<UsedPoolCar>& pool = UsedPool(lot);
+        if (pool.size() < cars[lot].size())
+            return false;
+        // n of the pool by weight, no car twice (Efraimidis and Spirakis: the n biggest of u^(1/w))
+        std::vector<std::pair<double, size_t>> keys;
+        for (size_t i = 0; i < pool.size(); i++)
+        {
+            const double u = (hal::UsedLotsHash(salt, week * 4 + uint32_t(lot), uint32_t(i)) + 1.0) / 4294967297.0;
+            keys.push_back({ log(u) * sqrt(double(pool[i].price)), i });
+        }
+        std::partial_sort(keys.begin(), keys.begin() + cars[lot].size(), keys.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<size_t> picked;
+        for (size_t i = 0; i < cars[lot].size(); i++)
+            picked.push_back(keys[i].second);
+        std::sort(picked.begin(), picked.end()); // cheapest first
+        for (size_t i = 0; i < picked.size(); i++)
+            now.emplace_back(cars[lot][i], pool[picked[i]].label);
+    }
+    std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
+    for (const auto& s : now)
+        d.replace(s.first, 2 + UsedString(d, s.first).size(), Text(s.second));
+    return true;
+}
+
 std::string Path(std::initializer_list<const char*> parts, uint32_t slot) // a name with its path: the parts, then the whole
 {
     std::string p = Word(uint32_t(parts.size()) + 1), whole;
@@ -732,9 +836,9 @@ std::string Path(std::initializer_list<const char*> parts, uint32_t slot) // a n
     return p + Text(whole) + Word(slot);
 }
 // ... + main::menu::MUtility::GetFormatString("@owned", label): the override of it gives " (owned)" or nothing
-std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label)
+std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label, const char* what = "@owned")
 {
-    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text("@owned")) };
+    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text(what)) };
     c.insert(c.end(), label.begin(), label.end());
     for (const std::string& l : { Line(kCall, Word(2)), Line(kEval), Line(kBinaryOperator, Text("+")) })
         c.push_back(l);
@@ -763,7 +867,28 @@ bool OwnedInUsedLots(std::string& d)
         return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) });
     });
 }
-
+// and Z-tune's random lots tag a car Rare or Tuned (src/game/runtime/used_lots.c) with badges in its row (UsedTagsLayout):
+//   item["TagRare"].visible = GetFormatString("@usedrare", cg.getCarLabel()) != "";  and the same of "TagTuned" with "@usedtuned"
+bool UsedLotTags(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "usedcar/", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign); // the assignment's Pop
+    return at < f.list.size() && Insert(d, f, at + 1, [](uint32_t slot, uint32_t) {
+        const std::string eval = Line(kEval);
+        std::vector<std::string> c;
+        for (const char* tag : { "Rare", "Tuned" })
+        {
+            c.insert(c.end(), { Line(kVariablePush, Word(1) + Text("item") + Word(26)), eval, Line(kStringConst, Text(std::string("Tag") + tag)), Line(kBinaryOperator, Text("[]")), eval,
+                Line(kAttributePush, Text("visible")), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), eval,
+                Line(kStringConst, Text(std::string("@used") + (tag[0] == 'R' ? "rare" : "tuned"))), Line(kVariablePush, Word(1) + Text("cg") + Word(30)), eval,
+                Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kStringConst, Text("")),
+                Line(kBinaryOperator, Text("!=")), Line(kAssign), Line(kPop) });
+        }
+        return c;
+    });
+}
 // Home's number of days with the week, which is when the used cars change:
 //   Status::Days::value.text = game_days;  ->  = game_days.toString() + " (week " + (main::game.calendar.getElapsedWeek(100000) + 1).toString() + ")"
 bool HomeWeek(std::string& d)
@@ -1200,8 +1325,9 @@ std::string CodeOf(const char* name, std::initializer_list<const char*> paramete
 //   align = message.align;  message.align = 3;  message.minimum_width = 560;  message.scale_x = message.scale_y = 0.85;
 //   dialog.y = 56;  dialog.actor = MMoveActor(dialog, dialog.x, 480);  (it slides to where it was when this was made)
 //   Pane.visible = 0;  openConfirmDialog(context, 0, Pane::About::text.text, Pane::About::title.text);  (back when it is closed)
+//   (Parts, a tuned used car's button, opens the same with its own text and title, 320 wide)
 //   and all of it as it was;  return 2;
-Lines AboutOpen()
+Lines AboutOpen(const char* button, int width)
 {
     const std::string eval = Line(kEval), end = Line(kPop), set = Line(kAssign), words = Line(kAttributePush, Text("text")), state = Line(kSetState, std::string(1, 1));
     const std::string context = Local("context", 0), dialog = Local("dialog", 2), message = Local("message", 3), align = Local("align", 4), toAlign = Line(kAttributePush, Text("align"));
@@ -1224,9 +1350,9 @@ Lines AboutOpen()
         put(Line(kVariablePush, Path({ "Pane" }, 7)), "visible", Line(kIntConst, Word(pane)));
     };
     put(message, "align", Line(kIntConst, Word(3)));
-    shape(560, 0.85f, 56, 0);
-    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", "About", "text" }, 9)), eval, words, eval,
-        Line(kVariablePush, Path({ "Pane", "About", "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
+    shape(width, 0.85f, 56, 0);
+    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", button, "text" }, 9)), eval, words, eval,
+        Line(kVariablePush, Path({ "Pane", button, "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
     shape(300, 1.f, 136, 1);
     Add(c, { Line(kIntConst, Word(2)), end, state, state });
     return c;
@@ -1277,7 +1403,102 @@ bool AboutInShowroom(std::string& d)
         at++;
     return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
         Lines c;
-        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen());
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen("About", 560));
+        return c;
+    }, 0);
+}
+// the badges: a box with a coloured edge and its word in that colour, on the right of the row under the price, Rare above
+// Tuned; hidden until the lines above show them
+bool UsedTagsLayout(std::string& t)
+{
+    const auto badge = [](const char* name, const char* word, const char* colour, int y) {
+        const std::string rgba = std::string("RGBA {") + colour + " 255}";
+        Lines parts{ Node("ColorFace", Box("edge", "0 0 66 17", "color [1] {\n" + rgba + "\n}\n")), Node("ColorFace", Box("fill", "2 2 62 13", "color [1] {\nRGBA {255 250 240 235}\n}\n")),
+            Node("TextFace", Box("label", "0 0.5 66 17", "text_color " + rgba + "\nfont string {\"hb_24\"}\nalign digit {4}\nscale_x digit {0.62}\nscale_y digit {0.62}\ntext string {\"" + word + "\"}\n")) };
+        return Node("Composite", Box(name, "462 " + std::to_string(y) + " 66 17", "visible digit {0}\n" + Children(parts)));
+    };
+    return AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagRare", "RARE", "150 20 20", 31)) && AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagTuned", "TUNED", "230 120 0", 50));
+}
+
+// A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
+// window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
+// spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
+const char kPartsPicture[] = "image/gtmode/dealer/parts.png";
+bool g_partsPicture = false;
+bool UsedPartsLayout(std::string& t)
+{
+    const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Parts\"}\n";
+    Lines parts{ Node("TextFace", Box("label", "-20 54 100 28", label)), Node("TextFace", Box("title", "0 0 1 1", "visible digit {0}\n")), Node("TextFace", Box("text", "0 0 1 1", "visible digit {0}\n")) };
+    if (g_partsPicture)
+        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-4 -12 68 68", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
+    return AddChild(t, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts))));
+}
+// and, after Description's lines at the end of set_car_desc (the buttons stay centred under the car):
+//   parts = GetFormatString("@usedparts", current_type + ":" + car);  (only "used:" gives any: the car whose used price the page asked last)
+//   if (parts != "") { Pane::Parts.visible = 1;  Pane::Parts::text.text = parts;  Pane::Parts::title.text = car_data.name;
+//     if (Pane::About.visible) { Pane::Buy.x = 170; Pane::About.x = 290; Pane::Parts.x = 410; } else { Pane::Buy.x = 230; Pane::Parts.x = 350; } }
+//   else { Pane::Parts.visible = 0;  Pane::About.x = 350; }
+// (without Description's button, as with it hidden)
+bool UsedLotParts(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
+        return false;
+    static bool about;
+    about = hal::VspecFeature("descriptions");
+    if (!Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t index) { // the last line is its return
+            const std::string eval = Line(kEval), set = Line(kAssign), end = Line(kPop), plus = Line(kBinaryOperator, Text("+")), parts = Local("vspecParts", slot);
+            const auto button = [&](const char* name, uint32_t s) { return Line(kVariablePush, Path({ "Pane", name }, s)); };
+            Lines c{ parts, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@usedparts")),
+                Line(kVariablePush, Path({ "current_type" }, slot + 2)), eval, Line(kStringConst, Text(":")), plus, Local("car", 3), eval, plus, Line(kCall, Word(2)), eval, set, end,
+                parts, eval, Line(kStringConst, Text("")), Line(kBinaryOperator, Text("!=")), {} };
+            const auto put = [&](const std::string& of, const char* what, std::initializer_list<std::string> value) {
+                Add(c, { of, eval, Line(kAttributePush, Text(what)) });
+                c.insert(c.end(), value.begin(), value.end());
+                Add(c, { set, end });
+            };
+            const auto x = [](float v) { return Line(kFloatConst, Word(Bits(v))); };
+            const size_t none = c.size() - 1;
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(1)) });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "text" }, slot + 4)), "text", { parts, eval });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "title" }, slot + 5)), "text", { Local("car_data", 1), eval, Line(kAttributePush, Text("name")), eval });
+            const auto two = [&]() { put(button("Buy", slot + 6), "x", { x(230.f) }); put(button("Parts", slot + 3), "x", { x(350.f) }); };
+            if (about)
+            {
+                Add(c, { button("About", slot + 7), eval, Line(kAttributePush, Text("visible")), eval, {} });
+                const size_t alone = c.size() - 1;
+                put(button("Buy", slot + 6), "x", { x(170.f) });
+                put(button("About", slot + 7), "x", { x(290.f) });
+                put(button("Parts", slot + 3), "x", { x(410.f) });
+                c.push_back({});
+                const size_t done = c.size() - 1;
+                c[alone] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+                two();
+                c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            }
+            else
+                two();
+            c.push_back({});
+            const size_t done = c.size() - 1;
+            c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(0)) });
+            if (about)
+                put(button("About", slot + 7), "x", { x(350.f) });
+            c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            return c;
+        }, 8, true)) // (Description's lines jump to the return when they're done: to these now)
+        return false;
+    // the button's module, in the project's own code before the one of Purchase
+    if (!Find(d, "", "BuyCarDialog", f))
+        return false;
+    std::string buy = Path({ "GTmodeProject", "BuyCarRoot", "Pane", "Buy" }, 0);
+    buy.resize(buy.size() - 4);
+    size_t at = 0;
+    while (at < f.list.size() && !(f.list[at].op == kModuleDefine && !d.compare(f.list[at].operands, buy.size(), buy)))
+        at++;
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
+        Lines c;
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "Parts" }, "onActivate", AboutOpen("Parts", 320));
         return c;
     }, 0);
 }
@@ -2749,6 +2970,55 @@ std::string Dimmed(std::string page)
         page.insert(at, Node("ColorFace", Box("dim", "0 0 640 480", "color [1] {\nRGBA {0 0 0 140}\n}\n")));
     return page;
 }
+// our places' icons on the World Map: 3D models in the manner of the map's own (tools/map_models.py), added to its pack
+const char kMapPack[] = "projects/gtmode/US/TopRoot.gpb";
+struct MapIcon
+{
+    const char *feature, *path;
+    const MapModel& model;
+    bool on; // it is in the pack
+};
+MapIcon g_mapChamp{ "champ", "image/gtmode/map/championship.mdl", kTrophy, false },
+    g_mapSynth{ "synth", "image/gtmode/map/synthesizer.mdl", kDesk, false };
+mods::Model IconModel(const MapModel& from)
+{
+    mods::Model g;
+    constexpr uint32_t side = kMapModelSide;
+    mods::Image i{ side, side, mods::Bytes(size_t(side) * side * 4, 255) };
+    for (uint32_t y = 0; y < side; y++) // a column a colour, dark (a corner that gets little light) to light
+        for (uint32_t x = 0; x < side; x++)
+            for (int k = 0; k < 3; k++)
+                i.rgba[(size_t(y) * side + x) * 4 + k] = uint8_t(std::lround(from.colours[x * from.colourCount / side][k] * (0.42 + 0.58 * y / (side - 1))));
+    g.images.push_back(std::move(i));
+    mods::Material m;
+    m.name = "icon", m.image = 0;
+    g.materials.push_back(m);
+    mods::Mesh mesh;
+    for (unsigned n = 0; n < from.vertexCount; n++)
+    {
+        const float* v = from.vertices[n];
+        mesh.vertices.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7] } });
+    }
+    mesh.indices.assign(from.triangles, from.triangles + from.numberCount);
+    g.meshes.push_back(std::move(mesh));
+    return g;
+}
+// the place's ModelFace, seen as the map's own are; without its model, one of the map's in a light of our colour. (Its name
+// is bg: the game's script turns that one under the cursor, and back when on_leave has no third argument; the halls, round,
+// have one and stay as they are.)
+struct MapLook
+{
+    std::string box, path;
+    int turn;
+    const char *ambient = "212 212 212", *diffuse = "255 255 255", *specular = "127 127 127";
+};
+std::string MapFace(const MapIcon& icon, const MapLook& ours, const MapLook& theirs)
+{
+    const MapLook& l = icon.on ? ours : theirs;
+    return Node("ModelFace", Box("bg", l.box, "model_set_path string {\"" + (icon.on ? std::string(icon.path) : l.path) + "\"}\nmodel_rotate vector3 {15 " + std::to_string(l.turn) +
+        " 0}\nview_angle digit {7.3}\nfar digit {50}\ncamera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+        "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {" + l.ambient + " 255}\nl0_dif RGBA {" + l.diffuse + " 255}\nl0_spe RGBA {" + l.specular + " 255}\n"));
+}
 bool ChampLayout(std::string& t)
 {
     namespace m = menu_text;
@@ -2876,13 +3146,10 @@ bool ChampLayout(std::string& t)
 
     // its place on the map, between Germany, the 1990s used cars and the Jukebox; for the d-pad, the map's grid cell (992, 256)
     // (the map moves its cursor between cells of a grid, 128 x 96, not between the pictures)
-    const std::string model = "model_set_path string {\"image/gtmode/map/extreme_hall_L.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {200 170 90 255}\nl0_dif RGBA {255 220 120 255}\nl0_spe RGBA {255 240 200 255}\n";
     const std::string place = Node("Composite", Box("Championship", "1060 284 80 134", "can_focus digit {1}\nnavigate_source region {-68 -28 -4 36}\nnavigate_target region {-68 -28 -4 36}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+            MapFace(g_mapChamp, { "-10 0 100 81.82", "", 25 }, { "-10 0 100 81.82", "image/gtmode/map/extreme_hall_L.mdl", 30, "200 170 90", "255 220 120", "255 240 200" }) })));
     // the Seasons page, before the builder: a card for each saved season, to go on with or change, or an empty one for a new season
     Lines cards;
     for (int i = 0; i < 8; i++)
@@ -3346,7 +3613,7 @@ bool Champ(std::string& d)
             return 2;
         )"),
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Championship); return 1;)"),
-        FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship, 1); return 1;)") };
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship); return 1;)") };
     std::string now = d;
     if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
         !AddFunctions(now, { "GTmodeProject", "ChampSeasons" }, seasons, true, { "GTmodeProject", "WheelPopup" }))
@@ -3654,13 +3921,10 @@ bool SynthLayout(std::string& t)
     // d-pad and stick it takes the Replay Theater's grid cell, (1120, 640), under Japan's, as its picture is; the Replay Theater
     // goes to the free cell left of Japan's, (992, 544). (In the free cell itself, only left from Japan and up from the
     // Beginner Events found it: down from Japan, the way its picture lies, went past it to the Replay Theater.)
-    const std::string model = "model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 160 215 255}\nl0_dif RGBA {150 200 255 255}\nl0_spe RGBA {127 127 127 255}\n";
     const std::string place = Node("Composite", Box("Synthesizer", "1072 788 80 134", "can_focus digit {1}\nnavigate_source region {48 -148 112 -84}\nnavigate_target region {48 -148 112 -84}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Event Synthesizer\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Event Synthesizer\"}\n")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+            MapFace(g_mapSynth, { "-10 0 100 81.82", "", 25 }, { "-10 0 100 81.82", "image/gtmode/map/hall_M.mdl", 30, "120 160 215", "150 200 255" }) })));
     std::string now = t;
     const size_t replay = now.find("name string {\"ReplayTheater\"}");
     for (const char* which : { "navigate_source region {203 -174 267 -110}", "navigate_target region {203 -174 267 -110}" })
@@ -3871,7 +4135,7 @@ bool Synth(std::string& d)
             return 2;
         )"),
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
-        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer, 1); return 1;)") };
+        FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer); return 1;)") };
     std::string now = d;
     if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
         return false;
@@ -4154,6 +4418,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
+    { "projects/gtmode/gtmode.adc", "Rare and Tuned cars with badges at the used car lots", UsedLotTags, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "Rare and Tuned badges at the used car lots, the rows", UsedTagsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
@@ -4182,6 +4448,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom, "descriptions" },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout, "descriptions" },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
+    { "projects/gtmode/gtmode.adc", "A tuned used car's Parts button", UsedLotParts, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "A tuned used car's Parts button, its layout", UsedPartsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
@@ -4252,9 +4520,31 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         {
             put(showroom, p);
             g_sheet = true;
-            files.push_back({ kShowroomPack, Pack(showroom) });
             break;
         }
+    std::vector<Picture> map = Unpack(read(kMapPack));
+    mods::Bytes home;
+    for (const Picture& p : map)
+        if (p.name == "image/gtmode/map/home.mdl") home = p.data;
+    for (MapIcon* icon : { &g_mapChamp, &g_mapSynth })
+        if (!home.empty() && VspecFeature(icon->feature))
+        {
+            const float* w = icon->model.shadow;
+            const mods::Bytes made = mods::MakeIcon(home, IconModel(icon->model), { w[0], w[1], w[2], w[3] });
+            if (icon->on = !made.empty(); icon->on)
+                put(map, { icon->path, made });
+            Log("vspec: the map's %s, %zu bytes", icon->path, made.size());
+        }
+    if (g_mapChamp.on || g_mapSynth.on)
+        files.push_back({ kMapPack, Pack(map) });
+    if (hal::VspecFeature("random_lots") && !showroom.empty())
+    {
+        const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);
+        if (!icon.empty())
+            put(showroom, { kPartsPicture, mods::MakePicture(icon, icon.w, icon.h, 256) }), g_partsPicture = true;
+    }
+    if (g_sheet || g_partsPicture)
+        files.push_back({ kShowroomPack, Pack(showroom) });
     if (!g_sheet)
         Log("vspec: the showrooms' Description button goes without its picture");
     if (VspecFeature("title_logo"))
@@ -4381,14 +4671,25 @@ bool hal::VspecFile(const char* path, std::string& text)
         Log("vspec: %s: %s", p.what, done ? "in" : "the file is not as expected, left as it is");
     }
     const char* used = path ? strstr(path, "usedcar/") : nullptr;
-    if (used && VspecOn() && VspecFeature("used_cars") && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
+    if (used && VspecOn() && (VspecFeature("used_cars") || VspecFeature("random_lots")) && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
     {
-        const unsigned week = strtoul(used + 15, nullptr, 10);
+        unsigned week = strtoul(used + 15, nullptr, 10);
         const std::vector<uint8_t> d = DiscVolumeFile(used);
         text.assign(d.begin(), d.end());
-        int swapped = 0;
-        changed = !text.empty() && UsedCars(text, week, swapped);
-        Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        if (const uint32_t salt = hal::UsedLotsSalt())
+        {
+            // the file is the week's of the hundred: past the hundredth week, the true one
+            if (const int real = gt4_used_week(); real >= 0 && unsigned(real) % 100 == week)
+                week = unsigned(real);
+            changed = !text.empty() && RandomUsedCars(text, week, salt);
+            Log("used lots: week %u: %s", week, changed ? "drawn" : "the list is not as expected, left as GT4's");
+        }
+        else if (VspecFeature("used_cars"))
+        {
+            int swapped = 0;
+            changed = !text.empty() && UsedCars(text, week, swapped);
+            Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        }
     }
     if (events)
     {

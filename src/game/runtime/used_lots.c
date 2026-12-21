@@ -1,0 +1,193 @@
+/* Z-tune's random used car lots (src/hal/used_lots.cpp, docs/USED-CARS.md): the true week, and what the lot's makeUsed
+ * did to each car it showed (src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp), for the car's price
+ * (func_00441128, which getUsedPrice gives the list and the purchase) and for its tag in the list. */
+#include "../include/vspec.h"
+
+typedef int s32;
+typedef unsigned int u32;
+typedef long long s64;
+typedef unsigned long long u64;
+
+s32 func_0042F530(void *calendar);                   /* weeks since the first day */
+s64 func_00443E00(void *database, const char *label, s32 table);
+void *func_00441248(void *car);                      /* the car's setup */
+s64 func_004454C0(void *setup);                      /* its row's id */
+const char *func_004726B8(char *units);              /* the options' power unit's name */
+extern char PDISTD__UNIT_MANAGER[];
+extern char g_ul_database[] __asm__("_D_006235A8");
+extern char *g_ul_game __asm__("_D_00622F4C");
+
+int gt4_used_week(void)
+{
+    gt4_debug_game_tick(); /* (the debug panel's next week first) */
+    return g_ul_game ? func_0042F530(g_ul_game + 0x568) : -1;
+}
+
+/* The debug panel (src/hal/debug_panel.cpp), on the game's thread whenever a page reads the credits (func_0043AF68) or a
+ * lot its week: credits through the game's own add (as prize money is), days through its own empty day (as func_00110800
+ * passes one), so the diary keeps a record for each. */
+s32 func_0042F4F0(void *calendar);                   /* days since the first day */
+void func_0042F198(char *calendar);                  /* an empty day */
+void func_0043AFB0(char *profile, s64 amount);       /* adds to the credits */
+s64 func_004359E0(char *credits);
+
+void gt4_debug_game_tick(void)
+{
+    s32 add, days;
+    s64 credits;
+    if (!g_ul_game)
+        return;
+    credits = func_004359E0(g_ul_game + 0x348 + 0xB8E8);
+    add = gt4_debug_take(0);
+    if (add > 0) {
+        if (credits + add > 99999999)
+            add = (s32)(99999999 - credits);
+        if (add > 0)
+            func_0043AFB0(g_ul_game + 0x348, add);
+    }
+    for (days = gt4_debug_take(1); days > 0 && days <= 366; days--)
+        func_0042F198(g_ul_game + 0x568);
+    gt4_debug_status((s32)func_004359E0(g_ul_game + 0x348 + 0xB8E8), func_0042F4F0(g_ul_game + 0x568));
+}
+
+/* The lot's cars: a car is known by where it is, its row and its mileage, so that another car made in its place later is not
+ * taken for it. The lot makes a car and then writes its name, so the newest is the one a tag is asked for. */
+enum { kParts = 20 };
+typedef struct
+{
+    void *car;
+    s64 id;
+    u32 odometer;
+    s32 add, permille, tuned;
+    s64 parts[kParts];
+    s32 kinds[kParts]; /* kind << 8 | grade */
+    float ps0, ps1;    /* power before and after the parts, worn as the car is (PS) */
+    s32 cat;           /* the list's power (the catalogue's, in the options' unit) */
+    s32 kg0, kg1;      /* weight before and after */
+} UsedNote;
+enum { kNotes = 128 };
+static UsedNote g_notes[kNotes];
+static s32 g_next, g_newest = -1;
+static const void *g_priced; /* the note of the car whose price was asked last: the car page asks before its description */
+
+static s64 used_id(void *car) { return func_004454C0(func_00441248(car)); }
+static u32 used_odometer(void *car) { return *(u32 *)((char *)car + 0x4A0); }
+
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1)
+{
+    UsedNote *n = &g_notes[g_next];
+    s32 i;
+    n->car = car;
+    n->id = used_id(car);
+    n->odometer = used_odometer(car);
+    n->add = add;
+    n->permille = permille;
+    n->tuned = count < kParts ? count : kParts;
+    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->kg0 = kg0, n->kg1 = kg1;
+    for (i = 0; i < n->tuned; i++)
+    {
+        n->parts[i] = parts[i];
+        n->kinds[i] = kinds[i];
+    }
+    g_newest = g_next;
+    g_next = (g_next + 1) % kNotes;
+}
+
+/* By model and odometer, not by address: the buy page and the dialog copy the lot's car (MCarGarage(gcar)), and a lot's
+ * odometers come out of a 32-bit draw, so two cars of one model with one reading do not happen. Newest note first. */
+static UsedNote *used_find(void *car)
+{
+    s32 k;
+    if (!car)
+        return 0;
+    for (k = 0; k < kNotes; k++)
+    {
+        UsedNote *n = &g_notes[(g_newest - k + 2 * kNotes) % kNotes];
+        if (n->car && n->id == used_id(car) && n->odometer == used_odometer(car))
+            return n;
+    }
+    return 0;
+}
+
+int gt4_used_price(void *car, int price)
+{
+    s32 i;
+    s64 p;
+    if (!car || price <= 0)
+        return price;
+    for (i = 0; i < kNotes; i++)
+        if (&g_notes[i] == used_find(car))
+        {
+            g_priced = &g_notes[i];
+            p = (s64)price * (1000 + g_notes[i].permille) / 1000 + g_notes[i].add;
+            p = (p + 50) / 100 * 100; /* GT4's used prices are in hundreds */
+            return p < 100 ? 100 : p > 0x7FFFFFFF ? 0x7FFFFFFF : (int)p;
+        }
+    return price;
+}
+
+/* for a script: "1" if the newest car is Rare (rare) or Tuned, "" if not; the list's rows show badges by these */
+const char *gt4_used_badge(const char *label, int rare)
+{
+    const UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    if (!label || !gt4_used_salt())
+        return "";
+    if (rare)
+        return gt4_used_rare(label) ? "1" : "";
+    return n && n->tuned && func_00443E00(g_ul_database, label, 0) == n->id ? "1" : "";
+}
+
+const char *gt4_used_parts(const char *label)
+{
+    const UsedNote *n = (const UsedNote *)g_priced;
+    if (!label || label[0] != 'u' || label[1] != 's' || label[2] != 'e' || label[3] != 'd' || label[4] != ':')
+        return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
+    if (!n || n->tuned <= 0 || !gt4_used_salt() || func_00443E00(g_ul_database, label + 5, 0) != n->id)
+        return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
+    /* the list's power, and that with the parts' gain on it */
+    return gt4_used_parts_text(n->kinds, n->tuned, func_004726B8(PDISTD__UNIT_MANAGER), n->cat,
+                               n->ps0 > 0 ? (int)(n->cat * n->ps1 / n->ps0 + 0.5f) : n->cat, n->kg0, n->kg1);
+}
+
+/* Bought: the garage keeps the car as a record (model, paint, mileage) and builds it again from that when you first get in
+ * (func_00435568), so the parts it came with wait on the card (usedcars.ini, hal/used_lots.cpp) for that build. Once
+ * built, the car is kept whole like one tuned at a shop. */
+void gt4_used_bought(void *garage, int idx, void *car)
+{
+    const UsedNote *n = used_find(car);
+    static u32 words[2 + 2 * kParts]; /* handed to the host: not on the stack, which may lie above 4 GB */
+    s32 i;
+    (void)garage;
+    if (idx < 0 || !n || n->tuned <= 0)
+        return;
+    words[0] = (u32)n->id;
+    words[1] = (u32)((u64)n->id >> 32);
+    for (i = 0; i < n->tuned; i++)
+    {
+        words[2 + 2 * i] = (u32)n->parts[i];
+        words[3 + 2 * i] = (u32)((u64)n->parts[i] >> 32);
+    }
+    gt4_used_keep(idx, words, 2 + 2 * n->tuned);
+}
+
+void func_004401C0(void *car, void *buffer);           /* MCarGarage::setupPartsBuffer */
+void func_00440B50(void *car, s64 part, void *buffer); /* the part fitted (MCarGarage::setParts) */
+void func_0043FA10(void *car);                         /* what is fitted is the car's own */
+void func_00434FD0(void *record, void *car);           /* the record's power and the like, from the car */
+
+void gt4_used_fit(void *garage, int idx, long long id, void *car)
+{
+    static u32 words[2 * kParts];
+    static s64 buffer[0x100]; /* the setup a part's settings start from (the shop's is shorter); not on the stack, which may lie above 4 GB */
+    s32 k, n;
+    n = gt4_used_take(idx, (u32)id, (u32)((u64)id >> 32), words, 2 * kParts);
+    if (n < 2)
+        return;
+    for (k = 0; k < 0x100; k++)
+        buffer[k] = 0;
+    func_004401C0(car, buffer);
+    for (k = 0; k + 1 < n; k += 2)
+        func_00440B50(car, (s64)((u64)words[k] | (u64)words[k + 1] << 32), buffer);
+    func_0043FA10(car);
+    func_00434FD0((char *)garage + (idx << 5) + 8, car);
+}
