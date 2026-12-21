@@ -137,6 +137,11 @@ std::atomic<int> g_tunedOdds{ 8 };
 }
 int hal::UsedLotsTunedOdds() { return g_tunedOdds.load(); }
 void hal::UsedLotsSetTunedOdds(int odds) { g_tunedOdds = std::clamp(odds, 1, 64); }
+// gt4_used_price's, once a tuned car: what it costs and why
+extern "C" void GT4_GAME_ABI gt4_used_priced(int base, int premium, int oldPremium, int gainPermille, int parts)
+{
+    Log("used lots: tuned car %d Cr + %d Cr for %d parts, +%d.%d%% power (was + %d Cr)", base, premium, parts, gainPermille / 10, gainPermille % 10, oldPremium);
+}
 // makeUsed's: one car in this many comes with parts
 extern "C" int GT4_GAME_ABI gt4_used_tuned_odds(void) { return g_tunedOdds.load(); }
 
