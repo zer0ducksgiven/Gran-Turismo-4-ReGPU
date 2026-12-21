@@ -1,0 +1,59 @@
+# Z-tune: random used car lots
+
+Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 keeps its fixed lots.
+
+## Stock
+
+- Each save gets its own mix. The mix is fixed per save and in-game week: reloading shows the same cars, so no reload fishing.
+- Stock still changes each in-game week, as now. A car you pass on is gone next week.
+- Each lot keeps its era (to 1989, 1990 to 1995, from 1996). Which of that era's cars appear is random.
+- Each lot shows the same number of cars per week as GT4 does now.
+- Rare finds: cars are weighted by price, so expensive and special cars appear less often. The rarest get a **Rare** tag on their button.
+- All saves switch over from their next visit. Cars already bought don't change.
+
+## Each car
+
+- **Colour:** any of the car's own paints.
+- **Mileage:** random. Higher mileage lowers the price a little.
+- **Engine condition:** high-mileage cars may need an oil change or have lost some power (fits the builder's Lemons class).
+- **Price swing:** each car's price moves a few per cent either way.
+
+## Upgrades
+
+- About 1 car in 4 comes with upgrades. Of those, most have 1 or 2 parts, a few have 3 to 5, and rarely one is fully built.
+- Parts that can come fitted:
+  - Engine and turbo: tuning stages, turbo kits, intake, exhaust, ECU, port polish.
+  - Chassis: suspension, brakes, LSD, transmission, clutch, flywheel, driveshaft.
+  - Body: weight reduction, body rigidity. (No wings: GT4 has no wing part to fit.)
+- Never tyres (event rules), and no maintenance-only "upgrades".
+- Only parts the car can really take: GT4's own parts tables decide what each car can have.
+- **Premium:** the car's price plus about 20% of each fitted part's shop price.
+- **Shown before buying:** a **Tuned** tag on the car's button, and the fitted parts listed in the ticker at the bottom of the car's page ("Parts: Semi-racing Exhaust, Racing Intercooler, ...").
+
+## How it works
+
+- **The card's number:** `usedcars.ini` beside the card's saves (`hal::CardRoot()`, hidden from the game), made on the first visit (`src/hal/used_lots.cpp`). Delete it for another mix.
+- **Stock:** the week's list file (`usedcar/US_used%04d.adc`) is rewritten as it loads (`RandomUsedCars` in `src/hal/vspec_script.cpp`). Each lot's pool is every car its 100 disc lists name (plus Z-tune's extra older cars); a weighted draw by the card's number and the true week (past the 100th, `gt4_used_week`) favours cheaper cars. The dearest tenth of each pool are Rare. The car count and the colour lists stay, so the save's "sold" marks still line up.
+- **Each car:** `MCarGarage::makeUsed` is overridden (`src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp`): a paint and mileage from the card's number, 1 in 7 a hard life (high mileage and wear), then the parts, then a price swing of up to 6 %. What it did is noted by model and odometer (`src/game/runtime/used_lots.c`).
+- **Price:** `func_00441128` (getUsedPrice, used by the list, the page and the purchase) adds the swing and 20 % of the parts, rounded to hundreds.
+- **Buying:** the garage keeps a record of model, paint and mileage only, and builds the car from it when you first get in. `MGarage::addUsedCar` hands the parts to the card's `usedcars.ini` (`[bought]`, by garage slot and model), and `func_00435568` (the build) fits them and clears the line. So "No" to "Get in this car now?" and a restart still keep them. From then on the car is kept whole, like one tuned at a shop.
+- **Tags and parts list:** script patches add `GetFormatString("@usedtag", label)` to each row's name and `"@usedparts"` in front of the page's ticker (`set_car_desc`). The US disc has no car descriptions, so the ticker is otherwise empty there.
+- **Old saves:** sold marks are kept by place, so in the week a save switches over, a mark may sit on a different car than the one bought. Only that week.
+
+## Tests (2026-12-21, 64-bit build, copies of the user's card)
+
+- Same card, same week: the same list on every run. Another card number: another list. Week roll-over: a new list.
+- Rare and Tuned tags show; the parts ticker shows the five parts the log fitted.
+- A tuned car bought at its listed price keeps its parts: with "Yes, get in", and with "No", a restart, then Get In from the garage (Car Settings shows them).
+- Z-tune's `random_lots` off: GT4's own lots, prices and no tags.
+- Race check passes with default settings and with Z-tune on.
+
+## Test plan (as agreed)
+
+- Two saves show different stock in the same week. One save shows the same stock after a reload.
+- Week roll-over changes the stock.
+- Rare and Tuned tags show. The parts list matches what the garage shows after buying.
+- Price = base +/- swing, minus mileage, plus 20% of parts.
+- A bought tuned car races with its parts. A tyre rule event still refuses or accepts it on its tyres alone.
+- Z-tune off: GT4's own lots.
+- Race check.

@@ -5,6 +5,8 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -18,6 +20,7 @@
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
+#include "hal/used_lots.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -625,18 +628,19 @@ bool MakersAToZ(std::string& d)
 // A week's used cars, usedcar/US_used0000.adc to 0099: per lot "usedcar_00_carlist" and "color_00_carlist", two lists of
 // strings with one entry per car. Some of the everyday cars become cars of ours (vspec_used.h). The lists keep their
 // length and order, since the save remembers what was sold by its place.
-bool UsedCars(std::string& d, uint32_t week, int& swapped)
+std::string UsedString(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
+// where each lot's two lists have their strings
+bool UsedLists(const std::string& d, std::vector<size_t> (&cars)[3], std::vector<size_t> (&colours)[3])
 {
     Function f;
     if (!Find(d, "", "UsedCarData", f))
         return false;
-    const auto text = [&](const Instruction& i) { return d.substr(i.operands + 2, uint8_t(d[i.operands]) | uint8_t(d[i.operands + 1]) << 8); };
-    std::vector<size_t> cars[3], colours[3], *list = nullptr;
+    std::vector<size_t>* list = nullptr;
     for (const Instruction& i : f.list)
     {
         if (i.op == kStaticDefine)
         {
-            const std::string name = text(i);
+            const std::string name = UsedString(d, i.operands);
             list = nullptr;
             for (int lot = 0; lot < 3; lot++)
             {
@@ -647,7 +651,17 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
         else if (i.op == kStringConst && list)
             list->push_back(i.operands);
     }
-    const auto string = [&](size_t at) { return text({ kStringConst, at }); };
+    for (int lot = 0; lot < 3; lot++)
+        if (cars[lot].size() != colours[lot].size())
+            return false;
+    return true;
+}
+bool UsedCars(std::string& d, uint32_t week, int& swapped)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    const auto string = [&](size_t at) { return UsedString(d, at); };
     struct Lot
     {
         const UsedCar* cars;
@@ -657,8 +671,6 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     std::vector<std::pair<size_t, std::string>> now; // where, and the new string
     for (int lot = 0; lot < 3; lot++)
     {
-        if (cars[lot].size() != colours[lot].size())
-            return false;
         size_t n = 0;
         for (size_t i = 0; i < cars[lot].size() && n < lots[lot].count; i++)
         {
@@ -682,6 +694,96 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     return true;
 }
 
+// Z-tune's random lots (random_lots, src/hal/used_lots.cpp): each lot's cars are drawn every week from all those it has in
+// any of GT4's hundred weeks (and Vspec's older ones, with used_cars), the card's own number deciding which; dearer cars come
+// less often (a weight of one over the square root of the price), and the dearest tenth of a lot are tagged Rare. A list
+// keeps its length, as the save marks what was sold by its place.
+extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label); // src/game/runtime/vspec_car.c
+extern "C" int GT4_GAME_ABI gt4_used_week(void);                    // src/game/runtime/used_lots.c
+struct UsedPoolCar
+{
+    std::string label;
+    int price;
+};
+const std::vector<UsedPoolCar>& UsedPool(int lot)
+{
+    static std::vector<UsedPoolCar> pools[3];
+    static bool made = false;
+    if (made)
+        return pools[lot];
+    made = true;
+    std::vector<std::string> labels[3];
+    const auto add = [&](int l, const std::string& label) {
+        if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
+            labels[l].push_back(label);
+    };
+    for (int w = 0; w < 100; w++)
+    {
+        char path[32];
+        snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
+        const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
+        const std::string d(b.begin(), b.end());
+        std::vector<size_t> cars[3], colours[3];
+        if (!d.empty() && UsedLists(d, cars, colours))
+            for (int l = 0; l < 3; l++)
+                for (const size_t at : cars[l])
+                    add(l, UsedString(d, at));
+    }
+    if (hal::VspecFeature("used_cars"))
+    {
+        for (const UsedCar& c : kUsed80s)
+            add(0, c.name);
+        for (const UsedCar& c : kUsed90s)
+            add(1, c.name);
+        for (const UsedCar& c : kUsedLate)
+            add(2, c.name);
+    }
+    for (int l = 0; l < 3; l++)
+    {
+        for (const std::string& label : labels[l])
+            if (const int price = gt4_vspec_car_price(hal::GameString(label.c_str())); price > 0)
+                pools[l].push_back({ label, price });
+        std::sort(pools[l].begin(), pools[l].end(), [](const UsedPoolCar& a, const UsedPoolCar& b) { return a.price < b.price || (a.price == b.price && a.label < b.label); });
+        const size_t rare = pools[l].size() - pools[l].size() / 10;
+        for (size_t i = 0; i < pools[l].size(); i++)
+            hal::UsedLotsRare(pools[l][i].label, i >= rare);
+        Log("used lots: lot %d draws from %zu cars (%zu without a price left out), Rare from %d Cr.", l, pools[l].size(), labels[l].size() - pools[l].size(),
+            pools[l].empty() ? 0 : pools[l][std::min(rare, pools[l].size() - 1)].price);
+    }
+    return pools[lot];
+}
+bool RandomUsedCars(std::string& d, uint32_t week, uint32_t salt)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (int lot = 0; lot < 3; lot++)
+    {
+        const std::vector<UsedPoolCar>& pool = UsedPool(lot);
+        if (pool.size() < cars[lot].size())
+            return false;
+        // n of the pool by weight, no car twice (Efraimidis and Spirakis: the n biggest of u^(1/w))
+        std::vector<std::pair<double, size_t>> keys;
+        for (size_t i = 0; i < pool.size(); i++)
+        {
+            const double u = (hal::UsedLotsHash(salt, week * 4 + uint32_t(lot), uint32_t(i)) + 1.0) / 4294967297.0;
+            keys.push_back({ log(u) * sqrt(double(pool[i].price)), i });
+        }
+        std::partial_sort(keys.begin(), keys.begin() + cars[lot].size(), keys.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<size_t> picked;
+        for (size_t i = 0; i < cars[lot].size(); i++)
+            picked.push_back(keys[i].second);
+        std::sort(picked.begin(), picked.end()); // cheapest first
+        for (size_t i = 0; i < picked.size(); i++)
+            now.emplace_back(cars[lot][i], pool[picked[i]].label);
+    }
+    std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
+    for (const auto& s : now)
+        d.replace(s.first, 2 + UsedString(d, s.first).size(), Text(s.second));
+    return true;
+}
+
 std::string Path(std::initializer_list<const char*> parts, uint32_t slot) // a name with its path: the parts, then the whole
 {
     std::string p = Word(uint32_t(parts.size()) + 1), whole;
@@ -690,9 +792,9 @@ std::string Path(std::initializer_list<const char*> parts, uint32_t slot) // a n
     return p + Text(whole) + Word(slot);
 }
 // ... + main::menu::MUtility::GetFormatString("@owned", label): the override of it gives " (owned)" or nothing
-std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label)
+std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label, const char* what = "@owned")
 {
-    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text("@owned")) };
+    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text(what)) };
     c.insert(c.end(), label.begin(), label.end());
     for (const std::string& l : { Line(kCall, Word(2)), Line(kEval), Line(kBinaryOperator, Text("+")) })
         c.push_back(l);
@@ -719,6 +821,17 @@ bool OwnedInUsedLots(std::string& d)
     const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign);
     return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
         return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) });
+    });
+}
+// and Z-tune's random lots tag a car Rare or Tuned (src/game/runtime/used_lots.c):  ... short_name + tag(cg.getCarLabel())
+bool UsedLotTags(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "usedcar/", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign);
+    return at < f.list.size() && Insert(d, f, at - 1, [](uint32_t slot, uint32_t) {
+        return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) }, "@usedtag");
     });
 }
 
@@ -1195,6 +1308,30 @@ void AddModule(Lines& c, std::initializer_list<const char*> path, const char* fu
     p.resize(p.size() - 4); // (no slot)
     Add(c, { Line(kModuleDefine, p), Line(kNop), Line(kFunctionDefine, CodeOf(function, { "context" }, 12, body)), Line(kNop), Line(kSetState, std::string(1, 0)) });
 }
+// and a tuned car's page lists its parts in front of its description, at the end of set_car_desc:
+//   tip = BuyCarRoot["Common"]["ToolTip"]["tip"];  tip.value = GetFormatString("@usedparts", current_type + ":" + car) + tip.value;
+// (only "used:" gives any: the car whose used price the page asked last; the description may be nil, which + takes)
+bool UsedLotParts(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
+        return false;
+    return Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t) {
+        const std::string eval = Line(kEval), at = Line(kBinaryOperator, Text("[]")), plus = Line(kBinaryOperator, Text("+"));
+        const auto tip = [&](uint32_t s) {
+            return Lines{ Line(kVariablePush, Path({ "BuyCarRoot" }, s)), eval, Line(kStringConst, Text("Common")), at, eval, Line(kStringConst, Text("ToolTip")), at, eval,
+                Line(kStringConst, Text("tip")), at, eval, Line(kAttributePush, Text("value")) };
+        };
+        Lines c = tip(slot);
+        Add(c, { Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@usedparts")),
+            Line(kVariablePush, Path({ "current_type" }, slot + 2)), eval, Line(kStringConst, Text(":")), plus, Local("car", 3), eval, plus, Line(kCall, Word(2)), eval });
+        for (const std::string& l : tip(slot + 3))
+            c.push_back(l);
+        Add(c, { eval, plus, Line(kAssign), Line(kPop) });
+        return c;
+    }, 4);
+}
+
 //   set_car_desc:  about = GetFormatString("@aboutlines", label);
 //     if (about != "") { Pane::Buy.x = 230; Pane::About.visible = 1; Pane::About::text.text = about; Pane::About::title.text = car_data.name; }
 //     else { Pane::Buy.x = 290; Pane::About.visible = 0; }
@@ -4072,6 +4209,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
+    { "projects/gtmode/gtmode.adc", "Rare and Tuned cars tagged at the used car lots", UsedLotTags, "random_lots" },
+    { "projects/gtmode/gtmode.adc", "A tuned used car's parts on its page", UsedLotParts, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
@@ -4295,14 +4434,25 @@ bool hal::VspecFile(const char* path, std::string& text)
         Log("vspec: %s: %s", p.what, done ? "in" : "the file is not as expected, left as it is");
     }
     const char* used = path ? strstr(path, "usedcar/") : nullptr;
-    if (used && VspecOn() && VspecFeature("used_cars") && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
+    if (used && VspecOn() && (VspecFeature("used_cars") || VspecFeature("random_lots")) && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
     {
-        const unsigned week = strtoul(used + 15, nullptr, 10);
+        unsigned week = strtoul(used + 15, nullptr, 10);
         const std::vector<uint8_t> d = DiscVolumeFile(used);
         text.assign(d.begin(), d.end());
-        int swapped = 0;
-        changed = !text.empty() && UsedCars(text, week, swapped);
-        Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        if (const uint32_t salt = hal::UsedLotsSalt())
+        {
+            // the file is the week's of the hundred: past the hundredth week, the true one
+            if (const int real = gt4_used_week(); real >= 0 && unsigned(real) % 100 == week)
+                week = unsigned(real);
+            changed = !text.empty() && RandomUsedCars(text, week, salt);
+            Log("used lots: week %u: %s", week, changed ? "drawn" : "the list is not as expected, left as GT4's");
+        }
+        else if (VspecFeature("used_cars"))
+        {
+            int swapped = 0;
+            changed = !text.empty() && UsedCars(text, week, swapped);
+            Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        }
     }
     if (events)
     {

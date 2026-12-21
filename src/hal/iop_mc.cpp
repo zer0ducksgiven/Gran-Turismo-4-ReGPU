@@ -76,7 +76,7 @@ int32_t FreeClusters()
     int64_t rootEntries = 0;
     for (const auto& e : fs::directory_iterator(Root(), ec))
     {
-        if (e.path().filename() == hal::kCheatsFile || e.path().filename() == hal::kModEventsFile)
+        if (e.path().filename() == hal::kCheatsFile || e.path().filename() == hal::kModEventsFile || e.path().filename() == hal::kUsedLotsFile)
             continue;
         rootEntries++;
         if (e.is_directory(ec))
@@ -307,7 +307,7 @@ int32_t GetDir(const PathCall& c)
     for (const auto& e : fs::directory_iterator(hdir, ec))
     {
         const std::string name = e.path().filename().string();
-        if (dir == "/" && (name == hal::kCheatsFile || name == hal::kModEventsFile))
+        if (dir == "/" && (name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile))
             continue;
         if (Match(pat.c_str(), name.c_str()))
             found.push_back({ name, e.path() });

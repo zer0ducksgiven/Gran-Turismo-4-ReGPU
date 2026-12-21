@@ -10,6 +10,7 @@ const EVO_FEATURES = [
   {"key": "road_tyres", "group": "GT Mode rules", "name": "Road cars start on road tyres", "about": "New road cars come on N3 tyres; sports tyres are bought at the tune shop."},
   {"key": "rally_tyres", "group": "GT Mode rules", "name": "Dirt and snow tyres for rally cars", "about": "Race cars that can take dirt tyres own a set of each."},
   {"key": "used_cars", "group": "GT Mode rules", "name": "More older used cars", "about": "Some everyday used cars make room for older ones, week by week."},
+  {"key": "random_lots", "group": "GT Mode rules", "name": "Random used car lots", "about": "Each card gets its own used cars each week; some come tuned or with high mileage."},
   {"key": "sales", "group": "GT Mode rules", "name": "Dealership sales", "about": "Each week three makers sell their cars for 20% less."},
   {"key": "earned_prizes", "group": "GT Mode rules", "name": "Prize cars on sale once earned", "about": "A prize car no shop sells is at its maker's once its event is won."},
   {"key": "car_stats", "group": "Cars and parts", "name": "Spec II's car corrections", "about": "Weights, balance, grip, downforce, torque and more for 185 cars."},
