@@ -556,7 +556,7 @@ struct Build
         {
             Align(b, 16);
             const uint32_t record = modelsAt + i * 0x28, boxAt = U32(d, from.modelsAt + i * 0x28 + 4), to = uint32_t(b.size());
-            for (uint32_t k = 0; k < 24; k++)
+            for (uint32_t k = 0; k < 24 && boxAt; k++) // (the map's icons have none)
             {
                 float f = F32(d, boxAt + k * 4);
                 if (const auto box = boxes.find(i); box != boxes.end())
@@ -578,7 +578,7 @@ struct Build
                 }
                 Set(b, record + 8, std::sqrt(size));
             }
-            point(record + 4, to);
+            if (boxAt) point(record + 4, to);
             point(record + 0x18, uint32_t(b.size()));
             b.insert(b.end(), program[i].begin(), program[i].end());
         }
@@ -1211,6 +1211,46 @@ Bytes WithWheel(const Bytes& car, const Bytes& wheel)
     Set<uint32_t>(out, 0x24, 0);
     Set<uint32_t>(out, 8, uint32_t(out.size()));
     return out;
+}
+
+Bytes MakeIcon(const Bytes& donor, const Model& model, const std::array<float, 4>& shadow)
+{
+    // the donor: its first shape is the shadow, a flat square of one unit
+    Set_ set;
+    if (!ReadSet(donor, 0, set) || set.models != 1 || set.shapes < 2 || set.sets != 1 || (U16(set.d, set.Shape(0) + 8) & 0xF) != 0 || U16(set.d, set.Shape(0) + 12) != 4)
+        return {};
+    float low[3] = { shadow[0] - shadow[2] / 2, 0, shadow[1] - shadow[3] / 2 }, high[3] = { shadow[0] + shadow[2] / 2, 0, shadow[1] + shadow[3] / 2 }, reach = 0;
+    std::vector<Part> parts;
+    const Palette palette = MakePalette(model, 120, 256);
+    for (const Mesh& m : model.meshes)
+    {
+        parts.push_back({ palette.of[size_t(m.material)], int(set.materials) + m.material, &m });
+        for (const Vertex& v : m.vertices)
+            for (int k = 0; k < 3; k++) low[k] = std::min(low[k], v.p[k]), high[k] = std::max(high[k], v.p[k]), reach = std::max(reach, std::fabs(v.p[k]));
+    }
+    if (reach <= 0)
+        return {};
+    Build build{ set };
+    build.sets.push_back(MakeTextures(palette.textures));
+    for (const Material& m : model.materials) // (0.7: as the map's own)
+        build.materials.push_back({ m.color[0] * 0.7f, m.color[1] * 0.7f, m.color[2] * 0.7f, 1, m.color[0] * 0.7f, m.color[1] * 0.7f, m.color[2] * 0.7f, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    build.shapes.push_back(MakeShape(parts, Pass::Lit, reach / 32700));
+    // as the map's own: nothing when its box is out of sight; the shadow, blended and stretched to size; the model
+    Bytes p{ 0x0A, 8 };
+    for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 3; k++) Add(p, i >> k & 1 ? high[k] : low[k]);
+    const size_t jump = p.size();
+    Add(p, { 0, 0, 0x0C, 0x11 });
+    Add(p, shadow[0]), Add(p, 0.0f), Add(p, shadow[1]);
+    p.push_back(0x12);
+    Add(p, shadow[2]), Add(p, 1.0f), Add(p, shadow[3]);
+    Add(p, { 0x1C, 6, 0x7F, 0x2F, 3, 0x2B, 0, 4, 0, 0x1C, 6, 0x20, 0x2F, 0, 0x0D, 0x2C, uint8_t(set.sets), uint8_t(set.sets >> 8) });
+    Draw(p, set.shapes);
+    p.push_back(0x0B);
+    Set<int16_t>(p, jump, int16_t(p.size() - jump));
+    p.push_back(0);
+    build.programs[0] = p;
+    return build.Write();
 }
 
 Bytes MakeWheel(const Bytes& donor, const Model& source, std::string& error)
