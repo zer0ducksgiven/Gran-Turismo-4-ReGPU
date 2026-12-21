@@ -5974,7 +5974,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             const uint32_t run = uint32_t(g_vertexRuns.size());
             static const float layerNear = getenv("GT4_LAYER_NEAR") ? float(atof(getenv("GT4_LAYER_NEAR"))) : GetSettings().profile == Profile::Enhanced ? kLayerNear : 0.0f; // GT4_LAYER_NEAR=n: that many units (0: as the game has it)
-            const bool layer = p0.batch && p0.type >= 3 && p0.type <= 5 && ztst == 2 && !zwrite && zpsm == 1;
+            // (a native shape is a primitive of its own type: its PRIM register says the triangles it draws)
+            const int layerType = p0.type == native::kPrimShape ? int(p0.prim & 7) : p0.type;
+            const bool layer = p0.batch && layerType >= 3 && layerType <= 5 && ztst == 2 && !zwrite && zpsm == 1;
             g_vertexRuns.push_back({ fb ? float(fb->w) : 0.0f, fb ? float(fb->h) : 0.0f, zmax, float(s), float(sy), textured, memAligned, hudRoom, layer ? layerNear : 0.0f });
             // the last 6 vertices are the present quad's (a merged frame filled the buffer to the end and
             // the quad was written past it)
