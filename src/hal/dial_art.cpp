@@ -1,6 +1,7 @@
 // dial_art.h: the analogue gauges' pictures. Everything is in the HUD's units (640 x 480), from the dial's centre.
 #include "hal/game_abi.h"
 #include "hal/dial_art.h"
+#include "hal/backfire.h"
 
 #include <algorithm>
 #include <atomic>
@@ -548,6 +549,8 @@ namespace hal
 {
 std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0, const std::shared_ptr<const GsTexture>& before)
 {
+    if ((tex0 & 7) == kFlameWhat) // (an exhaust flame's)
+        return FlameTexture(tex0);
     const uint32_t lo = uint32_t(tex0), what = lo & 7, style = (lo >> 3) & 3, scale = (lo >> 5) & 15, red50 = uint32_t(tex0 >> 37) & 0x3FFF;
     std::lock_guard lock(g_mu);
     if (what == kDialCapture)

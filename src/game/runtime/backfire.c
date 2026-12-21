@@ -1,0 +1,474 @@
+/* Z-tune's exhaust flames (feature "backfires", docs/BACKFIRE.md).
+ *
+ * GT4 has one flame model, shown for 0.1 to 0.2 s at each exhaust pipe when an emitter (RaceEntryCar +0x2890) starts:
+ * func_003D6D30 decides when, func_00452AC8 draws it and, in a second pass, its light on the road. The when and the sound stay
+ * GT4's. With the feature on, each start becomes a burst of flames of the car's own kind: which pictures, how many, how long,
+ * how far, in what colours, drawn here in GT4's place as quads that face the eye, with pictures from src/hal/backfire.cpp.
+ * Nothing here touches the game's own random numbers or the car, so races and replays run as they did. */
+#include "../include/vspec.h"
+
+typedef unsigned char u8;
+typedef int s32;
+typedef unsigned int u32;
+typedef long long s64;
+typedef unsigned long long u64;
+
+int gt4_envint(const char *name);
+int gt4_backfire_kind(const char *label, const char *layout, int race, int turbo, int level, unsigned *seed); /* src/hal/backfire.cpp */
+
+void gt4_backfire_prepare(void); /* the pictures, ahead of the first flame */
+
+void func_0049CC48(void *);
+void func_0049FAC8(void *, void *points, int, void *colours, void *uvs, int, u8);
+void *func_004A5B70(int);
+void func_004A1638(int);
+void func_004A2808(int, float);
+void func_004A2980(u32);
+void func_004A29A8(int);
+void func_004AB040(int);
+void func_004A53F8(void);
+void func_004A5400(void);
+void func_004A7454(void);
+void func_004A7844(float, float, float);
+void func_004A79B0(float);
+void func_004A7988(float);
+void func_004A79D8(float);
+void func_004A7AA8(float *, const float *);
+void func_004595C8(void *state, float t);
+void func_00459610(void *state, float t);
+void func_00452418(float, float);
+void func_00452480(void *);
+const char *func_00443E60(void *database, s64 id);
+const char *func_00446138(void *setup);
+s32 func_00448820(s64 id, void *info);
+extern char g_bf_database[] __asm__("_D_006235A8");
+extern char g_bf_state[] __asm__("_D_00682F98"); /* the race cars' state table: an emitter's first word */
+
+static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
+
+enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kKinds };
+enum { BALL, JET, FLASH, SMOKE, SPARK };
+enum { WARM, COOL, LILAC };
+enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8 };
+
+typedef struct {
+    float start, life, reach, r0, r1, bright, roll; /* seconds, metres; a jet's r0 and r1 are its half width and its length */
+    u8 type, palette, cell, pipe;
+} Burst;
+typedef struct {
+    char *emitter;
+    s64 id;
+    s32 source, kind, count;
+    float size, age, dt, level;
+    float pos[3], vel[3];
+    int moved, turn;
+    u32 trait, rng;
+    float since;
+    Burst b[kBursts];
+} Car;
+static Car cars[kCars];
+static int cursor;
+
+static int on(void)
+{
+    static int v = -1;
+    if (v < 0) v = gt4_vspec_feature("backfires") != 0;
+    return v;
+}
+
+static Car *find(char *emitter, int make)
+{
+    int i;
+    for (i = 0; i < kCars; i++)
+        if (cars[i].emitter == emitter) return &cars[i];
+    if (!make) return 0;
+    i = cursor, cursor = (cursor + 1) % kCars;
+    __builtin_memset(&cars[i], 0, sizeof cars[i]);
+    cars[i].emitter = emitter;
+    cars[i].kind = -1;
+    cars[i].rng = (u32)(unsigned long)emitter | 1;
+    return &cars[i];
+}
+
+static float rnd(Car *c, float a, float b)
+{
+    c->rng ^= c->rng << 13, c->rng ^= c->rng >> 17, c->rng ^= c->rng << 5;
+    return a + (b - a) * ((float)(c->rng & 0xFFFF) / 65535.0f);
+}
+static int chance(Car *c, float p) { return rnd(c, 0, 1) < p; }
+
+static void add(Car *c, int type, int palette, int pipe, float start, float life, float reach, float r0, float r1, float bright)
+{
+    Burst *b;
+    if (c->count >= kBursts) return;
+    b = &c->b[c->count++];
+    b->type = (u8)type, b->palette = (u8)palette, b->pipe = (u8)pipe;
+    b->start = start, b->life = life, b->reach = reach * c->size, b->r0 = r0 * c->size, b->r1 = r1 * c->size, b->bright = bright;
+    b->roll = rnd(c, 0, 6.28f), b->cell = (u8)(rnd(c, 0, 3.99f));
+}
+static void sparks(Car *c, int pipe, float at, int n)
+{
+    while (n-- > 0) add(c, SPARK, WARM, pipe, at, rnd(c, 0.12f, 0.3f), rnd(c, 1.2f, 2.8f), 0.012f, 0.09f, 1.6f);
+}
+
+/* the car's own kind most of the time, now and then a near one, as no car does the same thing twice */
+static int choose(Car *c)
+{
+    static const u8 near[kKinds][3] = {
+        { kPop, kPop, kCrackle }, { kPop, kCrackle, kBlue }, { kPop, kFlash, kCrackle }, { kBlue, kCrackle, kFireball },
+        { kFlash, kFireball, kPop }, { kFireball, kFlash, kRotary }, { kFireball, kAntilag, kSpear }, { kSpear, kPop, kCrackle } };
+    const int force = gt4_envint("GT4_BACKFIRE_KIND") - 1; /* (a test switch: 1 to 8, 9 each in turn) */
+    if (force == kKinds) return c->turn++ % kKinds;
+    if (force >= 0 && force < kKinds) return force;
+    return chance(c, 0.72f) ? c->kind : near[c->kind][(int)rnd(c, 0, 2.99f)];
+}
+
+static void fire(Car *c)
+{
+    const float own = 0.85f + 0.3f * (float)(c->trait & 255) / 255; /* this car's size */
+    const int hue = c->trait >> 8 & 3, kind = choose(c);              /* and its leaning to a colour */
+    float t = 0;
+    int i, n, p;
+    c->count = 0, c->age = 0;
+    c->size = own * rnd(c, 0.7f, 1.3f) * (0.75f + 0.45f * c->level);
+    switch (kind) {
+    case kPop:
+        for (i = 0, n = chance(c, 0.4f) ? 2 : 1; i < n; i++, t += rnd(c, 0.08f, 0.17f)) {
+            p = i ? (int)rnd(c, 0, 3.99f) : kAll;
+            add(c, FLASH, hue ? COOL : LILAC, p, t, 0.055f, 0.06f, 0.10f, 0.17f, i ? 0.8f : 1.2f);
+            add(c, BALL, WARM, p, t + 0.012f, rnd(c, 0.07f, 0.12f), 0.28f, 0.07f, 0.2f, i ? 0.6f : 0.9f);
+        }
+        if (chance(c, 0.4f)) add(c, SMOKE, 0, kAll, 0.05f, 0.45f, 0.35f, 0.1f, 0.34f, 0.16f);
+        break;
+    case kCrackle:
+        for (i = 0, n = (int)rnd(c, 3, 6.99f); i < n; i++, t += rnd(c, 0.04f, 0.1f)) {
+            p = (int)rnd(c, 0, 3.99f);
+            add(c, FLASH, i & 1 && hue == 0 ? LILAC : WARM, p, t, 0.05f, 0.05f, 0.09f, 0.18f, 1.2f);
+            add(c, BALL, WARM, p, t, rnd(c, 0.06f, 0.11f), rnd(c, 0.2f, 0.45f), 0.06f, rnd(c, 0.14f, 0.26f), 1.0f);
+            if (chance(c, 0.5f)) sparks(c, p, t, 2);
+        }
+        break;
+    case kFireball:
+        add(c, FLASH, WARM, kAll, 0, 0.05f, 0.08f, 0.14f, 0.28f, 1.3f);
+        add(c, JET, WARM, kAll, 0, 0.13f, 0, 0.17f, rnd(c, 0.6f, 0.95f), 1.1f);
+        for (i = 0; i < 4; i++)
+            add(c, BALL, WARM, kAll, 0.015f + 0.025f * i, rnd(c, 0.15f, 0.25f), rnd(c, 0.35f, 0.95f), 0.11f, rnd(c, 0.26f, 0.44f), 0.85f);
+        add(c, SMOKE, 0, kAll, 0.12f, 0.7f, 0.9f, 0.2f, 0.75f, 0.26f);
+        break;
+    case kSpear:
+        add(c, FLASH, LILAC, kAll, 0, 0.06f, 0.06f, 0.12f, 0.24f, 1.4f);
+        if (chance(c, 0.75f)) add(c, JET, WARM, kAll, 0, 0.075f, 0, 0.24f, rnd(c, 1.0f, 1.45f), 1.0f);
+        add(c, JET, LILAC, kAll, 0.02f, rnd(c, 0.1f, 0.15f), 0, 0.13f, rnd(c, 1.2f, 1.7f), 1.35f);
+        add(c, JET, COOL, kAll, 0.09f, rnd(c, 0.09f, 0.15f), 0, 0.1f, rnd(c, 0.6f, 0.95f), 1.2f);
+        if (chance(c, 0.35f)) add(c, JET, LILAC, kAll, 0.26f, 0.08f, 0, 0.09f, 0.7f, 1.1f);
+        break;
+    case kAntilag:
+        for (i = 0, n = (int)rnd(c, 3, 7.99f); i < n; i++, t += rnd(c, 0.05f, 0.11f)) {
+            const int warm = chance(c, 0.45f);
+            add(c, FLASH, COOL, kAll, t, 0.045f, 0.06f, 0.13f, 0.24f, 1.5f);
+            add(c, JET, warm ? WARM : hue & 1 ? LILAC : COOL, kAll, t, rnd(c, 0.045f, 0.08f), 0, warm ? 0.17f : 0.1f, rnd(c, 0.4f, 0.85f), 1.2f);
+            if (warm) add(c, BALL, WARM, kAll, t + 0.01f, rnd(c, 0.09f, 0.14f), rnd(c, 0.3f, 0.6f), 0.1f, rnd(c, 0.2f, 0.34f), 0.9f);
+            if (chance(c, 0.4f)) sparks(c, kAll, t, 1);
+        }
+        add(c, SMOKE, 0, kAll, t, 0.5f, 0.6f, 0.15f, 0.5f, 0.18f);
+        break;
+    case kRotary:
+        for (n = (int)rnd(c, 7, 15.99f), i = 0; i < n; i++, t += rnd(c, 0.025f, 0.045f)) {
+            const float k = i < n / 2 ? 1.0f : 1.2f - 0.8f * (float)i / n;
+            add(c, BALL, WARM, kAll, t, rnd(c, 0.13f, 0.2f), rnd(c, 0.7f, 1.35f), 0.1f * k, rnd(c, 0.24f, 0.42f) * k, 0.8f);
+            add(c, JET, WARM, kAll, t, rnd(c, 0.05f, 0.09f), 0, 0.19f * k, rnd(c, 0.7f, 1.15f) * k, 0.9f);
+        }
+        add(c, FLASH, WARM, kAll, 0, 0.06f, 0.08f, 0.16f, 0.32f, 1.3f);
+        if (chance(c, 0.5f)) sparks(c, kAll, 0.02f, 3);
+        break;
+    case kFlash:
+        add(c, FLASH, WARM, kAll, 0, 0.055f, 0.3f, 0.34f, 0.75f, 1.7f);
+        add(c, JET, WARM, kAll, 0, 0.1f, 0, 0.27f, rnd(c, 1.0f, 1.4f), 1.2f);
+        for (i = 0; i < 5; i++)
+            add(c, BALL, WARM, kAll, 0.01f + 0.022f * i, rnd(c, 0.14f, 0.26f), rnd(c, 0.4f, 1.25f), 0.17f, rnd(c, 0.34f, 0.6f), 0.85f);
+        sparks(c, kAll, 0, 4);
+        if (chance(c, 0.5f)) {
+            add(c, FLASH, COOL, kAll, 0.24f, 0.05f, 0.06f, 0.1f, 0.2f, 1.2f);
+            add(c, JET, COOL, kAll, 0.24f, 0.08f, 0, 0.09f, 0.55f, 1.1f);
+        }
+        add(c, SMOKE, 0, kAll, 0.14f, 0.85f, 1.2f, 0.25f, 0.95f, 0.3f);
+        break;
+    default: /* kBlue */
+        for (i = 0, n = chance(c, 0.45f) ? 2 : 1; i < n; i++, t += rnd(c, 0.09f, 0.16f)) {
+            add(c, FLASH, COOL, kAll, t, 0.05f, 0.05f, 0.08f, 0.17f, 1.3f);
+            add(c, JET, hue == 1 ? LILAC : COOL, kAll, t, rnd(c, 0.07f, 0.12f), 0, 0.09f, rnd(c, 0.55f, 1.0f), 1.3f);
+        }
+        break;
+    }
+}
+
+/* a test switch, for GT4's own flame too: GT4_BACKFIRE_EVERY=ms, a backfire that often */
+int gt4_backfire_due(char *emitter, float dt)
+{
+    static int every = -1;
+    Car *c;
+    if (every < 0) every = gt4_envint("GT4_BACKFIRE_EVERY");
+    if (every <= 0 || !(c = find(emitter, 1)) || (c->since += dt) * 1000 < every) return 0;
+    c->since = 0;
+    return 1;
+}
+
+/* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp) */
+void gt4_backfire_step(char *emitter, float dt, int started, float level)
+{
+    char *car = emitter - 0x2890, *source = *(char **)(emitter + 4);
+    float p[8];
+    Car *c;
+    int i;
+    if (!on() || *(char **)emitter != g_bf_state || !(c = find(emitter, 1))) return;
+    { static int asked; if (!asked) asked = 1, gt4_backfire_prepare(); }
+    c->dt = dt, c->age += dt;
+    { /* the car's speed through the world, from where it is */
+        char *vt = *(char **)emitter;
+        ((void (*)(float *, void *, s32, float))*(void **)(vt + 0x28 + 4))(p, emitter + *(short *)(vt + 0x28), 0, 0.0f);
+        for (i = 0; i < 3; i++) {
+            const float v = dt > 0 ? (p[i] - c->pos[i]) / dt : 0;
+            if (dt > 0) c->vel[i] = c->moved && v < 150 && v > -150 ? v : 0, c->pos[i] = p[i];
+        }
+        c->moved = 1;
+    }
+    if (!started) return;
+    {
+        const s64 id = *(s64 *)(car + 0x20); /* (the car's set-up in use, which starts with its row) */
+        char *engine = *(char **)(source + 0x10);
+        if (level < 0.25f) level = 0.25f;
+        c->level = level;
+        if (c->kind < 0 || c->id != id || c->source != (s32)(long)source) {
+            s64 info[8];
+            const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
+            c->id = id, c->source = (s32)(long)source;
+            c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
+                                        *(float *)(engine + 0x230) > 0, (int)(level * 100), &c->trait);
+        }
+        fire(c);
+    }
+}
+
+/* ---- drawing */
+static void bind(int palette)
+{
+    u64 r[5];
+    r[0] = (u64)(4 | palette << 3 | 0x3F << 20) | (u64)(10 | 10 << 4 | 1 << 8) << 26; /* 1024 x 1024 (src/hal/backfire.cpp) */
+    r[1] = 0x60, r[2] = r[3] = 0, r[4] = 5;
+    func_0049CC48(r);
+}
+static u32 tint(float r, float g, float b, float a)
+{
+    const float v[4] = { r, g, b, a };
+    u32 c = 0;
+    int i;
+    for (i = 0; i < 4; i++) {
+        int k = (int)(v[i] * 128);
+        c |= (u32)(k < 0 ? 0 : k > 255 ? 255 : k) << i * 8;
+    }
+    return c;
+}
+/* a quad: its middle, half its two sides, the picture's box in the sheet */
+static void quad(const float *m, const float *a, const float *b, float u0, float v0, float u1, float v1, u32 colour)
+{
+    float *v = func_004A5B70(6), *uv = v + 12;
+    u32 *col = (u32 *)(v + 20);
+    int i, j;
+    for (i = 0; i < 4; i++) {
+        const float s = i & 1 ? 1.0f : -1.0f, t = i & 2 ? 1.0f : -1.0f;
+        for (j = 0; j < 3; j++) v[i * 3 + j] = m[j] + a[j] * s + b[j] * t;
+        uv[i * 2] = i & 1 ? u1 : u0, uv[i * 2 + 1] = i & 2 ? v1 : v0;
+        col[i] = colour;
+    }
+    func_0049FAC8((void *)0x70002000, v, 0, col, uv, 4, 0);
+}
+#define TEXEL (1.0f / 1024)
+static void sprite(const float *m, float r, float roll, int cell, u32 colour)
+{
+    /* roll 0..6.28: a quarter turn and a slant, enough for no two to look alike */
+    const float k = roll - (float)(int)roll, l = root(1 + k * k), x = r / l, y = r * k / l;
+    const float a[3] = { x, y, 0 }, b[3] = { -y, x, 0 };
+    float u0 = (float)(cell & 3) * 0.25f + TEXEL, u1 = u0 + 0.25f - 2 * TEXEL, v0 = (float)(cell >> 2) * 0.25f + TEXEL, v1 = v0 + 0.25f - 2 * TEXEL, s;
+    if ((int)roll & 1) s = u0, u0 = u1, u1 = s;
+    if ((int)roll & 2) s = v0, v0 = v1, v1 = s;
+    quad(m, a, b, u0, v0, u1, v1, colour);
+}
+
+static void state(void)
+{
+    func_004A1638(2);        /* textured */
+    func_004A29A8(0);        /* no depth written */
+    func_004AB040(8);        /* no fog: it would be added too */
+    func_004AB040(4);        /* no alpha test */
+    func_004A1638(5);        /* depth tested */
+    func_004A1638(6);        /* blended */
+    func_004A2980(0xFFFFFF); /* colour only */
+}
+static void unstate(void)
+{
+    func_004A2980(0xFFFFFFFF);
+    func_004A29A8(1);
+    func_004A2808(0x48, 0.0f);
+}
+
+typedef struct { float x, y, z, dx, dy, dz; } Pipe;
+
+static float light_of(const Burst *b, float k)
+{
+    return b->type == SMOKE || b->type == SPARK || k < 0 || k >= 1 ? 0 : (1 - k) * b->bright * (b->type == FLASH ? 1.5f : 0.7f) * (0.4f + 1.6f * b->r1);
+}
+
+/* func_00452AC8's place: 1 if this car's flames are drawn here. ground: the pass for their light on the road */
+int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
+{
+    const int count = *(s32 *)(data + 0x38);
+    const Pipe *pipes = *(const Pipe **)(data + 0x3C);
+    float age, light = 0, lr = 0, lb = 0, crowd;
+    Car *c;
+    int i, j, n, pass, any = 0;
+    if (!on() || *(char **)emitter != g_bf_state) return 0;
+    if (!(c = find(emitter, 0)) || !c->count) return 1;
+    age = c->age + t * c->dt;
+    n = count < kPipes ? count : kPipes;
+    for (i = 0; i < c->count; i++) {
+        const Burst *b = &c->b[i];
+        const float k = (age - b->start) / b->life, l = light_of(b, k);
+        any |= k < 1;
+        light += l;
+        if (b->palette == WARM) lr += l; else lb += l;
+    }
+    if (!any || n <= 0) return 1;
+    if (light > 2.2f) light = 2.2f;
+    lr = lr > 0 ? lr / (lr + lb) : 0;
+    crowd = n > 2 ? root(2.0f / n) : 1; /* four pipes side by side: a smaller flame each */
+
+    if (ground) {
+        char *vt = *(char **)emitter;
+        float v[8];
+        const float a[3] = { 1.7f * c->size, 0, 0 }, b[3] = { 0, 0, -1.7f * c->size }; /* (facing up: the other way round it is culled) */
+        if (light < 0.02f) return 1;
+        state();
+        func_004A53F8();
+        ((void (*)(float *, void *, s32, float))*(void **)(vt + 0x40 + 4))(v, emitter + *(short *)(vt + 0x40), 0, t);
+        func_004A7844(v[0], v[1], v[2]);
+        ((void (*)(float *, void *, s32, float))*(void **)(vt + 0x38 + 4))(v, emitter + *(short *)(vt + 0x38), 0, t);
+        func_004A79B0(v[1]);
+        func_004A7988(v[0]);
+        func_004A79D8(v[2]);
+        func_00452418(0.005f, 0.02f);
+        bind(lr > 0.5f ? WARM : COOL);
+        func_004A2808(0x48, 0.0f);
+        for (i = 0; i < n; i++) {
+            const float m[3] = { pipes[i].x + pipes[i].dx * 0.5f, 0, pipes[i].z + pipes[i].dz * 0.5f };
+            quad(m, a, b, TEXEL, 0.25f + TEXEL, 0.25f - TEXEL, 0.5f - TEXEL, tint(1, 1, 1, (lr > 0.5f ? 0.7f : 0.35f) * light / n));
+        }
+        func_00452480(0);
+        func_004A5400();
+        unstate();
+        return 1;
+    }
+
+    {
+        float at[kPipes][4], dir[kPipes][4], vel[4], up[4];
+        const float vw[4] = { c->vel[0], c->vel[1], c->vel[2], 0 }, uw[4] = { 0, 1, 0, 0 };
+        func_004A7AA8(vel, vw);
+        func_004A7AA8(up, uw);
+        func_004A53F8();
+        func_004595C8(emitter, t);
+        func_00459610(emitter, t);
+        for (i = 0; i < n; i++) {
+            const float p[4] = { pipes[i].x, pipes[i].y, pipes[i].z, 1 }, d[4] = { pipes[i].dx, pipes[i].dy, pipes[i].dz, 0 };
+            func_004A7AA8(at[i], p);
+            func_004A7AA8(dir[i], d);
+        }
+        func_004A7454();
+        state();
+        for (pass = 0; pass < 4; pass++) { /* smoke, then the flames by palette */
+            const int palette = pass ? pass - 1 : 0;
+            int bound = 0;
+            for (i = 0; i < c->count; i++) {
+                const Burst *b = &c->b[i];
+                if ((b->type == SMOKE) != (pass == 0) || (pass && b->palette != palette)) continue;
+                for (j = 0; j < n; j++) {
+                    const float k = (age - b->start - 0.011f * j) / b->life, a = k * b->life;
+                    const float vary = (0.86f + 0.09f * (float)((i * 5 + j * 3) & 3)) * crowd;
+                    float drag, m[3], far, near, clear;
+                    int q;
+                    if (k < 0 || k >= 1 || (b->pipe != kAll && b->pipe % n != j)) continue;
+                    if (!bound) bound = 1, bind(palette), func_004A2808(pass ? 0x48 : 0x44, 0.0f);
+                    /* what has left the pipe is soon held by the air: the car drives away from it */
+                    drag = a * a * (b->type == SMOKE ? 2.2f : 1.6f);
+                    if (drag > a * 0.75f) drag = a * 0.75f;
+                    if (b->type == JET) drag = 0;
+                    far = b->type == JET ? 0 : b->reach * (1 - (1 - k) * (1 - k));
+                    for (q = 0; q < 3; q++) m[q] = at[j][q] + dir[j][q] * far - vel[q] * drag;
+                    { /* what drifts right up to the eye thins out */
+                        const float e = root(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+                        clear = e < 1.2f ? 0 : e > 3.2f ? 1 : (e - 1.2f) / 2;
+                    }
+                    if (b->type == JET) {
+                        const float len = b->r1 * (k < 0.15f ? 0.55f + 3 * k : 1.06f - 0.4f * k) * vary, *d = dir[j];
+                        float s[3] = { d[1] * m[2] - d[2] * m[1], d[2] * m[0] - d[0] * m[2], d[0] * m[1] - d[1] * m[0] };
+                        const float sl = root(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]), ml = root(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+                        const float slant = ml > 0 ? sl / ml : 0; /* 0: looked at from straight behind */
+                        const float w = b->r0 * (1.15f - 0.45f * k) * vary * 1.7f, bright = b->bright * (k < 0.4f ? 1 : (1 - k) / 0.6f);
+                        const int cell = (b->palette == WARM ? 0 : 4) + (b->cell + j) % 4;
+                        const float u0 = (float)(cell & 1) * 0.5f + TEXEL, v0 = 0.5f + (float)(cell >> 1) * 0.125f + TEXEL;
+                        float side = slant < 0.12f ? 0 : slant > 0.42f ? 1 : (slant - 0.12f) / 0.3f;
+                        if (side > 0) {
+                            float ax[3], bx[3];
+                            for (q = 0; q < 3; q++) ax[q] = d[q] * len * 0.5f, bx[q] = s[q] / sl * w, m[q] += ax[q];
+                            quad(m, ax, bx, u0, v0, u0 + 0.5f - 2 * TEXEL, v0 + 0.125f - 2 * TEXEL, tint(bright, bright, bright, side));
+                            for (q = 0; q < 3; q++) m[q] -= ax[q];
+                        }
+                        if (side < 1) { /* end on, a jet is a ball of light */
+                            for (q = 0; q < 3; q++) m[q] += d[q] * len * 0.3f;
+                            sprite(m, w * 0.95f, b->roll + j, b->palette == WARM ? b->cell : 5, tint(bright, bright, bright, 1 - side));
+                        }
+                    } else if (b->type == SPARK) {
+                        const float a1 = (float)((i * 7 + j * 3) & 15) * 0.4f, wob = 0.35f;
+                        float d[3], s[3], sl, ax[3], bx[3];
+                        for (q = 0; q < 3; q++) d[q] = dir[j][q] * b->reach;
+                        d[0] += (b->roll - 3.14f) * wob, d[1] += (a1 - 3) * wob;
+                        for (q = 0; q < 3; q++) d[q] -= up[q] * (4.9f * 2 * a), m[q] = at[j][q] + d[q] * a - vel[q] * drag;
+                        s[0] = d[1] * m[2] - d[2] * m[1], s[1] = d[2] * m[0] - d[0] * m[2], s[2] = d[0] * m[1] - d[1] * m[0];
+                        sl = root(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+                        if (sl <= 0) continue;
+                        for (q = 0; q < 3; q++) ax[q] = d[q] * 0.012f, bx[q] = s[q] / sl * 0.006f;
+                        quad(m, ax, bx, 0.375f - 8 * TEXEL, 0.375f - 8 * TEXEL, 0.375f + 8 * TEXEL, 0.375f + 8 * TEXEL, tint(1.7f, 0.95f, 0.4f, (1 - k) * clear));
+                    } else {
+                        const float grow = root(k), r = (b->r0 + (b->r1 - b->r0) * grow) * vary;
+                        const float dist = root(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+                        if (b->type == SMOKE)
+                            for (q = 0; q < 3; q++) m[q] += up[q] * a * 0.35f;
+                        if (r * 0.85f > pipes[j].y) /* and clear of the road, which would cut it in a line */
+                            for (q = 0; q < 3; q++) m[q] += up[q] * (r * 0.85f - pipes[j].y);
+                        near = dist > 1 ? 1 - r * 0.5f / dist : 1; /* a little nearer the eye, so that the bumper does not cut it */
+                        for (q = 0; q < 3; q++) m[q] *= near;
+                        if (b->type == SMOKE)
+                            sprite(m, r, b->roll + j, 6 + (b->cell & 1), tint(0.8f, 0.8f, 0.82f, b->bright * clear * (k < 0.2f ? k * 5 : (1 - k) / 0.8f)));
+                        else if (b->type == FLASH)
+                            sprite(m, r, b->roll + j, 5, tint(b->bright, b->bright, b->bright, 1 - k * k));
+                        else { /* a ball cools as it goes */
+                            const float l = b->bright * (1.25f - 0.35f * k);
+                            sprite(m, r, b->roll + j, (b->cell + j) & 3, tint(l, l * (1 - 0.4f * k), l * (1 - 0.65f * k), clear * (k < 0.3f ? 1 : (1 - k) / 0.7f)));
+                        }
+                    }
+                }
+            }
+        }
+        if (light > 0.02f) { /* and a glow over it all */
+            bind(lr > 0.5f ? WARM : COOL);
+            func_004A2808(0x48, 0.0f);
+            for (j = 0; j < n; j++) {
+                float m[3], dist = root(at[j][0] * at[j][0] + at[j][1] * at[j][1] + at[j][2] * at[j][2]);
+                int q;
+                for (q = 0; q < 3; q++) m[q] = (at[j][q] + dir[j][q] * 0.25f) * (dist > 1 ? 1 - 0.4f / dist : 1);
+                sprite(m, 0.5f * c->size, 0, 4, tint(1, 1, 1, (lr > 0.5f ? 0.5f : 0.35f) * light / n));
+            }
+        }
+        unstate();
+        func_004A5400();
+    }
+    return 1;
+}
