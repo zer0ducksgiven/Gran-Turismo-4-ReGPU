@@ -17,7 +17,7 @@ public:
         std::string id, label; // GT4's number for it this week (lot * 80 + place), and the car
         int price = 0, power = 0, weight = 0, year = 0;
         std::string train, country, maker;
-        bool sold = false, fits = true, owned = false;
+        bool sold = false, fits = true, owned = false, rare = false, tuned = false; // (the last two: Z-tune's random lots)
     };
     static constexpr int kCards = 6, kRows = kCards / 2, kFilters = 3;
     enum Filter { kCountry, kMaker, kTrain };

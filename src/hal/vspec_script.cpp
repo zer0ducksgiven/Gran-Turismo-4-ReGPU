@@ -3,6 +3,8 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -17,6 +19,8 @@
 #include "hal/script_patch.h"
 #include "hal/vspec.h"
 #include "hal/vspec_used.h"
+#include "hal/used_lots.h"
+#include "hal/parts_icon.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -184,6 +188,48 @@ bool SellSpecII(std::string& d)
     sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_vx220_turbo_00"); // the race cars: Cr. 550,000, then the Calibra
     return ok;
 }
+// Arcade's own car lists (projects/arcade/US_carlist.adc, one per maker) have the same shape as the dealers': the extra cars go in
+// them too, or Arcade never offers them. A car whose neighbour is not there goes last. (Arcade's lists by year hold the older cars only: left alone.)
+bool SellArcade(std::string& d, const char* maker, const char* car, const char* after = nullptr)
+{
+    return (after && Sell(d, maker, car, after)) || Sell(d, maker, car);
+}
+bool ArcadePlainFordGT(std::string& d) { return SellArcade(d, "ford", "ford_gt_no_stripe_05", "ford_gt_05"); }
+bool ArcadeHidden(std::string& d)
+{
+    return SellArcade(d, "toyota", "esso_supra_01", "castrol_supra_01") && SellArcade(d, "toyota", "gt_one_race_99", "gt_one_race_exxon_99") &&
+        SellArcade(d, "toyota", "altezza_rs200_98") && SellArcade(d, "toyota", "altezza_as200_98") && SellArcade(d, "toyota", "altezza_gita_as300_01") &&
+        SellArcade(d, "hyundai", "coupe_27_v6_01", "tiburon_gt_v6_01") && SellArcade(d, "mini", "mini_cooper_13i_98", "mini_cooper_s_02");
+}
+// (Arcade has no page for Vauxhall's maker: its cars are listed with Opel's, their twins)
+bool ArcadeVauxhall(std::string& d)
+{
+    bool ok = true;
+    for (const char* car : { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00", "vauxhall_vx220_turbo_00",
+             "vauxhall_calibra_race_94" })
+        ok = SellArcade(d, "opel", car) && ok;
+    return ok;
+}
+bool ArcadeSpecII(std::string& d)
+{
+    if (!hal::SpecIIOn())
+        return true;
+    bool ok = true;
+    const auto sell = [&](const char* maker, const char* car, const char* after = nullptr) {
+        if (!SellArcade(d, maker, car, after))
+            Log("vspec: no place for %s in Arcade's %s list", car, maker), ok = false;
+    };
+    sell("hyundai", "click_r_04", ""), sell("hyundai", "tiburon_turbulence_99", "click_r_04"), sell("hyundai", "tascani_ccs_03", "clix_concept_01");
+    sell("fpv", "fpv_gt_no_stripe_04", "fpv_gt_04");
+    sell("lexus", "lexus_is200_gt1_race_04");
+    sell("mazda", "mx5_gms_05", "miata_1800_rs_04");
+    sell("nissan", "primera_20te_90", "cube_ex_2wd_02");
+    sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99");
+    sell("peugeot", "_905b_evo1_92", "_905b_evo1_exxon_92");
+    sell("opel", "vauxhall_astra_race_00");
+    return ok;
+}
+
 // Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
 bool Vauxhall(std::string& d)
 {
@@ -388,18 +434,19 @@ bool MakersAToZ(std::string& d)
 // A week's used cars, usedcar/US_used0000.adc to 0099: per lot "usedcar_00_carlist" and "color_00_carlist", two lists of
 // strings with one entry per car. Some of the everyday cars become cars of ours (vspec_used.h). The lists keep their
 // length and order, since the save remembers what was sold by its place.
-bool UsedCars(std::string& d, uint32_t week, int& swapped)
+std::string UsedString(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
+// where each lot's two lists have their strings
+bool UsedLists(const std::string& d, std::vector<size_t> (&cars)[3], std::vector<size_t> (&colours)[3])
 {
     Function f;
     if (!Find(d, "", "UsedCarData", f))
         return false;
-    const auto text = [&](const Instruction& i) { return d.substr(i.operands + 2, uint8_t(d[i.operands]) | uint8_t(d[i.operands + 1]) << 8); };
-    std::vector<size_t> cars[3], colours[3], *list = nullptr;
+    std::vector<size_t>* list = nullptr;
     for (const Instruction& i : f.list)
     {
         if (i.op == kStaticDefine)
         {
-            const std::string name = text(i);
+            const std::string name = UsedString(d, i.operands);
             list = nullptr;
             for (int lot = 0; lot < 3; lot++)
             {
@@ -410,7 +457,17 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
         else if (i.op == kStringConst && list)
             list->push_back(i.operands);
     }
-    const auto string = [&](size_t at) { return text({ kStringConst, at }); };
+    for (int lot = 0; lot < 3; lot++)
+        if (cars[lot].size() != colours[lot].size())
+            return false;
+    return true;
+}
+bool UsedCars(std::string& d, uint32_t week, int& swapped)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    const auto string = [&](size_t at) { return UsedString(d, at); };
     struct Lot
     {
         const UsedCar* cars;
@@ -420,8 +477,6 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     std::vector<std::pair<size_t, std::string>> now; // where, and the new string
     for (int lot = 0; lot < 3; lot++)
     {
-        if (cars[lot].size() != colours[lot].size())
-            return false;
         size_t n = 0;
         for (size_t i = 0; i < cars[lot].size() && n < lots[lot].count; i++)
         {
@@ -445,9 +500,100 @@ bool UsedCars(std::string& d, uint32_t week, int& swapped)
     return true;
 }
 
-std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label)
+// Z-tune's random lots (random_lots, src/hal/used_lots.cpp): each lot's cars are drawn every week from all those it has in
+// any of GT4's hundred weeks (and Vspec's older ones, with used_cars), the card's own number deciding which; dearer cars come
+// less often (a weight of one over the square root of the price), and the dearest tenth of a lot are tagged Rare. A list
+// keeps its length, as the save marks what was sold by its place.
+extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label); // src/game/runtime/vspec_car.c
+extern "C" int GT4_GAME_ABI gt4_used_week(void);                    // src/game/runtime/used_lots.c
+struct UsedPoolCar
 {
-    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text("@owned")) };
+    std::string label;
+    int price;
+};
+const std::vector<UsedPoolCar>& UsedPool(int lot)
+{
+    static std::vector<UsedPoolCar> pools[3];
+    static bool made = false;
+    if (made)
+        return pools[lot];
+    made = true;
+    std::vector<std::string> labels[3];
+    const auto add = [&](int l, const std::string& label) {
+        if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
+            labels[l].push_back(label);
+    };
+    for (int w = 0; w < 100; w++)
+    {
+        char path[32];
+        snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
+        const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
+        const std::string d(b.begin(), b.end());
+        std::vector<size_t> cars[3], colours[3];
+        if (!d.empty() && UsedLists(d, cars, colours))
+            for (int l = 0; l < 3; l++)
+                for (const size_t at : cars[l])
+                    add(l, UsedString(d, at));
+    }
+    if (hal::VspecFeature("used_cars"))
+    {
+        for (const UsedCar& c : kUsed80s)
+            add(0, c.name);
+        for (const UsedCar& c : kUsed90s)
+            add(1, c.name);
+        for (const UsedCar& c : kUsedLate)
+            add(2, c.name);
+    }
+    for (int l = 0; l < 3; l++)
+    {
+        for (const std::string& label : labels[l])
+            if (const int price = gt4_vspec_car_price(hal::GameString(label.c_str())); price > 0)
+                pools[l].push_back({ label, price });
+        std::sort(pools[l].begin(), pools[l].end(), [](const UsedPoolCar& a, const UsedPoolCar& b) { return a.price < b.price || (a.price == b.price && a.label < b.label); });
+        const size_t rare = pools[l].size() - pools[l].size() / 10;
+        for (size_t i = 0; i < pools[l].size(); i++)
+            hal::UsedLotsRare(pools[l][i].label, i >= rare);
+        Log("used lots: lot %d draws from %zu cars (%zu without a price left out), Rare from %d Cr.", l, pools[l].size(), labels[l].size() - pools[l].size(),
+            pools[l].empty() ? 0 : pools[l][std::min(rare, pools[l].size() - 1)].price);
+    }
+    return pools[lot];
+}
+bool RandomUsedCars(std::string& d, uint32_t week, uint32_t salt)
+{
+    std::vector<size_t> cars[3], colours[3];
+    if (!UsedLists(d, cars, colours))
+        return false;
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (int lot = 0; lot < 3; lot++)
+    {
+        const std::vector<UsedPoolCar>& pool = UsedPool(lot);
+        if (pool.size() < cars[lot].size())
+            return false;
+        // n of the pool by weight, no car twice (Efraimidis and Spirakis: the n biggest of u^(1/w))
+        std::vector<std::pair<double, size_t>> keys;
+        for (size_t i = 0; i < pool.size(); i++)
+        {
+            const double u = (hal::UsedLotsHash(salt, week * 4 + uint32_t(lot), uint32_t(i)) + 1.0) / 4294967297.0;
+            keys.push_back({ log(u) * sqrt(double(pool[i].price)), i });
+        }
+        std::partial_sort(keys.begin(), keys.begin() + cars[lot].size(), keys.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<size_t> picked;
+        for (size_t i = 0; i < cars[lot].size(); i++)
+            picked.push_back(keys[i].second);
+        std::sort(picked.begin(), picked.end()); // cheapest first
+        for (size_t i = 0; i < picked.size(); i++)
+            now.emplace_back(cars[lot][i], pool[picked[i]].label);
+    }
+    std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
+    for (const auto& s : now)
+        d.replace(s.first, 2 + UsedString(d, s.first).size(), Text(s.second));
+    return true;
+}
+
+// ... + main::menu::MUtility::GetFormatString("@owned", label): the override of it gives " (owned)" or nothing
+std::vector<std::string> OwnedMark(uint32_t slot, const std::vector<std::string>& label, const char* what = "@owned")
+{
+    std::vector<std::string> c{ Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), Line(kEval), Line(kStringConst, Text(what)) };
     c.insert(c.end(), label.begin(), label.end());
     for (const std::string& l : { Line(kCall, Word(2)), Line(kEval), Line(kBinaryOperator, Text("+")) })
         c.push_back(l);
@@ -476,7 +622,28 @@ bool OwnedInUsedLots(std::string& d)
         return OwnedMark(slot, { Line(kVariablePush, Word(1) + Text("cg") + Word(30)), Line(kEval), Line(kAttributePush, Text("getCarLabel")), Line(kEval), Line(kCall, Word(0)), Line(kEval) });
     });
 }
-
+// and Z-tune's random lots tag a car Rare or Tuned (src/game/runtime/used_lots.c) with badges in its row (UsedTagsLayout):
+//   item["TagRare"].visible = GetFormatString("@usedrare", cg.getCarLabel()) != "";  and the same of "TagTuned" with "@usedtuned"
+bool UsedLotTags(std::string& d)
+{
+    Function f;
+    if (!Find(d, "onInitialize", "usedcar/", f))
+        return false;
+    const size_t at = After(d, f, kAttributePush, Text("short_name"), kAssign); // the assignment's Pop
+    return at < f.list.size() && Insert(d, f, at + 1, [](uint32_t slot, uint32_t) {
+        const std::string eval = Line(kEval);
+        std::vector<std::string> c;
+        for (const char* tag : { "Rare", "Tuned" })
+        {
+            c.insert(c.end(), { Line(kVariablePush, Word(1) + Text("item") + Word(26)), eval, Line(kStringConst, Text(std::string("Tag") + tag)), Line(kBinaryOperator, Text("[]")), eval,
+                Line(kAttributePush, Text("visible")), Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot)), eval,
+                Line(kStringConst, Text(std::string("@used") + (tag[0] == 'R' ? "rare" : "tuned"))), Line(kVariablePush, Word(1) + Text("cg") + Word(30)), eval,
+                Line(kAttributePush, Text("getCarLabel")), eval, Line(kCall, Word(0)), eval, Line(kCall, Word(2)), eval, Line(kStringConst, Text("")),
+                Line(kBinaryOperator, Text("!=")), Line(kAssign), Line(kPop) });
+        }
+        return c;
+    });
+}
 // Home's number of days with the week, which is when the used cars change:
 //   Status::Days::value.text = game_days;  ->  = game_days.toString() + " (week " + (main::game.calendar.getElapsedWeek(100000) + 1).toString() + ")"
 bool HomeWeek(std::string& d)
@@ -755,8 +922,9 @@ bool AboutLayout(std::string& t)
 //   align = message.align;  message.align = 3;  message.minimum_width = 560;  message.scale_x = message.scale_y = 0.85;
 //   dialog.y = 56;  dialog.actor = MMoveActor(dialog, dialog.x, 480);  (it slides to where it was when this was made)
 //   Pane.visible = 0;  openConfirmDialog(context, 0, Pane::About::text.text, Pane::About::title.text);  (back when it is closed)
+//   (Parts, a tuned used car's button, opens the same with its own text and title, 320 wide)
 //   and all of it as it was;  return 2;
-Lines AboutOpen()
+Lines AboutOpen(const char* button, int width)
 {
     const std::string eval = Line(kEval), end = Line(kPop), set = Line(kAssign), words = Line(kAttributePush, Text("text")), state = Line(kSetState, std::string(1, 1));
     const std::string context = Local("context", 0), dialog = Local("dialog", 2), message = Local("message", 3), align = Local("align", 4), toAlign = Line(kAttributePush, Text("align"));
@@ -779,9 +947,9 @@ Lines AboutOpen()
         put(Line(kVariablePush, Path({ "Pane" }, 7)), "visible", Line(kIntConst, Word(pane)));
     };
     put(message, "align", Line(kIntConst, Word(3)));
-    shape(560, 0.85f, 56, 0);
-    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", "About", "text" }, 9)), eval, words, eval,
-        Line(kVariablePush, Path({ "Pane", "About", "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
+    shape(width, 0.85f, 56, 0);
+    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", button, "text" }, 9)), eval, words, eval,
+        Line(kVariablePush, Path({ "Pane", button, "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
     shape(300, 1.f, 136, 1);
     Add(c, { Line(kIntConst, Word(2)), end, state, state });
     return c;
@@ -826,7 +994,102 @@ bool AboutInShowroom(std::string& d)
         at++;
     return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
         Lines c;
-        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen());
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen("About", 560));
+        return c;
+    }, 0);
+}
+// the badges: a box with a coloured edge and its word in that colour, on the right of the row under the price, Rare above
+// Tuned; hidden until the lines above show them
+bool UsedTagsLayout(std::string& t)
+{
+    const auto badge = [](const char* name, const char* word, const char* colour, int y) {
+        const std::string rgba = std::string("RGBA {") + colour + " 255}";
+        Lines parts{ Node("ColorFace", Box("edge", "0 0 66 17", "color [1] {\n" + rgba + "\n}\n")), Node("ColorFace", Box("fill", "2 2 62 13", "color [1] {\nRGBA {255 250 240 235}\n}\n")),
+            Node("TextFace", Box("label", "0 0.5 66 17", "text_color " + rgba + "\nfont string {\"hb_24\"}\nalign digit {4}\nscale_x digit {0.62}\nscale_y digit {0.62}\ntext string {\"" + word + "\"}\n")) };
+        return Node("Composite", Box(name, "462 " + std::to_string(y) + " 66 17", "visible digit {0}\n" + Children(parts)));
+    };
+    return AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagRare", "RARE", "150 20 20", 31)) && AddChild(t, { "UsedCarRoot", "hidden", "Item" }, badge("TagTuned", "TUNED", "230 120 0", 50));
+}
+
+// A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
+// window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
+// spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
+const char kPartsPicture[] = "image/gtmode/dealer/parts.png";
+bool g_partsPicture = false;
+bool UsedPartsLayout(std::string& t)
+{
+    const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Parts\"}\n";
+    Lines parts{ Node("TextFace", Box("label", "-20 54 100 28", label)), Node("TextFace", Box("title", "0 0 1 1", "visible digit {0}\n")), Node("TextFace", Box("text", "0 0 1 1", "visible digit {0}\n")) };
+    if (g_partsPicture)
+        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-4 -12 68 68", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
+    return AddChild(t, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts))));
+}
+// and, after Description's lines at the end of set_car_desc (the buttons stay centred under the car):
+//   parts = GetFormatString("@usedparts", current_type + ":" + car);  (only "used:" gives any: the car whose used price the page asked last)
+//   if (parts != "") { Pane::Parts.visible = 1;  Pane::Parts::text.text = parts;  Pane::Parts::title.text = car_data.name;
+//     if (Pane::About.visible) { Pane::Buy.x = 170; Pane::About.x = 290; Pane::Parts.x = 410; } else { Pane::Buy.x = 230; Pane::Parts.x = 350; } }
+//   else { Pane::Parts.visible = 0;  Pane::About.x = 350; }
+// (without Description's button, as with it hidden)
+bool UsedLotParts(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
+        return false;
+    static bool about;
+    about = hal::VspecFeature("descriptions");
+    if (!Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t index) { // the last line is its return
+            const std::string eval = Line(kEval), set = Line(kAssign), end = Line(kPop), plus = Line(kBinaryOperator, Text("+")), parts = Local("vspecParts", slot);
+            const auto button = [&](const char* name, uint32_t s) { return Line(kVariablePush, Path({ "Pane", name }, s)); };
+            Lines c{ parts, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@usedparts")),
+                Line(kVariablePush, Path({ "current_type" }, slot + 2)), eval, Line(kStringConst, Text(":")), plus, Local("car", 3), eval, plus, Line(kCall, Word(2)), eval, set, end,
+                parts, eval, Line(kStringConst, Text("")), Line(kBinaryOperator, Text("!=")), {} };
+            const auto put = [&](const std::string& of, const char* what, std::initializer_list<std::string> value) {
+                Add(c, { of, eval, Line(kAttributePush, Text(what)) });
+                c.insert(c.end(), value.begin(), value.end());
+                Add(c, { set, end });
+            };
+            const auto x = [](float v) { return Line(kFloatConst, Word(Bits(v))); };
+            const size_t none = c.size() - 1;
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(1)) });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "text" }, slot + 4)), "text", { parts, eval });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "title" }, slot + 5)), "text", { Local("car_data", 1), eval, Line(kAttributePush, Text("name")), eval });
+            const auto two = [&]() { put(button("Buy", slot + 6), "x", { x(230.f) }); put(button("Parts", slot + 3), "x", { x(350.f) }); };
+            if (about)
+            {
+                Add(c, { button("About", slot + 7), eval, Line(kAttributePush, Text("visible")), eval, {} });
+                const size_t alone = c.size() - 1;
+                put(button("Buy", slot + 6), "x", { x(170.f) });
+                put(button("About", slot + 7), "x", { x(290.f) });
+                put(button("Parts", slot + 3), "x", { x(410.f) });
+                c.push_back({});
+                const size_t done = c.size() - 1;
+                c[alone] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+                two();
+                c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            }
+            else
+                two();
+            c.push_back({});
+            const size_t done = c.size() - 1;
+            c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(0)) });
+            if (about)
+                put(button("About", slot + 7), "x", { x(350.f) });
+            c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            return c;
+        }, 8, true)) // (Description's lines jump to the return when they're done: to these now)
+        return false;
+    // the button's module, in the project's own code before the one of Purchase
+    if (!Find(d, "", "BuyCarDialog", f))
+        return false;
+    std::string buy = Path({ "GTmodeProject", "BuyCarRoot", "Pane", "Buy" }, 0);
+    buy.resize(buy.size() - 4);
+    size_t at = 0;
+    while (at < f.list.size() && !(f.list[at].op == kModuleDefine && !d.compare(f.list[at].operands, buy.size(), buy)))
+        at++;
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
+        Lines c;
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "Parts" }, "onActivate", AboutOpen("Parts", 320));
         return c;
     }, 0);
 }
@@ -1036,39 +1299,25 @@ bool AwdTitle(std::string& d)
             if (main::menu::MUtility::GetFormatString("@awd", cg.getCarLabel()) != "") { Pane::Title::label.text = "AWD Conversion"; }
         })");
 }
-// the Synthesizer's event page says so in its heading, not the borrowed hall's name (EventCourseRoot's onInitialize, after
-// its enterPage call writes the hall's)
-bool SynthTitle(std::string& d)
+// A season of independent events still needs the course picker. The race reloads the project,
+// so restore the list before EventCourseRoot reads its title.
+bool ChampEventsTitle(std::string& d)
 {
     Function f;
-    if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f))
-        return false;
-    // the lists are made when Start is pressed, and a race reloads the project, which forgets them: the way back to this
-    // page after the race would read no title and crash, so they are made again here, first
     if (!InsertText(d, "onInitialize", "piece/event_flyer/ts_", 0, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") {
-            if (!EventData.defined("SynthEvents")) {
-                main::menu::MUtility::GetFormatString("@synth", "cb:log|SynthEvents made again");
-                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
-            }
-        }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
             if (!EventData.defined(main::game.menuRef(1))) {
-                main::menu::MUtility::GetFormatString("@synth", "cb:log|the season's list made again");
                 EventData.defineStatic(main::game.menuRef(1), [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
             }
         })") || !Find(d, "onInitialize", "piece/event_flyer/ts_", f))
         return false;
     const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
     if (at >= f.list.size() || !InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { setPageTitle(context, EventCourseRoot, main::menu::MUtility::GetFormatString("@synth", "cb:title")); })"))
         return false;
-    // and no borrowed Sunday Cup flyer (FG1::flyer, the hall event's picture), hidden at the function's end
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
         return false;
     return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
 }
 // The Championship Builder's prize car, given on GT4's own prize page (PresentRoot). Back from the season's last race, the GT
@@ -1931,10 +2180,35 @@ bool QuickMenu(std::string& d)
     return true;
 }
 
-// The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map, beside the Event Synthesizer's,
-// opens our page: the rounds on the left (a theme fills them, each can be changed), the entry rules and the race settings
-// on the right, every one a drop-down. Start picks the season's rivals and goes to the championship's page, as a hall's
-// OK does; its list is one of ours, EventData::ChampEvents<rounds>, and backing out of its page goes to the map.
+// The Entry action of EventCourseRoot, with the builder as the return page. Each builder
+// installs its own copy so either feature can be switched off independently.
+std::string SynthEntry()
+{
+    return FunctionText("vspecEnter", { "context", "race", "page" }, R"(
+        if (!sureRiding(context)) { return 2; }
+        if (!checkEntryTire(context, race, nil)) { return 2; }
+        if (!sureNoGarageFull(context)) { return 2; }
+        main::sound.play("next");
+        main::game.overwrite_enemy_num = 0;
+        main::game.course_code = "";
+        main::game.race_code = race;
+        main::game.major_menu_project = "gtmode";
+        main::game.major_menu_page = page.name;
+        while (main::game.menuRef() != nil) { main::game.menuPop(); }
+        main::game.menuPush(page.name);
+        main::game.saveMenuStack();
+        if (isChampionship(race)) {
+            exit_menu(context, "championship");
+        } else {
+            main::menu::MUtility::GetFormatString("@synth", "entered");
+            exit_menu(context, "solo_event");
+        }
+        return 2;
+    )");
+}
+
+// The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map.
+// Championships enter directly. Single events keep the picker for choosing an individual round.
 // The page is a whole screen, as GT4's option pages and the co-op lobby are: their backdrop and heading, rounded panes with
 // title bars, the tooltip strip at the bottom, and every choice a drop-down. Its pictures are the option pages' own
 // (RaceRoot.gpb: mUpdateContextPS2__virtual_53.cpp). Every widget the script works is a child of the one "Pane".
@@ -2167,7 +2441,7 @@ bool ChampLayout(std::string& t)
 }
 bool Champ(std::string& d)
 {
-    const Lines page{
+    const Lines page{ SynthEntry(),
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
             car = main::game.garage.riding_car;
@@ -2187,7 +2461,12 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
-            start_page(context, ChampSeasons);
+            if (main::game.isSuspended()) {
+                TopRoot["onStart"](context);
+                start_page(context, TopRoot);
+            } else {
+                start_page(context, ChampSeasons);
+            }
             return 2;
         )"),
         FunctionText("onKeyPress", { "context", "event" }, R"(
@@ -2425,7 +2704,15 @@ bool Champ(std::string& d)
                 return 2;
             }
             why = "-";
-            if (name == "Start") { why = main::menu::MUtility::GetFormatString("@synth", "cb:start"); }
+            if (name == "Start") {
+                if (main::game.isSuspended()) {
+                    if (!openConfirmDialog(context, 1, context.translate(TopRoot, "Do you abandon the race?"))) { return 2; }
+                }
+                why = main::menu::MUtility::GetFormatString("@synth", "cb:start");
+                if (why == "") {
+                    if (main::game.isSuspended()) { main::game.abandonRace(); }
+                }
+            }
             if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
             if (why == "-") { return 0; }
             if (why != "") {
@@ -2434,10 +2721,12 @@ bool Champ(std::string& d)
                 Pane::prize.text = "";
                 return 2;
             }
+            code = main::menu::MUtility::GetFormatString("@synth", "cb:code");
+            if (isChampionship(code)) { return vspecEnter(context, code, ChampMenu); }
             main::sound.play("ok");
             list = main::menu::MUtility::GetFormatString("@synth", "cb:list");
             if (!EventData.defined(list)) {
-                EventData.defineStatic(list, [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
+                EventData.defineStatic(list, [EventData::BeginnerHallEvents[0], EventInfo(code)]);
             }
             while (main::game.menuRef() != nil) { main::game.menuPop(); }
             main::game.menuPush(TopRoot.name);
@@ -2755,14 +3044,35 @@ bool Champ(std::string& d)
             }
         )"))
         return false;
+    // GT Mode normally sends all suspended championships to the map. Only change the
+    // destination for an exit to this builder. On a fresh boot keep the normal map.
+    Function load;
+    if (!Find(now, "onLoad", "makeEntitledPresentListByProject", load))
+        return false;
+    const size_t afterMap = After(now, load, kVariablePush, Path({ "TopRoot" }, 18), kPop);
+    if (afterMap >= load.list.size() || !InsertText(now, "onLoad", "makeEntitledPresentListByProject", afterMap, { { "page", 16 } }, R"(
+        if (main::game.major_menu_page == ChampMenu.name) {
+            page = ChampMenu;
+            main::game.major_menu_page = "";
+        }
+    )"))
+        return false;
+    // Resuming a suspended series normally forces the hall's page, even after loading our stack.
+    Function resume;
+    if (!Find(now, "sureNoSuspended", "loadMenuStack", resume))
+        return false;
+    const size_t afterPage = After(now, resume, kAttributePush, Text("major_menu_page"), kPop);
+    if (afterPage >= resume.list.size() || !InsertText(now, "sureNoSuspended", "loadMenuStack", afterPage, {}, R"(
+        if (main::game.menuRef() == "ChampMenu") { main::game.major_menu_page = ChampMenu.name; }
+    )"))
+        return false;
     d.swap(now);
     return true;
 }
 
 // The Event Synthesizer (src/hal/vspec_synth.cpp): one race of your own making, a page of its own in the Championship Builder's
 // look. On the left the course, as a card with GT4's own picture and logo (changed on GT4's own course screen, or Random), and the
-// car you are in; on the right how the race is run; Start Race in the strip goes to the event's page as a hall's OK does. Its event
-// is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its page comes back here.
+// car you are in. On the right, how the race is run. Start Race enters the generated race directly.
 const ChampRow kSynthRows[] = { { "Laps", "Laps", "Number of laps." },
     { "Level", "Difficulty", "Rival pace." },
     { "Field", "Rivals", "Rivals like your car, or any class." },
@@ -2808,8 +3118,8 @@ bool SynthLayout(std::string& t)
         // the car you are in
         m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
             m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
-                text("cname", 10, 21, lw - 150, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
-                text("xpgot", lw - 200, 21, 190, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
+                text("cname", 10, 21, lw - 170, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
+                text("xpgot", lw - 150, 21, 140, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
         m::Button("Garage", "Garage...", "Change car. Rivals are matched to it.", lx, cy + ch + 106, lw) };
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
@@ -2867,7 +3177,7 @@ bool SynthLayout(std::string& t)
 }
 bool Synth(std::string& d)
 {
-    const Lines page{
+    const Lines page{ SynthEntry(),
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
             car = main::game.garage.riding_car;
@@ -2995,7 +3305,9 @@ bool Synth(std::string& d)
             card["cname"].text = car.short_name;
             card["cname"].adjustScale();
             card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
+            card["spec"].adjustScale();
             card["level"].text = main::menu::MUtility::GetFormatString("@synth", "xp:short");
+            card["level"].adjustScale();
             card["xpgot"].text = main::menu::MUtility::GetFormatString("@synth", "xp:last");
             card["xpgot"].adjustScale();
         )"),
@@ -3043,18 +3355,7 @@ bool Synth(std::string& d)
                 Pane::prize.text = "";
                 return 2;
             }
-            main::sound.play("ok");
-            if (!EventData.defined("SynthEvents")) {
-                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
-            }
-            while (main::game.menuRef() != nil) { main::game.menuPop(); }
-            main::game.menuPush(TopRoot.name);
-            main::game.menuPush("Synthesizer");
-            main::game.menuPush("hall.swf");
-            main::game.menuPush("SynthEvents");
-            main::game.menuPush("0");
-            start_page(context, EventCourseRoot);
-            return 2;
+            return vspecEnter(context, "am_zzsynthx_0001", SynthMenu);
         )") };
     // the map's place, as the halls' are
     const Lines place{
@@ -3080,18 +3381,7 @@ bool Synth(std::string& d)
             return false;
     if (
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
-            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
-        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
-            if (main::game.menuRef(1) == "SynthEvents") {
-                if (menu_mode == 0) {
-                    main::sound.play("cancel");
-                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
-                    main::menu::MUtility::GetFormatString("@synth", "editing|0");
-                    start_page(context, SynthMenu);
-                    return 2;
-                }
-            }
-        )"))
+            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }))
         return false;
     d.swap(now);
     return true;
@@ -3357,6 +3647,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
+    { "projects/gtmode/gtmode.adc", "Rare and Tuned cars with badges at the used car lots", UsedLotTags, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "Rare and Tuned badges at the used car lots, the rows", UsedTagsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
@@ -3385,6 +3677,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom, "descriptions" },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout, "descriptions" },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
+    { "projects/gtmode/gtmode.adc", "A tuned used car's Parts button", UsedLotParts, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "A tuned used car's Parts button, its layout", UsedPartsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
@@ -3406,9 +3700,13 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle, "awd" },
-    { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle, "synth" },
+    { "projects/gtmode/gtmode.adc", "Championship Builder, single events page", ChampEventsTitle, "champ" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
+    { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },
+    { "projects/arcade/US_carlist.adc", "Hidden cars in Arcade", ArcadeHidden, "hidden_cars" },
+    { "projects/arcade/US_carlist.adc", "Vauxhall's cars in Arcade", ArcadeVauxhall, "vauxhall" },
+    { "projects/arcade/US_carlist.adc", "Spec II's cars in Arcade", ArcadeSpecII, "" },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT, "plain_ford_gt" },
     { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden, "hidden_cars" },
     { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall, "vauxhall" },
@@ -3441,9 +3739,16 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         {
             Put(showroom, p);
             g_sheet = true;
-            files.push_back({ kShowroomPack, Pack(showroom) });
             break;
         }
+    if (hal::VspecFeature("random_lots") && !showroom.empty())
+    {
+        const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);
+        if (!icon.empty())
+            Put(showroom, { kPartsPicture, mods::MakePicture(icon, icon.w, icon.h, 256) }), g_partsPicture = true;
+    }
+    if (g_sheet || g_partsPicture)
+        files.push_back({ kShowroomPack, Pack(showroom) });
     if (!g_sheet)
         Log("vspec: the showrooms' Description button goes without its picture");
     if (VspecFeature("title_logo"))
@@ -3575,14 +3880,25 @@ bool hal::VspecFile(const char* path, std::string& text)
             return *p.feature && !VspecFeature(p.feature) ? std::string(p.feature) + " is off" : SkipPatch(p.what) ? "GT4_VSPEC_SKIP" : ""; // (tests: names
         }); // or parts of names split by |: leave out the changes whose names have one in)
     const char* used = path ? strstr(path, "usedcar/") : nullptr;
-    if (used && VspecOn() && VspecFeature("used_cars") && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
+    if (used && VspecOn() && (VspecFeature("used_cars") || VspecFeature("random_lots")) && (used == path || used[-1] == '/') && strlen(used) == 23 && !strncmp(used + 8, "US_used", 7) && !strcmp(used + 19, ".adc"))
     {
-        const unsigned week = strtoul(used + 15, nullptr, 10);
+        unsigned week = strtoul(used + 15, nullptr, 10);
         const std::vector<uint8_t> d = DiscVolumeFile(used);
         text.assign(d.begin(), d.end());
-        int swapped = 0;
-        changed = !text.empty() && UsedCars(text, week, swapped);
-        Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        if (const uint32_t salt = hal::UsedLotsSalt())
+        {
+            // the file is the week's of the hundred: past the hundredth week, the true one
+            if (const int real = gt4_used_week(); real >= 0 && unsigned(real) % 100 == week)
+                week = unsigned(real);
+            changed = !text.empty() && RandomUsedCars(text, week, salt);
+            Log("used lots: week %u: %s", week, changed ? "drawn" : "the list is not as expected, left as GT4's");
+        }
+        else if (VspecFeature("used_cars"))
+        {
+            int swapped = 0;
+            changed = !text.empty() && UsedCars(text, week, swapped);
+            Log("vspec: used cars, week %u: %s%d of our own", week, changed ? "" : "the list is not as expected, ", swapped);
+        }
     }
     if (events)
     {

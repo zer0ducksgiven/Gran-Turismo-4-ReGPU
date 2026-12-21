@@ -551,6 +551,8 @@ extern "C" int GT4_GAME_ABI gt4_modevent_gone(const char* code)
 {
     if (!code || strnlen(code, 6) < 6 || memcmp(code + 2, "_zz", 3))
         return 0;
+    if (hal::ChampCanResume(code))
+        return 0;
     for (const hal::ModEventList& l : g_lists)
         for (const std::string& c : l.codes)
             if (c == code)

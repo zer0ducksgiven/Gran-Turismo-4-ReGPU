@@ -153,6 +153,9 @@ struct Settings
     // render scale (src/hal/hud_art.h), not upscaled; GT4_SHARP_HUD overrides it. (0.4.7's sharp_hud and 0.4.8's
     // sharp_hud_preview, from before it was finished, are no longer read.)
     bool sharpHud = true;
+    // debug_panel = true: F8 opens a testing panel over the game (money, days, used car lots; src/hal/debug_panel.cpp);
+    // GT4_DEBUG_PANEL=1 does the same
+    bool debugPanel = false;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
     // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens
@@ -271,6 +274,7 @@ struct Settings
 
 Settings& GetSettings();
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
+Settings ReadMemorySettings(const std::filesystem::path& ini);
 void LoadSettings(const std::filesystem::path& ini);
 const std::filesystem::path& SettingsPath(); // that gt4.ini
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)

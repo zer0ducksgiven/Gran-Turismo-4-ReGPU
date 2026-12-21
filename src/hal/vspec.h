@@ -71,6 +71,7 @@ int SynthStartType();
 // The Championship Builder (src/hal/vspec_champ.cpp): its championships among the mod events' (with Vspec on), their rows as the
 // game copies them, the season's rivals (as SynthPool), its start type (as SynthStartType), and its page's questions ("cb:...")
 void ChampStart();
+bool ChampCanResume(const char* code);
 bool ChampRow(uint32_t key, void* row);
 int ChampPool(uint32_t key, void* to);
 int ChampStartType();

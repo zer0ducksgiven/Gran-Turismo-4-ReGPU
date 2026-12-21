@@ -337,6 +337,66 @@ class TestNewWeek(Page):
         self.lot()  # (said once)
 
 
+class TestRandomLots(Page):
+    """Z-tune's random used car lots on the one page: badges, the same price on a car's own page, its parts, and they come with it."""
+
+    def badged(self, word):
+        """The cards that wear a badge: their widgets' names."""
+        ui = self.s.ui()
+        badge = {t["parent"] for t in ui["words"] if t["words"].strip() == word}
+        cards = [w for w in ui["widgets"] if re.fullmatch(r"Card\d", w.get("text") or "")]
+        at = [w for w in ui["widgets"] if w.get("addr") in badge]
+        return [c["text"] for b in at for c in cards if 0 <= b["x"] - c["x"] < c["w"] and 0 <= b["y"] - c["y"] < c["h"]]
+
+    def test_it(self):
+        s = self.s
+        self.lot()
+        self.assertTrue(s.logged("used lots: week"))
+        everything = self.number()[1]
+        self.assertGreater(everything, 60)
+        found = {}
+        for _ in range(everything // 6 + 2):
+            for word in ("RARE", "TUNED"):
+                if word not in found and self.badged(word):
+                    found[word] = len(found)
+                    s.screenshot(word.lower())
+            if "TUNED" in found:
+                break
+            self.keys("r1", settle=0.5)
+        self.assertIn("TUNED", found)
+        want = self.badged("TUNED")[0]
+        for k in ("up", "up", "left", "right", "down", "left", "down", "right"):
+            if s.focus(s.ui()) == want:
+                break
+            self.keys(k, settle=0.4)
+            if want not in self.badged("TUNED"):  # (the rows went on)
+                want = self.badged("TUNED")[0]
+        self.assertEqual(s.focus(s.ui()), want)
+        self.assertIn("Tuned", s.tip())
+        car, price = self.at(), dict(self.cards())[want]["Price"]
+        s.press("cross", settle=1.0)
+        s.wait_page("BuyCarRoot", focus="Buy", timeout=20)
+        s.look(0.5)
+        s.screenshot("tuned_car")
+        self.assertIn(re.sub(r"\D", "", price), [re.sub(r"\D", "", t["words"]) for t in s.ui()["words"]])
+        s.move_focus_to("Parts")
+        s.press("cross", settle=1.0)
+        s.look(0.4)
+        s.screenshot("parts")
+        self.assertIn("Tuned:", " ".join(t["words"] for t in s.ui()["words"]))
+        s.press("triangle", settle=0.8)
+        s.move_focus_to("Buy")
+        self.buy()
+        s.wait_page("UsedCarRoot", timeout=30)
+        s.look(0.8)
+        self.assertEqual(self.at(), car)
+        self.assertIn("SoldOut", dict(self.cards())[s.focus(s.ui())])
+        kept = int(re.search(r"with (\d+) parts", s.logged("used lots: bought into")[-1])[1])
+        built = int(re.search(r"with its (\d+) parts", s.logged("used lots: garage slot")[-1])[1])
+        self.assertEqual(kept, built)
+        self.assertGreater(kept, 0)
+
+
 class TestDealerOff(Page):
     """With its features off the pages are GT4's own."""
     ini = ("rygar = true", "rygar_off = qualifying,start_types,penalties,disqualification,weather,dealer")

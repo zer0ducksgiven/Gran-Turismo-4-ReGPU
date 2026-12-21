@@ -385,6 +385,8 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   paint, six at a time (settled by a prototype: 2.5 ms of GPU time). The focused one turns.
 - A purchase made for an event goes back to it, in the new car.
 - Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
+- Z-tune's random lots (`random_lots`, 0.9.6): the page shows their cars, with the **RARE** and **TUNED** badges on the cards and
+  in the line at the bottom. A tuned car keeps its price and parts from the card to its own page and the garage.
 - The event page's buttons (Garage from Z-tune, Buy Used from here) become one shared row that both register with.
 
 ### 5.8 Weather and night (XL)

@@ -228,7 +228,9 @@ and your own GT4 save.
 
 - **Every feature its own switch:** 56 of them, so you keep the changes you like and leave the rest.
 - **Its own events and seasons:** the Event Synthesizer, the Championship Builder (seasons of your own, saved) and
-  randomizers run by a seed you can share.
+  randomizers run by a seed you can share. Start Race and New Season take you straight to the race menu.
+  Exit returns to the builder. The Event Synthesizer shows the first-place payout even on Random. Press Random
+  again to draw a new course. A season of single events still lets you choose which round to enter.
 - **Native on PC:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
 - **Spec II's content, if you have it:** add Spec II's new cars, Circuit Valencia, its events and its engine sounds,
   read from a Spec II disc image of your own while the game runs. Z-tune is complete without it.

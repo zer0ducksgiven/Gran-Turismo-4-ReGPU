@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include "host/log.h"
+#include "host/settings.h"
 
 // The 64-bit build maps it the same way: the game side keeps 4-byte pointers (docs/X64.md).
 
@@ -31,7 +32,7 @@ struct View
 // the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
 // (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
 // game process through GT4_GUEST_RAM_MB.
-std::string IniEarly(const char* key) // gt4.ini's value, before the settings are read ("": not there)
+Settings MemorySettings()
 {
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
@@ -40,43 +41,19 @@ std::string IniEarly(const char* key) // gt4.ini's value, before the settings ar
         if (wchar_t* slash = wcsrchr(path, L'\\'))
             wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"gt4.ini");
     }
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return {};
-    char text[16384];
-    DWORD got = 0;
-    ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
-    CloseHandle(f);
-    text[got] = 0;
-    std::string value;
-    for (char* line = strtok(text, "\r\n"); line; line = strtok(nullptr, "\r\n"))
-    {
-        while (*line == ' ' || *line == '\t')
-            line++;
-        const size_t n = strlen(key);
-        if (!strncmp(line, key, n) && (line[n] == ' ' || line[n] == '\t' || line[n] == '='))
-            if (const char* eq = strchr(line, '='))
-                value = eq + 1 + strspn(eq + 1, " \t"); // (the last line of a key counts, as in settings.cpp)
-    }
-    return value;
-}
-uint32_t GridCarsEarly()
-{
+    Settings settings = ReadMemorySettings(path);
     char buf[32];
     if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
-        return strtoul(buf, nullptr, 10);
-    const std::string cars = IniEarly("grid_cars");
-    return cars.empty() ? 6 : strtoul(cars.c_str(), nullptr, 10);
+        settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 64u);
+    if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", buf, sizeof(buf)); n && n < 8)
+        settings.vspec = buf[0] != '0';
+    if (const DWORD n = GetEnvironmentVariableA("GT4_RYGAR", buf, sizeof(buf)); n && n < 8)
+        settings.rygar = buf[0] == '1' || buf[0] == 't' || buf[0] == 'y' || !strncmp(buf, "on", 2);
+    return settings;
 }
 // Rygar Edition's used car dealer (src/hal/rygar/dealer.cpp) shows six cars at once: their models, and the longer display
 // lists (func_001077F8.cpp). Its Circuit Experience adds its gates' models to a course (circuit.cpp)
-bool RygarRoomEarly()
-{
-    char on[8] = "";
-    const std::string rygar = GetEnvironmentVariableA("GT4_RYGAR", on, sizeof on) ? on : IniEarly("rygar");
-    const bool wanted = rygar.empty() || rygar.starts_with("true") || rygar.starts_with("1") || rygar.starts_with("yes") || rygar.starts_with("on"); // (on without a line)
-    return wanted && (IniEarly("rygar_off").find("dealer") == std::string::npos || IniEarly("rygar_off").find("circuit") == std::string::npos);
-}
+bool RygarRoom(const Settings& s) { return s.rygar && (s.rygarOff.find("dealer") == std::string::npos || s.rygarOff.find("circuit") == std::string::npos); }
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
 // a place as big as the biggest (gt4_car_room, mod_cars.cpp).
@@ -141,12 +118,19 @@ uint32_t GuestRamSizeInit()
     }
     else
     {
-        const uint32_t cars = std::clamp(GridCarsEarly(), 6u, 64u);
+        const Settings settings = MemorySettings();
+        const uint32_t cars = settings.gridCars;
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
-        if (RygarRoomEarly())
+#if !GT4_SPECII
+        // Some races fill the PS2's heap almost to the last byte (Laguna Seca with six cars leaves under
+        // 1 MB), so a little the menus still hold when a race loads hangs the load for good (issue 96).
+        // 16 MB more costs nothing and the game never minds where its blocks are.
+        more = std::max(more, 16u);
+        if (RygarRoom(settings))
             more += 16;
+#endif
         mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
     if (mb < 32 || mb > 192)

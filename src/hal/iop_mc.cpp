@@ -67,7 +67,7 @@ fs::path Root()
 }
 
 // What the port and its mods keep beside the saves, which the game is not shown
-bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::rygar::kKeptFile || name == "xp.ini"; }
+bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini"; }
 
 // The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file
 // takes its size in whole clusters, each directory a cluster per two entries ("." and ".." too);

@@ -2105,9 +2105,15 @@ extern "C" int GT4_GAME_ABI gt4_vspec_table(const char* path, const void* data, 
     {
         const auto names = s.names.find(table);
         Names had;
-        if (names == s.names.end() || names->second.empty() || !ReadNames(d, size_t(size), had) || had.size() == names->second.size())
+        if (names == s.names.end() || names->second.empty() || !ReadNames(d, size_t(size), had))
             return 0;
-        g_result = WriteNames(names->second, d);
+        // the names the game was given are the disc's and a mod's new cars': ours start from the disc's alone, so a mod's are kept
+        Names all = names->second;
+        for (const auto& n : had)
+            all.emplace(n.first, n.second);
+        if (all.size() == had.size())
+            return 0;
+        g_result = WriteNames(all, d);
         return int(g_result.size());
     }
     Table t;

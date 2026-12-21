@@ -47,6 +47,12 @@ std::string Mark(const char* name, const std::string& rect, const char* picture)
 {
     return Node("ImageFace", Box(name, rect, "visible digit {0}\nimage_path string {\"image/rygar/" + std::string(picture) + ".png\"}\n"));
 }
+// Z-tune's badges for its random lots (UsedTagsLayout in vspec_script.cpp), in a card's size
+std::string Badge(const char* name, const char* word, const std::string& colour, int x)
+{
+    return Node("Composite", Box(name, N(x) + " 80 50 14", "visible digit {0}\n" + Children({ Plain("edge", "0 0 50 14", colour), Plain("fill", "1 1 48 12", Rgba(255, 250, 240, 235)),
+        Words("label", "0 0 50 14", colour, "hb_24", "4", "0.5", {}, word) })));
+}
 // a card: the paint, the car, its name and price, and what it is
 std::string Card(int c, const std::string& face)
 {
@@ -63,6 +69,8 @@ std::string Card(int c, const std::string& face)
         in.push_back(Words(("Spec" + N(i)).c_str(), "158 " + N(30 + i * 16) + " 104 16", ink, "hm_16", "3", "0.8"));
     in.push_back(Mark("Best", "14 26 24 24", "best"));
     in.push_back(Mark("Owned", "260 74 22 22", "owned"));
+    in.push_back(Badge("Rare", "RARE", Rgba(150, 20, 20, 255), 14));
+    in.push_back(Badge("Tuned", "TUNED", Rgba(230, 120, 0, 255), 67));
     in.push_back(Words("SoldOut", "14 40 136 40", Rgba(230, 134, 0, 255), "hb_24", "4", "1", "visible digit {0}\nrotate digit {-12}\nshadow digit {2}\nshadow_color RGBA {0 0 0 191}\nkey string {\"SOLDOUT\"}\n"));
     return Node("Composite", Box(("Card" + N(c)).c_str(), N(kColumn[c % 2]) + " " + N(kTop + c / 2 * kStep) + " " + N(kCardW) + " " + N(kCardH),
         "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {4}\n" + Children(in)));
@@ -144,7 +152,8 @@ const char kOpen[] = R"~(
             train = cg.getDTrainType();
             if (train == nil) { train = "--"; }
             DEALER("car|" + (i + id_offset).toString() + "|" + label + "|" + cg.getUsedPrice().toString() + "|" + cg.getCurrentPower().toString() + "|" + cg.getCurrentWeight().toString() +
-                "|" + main::menu::MCarData::GetModelYear(label).toString() + "|" + train + "|" + main::menu::MCarData::GetCountry(label) + "|" + main::menu::MCarData::GetTuner(label) + "|" + sold + "|" + fits);
+                "|" + main::menu::MCarData::GetModelYear(label).toString() + "|" + train + "|" + main::menu::MCarData::GetCountry(label) + "|" + main::menu::MCarData::GetTuner(label) + "|" + sold + "|" + fits +
+                "|" + main::menu::MUtility::GetFormatString("@usedrare", label) + "|" + main::menu::MUtility::GetFormatString("@usedtuned", label));
             all.push(cg);
             ids.push(i + id_offset);
             i = i + 1;
@@ -234,6 +243,8 @@ const char kShow[] = R"~(
                 card["Spec3"].adjustScale();
                 card["SoldOut"].visible = DEALER("is|sold|" + c) == "1";
                 card["Owned"].visible = DEALER("is|owned|" + c) == "1";
+                card["Rare"].visible = DEALER("is|rare|" + c) == "1";
+                card["Tuned"].visible = DEALER("is|tuned|" + c) == "1";
             }
             card["Best"].visible = DEALER("is|best|" + c) == "1";
             paint = UsedCarRoot::rygarCars[i].getColorName(UsedCarRoot::rygarCars[i].getColorIndex());
@@ -440,7 +451,7 @@ std::string hal::rygar::DealerText(const char* what)
             break;
         at = bar;
     }
-    w.resize(std::max<size_t>(w.size(), 13));
+    w.resize(std::max<size_t>(w.size(), 14));
     DealerList& l = g.list;
     const auto number = [&](size_t i) { return atoi(w[i].c_str()); };
     const auto menu = [&](const std::string& name) { int i = 0; while (i < 4 && name != kMenus[i].name) i++; return i; };
@@ -460,7 +471,7 @@ std::string hal::rygar::DealerText(const char* what)
     else if (q == "owned")
         g.owned.insert(w[1]);
     else if (q == "car")
-        l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0 });
+        l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0, w[12] == "1", w[13] == "1" });
     else if (q == "refresh")
         l.Refresh();
     else if (q == "options" || q == "option" || q == "value" || q == "chosen" || q == "choose")
@@ -503,7 +514,7 @@ std::string hal::rygar::DealerText(const char* what)
     {
         const int car = l.CarOf(number(2));
         const DealerList::Car* c = l.At(car);
-        return c && (w[1] == "sold" ? c->sold : w[1] == "owned" ? c->owned : l.Best(car)) ? "1" : "0";
+        return c && (w[1] == "sold" ? c->sold : w[1] == "owned" ? c->owned : w[1] == "rare" ? c->rare : w[1] == "tuned" ? c->tuned : l.Best(car)) ? "1" : "0";
     }
     else if (q == "tip") // the car's name, its paint, and what its marks say
     {
@@ -512,6 +523,8 @@ std::string hal::rygar::DealerText(const char* what)
         std::string s = w[2] + (w[3].empty() || w[3] == "-" ? "" : " - " + w[3]);
         if (c)
             s += c->sold ? Say("dealer.tip.sold") : l.Best(car) ? Say("dealer.tip.best") : c->owned ? Say("dealer.tip.owned") : "";
+        if (c && !c->sold)
+            s += std::string(c->rare ? Say("dealer.tip.rare") : "") + (c->tuned ? Say("dealer.tip.tuned") : "");
         return s;
     }
     else if (q == "bar")

@@ -105,6 +105,8 @@ inline constexpr Said kTexts[] = {
     { "dealer.none.event", { "None of this week's used cars can enter this event." } },
     { "dealer.tip.best", { ".  Best power to weight for its price" } },
     { "dealer.tip.owned", { ".  In your garage" } },
+    { "dealer.tip.rare", { ".  A rare find" } },
+    { "dealer.tip.tuned", { ".  Tuned: its own page lists the parts" } },
     { "dealer.tip.sold", { ".  Sold" } },
     // the event's page (event_page.cpp)
     { "buy.used", { "Buy Used" } },

@@ -1,5 +1,6 @@
-#include "hal/game_abi.h"
 #include "presenter.h"
+#include "hal/debug_panel.h"
+#include "hal/game_abi.h"
 
 #include <algorithm>
 #include <atomic>
@@ -604,6 +605,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Log("settings: sharp textures %s (F6)", GetSettings().sharpTextures ? "on" : "off");
             SaveSharpTextures();
         }
+        if (wp == VK_F8 && !(lp & (1 << 30)) && hal::DebugPanelEnabled()) // the debug panel (debug_panel = true in gt4.ini)
+        {
+            hal::DebugPanelToggle();
+            return 0;
+        }
         if (wp == VK_F9 && !(lp & (1 << 30))) // (not a repeat)
         {
             g_captures++;
@@ -628,6 +634,17 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && hal::DebugPanelOpen())
+        {
+            POINT pt{};
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            if (hal::DebugPanelHit(pt.x, pt.y, int(g_p.width), int(g_p.height)))
+            {
+                SetCursor(LoadCursorW(nullptr, IDC_ARROW)); // the debug panel takes the Windows arrow
+                return TRUE;
+            }
+        }
         if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
         {
             SetCursor(nullptr); // the game draws its own arrow
@@ -645,6 +662,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
+        if (msg == WM_LBUTTONDOWN && hal::DebugPanelClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), int(g_p.width), int(g_p.height)))
+        {
+            g_swallowLeft = true; // a click on the debug panel is not the game's
+            return 0;
+        }
         SetCapture(hwnd);
         if (msg == WM_LBUTTONDOWN && !g_mouseMode)
         {
