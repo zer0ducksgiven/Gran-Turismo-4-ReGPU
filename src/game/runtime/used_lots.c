@@ -113,7 +113,7 @@ static UsedNote *used_find(void *car)
 
 /* A tuned car's premium, by what the parts do for this car rather than what they cost at a shop (where a big turbo on a
  * cheap car cost more than the car): half its power gain in percent plus 3 % a part, of the car's own price, at most
- * 30 %; and never more than a fifth of the parts' shop price (n->add), so a tuned car is always cheaper than buying the
+ * 90 % (a fully built car near double); and never more than a fifth of the parts' shop price (n->add), so a tuned car is always cheaper than buying the
  * parts. */
 static s64 used_premium(UsedNote *n, s64 price, s32 *pm_out)
 {
@@ -124,8 +124,8 @@ static s64 used_premium(UsedNote *n, s64 price, s32 *pm_out)
     if (n->ps0 > 0.0f && n->ps1 > n->ps0)
         gain = (s32)((n->ps1 / n->ps0 - 1.0f) * 1000.0f); /* per mille */
     pm = gain / 2 + 30 * n->tuned;
-    if (pm > 300)
-        pm = 300;
+    if (pm > 900)
+        pm = 900;
     premium = price * pm / 1000;
     if (premium > n->add)
         premium = n->add;

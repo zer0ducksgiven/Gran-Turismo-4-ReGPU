@@ -27,7 +27,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
   - Body: weight reduction, body rigidity. (No wings: GT4 has no wing part to fit.)
 - Never tyres (event rules), and no maintenance-only "upgrades".
 - Only parts the car can really take: GT4's own parts tables decide what each car can have.
-- **Premium:** a share of the car's own price by what the parts do for it: half its power gain in percent plus 3% a part, at most 30%, and never more than a fifth of the parts' shop price, so a tuned car is always a better deal than fitting the parts yourself. (Until 2026-12-21 it was a fifth of the parts' price, which made cheap cars with a big turbo cost more than they were worth.)
+- **Premium:** a share of the car's own price by what the parts do for it: half its power gain in percent plus 3% a part, at most 90% (30% until a user balance pass the same day), and never more than a fifth of the parts' shop price, so a tuned car is always a better deal than fitting the parts yourself. (Until 2026-12-21 it was a fifth of the parts' price, which made cheap cars with a big turbo cost more than they were worth.)
 - **Shown before buying:** an orange **TUNED** badge in the car's row of the list (a red **RARE** one for rare cars), and a **Parts** button by Purchase and Description on the car's page, which opens GT4's own message window with the car's power and weight, stock and tuned, then its parts, one a line.
 
 ## How it works
