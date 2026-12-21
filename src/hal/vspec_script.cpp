@@ -2949,7 +2949,12 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
-            start_page(context, ChampSeasons);
+            if (main::game.isSuspended()) {
+                TopRoot["onStart"](context);
+                start_page(context, TopRoot);
+            } else {
+                start_page(context, ChampSeasons);
+            }
             return 2;
         )"),
         FunctionText("onKeyPress", { "context", "event" }, R"(
@@ -3187,7 +3192,15 @@ bool Champ(std::string& d)
                 return 2;
             }
             why = "-";
-            if (name == "Start") { why = main::menu::MUtility::GetFormatString("@synth", "cb:start"); }
+            if (name == "Start") {
+                if (main::game.isSuspended()) {
+                    if (!openConfirmDialog(context, 1, context.translate(TopRoot, "Do you abandon the race?"))) { return 2; }
+                }
+                why = main::menu::MUtility::GetFormatString("@synth", "cb:start");
+                if (why == "") {
+                    if (main::game.isSuspended()) { main::game.abandonRace(); }
+                }
+            }
             if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
             if (why == "-") { return 0; }
             if (why != "") {
@@ -3518,6 +3531,19 @@ bool Champ(std::string& d)
                 }
             }
         )"))
+        return false;
+    // GT Mode normally sends all suspended championships to the map. Only change the
+    // destination for an exit to this builder. On a fresh boot keep the normal map.
+    Function load;
+    if (!Find(now, "onLoad", "makeEntitledPresentListByProject", load))
+        return false;
+    const size_t afterMap = After(now, load, kVariablePush, Path({ "TopRoot" }, 18), kPop);
+    if (afterMap >= load.list.size() || !InsertText(now, "onLoad", "makeEntitledPresentListByProject", afterMap, { { "page", 16 } }, R"(
+        if (main::game.major_menu_page == ChampMenu.name) {
+            page = ChampMenu;
+            main::game.major_menu_page = "";
+        }
+    )"))
         return false;
     // Resuming a suspended series normally forces the hall's page, even after loading our stack.
     Function resume;
