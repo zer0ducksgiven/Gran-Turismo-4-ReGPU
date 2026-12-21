@@ -6,6 +6,8 @@ game picks to match your car. Agreed with the user in an interview on 2026-12-18
 ## Where it lives
 
 - Its own icon on the World Map, next to the Event Synthesizer at the top right, opening its own full page.
+  The icon is a gold trophy (the Synthesizer's a mixing desk), 3D models of ours by tools/map_models.py; without them, the
+  game's halls. To add one: a function there, a `MapIcon` and a `MapFace` in src/hal/vspec_script.cpp.
 - Built from the game's own windows and pictures (the Synthesizer's popup pieces and drop-downs), never hand-drawn UI.
 - The co-op lobby is the model for the page's layout: a list on one side, settings on the other.
 
