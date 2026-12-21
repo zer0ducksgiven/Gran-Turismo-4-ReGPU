@@ -14,6 +14,7 @@
 #include "hal/rygar/features.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/texts.h"
+#include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
 #include "host/log.h"
@@ -122,6 +123,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Buy Used on an event's page", hal::rygar::BuyUsedScript, "dealer" },
     { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
     { "projects/gtmode/gtmode.adc", "An event's rules on its page", hal::rygar::EventRulesScript, "" },
+    { "projects/gtmode/gtmode.adc", "Tips as an event is entered and left", hal::rygar::TipsScript, "" },
     { "projects/gtmode/gtmode.mproject", "The Circuit Experience, its pages", hal::rygar::CircuitLayout, "circuit" },
     { "projects/gtmode/gtmode.adc", "The Circuit Experience", hal::rygar::CircuitScript, "circuit" },
     { "projects/quick-license/quick-license.adc", "The Circuit Experience, the menu before a run", hal::rygar::TrialMenuScript, "circuit" },
@@ -152,6 +154,8 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
         return hal::GameString(hal::rygar::DealerText(what + 7).c_str());
     if (what && !strncmp(what, "circuit|", 8))
         return hal::GameString(hal::rygar::CircuitText(what + 8).c_str());
+    if (what && !strncmp(what, "tip|", 4))
+        return hal::GameString(hal::rygar::TipText(what + 4).c_str());
     if (what && !strncmp(what, "rules|", 6))
         return hal::GameString(hal::rygar::EventRulesText(what + 6).c_str());
     char b[160] = "";

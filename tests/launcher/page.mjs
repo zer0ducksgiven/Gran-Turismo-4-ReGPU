@@ -106,6 +106,10 @@ try {
   await js(`document.getElementById("module-defaults").click()`); await wait(400)
   same(await js(`return test.settings.rygarOff`), "", "restore defaults")
 
+  await js(`document.getElementById("module-tips").click()`); await wait(400)
+  await js(`document.getElementById("module-defaults").click()`); await wait(400)
+  same(await js(`return [test.settings.rygarValues, document.getElementById("module-preset").value, document.getElementById("module-tips").textContent]`), [{ tips_reset: "1" }, "full", "Tips will show again"], "reset tips: kept by the defaults, no preset of the player's")
+
   // what the game said, and what is overridden
   await js(`test.status = { rygar: { on: true, notApplied: { payouts: "the menu is not GT4's" } } }; test.settings.startType = "standing"; await refresh()`); await wait(100)
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => [n.dataset.note, n.classList.contains("bad")])`), [["start_types", false], ["payouts", true]], "the notes")

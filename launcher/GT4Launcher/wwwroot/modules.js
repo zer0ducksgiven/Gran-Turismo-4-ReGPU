@@ -31,7 +31,7 @@ function builtIn(def) {
   const set = state.settings, id = def.id
   const said = ((state.moduleStatus || {})[id] || {}).notApplied || {}
   return {
-    ...def, presets: { rules: { name: "Rules only", groups: ["Race weekend", "Rules", "Economy"] } }, on: set[id], off: new Set((set[id + "Off"] || "").split(",").filter(Boolean)), values: set[id + "Values"] || {},
+    ...def, tips: true, presets: { rules: { name: "Rules only", groups: ["Race weekend", "Rules", "Economy"] } }, on: set[id], off: new Set((set[id + "Off"] || "").split(",").filter(Boolean)), values: set[id + "Values"] || {},
     note: (f) => {
       if (said[f.key]) return ["Not applied the last time: " + said[f.key], true]
       if (f.key === "start_types" && set.startType !== "original") return [`Overridden: the start type is set to ${set.startType} (Enhancements)`, false]
@@ -43,6 +43,9 @@ function builtIn(def) {
     }),
   }
 }
+// "Reset tips": the game shows its one-time tips again when this number is another one (src/hal/rygar/tips.cpp)
+const TIPS = "tips_reset"
+const tipsKept = (m) => m.values[TIPS] ? { [TIPS]: m.values[TIPS] } : {}
 function moduleCard(m) {
   const it = el("div", "item" + (m.on ? "" : " off"))
   const main = el("div", "main")
@@ -71,6 +74,7 @@ function moduleOpen(source) {
   modulePage = source
   $("module-modal").hidden = false
   $("module-rows").replaceChildren()
+  $("module-tips").textContent = "Reset tips"
   moduleRender()
   $("module-rows").scrollTop = 0
 }
@@ -81,7 +85,7 @@ const modulePresets = (m) => {
   return [["full", "Full edition", []], ...Object.entries(groups).map(([key, p]) => [key, p.name, m.features.filter((f) => !p.groups.includes(f.group)).map((f) => f.key)]).filter(([, , off]) => off.length)]
 }
 function modulePreset(m) {
-  if (Object.keys(m.values).length) return "custom"
+  if (Object.keys(m.values).some((k) => k !== TIPS)) return "custom"
   const off = m.features.map((f) => f.key).filter((k) => m.off.has(k))
   const p = modulePresets(m).find(([, , keys]) => keys.length === off.length && keys.every((k) => off.includes(k)))
   return p ? p[0] : "custom"
@@ -154,6 +158,7 @@ function moduleRender() {
   $("module-preset").value = preset
   $("module-preset").disabled = !m.on
   $("module-preset").querySelector("[value=custom]").hidden = preset !== "custom"
+  $("module-tips").hidden = !m.tips
   $("module-defaults").disabled = !m.on || preset === "full"
   $("module-off").hidden = m.on
   for (const f of m.features) {
@@ -178,8 +183,13 @@ function moduleRender() {
 $("module-on").onclick = () => { const m = modulePage(); m.change({ on: !m.on }) }
 $("module-preset").onchange = (e) => {
   const m = modulePage(), p = modulePresets(m).find(([key]) => key === e.target.value)
-  if (p) m.change({ off: new Set(p[2]), values: {} })
+  if (p) m.change({ off: new Set(p[2]), values: tipsKept(m) })
 }
-$("module-defaults").onclick = () => modulePage().change({ off: new Set(), values: {} })
+$("module-defaults").onclick = () => { const m = modulePage(); m.change({ off: new Set(), values: tipsKept(m) }) }
+$("module-tips").onclick = () => {
+  const m = modulePage()
+  m.change({ values: { ...m.values, [TIPS]: String((+m.values[TIPS] || 0) + 1) } })
+  $("module-tips").textContent = "Tips will show again"
+}
 $("module-close").onclick = moduleClose
 $("module-modal").onclick = (e) => { if (e.target === $("module-modal")) moduleClose() }

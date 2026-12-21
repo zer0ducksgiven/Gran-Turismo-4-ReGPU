@@ -10,7 +10,7 @@ const MODULES = [
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
       {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page.", "when": "start"},
       {"key": "circuit", "group": "Circuit Experience", "name": "Circuit Experience", "about": "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "when": "start"},
-      {"key": "weather", "group": "Weather and night", "name": "Weather and time of day", "about": "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "when": "race"},
+      {"key": "weather", "group": "Weather and night", "name": "Weather and time of day", "about": "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "when": "start"},
     ],
     "options": [
       {"key": "penalty_s", "feature": "penalties", "name": "Length", "about": "How long a penalty lasts.", "unit": "s", "least": 1, "most": 10, "step": 1, "normal": 5},

@@ -9,5 +9,6 @@ bool EventRulesLayout(std::string& t);
 bool EventRulesScript(std::string& d);
 bool BuyUsedLayout(std::string& t);
 bool BuyUsedScript(std::string& d);
+const std::string& EventLookedAt(); // the first race of the event whose window was opened last
 std::string EventRulesText(const char* what); // what the page asks (GetFormatString("@rygar", "rules|..."))
 }

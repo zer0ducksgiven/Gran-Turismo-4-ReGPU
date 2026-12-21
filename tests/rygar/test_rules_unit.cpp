@@ -7,11 +7,19 @@
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/storm_sound.h"
+#include "hal/rygar/circuit_data.h"
+#include "hal/rygar/circuit_gates.h"
+#include "hal/rygar/circuit_hall.h"
+#include "hal/rygar/circuit_record.h"
+#include "hal/rygar/cup_model.h"
+#include "hal/rygar/gadgets.h"
 #include "hal/rygar/scope.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <set>
 
 static int g_bad = 0, g_done = 0;
@@ -554,11 +562,207 @@ static void Dealer()
     }
 }
 
+// ---- the Circuit Experience
+static void Circuits() // the table made from the author's data and the disc
+{
+    using namespace hal::rygar;
+    SAME(std::size(kCircuits), 49);
+    std::set<int> codes, ids;
+    int open = 0;
+    size_t next = 0;
+    for (const Circuit& c : kCircuits)
+    {
+        CHECK(ids.insert(c.id).second && c.id < 100 && c.licence <= 4 && c.sectors >= 2 && c.sectors <= 12 && c.own < 60);
+        SAME(c.first, next);
+        float at = 0;
+        for (size_t i = c.first; i <= size_t(c.first) + c.sectors; i++, next++)
+        {
+            const Trial& t = kTrials[i];
+            CHECK(codes.insert(t.code).second && t.code == c.id * 100 + int(i - c.first) + 1 && &kCircuits[t.circuit] == &c);
+            CHECK(t.full == (i == size_t(c.first) + c.sectors) && t.goal - t.start > 100);
+            if (t.full)
+                CHECK(t.start == 0 && t.goal == c.length);
+            else // a sector starts where the one before it ended
+                CHECK(t.start == at), at = t.goal;
+            if (c.open)
+                CHECK(t.times[1] > 5000 && t.times[1] < t.times[2] && t.times[2] < t.times[3] && (t.full ? t.times[0] && t.times[0] < t.times[1] : !t.times[0]));
+            else
+                CHECK(!t.times[0] && !t.times[1] && !t.times[2] && !t.times[3]);
+            const float speed = t.times[1] ? (t.goal - t.start) / float(t.times[1]) * 3600 : 100;
+            CHECK(speed > 50 && speed < 320); // km/h
+        }
+        CHECK(at == c.length);
+        open += c.open;
+    }
+    SAME(next, std::size(kTrials));
+    SAME(open, 25);
+    for (int k = 1; k < 5; k++)
+        CHECK(kSectorPrize[k] > kSectorPrize[k - 1] && kLapPrize[k] > kLapPrize[k - 1] && kLapPrize[k] > kSectorPrize[k]);
+    // every sector has its START and FINISH, of pieces the course has or is given
+    SAME(std::size(kGateSets), std::size(kTrials) - std::size(kCircuits));
+    size_t pieces = 0;
+    for (const GateSet& g : kGateSets)
+    {
+        const auto t = std::find_if(std::begin(kTrials), std::end(kTrials), [&](const Trial& x) { return x.code == g.code; });
+        CHECK(t != std::end(kTrials) && !t->full && g.first == pieces && g.count >= 6 && g.count <= 8);
+        const auto c = std::find_if(std::begin(kGateCourses), std::end(kGateCourses), [&](const GateCourse& x) { return !strcmp(x.course, kCircuits[t->circuit].course); });
+        CHECK(c != std::end(kGateCourses));
+        for (size_t i = g.first; i < size_t(g.first) + g.count; i++)
+            CHECK(kGates[i].object < c->own + c->more && std::isfinite(kGates[i].x + kGates[i].y + kGates[i].z) && std::abs(kGates[i].heading) < 3.15f);
+        pieces += g.count;
+    }
+    SAME(pieces, std::size(kGates));
+}
+static void CircuitCursor()
+{
+    using hal::rygar::CircuitHall;
+    CircuitHall h;
+    CHECK(!h.Key("down") && h.At() == 0);
+    const std::vector<int> groups = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2 }; // rows: 0 1 2 / 3 / 4 5 / 6 7 8 / 9 10 11 / 12
+    h.Fill(groups);
+    SAME(h.Rows(), 6);
+    CHECK(h.Card(0) == 0 && h.Card(2) == 2 && h.Card(3) == 3 && h.Card(4) == -1 && h.Card(6) == 4 && h.Card(8) == -1);
+    CHECK(h.Head(0) == 0 && h.Head(1) == 1 && h.Head(2) == -1);
+    CHECK(h.Key("right") && h.Key("right") && !h.Key("right") && h.At() == 2);
+    CHECK(h.Key("down") && h.At() == 3 && h.Key("down") && h.At() == 4 && h.Top() == 0); // a short row takes the nearest
+    CHECK(h.Key("down") && h.At() == 6 && h.Top() == 1);
+    CHECK(h.Card(0) == 6 && h.Card(3) == 3 && h.Slot(6) == 0); // the row's cards take the place of the one that left
+    CHECK(h.Key("pageup") && h.At() == 4 && h.Key("pageup") && h.At() == 0 && !h.Key("pageup") && h.At() == 0);
+    CHECK(h.Key("pagedown") && h.At() == 4 && h.Key("pagedown") && h.At() == 6 && !h.Key("pagedown") && h.At() == 6);
+    h.Go(99);
+    SAME(h.At(), 12);
+    SAME(h.Top(), 3);
+    static const char* const kKeys[] = { "up", "down", "left", "right", "pageup", "pagedown" };
+    for (int n = 1; n < 40; n += 3)
+    {
+        std::vector<int> g;
+        for (int i = 0; i < n; i++)
+            g.push_back(i * i / 60);
+        CircuitHall any;
+        any.Fill(g);
+        unsigned seed = unsigned(n);
+        bool good = true;
+        const CircuitHall::Layout l{ 22, 86, 14 };
+        for (int step = 0; step < 400; step++)
+        {
+            seed = seed * 1103515245 + 12345;
+            const int before = any.At();
+            good &= any.Key(kKeys[seed / 65536 % 6]) == (any.At() != before);
+            good &= any.At() >= 0 && any.At() < n && any.Slot(any.At()) >= 0 && any.Slot(any.At()) < CircuitHall::kCards && any.Card(any.Slot(any.At())) == any.At();
+            good &= any.Head(0) == g[size_t(any.Card(any.Top() % 3 * 3))]; // the first row shown always has its licence's name
+            std::set<int> places;
+            for (int c = 0; c < CircuitHall::kCards; c++)
+                if (any.Card(c) >= 0)
+                    good &= places.insert(any.CardY(c, l) * 10 + c % 3).second;
+        }
+        CHECK(good);
+    }
+}
+static void Records()
+{
+    using namespace hal::rygar::record;
+    Record k;
+    Clear(k);
+    CHECK(Written(k).empty() && CupOf(k) == 0);
+    // written, read again, and the same bytes come back
+    k.record = 0xFF90, k.paid = 3;
+    for (int i = 0; i < 3; i++)
+    {
+        k.unit.runs[i].time = 61234 + uint32_t(i) * 500, k.unit.runs[i].year = 2005, k.unit.runs[i].month = 4, k.unit.runs[i].day = 3, k.unit.runs[i].cup = uint8_t(kCupGold + i);
+        for (size_t b = 0; b < sizeof k.unit.runs[i].rest; b++)
+            k.unit.runs[i].rest[b] = uint8_t(i * 77 + b * 13);
+    }
+    k.unit.splits[0] = 20000, k.unit.splits[1] = 41000;
+    SAME(CupOf(k), 3);
+    const std::string text = Written(k);
+    Record back;
+    Clear(back);
+    CHECK(Understood(text, true, back) && !memcmp(&back, &k, sizeof k) && Written(back) == text);
+    k.record = 0xFFA0;
+    SAME(CupOf(k), 2);
+    k.record = 0xFFB0;
+    SAME(CupOf(k), 1);
+    k.record = 0xFFF0;
+    SAME(CupOf(k), 0);
+    // the platinum's car is a lap's only; damaged text is refused, whatever the damage
+    Clear(back);
+    CHECK(Understood("4,FF90,", true, back) && back.paid == 4);
+    Clear(back);
+    CHECK(!Understood("4,FF90,", false, back));
+    for (const char* bad : { "", "3", "3,FF90", "9,FF90,", "-1,FF90,", "3,FF90,123", "3,FF90,1234567G", "3,FF90,,00", "3,FF90,,,,,,,,,,,,," })
+        Clear(back), CHECK(!Understood(bad, true, back));
+    for (size_t cut = 1; cut < text.size(); cut += 7)
+    {
+        Clear(back);
+        if (Understood(text.substr(0, cut), true, back)) // (cut between two runs it is a shorter record)
+            CHECK(text[cut] == ',' || text[cut - 1] == ',' || cut < 24);
+    }
+    std::swap(k.unit.runs[0], k.unit.runs[2]); // the best run is first
+    Clear(back);
+    CHECK(!Understood(Written(k), true, back));
+}
+static std::vector<uint8_t> File(const std::string& name)
+{
+    std::ifstream f(name, std::ios::binary);
+    std::vector<uint8_t> d;
+    char b[65536];
+    while (f.read(b, sizeof b), f.gcount())
+        d.insert(d.end(), b, b + f.gcount());
+    return d;
+}
+// The gates' models and the cup's fourth colour, made from the disc's own files (tests/rygar/unit_files.py)
+static void Models(const std::string& folder)
+{
+    using namespace hal::rygar;
+    std::map<std::string, std::vector<uint8_t>> files;
+    const auto file = [&](const std::string& name) -> const std::vector<uint8_t>& { return files.try_emplace(name, File(folder + "/crs_" + name)).first->second; };
+    unsigned seed = 1;
+    for (const GateCourse& c : kGateCourses)
+    {
+        const Gadgets own(file(c.course));
+        CHECK(own.Good());
+        SAME(own.Count(), c.own);
+        std::vector<std::unique_ptr<Gadgets>> from;
+        std::vector<GadgetMerge::More> more;
+        for (int i = 0; i < c.more; i++)
+            from.push_back(std::make_unique<Gadgets>(file(c.from[i].course))), more.push_back({ from.back().get(), c.from[i].object });
+        GadgetMerge merge;
+        const std::vector<uint8_t> made = merge.Make(own, more, c.night);
+        CHECK(!made.empty() && !*merge.what());
+        // it reads as a course's objects do, all of them, and is within the room there is
+        std::vector<uint8_t> course(0xC0);
+        const uint32_t at = 0xC0;
+        memcpy(&course[0xBC], &at, 4);
+        course.insert(course.end(), made.begin(), made.end());
+        const Gadgets all(course);
+        CHECK(all.Good() && made.size() < 512u << 10);
+        SAME(all.Count(), c.own + c.more);
+        // and can be added to once more
+        CHECK(!GadgetMerge().Make(all, { { &all, uint32_t(c.own + c.more) - 1 } }, false).empty());
+        // damaged files are refused or read, never read past their end (the test runs with bounds checked)
+        for (int i = 0; i < 40 && c.more; i++)
+        {
+            std::vector<uint8_t> bad = file(c.from[0].course);
+            for (int k = 0; k < 4; k++)
+                seed = seed * 1103515245 + 12345, bad[0xC0 + seed / 65536 % 0x400] = uint8_t(seed >> 8);
+            const Gadgets broken(bad);
+            GadgetMerge().Make(own, { { &broken, c.from[0].object } }, i % 2);
+        }
+    }
+    const std::vector<uint8_t> cup = File(folder + "/trophy.mdl");
+    CupModel four(cup);
+    CHECK(!*four.AddAzure() && four.f().size() > cup.size() && four.f()[0x2C] == 4);
+    CHECK(*four.AddAzure()); // only once
+    CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer();
+    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records();
     if (argc > 1)
         Disc(argv[1]);
+    if (argc > 2)
+        Models(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

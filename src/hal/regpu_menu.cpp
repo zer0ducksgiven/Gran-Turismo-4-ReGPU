@@ -12,12 +12,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "hal/menu_scripts.h"
 #include "hal/modules.h"
+#include "hal/rygar/features.h"
+#include "hal/rygar/weather.h"
 #include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
@@ -39,9 +43,10 @@ struct Row
     const char* label;
     const char* tip; // the help line at the bottom of the screen
     const char* key; // gt4.ini's
-    double (*get)();
-    void (*set)(double); // null: from the next start (gt4.ini only)
+    std::function<double()> get;
+    std::function<void(double)> set; // null: from the next start (gt4.ini only)
     std::vector<Choice> choices;
+    std::string (*more)() = nullptr; // what the help line says besides, as the page is read
 };
 struct Page
 {
@@ -50,6 +55,8 @@ struct Page
     const char* tip;
     const char* tile;  // the tile's picture, one of the game's own: image/option/<tile>.png
     std::vector<Row> rows;
+    const char* over = "ReGPU "; // before the title, at the top of its pane
+    int width = 320;             // the pane's
 };
 
 Settings& S() { return GetSettings(); }
@@ -64,6 +71,81 @@ const std::vector<Choice> kShowHide{ { "Show", 1, "true" }, { "Hide", 0, "false"
 template <int I> Row HudRow(const char* label, const char* tip)
 {
     return { label, tip, kHudKeys[I], [] { return double(S().hud[I]); }, [](double v) { S().hud[I] = v != 0; }, kShowHide };
+}
+
+// ---- Rygar Edition's two pages, made from its list of features and options (src/hal/rygar/features.h)
+const char* Keep(std::string s) // text that stays (the pages' own is all literals)
+{
+    static std::deque<std::string> kept;
+    return kept.emplace_back(std::move(s)).c_str();
+}
+std::string FromNext() { return hal::rygar::InChampionship() ? " Applies from your next championship." : ""; }
+constexpr const char* kFromStart = " Restart the game to apply it.";
+// The help line: what it is about and what follows it, or only the first sentence of it where the line is too short for all
+std::string HelpLine(const std::string& about, const std::string& then)
+{
+    constexpr size_t most = 98; // in its narrower letters (PageText), over the whole screen
+    const size_t first = about.find(". ");
+    return (about.size() + then.size() > most && first != std::string::npos ? about.substr(0, first + 1) : about) + then;
+}
+Page RygarSwitches()
+{
+    Page p{ "RegpuRygar", "Rygar Edition", "Qualifying, penalties, weather, the used car dealer and more, each with its switch.", "Race", {}, "", 420 };
+    p.rows.push_back({ "Rygar Edition", Keep(std::string("All of it, on or off.") + kFromStart), "rygar", [] { return double(hal::ModuleChosen("")); },
+        [](double v) { hal::ModuleChoose("", v != 0); }, kOnOff });
+    for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
+    {
+        const bool race = !strcmp(f.when, "race");
+        p.rows.push_back({ f.name, race ? f.about : Keep(HelpLine(f.about, kFromStart)), "rygar_off", [&f] { return double(hal::ModuleChosen(f.key)); },
+            [&f](double v) { hal::ModuleChoose(f.key, v != 0); }, kOnOff, race ? FromNext : nullptr });
+    }
+    return p;
+}
+Page RygarNumbers()
+{
+    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: penalties, payouts, how often it rains, how bright the night is.", "Misc", {}, "", 420 };
+    for (const hal::ModuleOption& o : hal::rygar::kOptions)
+    {
+        std::vector<Choice> choices;
+        if (*o.choices)
+            for (size_t at = 0, i = 0; at < strlen(o.choices); i++)
+            {
+                const std::string words = o.choices, word = words.substr(at, words.find('|', at) - at);
+                std::string shown = word;
+                shown[0] = char(toupper(uint8_t(shown[0])));
+                choices.push_back({ Keep(shown), double(i), Keep(word) });
+                at += word.size() + 1;
+            }
+        else
+        {
+            const auto number = [&](double v) {
+                char text[24];
+                snprintf(text, sizeof text, "%g", std::round(v * 100) / 100);
+                return std::string(text);
+            };
+            double step = o.step; // as many as a list on the screen holds, the usual one among them
+            for (const double by : { 2.0, 5.0, 10.0 })
+                if ((o.most - o.least) / step > 10.5)
+                    step = o.step * by;
+            for (double v = o.least; v < o.most + step / 2; v += step)
+            {
+                if (o.normal > v - step + 1e-6 && o.normal < v - 1e-6)
+                    choices.push_back({ Keep(number(o.normal) + " " + o.unit), o.normal, Keep(number(o.normal)) });
+                choices.push_back({ Keep(number(v) + " " + o.unit), v, Keep(number(v)) });
+            }
+        }
+        const char* of = "";
+        for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
+            if (!strcmp(f.key, o.feature))
+                of = f.name;
+        // the name alone where it says what it is of, as "Night brightness" does; "Penalties: length"
+        const bool alone = !strcmp(o.feature, "weather") || !strcmp(o.feature, "circuit");
+        std::string label = alone && strcmp(o.key, "weather_odds") && strcmp(o.key, "weather_quality") ? o.name : std::string(alone ? "Weather" : of) + ": " + char(tolower(o.name[0])) + (o.name + 1);
+        const bool rule = !strcmp(o.key, "penalty_s") || !strcmp(o.key, "dq_g") || !strcmp(o.key, "payout") || !strcmp(o.key, "weather_odds");
+        p.rows.push_back({ Keep(label), o.about, Keep(std::string("rygar_") + o.key), [&o] { return hal::ModuleOptionValue(hal::rygar::kId, o.key); }, [](double) {}, std::move(choices),
+            rule ? FromNext : nullptr });
+    }
+    return p;
 }
 
 const std::vector<Page>& Pages()
@@ -195,6 +277,9 @@ const std::vector<Page>& Pages()
     if (!hal::VspecOn()) // Vspec's own rows
         for (Page& p : all)
             std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
+    all.push_back(RygarSwitches());
+    if (hal::ModuleOn(hal::rygar::kId))
+        all.push_back(RygarNumbers());
     return all;
     }();
     return pages;
@@ -257,7 +342,7 @@ std::string Item(int i, const char* text) // a pull-down's line
                                Node("TextFace", Name("label") + Rect(10, 1, 128, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n" + Words(text)) }));
 }
 
-std::string RowText(const Row& r, int i, int y)
+std::string RowText(const Row& r, int i, int y, int width)
 {
     std::vector<std::string> items{ ColorFace("bg", "", { "191 191 191 210" }) };
     for (size_t k = 0; k < r.choices.size(); k++)
@@ -266,15 +351,15 @@ std::string RowText(const Row& r, int i, int y)
                                                     Children({ ColorFace("shadow", Rect(2, 2, 160, 24), { "0 0 0 120" }), Node("VBox", Name("vbox") + Rect(0, 0, 160, 24) + Children(items)) }));
     const std::string menu =
         Node("OptionMenu",
-             Name("OptionMenu") + " tooltip digit {1}\n" + Rect(150, 4, 160, 24) + " cursor_align digit {3}\n tooltip_key string {\"" + r.tip + "\"}\n" +
+             Name("OptionMenu") + " tooltip digit {1}\n" + Rect(width - 170, 4, 160, 24) + " cursor_align digit {3}\n tooltip_key string {\"" + HelpLine(r.tip, r.more ? r.more() : "") + "\"}\n" +
                  Children({ Frame(Name("bg") + " visible_compare digit {10}\n",
                                   { "arcade/common/popup_item_button", DW "txtarea_3", DW "txtarea_4", nullptr, nullptr, DW "txtarea_1", DW "popup_pulldown1", DW "txtarea_2", DW "popup_pulldown2" }, 21, 12),
                             Frame(Name("bga") + " visible_condition digit {2}\n visible_compare digit {10}\n",
                                   { "arcade/common/popup_item_button_o", DW "txtarea_3", DW "txtarea_4", nullptr, nullptr, DW "txtarea_1", DW "popup_pulldown_o1", DW "txtarea_2", DW "popup_pulldown_o2" }, 21, 12),
                             popup }));
-    return Node("Composite", Name("R" + std::to_string(i)) + " packing digit {1}\n" + Rect(0, y, 320, 32) + Packed(320, 32) +
+    return Node("Composite", Name("R" + std::to_string(i)) + " packing digit {1}\n" + Rect(0, y, width, 32) + Packed(width, 32) +
                                  Children({ ColorFace("bg", "", { i & 1 ? "144 144 150 183" : "154 154 161 183" }),
-                                            Node("TextFace", Name("label") + Rect(9, 0, 139, 32) + " text_color RGBA {0 0 0 255}\n align digit {3}\n" + Words(r.label)), menu }));
+                                            Node("TextFace", Name("label") + Rect(9, 0, width - 181, 32) + " text_color RGBA {0 0 0 255}\n align digit {3}\n" + Words(r.label)), menu }));
 }
 
 std::string ButtonText(const char* name, const char* tip, int x)
@@ -289,32 +374,32 @@ std::string ButtonText(const char* name, const char* tip, int x)
 
 std::string PageText(const Page& p)
 {
-    const int n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::max(50, 218 - h / 2);
+    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::max(50, 218 - h / 2);
     std::vector<std::string> pane{
-        Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, 320, h) + Packed(320, h) + Color({ "0 0 0 127" }),
+        Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, w, h) + Packed(w, h) + Color({ "0 0 0 127" }),
               { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
-        Node("Composite", Name("Title") + " packing digit {1}\n" + Rect(0, 0, 320, 20) + Packed(320, 20) +
+        Node("Composite", Name("Title") + " packing digit {1}\n" + Rect(0, 0, w, 20) + Packed(w, 20) +
                               Children({ Frame(Name("bg") + Color({ "41 34 29 255" }) + " round digit {8}\n",
                                                { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4),
-                                         Node("TextFace", Name("title") + Rect(0, 2, 320, 18) + " text_color RGBA {121 121 127 255}\n font string {\"hm_16\"}\n scale_x digit {0.875}\n scale_y digit {0.875}\n" +
-                                                              Words(std::string("ReGPU ") + p.title)) }))
+                                         Node("TextFace", Name("title") + Rect(0, 2, w, 18) + " text_color RGBA {121 121 127 255}\n font string {\"hm_16\"}\n scale_x digit {0.875}\n scale_y digit {0.875}\n" +
+                                                              Words(std::string(p.over) + p.title)) }))
     };
     for (int i = 0; i < n; i++)
-        pane.push_back(RowText(p.rows[i], i, 20 + 32 * i));
-    pane.push_back(Node("Composite", Name("Buttons") + " packing digit {1}\n" + Rect(0, 20 + 32 * n, 320, 34) + Packed(320, 34) +
+        pane.push_back(RowText(p.rows[i], i, 20 + 32 * i, w));
+    pane.push_back(Node("Composite", Name("Buttons") + " packing digit {1}\n" + Rect(0, 20 + 32 * n, w, 34) + Packed(w, 34) +
                                          Children({ Frame(Name("bg") + Color({ "171 171 178 205" }),
                                                           { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L2", DW "4R_R2" }, 4, 4),
-                                                    ButtonText("Cancel", "Go back without changing anything.", 40), ButtonText("OK", "Use these settings, and keep them.", 160) })));
+                                                    ButtonText("Cancel", "Go back without changing anything.", w / 2 - 120), ButtonText("OK", "Use these settings, and keep them.", w / 2) })));
     return Node("RootWindow",
                 Name(p.name) +
                     Children({ Node("ImageFace", Name("bg0") + Color({ "235 235 235 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
                                ColorFace("ColorFace2", Rect(0, 400, 640, 42), { "0 0 0 0", "0 0 0 0", "0 0 0 38", "0 0 0 38" }),
                                ColorFace("ColorFace", Rect(0, 0, 640, 70), { "0 0 0 50", "0 0 0 50", "0 0 0 0", "0 0 0 0" }),
                                ColorFace("ColorFace3", "", { "0 0 0 101", "0 0 0 0", "212 212 212 76", "255 255 255 76" }),
-                               Node("VBox", Name("Pane") + " packing digit {1}\n" + Rect(160, y, 320, h) + Packed(320, h) + " clip digit {0}\n" + Children(pane)),
+                               Node("VBox", Name("Pane") + " packing digit {1}\n" + Rect(320 - w / 2, y, w, h) + Packed(w, h) + " clip digit {0}\n" + Children(pane)),
                                Node("Composite", Name("ToolTip") + Rect(0, 438, 640, 42) +
                                                      Children({ ColorFace("bg", "", { "0 0 0 255" }),
-                                                                Node("ToolTipFace", Name("tip") + Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {1.15}\n scale_y digit {1.15}\n") })) }));
+                                                                Node("ToolTipFace", Name("tip") + Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {" + (p.width > 320 ? "0.92" : "1.15") + "}\n scale_y digit {1.15}\n") })) }));
 }
 
 // where the project's closing brace is (npos: not all there yet), and its children's
@@ -496,8 +581,11 @@ extern "C" void GT4_GAME_ABI gt4_regpu_apply(int p, const int* index, int n)
             row->set(c.value);
         else
             (!strcmp(row->key, "vspec") ? g_vspecOn : strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
-        want.emplace_back(row->key, c.ini);
-        Event("option", "%s = %s%s", row->key, c.ini, row->set ? "" : " (from the next start)");
+        if (!strncmp(row->key, "rygar_", 6) && strcmp(row->key, "rygar_off"))
+            hal::ModuleOptionChoose(row->key + 6, c.ini);
+        std::erase_if(want, [&](const auto& w) { return w.first == row->key; });
+        want.emplace_back(row->key, strcmp(row->key, "rygar_off") ? c.ini : S().rygarOff);
+        Event("option", "%s = %s%s", row->key, want.back().second.c_str(), row->set ? "" : " (from the next start)");
     }
     if (want.empty())
         return;

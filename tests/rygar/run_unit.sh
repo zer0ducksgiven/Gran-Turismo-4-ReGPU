@@ -9,8 +9,10 @@ NAMES=
 if [ -n "$DISC" ]; then
     NAMES="$OUT/races.txt"
     python3 -B -c "import sys; sys.path.insert(0, '$ROOT/tools'); import specdb; print('\n'.join(map(str, specdb.DB(sys.argv[1]).ids('RACE'))))" "$DISC" > "$NAMES"
+    python3 -B "$ROOT/tests/rygar/unit_files.py" "$DISC" "$OUT"
+    NAMES="$NAMES $OUT"
 fi
-BUILD="-std=c++20 -O2 -Wall -Wextra -Werror -Wno-logical-op-parentheses -Wno-missing-field-initializers -I$ROOT/src $ROOT/tests/rygar/test_rules_unit.cpp -o $OUT/test_rules_unit"
+BUILD="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror -Wno-logical-op-parentheses -Wno-missing-field-initializers -I$ROOT/src $ROOT/tests/rygar/test_rules_unit.cpp -o $OUT/test_rules_unit"
 CXX=${CXX:-$(command -v clang++ || command -v g++ || true)}
 if [ -n "$CXX" ]; then
     "$CXX" $BUILD && "$OUT/test_rules_unit" $NAMES

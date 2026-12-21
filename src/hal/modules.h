@@ -4,6 +4,7 @@
 // launcher (tools/module_features.py), the game's own pages (src/hal/regpu_menu.cpp) and the tests read.
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace hal
@@ -32,6 +33,12 @@ std::span<const ModuleInfo> Modules();
 bool ModuleOn(const char* id);
 bool ModuleFeatureOn(const char* id, const char* key); // the module is on and the feature is
 double ModuleOptionValue(const char* id, const char* key);
+std::string ModuleOptionWord(const char* id, const char* key); // one of a few words, as shown: "High"
+// The game's own pages (regpu_menu.cpp): what the player has chosen of Rygar Edition, which for a switch that waits for the
+// next start is not what runs. key "": the module's own switch. Choosing gives gt4.ini's line: { key, value }
+bool ModuleChosen(const char* key);
+std::pair<std::string, std::string> ModuleChoose(const char* key, bool on);
+std::pair<std::string, std::string> ModuleOptionChoose(const char* key, const std::string& value);
 
 // What became of a feature, for the launcher ("Not applied: ..."): the first reason given stays. Written to
 // mods_status.json beside gt4.ini as the game reads its menus

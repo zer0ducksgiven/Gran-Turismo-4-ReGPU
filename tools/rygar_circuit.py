@@ -86,7 +86,7 @@ def main():
         if len(times) != len(bounds):
             sys.exit(f"{c['course']}: {len(bounds) - 1} sectors on this disc, {len(times) - 1} reference times")
         opened = None not in times
-        circuits.append(f'{{ {c["id"]}, "{c["course"]}", "{c["name"]}", "{c.get("short_name") or c["name"]}", "{car}", "{stock}", {c["licence"]}, \'{letter}\', '
+        circuits.append(f'{{ {c["id"]}, "{c["course"]}", "{c["name"]}", "{car}", "{stock}", {c["licence"]}, \'{letter}\', '
                         f'{number(length)}, {len(trials)}, {len(bounds) - 1}, {struct.unpack_from("<H", rnw, 0x54)[0]}, {str(opened).lower()} }}')
         for i, best in enumerate(times):
             full = i == len(bounds) - 1
@@ -107,7 +107,7 @@ namespace hal::rygar
 struct Circuit
 {{
     uint8_t id;
-    const char *course, *name, *brief, *car, *parts;
+    const char *course, *name, *car, *parts;
     uint8_t licence;
     char tyres;
     float length;

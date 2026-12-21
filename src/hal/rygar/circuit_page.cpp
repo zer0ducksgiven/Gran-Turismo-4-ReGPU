@@ -14,6 +14,7 @@
 #include "hal/disc_volume.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_mesh.h"
+#include "hal/modules.h"
 #include "hal/rygar/circuit.h"
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_hall.h"
@@ -191,6 +192,8 @@ const char kHallOpen[] = R"~(
     CIRCUIT("hall|open");
     rygarShow(context);
     rygarCursor(context);
+    rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|circuit");
+    if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
 )~";
 const char kHallShow[] = R"~(
     RygarCircuitRoot::Count.text = CIRCUIT("hall|count");
@@ -280,7 +283,7 @@ const char kHallPick[] = R"~(
         return 2;
     }
     if (why != "") {
-        if (!checkLicense(context, LicenseDetailRoot, why)) { return 2; }
+        if (!checkLicense(context, LicenseRoot, why)) { return 2; }
     }
     main::sound.play("ok");
     start_page(context, RygarTrialRoot);
@@ -779,11 +782,13 @@ std::string MenuText(const std::vector<std::string>& w)
             const uint32_t to = t.times[3 - now.cup];
             char gap[24];
             if (now.best > to)
-                snprintf(gap, sizeof gap, "-%u.%03u", (now.best - to) / 1000, (now.best - to) % 1000), text += With(kNext[now.cup], gap) + "\n";
+                snprintf(gap, sizeof gap, "-%u.%03u", (now.best - to) / 1000, (now.best - to) % 1000), text += With(kNext[now.cup], gap);
         }
-        if (!text.empty())
-            text += "\n";
-        return text + (t.full ? With("circuit.info.full", int(c.length + 0.5f)) : With("circuit.info.sector", i - c.first + 1, int(c.sectors), int(t.goal - t.start + 0.5f))) + "\n\n" + Say("circuit.info");
+        const std::string rules = std::string(Say("circuit.info")) + "\n" +
+            With("circuit.info.restart", hal::ModuleOptionWord("rygar", "restart_button").c_str(), hal::ModuleOptionWord("rygar", "restart_key").c_str());
+        if (text.empty()) // (there is room for eight lines)
+            text = t.full ? With("circuit.info.full", int(c.length + 0.5f)) : With("circuit.info.sector", i - c.first + 1, int(c.sectors), int(t.goal - t.start + 0.5f));
+        return text + "\n\n" + rules;
     }
     return "";
 }

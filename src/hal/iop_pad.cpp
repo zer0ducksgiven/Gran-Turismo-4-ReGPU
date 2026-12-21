@@ -954,7 +954,7 @@ void RestartInput(uint16_t& pressed)
 {
     static const uint16_t kButtons[] = { 1u << 1, 1u << 2, 1u << 6, 1u << 0 };
     static const int kKeys[] = { VK_BACK, 'T', 'G', 'X', 'F', 'Z' };
-    static const int button = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_button")), 0, 3), key = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_key")), 0, 5);
+    const int button = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_button")), 0, 3), key = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_key")), 0, 5);
     if (const double asked = g_restartAsked; asked < 0 || hal::FrameSeconds() > asked + 8 / 59.94)
     {
         g_restartHeld = false;

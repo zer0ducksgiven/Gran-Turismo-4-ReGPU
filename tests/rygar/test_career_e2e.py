@@ -41,7 +41,11 @@ class Game(unittest.TestCase):
     def session(self, laps=1):
         s = self.s
         s.press("cross", settle=1.0)
-        s.laps(laps) if laps else s.c.wait_for_race(timeout=60, min_cars=2)
+        if laps:
+            s.laps(laps)
+        else:
+            s.c.wait_for_race(timeout=60, min_cars=2)
+            s.look(2.0)  # (no pause menu before it has begun)
         s.leave_session()
 
     def places(self):

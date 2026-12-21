@@ -17,7 +17,13 @@ NONE, CONTACT, WALL, CONE, LIMITS, IMPACT = range(6)  # src/game/runtime/rygar_r
 
 
 GAMES = int(os.environ.get("GT4_TEST_GAMES", "2"))  # at once, over all the tests running on this computer
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # (a test stopped by its time limit closes its game too)
+
+
+def stop(*_):
+    raise KeyboardInterrupt  # (unittest takes a SystemExit for one more failed test and goes on)
+
+
+signal.signal(signal.SIGTERM, stop)  # a test stopped by its time limit closes its game too
 
 
 def running():
@@ -81,6 +87,7 @@ def launch(**how):
     watch()
     if os.nice(0) < 10:
         os.nice(10)
+    how["extra_env"] = {"GT4_RYGAR_TIPS": "0", **(how.get("extra_env") or {})}  # (the tips have their own test)
     inst = gt4_auto.GT4Instance.launch(**how)
     inst.place = place
     close = inst.close

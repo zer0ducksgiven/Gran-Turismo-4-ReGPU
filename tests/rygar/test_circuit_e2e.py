@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""Rygar Edition's Circuit Experience through the game's menus: its pages, trials, cups, credits, prize cars and records.
+
+  python3 tests/rygar/test_circuit_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
+
+TestEvery0…3 drive every trial of every open circuit, about 25 minutes in all.
+"""
+import re
+import shutil
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from career import Career, rich, saved  # noqa: E402
+from common import ROOT  # noqa: E402
+from test_career_e2e import Game, ms  # noqa: E402
+
+DATA = (ROOT / "src/hal/rygar/circuit_data.h").read_text(encoding="utf-8")
+NUMBER = r"[-\d.e+]+"
+
+
+class Circuit:
+    def __init__(self, m):
+        self.id, self.course, self.name, self.car, self.licence, self.length, self.open = \
+            int(m[1]), m[2], m[3], m[4], int(m[5]), float(m[6]), m[7] == "true"
+        self.trials = []
+
+
+class Trial:
+    def __init__(self, m):
+        self.code, self.circuit, self.full, self.start, self.goal = int(m[1]), CIRCUITS[int(m[2])], m[3] == "true", float(m[4]), float(m[5])
+        self.times = [int(v) for v in m[6].split(",")]  # platinum, gold, silver, bronze
+        self.n = len(self.circuit.trials)
+        self.circuit.trials.append(self)
+        kinds = [[int(v) for v in re.search(name + r"\[5\] = \{ (.*?) \}", DATA)[1].split(",")] for name in ("kSectorPrize", "kLapPrize")]
+        self.prize = kinds[self.full][self.circuit.licence]
+
+
+CIRCUITS = [Circuit(m) for m in re.finditer(rf'^    {{ (\d+), "(\w+)", "([^"]*)", "(\w+)", "\w+", (\d), \'\w\', ({NUMBER})f, \d+, \d+, \d+, (true|false) }}', DATA, re.M)]
+TRIALS = [Trial(m) for m in re.finditer(rf"^    {{ (\d+), (\d+), (true|false), ({NUMBER})f, ({NUMBER})f, {{[^}}]*}}, {{ ([\d, ]+) }} }}", DATA, re.M)]
+NAMED = {c.course: c for c in CIRCUITS}
+ASIDE = {"paris_rally": -1.5}  # metres off the middle at the goal: its finish gate stands to one side of the road
+ROWS = []  # the hall: three circuits a row, each licence's from a new one
+for licence in range(5):
+    of = [c for c in CIRCUITS if c.licence == licence]
+    ROWS += [of[i:i + 3] for i in range(0, len(of), 3)]
+
+
+def card(records="", base=rich, name="circuit"):
+    """A card with these records of trials: "301=3,FFF0," is a gold cup already paid on trial 301, without its time."""
+    new = ROOT / "build" / ("rygar_card_" + name)
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(base(), new)
+    if records:
+        (new / "rygar.ini").write_text("[circuit]\n" + "\n".join(records.split()) + "\n")
+    return new
+
+
+class Pages(Game):
+    records = ""
+    base = staticmethod(rich)
+    speed = 4.0
+
+    def card(self):
+        return card(self.records, self.base, type(self).__name__)
+
+    def hall(self):
+        self.s.open_map_icon("RygarCircuit", "RygarCircuitRoot")
+        self.s.look(0.6)
+
+    def at(self):
+        """The circuit the hall's cursor is on."""
+        tip = self.s.tip()
+        return next((c for c in sorted(CIRCUITS, key=lambda c: -len(c.name)) if tip.startswith(c.name)), None)
+
+    def circuit(self, course):
+        """From the hall onto a circuit's page."""
+        want = NAMED[course]
+        row = next(i for i, r in enumerate(ROWS) if want in r)
+        for _ in range(40):
+            now = self.at()
+            if now is want:
+                break
+            here = next(i for i, r in enumerate(ROWS) if now in r)
+            self.s.press("down" if here < row else "up" if here > row else "right" if ROWS[row].index(now) < ROWS[row].index(want) else "left", settle=0.2)
+        self.assertIs(self.at(), want)
+        self.s.press("cross", settle=0.8)
+        self.s.wait_page("RygarTrialRoot")
+
+    def trial(self, n):
+        """The cursor onto a circuit's trial."""
+        for _ in range(8):
+            now = int(self.s.focus(self.s.ui())[-1])
+            if now == n:
+                return
+            self.s.press("right" if now < n else "left", settle=0.2)
+        self.fail(f"the cursor does not reach trial {n}")
+
+    def shown(self):
+        """The page's trials: [(name, best time, prize)]."""
+        ui = self.s.ui()
+        return [tuple((self.s.words(k, f"Trial{i}", ui) or [""])[0] for k in ("Label", "Time", "Prize"))
+                for i in range(7) if self.s.words("Label", f"Trial{i}", ui)]
+
+    def credits(self):
+        return int(re.sub(r"\D", "", self.s.words("label", "Money")[0]))
+
+    def menu(self, settle=1.5):
+        """Into the menu before the trial."""
+        self.s.press("cross", settle=settle)
+
+    def drive(self, t, over=None, ready=False):
+        """From the menu before the trial: the run, over its goal after about `over` ms (None: as soon as it may be), and the
+        result on the screen. How the car stood at first."""
+        s, c = self.s, self.s.c
+        if not ready:
+            s.press("cross", settle=0.2)
+        c.set_speed(1.0)
+        c.wait_for_race(timeout=60, min_cars=1)
+        length = t.circuit.length
+        for _ in range(1200):  # (the race before may still be there)
+            me = first = c.get_race_state()["cars"][0]
+            if abs((me["course_v"] - (t.start - 120) + length / 2) % length - length / 2) < 45:
+                break
+            time.sleep(0.02)
+        else:
+            self.fail(f"{t.code}: the car does not stand before START: {me['course_v']:.0f} m, START at {t.start:.0f}")
+        c.set_speed(4.0)
+        goal = min(t.goal, t.circuit.length - 8)
+        until = max(2300, (over or 0) - 700)
+        for _ in range(600):
+            me = (c.step(5, include_state=True).get("state") or c.get_race_state())["cars"][0]
+            if me["current_lap_ms"] > 100 and t.start <= me["course_v"] < t.start + 600:
+                break
+        else:
+            self.fail(f"{t.code}: the car never passed START: {me}")  # (GT4's autopilot has it until there)
+        self.assertGreater(me["speed"], 10, "its speed past START")
+        c.set_car_ai(car=0, mode="ai")
+        while me["current_lap_ms"] < until:
+            if me["course_v"] > goal - 150 or (over or 0) > 9000:
+                c.teleport_car(car=0, distance=goal - 90, speed=20)
+            me = (c.step(5, include_state=True).get("state") or c.get_race_state())["cars"][0]
+        c.teleport_car(car=0, distance=goal - 25, speed=35, lateral_offset=ASIDE.get(t.circuit.course, 0.0))
+        c.set_car_ai(car=0, mode="human")
+        c.set_car_control(car=0, throttle=0.8)
+        c.resume()
+        s.look(1.5)
+        c.set_car_control(car=0, active=False)  # (it would hold in the next run too)
+        return first
+
+    def leave(self):
+        """From the result back to the menu before the trial."""
+        self.s.press("down", settle=0.3)
+        self.s.press("cross", settle=1.5)
+
+    def back(self):
+        """From that menu to the circuit's page, past the ceremony of a prize car."""
+        self.s.press("triangle", settle=1.0)
+        self.s.wait_for(lambda ui: self.s.page(ui) in ("RygarTrialRoot", "PresentRoot"), "the circuit's page", 40)
+
+    def result(self):
+        """What the last run brought, as the game logs it: (cup 0-3, credits, platinum)."""
+        m = re.search(r"cup (\d), best \d, (\d+) credits(, platinum)?", self.s.logged("rygar: circuit: usl0e")[-1])
+        return m and (int(m[1]), int(m[2]), bool(m[3]))
+
+    def onto(self, what, button="left"):
+        """The cursor to where the bottom line says `what`."""
+        for _ in range(8):
+            if what in self.tell():
+                return
+            self.s.press(button, settle=0.3)
+        self.fail(f"no {what!r}: {self.tell()}")
+
+    def tell(self):
+        """What the menu before a trial says at the bottom."""
+        return " ".join(t["words"].strip() for t in self.s.ui()["words"])
+
+
+class Every(Pages):
+    """Every trial of a quarter of the open circuits: its menu, its start, its goal, its cup and what the page says then."""
+    records = " ".join(f"{t.code}={3 if t.full else 0},{'FF90' if t.full else 'FFF0'}," for t in TRIALS if t.full and t.circuit.open)
+
+    def test_trials(self):
+        self.hall()
+        wrong = []
+        for c in [c for c in CIRCUITS if c.open][int(type(self).__name__[-1])::4]:
+            self.circuit(c.course)
+            self.assertEqual([name for name, _, _ in self.shown()], [f"Sector {i + 1}" for i in range(len(c.trials) - 1)] + ["Full lap"])
+            for t in c.trials:
+                try:
+                    self.once(t)
+                except AssertionError as e:
+                    wrong.append(f"{c.name} {t.code}: {e}")
+                    self.s.c.screenshot(str(ROOT / "build/rygar" / f"every_{t.code}.png"))
+                    raise AssertionError("\n".join(wrong))  # (the menus are no longer where the next trial expects them)
+            self.s.press("triangle", settle=0.8)
+            self.s.wait_page("RygarCircuitRoot")
+        for line in self.s.logged("rygar: circuit"):
+            self.assertNotRegex(line, "no gates|no trial on it|damaged")
+
+    def once(self, t):
+        self.trial(t.n)
+        self.menu()
+        self.drive(t)
+        self.leave()
+        self.back()
+        if self.s.page(self.s.ui()) == "PresentRoot":  # a lap this short is platinum: its car
+            self.s.press("cross", settle=1.0)
+            self.s.wait_for(lambda ui: self.s.page(ui) == "RygarTrialRoot" or self.s.press("cross", settle=1.0), "the circuit's page after the prize car", 60)
+        self.s.look(0.4)
+        time_ = self.shown()[t.n][1]
+        self.assertTrue(ms(time_) and 1500 < ms(time_) < 8000, f"its time is {time_}")
+        self.assertEqual(int(self.s.focus(self.s.ui())[-1]), t.n, "the cursor is back on it")
+
+
+class TestEvery0(Every):
+    pass
+
+
+class TestEvery1(Every):
+    pass
+
+
+class TestEvery2(Every):
+    pass
+
+
+class TestEvery3(Every):
+    pass
+
+
+class TestLoop(Pages):
+    """From nothing to the platinum lap on Beginner Course, and all of it still there after the game starts again."""
+    base = staticmethod(saved)
+
+    def test_the_way_up(self):
+        first, second, lap = NAMED["20r60r"].trials
+        gold, silver, bronze = (first.times[i] for i in (1, 2, 3))
+        self.hall()
+        self.assertEqual(self.s.words("Count"), ["Cups 0 of 97"])
+        self.circuit("20r60r")
+        self.assertEqual([p for _, _, p in self.shown()], ["Cr.875", "Cr.875", "Cr.3,500"])
+        money = self.credits()
+        self.trial(2)  # the full lap waits for a cup in each sector
+        self.assertIn("Win a cup in every sector", self.s.tip())
+        self.s.press("cross", settle=0.8)
+        self.assertIn("Win a cup in every sector", [t["words"].strip()[:25] for t in self.s.ui()["words"]][-2])
+        self.s.press("cross", settle=0.8)
+        self.trial(0)
+        self.menu()
+        paid = 0
+        for time_, cup, now in ((bronze - 400, 1, 125), (silver - 350, 2, 250), (gold - 1500, 3, 500), (gold - 2500, 3, 0)):
+            self.drive(first, time_)
+            self.leave()
+            paid += now
+            self.assertEqual(self.result(), (cup, now, False))
+            # the cursor waits on Next after a new cup, else on Start
+            self.assertIn("Go on to: Sector 2." if now else "Start the trial.", self.tell())
+            self.onto("Start the trial.")
+        self.back()
+        self.assertEqual(self.credits(), money + paid)
+        self.assertEqual([p for _, _, p in self.shown()], ["", "Cr.875", "Cr.3,500"])
+        self.trial(1)
+        self.menu()
+        self.drive(second)
+        self.leave()
+        self.assertEqual(self.result(), (3, 875, False))
+        self.assertIn("Go on to: Full lap.", self.tell())
+        self.s.press("cross", settle=2.0)  # open now
+        self.s.wait_for(lambda ui: "Full lap" in " ".join(t["words"] for t in ui["words"] if "Go on" not in t["words"]), "the full lap's menu", 40)
+        self.onto("Start the trial.")
+        self.drive(lap, sum(lap.times[:2]) // 2 - 270)
+        self.leave()
+        self.assertEqual(self.result(), (3, 3500, False))
+        self.onto("Start the trial.")
+        self.drive(lap, 9000)
+        self.leave()
+        self.assertEqual(self.result(), (3, 0, True))
+        self.back()
+        self.s.wait_page("PresentRoot")
+        self.s.look(1.5)
+        self.s.c.screenshot(str(ROOT / "build/rygar/platinum_car.png"))
+        self.assertIn("For your platinum lap of Beginner Course.", " ".join(t["words"] for t in self.s.ui()["words"]))
+        for _ in range(6):
+            if self.s.page(self.s.ui()) == "RygarTrialRoot":
+                break
+            self.s.press("cross", settle=1.0)
+        self.s.look(0.5)
+        self.assertEqual(self.credits(), money + 875 + 875 + 3500)
+        shown = self.shown()
+        self.assertEqual([p for _, _, p in shown], ["", "", ""])
+        self.s.press("triangle", settle=0.8)
+        self.s.wait_page("RygarCircuitRoot")
+        self.assertEqual((self.s.words("Count"), self.s.words("Done")[0]), (["Cups 3 of 97"], "Laps 1 of 4"))
+        self.s.back_to_map()
+        self.s.look(3.0)  # GT4 saves by itself
+        kept = ROOT / "build" / "rygar_card_loop"
+        self.s.save_card(kept)
+        cars = len(re.findall("401=|402=|403=", (kept / "rygar.ini").read_text()))
+        self.assertEqual(cars, 3)
+        self.s.close(False)
+        self.s = Career.start("TestLoop_again", self.variant, ini=self.ini, card=kept)
+        self.s.boot_to_map()
+        self.hall()
+        self.assertEqual(self.s.words("Count"), ["Cups 3 of 97"])
+        self.circuit("20r60r")  # (no second car: the page opens, not the ceremony)
+        self.assertEqual(self.shown(), shown)
+        self.assertEqual(self.credits(), money + 5250)
+
+
+class TestRestart(Pages):
+    """The held button starts the trial again, a tap does nothing; the ghost of the best run is there."""
+    button, wrong = "l3", "r3"
+
+    def press_to(self, button, n):
+        for _ in range(n):
+            self.s.press(button, settle=0.4)
+
+    def held(self, button, seconds):
+        self.s.c.tap(button, duration=seconds, wait=True)
+        self.s.look(0.3)
+        return self.s.c.get_race_state()["cars"]
+
+    def test_restart(self):
+        t = NAMED["mini"].trials[1]
+        s, c = self.s, self.s.c
+        self.hall()
+        self.circuit("mini")
+        self.trial(t.n)
+        self.menu()
+        s.press("cross", settle=0.2)
+        c.set_speed(1.0)
+        start = c.wait_for_race(timeout=60, min_cars=1)["cars"][0]["course_v"]
+        c.set_car_ai(car=0, mode="ai")
+        s.look(4.0)
+        before = c.get_race_state()["cars"][0]["course_v"]
+        self.assertGreater(before, start + 30)
+        self.assertGreater(self.held(self.button, 0.25)[0]["course_v"], before)
+        self.assertGreater(self.held(self.wrong, 0.8)[0]["course_v"], before)
+        back = self.held(self.button, 0.8)
+        self.assertLess(back[0]["course_v"], start + 25)
+        self.assertEqual(len(back), 1)
+        self.drive(t, ready=True)
+        s.press("cross", settle=0.3)  # RETRY
+        c.set_speed(1.0)
+        s.look(1.0)
+        c.wait_for_race(timeout=60, min_cars=1)
+        self.assertEqual(len(c.get_race_state()["cars"]), 2)  # with the ghost
+        c.set_car_ai(car=0, mode="ai")
+        s.look(3.0)
+        back = self.held(self.button, 0.8)
+        self.assertEqual(len(back), 2)
+        self.assertLess(back[0]["course_v"], start + 25)
+        for _ in range(12):  # again and again
+            s.look(0.2)
+            self.held(self.button, 0.6)
+        self.assertLess(c.get_race_state()["cars"][0]["course_v"], start + 40)
+        s.press("start", settle=0.6)
+        self.press_to("down", 2)  # Continue, Retry, Exit
+        s.press("cross", settle=2.0)
+        self.assertIn("Autumn Ring Mini", self.tell())
+
+
+class TestRestartKey(TestRestart):
+    """The same with the button the player has chosen."""
+    ini = ("rygar = true", "rygar_restart_button = r3")
+    button, wrong = "r3", "l3"
+
+
+class TestFail(Pages):
+    """Off the track the trial is over, and nothing is kept of it."""
+
+    def test_fail(self):
+        t = NAMED["20r60r"].trials[0]
+        s, c = self.s, self.s.c
+        self.hall()
+        self.circuit("20r60r")
+        self.menu()
+        s.press("cross", settle=0.2)
+        c.wait_for_race(timeout=60, min_cars=1)
+        c.set_car_control(car=0, throttle=1.0, steer=1.0)
+        s.look(6.0)
+        c.set_car_control(car=0, throttle=0.0, steer=0.0)
+        s.c.screenshot(str(ROOT / "build/rygar/trial_fail.png"))
+        self.leave()
+        self.assertIn("Start the trial.", self.tell())
+        self.back()
+        self.assertEqual(self.shown()[t.n], ("Sector 1", "--'--.---", "Cr.875"))
+
+
+class TestLicences(Pages):
+    """Without a licence only the first four circuits open; one in calibration says so."""
+    base = staticmethod(saved)
+
+    def test_what_opens(self):
+        s = self.s
+        self.hall()
+        for course in ("autumn", "nurburgring", "yosemite_dirt"):
+            want = NAMED[course]
+            for _ in range(40):
+                now = self.at()
+                if now is want:
+                    break
+                here, row = (next(i for i, r in enumerate(ROWS) if x in r) for x in (now, want))
+                s.press("down" if here < row else "up" if here > row else "right" if ROWS[row].index(now) < ROWS[row].index(want) else "left", settle=0.2)
+            self.assertIs(self.at(), want)
+            if not want.open:
+                self.assertIn("In calibration", s.tip())
+            s.press("cross", settle=1.0)
+            self.assertNotEqual(s.page(s.ui()), "RygarTrialRoot", course)
+            s.c.screenshot(str(ROOT / "build/rygar" / f"shut_{course}.png"))
+            words = " ".join(t["words"].strip() for t in s.ui()["words"])
+            self.assertIn("You must pass" if want.open else "opens in a later version", words)
+            s.press("cross", settle=0.8)  # OK
+            self.assertIs(self.at(), want)
+            self.assertNotIn("Error", " ".join(t["words"] for t in s.ui()["words"]))
+
+
+class TestLicenceTests(Pages):
+    """GT4's own licence tests are as before beside the trials: names, no gates of ours, no restart by L3."""
+
+    def test_a_test_after_a_trial(self):
+        s, c = self.s, self.s.c
+        self.hall()
+        self.circuit("20r60r")
+        self.menu()
+        self.drive(NAMED["20r60r"].trials[0])
+        self.leave()
+        self.back()
+        s.back_to_map()
+        s.open_map_icon("License", "LicenseRoot")
+        s.press("cross", settle=1.5)
+        s.press("cross", settle=2.0)
+        s.press("cross", settle=0.3)
+        c.set_speed(1.0)
+        c.wait_for_race(timeout=60, min_cars=1)
+        c.set_car_control(car=0, throttle=1.0)
+        for _ in range(100):
+            if c.get_race_state()["cars"][0]["speed"] > 5:
+                break
+            s.look(0.2)
+        at = c.get_race_state()["cars"][0]["course_v"]
+        c.tap("l3", duration=0.8, wait=True)
+        s.look(0.3)
+        s.c.screenshot(str(ROOT / "build/rygar/licence_test.png"))
+        self.assertGreater(c.get_race_state()["cars"][0]["course_v"], at)
+
+
+class TestOff(Pages):
+    """The feature switched off: no place on the map."""
+    ini = ("rygar = true", "rygar_off = circuit")
+
+    def test_no_icon(self):
+        self.assertFalse([w for w in self.s.ui()["widgets"] if w.get("text") == "RygarCircuit"])
+
+
+class TestLoopOriginal(TestLoop):
+    variant = "original"
+
+
+class TestLoopSpecII(TestLoop):
+    variant = "ztune_specii"
+
+    def setUp(self):
+        import os
+        if not os.environ.get("GT4_SPECII_IMAGE"):
+            self.skipTest("GT4_SPECII_IMAGE is not set")
+        type(self).env = {"GT4_SPECII_IMAGE": os.environ["GT4_SPECII_IMAGE"]}
+        super().setUp()
+
+
+if __name__ == "__main__":
+    unittest.main()

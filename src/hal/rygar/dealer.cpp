@@ -85,6 +85,9 @@ const char kOpen[] = R"~(
     if (main::game.used_car.week != week) {
         delayOpenConfirmDialog(context, context.translate(UsedCarRoot, "used cars updated"));
         back = nil;
+    } else {
+        rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|dealer");
+        if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
     }
     set_last_focus(nil);
     if (back == nil) { back = ""; }

@@ -1,5 +1,6 @@
 // Rygar Edition's weather, the host's side for the game's code (src/game/include/rygar.h): which weather an event has, by its
 // series, and the course's mesh told where each of its triangles lies on the lap.
+#include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 
 #include <windows.h>
@@ -154,6 +155,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigne
     g_shown.ms = ms;
     if (g_shown.on)
         g_shown.plan = *plan;
+    if (g_shown.on && racing && plan->lamps)
+        rygar::TipDue("night");
 }
 
 extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const void* runway, int mode, unsigned seed, int* triangles)

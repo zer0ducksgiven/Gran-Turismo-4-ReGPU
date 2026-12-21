@@ -17,6 +17,12 @@ inline constexpr Said kTexts[] = {
     { "start.race", { "Race: you start %s. Your lap: %s" } },
     { "start.last", { "Race: you start last, without a qualifying lap." } },
     { "bspec.last", { "B-Spec = Director's mode. No qualifying: your car starts last." } },
+    // tips, each once (tips.cpp); %s: the button and the key that start a trial again
+    { "tip.qualifying", { "Qualifying comes first here.\nYour best lap sets your place on the grid.\nWithout a time you start last." } },
+    { "tip.penalty", { "You had a time penalty.\nContact, walls, cones and leaving the track\nwith all four wheels all cost you time." } },
+    { "tip.night", { "That was a race with the lights on.\nIf the night is too dark, raise its brightness\nin Options: ReGPU, Rygar options." } },
+    { "tip.dealer", { "All used cars are on this one page now.\nThe lists at the top show only the cars\nyou are looking for." } },
+    { "tip.circuit", { "Win a cup in every sector to open the full lap.\nThe car is provided. In a trial, hold %s\nor %s to start again." } },
     // the weather there (forecast.h): when it starts, the sky, the road; then how likely rain or snow is
     { "forecast", { "Start %02d:%02d, %s, %s." } },
     { "sky.clear", { "clear" } },
@@ -76,7 +82,8 @@ inline constexpr Said kTexts[] = {
     { "circuit.gap.bronze", { "Bronze in %s s" } },
     { "circuit.info.sector", { "Sector %d of %d, %d m, from a rolling start." } },
     { "circuit.info.full", { "The full lap, %d m, from a rolling start." } },
-    { "circuit.info", { "The car is provided and has no driving aids. Leave the track and the trial is over." } },
+    { "circuit.info", { "No driving aids. Leave the track and the trial is over." } },
+    { "circuit.info.restart", { "Hold %s or %s to start again." } },
     // the used car dealer (dealer.cpp)
     { "dealer.country", { "Country" } },
     { "dealer.maker", { "Maker" } },

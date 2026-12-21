@@ -20,6 +20,7 @@
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/scope.h"
 #include "hal/rygar/storage.h"
+#include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 #include "hal/vspec.h"
 #include "host/log.h"
@@ -79,6 +80,11 @@ const std::set<uint32_t>& BeginnerRows()
 }
 
 int hal::rygar::WeatherOdds() { return Current().weather; }
+bool hal::rygar::InChampionship()
+{
+    std::lock_guard guard(g_lock);
+    return g_season.has_value();
+}
 
 extern "C" int GT4_GAME_ABI gt4_rygar_feature(const char* key) { return On(key); }
 
@@ -157,6 +163,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_race_row(unsigned key, void* row)
 extern "C" void GT4_GAME_ABI gt4_rygar_log(const char* what, const char* reason, float number, float limit)
 {
     Log("rygar: %s: %s (%.2f, limit %.2f)", what, reason, number, limit);
+    if (!strcmp(what, "penalty"))
+        rygar::TipDue("penalty");
 }
 
 // The map of the course the race is on. The author's drawn limits where there are some of this very mesh, else the map made

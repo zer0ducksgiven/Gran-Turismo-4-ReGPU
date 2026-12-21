@@ -196,12 +196,17 @@ bool hal::rygar::BuyUsedScript(std::string& d)
     return true;
 }
 
+namespace
+{
+std::string g_shown; // the first race of the event last looked at
+}
+const std::string& hal::rygar::EventLookedAt() { return g_shown; }
 std::string hal::rygar::EventRulesText(const char* what)
 {
     static std::vector<Rule> rules;
     const std::string q = what;
     if (q.starts_with("of|"))
-        return N(int((rules = RulesOf(q.substr(3))).size()));
+        return N(int((rules = RulesOf(g_shown = q.substr(3))).size()));
     const size_t bar = q.find('|');
     const size_t i = bar == q.npos ? rules.size() : size_t(atoi(q.c_str() + bar + 1));
     if (i >= rules.size())
