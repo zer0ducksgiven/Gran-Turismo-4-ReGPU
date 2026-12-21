@@ -19,6 +19,7 @@ bool VspecSeed(const char* what, uint64_t& number);
 bool VspecTable(const char* table, std::map<std::string, uint32_t>& names, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // The script or layout at path with Vspec's changes in; false when it has none, or the file is not as expected
 bool VspecFile(const char* path, std::string& text);
+std::vector<std::string> VspecFiles(); // every file it has changes for (and the first weeks of the used car lots)
 // Vspec's changes to the option screen's project, which src/hal/regpu_menu.cpp serves itself
 void VspecOptions(std::string& text);
 // Files of GT4.VOL with Vspec's changes in, for the disc's server to put in the old ones' place at the start; read gets

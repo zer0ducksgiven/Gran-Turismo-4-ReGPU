@@ -1,4 +1,5 @@
 #include "types.h"
+#include "rygar.h"
 struct Self;struct Context;struct Car;struct Object;
 extern "C" void*func_005C15B0(unsigned int, int);
 extern "C" void func_005C1628(void*);
@@ -15,7 +16,7 @@ extern "C" void func_003EE808(Self*self,Context*ctx){
  int*used=(int*)func_005C15B0(4*n, (int)(ctx));
  u32*keys=(u32*)func_005C15B0(4*n, (int)(ctx));
  for(i=0;i<n;++i){used[i]=0;ranks[i]=0;keys[i]=0;}
- for(i=0;i<n;++i)keys[i]=(u32)func_0035E3F0(object(car(ctx,i)));
+ for(i=0;i<n;++i)keys[i]=gt4_rygar_qualify_lap(ctx,i); /* GT4 port: func_0035E3F0(object(car(ctx,i))), a player without a lap last where Rygar Edition asks */
  for(i=0;i<n;++i){
  for(int j=i+1;j<n;++j){
  if(keys[i]!=keys[j]){

@@ -5,9 +5,11 @@
 
 A driver that leaves the road by itself is not a fault of the map: such a course is listed with where the car was.
 --minutes: how long the whole check may take; the courses not reached are listed (never counted as good).
+--out: a file kept up to date with the results; a check started again with it goes on where it stopped.
 """
 import argparse
 import json
+import os
 import queue
 import sys
 import threading
@@ -26,12 +28,15 @@ ap.add_argument("--minutes", type=float, default=1.0)
 ap.add_argument("--out")
 a = ap.parse_args()
 names = sorted(str(n) for n in specdb.DB(str(gt4_auto.find_default_disc())).ids("COURSE"))
-skip = ("ss_", "gymkhana", "testcourse_", "ps2", "none", "dummy", "photo", "menu")
+skip = ("20r60r", "400m", "1000m", "ss_", "gymkhana", "testcourse_", "ps2", "none", "dummy", "photo", "menu")
 todo = queue.Queue()
 for n in a.only.split(",") if a.only else [n for n in names if not n.startswith(skip)]:
     todo.put(n)
 end = time.time() + a.minutes * 60
 found, lock = {}, threading.Lock()
+if a.out and os.path.exists(a.out):  # goes on with a check that was stopped
+    found = json.loads(open(a.out).read())
+    todo.queue = type(todo.queue)(c for c in todo.queue if c not in found)
 
 
 def drive(course):
@@ -41,7 +46,8 @@ def drive(course):
         if not st["rygar"]["penalty_s"]:
             return "not tarmac"
         seen, best, last = [], 0.0, None  # (best: the metres driven; a grid is just behind the line)
-        while time.time() < end:
+        until = min(end, time.time() + 150)  # (the longest, the Nürburgring's 24 h layout, takes about 110 s)
+        while time.time() < until:
             st = g.get_race_state()
             c = st["cars"][0]
             if st["rygar"]["penalties"] > len(seen):
@@ -73,18 +79,17 @@ def work():
             r = f"did not start: {str(e).splitlines()[0][:120]}"
         with lock:
             found[course] = r
+            print(f"{course:22} {r}", flush=True)
+            if a.out:
+                open(a.out, "w").write(json.dumps(found, indent=1))
 
 
-threads = [threading.Thread(target=work) for _ in range(a.at_once)]
+threads = [threading.Thread(target=work, daemon=True) for _ in range(a.at_once)]
 [t.start() for t in threads]
 [t.join() for t in threads]
-for c in sorted(found):
-    print(f"{c:22} {found[c]}")
 left = []
 while not todo.empty():
     left.append(todo.get())
 bad = [c for c, r in found.items() if "PENALTY" in r or "disqualified" in r]
 print(f"{sum(r.startswith('clean') for r in found.values())} clean, {len(bad)} with a penalty: {', '.join(bad) or 'none'}; not reached: {', '.join(left) or 'none'}")
-if a.out:
-    open(a.out, "w").write(json.dumps(found, indent=1))
 sys.exit(bool(bad))

@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "hal/menu_scripts.h"
 #include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
@@ -362,6 +363,24 @@ const void* g_reading = nullptr; // the hFileIO being served
 std::string g_text;
 size_t g_at = 0;
 std::string g_vspec; // a script or layout with Vspec's changes in, about to be read
+// Tests and mod authors: GT4_SCRIPT_DUMP=a folder: every menu script and layout the mods change, as changed, written there
+// at the first one read, to compare or take apart (tools/adc_dump.py)
+void DumpScripts()
+{
+    static const char* folder = getenv("GT4_SCRIPT_DUMP");
+    if (!folder || !*folder)
+        return;
+    const std::string to = std::string(folder) + "/";
+    folder = nullptr;
+    for (std::string name : hal::MenuScriptFiles())
+    {
+        std::string text;
+        const bool changed = hal::MenuScript(name.c_str(), text);
+        std::replace(name.begin(), name.end(), '/', '_');
+        if (FILE* f = changed ? fopen((to + name).c_str(), "wb") : nullptr)
+            fwrite(text.data(), 1, text.size(), f), fclose(f);
+    }
+}
 const Page* PageAt(int p) { return p >= 0 && p < int(Pages().size()) ? &Pages()[p] : nullptr; }
 const Row* RowAt(int p, int r)
 {
@@ -382,7 +401,8 @@ extern "C" int GT4_GAME_ABI gt4_regpu_file(const void* io, const char* path, int
     const size_t n = path ? strlen(path) : 0, w = sizeof want - 1;
     if (n >= w && !strcmp(path + n - w, want))
         return 1;
-    if (std::string changed; hal::VspecFile(path, changed))
+    DumpScripts();
+    if (std::string changed; hal::MenuScript(path, changed))
     {
         g_vspec.swap(changed);
         return 1;
