@@ -8,6 +8,8 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/modules.h"
+#include "hal/rygar/dealer.h"
+#include "hal/rygar/event_page.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/texts.h"
@@ -113,6 +115,12 @@ constexpr Patch kPatches[] = {
     { "projects/quick-event/quick-event.adc", "The weather before a race", EventForecast, "weather" },
     { "projects/quick-championship/quick-championship.mproject", "The weather before a round", ChampWeather, "weather" },
     { "projects/quick-championship/quick-championship.adc", "The weather before a round", ChampForecast, "weather" },
+    { "projects/gtmode/gtmode.mproject", "The used car dealer, its page", hal::rygar::DealerLayout, "dealer" },
+    { "projects/gtmode/gtmode.adc", "The used car dealer", hal::rygar::DealerScript, "dealer" },
+    { "projects/gtmode/gtmode.mproject", "Buy Used on an event's page, its button", hal::rygar::BuyUsedLayout, "dealer" },
+    { "projects/gtmode/gtmode.adc", "Buy Used on an event's page", hal::rygar::BuyUsedScript, "dealer" },
+    { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
+    { "projects/gtmode/gtmode.adc", "An event's rules on its page", hal::rygar::EventRulesScript, "" },
 };
 }
 
@@ -136,6 +144,10 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_say(const char* key)
 extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
 {
     static const char* const kPlace[] = { "st", "nd", "rd" };
+    if (what && !strncmp(what, "dealer|", 7))
+        return hal::GameString(hal::rygar::DealerText(what + 7).c_str());
+    if (what && !strncmp(what, "rules|", 6))
+        return hal::GameString(hal::rygar::EventRulesText(what + 6).c_str());
     char b[160] = "";
     const bool asked = gt4_rygar_qualify_asked(), due = gt4_rygar_qualify_due();
     const auto lap = [](int ms) {

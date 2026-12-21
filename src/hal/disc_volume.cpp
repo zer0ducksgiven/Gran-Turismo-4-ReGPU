@@ -8,6 +8,7 @@
 #include "hal/disc_volume.h"
 #include "hal/mod_events.h"
 #include "hal/pause_menu.h"
+#include "hal/rygar/dealer.h"
 #include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -782,6 +783,8 @@ void PlaceFiles()
         return Unpacked(std::move(d));
     };
     std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
+    for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(read))
+        own.push_back({ f.path, std::move(f.bytes) });
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
         own.push_back({ "menu/common/pause.strb", std::move(pause) });
     if (hal::VspecOn() && hal::SpecIIOn())
@@ -883,7 +886,7 @@ void PlaceFiles()
     for (const hal::VspecVolumeFile& f : own)
     {
         size_t page = 0;
-        uint8_t* node = FindNode(*volume, f.path, &page);
+        uint8_t* node = FindNode(*volume, f.path.c_str(), &page);
         if (!node && !g_added.count(Lower(f.path)) && !f.bytes.empty()) // a file the disc has not (Spec II's dealers' event pictures)
         {
             const size_t bytes = f.bytes.size();

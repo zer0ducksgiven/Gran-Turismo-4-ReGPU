@@ -26,7 +26,7 @@ void VspecOptions(std::string& text);
 // a file as it is now. None with Vspec off.
 struct VspecVolumeFile
 {
-    const char* path;
+    std::string path;
     std::vector<uint8_t> bytes;
 };
 std::vector<VspecVolumeFile> VspecVolume(const std::function<std::vector<uint8_t>(const char*)>& read);

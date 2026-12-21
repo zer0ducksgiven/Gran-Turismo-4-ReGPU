@@ -69,6 +69,8 @@ void AddModule(Lines& c, std::initializer_list<const char*> path, const char* fu
 size_t ModuleAt(const std::string& d, const Function& root, std::initializer_list<const char*> path);
 // Functions (FunctionText) for a module (a page, a button) of the project: one there is, or a new one before another
 bool AddFunctions(std::string& d, std::initializer_list<const char*> path, const Lines& functions, bool newModule, std::initializer_list<const char*> before = {});
+// a variable of a page's own (static), nil at first; module: the page's path as text, which its own code has
+bool AddStatic(std::string& d, std::initializer_list<const char*> path, const char* module, const char* name);
 
 // Layouts
 std::string Node(const std::string& kind, const std::string& inside);
@@ -76,6 +78,11 @@ std::string Box(const char* name, const std::string& rect, const std::string& mo
 std::string Children(const Lines& nodes);
 // a node put last among the children of the one whose name comes after those names, one after another
 bool AddChild(std::string& t, std::initializer_list<const char*> names, const std::string& node);
+// a button more in a row of a dialog's buttons, before its last (OK); the row makes room
+bool AddButton(std::string& t, std::initializer_list<const char*> row, const char* name, const char* text);
+
+// a drop-down (an OptionMenu) in the look of the game's own settings popups; the page's script fills its list
+std::string DropDown(const char* name, int x, int y, int w, int list);
 
 // Packs of pictures (.gpb)
 struct Picture
@@ -85,6 +92,7 @@ struct Picture
 };
 std::vector<Picture> Unpack(const std::vector<uint8_t>& d);
 std::vector<uint8_t> Pack(const std::vector<Picture>& all);
+void Put(std::vector<Picture>& pack, const Picture& p); // in its place by name, unless the pack has one of that name
 // Menu text files (rtext.rt2): groups of { key, text }
 using Texts = std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>>;
 bool ReadTexts(const std::vector<uint8_t>& d, Texts& all);

@@ -369,8 +369,9 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
 - Filters: country, maker, drivetrain. Sort: price, power, year, both ways.
 - Marks: owned, sold out, best power-to-weight for the price. Pictures in the car's real colour.
 - **Buy Used** on the event page opens it with only cars that may enter, and returns to the event page afterwards.
-- Car pictures: the PS2 mod needed 2,417 prepared pictures. Here they are drawn once from the disc's models and cached, or
-  the disc's own picture is used. To be settled in a prototype.
+- Car pictures: the PS2 mod needed 2,417 prepared pictures. Here the cards show the cars themselves, live in 3D in their own
+  paint, six at a time (settled by a prototype: 2.5 ms of GPU time). The focused one turns.
+- A purchase made for an event goes back to it, in the new car.
 - Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
 - The event page's buttons (Garage from Z-tune, Buy Used from here) become one shared row that both register with.
 
@@ -690,7 +691,6 @@ Without a beta, this list replaces outside testing. All of it has to be true.
 
 - Retail counterparts still to find: pace limiter, lap release, smoke emission.
 - Whether contact strength per tick means the same at 360 Hz as at 60 Hz.
-- How car pictures in the right colour are made for the dealer.
 - Whether GT4's licence flow takes a sector on every course and a ghost at 360 Hz. A small prototype opens step 7.
 - Results screens and championship tables with more than six cars.
 
@@ -794,5 +794,7 @@ What each finished file here comes from:
 | `src/hal/rygar/road_data.h`, `light_data.h` | `game/tracks/*.json` and `game/lamps.json`, the author's drawings, converted by `tools/rygar_data.py` |
 | `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
 | `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |
+| `src/hal/rygar/dealer*`, `event_page*` | Written for this port, on the disc's own pages and scripts; what they do is the author's own design (`docs/usato.md` and screenshots of 1.3.3) |
+| `assets/rygar/*.png`, `src/hal/rygar/icons.h` | Drawn by `tools/rygar_icons.py`, written for this port |
 
 Before a file is adapted, its origin is checked line by line for anything from GT4Hooks or Spec II, and noted here.

@@ -71,7 +71,9 @@ try {
   const shot = async (name) => { if (shots) { await mkdir(shots, { recursive: true }); await writeFile(path.join(shots, name + ".png"), Buffer.from((await send("Page.captureScreenshot")).result.data, "base64")) } }
   await send("Runtime.enable"); await send("Page.enable")
   await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("linux") })
-  await send("Page.navigate", { url }); await wait(700)
+  await send("Page.navigate", { url })
+  for (let i = 0; i < 50 && await js(`return document.readyState`).catch(() => "") !== "complete"; i++) await wait(100) // (a busy computer)
+  await wait(700)
   same(errors, [], "errors on the page")
   const said = await js(`return document.getElementById("toast").hidden ? "" : document.getElementById("toast").textContent`)
   same(said, "", "a message at the start")

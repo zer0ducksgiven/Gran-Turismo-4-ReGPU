@@ -1358,27 +1358,7 @@ bool EventGarageLayout(std::string& t)
 // takes (EventGarage's way), to change car whether or not the one you are in fits
 bool EventInfoGarageLayout(std::string& t)
 {
-    const size_t dialog = t.find("name string {\"EventInfoDialog\"}");
-    const size_t buttons = dialog == std::string::npos ? dialog : t.find("name string {\"Buttons\"}", dialog);
-    const size_t cancel = buttons == std::string::npos ? buttons : t.find("geometry rectangle {102 4 120 32}", buttons);
-    const size_t ok = cancel == std::string::npos ? cancel : t.find("geometry rectangle {222 4 120 32}", cancel);
-    if (ok == std::string::npos || ok - buttons > 4000)
-        return false;
-    t.replace(ok, 33, "geometry rectangle {288 4 120 32}");
-    t.replace(cancel, 33, "geometry rectangle {36 4 120 32}");
-    const size_t from = t.rfind("Composite {", cancel), to = t.find("name string {\"OK\"}", cancel);
-    std::string garage = t.substr(from, t.rfind("Composite {", to) - from);
-    for (const auto& [a, b] : { std::pair<std::string, std::string>{ "name string {\"Cancel\"}", "name string {\"Garage\"}" },
-             { "geometry rectangle {36 4 120 32}", "geometry rectangle {162 4 120 32}" }, { "key string {\"cancel\"}", "text string {\"Garage\"}" } })
-    {
-        const size_t at = garage.find(a);
-        if (at == std::string::npos)
-            return false;
-        garage.replace(at, a.size(), b);
-    }
-    const size_t end = garage.find_last_not_of(" \t\r\n");
-    garage.resize(end + 1); // (ends at its closing brace)
-    return AddChild(t, { "EventInfoDialog", "Buttons" }, garage + "\n");
+    return AddButton(t, { "EventInfoDialog", "Buttons" }, "Garage", "Garage");
 }
 bool EventInfoGarage(std::string& d)
 {
@@ -1736,23 +1716,6 @@ std::string PopupFrame(const char* name, const std::string& rect, bool lit, bool
         "frame_width digit {21}\nframe_height digit {12}\n"));
 }
 constexpr int kDropWidth = 217, kWideList = 300; // a drop-down's button, and the Course list (long names)
-// a drop-down: the Arcade settings popup's OptionMenu (its list is filled by the page's script)
-std::string PopupDropDown(const char* name, int x, int y, int w, int list)
-{
-    const std::string W = std::to_string(w), L = std::to_string(list);
-    const auto frame = [&](const char* n, const char* cond, const char* image, const char* tr, const char* br, const char* colour) {
-        return Node("FrameImageFace", Box(n, "0 0 " + W + " 24", std::string(cond) + colour + "image_path string {\"image/arcade/common/" + image + ".png\"}\n"
-            "t_image_path string {\"image/DesignWork/txtarea_3.png\"}\nb_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
-            "tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\ntr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
-            "bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\nbr_image_path string {\"image/DesignWork/" + br + ".png\"}\nframe_width digit {21}\nframe_height digit {12}\n"));
-    };
-    return Node("OptionMenu", Box(name, std::to_string(x) + " " + std::to_string(y) + " " + W + " 24", "has_script digit {1}\ncursor_align digit {3}\n" + Children({
-        frame("bg", "visible_compare digit {10}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", ""),
-        frame("bga", "visible_condition digit {2}\nvisible_compare digit {10}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2", ""),
-        frame("bgi", "visible_condition digit {8}\nvisible_compare digit {8}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", "color [1] {\nRGBA {141 141 148 255}\n}\n"),
-        Node("Composite", Box("popup", "0 0 " + L + " 24", Children({ Node("ColorFace", Box("shadow", "2.41 2 " + L + " 24", "color [1] {\nRGBA {0 0 0 120}\n}\n")),
-            Node("VBox", Box("vbox", "0 0 " + L + " 24", "clip digit {0}\n" + Children({ Node("ColorFace", Box("bg", "-2.41 0 " + std::to_string(list + 2.41) + " 24", "color [1] {\nRGBA {191 191 191 210}\n}\n")) }))) }))) })));
-}
 std::string PopupText(const char* name, const std::string& rect, const char* align, const std::string& text = {})
 {
     return Node("TextFace", Box(name, rect, "text_color RGBA {0 0 0 255}\nfont string {\"hm_16\"}\nalign digit {" + std::string(align) + "}\n" +
@@ -1998,7 +1961,7 @@ const ChampRow kChampRight[] = { { "Cat", "Category", "Class category." },
 constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172, kChampHeadRounds = 108; // (a drop-down's lit bar is as wide as its list)
 std::string ChampDrop(const ChampRow& r, int x, int y, int w, int list = 0)
 {
-    std::string d = PopupDropDown(r.name, x, y, w, list ? list : w);
+    std::string d = DropDown(r.name, x, y, w, list ? list : w);
     const std::string head = "has_script digit {1}\n";
     d.insert(d.find(head) + head.size(), "tooltip digit {1}\ntooltip_key string {\"" + std::string(r.tip) + "\"}\n");
     return d;
@@ -2141,7 +2104,7 @@ bool ChampLayout(std::string& t)
     {
         rules.push_back(PopupGrey((std::string(r.name) + "_bg").c_str(), "0 " + std::to_string(ry) + " 336 30"));
         rules.push_back(PopupText((std::string(r.name) + "_label").c_str(), "6 " + std::to_string(ry + 7) + " 98 17", "3", r.words));
-        rules.push_back(PopupDropDown(r.name, 110, ry + 3, kDropWidth, kDropWidth));
+        rules.push_back(DropDown(r.name, 110, ry + 3, kDropWidth, kDropWidth));
         ry += 30;
     }
 
@@ -3458,26 +3421,21 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         return {};
     std::vector<VspecVolumeFile> files;
     std::vector<Picture> showroom = Unpack(read(kShowroomPack));
-    const auto put = [](std::vector<Picture>& pack, const Picture& p) {
-        const auto at = std::lower_bound(pack.begin(), pack.end(), p.name, [](const Picture& a, const std::string& b) { return a.name < b; });
-        if (at == pack.end() || at->name != p.name)
-            pack.insert(at, p);
-    };
     // GT Auto's two pages show paints with the showrooms' pictures
     std::vector<Picture> wing = Unpack(read(kWingPack)), garage = Unpack(read(kAutoPack));
     size_t chips = 0;
     for (const Picture& p : showroom)
         if (!wing.empty() && !garage.empty() && (p.name == kChips[0] || p.name == kChips[1]))
-            put(wing, p), put(garage, p), chips++;
+            Put(wing, p), Put(garage, p), chips++;
     for (const Picture& p : Unpack(read(kTunePack)))
         if (p.name == kRestoreImage && !garage.empty())
-            put(garage, p), g_restoreImage = true;
+            Put(garage, p), g_restoreImage = true;
     if (g_chips = chips == 2; g_chips)
         files.push_back({ kWingPack, Pack(wing) }), files.push_back({ kAutoPack, Pack(garage) });
     for (const Picture& p : Unpack(read(kGaragePack)))
         if (p.name == kSheet && !showroom.empty())
         {
-            put(showroom, p);
+            Put(showroom, p);
             g_sheet = true;
             files.push_back({ kShowroomPack, Pack(showroom) });
             break;
@@ -3490,7 +3448,7 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         const mods::Image logo = mods::ReadImage(kZtuneLogoPng, sizeof kZtuneLogoPng);
         if (!title.empty() && !logo.empty())
         {
-            put(title, { kTitleLogo, mods::MakePicture(logo, logo.w, logo.h, 256) });
+            Put(title, { kTitleLogo, mods::MakePicture(logo, logo.w, logo.h, 256) });
             files.push_back({ kTitlePack, Pack(title) });
             g_titleLogo = true;
         }
@@ -3526,7 +3484,7 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         size_t n = 0;
         for (const auto& [name, data] : add)
             if (!world.empty() && !data.empty())
-                put(world, { name, data }), n++;
+                Put(world, { name, data }), n++;
         if (n)
             files.push_back({ "projects/gtmode/US/RealCircuit.gpb", Pack(world) });
         Log("Spec II image: Comunitat Valenciana in World Circuits, %zu of 3 pictures", n);
@@ -3549,7 +3507,7 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
                 for (const Picture& p : theirs)
                     for (const char* pre : { "", "ts_" })
                         if (!ours.empty() && p.name == "image/gtmode/event/ticket/" + std::string(pre) + e.theirs + ".png")
-                            put(ours, { "image/gtmode/event/ticket/" + std::string(pre) + e.series + ".png", p.data }), added++;
+                            Put(ours, { "image/gtmode/event/ticket/" + std::string(pre) + e.series + ".png", p.data }), added++;
             if (added)
                 files.push_back({ hall, Pack(ours) }), Log("Spec II image: %s: %zu event tickets", hall, added);
         }

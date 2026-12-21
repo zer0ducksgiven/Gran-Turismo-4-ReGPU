@@ -18,6 +18,7 @@ struct WeatherShown
 };
 WeatherShown Weather(); // the game thread's
 int WeatherOdds();      // the switch and "How often" in tenths, -1 off: in a championship those it began with
+bool WeatherPossible(); // the renderer can draw it
 
 // The course under it: the collision mesh and where each triangle of it lies
 struct CourseGround

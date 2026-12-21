@@ -542,6 +542,33 @@ std::string Children(const Lines& nodes)
         c += n;
     return c + "}\n";
 }
+std::string DropDown(const char* name, int x, int y, int w, int list)
+{
+    const std::string W = std::to_string(w), L = std::to_string(list);
+    const auto frame = [&](const char* n, const char* cond, const char* image, const char* tr, const char* br, const char* colour) {
+        return Node("FrameImageFace", Box(n, "0 0 " + W + " 24", std::string(cond) + colour + "image_path string {\"image/arcade/common/" + image + ".png\"}\n"
+            "t_image_path string {\"image/DesignWork/txtarea_3.png\"}\nb_image_path string {\"image/DesignWork/txtarea_4.png\"}\n"
+            "tl_image_path string {\"image/DesignWork/txtarea_1.png\"}\ntr_image_path string {\"image/DesignWork/" + tr + ".png\"}\n"
+            "bl_image_path string {\"image/DesignWork/txtarea_2.png\"}\nbr_image_path string {\"image/DesignWork/" + br + ".png\"}\nframe_width digit {21}\nframe_height digit {12}\n"));
+    };
+    return Node("OptionMenu", Box(name, std::to_string(x) + " " + std::to_string(y) + " " + W + " 24", "has_script digit {1}\ncursor_align digit {3}\n" + Children({
+        frame("bg", "visible_compare digit {10}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", ""),
+        frame("bga", "visible_condition digit {2}\nvisible_compare digit {10}\n", "popup_item_button_o", "popup_pulldown_o1", "popup_pulldown_o2", ""),
+        frame("bgi", "visible_condition digit {8}\nvisible_compare digit {8}\n", "popup_item_button", "popup_pulldown1", "popup_pulldown2", "color [1] {\nRGBA {141 141 148 255}\n}\n"),
+        Node("Composite", Box("popup", "0 0 " + L + " 24", Children({ Node("ColorFace", Box("shadow", "2.41 2 " + L + " 24", "color [1] {\nRGBA {0 0 0 120}\n}\n")),
+            Node("VBox", Box("vbox", "0 0 " + L + " 24", "clip digit {0}\n" + Children({ Node("ColorFace", Box("bg", "-2.41 0 " + std::to_string(list + 2.41) + " 24", "color [1] {\nRGBA {191 191 191 210}\n}\n")) }))) }))) })));
+}
+// A page's own variable, nil at first
+bool AddStatic(std::string& d, std::initializer_list<const char*> path, const char* module, const char* name)
+{
+    Function root;
+    if (!Find(d, "", module, root))
+        return false;
+    const size_t at = ModuleAt(d, root, path);
+    return at < root.list.size() && Insert(d, root, at + 2, [&](uint32_t slot, uint32_t) {
+        return Lines{ Line(kStaticDefine, Text(name)), Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot)), Line(kNilConst), Line(kAssign), Line(kPop) };
+    });
+}
 // a node put last among the children of the one whose name comes after those names, one after another
 bool AddChild(std::string& t, std::initializer_list<const char*> names, const std::string& node)
 {
@@ -565,6 +592,83 @@ bool AddChild(std::string& t, std::initializer_list<const char*> names, const st
     t.insert(end, node);
     const size_t countEnd = t.find(']', count);
     t.replace(count, countEnd - count, std::to_string(strtol(&t[count], nullptr, 10) + 1));
+    return true;
+}
+// One more button in a row of a dialog's buttons (120 wide each): a copy of the row's first with text of its own, before the last
+// one (OK). The row's buttons then share its width, narrower only where they must be; so several mods can each add one.
+bool AddButton(std::string& t, std::initializer_list<const char*> row, const char* name, const char* text)
+{
+    struct Button
+    {
+        size_t at, end; // its node
+        int x;
+    };
+    const auto rect = [&](size_t from, int (&r)[4]) { // the first rectangle after from
+        const size_t at = t.find("geometry rectangle {", from);
+        return at != t.npos && sscanf(&t[at + 20], "%d %d %d %d", &r[0], &r[1], &r[2], &r[3]) == 4 ? at : t.npos;
+    };
+    const auto put = [&](size_t at, const int (&r)[4]) {
+        t.replace(at + 20, t.find('}', at) - at - 20, std::to_string(r[0]) + " " + std::to_string(r[1]) + " " + std::to_string(r[2]) + " " + std::to_string(r[3]));
+    };
+    const auto all = [&](int& width) {
+        std::vector<Button> found;
+        size_t at = 0;
+        for (const char* n : row)
+            if ((at = t.find("name string {\"" + std::string(n) + "\"}", at)) == t.npos)
+                return found;
+        int r[4];
+        if (rect(at, r) == t.npos || (at = t.find("children [", at)) == t.npos || (at = t.find('{', at)) == t.npos)
+            return found;
+        width = r[2];
+        int depth = 1;
+        for (size_t i = at + 1, from = i; i < t.size() && depth; i++)
+        {
+            if (t[i] == '{' && depth++ == 1)
+                from = t.rfind("Composite", i);
+            else if (t[i] == '}' && --depth == 1 && from != t.npos && from > at && rect(from, r) != t.npos)
+                found.push_back({ from, i + 1, r[0] });
+        }
+        return found;
+    };
+    int width = 0;
+    std::vector<Button> buttons = all(width);
+    if (buttons.size() < 2)
+        return false;
+    std::string copy = t.substr(buttons[0].at, buttons[0].end - buttons[0].at);
+    const size_t named = copy.find("name string {\""), key = copy.rfind("key string {\"");
+    if (named == copy.npos || key == copy.npos || key < named)
+        return false;
+    copy.replace(key, copy.find('}', key) - key, "text string {\"" + std::string(text) + "\"");
+    copy.replace(named, copy.find('}', named) - named, "name string {\"" + std::string(name) + "\"");
+    std::string now = t;
+    if (!AddChild(now, row, copy + "\n"))
+        return false;
+    t.swap(now);
+    buttons = all(width);
+    std::vector<size_t> order;
+    for (size_t i = 0; i + 1 < buttons.size(); i++)
+        order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return buttons[a].x < buttons[b].x; });
+    order.insert(order.end() - 1, buttons.size() - 1);
+    constexpr int kGap = 6;
+    const int n = int(order.size()), w = std::min(120, (width - 20 - (n - 1) * kGap) / n / 2 * 2), first = (width - n * w - (n - 1) * kGap) / 2;
+    std::vector<int> places(order.size());
+    for (int i = 0; i < n; i++)
+        places[order[size_t(i)]] = first + i * (w + kGap);
+    for (size_t i = buttons.size(); i-- > 0;) // (from the last, so the ones before stay where they are)
+    {
+        int r[4];
+        size_t words = t.find("TextFace {", buttons[i].at);
+        if (words < buttons[i].end && (words = rect(words, r)) != t.npos && words < buttons[i].end)
+        {
+            r[2] = w, put(words, r);
+            if (w < 120 && t.substr(words, t.find("\n}", words) - words).find("scale_x") == t.npos)
+                t.insert(t.find('}', words) + 1, "\nscale_x digit {0.85}\n"); // (its text too)
+        }
+        const size_t own = rect(buttons[i].at, r);
+        r[0] = places[i], r[2] = w;
+        put(own, r);
+    }
     return true;
 }
 // A pack of pictures: "gpb2", 0, 0, how many, then { where its name is, where its data is, its size, 0 } each, in the
@@ -604,6 +708,12 @@ std::vector<uint8_t> Pack(const std::vector<Picture>& all)
         d.insert(d.end(), all[i].data.begin(), all[i].data.end());
     }
     return d;
+}
+void Put(std::vector<Picture>& pack, const Picture& p)
+{
+    const auto at = std::lower_bound(pack.begin(), pack.end(), p.name, [](const Picture& a, const std::string& b) { return a.name < b; });
+    if (at == pack.end() || at->name != p.name)
+        pack.insert(at, p);
 }
 
 // A menu text file ("RT03", 0, 0, how many groups; then { name, how many, where its pairs are, "^^^^" } each; a group's

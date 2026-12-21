@@ -104,6 +104,8 @@ std::shared_ptr<const hal::rygar::CourseGround> hal::rygar::Ground()
     return g_ground;
 }
 
+bool hal::rygar::WeatherPossible() { return Possible(); }
+
 extern "C" void GT4_GAME_ABI gt4_rygar_weather_seed(const char* label, int year, int month, int day, RygarWeatherSeed* to)
 {
     const EventInfo e = EventOf(std::string_view(label, strnlen(label, 64)));

@@ -31,11 +31,8 @@ struct View
 // the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
 // (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
 // game process through GT4_GUEST_RAM_MB.
-uint32_t GridCarsEarly()
+std::string IniEarly(const char* key) // gt4.ini's value, before the settings are read ("": not there)
 {
-    char buf[32];
-    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
-        return strtoul(buf, nullptr, 10);
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
     {
@@ -45,7 +42,7 @@ uint32_t GridCarsEarly()
     }
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE)
-        return 6;
+        return {};
     char text[16384];
     DWORD got = 0;
     ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
@@ -55,11 +52,28 @@ uint32_t GridCarsEarly()
     {
         while (*line == ' ' || *line == '\t')
             line++;
-        if (!strncmp(line, "grid_cars", 9))
+        const size_t n = strlen(key);
+        if (!strncmp(line, key, n) && (line[n] == ' ' || line[n] == '\t' || line[n] == '='))
             if (const char* eq = strchr(line, '='))
-                return strtoul(eq + 1, nullptr, 10);
+                return std::string(eq + 1 + strspn(eq + 1, " \t"));
     }
-    return 6;
+    return {};
+}
+uint32_t GridCarsEarly()
+{
+    char buf[32];
+    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
+        return strtoul(buf, nullptr, 10);
+    const std::string cars = IniEarly("grid_cars");
+    return cars.empty() ? 6 : strtoul(cars.c_str(), nullptr, 10);
+}
+// Rygar Edition's used car dealer (src/hal/rygar/dealer.cpp) shows six cars at once: their models, and the longer display
+// lists (func_001077F8.cpp)
+bool DealerEarly()
+{
+    char on[8] = "";
+    const std::string rygar = GetEnvironmentVariableA("GT4_RYGAR", on, sizeof on) ? on : IniEarly("rygar");
+    return (rygar.starts_with("true") || rygar.starts_with("1")) && IniEarly("rygar_off").find("dealer") == std::string::npos;
 }
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
@@ -129,6 +143,8 @@ uint32_t GuestRamSizeInit()
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
+        if (DealerEarly())
+            more += 16;
         mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
     if (mb < 32 || mb > 192)

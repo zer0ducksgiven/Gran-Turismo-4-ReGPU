@@ -4,6 +4,7 @@
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
+#include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/storm_sound.h"
 #include "hal/rygar/scope.h"
@@ -446,9 +447,116 @@ static void Forecasts()
     CHECK(say({ wet, wet }) == "Start 10:00, rain, wet road.");
 }
 
+// The used car dealer's list
+static void Dealer()
+{
+    using List = hal::rygar::DealerList;
+    List l;
+    const auto id = [&](int card) { const List::Car* c = l.At(l.CarOf(card)); return c ? c->id : std::string("-"); };
+    const auto at = [&] { return l.CardAt() < 0 ? std::string("-") : id(l.CardAt()); };
+    const auto shown = [&] { // the page as it is read, row by row
+        std::string s;
+        for (int row = 0; row < List::kRows; row++)
+            for (int side = 0; side < 2; side++)
+                for (int c = 0; c < List::kCards; c++)
+                    if (l.PlaceOf(c) == row && c % 2 == side)
+                        s += id(c) + " ";
+        return s;
+    };
+    l.Refresh(); // no cars at all
+    CHECK(l.Shown() == 0 && l.CardAt() == -1 && l.CarOf(0) == -1 && l.Rows() == 0);
+    for (int k = 0; k < 6; k++)
+        CHECK(l.Press(List::Key(k)) == List::kToFilters);
+    const auto fill = [&](std::string sold = {}) {
+        l.Clear();
+        // id, price, power, weight, year, train, country, maker
+        const List::Car cars[] = { { "a", "a", 900, 90, 900, 1990, "FF", "JP", "honda" }, { "b", "b", 300, 60, 700, 1985, "FF", "JP", "honda" },
+            { "c", "c", 500, 200, 1000, 1995, "FR", "JP", "nissan" }, { "d", "d", 700, 300, 1500, 1970, "FR", "US", "ford" },
+            { "e", "e", 100, 0, 800, 1960, "RR", "DE", "vw" }, { "f", "f", 800, 150, 1200, 2000, "4WD", "JP", "subaru" },
+            { "g", "g", 600, 100, 1000, 1988, "MR", "JP", "toyota" }, { "h", "h", 400, 80, 800, 1988, "FF", "FR", "renault" }, { "i", "i", 200, 40, 600, 1975, "FF", "FR", "renault" } };
+        for (List::Car c : cars)
+            c.sold = c.id == sold, l.Add(c);
+        l.Refresh();
+    };
+    l.Reset(), fill();
+    CHECK(l.All() == 9 && l.Shown() == 9 && l.Rows() == 5 && !l.Filtered());
+    CHECK(shown() == "e i b h c g " && at() == "e"); // by price
+    CHECK(l.At(l.CarOf(4)) && l.Best(l.CarOf(4))); // c: 2500 Cr. x kg/PS, against i's 3000; e has no power to judge by
+    // the cursor
+    CHECK(l.Press(List::kLeft) == List::kStay && l.Press(List::kUp) == List::kToFilters);
+    CHECK(l.Press(List::kRight) == List::kMoved && at() == "i" && l.Press(List::kRight) == List::kStay);
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "h" && l.Press(List::kDown) == List::kMoved && at() == "g" && l.Top() == 0);
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "f" && l.Top() == 1 && shown() == "b h c g d f ");
+    CHECK(id(0) == "d" && id(2) == "b"); // the row that left is the one that came in, the others keep their cars
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "a" && l.Top() == 2 && shown() == "c g d f a - "); // the last row has one
+    CHECK(l.Press(List::kDown) == List::kStay && l.Press(List::kRight) == List::kStay && l.Press(List::kPageDown) == List::kStay);
+    CHECK(l.Press(List::kPageUp) == List::kMoved && at() == "b" && l.Top() == 0 && l.Press(List::kPageUp) == List::kMoved && at() == "e" && l.Press(List::kPageUp) == List::kStay);
+    CHECK(l.Press(List::kPageDown) == List::kMoved && at() == "d");
+    l.Focus(1); // (a card with a car)
+    CHECK(at() == id(1));
+    // choices
+    CHECK(l.Options(List::kCountry) == std::vector<std::string>({ "DE", "FR", "JP", "US" }) && l.Options(List::kTrain).size() == 5);
+    l.Choose(List::kCountry, "JP"), l.Refresh();
+    CHECK(l.Filtered() && l.Shown() == 5 && shown() == "b c g f a - " && at() == "b");
+    CHECK(l.Options(List::kMaker) == std::vector<std::string>({ "honda", "nissan", "subaru", "toyota" })); // those of Japan
+    CHECK(l.Options(List::kCountry).size() == 4); // but any other country can still be chosen
+    l.Choose(List::kMaker, "honda"), l.Refresh();
+    CHECK(shown() == "b a - - - - " && l.Options(List::kTrain) == std::vector<std::string>({ "FF" }));
+    l.Choose(List::kCountry, "FR"), l.Refresh(); // no Honda is French: that choice goes, not the new one
+    CHECK(l.Chosen(List::kCountry) == "FR" && l.Chosen(List::kMaker).empty() && l.Shown() == 2);
+    l.Choose(List::kCountry, ""), l.SortBy(List::kPowerful), l.Refresh();
+    CHECK(shown() == "d c f g a h ");
+    l.SortBy(List::kNewest), l.Refresh();
+    CHECK(shown() == "f c a h g b "); // (h and g are of one year: the cheaper first)
+    l.SortBy(List::kOldest), l.Refresh();
+    CHECK(shown() == "e d i b h g ");
+    l.SortBy(List::kDear), l.Refresh();
+    CHECK(shown() == "a f d g c h ");
+    l.SortBy(99);
+    CHECK(l.Sorting() == List::kOldest);
+    // back from a car's page: the list and the cursor as they were, also where it is sold now
+    l.Reset(), fill(), l.Choose(List::kTrain, "FF"), l.Refresh();
+    CHECK(shown() == "i b h a - - ");
+    l.Press(List::kDown);
+    CHECK(at() == "h");
+    fill("h");
+    l.Select("h"), l.Refresh();
+    CHECK(at() == "h" && l.At(l.CarOf(l.CardAt()))->sold && l.Chosen(List::kTrain) == "FF");
+    l.Reset(), fill("c");
+    CHECK(!l.Best(2) && l.Best(8)); // sold: the next best
+    // for an event: only its cars, in the filters too
+    l.Clear();
+    for (int i = 0; i < 3; i++)
+        l.Add({ std::string(1, char('p' + i)), "", 100, 100, 100, 1990, "FF", i ? "JP" : "US", "m", false, i == 1, false });
+    l.Reset(), l.Refresh();
+    CHECK(l.Shown() == 1 && l.All() == 3 && at() == "q" && l.Options(List::kCountry) == std::vector<std::string>({ "JP" }));
+    // any order of keys on any number of cars: the cursor is on a card with a car, and every card's car is its own
+    for (int cars = 1; cars < 20; cars++)
+    {
+        l.Clear(), l.Reset();
+        for (int i = 0; i < cars; i++)
+            l.Add({ std::to_string(i), "", i / 2 * 100, 100, 100, 1990, "FF", "JP", "m" });
+        l.Refresh();
+        unsigned seed = unsigned(cars);
+        bool good = true;
+        for (int step = 0; step < 300; step++)
+        {
+            seed = seed * 1103515245 + 12345;
+            l.Press(List::Key(seed / 65536 % 6));
+            std::set<int> seen;
+            int with = 0;
+            for (int c = 0; c < List::kCards; c++)
+                if (l.CarOf(c) >= 0)
+                    with++, seen.insert(l.CarOf(c));
+            good &= l.CarOf(l.CardAt()) >= 0 && int(seen.size()) == with && with >= std::min(cars, 5) && l.Top() >= 0 && l.Top() <= std::max(l.Rows() - 3, 0);
+        }
+        CHECK(good);
+    }
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts();
+    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer();
     if (argc > 1)
         Disc(argv[1]);
     printf("%d checks, %d failed\n", g_done, g_bad);

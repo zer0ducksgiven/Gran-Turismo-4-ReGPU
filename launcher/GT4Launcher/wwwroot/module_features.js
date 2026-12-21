@@ -8,6 +8,7 @@ const MODULES = [
       {"key": "disqualification", "group": "Rules", "name": "Disqualification", "about": "A very hard impact ends your race.", "when": "race"},
       {"key": "payouts", "group": "Economy", "name": "Higher payouts", "about": "The top three are paid more, the others nothing.", "when": "race"},
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
+      {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page.", "when": "start"},
       {"key": "weather", "group": "Weather and night", "name": "Weather and time of day", "about": "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "when": "race"},
     ],
     "options": [
