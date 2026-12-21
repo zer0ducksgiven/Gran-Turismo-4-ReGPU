@@ -233,6 +233,7 @@ void PlanRival(Lot& l)
     g_rivalTick = 8 + int(u(g_rng) * 34);
 }
 
+bool g_afterWin = false; // a car won, GetCarRoot showing it
 int Percent(const Lot& l) { return l.value > 0 ? std::clamp(int(100 - (long long)l.price * 100 / l.value), 0, 99) : 0; }
 }
 
@@ -250,6 +251,12 @@ const char* hal::AuctionCommand(const char* what)
     const size_t bar = w.find('|');
     const std::string verb = w.substr(0, bar), arg = bar == std::string::npos ? std::string() : w.substr(bar + 1);
     text.clear();
+    if (verb == "afterwin") // GetCarRoot's OK: "1" once after a car won here (back to the Auction, not a showroom)
+    {
+        const bool was = g_afterWin;
+        g_afterWin = false;
+        return was ? "1" : "";
+    }
     if (verb == "week") // the page's first question: the week, getElapsedWeek(100000)
     {
         Load(atoi(arg.c_str()));
@@ -366,6 +373,7 @@ const char* hal::AuctionCommand(const char* what)
         if (l->youLead && l->state == kBidding)
         {
             l->state = kWon;
+            g_afterWin = true;
             Save();
             Log("auction: %s won for %s", l->label.c_str(), Money(l->price).c_str());
             text = std::to_string(l->price);

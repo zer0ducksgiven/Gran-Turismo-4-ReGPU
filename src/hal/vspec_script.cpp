@@ -4394,14 +4394,10 @@ bool Auction(std::string& d)
             cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, -1);
             cg.updateCurrentStatus();
             col = cg.getColorIndex();
-            main::game.incMoney(0 - price);
             idx = main::game.garage.addUsedCar(cg);
             main::game.calendar.putBuyUsedCarEvent(label, col);
             main::game.setCarAvailable(label);
-            refreshMoney(AuctionBid);
-            vspecShow(context);
-            main::sound.play("ok");
-            openConfirmDialog(context, 0, "Sold!  The " + cg.short_name + " is yours for " + main::menu::MUtility::GetFormatString("@synth", "au:now") + ".  It is in your garage.");
+            GetCarRoot::open(context, label, col, cg, price, idx);
         )"),
         FunctionText("vspecClose", { "context", "dummy" }, R"(
             R = Pane::Right;
@@ -4482,6 +4478,21 @@ bool LicenseTimesLayout(std::string& t)
 {
     return AddChild(t, { "LicenseDetailRoot", "Pane" }, Node("TextFace", Box("Best", "135 222 370 18",
         "text_color RGBA {255 220 120 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\n")));
+}
+// GetCarRoot's OK after a car won at the Auction goes back to the Auction (the showrooms' way would open a showroom)
+bool AuctionGetCar(std::string& d)
+{
+    std::string now = d;
+    if (!InsertText(now, "onActivate", "closeUsedCar", 0, { { "context", 0 }, { "event", 1 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "au:afterwin") != "") {
+                main::sound.play("ok");
+                start_page(context, AuctionMenu);
+                return 2;
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
 }
 bool LicenseTimes(std::string& d)
 {
@@ -4786,6 +4797,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Championship Builder, its prize car", ChampPrize, "champ" },
     { "projects/gtmode/gtmode.mproject", "The Auction, its place and pages", AuctionLayout, "auction" },
     { "projects/gtmode/gtmode.adc", "The Auction", Auction, "auction" },
+    { "projects/gtmode/gtmode.adc", "The Auction's new car page", AuctionGetCar, "auction" },
     { "projects/gtmode/gtmode.mproject", "Your times on the licence pages, their line", LicenseTimesLayout, "licence_times" },
     { "projects/gtmode/gtmode.adc", "Your times on the licence pages", LicenseTimes, "licence_times" },
     { "projects/gtmode/gtmode.mproject", "Prize cars in the licence hall, their lines", LicensePrizesLayout, "licence_prizes" },

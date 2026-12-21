@@ -46,8 +46,8 @@ have after the bid, the last four bids; Bid (with the amount) and Walk away.
 - Bid: refused with a reason if you can't pay, already lead, or your garage is full. Then the bar runs five seconds
   ("Any more bids?", "Going once...", "Going twice...", "Sold!"); you can't bid while it runs.
 - A rival answers part-way through: "Outbid!", the bar stops, your turn again.
-- The bar runs out on your bid: you pay it, the car goes to your garage as a used car (with its parts, as a lot's tuned
-  car does), the game's used-car purchase event goes in the diary (a day passes, as at the lots), and a message says so.
+- The bar runs out on your bid: the car goes to your garage as a used car (with its parts, as a lot's tuned
+  car does), the game's used-car purchase event goes in the diary (a day passes, as at the lots), and GT4's new car page follows as at the showrooms (it takes the money; "Get in this car now?"; OK back to the Auction).
 - Walk away (or Back) after bidding asks first, then the car is a rival's for the week. Before any bid, leaving costs
   nothing.
 
