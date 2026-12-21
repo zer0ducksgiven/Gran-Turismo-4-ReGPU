@@ -425,6 +425,48 @@ bool SellSpecII(std::string& d)
     sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_vx220_turbo_00"); // the race cars: Cr. 550,000, then the Calibra
     return ok;
 }
+// Arcade's own car lists (projects/arcade/US_carlist.adc, one per maker) have the same shape as the dealers': the extra cars go in
+// them too, or Arcade never offers them. A car whose neighbour is not there goes last. (Arcade's lists by year hold the older cars only: left alone.)
+bool SellArcade(std::string& d, const char* maker, const char* car, const char* after = nullptr)
+{
+    return (after && Sell(d, maker, car, after)) || Sell(d, maker, car);
+}
+bool ArcadePlainFordGT(std::string& d) { return SellArcade(d, "ford", "ford_gt_no_stripe_05", "ford_gt_05"); }
+bool ArcadeHidden(std::string& d)
+{
+    return SellArcade(d, "toyota", "esso_supra_01", "castrol_supra_01") && SellArcade(d, "toyota", "gt_one_race_99", "gt_one_race_exxon_99") &&
+        SellArcade(d, "toyota", "altezza_rs200_98") && SellArcade(d, "toyota", "altezza_as200_98") && SellArcade(d, "toyota", "altezza_gita_as300_01") &&
+        SellArcade(d, "hyundai", "coupe_27_v6_01", "tiburon_gt_v6_01") && SellArcade(d, "mini", "mini_cooper_13i_98", "mini_cooper_s_02");
+}
+// (Arcade has no page for Vauxhall's maker: its cars are listed with Opel's, their twins)
+bool ArcadeVauxhall(std::string& d)
+{
+    bool ok = true;
+    for (const char* car : { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00", "vauxhall_vx220_turbo_00",
+             "vauxhall_calibra_race_94" })
+        ok = SellArcade(d, "opel", car) && ok;
+    return ok;
+}
+bool ArcadeSpecII(std::string& d)
+{
+    if (!hal::SpecIIOn())
+        return true;
+    bool ok = true;
+    const auto sell = [&](const char* maker, const char* car, const char* after = nullptr) {
+        if (!SellArcade(d, maker, car, after))
+            Log("vspec: no place for %s in Arcade's %s list", car, maker), ok = false;
+    };
+    sell("hyundai", "click_r_04", ""), sell("hyundai", "tiburon_turbulence_99", "click_r_04"), sell("hyundai", "tascani_ccs_03", "clix_concept_01");
+    sell("fpv", "fpv_gt_no_stripe_04", "fpv_gt_04");
+    sell("lexus", "lexus_is200_gt1_race_04");
+    sell("mazda", "mx5_gms_05", "miata_1800_rs_04");
+    sell("nissan", "primera_20te_90", "cube_ex_2wd_02");
+    sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99");
+    sell("peugeot", "_905b_evo1_92", "_905b_evo1_exxon_92");
+    sell("opel", "vauxhall_astra_race_00");
+    return ok;
+}
+
 // Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
 bool Vauxhall(std::string& d)
 {
@@ -4124,6 +4166,10 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle, "synth" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
+    { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },
+    { "projects/arcade/US_carlist.adc", "Hidden cars in Arcade", ArcadeHidden, "hidden_cars" },
+    { "projects/arcade/US_carlist.adc", "Vauxhall's cars in Arcade", ArcadeVauxhall, "vauxhall" },
+    { "projects/arcade/US_carlist.adc", "Spec II's cars in Arcade", ArcadeSpecII, "" },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT, "plain_ford_gt" },
     { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden, "hidden_cars" },
     { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall, "vauxhall" },
