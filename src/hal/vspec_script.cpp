@@ -1271,8 +1271,9 @@ std::string CodeOf(const char* name, std::initializer_list<const char*> paramete
 //   align = message.align;  message.align = 3;  message.minimum_width = 560;  message.scale_x = message.scale_y = 0.85;
 //   dialog.y = 56;  dialog.actor = MMoveActor(dialog, dialog.x, 480);  (it slides to where it was when this was made)
 //   Pane.visible = 0;  openConfirmDialog(context, 0, Pane::About::text.text, Pane::About::title.text);  (back when it is closed)
+//   (Parts, a tuned used car's button, opens the same with its own text and title, 320 wide)
 //   and all of it as it was;  return 2;
-Lines AboutOpen()
+Lines AboutOpen(const char* button, int width)
 {
     const std::string eval = Line(kEval), end = Line(kPop), set = Line(kAssign), words = Line(kAttributePush, Text("text")), state = Line(kSetState, std::string(1, 1));
     const std::string context = Local("context", 0), dialog = Local("dialog", 2), message = Local("message", 3), align = Local("align", 4), toAlign = Line(kAttributePush, Text("align"));
@@ -1295,9 +1296,9 @@ Lines AboutOpen()
         put(Line(kVariablePush, Path({ "Pane" }, 7)), "visible", Line(kIntConst, Word(pane)));
     };
     put(message, "align", Line(kIntConst, Word(3)));
-    shape(560, 0.85f, 56, 0);
-    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", "About", "text" }, 9)), eval, words, eval,
-        Line(kVariablePush, Path({ "Pane", "About", "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
+    shape(width, 0.85f, 56, 0);
+    Add(c, { Line(kVariablePush, Path({ "openConfirmDialog" }, 8)), eval, context, eval, Line(kIntConst, Word(0)), Line(kVariablePush, Path({ "Pane", button, "text" }, 9)), eval, words, eval,
+        Line(kVariablePush, Path({ "Pane", button, "title" }, 10)), eval, words, eval, Line(kCall, Word(4)), eval, end, message, eval, toAlign, align, eval, set, end });
     shape(300, 1.f, 136, 1);
     Add(c, { Line(kIntConst, Word(2)), end, state, state });
     return c;
@@ -1308,30 +1309,6 @@ void AddModule(Lines& c, std::initializer_list<const char*> path, const char* fu
     p.resize(p.size() - 4); // (no slot)
     Add(c, { Line(kModuleDefine, p), Line(kNop), Line(kFunctionDefine, CodeOf(function, { "context" }, 12, body)), Line(kNop), Line(kSetState, std::string(1, 0)) });
 }
-// and a tuned car's page lists its parts in front of its description, at the end of set_car_desc:
-//   tip = BuyCarRoot["Common"]["ToolTip"]["tip"];  tip.value = GetFormatString("@usedparts", current_type + ":" + car) + tip.value;
-// (only "used:" gives any: the car whose used price the page asked last; the description may be nil, which + takes)
-bool UsedLotParts(std::string& d)
-{
-    Function f;
-    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
-        return false;
-    return Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t) {
-        const std::string eval = Line(kEval), at = Line(kBinaryOperator, Text("[]")), plus = Line(kBinaryOperator, Text("+"));
-        const auto tip = [&](uint32_t s) {
-            return Lines{ Line(kVariablePush, Path({ "BuyCarRoot" }, s)), eval, Line(kStringConst, Text("Common")), at, eval, Line(kStringConst, Text("ToolTip")), at, eval,
-                Line(kStringConst, Text("tip")), at, eval, Line(kAttributePush, Text("value")) };
-        };
-        Lines c = tip(slot);
-        Add(c, { Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@usedparts")),
-            Line(kVariablePush, Path({ "current_type" }, slot + 2)), eval, Line(kStringConst, Text(":")), plus, Local("car", 3), eval, plus, Line(kCall, Word(2)), eval });
-        for (const std::string& l : tip(slot + 3))
-            c.push_back(l);
-        Add(c, { eval, plus, Line(kAssign), Line(kPop) });
-        return c;
-    }, 4);
-}
-
 //   set_car_desc:  about = GetFormatString("@aboutlines", label);
 //     if (about != "") { Pane::Buy.x = 230; Pane::About.visible = 1; Pane::About::text.text = about; Pane::About::title.text = car_data.name; }
 //     else { Pane::Buy.x = 290; Pane::About.visible = 0; }
@@ -1372,7 +1349,89 @@ bool AboutInShowroom(std::string& d)
         at++;
     return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
         Lines c;
-        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen());
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "About" }, "onActivate", AboutOpen("About", 560));
+        return c;
+    }, 0);
+}
+// A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
+// window with the parts it comes with, one a line (its picture is one of the tuning shop's, put in the showrooms' pack by
+// VspecVolume). Its layout:
+const char kPartsPicture[] = "image/gtmode/tuneshop/parts/TURBINE_KIT_STAGE2.png";
+bool g_partsPicture = false;
+bool UsedPartsLayout(std::string& t)
+{
+    const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Parts\"}\n";
+    Lines parts{ Node("TextFace", Box("label", "-20 54 100 28", label)), Node("TextFace", Box("title", "0 0 1 1", "visible digit {0}\n")), Node("TextFace", Box("text", "0 0 1 1", "visible digit {0}\n")) };
+    if (g_partsPicture)
+        parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-11 -14 82 70", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
+    return AddChild(t, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts))));
+}
+// and, after Description's lines at the end of set_car_desc (the buttons stay centred under the car):
+//   parts = GetFormatString("@usedparts", current_type + ":" + car);  (only "used:" gives any: the car whose used price the page asked last)
+//   if (parts != "") { Pane::Parts.visible = 1;  Pane::Parts::text.text = parts;  Pane::Parts::title.text = car_data.name;
+//     if (Pane::About.visible) { Pane::Buy.x = 170; Pane::About.x = 290; Pane::Parts.x = 410; } else { Pane::Buy.x = 230; Pane::Parts.x = 350; } }
+//   else { Pane::Parts.visible = 0;  Pane::About.x = 350; }
+// (without Description's button, as with it hidden)
+bool UsedLotParts(std::string& d)
+{
+    Function f;
+    if (!Find(d, "set_car_desc", "GetDescriptionID", f) || f.list.size() < 2)
+        return false;
+    static bool about;
+    about = hal::VspecFeature("descriptions");
+    if (!Insert(d, f, f.list.size() - 1, [](uint32_t slot, uint32_t index) { // the last line is its return
+            const std::string eval = Line(kEval), set = Line(kAssign), end = Line(kPop), plus = Line(kBinaryOperator, Text("+")), parts = Local("vspecParts", slot);
+            const auto button = [&](const char* name, uint32_t s) { return Line(kVariablePush, Path({ "Pane", name }, s)); };
+            Lines c{ parts, Line(kVariablePush, Path({ "main", "menu", "MUtility", "GetFormatString" }, slot + 1)), eval, Line(kStringConst, Text("@usedparts")),
+                Line(kVariablePush, Path({ "current_type" }, slot + 2)), eval, Line(kStringConst, Text(":")), plus, Local("car", 3), eval, plus, Line(kCall, Word(2)), eval, set, end,
+                parts, eval, Line(kStringConst, Text("")), Line(kBinaryOperator, Text("!=")), {} };
+            const auto put = [&](const std::string& of, const char* what, std::initializer_list<std::string> value) {
+                Add(c, { of, eval, Line(kAttributePush, Text(what)) });
+                c.insert(c.end(), value.begin(), value.end());
+                Add(c, { set, end });
+            };
+            const auto x = [](float v) { return Line(kFloatConst, Word(Bits(v))); };
+            const size_t none = c.size() - 1;
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(1)) });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "text" }, slot + 4)), "text", { parts, eval });
+            put(Line(kVariablePush, Path({ "Pane", "Parts", "title" }, slot + 5)), "text", { Local("car_data", 1), eval, Line(kAttributePush, Text("name")), eval });
+            const auto two = [&]() { put(button("Buy", slot + 6), "x", { x(230.f) }); put(button("Parts", slot + 3), "x", { x(350.f) }); };
+            if (about)
+            {
+                Add(c, { button("About", slot + 7), eval, Line(kAttributePush, Text("visible")), eval, {} });
+                const size_t alone = c.size() - 1;
+                put(button("Buy", slot + 6), "x", { x(170.f) });
+                put(button("About", slot + 7), "x", { x(290.f) });
+                put(button("Parts", slot + 3), "x", { x(410.f) });
+                c.push_back({});
+                const size_t done = c.size() - 1;
+                c[alone] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+                two();
+                c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            }
+            else
+                two();
+            c.push_back({});
+            const size_t done = c.size() - 1;
+            c[none] = Line(kJumpZero, Word(index + uint32_t(c.size())));
+            put(button("Parts", slot + 3), "visible", { Line(kIntConst, Word(0)) });
+            if (about)
+                put(button("About", slot + 7), "x", { x(350.f) });
+            c[done] = Line(kJump, Word(index + uint32_t(c.size())));
+            return c;
+        }, 8, true)) // (Description's lines jump to the return when they're done: to these now)
+        return false;
+    // the button's module, in the project's own code before the one of Purchase
+    if (!Find(d, "", "BuyCarDialog", f))
+        return false;
+    std::string buy = Path({ "GTmodeProject", "BuyCarRoot", "Pane", "Buy" }, 0);
+    buy.resize(buy.size() - 4);
+    size_t at = 0;
+    while (at < f.list.size() && !(f.list[at].op == kModuleDefine && !d.compare(f.list[at].operands, buy.size(), buy)))
+        at++;
+    return at < f.list.size() && Insert(d, f, at, [](uint32_t, uint32_t) {
+        Lines c;
+        AddModule(c, { "GTmodeProject", "BuyCarRoot", "Pane", "Parts" }, "onActivate", AboutOpen("Parts", 320));
         return c;
     }, 0);
 }
@@ -4210,7 +4269,6 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Cars you own marked in the showrooms", OwnedInShowroom, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Cars you own marked at the used car lots", OwnedInUsedLots, "owned_marks" },
     { "projects/gtmode/gtmode.adc", "Rare and Tuned cars tagged at the used car lots", UsedLotTags, "random_lots" },
-    { "projects/gtmode/gtmode.adc", "A tuned used car's parts on its page", UsedLotParts, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The week on the Home page", HomeWeek, "home_week" },
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
@@ -4239,6 +4297,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the showrooms", AboutInShowroom, "descriptions" },
     { "projects/gtmode/gtmode.mproject", "The showrooms' Description button", AboutLayout, "descriptions" },
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
+    { "projects/gtmode/gtmode.adc", "A tuned used car's Parts button", UsedLotParts, "random_lots" },
+    { "projects/gtmode/gtmode.mproject", "A tuned used car's Parts button, its layout", UsedPartsLayout, "random_lots" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
@@ -4305,9 +4365,18 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         {
             put(showroom, p);
             g_sheet = true;
-            files.push_back({ kShowroomPack, Pack(showroom) });
             break;
         }
+    if (hal::VspecFeature("random_lots"))
+        for (const Picture& p : Unpack(read(kTunePack)))
+            if (p.name == kPartsPicture && !showroom.empty())
+            {
+                put(showroom, p);
+                g_partsPicture = true;
+                break;
+            }
+    if (g_sheet || g_partsPicture)
+        files.push_back({ kShowroomPack, Pack(showroom) });
     if (!g_sheet)
         Log("vspec: the showrooms' Description button goes without its picture");
     if (VspecFeature("title_logo"))

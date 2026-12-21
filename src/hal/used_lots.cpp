@@ -136,8 +136,7 @@ extern "C" const char* GT4_GAME_ABI gt4_used_tag_text(int rare, int tuned)
     return hal::GameString(rare && tuned ? " (Rare, Tuned)" : rare ? " (Rare)" : tuned ? " (Tuned)" : "");
 }
 extern "C" unsigned GT4_GAME_ABI gt4_used_salt(void) { return hal::UsedLotsSalt(); }
-// A lot's car's parts, by kind and grade, in front of its description on its page: "Parts: Racing Exhaust, Sports
-// Suspension.  "
+// A lot's car's parts, by kind and grade, one a line, for its Parts window: "Racing Exhaust\nSports Suspension"
 extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int count)
 {
     static const char* const kGrade[] = { "", "Sports", "Semi-racing", "Racing" };
@@ -175,11 +174,9 @@ extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int co
         }
         if (name[0] == ' ')
             name.erase(0, 1);
-        t += t.empty() ? "Parts: " : ", ";
+        t += t.empty() ? "" : "\n";
         t += name;
     }
-    if (!t.empty())
-        t += ".   ";
     return hal::GameString(t.c_str());
 }
 
