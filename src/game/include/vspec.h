@@ -43,6 +43,10 @@ int gt4_vspec_next_car(void *cars, int i);
  * a car of the lot's tag, the true week, what makeUsed did to a car (its price's addition in Cr. and change in thousandths), the
  * price with it, and the tag after the newest car's name */
 unsigned gt4_used_salt(void);
+int gt4_used_tuned_odds(void);              /* one used car in this many comes with parts (src/hal/used_lots.cpp) */
+int gt4_debug_take(int which);              /* the debug panel's requests: 0 credits to add, 1 days to pass */
+void gt4_debug_status(int credits, int day);
+void gt4_debug_game_tick(void);             /* src/game/runtime/used_lots.c, as a page reads the credits */
 int gt4_used_rare(const char *label);
 void gt4_used_fitted(int kind, int stage, unsigned row, int price); /* for the log */
 int gt4_used_week(void);

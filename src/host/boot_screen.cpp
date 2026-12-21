@@ -809,6 +809,30 @@ void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t
     c.Text("Settings: Tab / View (Select)", 64 * s, 28 * s, 12 * s, FW_NORMAL, 0, kGrey);
 }
 
+void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const float s = scale;
+    const float top = 74 * s, row = 44 * s, button = 36 * s;
+    w = uint32_t(std::lround(340 * s)), h = uint32_t(std::lround(top + n * row + 8 * s));
+    rgba.assign(size_t(w) * h * 4, 255);
+    Canvas c{ w, h, rgba };
+    PanelFrame(c, w, h, s);
+    c.Text("DEBUG", 18 * s, 10 * s, 18 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 2 * s);
+    c.Text("TESTING ONLY", w - 14 * s, 15 * s, 11 * s, FW_SEMIBOLD, 2, kRed, 1.0f, 1 * s);
+    c.Text(status, 18 * s, 34 * s, 13 * s, FW_SEMIBOLD, 0, kGrey);
+    c.Text(note, 18 * s, 52 * s, 11 * s, FW_NORMAL, 0, kDim);
+    const float face[3] = { 30, 38, 56 }, hot[3] = { 120, 24, 32 }, edge[3] = { 70, 80, 100 };
+    const float e = std::max(1.0f, std::floor(s));
+    for (int i = 0; i < n; i++)
+    {
+        const float y = top + i * row;
+        const bool on = i == flash;
+        c.Fill(14 * s, y, w - 14 * s, y + button, edge, 1.0f);
+        c.Fill(14 * s + e, y + e, w - 14 * s - e, y + button - e, on ? hot : face, 1.0f);
+        c.Text(labels[i], w / 2.0f, y + button / 2 - 9 * s, 14 * s, FW_SEMIBOLD, 1, on ? kWhite : kGrey, 1.0f, 0.5f * s);
+    }
+}
+
 // A settings page (the chase camera's, the triple screen layout's): its title, status at the right,
 // line under the title, the rows, and two lines of help under them
 struct PageText { const char *title, *status, *sub, *foot1, *foot2; bool statusOn, triple; };

@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -113,6 +114,31 @@ uint32_t hal::UsedLotsSalt()
     g_salt = salt;
     return salt;
 }
+
+bool hal::UsedLotsReroll()
+{
+    if (!hal::UsedLotsSalt())
+        return false;
+    std::lock_guard guard(g_lock);
+    LARGE_INTEGER t{};
+    QueryPerformanceCounter(&t);
+    uint32_t salt = Mix(uint64_t(t.QuadPart) ^ uint64_t(g_salt) << 32 ^ GetTickCount64());
+    salt += !salt;
+    g_salt = salt;
+    g_rare.clear();
+    Save();
+    Log("used lots: the card's number is now %08X (debug panel)", salt);
+    return true;
+}
+
+namespace
+{
+std::atomic<int> g_tunedOdds{ 8 };
+}
+int hal::UsedLotsTunedOdds() { return g_tunedOdds.load(); }
+void hal::UsedLotsSetTunedOdds(int odds) { g_tunedOdds = std::clamp(odds, 1, 64); }
+// makeUsed's: one car in this many comes with parts
+extern "C" int GT4_GAME_ABI gt4_used_tuned_odds(void) { return g_tunedOdds.load(); }
 
 uint32_t hal::UsedLotsHash(uint32_t a, uint32_t b, uint32_t c) { return Mix(uint64_t(a) << 32 ^ uint64_t(b) * 0x9E3779B97F4A7C15ull ^ c); }
 

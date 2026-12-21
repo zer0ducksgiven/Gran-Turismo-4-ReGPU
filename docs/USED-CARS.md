@@ -20,7 +20,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
 
 ## Upgrades
 
-- About 1 car in 4 comes with upgrades. Of those, most have 1 or 2 parts, a few have 3 to 5, and rarely one is fully built.
+- About 1 car in 8 comes with upgrades (1 in 4 at first; lowered 2026-12-21 for balance testing). Of those, most have 1 or 2 parts, a few have 3 to 5, and rarely one is fully built.
 - Parts that can come fitted:
   - Engine and turbo: tuning stages, turbo kits, intake, exhaust, ECU, port polish.
   - Chassis: suspension, brakes, LSD, transmission, clutch, flywheel, driveshaft.
@@ -39,6 +39,23 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
 - **Buying:** the garage keeps a record of model, paint and mileage only, and builds the car from it when you first get in. `MGarage::addUsedCar` hands the parts to the card's `usedcars.ini` (`[bought]`, by garage slot and model), and `func_00435568` (the build) fits them and clears the line. So "No" to "Get in this car now?" and a restart still keep them. From then on the car is kept whole, like one tuned at a shop.
 - **Tags and parts list:** script patches show each row's RARE and TUNED badges (`UsedTagsLayout`, `UsedLotTags`, by `"@usedrare"` and `"@usedtuned"`) and a Parts button to the showroom (`UsedPartsLayout`, `UsedLotParts`): set_car_desc shows it for a tuned car, with `"@usedparts"` as its text, and moves Purchase and Description over so the three stay centred; it opens the same window as Description. Its picture, a chrome spanner on a cog, is drawn by `tools/parts_icon.py` (`assets/parts_icon.png`, `src/hal/parts_icon.h`) and put in the showrooms' pack. Stock power is the list's (the catalogue's, which parts don't change); tuned power is that times the gain the parts give the car as it is (`updateCurrentStatus` before and after fitting, worn engine and all); weight is the car's before and after.
 - **Old saves:** sold marks are kept by place, so in the week a save switches over, a mark may sit on a different car than the one bought. Only that week.
+
+## Debug panel (for testing and balance)
+
+With `debug_panel = true` in gt4.ini (or `GT4_DEBUG_PANEL=1`), F8 opens a panel at the right of the picture. Click its
+buttons with the mouse:
+
+- **+100,000 Cr / +1,000,000 Cr:** adds credits through the game's own add (capped at 99,999,999).
+- **Next day / Next week:** passes days through the game's own empty day, so the diary keeps a record for each. A week
+  on gives the used lots new stock.
+- **New used car mix:** gives the card a new number in `usedcars.ini`, so its lots show another mix. Leave and re-enter
+  the lot to see it.
+- **Tuned used cars:** cycles all, 1 in 2, 1 in 4, 1 in 8 (the default), 1 in 16, for this session only.
+- **Close (F8).**
+
+The top line shows the game's credits and day. The buttons only leave requests (`src/hal/debug_panel.cpp`); the game
+takes them the next time a page reads the credits or a lot its week (`gt4_debug_game_tick` in
+`src/game/runtime/used_lots.c`), so the top bar changes on the next page. Clicks on the panel don't reach the game.
 
 ## Tests (2026-12-21, 64-bit build, copies of the user's card)
 

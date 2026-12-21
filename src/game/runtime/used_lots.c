@@ -19,7 +19,35 @@ extern char *g_ul_game __asm__("_D_00622F4C");
 
 int gt4_used_week(void)
 {
+    gt4_debug_game_tick(); /* (the debug panel's next week first) */
     return g_ul_game ? func_0042F530(g_ul_game + 0x568) : -1;
+}
+
+/* The debug panel (src/hal/debug_panel.cpp), on the game's thread whenever a page reads the credits (func_0043AF68) or a
+ * lot its week: credits through the game's own add (as prize money is), days through its own empty day (as func_00110800
+ * passes one), so the diary keeps a record for each. */
+s32 func_0042F4F0(void *calendar);                   /* days since the first day */
+void func_0042F198(char *calendar);                  /* an empty day */
+void func_0043AFB0(char *profile, s64 amount);       /* adds to the credits */
+s64 func_004359E0(char *credits);
+
+void gt4_debug_game_tick(void)
+{
+    s32 add, days;
+    s64 credits;
+    if (!g_ul_game)
+        return;
+    credits = func_004359E0(g_ul_game + 0x348 + 0xB8E8);
+    add = gt4_debug_take(0);
+    if (add > 0) {
+        if (credits + add > 99999999)
+            add = (s32)(99999999 - credits);
+        if (add > 0)
+            func_0043AFB0(g_ul_game + 0x348, add);
+    }
+    for (days = gt4_debug_take(1); days > 0 && days <= 366; days--)
+        func_0042F198(g_ul_game + 0x568);
+    gt4_debug_status((s32)func_004359E0(g_ul_game + 0x348 + 0xB8E8), func_0042F4F0(g_ul_game + 0x568));
 }
 
 /* The lot's cars: a car is known by where it is, its row and its mileage, so that another car made in its place later is not
