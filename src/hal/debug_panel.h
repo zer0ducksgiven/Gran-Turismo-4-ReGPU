@@ -3,14 +3,15 @@
 #include <cstdint>
 
 // A testing panel over the game (F8, with debug_panel = true in gt4.ini or GT4_DEBUG_PANEL=1): buttons to add credits,
-// move the calendar on, give the used car lots a new mix and change how often their cars come tuned.
+// move the calendar on, give the used car lots a new mix and change how often their cars come tuned, and give the Auction
+// another mix and keener or no rivals.
 namespace hal
 {
 bool DebugPanelEnabled();
 bool DebugPanelOpen();
 void DebugPanelToggle();
 
-enum { kDebugButtons = 7 };
+enum { kDebugButtons = 9 };
 struct DebugPanelView
 {
     char status[96];               // credits and the day, as the game last reported them

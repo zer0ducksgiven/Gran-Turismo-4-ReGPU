@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <mutex>
 
+#include "hal/auction.h"
 #include "hal/game_abi.h"
 #include "hal/used_lots.h"
 #include "host/log.h"
@@ -93,6 +94,17 @@ void Press(int button)
         break;
     }
     case 6:
+        hal::AuctionReroll();
+        Note("New Auction mix: leave and re-enter the Auction");
+        break;
+    case 7:
+    {
+        const int next = (hal::AuctionRivals() + 1) % 3;
+        hal::AuctionSetRivals(next);
+        Note(next == 0 ? "Auction rivals: none (every first bid wins)" : next == 1 ? "Auction rivals: as normal" : "Auction rivals: keen");
+        break;
+    }
+    case 8:
         g_open = false;
         g_version++;
         break;
@@ -146,7 +158,7 @@ void hal::DebugPanelGet(DebugPanelView& v)
     }
     snprintf(v.note, sizeof v.note, "%s", g_note);
     const int odds = UsedLotsTunedOdds();
-    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "Close (F8)" };
+    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "New Auction mix", nullptr, "Close (F8)" };
     for (int i = 0; i < kDebugButtons; i++)
         if (labels[i])
             snprintf(v.labels[i], sizeof v.labels[i], "%s", labels[i]);
@@ -154,6 +166,8 @@ void hal::DebugPanelGet(DebugPanelView& v)
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: all");
     else
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: 1 in %d", odds);
+    static const char* const rivals[] = { "none", "normal", "keen" };
+    snprintf(v.labels[7], sizeof v.labels[7], "Auction rivals: %s", rivals[AuctionRivals()]);
     if (g_flash >= 0 && GetTickCount64() > g_flashUntil)
         g_flash = -1, g_version++;
     v.flash = g_flash;

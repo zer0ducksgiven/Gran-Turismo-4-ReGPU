@@ -31,6 +31,7 @@
 
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
+#include "hal/auction.h"
 #include "hal/vspec.h"
 #include "hal/disc_volume.h"
 #include "hal/vspec_synth_cars.h"
@@ -405,6 +406,8 @@ static const char* impl_gt4_vspec_synth(const char* what)
     std::string w = what ? what : "";
     if (!w.compare(0, 3, "cb:")) // the Championship Builder's page (src/hal/vspec_champ.cpp)
         return hal::ChampCommand(w.c_str() + 3);
+    if (!w.compare(0, 3, "au:")) // the Auction (src/hal/auction.cpp)
+        return hal::AuctionCommand(w.c_str() + 3);
     if (!w.compare(0, 3, "xp:")) // driver levels (src/hal/vspec_xp.cpp)
         return hal::XpCommand(w.c_str() + 3);
     if (w == "specii") // the user's Spec II image is in use (docs/SPECII-ASSETS.md)

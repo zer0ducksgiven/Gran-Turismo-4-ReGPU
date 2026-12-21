@@ -22,6 +22,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "rally_tyres", "GT Mode rules", "Dirt and snow tyres for rally cars", "Race cars that can take dirt tyres own a set of each." },
     { "used_cars", "GT Mode rules", "More older used cars", "Some everyday used cars make room for older ones, week by week." },
     { "random_lots", "GT Mode rules", "Random used car lots", "Each card gets its own used cars each week; some come tuned or with high mileage." },
+    { "auction", "GT Mode rules", "The Auction", "A World Map place with six cars a week, race cars among them, won by bidding against rivals." },
     { "sales", "GT Mode rules", "Dealership sales", "Each week three makers sell their cars for 20% less." },
     { "earned_prizes", "GT Mode rules", "Prize cars on sale once earned", "A prize car no shop sells is at its maker's once its event is won." },
     // cars and parts

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,8 @@ int ChampPool(uint32_t key, void* to);
 int ChampStartType();
 const char* ChampCommand(const char* what);
 std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENERIC_CAR's names)
+// Every car any prize gives (PresentData in projects/gtmode/US_carlist.adc: events, licences, missions), as the disc has them
+std::set<std::string> VspecPrizeCars();
 // Driver levels (src/hal/vspec_xp.cpp): a race of ours finished (place from 1), the prize money's factor, the pages' questions
 void XpRace(int place, int laps, int level, int cars, bool round, const std::string& car);
 double XpPrizeFactor();

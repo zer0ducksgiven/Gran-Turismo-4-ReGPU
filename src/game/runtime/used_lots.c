@@ -223,3 +223,19 @@ void gt4_used_fit(void *garage, int idx, long long id, void *car)
     func_0043FA10(car);
     func_00434FD0((char *)garage + (idx << 5) + 8, car);
 }
+
+/* Z-tune's Auction (src/hal/auction.cpp): what the parts of the car its page has just made add to its value (as a used
+ * lot's tuned car is priced, on the car's price new), and the credits you have */
+int gt4_auction_premium(const char *label, int retail)
+{
+    UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    s32 gain = 0;
+    if (!label || !n || n->tuned <= 0 || retail <= 0 || func_00443E00(g_ul_database, label, 0) != n->id)
+        return 0;
+    return (int)used_premium(n, retail, &gain);
+}
+
+int gt4_credits_now(void)
+{
+    return g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;
+}

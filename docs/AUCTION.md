@@ -1,0 +1,72 @@
+# The Auction (Z-tune)
+
+An offline used car auction: race cars and newer, dearer road cars that start well under their value and are won by
+bidding against computer rivals. Nothing online, not a market between players. A Z-tune feature (`auction`, GT Mode
+rules); with it off the map has no Auction. Designed with the user 2026-12-21.
+
+Code: `src/hal/auction.cpp` (stock, prices, rivals, the card's file), `src/hal/vspec_script.cpp` (`AuctionLayout`,
+`Auction`: the map's place and the two pages), `src/game/runtime/used_lots.c` (`gt4_auction_premium`,
+`gt4_credits_now`). The pages ask the host through `GetFormatString("@synth", "au:...")`.
+
+## Where
+
+Its own place on the World Map, right of Used Car Showroom I (the 1990s lot), in the map's grid cell (1120, 352). That
+cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its picture is the map's classic car model.
+
+## Stock
+
+- Six cars a week (the in-game week, `getElapsedWeek`), the same for one card and week every time: a number of the
+  card's own in `auction.ini` beside its saves picks them.
+- Three race cars: GENERIC_CAR's race flag, sold by a showroom, and no prize anywhere (every car of the game's prize
+  lists, PresentData in `US_carlist.adc`: events, licences, missions, plus the earned-prize cars). 57 on the disc.
+- Three road cars from 2000 on that a showroom sells for 60,000 Cr. or more. 71 on the disc.
+- Each is made as the used car lots make theirs (`MCarGarage.makeUsed`): its mileage, paint, and parts one time in
+  eight (the debug panel's tuned setting counts here too).
+
+## Prices
+
+- Value: the car's price new, plus what its parts add as a tuned used car's premium does (on the price new).
+- Opening bid: 30-50 % of the value (fixed per car and week).
+- Your bid: the opening bid first, then 5 % over the price (rounded to hundreds), never above 90 % of the value.
+- A rival's bid: 5-10 % over yours, never above 97 % of that 90 % ceiling, so you can always top it.
+- How likely a rival answers: 80 % at the opening, falling to none at the ceiling ((1 - q)^1.3, q how far the price
+  is from opening bid to ceiling), and 1.5 % less a driver level (level 30: about 56 % of that).
+
+## Pages
+
+Both are drawn with the showroom's pictures (BuyCarRoot.gpb, mUpdateContextPS2__virtual_53.cpp) for its car view.
+
+**The list (AuctionMenu).** Six rows: paint chip, name, power and mileage, "Bid from Cr. ...", RACE and TUNED badges,
+and a stamp once the week's sale is over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so.
+
+**The bid page (AuctionBid).** The car in the showroom's light; RACE / TUNED; power, weight, mileage; its name, value,
+whose the price is (opening, yours, a rival's), the price, what you save, the closing bar, your credits and what you'd
+have after the bid, the last four bids; Bid (with the amount) and Walk away.
+
+- Bid: refused with a reason if you can't pay, already lead, or your garage is full. Then the bar runs five seconds
+  ("Any more bids?", "Going once...", "Going twice...", "Sold!"); you can't bid while it runs.
+- A rival answers part-way through: "Outbid!", the bar stops, your turn again.
+- The bar runs out on your bid: you pay it, the car goes to your garage as a used car (with its parts, as a lot's tuned
+  car does), the game's used-car purchase event goes in the diary (a day passes, as at the lots), and a message says so.
+- Walk away (or Back) after bidding asks first, then the car is a rival's for the week. Before any bid, leaving costs
+  nothing.
+
+## The card's file
+
+`auction.ini` beside the saves: the card's number, the week, and each car sold or bought this week with its price. A
+bid still running when the game stops counts as walked away. Delete it for another mix.
+
+## Debug panel (F8)
+
+- New Auction mix: another number for the card, so another six cars this week.
+- Auction rivals: normal / none / keen (keen: 95 %, falling only near the ceiling).
+- Tests: `GT4_AUCTION_RIVALS=0|1|2` sets the rivals from the start.
+
+## Test route
+
+Card copy with a GT Mode save, hidden run (`GT4_HIDDEN=1`): on the map `up, right, right, cross` reaches the Auction
+from the start position; `cross` opens the first car, `cross` bids. Credits: the debug panel's +1,000,000 Cr. (posted
+clicks need the panel drawn first, after about 14 s). Log lines start `auction:`.
+
+Verified 2026-12-21: the list, outbids with keen rivals, walking away (SOLD), a win with no rivals (credits taken, car in
+garage slot 9 with its 2 parts, YOURS), two race checks.
