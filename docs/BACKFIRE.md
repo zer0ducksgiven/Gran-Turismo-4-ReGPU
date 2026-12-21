@@ -15,7 +15,9 @@ own, of a kind that suits the car. When a car backfires, how often, and the soun
 | 8 blue | race cars without a turbo | short blue or lilac jets |
 
 About one in four is of a kind near the car's own; sizes, lengths and pipes vary each time, and each car has its own size and
-leaning to a colour. The flames light the road (GT4's own second pass) and drift back in the air as the car drives on.
+leaning to a colour. The great flash is for race cars only: a tuned road car keeps a
+fireball, a little bigger than a stock one's. Fire trails at most about 1 m behind the pipe on a road car and 1.6 m on a race
+car, at any speed. The flames light the road (GT4's own second pass) and drift back in the air as the car drives on.
 
 - `src/game/runtime/backfire.c`: the bursts and the drawing. Their random numbers are their own: races and replays are not
   touched.

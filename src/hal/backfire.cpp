@@ -190,7 +190,7 @@ extern "C" int GT4_GAME_ABI gt4_backfire_kind(const char* label, const char* lay
     else if (turbo && race)
         kind = cylinders <= 4 && cylinders ? kAntilag : kFlash;
     else if (turbo)
-        kind = level >= 60 ? kFlash : kFireball;
+        kind = kFireball; // (however tuned: the flash is the race cars')
     else if (race)
         kind = cylinders >= 8 ? kSpear : kBlue;
     else if (cylinders >= 10)

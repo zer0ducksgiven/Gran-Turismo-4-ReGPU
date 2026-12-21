@@ -61,7 +61,7 @@ typedef struct {
     s32 source, kind, count;
     float size, age, dt, level;
     float pos[3], vel[3];
-    int moved, turn;
+    int moved, turn, race;
     u32 trait, rng;
     float since;
     Burst b[kBursts];
@@ -120,7 +120,10 @@ static int choose(Car *c)
     const int force = gt4_envint("GT4_BACKFIRE_KIND") - 1; /* (a test switch: 1 to 8, 9 each in turn) */
     if (force == kKinds) return c->turn++ % kKinds;
     if (force >= 0 && force < kKinds) return force;
-    return chance(c, 0.72f) ? c->kind : near[c->kind][(int)rnd(c, 0, 2.99f)];
+    {
+        const int kind = chance(c, 0.72f) ? c->kind : near[c->kind][(int)rnd(c, 0, 2.99f)];
+        return kind == kFlash && !c->race ? kFireball : kind; /* (the great flash is a race car's, however tuned a road car is) */
+    }
 }
 
 static void fire(Car *c)
@@ -131,6 +134,7 @@ static void fire(Car *c)
     int i, n, p;
     c->count = 0, c->age = 0;
     c->size = own * rnd(c, 0.7f, 1.3f) * (0.75f + 0.45f * c->level);
+    if (!c->race && kind == kFireball && c->size > 0.7f) c->size = 0.7f + (c->size - 0.7f) * 0.3f; /* tuning adds little */
     switch (kind) {
     case kPop:
         for (i = 0, n = chance(c, 0.4f) ? 2 : 1; i < n; i++, t += rnd(c, 0.08f, 0.17f)) {
@@ -241,6 +245,7 @@ void gt4_backfire_step(char *emitter, float dt, int started, float level)
         if (c->kind < 0 || c->id != id || c->source != (s32)(long)source) {
             s64 info[8];
             const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
+            c->race = race;
             c->id = id, c->source = (s32)(long)source;
             c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
                                         *(float *)(engine + 0x230) > 0, (int)(level * 100), &c->trait);
@@ -369,10 +374,11 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
     }
 
     {
-        float at[kPipes][4], dir[kPipes][4], vel[4], up[4];
+        float at[kPipes][4], dir[kPipes][4], vel[4], up[4], speed;
         const float vw[4] = { c->vel[0], c->vel[1], c->vel[2], 0 }, uw[4] = { 0, 1, 0, 0 };
         func_004A7AA8(vel, vw);
         func_004A7AA8(up, uw);
+        speed = root(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
         func_004A53F8();
         func_004595C8(emitter, t);
         func_00459610(emitter, t);
@@ -400,6 +406,11 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                     drag = a * a * (b->type == SMOKE ? 2.2f : 1.6f);
                     if (drag > a * 0.75f) drag = a * 0.75f;
                     if (b->type == JET) drag = 0;
+                    else { /* but the fire trails no further at 300 km/h than at 80: it would be metres long */
+                        const float free = b->type == SMOKE ? 2.0f : c->race ? 0.9f : 0.7f, more = b->type == SMOKE ? 2.0f : c->race ? 0.7f : 0.35f;
+                        const float over = drag * speed - free;
+                        if (over > 0) drag = (free + more * over / (over + more)) / speed;
+                    }
                     far = b->type == JET ? 0 : b->reach * (1 - (1 - k) * (1 - k));
                     for (q = 0; q < 3; q++) m[q] = at[j][q] + dir[j][q] * far - vel[q] * drag;
                     { /* what drifts right up to the eye thins out */
