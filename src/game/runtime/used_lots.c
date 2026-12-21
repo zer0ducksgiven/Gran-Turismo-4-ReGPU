@@ -1,6 +1,7 @@
 /* Z-tune's random used car lots (src/hal/used_lots.cpp, docs/USED-CARS.md): the true week, and what the lot's makeUsed
  * did to each car it showed (src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp), for the car's price
  * (func_00441128, which getUsedPrice gives the list and the purchase) and for its tag in the list. */
+#include "../include/cheats.h"
 #include "../include/vspec.h"
 
 typedef int s32;
@@ -237,5 +238,8 @@ int gt4_auction_premium(const char *label, int retail)
 
 int gt4_credits_now(void)
 {
-    return g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;
+    int credits = g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;
+    if (g_ul_game && credits < GT4_CHEAT_CREDITS && gt4_cheat_money_host()) /* as the pages read them (func_0043AF68) */
+        credits = GT4_CHEAT_CREDITS;
+    return credits;
 }
