@@ -31,10 +31,17 @@ extern "C" int func_003F1F78(void *);
 extern "C" int func_003F1F88(void *);
 
 extern "C" int gt4port_phys_last; /* func_0034DB30 */
+extern "C" const float *gt4_damage_fx(int car); /* damage.h: GT4_DAMAGE_PHYSICS */
+enum { FX_ENG, FX_DRAG, FX_DFF, FX_DFR, FX_RR, FX_GRIP0, FX_BRK0 = FX_GRIP0 + 4, FX_STEER = FX_BRK0 + 4 };
 
 extern "C" void func_003535B0(Car *c) {
     func_003511A0(c);
     func_003534A0(c);
+    if (const float *fx = gt4_damage_fx(*(unsigned char *)((char *)c + 0x544))) {
+        for (int w = 0; w < 4; w++)
+            *(float *)((char *)c + 0x164 + w * 0xEC + 0x78) *= fx[FX_BRK0 + w];
+        *(float *)((char *)c + 0x6B4) *= fx[FX_RR];
+    }
     func_00351850(c);
     int f = 0;
     char *a = (char *)c + 0x104;

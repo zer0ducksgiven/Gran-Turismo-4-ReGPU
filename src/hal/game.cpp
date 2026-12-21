@@ -566,6 +566,34 @@ extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
     return int(GetSettings().gridCars);
 }
 
+// Car damage (src/game/include/damage.h): bit 0 = capture on (GT4_DAMAGE=1), bit 1 = log each hit (GT4_DAMAGE_LOG=1).
+extern "C" int gt4_damage_host(void)
+{
+    static const int flags = (!getenv("GT4_DAMAGE") || atoi(getenv("GT4_DAMAGE")) != 0 ? 1 : 0) /* on by default; GT4_DAMAGE=0 turns the whole system off */
+                           | (getenv("GT4_DAMAGE_LOG") && atoi(getenv("GT4_DAMAGE_LOG")) != 0 ? 2 : 0)
+                           | (getenv("GT4_DAMAGE_DUMP") && atoi(getenv("GT4_DAMAGE_DUMP")) != 0 ? 4 : 0)
+                           | ((getenv("GT4_DAMAGE_TEST") ? (atoi(getenv("GT4_DAMAGE_TEST")) & 3) : 0) << 3)
+                           | ((getenv("GT4_DAMAGE_TEST_SLOT") ? (atoi(getenv("GT4_DAMAGE_TEST_SLOT")) & 7) : 0) << 5)
+| (getenv("GT4_DAMAGE_APPLY") && atoi(getenv("GT4_DAMAGE_APPLY")) == 0 ? 256 : 0)
+| (!getenv("GT4_DAMAGE_PHYSICS") || atoi(getenv("GT4_DAMAGE_PHYSICS")) != 0 ? 512 : 0) /* on by default; GT4_DAMAGE_PHYSICS=0 keeps the stock physics */;
+    return flags;
+}
+// GT4_DAMAGE_TEST_DEPTH / _RADIUS in centimetres (the test dent: 25 and 100)
+extern "C" int gt4_damage_param_host(int which)
+{
+    static const int depth = getenv("GT4_DAMAGE_TEST_DEPTH") ? atoi(getenv("GT4_DAMAGE_TEST_DEPTH")) : 25;
+    static const int radius = getenv("GT4_DAMAGE_TEST_RADIUS") ? atoi(getenv("GT4_DAMAGE_TEST_RADIUS")) : 100;
+    static const int steer = getenv("GT4_DAMAGE_STEER_SIGN") ? atoi(getenv("GT4_DAMAGE_STEER_SIGN")) : 1; // -1 flips the steering pull
+    static const int scale = getenv("GT4_DAMAGE_SCALE") ? atoi(getenv("GT4_DAMAGE_SCALE")) : 150;
+    static const int fric = getenv("GT4_DAMAGE_FRICTION") ? atoi(getenv("GT4_DAMAGE_FRICTION")) : 100;
+    if (which == 4)
+        return fric;
+    if (which == 3)
+        return scale;
+    return which == 2 ? steer : which ? radius : depth;
+}
+extern "C" unsigned gt4_damage_vsync_host(void) { return unsigned(hal::VsyncCount()); }
+
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the
 // game's own Options screen, read as each race is set up; GT4_LAP_MULTIPLIER for test runs.
 extern "C" int GT4_GAME_ABI gt4_lap_percent_host(void)

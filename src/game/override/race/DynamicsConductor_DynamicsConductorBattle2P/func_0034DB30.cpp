@@ -146,6 +146,18 @@ void func_003F4638(Conductor *);
 void func_003F71C8(Entrant *);
 void func_003F79A0(Entrant *);
 void func_003F7EA8(Entrant *);
+extern "C" float gt4_damage_steer_bias(int car);
+/* damaged: a pull towards the hit side, around the steering pass only (func_003F7EA8 turns the angle into the wheels' steer) */
+static void steer_damaged(Entrant *e, int i)
+{
+    char *cr = (char *)e;
+    const float s0 = *(float *)(cr + 0x56C);
+    const float bias = gt4_damage_steer_bias(i);
+    if (bias != 0.0f)
+        *(float *)(cr + 0x56C) = s0 + bias;
+    func_003F7EA8(e);
+    *(float *)(cr + 0x56C) = s0;
+}
 void func_004146E8(char *);
 }
 
@@ -331,7 +343,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 if (div > 1)
                     set_dt_cars(self, first, div);
             }
-            CARS(func_003F7EA8(func_0034C190(self, i)));
+            CARS(steer_damaged(func_0034C190(self, i), i));
+
             CARS(func_00351778(func_0034C190(self, i)));
             /* the aids (func_003F79A0: func_003F9D00, func_003F94C0, func_003F9870) scale the throttle
                and each wheel's +0x64 in place, from values set once a frame: each tick starts them
@@ -578,7 +591,11 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
    from the state its race started from. RaceBase__setRunMode (RaceBase::initialize) calls it. */
 extern "C" void gt4port_wheel_history_reset(void) throw();
 extern "C" void gt4port_carry_reset(void) throw();
+extern "C" void gt4_damage_reset(void);
+extern "C" float gt4_damage_steer_bias(int car);
+extern "C" void gt4_damage_set_particles(void *mgr);
 extern "C" void gt4port_phys_reset(void) throw() {
+    gt4_damage_reset();
     gt4port_wheel_history_reset();
     gt4port_carry_reset();
 }
