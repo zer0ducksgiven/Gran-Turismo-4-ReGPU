@@ -11,7 +11,10 @@ Code: `src/hal/auction.cpp` (stock, prices, rivals, the card's file), `src/hal/v
 ## Where
 
 Its own place on the World Map, right of Used Car Showroom I (the 1990s lot), in the map's grid cell (1120, 352). That
-cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its picture is a gavel (tools/auction_icons.py).
+cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its
+icon is a gavel on its block, a 3D model like the map's own: tools/auction_model.py draws it (src/hal/auction_model.h) and
+`mods::MakeIcon` makes GT4's model file of it at load, over the soft shadow of the disc's home.mdl. As the place's `bg`
+ModelFace it turns under the cursor as the others do.
 
 ## Stock
 

@@ -24,6 +24,7 @@
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
 #include "hal/auction_icons.h"
+#include "hal/auction_model.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -4106,13 +4107,31 @@ const char kAuctionCarFace[] = "image_path string {\"image/gtmode/car/env_akasak
     "l1_enable digit {1}\nl1_pos [4] {\ndigit {0}\ndigit {0.894427}\ndigit {-0.2}\ndigit {0}\n}\nl1_amb RGBA {0 0 0 255}\nl1_dif RGBA {60 60 60 255}\nl1_spe RGBA {108 108 108 255}\n"
     "l2_enable digit {1}\nl2_pos [4] {\ndigit {-1}\ndigit {0}\ndigit {0}\ndigit {0}\n}\nl2_amb RGBA {0 0 0 255}\nl2_dif RGBA {216 216 216 255}\nl2_spe RGBA {198 198 198 255}\n";
 // its own pictures (tools/auction_icons.py): the Bid and Walk away buttons in the showroom's pack, the list's gavel in
-// the used car lots' (AuctionMenu is drawn with UsedCarRoot's pack)
+// the used car lots' (AuctionMenu is drawn with UsedCarRoot's pack), and the map's gavel (tools/auction_model.py)
 const char kAuctionBidPicture[] = "image/gtmode/dealer/auction_bid.png", kAuctionLeavePicture[] = "image/gtmode/dealer/auction_leave.png",
     kAuctionEmblem[] = "image/gtmode/usedcar/auction.png", kUsedLotPack[] = "projects/gtmode/US/UsedCarRoot.gpb",
-    kAuctionMapPicture[] = "image/gtmode/map/auction.png", kMapPack[] = "projects/gtmode/US/TopRoot.gpb";
+    kAuctionMapModel[] = "image/gtmode/map/auction.mdl", kMapPack[] = "projects/gtmode/US/TopRoot.gpb";
 const char* const kAuctionBarPictures[2] = { "image/memcard/save_top_bar_1.png", "image/memcard/save_top_bar_2.png" };
 const char kGetCarPack[] = "projects/gtmode/US/GetCarRoot.gpb";
 bool g_auctionIcons = false, g_auctionEmblem = false, g_auctionMap = false, g_auctionBar = false;
+mods::Model AuctionGavel()
+{
+    mods::Model g;
+    mods::Image i{ kAuctionSide, kAuctionSide, mods::Bytes(size_t(kAuctionSide) * kAuctionSide * 4, 255) };
+    for (uint32_t y = 0; y < kAuctionSide; y++) // a column a colour, dark (a corner that gets little light) to light
+        for (uint32_t x = 0; x < kAuctionSide; x++)
+            for (int k = 0; k < 3; k++)
+                i.rgba[(size_t(y) * kAuctionSide + x) * 4 + k] = uint8_t(std::lround(kAuctionColours[x * std::size(kAuctionColours) / kAuctionSide][k] * (0.42 + 0.58 * y / (kAuctionSide - 1))));
+    g.images.push_back(std::move(i));
+    mods::Material m;
+    m.name = "gavel", m.image = 0;
+    g.materials.push_back(m);
+    mods::Mesh mesh;
+    for (const auto& v : kAuctionVertices) mesh.vertices.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7] } });
+    mesh.indices.assign(std::begin(kAuctionTriangles), std::end(kAuctionTriangles));
+    g.meshes.push_back(std::move(mesh));
+    return g;
+}
 bool AuctionLayout(std::string& t)
 {
     namespace m = menu_text;
@@ -4205,14 +4224,15 @@ bool AuctionLayout(std::string& t)
         Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(bid)) }) + "bgm string {\"keep\"}\n}\n";
 
     // its place on the map: right of the 1990s used cars, in the grid cell (1120, 352) that was theirs too (both cells took
-    // you to them); a car of the map's own, as the used car lots' are
-    const std::string model = "model_set_path string {\"image/gtmode/map/car_old_timer.mdl\"}\nmodel_rotate vector3 {15 220 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-                              "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-                              "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {200 170 120 255}\nl0_dif RGBA {255 230 190 255}\nl0_spe RGBA {127 127 127 255}\n";
+    // you to them); a gavel on its block, lit and seen as the map's own models are (without it, a car of the map's)
+    const std::string model = std::string("model_set_path string {\"") + (g_auctionMap ? kAuctionMapModel : "image/gtmode/map/car_old_timer.mdl") +
+        "\"}\nmodel_rotate vector3 {15 " + (g_auctionMap ? "-36" : "220") + " 0}\nview_angle digit {7.3}\nfar digit {50}\n"
+        "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
+        "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {212 212 212 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {127 127 127 255}\n";
     const std::string place = Node("Composite", Box("Auction", "1100 440 88 46", "can_focus digit {1}\nnavigate_source region {20 -88 84 -24}\nnavigate_target region {20 -88 84 -24}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"Auction\"}\n" +
         Children({ Node("TextFace", Box("label", "-31 -26 150 72", "text_color RGBA {77 77 77 255}\nfont string {\"tr_30\"}\nalign digit {1}\nscale_x digit {0.7}\nscale_y digit {0.65}\ntext string {\"Auction\"}\n")),
-            g_auctionMap ? Node("ImageFace", Box("pic", "14 -14 64 64", "image_path string {\"" + std::string(kAuctionMapPicture) + "\"}\n")) : Node("ModelFace", Box("bg", "3 -26 82 67.09", model)) })));
+            Node("ModelFace", Box("bg", g_auctionMap ? "3 -15 82 67.09" : "3 -26 82 67.09", model)) })));
     std::string now = t;
     const size_t used = now.find("name string {\"UsedCarUSA\"}");
     const char wide[] = "navigate_target region {33 -102 225 -38}";
@@ -4879,12 +4899,16 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
                 put(showroom, p), bars++;
         g_auctionBar = g_auctionIcons && bars == 2;
         std::vector<Picture> map = Unpack(read(kMapPack));
-        if (!map.empty() && !bid.empty())
+        mods::Bytes gavel;
+        for (const Picture& p : map)
+            if (p.name == "image/gtmode/map/home.mdl") gavel = mods::MakeIcon(p.data, AuctionGavel(), { 0.0f, 0.0f, 2.1f, 1.6f });
+        if (!gavel.empty())
         {
-            put(map, { kAuctionMapPicture, mods::MakePicture(bid, bid.w, bid.h, 256) });
+            put(map, { kAuctionMapModel, gavel });
             files.push_back({ kMapPack, Pack(map) });
             g_auctionMap = true;
         }
+        Log("auction: the map's gavel, %zu bytes", gavel.size());
         std::vector<Picture> lot = Unpack(read(kUsedLotPack));
         const mods::Image emblem = mods::ReadImage(kAuctionEmblemPng, sizeof kAuctionEmblemPng);
         if (!lot.empty() && !emblem.empty())
