@@ -369,7 +369,7 @@ NV vsn(uint vid : SV_VertexID) {
         gs.z = floor(gs.z) + sk[24].w;
         h = gs * W;
     } else {
-        h = h * sk[23].xyz + W * sk[24].xyz;
+        h = h * sk[23].xyz + W * float3(sk[24].xy, sk[24].z + sk[24].w);
     }
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
@@ -494,7 +494,7 @@ PO ps(P i) {
     if (i.f >= 0.0) {
         const uint fc = uint(m7.z);
         const float3 fog = float3(fc & 255u, (fc >> 8) & 255u, (fc >> 16) & 255u);
-        const float F = floor(i.f * 255.0 + 0.5);
+        const float F = floor(saturate(i.f) * 255.0 + 0.5);
         c.rgb = (floor((floor(c.rgb * 255.0 + 0.5) - fog) * F / 256.0) + fog) / 255.0;
     }
     // Clear-coat paint (PaintCoat; m8.x its strength): GT4 adds a car's reflection (its environment map times the
