@@ -11,7 +11,7 @@ Code: `src/hal/auction.cpp` (stock, prices, rivals, the card's file), `src/hal/v
 ## Where
 
 Its own place on the World Map, right of Used Car Showroom I (the 1990s lot), in the map's grid cell (1120, 352). That
-cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its picture is the map's classic car model.
+cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its picture is a gavel (tools/auction_icons.py).
 
 ## Stock
 
@@ -34,7 +34,7 @@ cell used to be a second way onto the 1990s lot; the lot keeps its own cell. Its
 
 ## Pages
 
-Both are drawn with the showroom's pictures (BuyCarRoot.gpb, mUpdateContextPS2__virtual_53.cpp) for its car view.
+The list is drawn as the used car lots' list (UsedCarRoot.gpb), the bid page as the used car showroom (BuyCarRoot.gpb), mapped in mUpdateContextPS2__virtual_53.cpp.
 
 **The list (AuctionMenu).** Six rows: paint chip, name, power and mileage, "Bid from Cr. ...", RACE and TUNED badges,
 and a stamp once the week's sale is over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so.
