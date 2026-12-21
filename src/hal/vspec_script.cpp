@@ -1488,39 +1488,25 @@ bool AwdTitle(std::string& d)
             if (main::menu::MUtility::GetFormatString("@awd", cg.getCarLabel()) != "") { Pane::Title::label.text = "AWD Conversion"; }
         })");
 }
-// the Synthesizer's event page says so in its heading, not the borrowed hall's name (EventCourseRoot's onInitialize, after
-// its enterPage call writes the hall's)
-bool SynthTitle(std::string& d)
+// A season of independent events still needs the course picker. The race reloads the project,
+// so restore the list before EventCourseRoot reads its title.
+bool ChampEventsTitle(std::string& d)
 {
     Function f;
-    if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f))
-        return false;
-    // the lists are made when Start is pressed, and a race reloads the project, which forgets them: the way back to this
-    // page after the race would read no title and crash, so they are made again here, first
     if (!InsertText(d, "onInitialize", "piece/event_flyer/ts_", 0, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") {
-            if (!EventData.defined("SynthEvents")) {
-                main::menu::MUtility::GetFormatString("@synth", "cb:log|SynthEvents made again");
-                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
-            }
-        }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
             if (!EventData.defined(main::game.menuRef(1))) {
-                main::menu::MUtility::GetFormatString("@synth", "cb:log|the season's list made again");
                 EventData.defineStatic(main::game.menuRef(1), [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
             }
         })") || !Find(d, "onInitialize", "piece/event_flyer/ts_", f))
         return false;
     const size_t at = After(d, f, kVariablePush, Word(2) + Text("enterPage") + Text("enterPage"), kPop);
     if (at >= f.list.size() || !InsertText(d, "onInitialize", "piece/event_flyer/ts_", at, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { setPageTitle(context, EventCourseRoot, "Event Synthesizer"); }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { setPageTitle(context, EventCourseRoot, main::menu::MUtility::GetFormatString("@synth", "cb:title")); })"))
         return false;
-    // and no borrowed Sunday Cup flyer (FG1::flyer, the hall event's picture), hidden at the function's end
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
         return false;
     return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
-        if (main::game.menuRef(1) == "SynthEvents") { FG1::flyer.visible = 0; }
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
 }
 // The Championship Builder's prize car, given on GT4's own prize page (PresentRoot). Back from the season's last race, the GT
@@ -2682,10 +2668,35 @@ bool QuickMenu(std::string& d)
     return true;
 }
 
-// The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map, beside the Event Synthesizer's,
-// opens our page: the rounds on the left (a theme fills them, each can be changed), the entry rules and the race settings
-// on the right, every one a drop-down. Start picks the season's rivals and goes to the championship's page, as a hall's
-// OK does; its list is one of ours, EventData::ChampEvents<rounds>, and backing out of its page goes to the map.
+// The Entry action of EventCourseRoot, with the builder as the return page. Each builder
+// installs its own copy so either feature can be switched off independently.
+std::string SynthEntry()
+{
+    return FunctionText("vspecEnter", { "context", "race", "page" }, R"(
+        if (!sureRiding(context)) { return 2; }
+        if (!checkEntryTire(context, race, nil)) { return 2; }
+        if (!sureNoGarageFull(context)) { return 2; }
+        main::sound.play("next");
+        main::game.overwrite_enemy_num = 0;
+        main::game.course_code = "";
+        main::game.race_code = race;
+        main::game.major_menu_project = "gtmode";
+        main::game.major_menu_page = page.name;
+        while (main::game.menuRef() != nil) { main::game.menuPop(); }
+        main::game.menuPush(page.name);
+        main::game.saveMenuStack();
+        if (isChampionship(race)) {
+            exit_menu(context, "championship");
+        } else {
+            main::menu::MUtility::GetFormatString("@synth", "entered");
+            exit_menu(context, "solo_event");
+        }
+        return 2;
+    )");
+}
+
+// The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map.
+// Championships enter directly. Single events keep the picker for choosing an individual round.
 // The page is a whole screen, as GT4's option pages and the co-op lobby are: their backdrop and heading, rounded panes with
 // title bars, the tooltip strip at the bottom, and every choice a drop-down. Its pictures are the option pages' own
 // (RaceRoot.gpb: mUpdateContextPS2__virtual_53.cpp). Every widget the script works is a child of the one "Pane".
@@ -2918,7 +2929,7 @@ bool ChampLayout(std::string& t)
 }
 bool Champ(std::string& d)
 {
-    const Lines page{
+    const Lines page{ SynthEntry(),
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
             car = main::game.garage.riding_car;
@@ -2938,7 +2949,12 @@ bool Champ(std::string& d)
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
-            start_page(context, ChampSeasons);
+            if (main::game.isSuspended()) {
+                TopRoot["onStart"](context);
+                start_page(context, TopRoot);
+            } else {
+                start_page(context, ChampSeasons);
+            }
             return 2;
         )"),
         FunctionText("onKeyPress", { "context", "event" }, R"(
@@ -3176,7 +3192,15 @@ bool Champ(std::string& d)
                 return 2;
             }
             why = "-";
-            if (name == "Start") { why = main::menu::MUtility::GetFormatString("@synth", "cb:start"); }
+            if (name == "Start") {
+                if (main::game.isSuspended()) {
+                    if (!openConfirmDialog(context, 1, context.translate(TopRoot, "Do you abandon the race?"))) { return 2; }
+                }
+                why = main::menu::MUtility::GetFormatString("@synth", "cb:start");
+                if (why == "") {
+                    if (main::game.isSuspended()) { main::game.abandonRace(); }
+                }
+            }
             if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
             if (why == "-") { return 0; }
             if (why != "") {
@@ -3185,10 +3209,12 @@ bool Champ(std::string& d)
                 Pane::prize.text = "";
                 return 2;
             }
+            code = main::menu::MUtility::GetFormatString("@synth", "cb:code");
+            if (isChampionship(code)) { return vspecEnter(context, code, ChampMenu); }
             main::sound.play("ok");
             list = main::menu::MUtility::GetFormatString("@synth", "cb:list");
             if (!EventData.defined(list)) {
-                EventData.defineStatic(list, [EventData::BeginnerHallEvents[0], EventInfo(main::menu::MUtility::GetFormatString("@synth", "cb:code"))]);
+                EventData.defineStatic(list, [EventData::BeginnerHallEvents[0], EventInfo(code)]);
             }
             while (main::game.menuRef() != nil) { main::game.menuPop(); }
             main::game.menuPush(TopRoot.name);
@@ -3506,14 +3532,35 @@ bool Champ(std::string& d)
             }
         )"))
         return false;
+    // GT Mode normally sends all suspended championships to the map. Only change the
+    // destination for an exit to this builder. On a fresh boot keep the normal map.
+    Function load;
+    if (!Find(now, "onLoad", "makeEntitledPresentListByProject", load))
+        return false;
+    const size_t afterMap = After(now, load, kVariablePush, Path({ "TopRoot" }, 18), kPop);
+    if (afterMap >= load.list.size() || !InsertText(now, "onLoad", "makeEntitledPresentListByProject", afterMap, { { "page", 16 } }, R"(
+        if (main::game.major_menu_page == ChampMenu.name) {
+            page = ChampMenu;
+            main::game.major_menu_page = "";
+        }
+    )"))
+        return false;
+    // Resuming a suspended series normally forces the hall's page, even after loading our stack.
+    Function resume;
+    if (!Find(now, "sureNoSuspended", "loadMenuStack", resume))
+        return false;
+    const size_t afterPage = After(now, resume, kAttributePush, Text("major_menu_page"), kPop);
+    if (afterPage >= resume.list.size() || !InsertText(now, "sureNoSuspended", "loadMenuStack", afterPage, {}, R"(
+        if (main::game.menuRef() == "ChampMenu") { main::game.major_menu_page = ChampMenu.name; }
+    )"))
+        return false;
     d.swap(now);
     return true;
 }
 
 // The Event Synthesizer (src/hal/vspec_synth.cpp): one race of your own making, a page of its own in the Championship Builder's
 // look. On the left the course, as a card with GT4's own picture and logo (changed on GT4's own course screen, or Random), and the
-// car you are in; on the right how the race is run; Start Race in the strip goes to the event's page as a hall's OK does. Its event
-// is in no hall: it is the one event of a list of ours, EventData::SynthEvents, and backing out of its page comes back here.
+// car you are in. On the right, how the race is run. Start Race enters the generated race directly.
 const ChampRow kSynthRows[] = { { "Laps", "Laps", "Number of laps." },
     { "Level", "Difficulty", "Rival pace." },
     { "Field", "Rivals", "Rivals like your car, or any class." },
@@ -3559,8 +3606,8 @@ bool SynthLayout(std::string& t)
         // the car you are in
         m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
             m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
-                text("cname", 10, 21, lw - 150, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
-                text("xpgot", lw - 200, 21, 190, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
+                text("cname", 10, 21, lw - 170, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
+                text("xpgot", lw - 150, 21, 140, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
         m::Button("Garage", "Garage...", "Change car. Rivals are matched to it.", lx, cy + ch + 106, lw) };
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
@@ -3618,7 +3665,7 @@ bool SynthLayout(std::string& t)
 }
 bool Synth(std::string& d)
 {
-    const Lines page{
+    const Lines page{ SynthEntry(),
         FunctionText("onInitialize", { "context" }, R"(
             Pane::note.text = "";
             car = main::game.garage.riding_car;
@@ -3746,7 +3793,9 @@ bool Synth(std::string& d)
             card["cname"].text = car.short_name;
             card["cname"].adjustScale();
             card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
+            card["spec"].adjustScale();
             card["level"].text = main::menu::MUtility::GetFormatString("@synth", "xp:short");
+            card["level"].adjustScale();
             card["xpgot"].text = main::menu::MUtility::GetFormatString("@synth", "xp:last");
             card["xpgot"].adjustScale();
         )"),
@@ -3794,18 +3843,7 @@ bool Synth(std::string& d)
                 Pane::prize.text = "";
                 return 2;
             }
-            main::sound.play("ok");
-            if (!EventData.defined("SynthEvents")) {
-                EventData.defineStatic("SynthEvents", [EventData::BeginnerHallEvents[0], EventInfo("am_zzsynthx_0000")]);
-            }
-            while (main::game.menuRef() != nil) { main::game.menuPop(); }
-            main::game.menuPush(TopRoot.name);
-            main::game.menuPush("Synthesizer");
-            main::game.menuPush("hall.swf");
-            main::game.menuPush("SynthEvents");
-            main::game.menuPush("0");
-            start_page(context, EventCourseRoot);
-            return 2;
+            return vspecEnter(context, "am_zzsynthx_0001", SynthMenu);
         )") };
     // the map's place, as the halls' are
     const Lines place{
@@ -3831,18 +3869,7 @@ bool Synth(std::string& d)
             return false;
     if (
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Synthesizer" }, place, true,
-            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }) ||
-        !InsertText(now, "onCancel", "init_mode|EventHallRoot", 0, { { "context", 0 } }, R"(
-            if (main::game.menuRef(1) == "SynthEvents") {
-                if (menu_mode == 0) {
-                    main::sound.play("cancel");
-                    while (main::game.menuRef() != nil) { main::game.menuPop(); }
-                    main::menu::MUtility::GetFormatString("@synth", "editing|0");
-                    start_page(context, SynthMenu);
-                    return 2;
-                }
-            }
-        )"))
+            { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }))
         return false;
     d.swap(now);
     return true;
@@ -4163,7 +4190,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle, "awd" },
-    { "projects/gtmode/gtmode.adc", "Event Synthesizer, its event page's heading", SynthTitle, "synth" },
+    { "projects/gtmode/gtmode.adc", "Championship Builder, single events page", ChampEventsTitle, "champ" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
     { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },

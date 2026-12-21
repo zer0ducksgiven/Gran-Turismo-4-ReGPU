@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include "host/log.h"
+#include "host/settings.h"
 
 // The 64-bit build maps it the same way: the game side keeps 4-byte pointers (docs/X64.md).
 
@@ -31,11 +32,8 @@ struct View
 // the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
 // (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
 // game process through GT4_GUEST_RAM_MB.
-uint32_t GridCarsEarly()
+Settings MemorySettings()
 {
-    char buf[32];
-    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
-        return strtoul(buf, nullptr, 10);
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
     {
@@ -43,23 +41,13 @@ uint32_t GridCarsEarly()
         if (wchar_t* slash = wcsrchr(path, L'\\'))
             wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"gt4.ini");
     }
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return 6;
-    char text[16384];
-    DWORD got = 0;
-    ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
-    CloseHandle(f);
-    text[got] = 0;
-    for (char* line = strtok(text, "\r\n"); line; line = strtok(nullptr, "\r\n"))
-    {
-        while (*line == ' ' || *line == '\t')
-            line++;
-        if (!strncmp(line, "grid_cars", 9))
-            if (const char* eq = strchr(line, '='))
-                return strtoul(eq + 1, nullptr, 10);
-    }
-    return 6;
+    Settings settings = ReadMemorySettings(path);
+    char buf[32];
+    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
+        settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 64u);
+    if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", buf, sizeof(buf)); n && n < 8)
+        settings.vspec = buf[0] != '0';
+    return settings;
 }
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
@@ -125,7 +113,8 @@ uint32_t GuestRamSizeInit()
     }
     else
     {
-        const uint32_t cars = std::clamp(GridCarsEarly(), 6u, 64u);
+        const Settings settings = MemorySettings();
+        const uint32_t cars = settings.gridCars;
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
