@@ -43,6 +43,11 @@ constexpr int kCars = 6, kRace = 3;
 constexpr const char* kFile = "auction.ini";
 constexpr int kTicks = 50; // the closing bar: the page asks once a tenth of a second
 
+constexpr int kOthers = 5; // the other bidders on the sheet, under you
+// (made up)
+const char* const kNames[] = { "M. Okada", "R. Falk", "J. Carver", "L. Moretti", "S. Whitlock", "K. Brandt", "T. Hayashi", "P. Laurent", "D. Kessler", "N. Ferrante",
+    "H. Lindqvist", "C. Marsh", "A. Duval", "Y. Shimura", "B. Holloway", "E. Rossetti", "G. Thorne", "V. Novak", "F. Castell", "O. Sandoval" };
+
 enum State { kOpen, kBidding, kSold, kWon };
 struct Lot
 {
@@ -52,7 +57,9 @@ struct Lot
     int value = 0, start = 0, ceiling = 0, price = 0; // value: the car new, with what its parts add (0 until made)
     int state = kOpen, bids = 0;
     bool youLead = false;
-    std::vector<std::pair<bool, int>> history; // (you, amount), oldest first
+    struct Bidder { std::string name; int limit = 0, bid = 0; }; // the most they pay, their last bid
+    std::vector<Bidder> bidders; // the sheet's rows, you first
+    int leader = -1, before = 0; // whose bid it is; the price before the bid now running
 };
 
 std::mutex g_lock;
@@ -65,7 +72,8 @@ int g_rivals = 1;
 int g_focus = 0;     // the list's row to come back to
 bool g_busy = false; // the closing bar is running
 // the rival's answer to the bid now running: at which tick, how much (0: none)
-int g_rivalTick = -1, g_rivalBid = 0;
+int g_rivalTick = -1, g_rivalBid = 0, g_rivalWho = 0;
+int g_tick = 0; // the closing bar's last tick
 std::mt19937 g_rng{ std::random_device{}() };
 
 std::vector<std::string> g_racePool, g_newPool;
@@ -213,6 +221,31 @@ int Step(int price) { return std::max(100, Round100(price * 0.05)); }
 int RivalMost(const Lot& l) { return std::max(l.start, int(l.ceiling * 0.97 / 100) * 100); }
 int NextBid(const Lot& l) { return l.bids ? std::min(l.price + Step(l.price), l.ceiling) : l.start; }
 
+// who bids on this car: the same names each time it is opened, each with a limit of their own; the last one goes on for as
+// long as any rival would, so the names only show how the bidding stands and don't change its odds
+void Seat(Lot& l, int lot)
+{
+    l.bidders = { { "You" } };
+    l.leader = -1, l.before = 0;
+    if (g_rivals == 0)
+        return;
+    std::uniform_real_distribution<double> u(0.2, 0.95); // (squared below: most give up early)
+    const int most = RivalMost(l), names = int(std::size(kNames));
+    const int first = int(hal::UsedLotsHash(g_salt ^ 0x51D3u, uint32_t(g_week), uint32_t(lot)) % uint32_t(names)); // every seventh name from there: all different
+    const int last = std::uniform_int_distribution<int>(1, kOthers)(g_rng);
+    for (int i = 1; i <= kOthers; i++)
+    {
+        const double q = u(g_rng);
+        l.bidders.push_back({ kNames[(first + 7 * i) % names], i == last ? most : l.start + int((most - l.start) * q * q) });
+    }
+}
+// those who are past their limit cross themselves off one after another while the bar runs
+bool Out(const Lot& l, int i)
+{
+    const int price = g_busy && g_tick < 3 + 6 * i ? l.before : l.price;
+    return i > 0 && i != l.leader && price >= l.bidders[size_t(i)].limit;
+}
+
 // whether a rival answers the bid just made, when, and with how much
 void PlanRival(Lot& l)
 {
@@ -229,6 +262,13 @@ void PlanRival(Lot& l)
     const int bid = std::min(most, Round100(l.price * (1.05 + 0.05 * u(g_rng))));
     if (bid <= l.price)
         return;
+    std::vector<int> can; // someone still in at that price
+    for (int i = 1; i < int(l.bidders.size()); i++)
+        if (l.bidders[size_t(i)].limit >= bid)
+            can.push_back(i);
+    if (can.empty())
+        return;
+    g_rivalWho = can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(g_rng)];
     g_rivalBid = bid;
     g_rivalTick = 8 + int(u(g_rng) * 34);
 }
@@ -310,14 +350,14 @@ const char* hal::AuctionCommand(const char* what)
         g_rivalTick = -1, g_rivalBid = 0;
         g_busy = false;
         if (l->state == kOpen)
-            l->history.clear(), l->bids = 0, l->price = l->start, l->youLead = false;
+            l->bids = 0, l->price = l->start, l->youLead = false, Seat(*l, g_current);
     }
     else if (verb == "retail")
         text = "Value " + Money(l->value);
     else if (verb == "now")
         text = Money(l->price);
     else if (verb == "lead")
-        text = l->state == kWon ? "Sold to you" : l->state == kSold ? "Sold to a rival" : !l->bids ? "Opening bid" : l->youLead ? "Your bid" : "A rival's bid";
+        text = l->state == kWon ? "Sold to you" : l->state == kSold ? "Sold to a rival" : !l->bids ? "Opening bid" : l->youLead ? std::string("Your bid") : l->bidders[size_t(l->leader)].name + "'s bid";
     else if (verb == "save")
         text = l->value ? "You save " + std::to_string(Percent(*l)) + " per cent" : ""; // (no % sign: the game reads its texts as formats)
     else if (verb == "next")
@@ -342,26 +382,31 @@ const char* hal::AuctionCommand(const char* what)
     {
         if (l->state == kSold || l->state == kWon || l->youLead)
             return "";
+        l->before = l->price;
         l->price = NextBid(*l);
         l->bids++;
         l->youLead = true;
         l->state = kBidding;
-        l->history.push_back({ true, l->price });
+        l->leader = 0;
+        l->bidders[0].bid = l->price;
         PlanRival(*l);
         g_busy = true;
+        g_tick = 0;
         Save();
         Log("auction: you bid %s on %s%s", Money(l->price).c_str(), l->label.c_str(),
-            g_rivalBid ? (", a rival will answer " + Money(g_rivalBid)).c_str() : ", no rival answers");
+            g_rivalBid ? (", " + l->bidders[size_t(g_rivalWho)].name + " will answer " + Money(g_rivalBid)).c_str() : ", no rival answers");
         text = std::to_string(l->price);
     }
     else if (verb == "tick") // the closing bar at tick n of 50: a rival's bid, or ""
     {
-        if (g_rivalBid && atoi(arg.c_str()) >= g_rivalTick && l->youLead)
+        g_tick = atoi(arg.c_str());
+        if (g_rivalBid && g_tick >= g_rivalTick && l->youLead)
         {
             l->price = g_rivalBid;
             l->bids++;
             l->youLead = false;
-            l->history.push_back({ false, l->price });
+            l->leader = g_rivalWho;
+            l->bidders[size_t(g_rivalWho)].bid = l->price;
             g_rivalTick = -1, g_rivalBid = 0;
             g_busy = false;
             text = Money(l->price);
@@ -391,13 +436,13 @@ const char* hal::AuctionCommand(const char* what)
         g_busy = false;
         g_current = -1;
     }
-    else if (verb == "hist") // the bid history, newest first: line n, "" past the end
+    else if (verb == "bidder" || verb == "amount" || verb == "stands") // the sheet's row n: a name, their last bid, and "lead", "in" or "out"
     {
         const int n = atoi(arg.c_str());
-        if (n >= 0 && n < int(l->history.size()))
+        if (n >= 0 && n < int(l->bidders.size()))
         {
-            const auto& [you, amount] = l->history[l->history.size() - 1 - size_t(n)];
-            text = std::string(you ? "You" : "Rival") + "    " + Money(amount);
+            const Lot::Bidder& b = l->bidders[size_t(n)];
+            text = verb == "bidder" ? b.name : verb == "stands" ? (n == l->leader ? "lead" : Out(*l, n) ? "out" : "in") : b.bid ? Money(b.bid).substr(4) : "";
         }
     }
     else if (verb == "bar") // the closing bar's words at tick n

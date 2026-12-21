@@ -39,18 +39,28 @@ ModelFace it turns under the cursor as the others do.
 
 The list is drawn as the used car lots' list (UsedCarRoot.gpb), the bid page as the used car showroom (BuyCarRoot.gpb), mapped in mUpdateContextPS2__virtual_53.cpp.
 
-**The list (AuctionMenu).** Six rows: paint chip, name, power and mileage, "Bid from Cr. ...", RACE and TUNED badges,
-and a stamp once the week's sale is over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so.
+**The list (AuctionMenu).** One title line, as the lots have, and six rows: paint chip, name, mileage and power, price,
+"Race car" / "Tuned" under the price in the orange the lots write a low mileage in, and a stamp once the week's sale is
+over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so in the title line. Behind them a gavel in
+inlaid lines, where the lots have their decade.
 
-**The bid page (AuctionBid).** The car in the showroom's light; RACE / TUNED; power, weight, mileage; its name, value,
-whose the price is (opening, yours, a rival's), the price, what you save, the closing bar, your credits and what you'd
-have after the bid, the last four bids; Bid (with the amount) and Walk away.
+**The bid page (AuctionBid).** The car on the turntable, its logo at the top right; at the top left the price, whose it
+is (opening, yours, a rival's by name), the value and the mileage; one line of words and GT4's own progress
+bar under the car, the bar only while a bid is closing; Bid (a bidder's paddle, with the amount) and Walk away (an open
+door). The pictures are rendered by tools/auction_icons.py to sit beside the showroom's key and clipboard.
+
+**The bidders.** With your first bid a clipboard slides in from the left (GT4's own MMoveActor): you and five made-up
+names, the same for a car all week. Tick: still in; highlighter: has the highest bid; red cross and struck out: the
+price has passed their limit. Limits are drawn when the car is opened; one bidder always lasts as long as any rival
+would, so the names show how the bidding stands and don't change the odds. With the rivals off (debug) only you are on it.
 
 - Bid: refused with a reason if you can't pay, already lead, or your garage is full. Then the bar runs five seconds
   ("Any more bids?", "Going once...", "Going twice...", "Sold!"); you can't bid while it runs.
 - A rival answers part-way through: "Outbid!", the bar stops, your turn again.
 - The bar runs out on your bid: the car goes to your garage as a used car (with its parts, as a lot's tuned
   car does), the game's used-car purchase event goes in the diary (a day passes, as at the lots), and GT4's new car page follows as at the showrooms (it takes the money; "Get in this car now?"; OK back to the Auction).
+- Presses while the bar runs come in after it. Walk away then does nothing once the car is won: it used to open the list
+  over the new car page, which is where the money is taken, and the car was free.
 - Walk away (or Back) after bidding asks first, then the car is a rival's for the week. Before any bid, leaving costs
   nothing.
 
