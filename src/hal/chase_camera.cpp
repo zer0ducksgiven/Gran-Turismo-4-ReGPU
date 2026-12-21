@@ -49,7 +49,7 @@ static double ImpactKick()
     const double age = double(GetTickCount64() - g_impactAt.load()) / 1000.0;
     return age > 2.0 ? 0.0 : double(g_impactAmt.load()) * std::exp(-age / 0.3);
 }
-extern "C" void gt4_impact_fx(float amount)
+extern "C" void GT4_GAME_ABI gt4_impact_fx(float amount)
 {
     const float now = float(ImpactKick());
     g_impactAmt = std::min(2.5f, now + std::min(amount, 2.0f));
