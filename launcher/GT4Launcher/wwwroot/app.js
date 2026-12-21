@@ -231,6 +231,7 @@ function render() {
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
+  renderModules()
   $("launcherTheme").value = set.launcherTheme || "system"; applyTheme(set.launcherTheme)
   $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Z-tune replaces it
   if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()

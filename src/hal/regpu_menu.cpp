@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "hal/menu_scripts.h"
+#include "hal/modules.h"
 #include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
@@ -402,7 +403,10 @@ extern "C" int GT4_GAME_ABI gt4_regpu_file(const void* io, const char* path, int
     if (n >= w && !strcmp(path + n - w, want))
         return 1;
     DumpScripts();
-    if (std::string changed; hal::MenuScript(path, changed))
+    std::string changed;
+    const bool ours = hal::MenuScript(path, changed);
+    hal::ModuleStatusWrite();
+    if (ours)
     {
         g_vspec.swap(changed);
         return 1;

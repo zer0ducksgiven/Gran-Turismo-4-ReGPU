@@ -34,7 +34,7 @@ bool ModuleFeatureOn(const char* id, const char* key); // the module is on and t
 double ModuleOptionValue(const char* id, const char* key);
 
 // What became of a feature, for the launcher ("Not applied: ..."): the first reason given stays. Written to
-// mods_status.json beside gt4.ini when the game's menus are up and when it closes
+// mods_status.json beside gt4.ini as the game reads its menus
 void ModuleNotApplied(const char* id, const char* key, const std::string& why);
 std::string ModuleStatusText(); // the file's text
 void ModuleStatusWrite();

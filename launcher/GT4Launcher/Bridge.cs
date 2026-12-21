@@ -342,6 +342,13 @@ public sealed class Bridge
         };
     }
 
+    /// <summary>What the game said last of its built-in mods (mods_status.json, src/hal/modules.cpp): the features it could not apply, and why.</summary>
+    static JsonNode? ModuleStatus()
+    {
+        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Paths.SettingsFile)!, "mods_status.json"))); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
     static object State()
     {
         var settings = GameSettings.Load();
@@ -354,6 +361,7 @@ public sealed class Bridge
         return new
         {
             settings,
+            moduleStatus = ModuleStatus(),
             platform = Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
             version = Updater.InstalledVersion(),

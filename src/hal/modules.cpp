@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <utility>
 
 #include "hal/ini_text.h"
 #include "hal/rygar/features.h"
@@ -150,7 +151,10 @@ std::string hal::ModuleStatusText()
 
 void hal::ModuleStatusWrite()
 {
+    static std::string last;
     const std::string now = ModuleStatusText();
+    if (std::exchange(last, now) == now)
+        return;
     const std::filesystem::path file = SettingsPath().parent_path() / "mods_status.json";
     if (IniRead(file) != now && !IniWrite(file, now, CREATE_ALWAYS))
         Log("modules: %s was not written", file.string().c_str());

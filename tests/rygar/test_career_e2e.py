@@ -3,6 +3,7 @@
 
   python3 tests/rygar/test_career_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
 """
+import json
 import re
 import sys
 import time
@@ -32,6 +33,10 @@ class Game(unittest.TestCase):
 
     def sunday_cup(self):
         self.s.enter_sunday_cup()
+
+    def status(self):
+        """What the game tells the launcher of the mod's features."""
+        return json.loads(next(Path(self.s.inst.work_dir).rglob("mods_status.json")).read_text())["rygar"]
 
     def session(self, laps=1):
         s = self.s
@@ -105,6 +110,7 @@ class TestSingleEvent(Game):
         self.assertEqual(s.grid()[5][1], NO_LAP)
         self.assertIn("last", s.tip())
         s.screenshot("no_lap")
+        self.assertEqual(self.status(), {"on": True, "notApplied": {}})
 
 
 class TestBigGrid(Game):
@@ -178,6 +184,7 @@ class TestModuleOff(TestQualifyingOff):
     def test_straight_to_the_race(self):
         super().test_straight_to_the_race()
         self.assertFalse(self.s.logged("rygar"), self.s.logged("rygar")[:3])
+        self.assertEqual(self.status(), {"on": False, "notApplied": {}})
 
 
 class TestReplay(Game):
