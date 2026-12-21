@@ -37,6 +37,7 @@ static int inram(u32 a, u32 len)
 
 typedef struct {
     u32 addr;  /* guest address of the first position */
+    u32 code;  /* the VIF unpack in front of it: still there, the memory is still this model (still_ours) */
     u16 n;     /* vertices */
     u8 fmt;    /* 0: three floats; 1: three s16, /4096 */
     u8 pad;
@@ -48,6 +49,7 @@ typedef struct {
     u8 kind;   /* 0 body, 1 lamp (emissive material), 2 glass (alpha-blended, no colours, high on the car) */
     u8 part;   /* 0 none; 1 front bumper, 2 rear bumper, 3 bonnet, 4 boot, 5 spoiler, 6 left mirror, 7 right mirror (rigid, by position) */
     u8 abe, hascol, state; /* GIF alpha-blend bit, has a V4_8 colour block; state: 0 intact, 1 broken, 2 hanging / shattered */
+    u32 sig;               /* the dents and scuffs its vertices were last written for (pick); 0: pristine */
     float cen[3];          /* rest-position centroid (lamps and glass) */
     float ext[3];
 } gt4_blk;
@@ -58,7 +60,8 @@ typedef struct {
     int nblk;
     int verts;
     int dented;
-    u32 appliedFnv; /* what the blocks hold after our last write */
+    int cursor;     /* a rewrite under way: the next block + 1; 0 none (tick_hits) */
+    int passHits;   /* gt4_damage_car.hits it began with */
     float lo[3], hi[3];
     float cx, cz, hx, hz; /* robust centre and half size of the body in x and z (the bbox holds outliers) */
     int hitsApplied;      /* gt4_damage_car.hits the blocks were last rebuilt for */
@@ -241,8 +244,10 @@ static u32 fnv_live(const gt4_dmg_model *m)
     for (k = 0; k < m->nblk; k++) {
         const u8 *p = (const u8 *)m->b[k].addr;
         u32 len = m->b[k].n * (m->b[k].fmt ? 6 : 12), j;
-        for (j = 0; j < len; j++)
-            h = (h ^ p[j]) * 16777619u;
+        for (j = 0; j + 4 <= len; j += 4)
+            h = (h ^ RD32(p + j)) * 16777619u;
+        if (j < len)
+            h = (h ^ RD16(p + j)) * 16777619u;
     }
     return h;
 }
@@ -254,8 +259,10 @@ static u32 fnv_pristine(const gt4_dmg_model *m)
     for (k = 0; k < m->nblk; k++) {
         const u8 *p = g_pool + m->b[k].pool;
         u32 len = m->b[k].n * (m->b[k].fmt ? 6 : 12), j;
-        for (j = 0; j < len; j++)
-            h = (h ^ p[j]) * 16777619u;
+        for (j = 0; j + 4 <= len; j += 4)
+            h = (h ^ RD32(p + j)) * 16777619u;
+        if (j < len)
+            h = (h ^ RD16(p + j)) * 16777619u;
     }
     return h;
 }
@@ -315,7 +322,7 @@ static gt4_dmg_model *adopt(u32 model, u32 mdls)
     m->nblk = mdls_blocks(mdls, m->b, MAXBLK, &ns, &ni, &nb);
     m->verts = 0;
     m->dented = 0;
-    m->appliedFnv = 0;
+    m->cursor = 0;
     for (k = 0; k < 3; k++) { m->lo[k] = 1e9f; m->hi[k] = -1e9f; }
     for (k = 0; k < m->nblk; k++) {
         gt4_blk *b = &m->b[k];
@@ -351,6 +358,8 @@ static gt4_dmg_model *adopt(u32 model, u32 mdls)
         }
         b->state = 0;
         b->part = 0;
+        b->sig = 0;
+        b->code = RD32(b->addr - 4);
         m->verts += b->n;
     }
     robust_extent(m);
@@ -543,6 +552,63 @@ static float smooth01(float t)
     return t * t * (3.0f - 2.0f * t);
 }
 
+/* The dents and scuffs that reach a batch, by its rest bounds: hit_dent and scuff_at look at these only, and a batch whose
+   set has not changed since it was written is left alone (a hit rewrites the panels round it, not the car). */
+static int g_pd[GT4_DMG_DENTS], g_npd, g_ps[GT4_DMG_SCUFFS], g_nps;
+static float dent_radius(float amt)
+{
+    float R = 0.5f + 0.35f * amt;
+    return R > 1.6f ? 1.6f : R;
+}
+static float gap2(const gt4_blk *b, float x, float y, float z, float ys)
+{
+    float d[3], q = 0.0f;
+    int a;
+    d[0] = x - b->cen[0]; d[1] = y - b->cen[1]; d[2] = z - b->cen[2];
+    for (a = 0; a < 3; a++) {
+        float g = (d[a] < 0.0f ? -d[a] : d[a]) - 0.5f * b->ext[a] - 0.001f;
+        if (g > 0.0f) {
+            if (a == 1) g *= ys;
+            q += g * g;
+        }
+    }
+    return q;
+}
+static u32 sig_add(u32 h, const float *f, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        h = (h ^ ((const u32 *)f)[i]) * 16777619u;
+    return h;
+}
+static u32 pick(const gt4_dmg_model *m, const gt4_damage_car *c, const gt4_blk *b)
+{
+    float sx = m->hx / COLL_HX, sz = m->hz / COLL_HY, ey = m->hi[1] - m->lo[1];
+    u32 h = 2166136261u;
+    int j;
+    g_npd = g_nps = 0;
+    for (j = 0; j < c->ndents; j++) {
+        const gt4_dent *d = &c->dents[j];
+        float R = dent_radius(d->amount), v[5];
+        if (gap2(b, m->cx + d->x * sx, m->lo[1] + 0.3f * ey, m->cz - d->y * sz, 1.5f) >= R * R)
+            continue;
+        g_pd[g_npd++] = j;
+        v[0] = d->x; v[1] = d->y; v[2] = d->px; v[3] = d->py;
+        v[4] = (float)(int)(80.0f * d->amount / (d->amount + 0.6f)); /* its depth in steps of 5 mm: a grinding contact adds a hair each frame */
+        h = sig_add(h, v, 5);
+    }
+    for (j = 0; j < c->nscuffs; j++) {
+        const gt4_scuff *s = &c->scuffs[j];
+        float R = 0.55f + 0.30f * s->s, v[3];
+        if (gap2(b, m->cx + s->x * sx, m->lo[1] + 0.35f * ey, m->cz - s->y * sz, 1.0f) >= R * R)
+            continue;
+        g_ps[g_nps++] = j;
+        v[0] = (float)(int)(s->x * 20.0f); v[1] = (float)(int)(s->y * 20.0f); v[2] = (float)(int)(s->s * 8.0f);
+        h = sig_add(h, v, 3);
+    }
+    return g_npd + g_nps == 0 ? 0 : h ? h : 1;
+}
+
 /* disp: where the vertex moves; tilt: how much to lean its normal (towards the dent's centre, as the bowl's slope does) */
 static void hit_dent(const gt4_dmg_model *m, const gt4_damage_car *c, const float *p, float *o, float *tilt)
 {
@@ -550,8 +616,8 @@ static void hit_dent(const gt4_dmg_model *m, const gt4_damage_car *c, const floa
     int j;
     tilt[0] = tilt[1] = tilt[2] = 0.0f;
     cr = crumple(p);
-    for (j = 0; j < c->ndents; j++) {
-        const gt4_dent *d = &c->dents[j];
+    for (j = 0; j < g_npd; j++) {
+        const gt4_dent *d = &c->dents[g_pd[j]];
         float cx = m->cx + d->x * sx, cz = m->cz - d->y * sz, cy = m->lo[1] + 0.3f * ex1;
         float ix = d->px, iz = -d->py, il, amt = d->amount, R, depth, dx, dy, dz, d2, r, t, w, dw, rv[3], ri, dh;
         il = ix * ix + iz * iz;
@@ -565,9 +631,7 @@ static void hit_dent(const gt4_dmg_model *m, const gt4_damage_car *c, const floa
         il = 1.0f / sqrtf(il);
         ix *= il;
         iz *= il;
-        R = 0.5f + 0.35f * amt;
-        if (R > 1.6f)
-            R = 1.6f;
+        R = dent_radius(amt);
         depth = 0.40f * amt / (amt + 0.6f); /* a gentle tap (amount ~0.1) already dents ~6 cm, a hard hit (~2) ~31 cm */
         dx = p[0] - cx;
         dy = (p[1] - cy) * 1.5f;
@@ -698,8 +762,8 @@ static float scuff_at(const gt4_dmg_model *m, const gt4_damage_car *c, const flo
 {
     float sx = m->hx / COLL_HX, sz = m->hz / COLL_HY, cy = m->lo[1] + 0.35f * (m->hi[1] - m->lo[1]), tot = 0.0f;
     int j;
-    for (j = 0; j < c->nscuffs; j++) {
-        const gt4_scuff *s = &c->scuffs[j];
+    for (j = 0; j < g_nps; j++) {
+        const gt4_scuff *s = &c->scuffs[g_ps[j]];
         float dx = p[0] - (m->cx + s->x * sx), dz = p[2] - (m->cz - s->y * sz), dy = p[1] - cy, d2 = dx * dx + dy * dy + dz * dz;
         float R = 0.55f + 0.30f * s->s, t;
         if (d2 >= R * R)
@@ -816,16 +880,20 @@ static void part_state(const gt4_dmg_model *m, const gt4_damage_car *c, gt4_blk 
     b->state = (u8)st;
 }
 
-static void apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly, int car)
+static int g_budget; /* what is left of this frame's work (tick_hits), in vertices times the dents and scuffs that reach them */
+
+/* a new hit: does it tear a part loose? (a dent displacement at the part's middle beyond its limit) */
+static void tear_loose(gt4_dmg_model *m, const gt4_damage_car *c, int car)
 {
-    int k, i, p;
-    if (!partsOnly) { /* a new hit: does it tear a part loose? (a dent displacement at the part's middle beyond its limit) */
+    int k, p;
+    {
         float worst[8] = {0, 0, 0, 0, 0, 0, 0, 0}, side[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         for (k = 0; k < m->nblk; k++) {
             const gt4_blk *b = &m->b[k];
             float o[3], t[3], dx, dz, mag;
             if (!b->part || m->pst[b->part])
                 continue;
+            pick(m, c, b);
             hit_dent(m, c, b->cen, o, t);
             dx = o[0] - b->cen[0];
             dz = o[2] - b->cen[2];
@@ -843,16 +911,33 @@ static void apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly,
                 m->pcar = car;
                 if (p < 6)
                     m->pside[p] = side[p] > 0.0f ? -1 : 1; /* hangs from the side away from where it was pushed */
-                gt4_dbg("damage: car %d part %d comes loose (dent %.2f, speed %.1f)", car, p, (double)worst[p], (double)m->pspeed[p]);
+                if (gt4_damage_host() & 2)
+                    gt4_dbg("damage: car %d part %d comes loose (dent %.2f, speed %.1f)", car, p, (double)worst[p], (double)m->pspeed[p]);
             }
     }
+}
+
+/* rewrites blocks from `from` on until the frame's budget is spent (partsOnly: the loose parts' blocks, all of them); the block to go on from, or nblk */
+static int apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly, int from)
+{
+    int k, i, p;
     for (p = 1; p < 8; p++)
         if (m->pst[p])
             part_prepare(m, p);
-    for (k = 0; k < m->nblk; k++) {
+    for (k = from; k < m->nblk; k++) {
         gt4_blk *b = &m->b[k];
+        if (!partsOnly && g_budget <= 0 && !(gt4_damage_host() & 1024))
+            return k;
         if (partsOnly && !(b->part && m->pst[b->part] && m->pst[b->part] < 4))
             continue;
+        {
+            const u32 sig = pick(m, c, b);
+            g_budget -= (c->ndents + c->nscuffs) / 4 + 1;
+            if (sig == b->sig && !(gt4_damage_host() & 1024) && !(b->part && m->pst[b->part]))
+                continue;
+            b->sig = sig;
+            g_budget -= b->n * (g_npd + g_nps + 2);
+        }
         part_state(m, c, b);
         for (i = 0; i < b->n; i++) {
             float r[3], o[3], tilt[3];
@@ -887,9 +972,9 @@ static void apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly,
                 dst[1] = (u8)(src[1] * kk);
                 dst[2] = (u8)(src[2] * kk);
             }
-            if (c->nscuffs && (b->nfmt || b->cfmt)) {
+            if (b->nfmt || b->cfmt) {
                 float sc = scuff_at(m, c, r);
-                if (b->cfmt && b->kind != 1 && sc > 0.0f) { /* dull the env-map shine where the paint is scuffed */
+                if (b->cfmt && b->kind != 1) { /* (0 too: a mended panel gets its shine back) */ /* dull the env-map shine where the paint is scuffed */
                     const u8 *src = g_pool + col_pool_off(b) + i * 4;
                     u8 *dst = (u8 *)b->caddr + i * 4;
                     float k = 1.0f - 0.85f * sc;
@@ -918,91 +1003,125 @@ static void apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly,
             }
         }
     }
+    return m->nblk;
 }
 
 /* the entry cars sit 0x35E0 apart and the RaceCarModel is at entry + 0x11F0, so a car's index is its distance from the lowest */
+static void tick_car(gt4_dmg_model *m, int car)
+{
+    const gt4_damage_car *c = gt4_damage_get(car);
+    int p, anim = 0;
+    if (!c)
+        return;
+    for (p = 1; p < 8; p++)
+        anim |= m->pst[p] == 1 || m->pst[p] == 2;
+    if (!m->cursor && !anim && c->hits == m->hitsApplied)
+        return;
+    if (!(inram(m->mdls, 0x80) && RD32(m->mdls) == MDLS_MAGIC))
+        return;
+    if (c->ndents == 0 && c->nscuffs == 0) {
+        if (c->hits != m->hitsApplied && m->dented) {
+            apply(m, 0, 1); /* repaired: the pristine positions, normals and colours, and the parts back on */
+            for (p = 0; p < m->nblk; p++) m->b[p].state = 0, m->b[p].sig = 0;
+            for (p = 0; p < 8; p++) { m->pst[p] = 0; m->pt[p] = 0; }
+        }
+        m->hitsApplied = c->hits;
+        m->dented = m->cursor = 0;
+        return;
+    }
+    if (!m->cursor && c->hits != m->hitsApplied && g_budget > 0) {
+        tear_loose(m, c, car);
+        m->passHits = c->hits;
+        m->cursor = 1;
+        m->dented = 1;
+    }
+    if (m->cursor) {
+        const int k = apply_hits(m, c, 0, m->cursor - 1);
+        m->cursor = k < m->nblk ? k + 1 : 0;
+        if (!m->cursor) {
+            m->hitsApplied = m->passHits;
+            if (gt4_damage_host() & 2)
+                gt4_dbg("damage: car %d dented: %d dents, %d hits", car, c->ndents, m->passHits);
+        }
+    }
+    if (!anim)
+        return;
+    for (p = 1; p < 8; p++) { /* loose parts: advance a frame and rebuild only their batches */
+        if (m->pst[p] == 1 || m->pst[p] == 2) {
+            m->pt[p]++;
+            m->pcar = car;
+            if (m->pt[p] == PART_FALL) { /* it lets go: from here it has its own world position and velocity */
+                float cs[5];
+                gt4_damage_car_state(car, cs);
+                m->pw[p][0] = cs[0]; m->pw[p][1] = cs[1]; m->pw[p][2] = cs[3]; m->pw[p][3] = cs[4];
+            } else if (m->pt[p] > PART_FALL) { /* slides on, slowing (~7 m/s^2) */
+                float vx = m->pw[p][2], vy = m->pw[p][3], sp = sqrtf(vx * vx + vy * vy), k = sp > 1e-4f ? (sp - 7.0f / 60.0f) / sp : 0.0f;
+                if (k < 0.0f) k = 0.0f;
+                m->pw[p][2] = vx * k;
+                m->pw[p][3] = vy * k;
+                m->pw[p][0] += m->pw[p][2] / 60.0f;
+                m->pw[p][1] += m->pw[p][3] / 60.0f;
+            }
+            m->pst[p] = (u8)(m->pt[p] >= PART_FALL + PART_LIFE + PART_FADE ? 3 : m->pt[p] >= PART_FALL ? 2 : 1);
+        }
+    }
+    apply_hits(m, c, 1, 0);
+}
+
+/* Each frame has a fixed amount of work: the player's car first, then the others in turn, a heavy rewrite going on over the next
+   frames (a pile-up of a big grid hits dozens of cars every frame). */
+#define FRAME_WORK 16000
 static void tick_hits(void)
 {
+    static int turn;
     u32 lo = 0xFFFFFFFFu;
-    int k;
+    int i, k;
+    g_budget = FRAME_WORK;
     for (k = 0; k < g_nm; k++)
         if (g_m[k].model - 0x11F0u < lo)
             lo = g_m[k].model - 0x11F0u;
-    for (k = 0; k < g_nm; k++) {
-        gt4_dmg_model *m = &g_m[k];
-        u32 d = m->model - 0x11F0u - lo;
-        const gt4_damage_car *c;
-        if (d % 0x35E0u)
-            continue;
-        c = gt4_damage_get((int)(d / 0x35E0u));
-        if (!c)
-            continue;
-        {
-            int car = (int)(d / 0x35E0u), p, anim = 0, changed = c->hits != m->hitsApplied;
-            if (!(inram(m->mdls, 0x80) && RD32(m->mdls) == MDLS_MAGIC))
-                continue;
-            for (p = 1; p < 8; p++)
-                anim |= m->pst[p] == 1 || m->pst[p] == 2;
-            if (!changed && !anim)
-                continue;
-            if (changed) {
-                if (c->ndents == 0 && c->nscuffs == 0) {
-                    apply(m, 0, 1); /* repaired: the pristine positions, normals and colours, and the parts back on */
-                    for (p = 0; p < m->nblk; p++) m->b[p].state = 0;
-                    for (p = 0; p < 8; p++) { m->pst[p] = 0; m->pt[p] = 0; }
-                    anim = 0;
-                } else
-                    apply_hits(m, c, 0, car);
-                m->hitsApplied = c->hits;
-                m->dented = c->ndents > 0 || c->nscuffs > 0;
-                gt4_dbg("damage: car %d dented: %d dents, %d hits, body x %.2f+-%.2f z %.2f+-%.2f", car, c->ndents, c->hits, (double)m->cx,
-                        (double)m->hx, (double)m->cz, (double)m->hz);
-            }
-            if (anim) { /* loose parts: advance a frame and rebuild only their batches */
-                int fin = 1;
-                for (p = 1; p < 8; p++) {
-                    if (m->pst[p] == 1 || m->pst[p] == 2) {
-                        m->pt[p]++;
-                        m->pcar = car;
-                        if (m->pt[p] == PART_FALL) { /* it lets go: from here it has its own world position and velocity */
-                            float cs[5];
-                            gt4_damage_car_state(car, cs);
-                            m->pw[p][0] = cs[0]; m->pw[p][1] = cs[1]; m->pw[p][2] = cs[3]; m->pw[p][3] = cs[4];
-                        } else if (m->pt[p] > PART_FALL) { /* slides on, slowing (~7 m/s^2) */
-                            float vx = m->pw[p][2], vy = m->pw[p][3], sp = sqrtf(vx * vx + vy * vy), k = sp > 1e-4f ? (sp - 7.0f / 60.0f) / sp : 0.0f;
-                            if (k < 0.0f) k = 0.0f;
-                            m->pw[p][2] = vx * k;
-                            m->pw[p][3] = vy * k;
-                            m->pw[p][0] += m->pw[p][2] / 60.0f;
-                            m->pw[p][1] += m->pw[p][3] / 60.0f;
-                        }
-                        m->pst[p] = (u8)(m->pt[p] >= PART_FALL + PART_LIFE + PART_FADE ? 3 : m->pt[p] >= PART_FALL ? 2 : 1);
-                    }
-                    fin &= m->pst[p] != 1 && m->pst[p] != 2;
-                }
-                apply_hits(m, c, 1, car);
-                m->dented = 1;
-                if (fin || (m->pt[1] + m->pt[2] + m->pt[3] + m->pt[4] + m->pt[5] + m->pt[6] + m->pt[7]) % 10 == 0)
-                    m->appliedFnv = fnv_live(m);
-            } else
-                m->appliedFnv = fnv_live(m);
-        }
+    for (k = 0; k < g_nm; k++)
+        if (g_m[k].model - 0x11F0u == lo)
+            tick_car(&g_m[k], 0);
+    turn = (turn + 1) % g_nm;
+    for (i = 0; i < g_nm; i++) {
+        gt4_dmg_model *m = &g_m[(turn + i) % g_nm];
+        const u32 d = m->model - 0x11F0u - lo;
+        if (d && d % 0x35E0u == 0)
+            tick_car(m, (int)(d / 0x35E0u));
     }
 }
 
-/* a race (or its replay) starting: put dented cars back, but only where the memory still holds what we wrote (the car may
+/* every block still has its unpack code in front: the memory still holds this model */
+static int still_ours(const gt4_dmg_model *m)
+{
+    int k;
+    for (k = 0; k < m->nblk; k++)
+        if (RD32(m->b[k].addr - 4) != m->b[k].code)
+            return 0;
+    return 1;
+}
+
+/* a race (or its replay) starting: put dented cars back, but only where the memory still holds the model (the car may
    have been freed and the block reused) */
 static void restore_all(void)
 {
     int k;
     for (k = 0; k < g_nm; k++) {
         gt4_dmg_model *m = &g_m[k];
-        if (m->dented && inram(m->mdls, 0x80) && RD32(m->mdls) == MDLS_MAGIC && fnv_live(m) == m->appliedFnv) {
+        if (m->dented && inram(m->mdls, 0x80) && RD32(m->mdls) == MDLS_MAGIC && still_ours(m)) {
             apply(m, 0, 1);
             gt4_dbg("damage: car slot %d restored at reset", k);
         }
         m->dented = 0;
     }
+}
+
+static unsigned long long cycles(void)
+{
+    unsigned lo, hi;
+    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
+    return (unsigned long long)hi << 32 | lo;
 }
 
 /* once per rendered frame (from ModelSet2::render's entry) */
@@ -1019,8 +1138,22 @@ void gt4_dmg_tick(void)
     test = (gt4_damage_host() >> 3) & 3;
     slot = (gt4_damage_host() >> 5) & 7;
     if (!test || (slot != 7 && slot >= g_nm) || g_nm == 0) {
-        if (!test && !(gt4_damage_host() & 256) && g_nm)
+        if (!test && !(gt4_damage_host() & 256) && g_nm) {
+            const unsigned long long t0 = cycles();
             tick_hits();
+            if (gt4_damage_host() & 2) { /* what it costs: kilocycles a frame, the mean and the worst of each 300 */
+                static unsigned long long sum, worst;
+                static int n;
+                const unsigned long long d = cycles() - t0;
+                sum += d;
+                if (d > worst) worst = d;
+                if (++n == 300) {
+                    gt4_dbg("damage: cost %u kcycles a frame, worst %u", (unsigned)(sum / 300000), (unsigned)(worst / 1000));
+                    sum = worst = 0;
+                    n = 0;
+                }
+            }
+        }
         return;
     }
     if (!g_t0)
@@ -1034,9 +1167,8 @@ void gt4_dmg_tick(void)
             u32 before = fnv_live(m), rest = fnv_pristine(m);
             apply(m, on, sign);
             m->dented = on;
-            m->appliedFnv = fnv_live(m);
             gt4_dbg("damage: test slot %d phase %d: %s (end %c), live fnv %08x -> %08x, pristine %08x%s", k, phase, on ? "dent" : "restore", sign > 0 ? '+' : '-',
-                    before, m->appliedFnv, rest, !on && m->appliedFnv == rest ? " (restored exactly)" : "");
+                    before, fnv_live(m), rest, !on && fnv_live(m) == rest ? " (restored exactly)" : "");
         }
     }
 }

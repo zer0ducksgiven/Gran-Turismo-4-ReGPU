@@ -262,8 +262,6 @@ void gt4_damage_emit_fx(int car, char *item)
     c->fxNew = 0;
     a = c->fxAmount;
     c->fxAmount = 0.0f;
-    if (!gt4_damage_physics())
-        return;
     if (car == 0)
         gt4_impact_fx(a);
     obj = *(char **)(item + 0x450);

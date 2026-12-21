@@ -153,8 +153,11 @@ static void steer_damaged(Entrant *e, int i)
     char *cr = (char *)e;
     const float s0 = *(float *)(cr + 0x56C);
     const float bias = gt4_damage_steer_bias(i);
-    if (bias != 0.0f)
-        *(float *)(cr + 0x56C) = s0 + bias;
+    if (bias == 0.0f) {
+        func_003F7EA8(e);
+        return;
+    }
+    *(float *)(cr + 0x56C) = s0 + bias;
     func_003F7EA8(e);
     *(float *)(cr + 0x56C) = s0;
 }
