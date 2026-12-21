@@ -3,6 +3,7 @@
 
   python3 tests/rygar/test_race_e2e.py [-v] [Test...]     (each class has a game of its own: they can run side by side)
 """
+import time
 import unittest
 
 from common import CONE, CONTACT, IMPACT, LIMITS, NONE, WALL, Track, logged, race, ready, run
@@ -169,6 +170,27 @@ class TestRally(Race):
 
     def test_gt4s_own_rules(self):
         self.assertEqual((self.state()["penalty_s"], self.state()["dq_tenths"]), (0, 0))
+
+
+class TestBeginnerWear(unittest.TestCase):
+    """The Beginner hall's races burn no fuel; the Professional hall's do, and so do the Beginner's without the feature."""
+    def burnt(self, event, *ini):
+        inst = race(race=event, ini=("rygar = true", *ini), speed=8.0)
+        g = inst.client
+        try:
+            ready(g)
+            g.set_speed(8.0)
+            g.set_car_control(car=0, throttle=1.0, brake=0.0, steer=0.0)
+            time.sleep(4)  # (half a minute of the race)
+            car = g.get_race_state()["cars"][0]
+            return car["fuel_max"] - car["fuel"]
+        finally:
+            inst.close()
+
+    def test_fuel(self):
+        self.assertEqual(self.burnt("am_ff_0001"), 0)
+        self.assertGreater(self.burnt("am_ff_0001", "rygar_off = beginner_wear"), 0)
+        self.assertGreater(self.burnt("pr_clubman_0001"), 0)
 
 
 if __name__ == "__main__":

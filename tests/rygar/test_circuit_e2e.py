@@ -75,7 +75,7 @@ class Pages(Game):
         tip = self.s.tip()
         return next((c for c in sorted(CIRCUITS, key=lambda c: -len(c.name)) if tip.startswith(c.name)), None)
 
-    def circuit(self, course):
+    def circuit(self, course, page="RygarTrialRoot"):
         """From the hall onto a circuit's page."""
         want = NAMED[course]
         row = next(i for i, r in enumerate(ROWS) if want in r)
@@ -87,7 +87,7 @@ class Pages(Game):
             self.s.press("down" if here < row else "up" if here > row else "right" if ROWS[row].index(now) < ROWS[row].index(want) else "left", settle=0.2)
         self.assertIs(self.at(), want)
         self.s.press("cross", settle=0.8)
-        self.s.wait_page("RygarTrialRoot")
+        self.s.wait_page(page)
 
     def trial(self, n):
         """The cursor onto a circuit's trial."""
@@ -308,6 +308,26 @@ class TestLoop(Pages):
         self.circuit("20r60r")  # (no second car: the page opens, not the ceremony)
         self.assertEqual(self.shown(), shown)
         self.assertEqual(self.credits(), money + 5250)
+
+
+class TestGarageFull(Pages):
+    """A platinum lap's car with no room for it: the circuit's page says it is kept, and nothing is lost."""
+    records = "401=3,F991,, 402=3,F991,, 403=3,F991,,2D240000D0070101093134353739313939383236363331313334353836383236373938323536363332000000"
+    env = {"GT4_RYGAR_GARAGE_FULL": "1"}
+
+    def test_it_waits(self):
+        self.hall()
+        self.circuit("20r60r", "ConfirmDialog")
+        self.s.look(0.6)
+        self.s.c.screenshot(str(ROOT / "build/rygar/garage_full.png"))
+        self.assertIn("Your garage is full.", " ".join(t["words"].replace("\n", " ") for t in self.s.ui()["words"]))
+        self.s.press("cross", settle=0.8)
+        self.s.wait_for(lambda ui: self.s.focus(ui) == "Trial0", "the circuit's page under the message")
+        self.s.back_to_map()
+        self.s.look(3.0)
+        kept = ROOT / "build" / "rygar_card_full"
+        self.s.save_card(kept)
+        self.assertRegex((kept / "rygar.ini").read_text(), r"(?m)^403=3,")
 
 
 class TestRestart(Pages):

@@ -112,6 +112,12 @@ static void rules(char *conductor, Gt4RygarRules *to)
         to->penalties = to->dq = 0;
 }
 
+int gt4_rygar_fresh(void *conductor)
+{
+    Gt4RygarRules r;
+    rules(conductor, &r);
+    return r.fresh;
+}
 int gt4_rygar_start(void *conductor) /* the cup's */
 {
     Gt4RygarRules r;
@@ -262,7 +268,7 @@ typedef struct Tag /* 80 bytes are free there */
 {
     char magic[8];
     u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
-    u8 later[2];
+    u8 fresh, later;
     RygarWeatherSeed weather;
     int check;
 } Tag;
@@ -289,6 +295,7 @@ void gt4_rygar_replay_load(const char *replay)
     {
         g_replay.penalties = t->penalties;
         g_replay.dq = t->dq;
+        g_replay.fresh = t->fresh;
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
@@ -304,13 +311,14 @@ void gt4_rygar_replay_save(char *replay)
     u8 room[2];
     int i;
     tag.rolling = (u8)gt4_rygar_roll_room(room);
-    if (!g.rules.penalties && !g.rules.dq && !tag.rolling && !gt4_rygar_weather_kept())
+    if (!g.rules.penalties && !g.rules.dq && !g.rules.fresh && !tag.rolling && !gt4_rygar_weather_kept())
         return;
     for (i = 0; i < 8; i++)
         tag.magic[i] = kMagic[i];
     tag.version = 1;
     tag.penalties = (u8)g.rules.penalties;
     tag.dq = (u8)g.rules.dq;
+    tag.fresh = (u8)g.rules.fresh;
     tag.room[0] = g_room[0];
     tag.room[1] = g_room[1];
     if (gt4_rygar_weather_kept())

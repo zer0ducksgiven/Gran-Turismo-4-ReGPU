@@ -1,8 +1,11 @@
 """GT Mode with Rygar Edition on, driven through its menus: tests/regression/gtmode.py's session on this folder's launcher
 (two games at once at most) and a memory card with a car on it, made once."""
+import atexit
 import os
+import re
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -42,6 +45,16 @@ class Career(gtmode.GTModeSession):
         """Those rows with the number each shows (a list longer than six scrolls): (number, car, time)."""
         ui = ui or self.ui()
         return [(int(self.words("GridNumber", f"Grid{i}", ui)[0]), *row) for i, row in enumerate(self.grid(ui), 1)]
+
+    def credits(self):
+        """What the player has, as the map and the prize screen show it (which counts up to it)."""
+        last, since = None, time.monotonic()
+        while time.monotonic() - since < 1.5:
+            now = max(int(m.replace(",", "")) for t in self.ui()["words"] for m in re.findall(r"^(?:Cr\.)?(\d{1,3}(?:,\d{3})*)$", t["words"].strip()))
+            if now != last:
+                last, since = now, time.monotonic()
+            time.sleep(0.1)
+        return last
 
     def tip(self):
         """The line at the bottom of the screen."""
@@ -90,11 +103,29 @@ def saved():
     return CARD
 
 
-def rich():
-    """That card with the port's cheats: every licence held, and money for any car."""
-    card = CARD.with_name("rygar_card_rich")
+def cheated(name, cheats):
+    """That card with these of the port's cheats."""
+    card = CARD.with_name(f"rygar_card_{name}")
     if not (card / "cheats.ini").is_file():
         shutil.rmtree(card, ignore_errors=True)
         shutil.copytree(saved(), card)
-        (card / "cheats.ini").write_text("[cheats]\ninfinite_money=1\nall_licenses=1\n")
+        (card / "cheats.ini").write_text("[cheats]\n" + "".join(f"{c}=1\n" for c in cheats))
     return card
+
+
+def rich():
+    """Every licence held, and money for any car."""
+    return cheated("rich", ("infinite_money", "all_licenses"))
+
+
+def licensed():
+    """Every licence held, and the money that is won and spent."""
+    return cheated("licensed", ("all_licenses",))
+
+
+def patches(text):
+    """The environment for a game with these data patches (README.md), such as races of one lap."""
+    folder = Path(tempfile.mkdtemp(prefix="gt4_rygar_patches."))
+    atexit.register(shutil.rmtree, folder, True)
+    (folder / "test.ini").write_text(text)
+    return {"GT4_PATCHES_DIR": gt4_auto.to_wine_path(folder)}

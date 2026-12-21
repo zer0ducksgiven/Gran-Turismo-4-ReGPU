@@ -396,6 +396,7 @@ std::vector<uint8_t> Deflate(const std::vector<uint8_t>& plain)
 }
 
 void hal::DiscModsFolder(const std::filesystem::path& dir) { g_modsDir = dir; }
+const std::filesystem::path& hal::DiscModsFolder() { return g_modsDir; }
 
 namespace
 {

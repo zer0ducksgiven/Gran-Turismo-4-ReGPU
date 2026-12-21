@@ -1,4 +1,5 @@
 // What the launcher keeps of the built-in mods in gt4.ini: read, changed, written, and everything else in the file left alone.
+// And the installed mods (ModTests.cs).
 using System.Text.Json;
 using GT4Launcher;
 
@@ -13,8 +14,9 @@ static class Tests
     }
     static string Line(string file, string key) => File.ReadLines(file).FirstOrDefault(l => l.StartsWith(key + " =")) ?? "";
 
-    static int Main()
+    static int Main(string[] args)
     {
+        ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
         var file = Path.GetTempFileName();
         File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
         var s = GameSettings.Load(file);
@@ -39,6 +41,9 @@ static class Tests
         Same("some_key = kept", Line(file, "some_key"), "not ours");
         Same("# mine", File.ReadLines(file).First(), "the comment");
         Same(false, File.ReadAllText(file).Contains("evil"), "a key of another kind");
+        File.WriteAllText(file, "disc = x\n");
+        Same(true, GameSettings.Load(file).Rygar, "on in a gt4.ini from before it");
+        s.Save(file);
         var again = File.ReadAllText(file);
         GameSettings.Load(file).Save(file);
         Same(again, File.ReadAllText(file), "saved twice");

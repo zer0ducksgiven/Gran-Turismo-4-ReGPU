@@ -97,7 +97,11 @@ Live& Rygar()
     static Live live;
     static const bool read = [] {
         const std::string e = Env("GT4_RYGAR");
+#if GT4_SPECII // the legacy Spec II program is another game, with none of its code
+        live.on = live.chosen = false;
+#else
         live.on = live.chosen = e.empty() ? GetSettings().rygar : e[0] != '0';
+#endif
         char v[2];
         const bool given = GetEnvironmentVariableA("GT4_RYGAR_OFF", v, sizeof v) || GetLastError() != ERROR_ENVVAR_NOT_FOUND; // (empty: none off)
         std::vector<std::string> off = hal::IniList(given ? Env("GT4_RYGAR_OFF") : GetSettings().rygarOff);
@@ -230,6 +234,16 @@ std::string hal::ModuleStatusText()
                 t += (first ? " " : ", ") + JsonText(k.substr(strlen(m.id) + 1)) + ": " + JsonText(why), first = false;
         t += first ? "} }" : " } }";
     }
+    std::string mod; // and the installed mods' (data_mods.cpp): "mod:<folder>", those with something to say
+    for (const auto& [k, why] : g_notApplied)
+        if (const size_t end = k.rfind('/'); !k.compare(0, 4, "mod:") && end != std::string::npos)
+        {
+            const std::string now = k.substr(0, end);
+            t += (now == mod ? ", " : (mod.empty() ? "" : " } }") + std::string(",\n  ") + JsonText(now) + ": { \"on\": true, \"notApplied\": { ") + JsonText(k.substr(end + 1)) + ": " + JsonText(why);
+            mod = now;
+        }
+    if (!mod.empty())
+        t += " } }";
     return t + "\n}\n";
 }
 

@@ -13,6 +13,7 @@
 #include "hal/rygar/circuit_record.h"
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/gadgets.h"
+#include "hal/mod_switches.h"
 #include "hal/rygar/scope.h"
 #include <array>
 #include <cmath>
@@ -756,9 +757,61 @@ static void Models(const std::string& folder)
     CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
 }
 
+// A mod's mod.ini with switches and options, and what the player chose of them
+static void ModFiles()
+{
+    const std::string text = "# a mod\nname = Longer Sundays ; a note\nformat = 2\n"
+                             "[feature:laps]\nname = Longer races\nabout = Twice\npatches = laps.ini\n"
+                             "[option:Bonus]\nname = Prize money\nfeature = Laps\nchoices = 100%, 150%, 200%\ndefault = 150%\n"
+                             "[feature:cups]\ndefault = off\nevents = my\\events/\n"
+                             "[conflicts]\nmods = Shorter Sundays, Other\n";
+    const ModDescription m = ModRead(text);
+    CHECK(m.name == "Longer Sundays" && m.format == 2 && m.odd.empty());
+    SAME(m.features.size(), 2u), SAME(m.options.size(), 1u), SAME(m.conflicts.size(), 2u);
+    CHECK(m.features[0].key == "laps" && m.features[0].on && m.features[0].patches == "laps.ini" && m.features[0].events.empty());
+    CHECK(m.features[1].name == "cups" && !m.features[1].on && m.features[1].events == "my/events");
+    CHECK(m.options[0].key == "bonus" && m.options[0].feature == "laps" && m.options[0].normal == 1);
+    const std::string file = "prizes = {bonus}\nbonus = {bonus}\nlaps = {other}\n";
+    CHECK(ModFill(file, m, m.features[0], {}) == "prizes = 150%\nbonus = 150%\nlaps = {other}\n");
+    CHECK(ModFill(file, m, m.features[1], {}) == file); // another feature's option
+
+    // the player's
+    const std::string all = "# what\n[longer sundays]\non = cups\noff = laps, gone\noption.bonus = 200%\n[a_b]\noff = cups\noption.bonus = 175%\n";
+    const ModChoices mine = ModChosen(all, "Longer Sundays"), other = ModChosen(all, "A]B"), none = ModChosen(all, "Longer");
+    CHECK(!ModFeatureOn(m.features[0], mine) && ModFeatureOn(m.features[1], mine) && ModOptionWord(m.options[0], mine) == "200%");
+    CHECK(ModFeatureOn(m.features[0], other) && !ModFeatureOn(m.features[1], other) && ModOptionWord(m.options[0], other) == "150%"); // (a choice it no longer has)
+    CHECK(ModFeatureOn(m.features[0], none) && ModOptionWord(m.options[0], none) == "150%");
+
+    // without format = 2 nothing of it counts, nor with a newer one
+    CHECK(ModRead(text.substr(0, 20) + text.substr(text.find("[feature"))).features.empty());
+    const ModDescription newer = ModRead("format = 3\n[feature:a]\npatches = a.ini\n");
+    CHECK(newer.features.empty() && newer.odd.size() == 1);
+    CHECK(ModRead("").features.empty() && ModRead("[feature:").features.empty() && ModRead("format = 2\n[feature:]\n[option:]\n[]\n=\n").odd.size() == 2);
+
+    // what can't be used is said, and the rest stays
+    const ModDescription odd = ModRead("format = 2\n[feature:a]\npatches = ../../secret.ini\n[feature:b]\npatches = /abs.ini\n[feature:c]\nevents = c:/x\n"
+                                       "[feature:d]\npatches = d.ini\n[feature:d]\npatches = e.ini\n[feature:b d]\npatches = d.ini\n"
+                                       "[option:x]\nfeature = z\nchoices = 1\n[option:y]\nfeature = d\n[option:w]\nfeature = d\nchoices = 1, 2\ndefault = 3\n");
+    SAME(odd.features.size(), 1u), SAME(odd.options.size(), 1u), SAME(odd.odd.size(), 11u);
+    CHECK(odd.features[0].patches == "d.ini" && odd.options[0].key == "w" && odd.options[0].normal == 0);
+    for (const char* bad : { "", "..", "a/..", "a//b", "./a", "a/ /b", "C:\\a", "a\\..\\b", "a?b" })
+        CHECK(ModPath(bad).empty());
+    CHECK(ModPath("a\\b.ini") == "a/b.ini" && ModPath("..a/b") == "..a/b");
+
+    // conflicts: the later mod is used, but a mod without switches has nothing to leave out
+    std::vector<ModName> mods = { { "a", "A mod", {} }, { "b", "", { "a MOD" } }, { "c", "C", {} } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 } }));
+    mods[1].switches = false, mods[2].conflicts = { "B" };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 }, { 2, 1 } })); // b has none: the other two go
+    mods = { { "a", "", { "b" } }, { "b", "", {}, false } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 } }));
+    mods = { { "a", "", {}, false }, { "b", "", { "a" } } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 1, 0 } }));
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records();
+    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

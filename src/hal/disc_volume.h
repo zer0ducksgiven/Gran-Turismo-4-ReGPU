@@ -26,6 +26,7 @@ int DiscVolumeCopyOut(const std::string& path, const std::filesystem::path& outD
 // straight in mods win over all. New cars, makers and rims: hal/mod_cars.h. Set the folder at start-up; the disc's
 // server puts them in place once the image is open (DiscModsStart), before the game reads.
 void DiscModsFolder(const std::filesystem::path& dir);
+const std::filesystem::path& DiscModsFolder();
 void DiscModsStart();
 // Spec II's own image (docs/SPECII-ASSETS.md), the user's, optional: set at start-up, before DiscModsStart. Its files
 // the game is to have are put in place with the mods'. Whether an image of Spec II v1.10 is open; one of its files,

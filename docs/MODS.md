@@ -1,10 +1,12 @@
 # Mods
 
-A mod here does one of two things, or both:
+A mod here does one or more of these:
 
 - It **replaces** Gran Turismo 4's own files: a car's model, a course, a sound, a menu's text.
 - It **adds** cars, makers and rims, in the form that GT3 Revisited and GT4 Revisited use. Mods made for those work
   here as they are: see [New cars](#new-cars-makers-and-rims).
+- It **changes numbers** of the game's cars and events, or adds events, with switches and options of its own for the
+  player: see [Switches and options](#switches-and-options).
 
 The port reads mods from a folder named `mods` beside `gt4pc.exe`. Your disc image is never changed, so taking a mod
 out brings the game's own files back.
@@ -37,6 +39,7 @@ Adding a mod whose name is already installed offers to replace the old one. That
 In the list you can:
 
 - **Switch a mod off** and on again. Its files are kept, in a folder named `mods_off`.
+- Set its **Options**, if it has some. What you choose is kept when the mod is updated.
 - **Remove** it, which deletes its files.
 - See when two mods change the same file, and which one is used.
 
@@ -75,6 +78,8 @@ one for each file left out with the reason.
 | `<file> from <mod> (… bytes …)` | The file is in use. |
 | `<file> is not a file in GT4.VOL: left out` | No file has that path on your disc. Check its name and folders. |
 | `new car: …`, `new maker: …`, `new rim: …` | The mod's car, maker or rim is in the game. |
+| `<mod>: on: …; off: …` | What the mod's switches and options are at. |
+| `patches: <mod>/<file>: … changes`, `events: <mod>/<file>: …` | What a mod's own patches and events did, or why one was left out. |
 | `car … is left out: …` | Its `.ini` can't be used, and why. |
 | `car …: its mod isn't there …: a stand-in …` | You had this car's mod before. See [New cars](#new-cars-makers-and-rims). |
 | `car …: its own model can't be used: …` | The car is there, with the body of the disc's car it is based on. |
@@ -132,7 +137,7 @@ Paints with "metallic", "silver", "pearl" or "mica" in their name are lit as GT4
 
 | In the mod | What happens |
 | --- | --- |
-| `events/` (races) | Left out, and the launcher says so. |
+| `events/` (races) without `format = 2` | Left out, and the launcher says so. See [Switches and options](#switches-and-options). |
 | `liveries/` (paint and stickers for other cars) | Left out, and the launcher says so. |
 | `[car] records` (a car exported with its own records) | The car is left out. |
 | `replacements/` (a PCSX2 texture pack) | Left out. Put that folder in `textures` instead (**Graphics** in the launcher). |
@@ -169,6 +174,90 @@ to `gt4.log`.
 
 To try your work, put it in a folder of its own in `mods` and start the game.
 
+## Switches and options
+
+A mod can change the numbers of the game's cars and events, and add events, without a single file of GT4's in it. Each
+such part has a switch in the launcher, and can have options: the player opens them with **Options** on the mod's row.
+There is nothing to program: a part is a text file in the format of the port's own data patches or events (README.md,
+"Data patches" and "Your own events").
+
+`sample-mod/Longer Sundays`, in the same folder as this page, is a whole one. It makes the Sunday Cup's races longer,
+pays more for them as the player likes, and adds two events:
+
+```
+Longer Sundays/
+  mod.ini
+  laps.ini
+  events/sunday_sprint.ini
+  events/sunday_finale.ini
+  readme.txt
+```
+
+Its `mod.ini`:
+
+```ini
+name = Longer Sundays
+author = Rygar Nelson
+version = 1.0
+format = 2
+
+[feature:laps]
+name = Longer races
+about = Every Sunday Cup race runs twice its laps
+default = on
+patches = laps.ini
+
+[option:bonus]
+name = Prize money
+about = What the longer races pay, compared with GT4
+feature = laps
+choices = 100%, 150%, 200%
+default = 150%
+
+[feature:events]
+name = Two new races
+events = events
+
+[conflicts]
+mods = Shorter Sundays
+```
+
+and its `laps.ini`, where `{bonus}` is what the player picked:
+
+```ini
+[event:am_sunday]
+laps = x2
+prizes = {bonus}
+```
+
+| Line | What it does |
+| --- | --- |
+| `format = 2` | Needed for everything below. A mod without it works as it always did. |
+| `[feature:key]` | A switch. The key is yours: letters, digits, `-` and `_`. Don't change it later: the player's choice is kept under it. |
+| `name`, `about` | What the launcher shows. |
+| `default` | `on` or `off`: how it is until the player says otherwise. Without this line it is on. |
+| `patches` | A file in the format of `patch.ini.example`, or a folder of them. |
+| `events` | A file in the format of `event.ini.example` (one event), or a folder of them. |
+| `[option:key]` | A choice the player has. In the files of its `feature`, `{key}` becomes the word chosen. |
+| `choices`, `default` | The words, with commas between, and the one it is at first (or else the first). |
+| `[conflicts]` `mods` | The names of mods this one can't be used with. The launcher offers to switch the other one off. If both are on, the switches of one of them are left out: the one that also loses when [two mods change the same file](#when-two-mods-change-the-same-file). |
+
+Good to know:
+
+- Changes show at the game's next start.
+- Mods' patches are used in the order of their `priority`, then of their folders' names. The player's own files, in
+  `patches`, come last and have the last word. Each starts from where the last one left things.
+- A number can be new (`250`), a change (`+10%`, `-50`, `x1.5`) or a part of the old one (`150%`).
+- An event is known by its file's name, which its results are kept under. Give the file a name nobody else will use:
+  of two events with the same one, only the first is in the game.
+- For the names of cars, courses and events, put any `.ini` in the port's own `patches` and `events` folders and start
+  the game once: it writes a `names.txt` into each.
+- What the player chose is in `mods_options.ini` beside `gt4.ini`. Removing the mod forgets it; updating it doesn't.
+- If part of a file can't be used, the rest is. The mod's options page says so, and the log has every line.
+- A mod can have all of it together: switches, new cars, and files in place of GT4's.
+
+Menus, the game's program and its shaders can't be changed by a mod.
+
 ## Packaging a mod
 
 Pack a `.zip` whose folders match GT4's, starting from the top folder in the archive (`projects`, `car`, `sound`, …):
@@ -200,6 +289,8 @@ version = 1.0
 description = Puts the Jukebox's button names in capitals.
 priority = 10
 ```
+
+`format = 2` and the sections for [switches and options](#switches-and-options) go in it too.
 
 `name` is what the mod is called in the launcher, and its folder in `mods`. Keep it the same from one version to the
 next, so a new version replaces the old. Without it, the zip's file name is used. Keep the description to a sentence
@@ -243,6 +334,7 @@ launcher\GT4Launcher.exe mods <command> …
 | `mods check <zip, folder or files>` | Where each file would go, what would be left out, and warnings. Changes nothing. |
 | `mods install <zip, folder or files>` | Installs it. `--replace` allows it to take the place of a mod of the same name. |
 | `mods on <mod>`, `mods off <mod>`, `mods remove <mod>` | By the `name` that `mods list` gives. `remove` deletes the mod's files. |
+| `mods switches <mod> [<key>=<value> …]` | Its own [switches and options](#switches-and-options), and setting them: `laps=off`, `bonus=200%`. `--defaults` puts them back first. |
 | `mods log` | The lines about mods from the game's last run. |
 
 More options: `--name <name>` names a mod made of loose files. `--place <file>=<path in GT4.VOL>` says where a file
@@ -296,6 +388,8 @@ To share it, zip what is inside `Loud Jukebox` and run `mods check` on the zip.
 | `GT4_INPUT=29:up,32:right,35:cross*0.5` | Press buttons: `<second>:<button>`, and `*<seconds>` to hold one. Buttons: `up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 start select`. |
 | `GT4_MEMCARD=C:\work\card` | Another memory card folder. **Always set it**, to an empty folder or a copy, so the test can't change the player's save. |
 | `GT4_LOG_DIR=C:\work\run` | Where `gt4.log` goes (the folder must exist). |
+| `GT4_MODS_OPTIONS=C:\work\options.ini` | Another `mods_options.ini`, for what is chosen of the mods' switches. |
+| `GT4_PATCHES_LOG=1` | Every byte that patches changed, in the log. |
 | `GT4_MODS_DIR=C:\work\mods` | Another mods folder, to try a mod without installing it. It holds a folder per mod, as `mods` does. |
 
 An exit code of 0 means the run ended normally. Then look at the `mods:` lines in `gt4.log` and at the pictures. A

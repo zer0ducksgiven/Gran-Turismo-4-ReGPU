@@ -3,7 +3,7 @@
 // share with the installed mods that have some (docs/MODS.md, "Switches and options").
 
 // What the page shows and changes: { id, name, author, version, about, features, options, on, off (a Set of keys),
-// values { option: text }, note(feature) → [line, bad] or null, change({ on?, off?, values? }) }
+// normalOff (a Set too: the features that are off as shipped), values { option: text }, note(feature) → [line, bad] or null, change({ on?, off?, values? }) }
 let modulePage = null
 
 const moduleValue = (m, o) => {
@@ -63,9 +63,30 @@ function moduleCard(m) {
   it.append(main, options, sw)
   return it
 }
+// ---- the installed mods with switches (Mods.cs, ModSwitches.cs), by their folder
+
+const modOf = (name) => mods && mods.mods.find((m) => m.name === name)
+function installedMod(name) {
+  const m = modOf(name)
+  if (!m || !m.switches) return null
+  const s = m.switches, said = ((state.moduleStatus || {})["mod:" + name] || {}).notApplied || {}
+  const choose = (what) => guarded(async () => { mods = await call("mods.choose", { name, ...what }); renderMods() })
+  return {
+    id: name, name: m.title, full: "As its author made it", on: m.on, stop: modsBusy || mods.running,
+    features: s.features.map((f) => ({ ...f, group: "", when: "start" })), options: s.options,
+    off: new Set(s.features.filter((f) => !f.on).map((f) => f.key)), normalOff: new Set(s.features.filter((f) => !f.normal).map((f) => f.key)),
+    values: Object.fromEntries(s.options.filter((o) => o.value !== o.choices[o.normal]).map((o) => [o.key, o.value])),
+    note: (f) => said[f.key] ? ["Not all of it was used the last time: " + said[f.key], true] : null,
+    change: (c) => c.on !== undefined ? modSwitch(m, c.on) : choose({
+      ...(c.off ? { features: Object.fromEntries(s.features.map((f) => [f.key, !c.off.has(f.key)])) } : {}),
+      ...(c.values ? { options: Object.fromEntries(s.options.map((o) => [o.key, c.values[o.key] ?? o.choices[o.normal]])) } : {}),
+    }),
+  }
+}
+
 function renderModules() {
   $("built-in-list").replaceChildren(...MODULES.map((d) => moduleCard(builtIn(d))))
-  if (modulePage) moduleRender()
+  moduleRefresh()
 }
 
 // ---- the options page
@@ -78,11 +99,12 @@ function moduleOpen(source) {
   moduleRender()
   $("module-rows").scrollTop = 0
 }
+const moduleRefresh = () => { if (modulePage) moduleRender() }
 function moduleClose() { modulePage = null; $("module-modal").hidden = true }
 
 const modulePresets = (m) => {
   const groups = m.presets || {}
-  return [["full", "Full edition", []], ...Object.entries(groups).map(([key, p]) => [key, p.name, m.features.filter((f) => !p.groups.includes(f.group)).map((f) => f.key)]).filter(([, , off]) => off.length)]
+  return [["full", m.full || "Full edition", [...(m.normalOff || [])]], ...Object.entries(groups).map(([key, p]) => [key, p.name, m.features.filter((f) => !p.groups.includes(f.group)).map((f) => f.key)]).filter(([, , off]) => off.length)]
 }
 function modulePreset(m) {
   if (Object.keys(m.values).some((k) => k !== TIPS)) return "custom"
@@ -153,6 +175,7 @@ function moduleRender() {
   }
   $("module-name").textContent = m.name
   $("module-on").classList.toggle("on", m.on)
+  $("module-on").disabled = !!m.stop
   $("module-on").setAttribute("aria-checked", m.on)
   const preset = modulePreset(m)
   $("module-preset").value = preset
@@ -185,7 +208,7 @@ $("module-preset").onchange = (e) => {
   const m = modulePage(), p = modulePresets(m).find(([key]) => key === e.target.value)
   if (p) m.change({ off: new Set(p[2]), values: tipsKept(m) })
 }
-$("module-defaults").onclick = () => { const m = modulePage(); m.change({ off: new Set(), values: tipsKept(m) }) }
+$("module-defaults").onclick = () => { const m = modulePage(); m.change({ off: new Set(m.normalOff || []), values: tipsKept(m) }) }
 $("module-tips").onclick = () => {
   const m = modulePage()
   m.change({ values: { ...m.values, [TIPS]: String((+m.values[TIPS] || 0) + 1) } })

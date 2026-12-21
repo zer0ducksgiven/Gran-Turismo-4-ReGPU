@@ -8,7 +8,6 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,31 +51,6 @@ Rules Current()
     return g_season ? *g_season : Now();
 }
 EventInfo Of(const char* race) { return race ? EventOf(std::string_view(race, strnlen(race, 64))) : EventInfo(); }
-
-// The rows of the Beginner hall's races, by key
-const std::set<uint32_t>& BeginnerRows()
-{
-    static const std::set<uint32_t> rows = [] {
-        std::set<uint32_t> keys;
-        std::map<std::string, uint32_t> names;
-        VspecNames("RACE", names);
-        for (const auto& [name, key] : names)
-            if (rygar::WearOffFor(EventOf(name)))
-                keys.insert(key);
-        for (const SpecIIEvent& e : SpecIIEvents()) // (Spec II's come under codes of ours)
-            for (int round = 1; round <= int(e.pools.size()); round++)
-            {
-                char number[8];
-                snprintf(number, sizeof number, "_%04d", round);
-                if (const std::string name = e.series + number; rygar::WearOffFor(EventOf(name)))
-                    keys.insert(VspecNewKey(name));
-            }
-        Log("rygar: no fuel or tyre wear in %zu Beginner races", keys.size());
-        return keys;
-    }();
-    return rows;
-}
-
 }
 
 int hal::rygar::WeatherOdds() { return Current().weather; }
@@ -126,6 +100,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     const bool judged = rygar::PenaltiesFor(e);
     to->penalties = judged ? r.penalty : 0;
     to->dq = judged ? r.dq : 0;
+    to->fresh = On("beginner_wear") && rygar::WearOffFor(e);
     to->start = r.starts ? rygar::StartFor(e) : 0;
     to->qualifying = r.qualifying && rygar::QualifyingFor(e);
     static const int start = [] { char v[4]; return GetEnvironmentVariableA("GT4_RYGAR_START", v, sizeof v) ? atoi(v) : 0; }(); // tests: every race's
@@ -135,8 +110,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     to->judge = judge;
     static std::string said;
     char text[160];
-    snprintf(text, sizeof text, "rygar: %.32s: penalties %d s, disqualification %d.%d g, start %s, qualifying %s", race ? race : "?", to->penalties, to->dq / 10,
-        to->dq % 10, to->start == 1 ? "rolling" : to->start == 2 ? "standing" : "the course's", to->qualifying ? "on" : "off");
+    snprintf(text, sizeof text, "rygar: %.32s: penalties %d s, disqualification %d.%d g, start %s, qualifying %s%s", race ? race : "?", to->penalties, to->dq / 10,
+        to->dq % 10, to->start == 1 ? "rolling" : to->start == 2 ? "standing" : "the course's", to->qualifying ? "on" : "off", to->fresh ? ", no wear" : "");
     std::lock_guard guard(g_lock);
     if (said != text && ModuleOn(rygar::kId))
         Log("%s", (said = text).c_str());
@@ -151,13 +126,6 @@ extern "C" int GT4_GAME_ABI gt4_rygar_bonus(const char* race, int credits)
 {
     const Rules r = Current();
     return r.payouts && rygar::PayoutFor(Of(race)) ? int(rygar_times(credits, r.payout)) : credits;
-}
-
-// RACE +0x6B: tyre wear in three bytes, +0x6E: fuel use in five (0: none)
-extern "C" void GT4_GAME_ABI gt4_rygar_race_row(unsigned key, void* row)
-{
-    if (On("beginner_wear") && BeginnerRows().count(key))
-        memset(static_cast<uint8_t*>(row) + 0x6B, 0, 8);
 }
 
 extern "C" void GT4_GAME_ABI gt4_rygar_log(const char* what, const char* reason, float number, float limit)

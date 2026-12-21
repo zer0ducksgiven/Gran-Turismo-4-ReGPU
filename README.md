@@ -193,6 +193,7 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Settings tab turns it off).
 - **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods tab.
+- **Mods with switches and options of their own,** for changed numbers and new events. See [docs/MODS.md](docs/MODS.md).
 - **Updates** (Updates tab) and **bug reports** (Report tab).
 
 ## Performance
@@ -233,6 +234,29 @@ and your own GT4 save.
   read from a Spec II disc image of your own while the game runs. Z-tune is complete without it.
 
 Turn it on, choose its features and add the Spec II image on the launcher's **Z-tune** tab (gt4.ini `vspec`, `evo_off`).
+
+## Rygar Edition
+
+Rygar Nelson's mod of the same name, version 1.3.3, rebuilt for this port and part of it. It works with your GT4 save, with
+Z-tune on or off, and with Spec II's content. It is on from the start; the whole of it and each part have a switch.
+
+- **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
+  and the open car and wagon cups roll off.
+- **Rules:** time penalties for contact, walls, cones and cutting the track with all four wheels, with the reason on the
+  screen. A very hard impact disqualifies you.
+- **Economy:** the top three are paid more and the others nothing. Beginner races use no fuel and no tyres.
+- **Used car dealer:** all used cars on one page, with filters and sorting. An event's page has **Buy Used**, which shows
+  the cars that may enter it.
+- **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, each with its own car, medal times,
+  cups and prizes. It has its own place on the World Map. 25 circuits are open; the other 24 follow once their times are
+  set.
+- **Weather and time of day:** races at dawn, noon, dusk and night, with rain, storms, snow and fog, wet road and less
+  grip. The event's page has the forecast. It needs the native renderer.
+
+Its switches and numbers (how long a penalty is, how high the payouts, how often it rains) are on the launcher's **Mods** tab,
+and in the game under **Options**, **ReGPU**. In gt4.ini they are `rygar`, `rygar_off` and the `rygar_` keys. Switched off, the
+game is as it was, and your save works without it. In a trial of the Circuit Experience, hold L3 (Backspace on the keyboard)
+to start again at once.
 
 ## Gran Turismo 4 Spec II (legacy)
 
@@ -496,7 +520,7 @@ weight = 980
 prizes = x2
 ```
 
-A number is the new value, or a change of the old one (`+10%`, `-50`, `x1.5`). Files work together, in the order of their
+A number is the new value, or a change of the old one (`+10%`, `150%`, `-50`, `x1.5`). Files work together, in the order of their
 names. At its first start with a patch there, the game writes `names.txt` into the folder: every car and event of your
 disc, with its numbers. Changes show the next time you start the game, and the log says what it could not use.
 

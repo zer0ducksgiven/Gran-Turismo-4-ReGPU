@@ -93,6 +93,7 @@ typedef struct Gt4RygarRules
     int penalties;   /* a penalty's seconds; 0: none */
     int dq;          /* the impact that disqualifies, in tenths of a g; 0: none */
     int start;       /* GT4_START_*: the cup's own start; 0: the course's */
+    int fresh;       /* no tyre wear and no fuel use */
     int qualifying;  /* the event has a qualifying session */
     int judge;       /* tests (GT4_RYGAR_JUDGE): the player's car is judged on autopilot too */
 } Gt4RygarRules;

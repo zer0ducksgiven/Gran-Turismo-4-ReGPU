@@ -113,6 +113,22 @@ class TestSettings(Options):
         self.assertIn("penalties 0 s, disqualification 8.0 g", s.logged("rygar: am_sunday_0001:")[-1])
 
 
+class TestAsInstalled(Options):
+    """A gt4.ini from before Rygar Edition, without its line: all of it is on, and is put there only when changed."""
+    ini = ("-rygar",)
+
+    def test_the_page(self):
+        s = self.s
+        self.assertNotIn("rygar", self.file())
+        self.assertTrue(s.widget(s.ui(), "RygarCircuit"), "its place on the map")
+        self.options()
+        names = {t["words"].strip() for t in s.ui()["words"]}
+        self.assertLessEqual({"Rygar Edition", "Rygar options"}, names)
+        self.leave()
+        self.sunday_cup()
+        self.assertIn("penalties 5 s, disqualification 6.0 g", s.logged("rygar: am_sunday_0001:")[-1])
+
+
 class TestSwitchedOff(Options):
     """Off: its own page is there to turn it on, the numbers' is not."""
     ini = ()

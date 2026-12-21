@@ -278,6 +278,9 @@ mods = Shorter Sundays
 - `format` is required for the new parts. A mod without it behaves as it does today.
 - Menu patches, native code and scene passes are not offered.
 - The player's choices are kept outside the mod's folder, so an update does not reset them.
+- Built: `src/hal/mod_switches.h` (what a mod.ini says), `src/hal/data_mods.cpp` (the game's side),
+  `launcher/GT4Launcher/ModSwitches.cs` (the launcher's). In a feature's files `{bonus}` is what the player picked. The
+  choices are in `mods_options.ini` beside gt4.ini. The mod above is `docs/sample-mod`; the guide is docs/MODS.md.
 
 ## 5. Features
 
@@ -293,13 +296,17 @@ Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
 - With the feature on, positions past 3rd pay nothing at any multiplier.
 - **Found in retail.** One function turns a finishing place into credits, `func_004475A8` (race row, place). The event page's script
   method (`MRaceData__getPrize`), single races (`func_00114498`), championship rounds (`func_00119CB8`) and one more result path
-  (`func_0011C328`) all call it. The championship bonus is read by `MRaceData__getPrizeGC` only, so it is
-  the menu script that pays it (inferred: no native code reads the field to pay it).
+  (`func_0011C328`) all call it. The championship bonus is read twice: by
+  `MRaceData__getPrizeGC` for the event page, and by `func_00119F28` when the last round ends, which works out what the champion
+  is paid. The second is recompiled code, changed by `src/game/recomp_patches.txt`; both ask `gt4_rygar_bonus`.
 - Range x1.0 to x3.0 in steps of 0.1.
 
 ### 5.2 No tyre wear or fuel use in Beginner (S)
 
-- Race row fields 0x6B to 0x6D and 0x6E to 0x72 set to zero in the Beginner hall. Same row layout as Spec II's (measured).
+- Tyres: the race row's fields 0x6B to 0x73 are how they heat and wear, and the first of them at zero means not at all.
+- Fuel: it is in no row. GT4 sets the same use for every race that is no arcade race (`func_0035E108`, race parameters
+  +0x4C), so that is what has to be zero. Both are cleared where the race sets up its cars
+  (`DynamicsConductor__SetupGlobalStatusPre`), and a replay carries a mark for it.
 - Applies to Spec II's added Beginner cups too, through event identity.
 
 ### 5.3 Penalties (M)
@@ -677,7 +684,7 @@ Without a beta, this list replaces outside testing. All of it has to be true.
 
 ### 10.1 For the author
 
-1. **Rules in mod events and the Championship Builder** (last rows of the table in 4.5). Built as proposed there unless changed.
+1. **Rules in mod events and the Championship Builder** (last rows of the table in 4.5). Built as proposed there: confirmed.
 2. **Drawn limits for more layouts.** 27 of the raced layouts have them. The rest use the automatic map, or none.
 
 ### 10.2 For the maintainer
@@ -795,6 +802,9 @@ What each finished file here comes from:
 | `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
 | `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |
 | `src/hal/rygar/dealer*`, `event_page*` | Written for this port, on the disc's own pages and scripts; what they do is the author's own design (`docs/usato.md` and screenshots of 1.3.3) |
+| `src/hal/rygar/circuit_data.h` | `game/circuit-experience*.json`, converted by `tools/rygar_circuit.py`: circuits, sectors, medal times, cars, prizes |
+| `src/hal/rygar/circuit*` (the rest), `src/game/runtime/rygar_circuit.c` | Written for this port on GT4's licence pages, records and ghost. The gates, the cup and the medals are made from the disc's own models while the game runs |
+| `src/hal/rygar/tips.*`, `src/hal/mod_switches.h`, `src/hal/data_mods.cpp` | Written for this port |
 | `assets/rygar/*.png`, `src/hal/rygar/icons.h` | Drawn by `tools/rygar_icons.py`, written for this port |
 
 Before a file is adapted, its origin is checked line by line for anything from GT4Hooks or Spec II, and noted here.

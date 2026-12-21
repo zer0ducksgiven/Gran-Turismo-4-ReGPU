@@ -31,6 +31,7 @@
 #include <mutex>
 
 #include "hal/cheats.h"
+#include "hal/data_mods.h"
 #include "hal/ini_text.h"
 #include "hal/rygar/circuit.h"
 #include "hal/vspec.h"
@@ -122,14 +123,15 @@ uint32_t Get32(const std::vector<uint8_t>& r, size_t at)
 struct Reader
 {
     const Disc& disc;
-    const std::string file;
+    const hal::ModText& from;
     std::map<std::string, Section> ini;
 
     template <typename... A> void Say(const char* f, A... a) const
     {
         char b[256];
         snprintf(b, sizeof b, f, a...);
-        Log("events: %s: %s", file.c_str(), b);
+        Log("events: %s: %s", from.label.c_str(), b);
+        hal::DataModSaid(from, b); // (the first is shown)
     }
     std::string Text(const std::string& section, const char* key) const
     {
@@ -190,9 +192,9 @@ constexpr League kLeagues[] = {
     { "rally", "RallyEvents", "rh_capri_e_0001" },
 };
 
-void Add(const Disc& disc, const std::filesystem::path& path)
+void Add(const Disc& disc, const hal::ModText& from)
 {
-    Reader r{ disc, path.filename().string(), ParseIni(hal::IniRead(path)) };
+    Reader r{ disc, from, ParseIni(from.text) };
     if (!r.ini.count("event") || !r.ini.count("race1"))
         return r.Say("no [event] or no [race1], left out");
 
@@ -220,7 +222,7 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         return r.Say("the disc has no race %s, left out", base.c_str());
 
     std::string id;
-    for (const char c : hal::IniLower(path.stem().string()))
+    for (const char c : hal::IniLower(from.stem))
         id += isalnum(uint8_t(c)) ? c : '_';
     id.resize(std::min<size_t>(id.size(), 20));
     const std::string series = base.substr(0, 2) + "_zz" + id + "x"; // (the scripts take _e, _n and _h off a name's end)
@@ -345,13 +347,13 @@ void Add(const Disc& disc, const std::filesystem::path& path)
 
     std::string title = r.Text("event", "title");
     if (title.empty())
-        title = path.stem().string();
+        title = from.stem;
     g_series.push_back({ series, title, r.Text("event", "description"), base.substr(0, base.size() - 5) });
     auto at = std::find_if(g_lists.begin(), g_lists.end(), [&](const hal::ModEventList& l) { return l.list == list; });
     if (at == g_lists.end())
         at = g_lists.insert(at, { list, {} });
     at->codes.push_back(code(0));
-    Log("events: %s: \"%s\", %zu race%s%s, in %s (%s, from %s)", r.file.c_str(), title.c_str(), races.size(), races.size() == 1 ? "" : "s",
+    Log("events: %s: \"%s\", %zu race%s%s, in %s (%s, from %s)", from.label.c_str(), title.c_str(), races.size(), races.size() == 1 ? "" : "s",
         champ ? ", a championship" : "", list.c_str(), code(0).c_str(), base.c_str());
 }
 
@@ -408,7 +410,11 @@ void hal::ModEventsStartOnce()
     }
     for (const auto& [key, pool] : SpecIIChangedPools()) // (the disc's races Spec II gave other opponents)
         g_pools[key] = pool;
-    const std::vector<std::filesystem::path> files = hal::IniFiles(g_dir);
+    std::vector<ModText> files; // the player's own first: of two events with one file name the first is used
+    for (const auto& f : hal::IniFiles(g_dir))
+        files.push_back({ "", "", f.filename().string(), f.stem().string(), IniRead(f) });
+    const bool own = !files.empty();
+    files.insert(files.end(), DataModEvents().begin(), DataModEvents().end()); // and the installed mods' (data_mods.h)
     if (files.empty())
         return;
     Disc d;
@@ -421,7 +427,8 @@ void hal::ModEventsStartOnce()
             d.grid[Get32(row.second, 0)] = std::max<int>(d.grid[Get32(row.second, 0)], row.second[0x3E]);
     for (const auto& row : d.enemies)
         d.drivers.try_emplace(Get32(row.second, 0), row.first);
-    WriteNames(d);
+    if (own)
+        WriteNames(d);
     for (const auto& f : files)
         Add(d, f);
 }

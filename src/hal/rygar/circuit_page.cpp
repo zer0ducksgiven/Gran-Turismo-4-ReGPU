@@ -313,7 +313,7 @@ const char kTrialOpen[] = R"~(
     RygarTrialRoot::CarInfo.text = CIRCUIT("trial|carinfo");
     rygarShow(context);
     rygarCursor(context);
-    if (CIRCUIT("trial|waits") != "") { openConfirmDialog(context, 0, CIRCUIT("trial|waits")); }
+    if (CIRCUIT("trial|waits") != "") { delayOpenConfirmDialog(context, CIRCUIT("trial|waits")); }
     if (CIRCUIT("trial|save") == "1") { main::game.setNeedSave(); }
     if (main::game.isNeedSave()) {
         if (main::game.option.auto_save) {
@@ -384,6 +384,13 @@ const char kPrizes[] = R"~(
         if (!main::game.garage.isFull()) { present_list.push(0 - 2); }
     }
 )~";
+std::string Prizes()
+{
+    std::string text = Asking(kPrizes);
+    if (getenv("GT4_RYGAR_GARAGE_FULL")) // test runs: a garage with no room
+        text.replace(text.find("!main::game.garage.isFull()"), strlen("!main::game.garage.isFull()"), "0 == 1");
+    return text;
+}
 const char kPrize[] = R"~(
     if (current_idx < current_list.size) {
         if (current_list[current_idx] == 0 - 2) {
@@ -516,7 +523,7 @@ bool hal::rygar::CircuitScript(std::string& d)
     if (!Find(now, "onLoad", "makeEntitledPresentListByProject", f))
         return false;
     const size_t at = After(now, f, kVariablePush, Path({ "PresentRoot", "makeEntitledPresentListByProject" }, 15), kPop);
-    if (at >= f.list.size() || !InsertText(now, "onLoad", "makeEntitledPresentListByProject", at, { { "present_list", 14 } }, Asking(kPrizes).c_str()) ||
+    if (at >= f.list.size() || !InsertText(now, "onLoad", "makeEntitledPresentListByProject", at, { { "present_list", 14 } }, Prizes().c_str()) ||
         !InsertText(now, "play", "get_movie", 0, { { "context", 0 } }, Asking(kPrize).c_str()) ||
         !AtItsEnd(now, "get_car", "since garage full you didnot get", { "context", "func" }, R"~(if (func == "rygar") { ToolTip::tip.value = CIRCUIT("car|why"); })~"))
         return false;

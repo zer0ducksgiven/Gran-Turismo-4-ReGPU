@@ -13,7 +13,6 @@ void gt4_rygar_championship(int on, const char *race); /* a championship begins 
 /* credits for a finishing place (0 first) and a championship's bonus, from the race's row */
 int gt4_rygar_prize(const char *race, int credits, unsigned place);
 int gt4_rygar_bonus(const char *race, int credits);
-void gt4_rygar_race_row(unsigned key, void *row); /* a RACE row just read */
 /* a byte a triangle of a course's collision mesh: it may be driven on; 0: no map of it, *triangles its size */
 const unsigned char *gt4_rygar_road(const void *runway, int *triangles);
 void gt4_rygar_log(const char *what, const char *reason, float number, float limit);
@@ -21,6 +20,7 @@ void gt4_rygar_log(const char *what, const char *reason, float number, float lim
 /* src/game/runtime/rygar_race.c: the race */
 void gt4_rygar_race_begin(void *conductor);  /* set up, its cars on the grid (also a replay's) */
 void gt4_rygar_frame(void *conductor);       /* once a game frame, after the physics */
+int gt4_rygar_fresh(void *conductor);        /* the race uses no tyres and no fuel */
 int gt4_rygar_start(void *conductor);        /* GT4_START_* the cup asks for */
 void gt4_rygar_start_chosen(void *conductor, int rolls); /* once the start is chosen, before the cars are put on the grid */
 int gt4_rygar_crash(void *car, int kind);    /* a contact strong enough (0 wall, 1 car, 2 cone): 1 when it is a penalty */

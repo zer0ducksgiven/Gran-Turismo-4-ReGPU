@@ -812,7 +812,7 @@ ModInfo mods::ReadModInfo(const std::filesystem::path& folder)
     for (const auto& s : ini.sections())
         for (const auto& [key, raw] : s.entries)
         {
-            if (s.name != "mod") continue;
+            if (s.name != "mod" && !s.name.empty()) continue; // (the [mod] line can be left out: docs/MODS.md)
             const std::string v(gt3r::trim(raw.substr(0, raw.find(';'))));
             if (key == "priority") info.priority = atoi(v.c_str());
             if (key != "discs" || v.empty()) continue;

@@ -39,15 +39,22 @@ const fake = (platform) => `
     rygar: false, rygarOff: "", rygarValues: {}, gridCars: 6, lapMultiplier: 1, maxFps: 0, physicsHz: 360, raceGauge: "original", carDetail: "original", uiUpscale: "off", uiFont: "", randomSeed: "",
     hdrPeak: 0, hdrHighlights: 0, hdrPaperWhite: 200, vibrance: 0, wideGamut: 0, ssLightingStrength: 1, paintCoat: 0, wheel: "auto", wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", telemetryTarget: "", telemetryFormat: "fm7", tripleResolution: "same", vrResolution: "same", vrMode: "stereo", stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
     wheelRotation: 900, wheelDeadzone: 0, ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0, tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 0, vrScreenWidth: 3, vrScreenDistance: 3, vrIpd: 0, vrEyeScale: 1, vrHudDistance: 2, vrHudSize: 40 })}
-  window.test = { saves: 0, settings, status: null, mods: [], calls: [] }
+  window.test = { saves: 0, settings, status: null, mods: [], running: false, calls: [] }
   const answer = (cmd, a) => {
     test.calls.push(cmd)
     if (cmd === "save") { test.saves++; Object.assign(settings, JSON.parse(JSON.stringify(a))); settings.rygarValues = a.rygarValues }
     if (cmd === "state" || cmd === "save") return { settings: JSON.parse(JSON.stringify(settings)), moduleStatus: test.status, platform: "${platform}", version: "0", paths: {}, runner: null,
       checks: { exe: true, disc: true, discName: "gt4.iso", save: true, card: "port0", running: false }, options: { profiles: [], resolutions: ["1920x1080"], aspects: [], fps: [0], physicsHz: [60, 360], gridCars: [6], lapMultipliers: [1],
         startTypes: [{ value: "original", name: "Original" }, { value: "standing", name: "Standing" }], drivingAids: [], raceGauges: [{ value: "original", name: "Original", about: "" }], renderScale: [], carDetails: [], uiUpscale: [{ value: "off", name: "Off", scale: 1 }], fonts: [], tripleFov: [], tripleResolutions: [], vrModes: [] } }
-    if (cmd === "mods.state") return { mods: test.mods, loose: 0, running: false, disc: true }
-    if (cmd === "mods.options") { const m = test.mods.find((m) => m.name === a.name); Object.assign(m, { off: a.off, values: a.values }); return { mods: test.mods, loose: 0, running: false, disc: true } }
+    if (cmd === "mods.state") return { mods: JSON.parse(JSON.stringify(test.mods)), loose: 0, running: test.running, disc: true }
+    const mods = () => ({ mods: JSON.parse(JSON.stringify(test.mods)), loose: 0, running: test.running, disc: true })
+    if (cmd === "mods.choose") {
+      const s = test.mods.find((m) => m.name === a.name).switches
+      for (const f of s.features) if (a.features && f.key in a.features) f.on = a.features[f.key]
+      for (const o of s.options) if (a.options && o.key in a.options) o.value = a.options[o.key]
+      return mods()
+    }
+    if (cmd === "mods.set") { test.mods.find((m) => m.name === a.name).on = a.on; return mods() }
     return {}
   }
   window.external = { receiveMessage: (f) => { test.in = f }, sendMessage: (text) => { const m = JSON.parse(text); if (m.frame === undefined) setTimeout(() => test.in(JSON.stringify({ id: m.id, ok: true, result: answer(m.cmd, m.args) }))) } }
@@ -121,6 +128,36 @@ try {
   await shot("dark")
   await js(`document.getElementById("module-close").click()`)
   same(await js(`return document.getElementById("module-modal").hidden`), true, "closed")
+
+  // an installed mod with switches of its own, and one it can't be used with
+  await js(`
+    const mod = (name, o) => ({ name, title: name, author: "Someone", version: "1.0", about: "", on: true, files: 0, bytes: 900, beaten: 0, by: "", adds: [], switches: null, clashes: [], ...o })
+    test.mods = [mod("Longer Sundays", { clashes: [{ name: "Shorter Sundays", title: "Shorter Sundays" }], on: false, about: "Sunday Cup races take their time.", switches: {
+      features: [{ key: "laps", name: "Longer races", about: "Sunday Cup races run twice their laps", normal: true, on: true }, { key: "cups", name: "Two new cups", about: "", normal: false, on: false }],
+      options: [{ key: "bonus", name: "Prize money", about: "", feature: "laps", choices: ["100%", "150%", "200%"], normal: 0, value: "100%" }] } }), mod("Shorter Sundays", { files: 3 })]
+    test.status = { "mod:Longer Sundays": { on: true, notApplied: { laps: "there is no am_monday" } } }
+    await refresh(); await loadMods()`)
+  await wait(300)
+  const own = (n) => `document.querySelectorAll("#mod-list .item")[${n}]`
+  same(await js(`return [...document.querySelectorAll("#mod-list .item")].map((i) => [i.querySelector(".title").textContent, i.querySelectorAll(".meta")[0].textContent, [...i.querySelectorAll("button.ghost")].map((b) => b.textContent)])`),
+    [["Longer Sundays", "by Someone · version 1.0 · 1 KB", ["Options", "Remove"]], ["Shorter Sundays", "by Someone · version 1.0 · 3 files · 1 KB", ["Remove"]]], "the installed mods")
+  await js(`${own(0)}.querySelector(".switch").click()`); await wait(200)
+  await shot("clash")
+  await js(`document.getElementById("confirm-yes").click()`); await wait(300)
+  same(await js(`return test.mods.map((m) => m.on)`), [true, false], "switched on in place of the one it can't be used with")
+  await js(`${own(0)}.querySelector("button.ghost").click()`); await wait(100)
+  same(await js(`return [document.getElementById("module-name").textContent, document.getElementById("module-preset").value, document.getElementById("module-tips").hidden, document.querySelector('[data-feature=cups]').classList.contains("on")]`), ["Longer Sundays", "full", true, false], "its page, as its author made it")
+  same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => n.textContent)`), ["Not all of it was used the last time: there is no am_monday"], "what the game said of it")
+  await shot("mod-options")
+  await js(`document.querySelector('[data-feature=cups]').click()`); await wait(300)
+  await js(`const e = document.querySelector('[data-option=bonus]'); e.value = 1; e.dispatchEvent(new Event("change"))`); await wait(300)
+  same(await js(`return [test.mods[0].switches.features.map((f) => f.on), test.mods[0].switches.options[0].value, document.getElementById("module-preset").value]`), [[true, true], "150%", "custom"], "its switch and its option")
+  await js(`document.getElementById("module-defaults").click()`); await wait(400)
+  same(await js(`return [test.mods[0].switches.features.map((f) => f.on), test.mods[0].switches.options[0].value, document.getElementById("module-preset").value]`), [[true, false], "100%", "full"], "back to its author's")
+  await js(`document.getElementById("module-on").click()`); await wait(300)
+  same(await js(`return [test.mods[0].on, document.querySelector('[data-feature=laps]').disabled]`), [false, true], "switched off on its page")
+  await js(`test.mods = []; await loadMods()`); await wait(200)
+  same(await js(`return document.getElementById("module-modal").hidden`), true, "its page goes with it")
   same(errors, [], "errors by the end")
 } finally {
   try { process.kill(-browser.pid) } catch { }

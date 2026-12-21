@@ -73,7 +73,8 @@ bool RygarRoomEarly()
 {
     char on[8] = "";
     const std::string rygar = GetEnvironmentVariableA("GT4_RYGAR", on, sizeof on) ? on : IniEarly("rygar");
-    return (rygar.starts_with("true") || rygar.starts_with("1")) && (IniEarly("rygar_off").find("dealer") == std::string::npos || IniEarly("rygar_off").find("circuit") == std::string::npos);
+    const bool wanted = rygar.empty() || rygar.starts_with("true") || rygar.starts_with("1") || rygar.starts_with("yes") || rygar.starts_with("on"); // (on without a line)
+    return wanted && (IniEarly("rygar_off").find("dealer") == std::string::npos || IniEarly("rygar_off").find("circuit") == std::string::npos);
 }
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has

@@ -139,6 +139,15 @@ public sealed class Bridge
             case "mods.set":
                 await Task.Run(() => Mods.Set(Str(a, "name"), a?["on"]?.GetValue<bool>() == true));
                 return await Task.Run(Mods.State);
+            case "mods.choose": // { name, features: { key: bool }, options: { key: word } }, or { name, defaults: true }
+                await Task.Run(() =>
+                {
+                    if (a?["defaults"]?.GetValue<bool>() == true) Mods.Defaults(Str(a, "name"));
+                    if (a?["features"] is null && a?["options"] is null) return;
+                    Mods.Choose(Str(a, "name"), a?["features"]?.AsObject().ToDictionary(f => f.Key, f => f.Value?.GetValue<bool>() == true) ?? [],
+                        a?["options"]?.AsObject().ToDictionary(o => o.Key, o => o.Value?.GetValue<string>() ?? "") ?? []);
+                });
+                return await Task.Run(Mods.State);
             case "mods.remove":
                 await Task.Run(() => Mods.Remove(Str(a, "name")));
                 return await Task.Run(Mods.State);

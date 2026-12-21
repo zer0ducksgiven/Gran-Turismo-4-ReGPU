@@ -1,6 +1,5 @@
 #include "types.h"
 #include "vspec.h"
-#include "rygar.h"
 
 struct func_00443F00_a0 {
     char pad[0x134];
@@ -24,7 +23,6 @@ extern "C" s32 SPEC_DATABASE__DatabaseStorage__getRow_2(struct func_00443F00_a0 
     }
     if (idx == 35 && result) {
         gt4_vspec_race_row((unsigned)arg1, (void *)arg3);
-        gt4_rygar_race_row((unsigned)arg1, (void *)arg3);
     }
     return result;
 }

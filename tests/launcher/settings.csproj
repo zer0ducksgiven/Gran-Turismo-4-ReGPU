@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="../../launcher/GT4Launcher/*.cs" />
     <Compile Include="Settings.cs" />
+    <Compile Include="ModTests.cs" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
   </ItemGroup>
 </Project>

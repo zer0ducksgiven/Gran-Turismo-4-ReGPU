@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from career import Career, rich  # noqa: E402
+from career import Career, licensed, patches, rich  # noqa: E402
 from common import Track, run  # noqa: E402
 
 PLAYER = "Honda CIVIC 1500 3door 25i `83"  # the car on the test's card
@@ -204,7 +204,7 @@ class TestReplay(Game):
                 clock = st["race_clock_ms"]
                 if clock > until:
                     break
-                seen[clock] = [(car["lap"], round(car["pos"][0], 2), round(car["pos"][2], 2)) for car in st["cars"]], st["rygar"]["penalties"]
+                seen[clock] = [(car["lap"], round(car["pos"][0], 2), round(car["pos"][2], 2)) for car in st["cars"]], st["rygar"]["penalties"], st["cars"][0]["fuel_max"]
             elif seen:
                 break
             time.sleep(0.01)
@@ -224,7 +224,7 @@ class TestReplay(Game):
         s.c.set_input(buttons=["left", "cross"], replace=True)  # into the wall: a penalty, or the end of the race
         driven = self.watch(0, 60000)
         s.c.clear_inputs()
-        self.assertGreater(max(n for _, n in driven.values()), 0)
+        self.assertGreater(max(n for _, n, _ in driven.values()), 0)
         s.wait_page("AfterRoot", timeout=30, focus="Start")
         s.look(1.0)
         s.move_focus_to("Replay")
@@ -236,6 +236,7 @@ class TestReplay(Game):
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3])
         self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
+        self.assertEqual({v[2] for v in (*driven.values(), *shown.values())}, {0})  # (a Beginner race: no fuel, so none in the replay)
 
 
 class TestDisqualified(Game):
@@ -370,6 +371,65 @@ class TestSeasonRules(Compact):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=6)
         self.assertEqual(st["rygar"]["penalty_s"], 3)
+
+
+class TestPaid(Game):
+    """A Sunday Cup race won pays what its page says: 600 by GT4, 900 with the mod."""
+    ini, env, pays = ("rygar = true", "rygar_off = qualifying"), patches("[event:am_sunday]\nlaps = 1\n"), 900
+
+    def test_the_prize(self):
+        s = self.s
+        had = s.credits()
+        self.sunday_cup()
+        s.run_race(win=True, fast=16.0)
+        s.prize_screen()
+        self.assertEqual(s.credits() - had, self.pays)
+
+
+class TestPaidAsGT4(TestPaid):
+    ini, pays = ("rygar = true", "rygar_off = qualifying,payouts"), 600
+
+
+class TestPaidMore(TestPaid):
+    ini, pays = ("rygar = true", "rygar_off = qualifying", "rygar_payout = 2.5"), 1500
+
+
+class TestChampionshipPaid(Compact):
+    """The World Compact Car Race won: five times the first prize, and the champion's."""
+    ini, env, card = ("rygar = true", "rygar_off = qualifying,weather"), patches("[event:pr_compact]\nlaps = 1\ncourse = tsukuba\n"), staticmethod(licensed)
+
+    def test_it_all(self):
+        s, paid = self.s, []
+        had = s.credits()
+        self.info()
+        self.enter()
+        for round_ in range(1, 6):
+            s.press("cross", settle=1.0)
+            s.c.wait_for_race(timeout=60, min_cars=6)
+            for car in range(1, 6):
+                s.c.set_car_control(car=car, throttle=0.0, brake=1.0, steer=0.0)
+            s.c.set_speed(24)
+            s.wait_page("PrizeRoot", focus="OK", timeout=80)  # (the race is shown again first)
+            s.c.clear_inputs()
+            s.c.set_speed(4)
+            s.look(0.5)
+            paid.append(s.credits() - had)
+            print(f"round {round_}: {paid}", flush=True)
+            s.press("cross", settle=1.0)
+            if round_ == 5:
+                break
+            s.wait_page("AfterRoot", timeout=60)
+            s.look(0.5)
+            s.move_focus_to("Next")
+            s.press("cross", settle=1.0)
+            s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
+            s.look(1.0)
+        self.assertEqual(paid, [11300 * n for n in range(1, 6)])
+        s.look(3.0)
+        s.wait_page("PrizeRoot", focus="OK", timeout=60)  # the champion's
+        s.look(1.0)
+        s.screenshot("champion")
+        self.assertEqual(s.credits() - had, 5 * 11300 + 45000)
 
 
 if __name__ == "__main__":

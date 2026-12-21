@@ -73,7 +73,7 @@ inline constexpr Said kTexts[] = {
     { "circuit.next", { "Go on to: %s." } },
     { "circuit.won.platinum", { "Platinum lap!" } },
     { "circuit.car", { "For your platinum lap of %s." } },
-    { "circuit.car.waits", { "Your garage is full. The car you won for this circuit's platinum lap is kept for you: make room and come back to GT Mode." } },
+    { "circuit.car.waits", { "Your garage is full.\nThe car of this circuit's platinum lap is kept for you.\nMake room for it, then come back here." } },
     { "circuit.won.gold", { "Gold cup! %s won." } },
     { "circuit.won.silver", { "Silver cup! %s won." } },
     { "circuit.won.bronze", { "Bronze cup! %s won." } },

@@ -10,7 +10,7 @@ namespace GT4Launcher;
 public static class CarMods
 {
     static readonly string[] Ours = ["cars", "makers", "wheels"];
-    static readonly string[] Others = ["events", "liveries", "textures", "replacements"]; // theirs too, and not used here
+    static readonly string[] Others = ["events", "liveries", "textures", "replacements"]; // theirs too, and not used here (events only through a mod's switches: ModSwitches.cs)
     static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".glb", ".png", ".txt", ".md" };
 
     /// <summary>The folder a path's car mod starts at ("" the top, ending in / otherwise), or null.</summary>
@@ -84,7 +84,7 @@ public static class CarMods
     {
         var has = paths.Select(p => p.Replace('\\', '/').Split('/')).Where(p => p.Length > 1).Select(p => p[0].ToLowerInvariant()).ToHashSet();
         var odd = new List<string>();
-        if (has.Contains("events")) odd.Add("Its events (the events folder) aren't supported yet: they are left out.");
+        if (has.Contains("events")) odd.Add("Its events (the events folder) are left out: its mod.ini has no switches for them (docs/MODS.md, \"Switches and options\").");
         if (has.Contains("liveries")) odd.Add("Its liveries and paint colours (the liveries folder) aren't supported yet: they are left out.");
         if (has.Contains("replacements")) odd.Add("Its texture pack (the replacements folder) is left out: put that folder in the textures folder (Graphics page).");
         if (has.Contains("textures")) odd.Add("Its textures folder is left out: only texture packs made for PCSX2 can be used.");
