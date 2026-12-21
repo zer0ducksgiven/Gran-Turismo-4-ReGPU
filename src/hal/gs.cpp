@@ -1515,13 +1515,14 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, const hal::GsReadbackRect&
 constexpr float kSunEase = 0.07f;
 constexpr float kFlareStep = 32.0f;
 constexpr float kFlareNear = 48.0f; // GS pixels
-struct FlarePair { uint32_t bp; int x, y; float mx, my, full; bool sun; }; // a test patch's centre and its 1 x 1 sprite
+struct FlarePair { uint32_t bp; int x, y; float mx, my, full; bool sun; float z; }; // a test patch's centre and its 1 x 1 sprite
 struct FlareScan
 {
     bool on = false;                  // a flare readback held lately: frame closes keep their pairs
     uint64_t at = 0;                  // g_frameNumber of the last flare readback
     float mx = -1e9f, my = -1e9f;     // the last patch not yet followed by its sprite
     bool sun = false;                 // ... at Z 0
+    float mz = 0;                     // ... its depth
     std::vector<FlarePair> carry;     // pairs of frames closed since the last readback
     void Scan(const std::vector<hal::GsPrim>& prims, std::vector<FlarePair>& out)
     {
@@ -1531,9 +1532,9 @@ struct FlareScan
                 continue;
             const float dx = std::fabs(p.v[1].x - p.v[0].x), dy = std::fabs(p.v[1].y - p.v[0].y);
             if (!((p.prim >> 4) & 1) && ((p.test >> 16) & 1) && ((p.test >> 17) & 3) == 2 && uint32_t(p.frame >> 32) == 0x00FFFFFFu && dx <= 64 && dy <= 64)
-                mx = (p.v[0].x + p.v[1].x) * 0.5f, my = (p.v[0].y + p.v[1].y) * 0.5f, sun = p.v[1].z == 0;
+                mx = (p.v[0].x + p.v[1].x) * 0.5f, my = (p.v[0].y + p.v[1].y) * 0.5f, sun = p.v[1].z == 0, mz = float(p.v[1].z);
             else if (dx <= 1.01f && dy <= 1.01f && mx > -1e8f) // (the reductions' last step is one too: FlareHold keeps the result target's)
-                out.push_back({ uint32_t(p.frame & 0x1FF) * 32, int(std::floor((p.v[0].x + p.v[1].x) * 0.5f)), int(std::floor((p.v[0].y + p.v[1].y) * 0.5f)), mx, my, std::min(float(p.v[1].rgba & 0xFF) * (253.0f / 64.0f), 253.0f), sun });
+                out.push_back({ uint32_t(p.frame & 0x1FF) * 32, int(std::floor((p.v[0].x + p.v[1].x) * 0.5f)), int(std::floor((p.v[0].y + p.v[1].y) * 0.5f)), mx, my, std::min(float(p.v[1].rgba & 0xFF) * (253.0f / 64.0f), 253.0f), sun, mz });
         }
     }
 } g_flare;
@@ -1551,20 +1552,34 @@ void FlareKeep(const std::vector<hal::GsPrim>& prims)
         g_flare.Scan(prims, g_flare.carry);
 }
 int64_t LampNs();
-// The lamp of at (kLampAt numbers a pixel: GsFrame::lampAt) nearest to x, y, within kFlareNear: its pixel, or -1. Where
-// two are as near (a car's two lights far off, one lamp in two halves) the one numbered k goes first.
-constexpr size_t kLampAt = 4;
+// The lamp of at (kLampAt numbers a pixel: GsFrame::lampAt) nearest to x, y, within kFlareNear, at about the same depth:
+// its pixel, or -1. Where two are as near (a car's two lights far off, one lamp in two halves) the one numbered k goes
+// first. Depth counts as well as the place on screen: a lamp hidden behind a nearer one (a car's headlight behind the
+// car in front, street lamps in a row going off into the distance, one behind a sign) is about where that one is on
+// screen, and took its light, a flare through whatever hid it. The same lamp a few pictures on is within some 11% of
+// its depth (Route 5 replays), lamps behind others mostly much further: kFlareDepth (ln of the depth ratio) is as far
+// as a lamp may have gone, and kFlareDepthPx weighs that against pixels (that far = kFlareNear).
+constexpr size_t kLampAt = 5;
+constexpr float kFlareDepth = 0.2f, kFlareDepthPx = kFlareNear / kFlareDepth;
 int NearestLamp(const std::vector<float>& at, const float* lamp, size_t k)
 {
-    const float x = lamp[0], y = lamp[1], sun = lamp[3];
+    static const bool depth = !getenv("GT4_FLARE_DEPTH") || atoi(getenv("GT4_FLARE_DEPTH")) != 0; // (0: by the place on screen alone, as before)
+    const float x = lamp[0], y = lamp[1], sun = lamp[3], z = lamp[4];
     int best = -1;
     float bd = sun != 0.0f ? 1e9f : kFlareNear * kFlareNear;
     for (size_t j = 0; (j + 1) * kLampAt <= at.size(); j++)
     {
-        const float ox = at[j * kLampAt], oy = at[j * kLampAt + 1];
+        const float ox = at[j * kLampAt], oy = at[j * kLampAt + 1], oz = at[j * kLampAt + 4];
         if (ox < -1e8f || at[j * kLampAt + 3] != sun)
             continue;
-        const float d = (ox - x) * (ox - x) + (oy - y) * (oy - y);
+        float d = (ox - x) * (ox - x) + (oy - y) * (oy - y);
+        if (depth && sun == 0.0f && z > 0.0f && oz > 0.0f)
+        {
+            const float lz = std::fabs(std::log(z / oz));
+            if (lz > kFlareDepth)
+                continue;
+            d += (lz * kFlareDepthPx) * (lz * kFlareDepthPx);
+        }
         if (d < bd || (d == bd && j == k))
             bd = d, best = int(j);
     }
@@ -1592,7 +1607,7 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
         if (f.bp == sbp && px >= 0 && py >= 0 && uint32_t(px) < w && uint32_t(py) < h)
         {
             float* l = &xy[(size_t(py) * w + px) * kLampAt];
-            l[0] = f.mx, l[1] = f.my, l[2] = f.full, l[3] = f.sun ? 1.0f : 0.0f, any = true;
+            l[0] = f.mx, l[1] = f.my, l[2] = f.full, l[3] = f.sun ? 1.0f : 0.0f, l[4] = f.z, any = true;
         }
     }
     if (any || lamp)
@@ -1638,6 +1653,11 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
         else
             v[k] = r = std::max(r, before - step);
         out[k * 4] = uint8_t(r);
+        static const bool flog = getenv("GT4_FLARE_LOG") != nullptr;
+        if (flog)
+            Log("flarelog %llu k %zu at %.1f,%.1f z %.0f | drawn %d %.1f,%.1f z %.0f red %d | was %d before %.0f | out %.0f",
+                (unsigned long long)g_frameNumber, k, l[0], l[1], l[4], at, at >= 0 ? drawnXY[at * kLampAt] : 0.0f, at >= 0 ? drawnXY[at * kLampAt + 1] : 0.0f,
+                at >= 0 ? drawnXY[at * kLampAt + 4] : 0.0f, at >= 0 ? int(red[at]) : -1, was, before, r);
     }
     prevXY.swap(xy), prevV.swap(v);
 }
