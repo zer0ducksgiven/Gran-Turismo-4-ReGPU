@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
-from career import Career, gt4_auto  # noqa: E402
+from career import Career, gone_wrong, gt4_auto  # noqa: E402
 
 SAMPLE = common.ROOT / "docs" / "sample-mod" / "Longer Sundays"
 SHORTER = {"mod.ini": "name = Shorter Sundays\npriority = {0}\nformat = 2\n[feature:one]\npatches = one.ini\n", "one.ini": "[event:am_sunday]\nlaps = 1\n[event:am_monday]\nlaps = 1\n"}
@@ -37,7 +37,7 @@ class Game(unittest.TestCase):
         (self.dir / "options.ini").write_text(self.choices)
         self.s = Career.start(type(self).__name__, self.variant, ini=self.ini, env={
             "GT4_MODS_DIR": gt4_auto.to_wine_path(self.dir / "mods"), "GT4_MODS_OPTIONS": gt4_auto.to_wine_path(self.dir / "options.ini"), "GT4_PATCHES_LOG": "1"})
-        self.addCleanup(lambda: self.s.close(bool(self._outcome and getattr(self._outcome, "success", True) is False)))
+        self.addCleanup(lambda: self.s.close(gone_wrong(self)))
         self.s.boot_to_map()
 
     def log(self, what):

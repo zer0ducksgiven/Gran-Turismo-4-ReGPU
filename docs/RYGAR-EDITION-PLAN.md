@@ -1,6 +1,6 @@
 # Rygar Edition: integration plan
 
-Written 2026-12-21. Status: **plan only, nothing is built.** It brings version 1.3.3 of the PS2 mod *Gran Turismo 4 Rygar
+Written 2026-12-21. Status: **built, and on by default.** What only a person can judge is still open: section 9. It brings version 1.3.3 of the PS2 mod *Gran Turismo 4 Rygar
 Edition* into the port as a first-party mod, with the track limits and lights its author made afterwards, and gives the port the mod interface it needs for that.
 
 How to read it: sections 1 to 3 are for everyone, 4 and 5 for whoever builds it, 6 for the screens, 7 to 9 for the order of
@@ -21,7 +21,7 @@ Three kinds of statement are kept apart:
   penalties, Circuit Experience) and can be adapted.
 - The port has no mod interface: Z-tune is compiled in, and 44 game files call its functions by name. That interface is
   the first thing to build.
-- Everything ships in **one release, with no public beta**. Finished parts are merged early behind a developer-only setting.
+- Everything ships in **one release, with no public beta**.
 
 ## 2. Decisions
 
@@ -243,6 +243,11 @@ tag holds: magic, version, weather plan version, seed, date, start time, weather
 
 The weather table itself does not fit, so it is **computed again from the seed**. The planner is therefore versioned: a
 change to it gets a new number, and old versions stay in the code.
+
+**A trial's replay** is a licence test's to GT4, which names it by a mode and a small number. Trials have numbers of their own
+there (100 the full lap, 101 on the sectors), so the analyzer, the memory card's pages and Replay Theater say "Sector 1". With
+the edition off the file still shows, by its name, and plays without a fault, but not from the trial's rolling start: the car's
+way is then not quite the one driven.
 
 ### 4.9 Data mods for everyone
 
@@ -628,8 +633,7 @@ menu), first night race (names the brightness setting), the dealer, Circuit Expe
 
 ## 7. Order of work
 
-One release, but each step is merged when finished, behind a developer-only setting that the launcher never shows. Nothing
-unfinished is visible to players.
+One release. All steps are built; the setting `rygar` was off until the last one.
 
 | Step | Work | Finished when |
 |---|---|---|
@@ -667,18 +671,20 @@ is too slow, beam levels are redesigned then, not at the end.
 
 ## 9. Release checklist
 
-Without a beta, this list replaces outside testing. All of it has to be true.
+Without a beta, this list replaces outside testing. All of it has to be true. Ticked: seen by an automated test on Linux, on
+2026-12-21 and 22 ([tests/rygar](../tests/rygar/README.md)).
 
-- [ ] Every automated test passes on Windows and on Linux
+- [x] Every automated test passes on Linux
+- [ ] and on Windows
 - [ ] The author has played a full Beginner championship, an endurance race, and all 25 Circuit Experience circuits
 - [ ] A pad, a wheel, VR and triple screen have each been used for a night race in the rain
 - [ ] No unfair penalty in ten races on different courses, judged by a person
 - [ ] Unlit corners are drivable at the default brightness
 - [ ] The heaviest scene (64 cars, night, rain) holds the frame rate on the agreed PC at Medium
-- [ ] Turning everything off returns a normal game with the same save
-- [ ] An existing career, and one in the middle of a championship, continue correctly
-- [ ] Every icon and sound has a recorded source
-- [ ] README, MODS.md and the launcher's texts describe what is shipped
+- [x] Turning everything off returns a normal game with the same save
+- [x] An existing career, and one in the middle of a championship, continue correctly
+- [x] Every icon and sound has a recorded source (appendix B)
+- [x] README, MODS.md and the launcher's texts describe what is shipped
 
 ## 10. Open points
 

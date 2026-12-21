@@ -56,6 +56,8 @@ void gt4_rygar_loaded(int career); /* the game loaded a save: the career itself 
 
 /* the Circuit Experience (src/hal/rygar/circuit.cpp). code: a race's, "usl0e0301" or as the licences' own functions have it, "l0e0301" */
 int gt4_rygar_ce_kind(const char *code);         /* 0: not one of its trials; 1 a sector, 2 a full lap */
+int gt4_rygar_ce_number(const char *code);       /* what a replay keeps of a trial, 100: the full lap, 101 on: a sector; 0: not a trial */
+const char *gt4_rygar_ce_name(int number);       /* that number's name; 0: a licence test's */
 void *gt4_rygar_ce_unit(const char *code);       /* its ten best runs, as a licence test's; 0: not a trial */
 unsigned *gt4_rygar_ce_record(const char *code); /* its record word; 0: not a trial */
 int gt4_rygar_ce_next(const char *code, char *to); /* the trial after it: 1 and its code; 0: the circuit's last; -1: not a trial */

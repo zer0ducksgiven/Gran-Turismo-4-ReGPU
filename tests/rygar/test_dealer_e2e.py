@@ -306,6 +306,37 @@ class TestEventRules(Page):
         self.assertIn("Garage", seen)
 
 
+class TestNewWeek(Page):
+    """A week on: GT4's own word that the cars have changed, then the new ones, and the choices made before start afresh."""
+
+    def test_it(self):
+        s = self.s
+        self.lot()
+        before = self.every_car()
+        s.back_to_map()
+        s.open_map_icon("RygarCircuit", "RygarCircuitRoot")  # (each look at a trial's menu is a day)
+        s.press("cross", settle=0.8)
+        s.wait_page("RygarTrialRoot")
+        for _ in range(8):
+            s.press("cross", settle=1.5)
+            s.wait_page("LicenseRoot", focus="Start", timeout=40)
+            s.press("triangle", settle=1.0)
+            s.wait_page("RygarTrialRoot", timeout=40)
+        s.back_to_map()
+        s.move_focus_to("UsedCarAsia")
+        s.press("cross", settle=1.0)
+        s.wait_page("ConfirmDialog", focus="OK")
+        s.look(0.5)
+        s.screenshot("new_week")
+        s.press("cross", settle=0.8)
+        s.wait_for(lambda ui: re.fullmatch(r"Card\d", s.focus(ui) or ""), "the cursor on a car")
+        after = self.every_car()
+        self.assertGreater(len(after), 20)
+        self.assertNotEqual(set(before), set(after))
+        s.back_to_map()
+        self.lot()  # (said once)
+
+
 class TestDealerOff(Page):
     """With its features off the pages are GT4's own."""
     ini = ("rygar = true", "rygar_off = qualifying,start_types,penalties,disqualification,weather,dealer")

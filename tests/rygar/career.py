@@ -83,6 +83,12 @@ class Career(gtmode.GTModeSession):
         return [line for line in self.game_log() if what in line]
 
 
+def gone_wrong(test):
+    """Whether this test has failed so far (in a clean-up, unittest's own `success` is the clean-up's)."""
+    result = test._outcome and test._outcome.result
+    return bool(result) and any(t is test for t, _ in result.failures + result.errors)
+
+
 def saved():
     """A card with GT Mode under way, a used car in the garage and the player in it."""
     if (CARD / "BASCUS-97328GAMEDATA").is_dir():

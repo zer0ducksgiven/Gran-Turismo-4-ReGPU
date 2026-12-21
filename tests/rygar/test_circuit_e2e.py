@@ -5,6 +5,7 @@
 
 TestEvery0…3 drive every trial of every open circuit, about 25 minutes in all.
 """
+import math
 import re
 import shutil
 import sys
@@ -310,6 +311,114 @@ class TestLoop(Pages):
         self.assertEqual(self.credits(), money + 5250)
 
 
+class TestTrialMenu(Pages):
+    """The rest of a trial's menu, which is a licence test's: its rankings, analyzer, options and best lap replays, by its own name."""
+    base = staticmethod(saved)
+
+    def page(self, item, page, words):
+        """Opens one of the menu's pages: what it says."""
+        s = self.s
+        s.move_focus_to(item)
+        s.press("cross", settle=2.0)
+        s.wait_page(page)
+        for w in words:
+            s.wait_for(lambda ui: w in {t["words"].strip() for t in ui["words"]}, f"{w!r} on {page}")
+        self.assertNotIn("License", self.tell().replace("License Center", ""))
+
+    def test_it(self):
+        s, first = self.s, NAMED["20r60r"].trials[0]
+        self.hall()
+        self.circuit("20r60r")
+        self.menu()
+        self.drive(first, 9000)
+        self.leave()
+        best = next(w for w in self.tell().split() if ms(w))
+        self.page("Ranking", "RankingRoot", ("Beginner Course - Sector 1", "Circuit Experience", best))
+        s.press("triangle", settle=1.5)
+        self.page("SaveGhost", "SaveReplayRoot", ("Beginner Course", "Sector 1", best))
+        for _ in range(4):  # a new file, its name, yes, saved
+            s.press("cross", settle=1.5)
+        s.press("triangle", settle=1.5)
+        self.page("LoadGhost", "LoadReplayRoot", ("Beginner Course", "Sector 1", best))
+        s.press("cross", settle=2.0)
+        self.onto("Start the trial.", "right")
+        self.page("Logger", "ProgressDialog", ("Beginner Course", "Sector 1"))
+        s.wait_for(lambda ui: "Sector 1" in {t["words"].strip() for t in ui["words"]}, "the analyzer")
+        s.c.screenshot(str(ROOT / "build/rygar/analyzer.png"))
+        kept = ROOT / "build" / "rygar_card_replay"
+        s.save_card(kept)
+        s.close(False)
+        for ini in (self.ini, ("rygar = false",)):  # the replay file, with Rygar Edition and without
+            self.s = s = Career.start("TestTrialMenu_theater", self.variant, ini=ini, card=kept)
+            s.boot_to_map()
+            s.press("triangle", settle=0.6)
+            s.press("cross", settle=0.5)
+            s.wait_for(lambda ui: s.focus(ui) == "GTmode", "the title", 30)
+            for _ in range(5):
+                if s.focus(s.ui()) == "ReplayTheater":
+                    break
+                s.press("down", settle=0.35)
+            s.press("cross", settle=2.0)
+            s.wait_page("ReplayTheaterRoot")
+            s.press("right", settle=1.0)
+            self.assertIn("Sector 1", self.tell())
+            s.press("cross", settle=1.0)
+            s.press("right", settle=0.5)
+            s.press("cross", settle=0.3)
+            s.wait_for(lambda ui: s.c.get_race_state().get("cars"), "the replay", 30)
+            s.wait_for(lambda ui: s.focus(ui) == "ReplayItem", "the theater after it", 60)
+            s.close(False)
+
+
+class TestTrialReplay(Pages):
+    """A trial driven with the pad, shown again from its menu: the car is where it was, picture by picture."""
+    base = staticmethod(saved)
+
+    def lap(self, goal, line, top=11.0):
+        """Round the course's middle with the pad, slowly, until past the goal: where the car was by the clock."""
+        c, seen = self.s.c, {}
+        for _ in range(3000):
+            me = (c.step(2, include_state=True).get("state") or c.get_race_state())["cars"][0]
+            x, z = me["pos"][0], me["pos"][2]
+            seen[me["current_lap_ms"]] = x, z
+            if goal + 2 < me["course_v"] < goal + 200 and me["current_lap_ms"] > 3000:
+                break
+            near = min(range(len(line)), key=lambda i: math.dist(line[i], (x, z)))
+            to = line[(near + 3) % len(line)]
+            ahead, go = (to[0] - x, to[1] - z), (me["vel"][0], me["vel"][2])
+            turn = math.atan2(go[0] * ahead[1] - go[1] * ahead[0], go[0] * ahead[0] + go[1] * ahead[1]) if me["speed"] > 2 else 0.0
+            c.set_input(buttons=["cross"] if me["speed"] < top else [], lx=max(-1.0, min(1.0, turn * 3)), replace=True)
+        else:
+            self.fail(f"not round: {me['course_v']:.0f} m")
+        c.clear_inputs()
+        c.resume()
+        return seen
+
+    def test_the_same_run(self):
+        s, c, first = self.s, self.s.c, NAMED["20r60r"].trials[0]
+        self.hall()
+        self.circuit("20r60r")
+        self.menu()
+        s.press("cross", settle=0.2)
+        c.wait_for_race(timeout=60, min_cars=1)
+        driven = self.lap(first.goal, [(p["x"], p["z"]) for p in c.sample_course_spline(step_m=4.0)["points"]])
+        s.look(3.0)
+        self.leave()
+        s.move_focus_to("Replay")
+        s.press("cross", settle=0.2)
+        shown, end = {}, time.monotonic() + 45
+        while time.monotonic() < end and (not shown or max(shown) < max(driven)):
+            st = c.get_race_state()
+            if st.get("cars") and st["run_mode"] == 2:
+                me = st["cars"][0]
+                shown[me["current_lap_ms"]] = me["pos"][0], me["pos"][2]
+            time.sleep(0.005)
+        both = sorted(set(driven) & set(shown))
+        self.assertGreater(len(both), 200)
+        self.assertGreater(both[-1], max(driven) - 2000)
+        self.assertFalse([(k, driven[k], shown[k]) for k in both if math.dist(driven[k], shown[k]) > 0.05][:3])
+
+
 class TestGarageFull(Pages):
     """A platinum lap's car with no room for it: the circuit's page says it is kept, and nothing is lost."""
     records = "401=3,F991,, 402=3,F991,, 403=3,F991,,2D240000D0070101093134353739313939383236363331313334353836383236373938323536363332000000"
@@ -328,6 +437,55 @@ class TestGarageFull(Pages):
         kept = ROOT / "build" / "rygar_card_full"
         self.s.save_card(kept)
         self.assertRegex((kept / "rygar.ini").read_text(), r"(?m)^403=3,")
+
+
+class TestDealtCar(Pages):
+    """With Z-tune's random prizes the platinum lap's car is one it deals: the same car for the same seed, handed over once.
+    The lap was driven before: the car is there as GT Mode opens."""
+    records = TestGarageFull.records
+    ini = ("rygar = true", "random_prizes = true", "random_seed = rygar")
+
+    def to_map(self, s):
+        """Up to the map: the words of the prize pages on the way."""
+        said, look = [], s.ui
+
+        def ui():
+            now = look()
+            if s.page(now) == "PresentRoot":
+                said.append(" ".join(t["words"] for t in now["words"]))
+                if len(said) in (1, 8):
+                    s.c.screenshot(str(ROOT / f"build/rygar/dealt_car_{len(said)}.png"))
+            return now
+        s.ui = ui
+        s.boot_to_map()
+        del s.ui
+        return said
+
+    def again(self, name, card, ini):
+        self.s.close(False)
+        self.s = Career.start(name, self.variant, ini=ini, card=card)
+        return self.to_map(self.s)
+
+    def dealt(self):
+        return [re.search(r"platinum lap of Beginner Course: (\w+)", line)[1] for line in self.s.logged("rygar: circuit: the car for")]
+
+    def test_it(self):
+        self.assertEqual(len(first := self.dealt()), 1)  # (by the boot of setUp)
+        self.assertNotEqual(first[0], NAMED["20r60r"].car)
+        said = self.again("TestDealtCar_same", self.card(), self.ini)
+        self.assertEqual(self.dealt(), first)
+        self.assertTrue([w for w in said if "For your platinum lap of Beginner Course." in w], said[:3])
+        self.hall()
+        self.circuit("20r60r")
+        self.s.back_to_map()
+        self.s.look(3.0)
+        kept = ROOT / "build" / "rygar_card_dealt"
+        self.s.save_card(kept)
+        self.assertRegex((kept / "rygar.ini").read_text(), r"(?m)^403=4,")
+        self.assertFalse(self.again("TestDealtCar_kept", kept, self.ini))
+        self.assertFalse(self.dealt())  # (once)
+        self.again("TestDealtCar_other", self.card(), (*self.ini[:2], "random_seed = another"))
+        self.assertNotIn(self.dealt()[0], (first[0], NAMED["20r60r"].car))
 
 
 class TestRestart(Pages):

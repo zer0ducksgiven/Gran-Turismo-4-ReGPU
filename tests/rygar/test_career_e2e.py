@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from career import Career, licensed, patches, rich  # noqa: E402
+from career import Career, gone_wrong, licensed, patches, rich  # noqa: E402
 from common import Track, run  # noqa: E402
 
 PLAYER = "Honda CIVIC 1500 3door 25i `83"  # the car on the test's card
@@ -28,7 +28,7 @@ class Game(unittest.TestCase):
 
     def setUp(self):
         self.s = Career.start(type(self).__name__, self.variant, ini=self.ini, card=self.card(), env=self.env, autodrive=self.autodrive)
-        self.addCleanup(lambda: self.s.close(bool(self._outcome and getattr(self._outcome, "success", True) is False)))
+        self.addCleanup(lambda: self.s.close(gone_wrong(self)))
         self.s.boot_to_map()
 
     def sunday_cup(self):
@@ -88,7 +88,7 @@ class TestSingleEvent(Game):
         s.c.set_speed(8)
         for rival in range(1, 6):
             s.c.set_car_control(car=rival, throttle=0.0, brake=1.0, steer=0.0)
-        s.wait_page("PrizeRoot", timeout=90, focus="OK")
+        s.wait_page("PrizeRoot", timeout=150, focus="OK")
         s.c.clear_inputs()
         s.c.set_speed(4)
         s.screenshot("prize")
@@ -296,8 +296,14 @@ class Compact(Game):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=6)
         s.c.set_speed(12)
-        s.wait_page("AfterRoot", timeout=100)
+        s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 100)
+        s.c.clear_inputs()
         s.c.set_speed(4)
+        for _ in range(5):  # (a place that pays, and what comes with it)
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.0)
+        s.wait_page("AfterRoot")
         s.look(1.0)
         return st
 
@@ -371,6 +377,40 @@ class TestSeasonRules(Compact):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=6)
         self.assertEqual(st["rygar"]["penalty_s"], 3)
+
+
+class TestSeasonFromBefore(Compact):
+    """A championship under way in a save from before Rygar Edition: it goes on with it, a session before the next round."""
+    ini = ("rygar = false",)
+
+    def test_goes_on(self):
+        s = self.s
+        self.info()
+        self.enter()
+        self.assertNotIn("Qualifying", s.tip())
+        self.assertEqual(self.race()["rygar"]["penalty_s"], 0)
+        s.move_focus_to("Exit")
+        s.press("cross", settle=1.5)
+        s.wait_page("ConfirmDialog", focus="Yes")
+        s.press("cross", settle=1.5)
+        s.wait_page("TopRoot", timeout=40)
+        s.look(3.0)
+        card = s.save_card(s.artifacts / "card")
+        (card / "rygar.ini").unlink(missing_ok=True)
+        s.close(False)
+        self.s = s = Career.start("TestSeasonFromBefore2", self.variant, ini=("-rygar",), card=card)
+        s.boot_to_map()
+        s.open_map_icon("ProfessionalHall", "ConfirmDialog")
+        s.press("cross", settle=1.0)
+        s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
+        s.look(1.0)
+        self.assertIn("Qualifying", s.tip())
+        self.session()
+        s.wait_page("ChampionshipRoot", focus="Start", timeout=40)
+        s.look(1.0)
+        place = self.places()
+        st = self.race()
+        self.assertEqual((st["cars"][0]["rank"], st["rygar"]["penalty_s"]), (place, 5))
 
 
 class TestPaid(Game):

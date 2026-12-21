@@ -48,6 +48,7 @@ std::string IniEarly(const char* key) // gt4.ini's value, before the settings ar
     ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
     CloseHandle(f);
     text[got] = 0;
+    std::string value;
     for (char* line = strtok(text, "\r\n"); line; line = strtok(nullptr, "\r\n"))
     {
         while (*line == ' ' || *line == '\t')
@@ -55,9 +56,9 @@ std::string IniEarly(const char* key) // gt4.ini's value, before the settings ar
         const size_t n = strlen(key);
         if (!strncmp(line, key, n) && (line[n] == ' ' || line[n] == '\t' || line[n] == '='))
             if (const char* eq = strchr(line, '='))
-                return std::string(eq + 1 + strspn(eq + 1, " \t"));
+                value = eq + 1 + strspn(eq + 1, " \t"); // (the last line of a key counts, as in settings.cpp)
     }
-    return {};
+    return value;
 }
 uint32_t GridCarsEarly()
 {

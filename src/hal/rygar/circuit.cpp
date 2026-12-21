@@ -202,6 +202,20 @@ extern "C" int GT4_GAME_ABI gt4_rygar_ce_kind(const char* code)
     const int i = TrialOf(code);
     return i < 0 ? 0 : kTrials[i].full ? 2 : 1;
 }
+// A replay's file has a byte for the number of a licence test. Real ones stay far below 100
+extern "C" int GT4_GAME_ABI gt4_rygar_ce_number(const char* code)
+{
+    const int i = TrialOf(code);
+    return i < 0 ? 0 : kTrials[i].full ? 100 : 101 + i - kCircuits[kTrials[i].circuit].first;
+}
+extern "C" const char* GT4_GAME_ABI gt4_rygar_ce_name(int number)
+{
+    if (number < 100 || number > 120)
+        return nullptr;
+    char sector[64];
+    snprintf(sector, sizeof sector, rygar::Say("circuit_sector"), number - 100);
+    return hal::GameString(number == 100 ? rygar::Say("circuit_full") : sector);
+}
 extern "C" void* GT4_GAME_ABI gt4_rygar_ce_unit(const char* code)
 {
     const int i = TrialOf(code);
