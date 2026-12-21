@@ -6,11 +6,22 @@
 // frame's primitives, with the GS registers in force. Renderer: one indexed draw (src/host/gs_renderer.cpp).
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include "hal/vu1_rt.h"
 
 namespace native
 {
+// PS2 VU uses 0x7FFFFFFF (IEEE-754 quiet NaN) as its max finite positive float in vf24 (k[6]);
+// replace any non-finite limit with signed FLT_MAX so GPU min() never receives NaN.
+inline float SanitizeVuLimit(float v)
+{
+    uint32_t bits;
+    memcpy(&bits, &v, 4);
+    if ((bits & 0x7F800000u) == 0x7F800000u)
+        return (bits & 0x80000000u) ? -3.402823466e+38f : 3.402823466e+38f;
+    return v;
+}
 constexpr int kPrimShape = 7;            // GsPrim::type (7 is no GS primitive); v[0], v[1] its box, shapeIndex GsFrame::shapes' index
 constexpr uint32_t kMeshRing = 64u << 20; // bytes of GPU memory for meshes
 void RetireMeshes(uint64_t ticket); // render thread, after final use of a frame

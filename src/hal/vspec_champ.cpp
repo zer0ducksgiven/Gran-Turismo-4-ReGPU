@@ -38,6 +38,7 @@
 #include "hal/memory.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
+#include "hal/vspec_features.h"
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
 
@@ -1250,6 +1251,17 @@ bool hal::ChampRaced(int& laps, int& level, int& cars, std::string& car)
     laps = g_season.laps, level = g_season.level, cars = int(g_season.rivals.size()) + 1, car = g_car;
     return true;
 }
+// The builder has no event hall. Only its active, playable season can back GT4's
+// suspended points table, including after loading a save from disk.
+bool hal::ChampCanResume(const char* code)
+{
+    if (!g_ready || strncmp(code, kPrefix, strlen(kPrefix)) || !VspecFeature("champ"))
+        return false;
+    std::lock_guard guard(g_lock);
+    LoadChoices();
+    return g_season.rounds && !g_season.format && !g_season.rivals.empty() && Code(g_season.rounds, 0) == code;
+}
+
 const char* hal::ChampCommand(const char* what)
 {
     static std::string text;

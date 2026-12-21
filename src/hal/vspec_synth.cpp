@@ -1,4 +1,4 @@
-// The Event Synthesizer (docs/VSPEC-PLAN.md 36): a race of the player's own making, in the Beginner Hall. Its page asks the
+// The Event Synthesizer (docs/VSPEC-PLAN.md 36): a race of the player's own making, on the World Map. Its page asks the
 // course (or a random one), the laps, how hard, and whether the other cars are like the player's (road or race cars) or
 // of any class; the race is the one row of an event of ours (src/hal/mod_events.cpp, ModEventsOwn), filled in each time
 // the game copies it (SynthRow), with opponents picked here (SynthPool).
@@ -15,6 +15,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -47,6 +48,7 @@ std::map<std::string, uint32_t> g_enemies, g_courses; // ENEMY_CARS and COURSE k
 
 // the choices: course 0 random, else 1 + its place in kSynthCourses
 int g_course = 0, g_laps = 3, g_level = 5;
+int g_draw = -1; // hidden course for Random until entry succeeds or Random is pressed again
 bool g_editing = false; // the page left for GT4's course screen
 bool g_mixed = false;
 int g_cars = 6; // the field on a circuit (a rally stage or the drag strip is always two)
@@ -57,6 +59,8 @@ int g_power = 0, g_weight = 0;
 // the race as started
 int g_raced = -1; // its course's place in kSynthCourses
 int g_racedLaps = 0, g_racedLevel = 0, g_racedGrid = 0, g_racedCars = 6;
+using Prizes = std::array<uint16_t, 6>; // RACE stores hundreds of credits
+Prizes g_racedPrizes{};
 std::atomic<bool> g_live{ false }; // the last race row the game read was ours
 std::vector<uint32_t> g_pool;
 
@@ -245,20 +249,43 @@ void SaveChoices()
     CloseHandle(f);
 }
 
-std::string Start()
+// Quote the actual course, even when its name is a surprise. Changing laps or difficulty
+// updates the prize without drawing a different course.
+int ChosenCourse()
 {
-    std::mt19937 random{ std::random_device{}() };
-    int course = g_course - 1;
-    if (course < 0) // random: a circuit for six cars, or a rally stage when the car has dirt or snow opponents
+    if (g_course)
+        return g_course - 1;
+    if (g_draw < 0)
     {
         std::vector<int> any;
         for (int i = 0; i < int(std::size(kSynthCourses)); i++)
             if (strcmp(kSynthCourses[i].course, "testcourse") && !Drag(kSynthCourses[i].course) && g_courses.count(kSynthCourses[i].course))
                 any.push_back(i);
         if (any.empty())
-            return "No courses";
-        course = any[std::uniform_int_distribution<size_t>(0, any.size() - 1)(random)];
+            return -1;
+        std::mt19937 random{ std::random_device{}() };
+        g_draw = any[std::uniform_int_distribution<size_t>(0, any.size() - 1)(random)];
     }
+    return g_draw;
+}
+
+Prizes RacePrizes(const SynthCourse& c)
+{
+    const uint32_t metres = Drag(c.course) ? 402 : hal::VspecLapMetres(c.course);
+    const double km = (metres ? metres : 4000) / 1000.0 * (Drag(c.course) ? 1 : g_laps);
+    const double first = std::clamp(km * (600.0 + 160.0 * g_level), 1000.0, 500000.0) * hal::XpPrizeFactor();
+    constexpr double share[] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
+    Prizes prizes{};
+    for (int i = 0; i < (c.grid >= 6 ? g_cars : 2); i++)
+        prizes[i] = uint16_t(std::lround(first * share[i] / 100.0));
+    return prizes;
+}
+
+std::string Start()
+{
+    const int course = ChosenCourse();
+    if (course < 0)
+        return "No courses";
     const SynthCourse& c = kSynthCourses[course];
     if (!g_courses.count(c.course))
         return "Course not on disc";
@@ -282,12 +309,14 @@ std::string Start()
         return "Not enough cars";
     std::sort(closest.begin(), closest.end());
     closest.resize(std::min(closest.size(), size_t(others * 2 + 2))); // a few more than the race takes, in a new order each time
+    std::mt19937 random{ std::random_device{}() };
     std::shuffle(closest.begin(), closest.end(), random);
     g_pool.clear();
     for (const auto& n : closest)
         g_pool.push_back(n.second);
 
     SaveChoices();
+    g_racedPrizes = RacePrizes(c); // keep the payout fixed even if the result levels the driver up
     g_raced = course, g_racedLaps = Drag(c.course) ? 1 : g_laps, g_racedLevel = g_level, g_racedGrid = g_grid, g_racedCars = others + 1; // (a drag race is one run down the strip)
     Log("vspec: synthesizer: %s x%d, level %d, %s, %d opponents to pick from for %s (%d HP, %d kg)", c.course, g_racedLaps, g_level,
         g_mixed ? "any class" : race ? "race cars" : "road cars", int(g_pool.size()), g_car.c_str(), g_power, g_weight);
@@ -310,13 +339,6 @@ void hal::SynthStart()
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 
-// first place's prize in credits: by the race's kilometres and the level
-double FirstPrize(const char* course, int laps, int level)
-{
-    const uint32_t metres = Drag(course) ? 402 : hal::VspecLapMetres(course); // (the drag strip: a quarter mile)
-    const double km = (metres ? metres : 4000) / 1000.0 * laps;
-    return std::clamp(km * (600.0 + 160.0 * level), 1000.0, 500000.0) * hal::XpPrizeFactor(); // (driver levels add a little)
-}
 bool hal::SynthRaced(int& laps, int& level, int& cars, std::string& car)
 {
     std::lock_guard guard(g_lock);
@@ -345,14 +367,7 @@ bool hal::SynthRow(uint32_t key, void* row)
     r[0x4A] = c.tire;
     for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
         r[0x57 + i] = uint8_t(80 + 2 * g_racedLevel);
-    // prizes: by the race's kilometres and the level, in hundreds of credits
-    const double first = FirstPrize(c.course, g_racedLaps, g_racedLevel);
-    const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
-    for (int i = 0; i < 6; i++)
-    {
-        const uint16_t p = i < g_racedCars ? uint16_t(std::lround(first * share[i] / 100.0)) : 0;
-        memcpy(r + 0x20 + 2 * i, &p, 2);
-    }
+    memcpy(r + 0x20, g_racedPrizes.data(), g_racedPrizes.size() * sizeof(uint16_t));
     memcpy(r + 0x2C, &none, 2); // no bonus
     return true;
 }
@@ -412,27 +427,18 @@ static const char* impl_gt4_vspec_synth(const char* what)
     }
     else if (w == "start")
         text = Start();
-    else if (w == "prize") // the page's prize line, for the race as chosen
+    else if (w == "entered")
+        g_draw = -1, g_editing = false, text.clear();
+    else if (w == "prize")
     {
-        if (!g_course) // Random: an estimate, from a course of typical length (the middle one, so the Nordschleife doesn't skew it)
+        const int course = ChosenCourse();
+        text = "1st place: -";
+        if (course >= 0)
         {
-            std::vector<double> prizes;
-            for (const SynthCourse& c : kSynthCourses)
-                if (strcmp(c.course, "testcourse") && !Drag(c.course) && g_courses.count(c.course))
-                    prizes.push_back(FirstPrize(c.course, g_laps, g_level));
-            std::sort(prizes.begin(), prizes.end());
-            std::string n = prizes.empty() ? "" : std::to_string(std::max(1000L, std::lround(prizes[prizes.size() / 2] / 1000.0) * 1000));
+            std::string n = std::to_string(RacePrizes(kSynthCourses[course])[0] * 100);
             for (int i = int(n.size()) - 3; i > 0; i -= 3)
                 n.insert(size_t(i), ",");
-            text = n.empty() ? "Reward: -" : "Reward: Cr. " + n + " (est.)";
-        }
-        else
-        {
-            const char* course = kSynthCourses[g_course - 1].course;
-            const long cr = std::lround(FirstPrize(course, Drag(course) ? 1 : g_laps, g_level) / 100.0) * 100;
-            char b[64];
-            snprintf(b, sizeof b, "Reward: Cr. %ld,%03ld", cr / 1000, cr % 1000);
-            text = cr >= 1000 ? b : "Reward: Cr. " + std::to_string(cr);
+            text = "1st place: Cr. " + n;
         }
     }
     else if (w == "coursecode") // the course for the page's card and GT4's course screen: "" when Random
@@ -494,8 +500,8 @@ static const char* impl_gt4_vspec_synth(const char* what)
         else
             text = "New rivals every race";
     }
-    else if (w == "random") // Random: a course drawn at Start
-        g_course = 0, text.clear(), SaveChoices();
+    else if (w == "random") // draw again, even if Random was already selected
+        g_course = 0, g_draw = -1, text.clear(), SaveChoices();
     else if (w == "summary") // the line under the heading
     {
         const bool drag = g_course && Drag(kSynthCourses[g_course - 1].course);
