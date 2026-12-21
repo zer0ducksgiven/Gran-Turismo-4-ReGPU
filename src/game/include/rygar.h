@@ -63,6 +63,9 @@ void gt4_rygar_ce_race(const char *code);        /* a race is set up */
 int gt4_rygar_ce_section(float length, int sections, float ends[2], float grid[4]); /* its course has loaded: 1 a sector and where, 2 a full lap, 0 no trial */
 int gt4_rygar_ce_gates(const void *own, void *stands, int room, int *count); /* its START and FINISH: where the pieces stand, 32 bytes each; the bytes of its objects with more added, or 0 */
 void gt4_rygar_ce_objects(void *to); /* those */
+void gt4_rygar_ce_frame(void *race); /* a step of a licence test's race */
+void gt4_rygar_ce_ring(void); /* its display */
+int gt4_rygar_ce_restart(void); /* the button that starts a trial again is held */
 void gt4_rygar_ce_course_over(void); /* the course goes: src/game/runtime/rygar_circuit.c */
 int gt4_rygar_ce_paid(const char *code, unsigned time, int cup); /* a run ended with a cup, now in its records: the credits it earns */
 const char *gt4_rygar_ce_title(void);            /* the trial now set up, for its result; 0: none */

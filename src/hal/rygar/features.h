@@ -26,6 +26,8 @@ inline constexpr ModuleOption kOptions[] = {
     { "weather_odds", "weather", "How often", "The odds of rain, snow and fog, from never to twice as often.", "x", 0, 2, 0.1, 1 },
     { "weather_quality", "weather", "Quality", "Beams, reflections and drops drawn. Changes only the picture.", "", 0, 2, 1, 1, "low|medium|high" },
     { "night_light", "weather", "Night brightness", "How bright the night is. Changes only the picture.", "x", 1, 3, 0.1, 1 },
+    { "restart_button", "circuit", "Restart button", "Hold it for half a second in a trial to start again. L3 is the left stick's click; a wheel's is set on the Wheel tab.", "", 0, 3, 1, 0, "l3|r3|d-pad down|select" },
+    { "restart_key", "circuit", "Restart key", "The same on the keyboard.", "", 0, 5, 1, 0, "backspace|t|g|x|f|z" },
     { "arcade_time", "weather", "Arcade: time of day", "The hour of Arcade mode's single races.", "", 0, 5, 1, 0, "random|dawn|morning|noon|dusk|night" },
     { "arcade_sky", "weather", "Arcade: weather", "The weather of Arcade mode's single races.", "", 0, 6, 1, 0, "random|clear|clouds|rain|storm|snow|fog" },
 };

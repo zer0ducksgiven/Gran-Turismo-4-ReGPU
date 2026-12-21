@@ -30,6 +30,7 @@
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
+#include "hal/modules.h"
 #include "host/settings.h"
 
 namespace
@@ -940,6 +941,29 @@ bool TripleInput(uint16_t& pressed, uint8_t sticks[4], uint16_t padButtons)
     return empty;
 }
 
+// Rygar Edition: a circuit's trial starts again as a button is held (src/game/runtime/rygar_circuit.c), which the game does
+// not see then. rygar_restart_button, rygar_restart_key
+std::atomic<bool> g_restartHeld{ false };
+std::atomic<double> g_restartAsked{ -1 }; // a trial runs: asked each step of it
+extern "C" int GT4_GAME_ABI gt4_rygar_ce_restart(void)
+{
+    g_restartAsked = hal::FrameSeconds();
+    return g_restartHeld.load(std::memory_order_relaxed);
+}
+void RestartInput(uint16_t& pressed)
+{
+    static const uint16_t kButtons[] = { 1u << 1, 1u << 2, 1u << 6, 1u << 0 };
+    static const int kKeys[] = { VK_BACK, 'T', 'G', 'X', 'F', 'Z' };
+    static const int button = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_button")), 0, 3), key = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_key")), 0, 5);
+    if (const double asked = g_restartAsked; asked < 0 || hal::FrameSeconds() > asked + 8 / 59.94)
+    {
+        g_restartHeld = false;
+        return;
+    }
+    g_restartHeld = (pressed & kButtons[button]) || (Focused() && (GetAsyncKeyState(kKeys[key]) & 0x8000)) || ScriptedKey(kKeys[key]);
+    pressed &= uint16_t(~kButtons[button]);
+}
+
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
 // the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
 void WriteReport(uint32_t socket)
@@ -998,6 +1022,8 @@ void WriteReport(uint32_t socket)
             if (autoR2) pad.r2 = autoR2;
         }
     }
+    if (socket == 0)
+        RestartInput(pressed);
     if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
