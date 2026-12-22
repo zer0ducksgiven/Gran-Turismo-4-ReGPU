@@ -4561,6 +4561,8 @@ bool Auction(std::string& d)
                 label = cg.getCarLabel();
                 Pane::Bid.tooltip_key = "Start the bidding. The house keeps 5 per cent of the price.";
                 Pane::Leave.tooltip_key = "Back to your garage.";
+                Pane::Bid.x = 210.0;
+                Pane::Leave.x = 370.0;
                 Pane::Leave["label"].text = "Back";
             } else {
                 cg = main::menu::MCarGarage(label);
@@ -4570,6 +4572,8 @@ bool Auction(std::string& d)
                 Pane::Jump.tooltip_key = "Bid well over the price. Fewer rivals will dare to answer.";
                 Pane::Leave.tooltip_key = "Back to the cars. If you have bid, a rival has this car for the week.";
                 Pane::Leave["label"].text = "Walk away";
+                Pane::Bid.x = 130.0;
+                Pane::Leave.x = 450.0;
             }
             Pane::Bid.visible = 1;
             Pane::Jump.visible = selling == "";
@@ -4751,6 +4755,7 @@ bool Auction(std::string& d)
                 if (!saved) { main::game.setNeedSave(); }
             }
             Pane::Leave.tooltip_key = "Back to the cars.";
+            Pane::Leave.x = 290.0;
             Pane::Leave.visible = 1;
             AuctionBid.setFocus(Pane::Leave);
         )"),
