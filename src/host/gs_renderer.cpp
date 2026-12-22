@@ -6739,7 +6739,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         SetConsts(list, own, 2, 48); // (m10.xy)
                         g_bound.Forget();
                         list->SetGraphicsRootDescriptorTable(1, SrvGpu(zsrv));
-                        g_cnt.worked = true, g_cnt.draws++, PresenterDraw(list, __LINE__, used - first, fbp, uint32_t(p0.tex0 & 0x3FFF), PsoKey(eq, ztst, zw, mask), UINT(rect.right - rect.left), UINT(rect.bottom - rect.top));
+                        // (from this run's own vertices, as the draw above: from 0 it drew the picture's first sprites, the copy stayed
+                        // all but empty and dust, smoke and spray showed through cars and hills)
+                        g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, viewEach ? 0 : UINT(first), 0);
                         DepthBarrier(list, zs.tex.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
                         static int told = 0;
                         if (told < 4)
