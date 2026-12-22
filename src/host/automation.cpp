@@ -3,6 +3,7 @@
 // the bound port to GT4_CONTROL_PORT_FILE). Protocol: newline-delimited JSON on 127.0.0.1.
 #include "host/automation.h"
 #include "host/automation_core.h"
+#include "envlight.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -593,6 +594,8 @@ Value BuildRaceStateJson()
         Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths
         for (int i = 0; i < int(std::size(weather)); i++)
             w.Set(weather[i], Value::Int(gt4_rygar_weather_state(i)));
+        const envlight::Count seen = envlight::Counted(); // the pictures that got it, those that didn't, the cars with their lamps in the last
+        w.Set("pictures", Value::Int(int(seen.lit))), w.Set("unlit", Value::Int(int(seen.unlit))), w.Set("cars", Value::Int(int(seen.cars)));
         res.Set("weather", w);
     }
     res.Set("phys_div", Value::Int(metaCopy.phys_div));

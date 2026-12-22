@@ -97,8 +97,8 @@ void gt4_rygar_mirror_projection(void);                   /* the mirror's: on to
 void gt4_rygar_mirror_begin(void *race, const float *rect); /* its view is; rect: x, y, w, h */
 void gt4_rygar_mirror_end(void);
 /* the host's (src/host/envlight.cpp) */
-/* the picture's number; 0: nothing to do. projection, rect: the mirror's (0: the view's own) */
-int gt4_rygar_env_begin(int screen, const float *view, const float *projection, const float *rect, float volume, float own);
+/* the picture's number; 0: nothing to do. depths: the GS depth of the near plane; rect: the mirror's (0: the whole picture) */
+int gt4_rygar_env_begin(int screen, const float *view, const float *projection, float depths, const float *rect, float volume, float own);
 void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
 void gt4_rygar_env_flame(const float *matrix, const float *place, float strength, float warm); /* a flame at a place of the car's: 0 to 1.4; warm 1: orange, 0: blue */
 float gt4_rygar_env_day(void);                                                                  /* gt4_rygar_scene_day's */

@@ -180,6 +180,26 @@ class TestNight(Pictures):
     env, expect = sky(NIGHT, CLEAR), (8, 70, 8, 80)
 
 
+class TestLampsInEveryView(Race):
+    """GT4 doesn't draw the player's car in the views from inside it: its beams are on the road all the same."""
+    env = sky(NIGHT, CLEAR)
+
+    def test_the_road_is_lit(self):
+        self.picture("view")
+        for k in range(4):
+            self.track.put(765, 2, 10, car=1)
+            self.track.put(740, 0, 10)
+            self.g.step(12)
+            path = SHOTS / f"view_{k}.png"
+            self.g.screenshot(str(path))
+            self.assertEqual((self.weather()["cars"], self.weather()["unlit"]), (2, 0))
+            self.assertGreater(light(path)[1], 12, path)
+            self.g.set_input(buttons=["select"])
+            self.g.step(4)
+            self.g.clear_inputs()
+            self.g.step(4)
+
+
 class TestDuskRain(Pictures):
     env, expect = sky(DUSK, RAIN), (30, 150, 20, 130)
 
@@ -284,6 +304,38 @@ class TestMenus(menus.Game):
         s.look(1.0)
         again = s.c.get_race_state()["weather"]
         self.assertEqual((again["on"], again["seed"]), (1, 5))
+
+
+class TestTheMenusAroundARace(menus.Game):
+    """The course behind the menus has the hour's light but no car's lamps, as GT4 shows no cars there; every picture gets its
+    light, however fast they come (one without it is a flash of daylight), and so do the replay's."""
+    ini = ("rygar = true", "rygar_off = qualifying,penalties,disqualification", "max_fps = 0", "vsync = false")
+    env = {**menus.patches("[event:am_sunday]\nlaps = 1\n"), **sky(DUSK, CLEAR)}
+
+    def seen(self, cars):
+        end = time.monotonic() + 10
+        while (w := self.s.c.get_race_state()["weather"])["cars"] != cars and time.monotonic() < end:
+            time.sleep(0.2)
+        self.assertEqual((w["on"], w["cars"], w["unlit"]), (1, cars, 0), logged(self.s.c, "envlight"))
+        return w["pictures"]
+
+    def test_the_lamps_go_with_the_cars(self):
+        s = self.s
+        self.sunday_cup()
+        first = self.seen(0)
+        s.look(1.0)
+        self.assertGreater(self.seen(0), first + 50)
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=2)
+        self.seen(6)
+        s.c.set_speed(16)
+        s.wait_page("AfterRoot", timeout=60.0)
+        s.c.set_speed(2)
+        self.seen(0)
+        s.press("right", settle=0.5)
+        s.press("cross", settle=1.0)
+        s.look(4.0)
+        self.assertGreater(self.seen(6), first + 200)
 
 
 class TestReplayOfAStorm(menus.TestReplay):

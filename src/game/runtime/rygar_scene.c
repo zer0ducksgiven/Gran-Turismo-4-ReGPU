@@ -11,6 +11,7 @@ typedef unsigned long long u64;
 extern void func_004A53F8(void *, void *, void *, void *); /* pushes the matrix */
 extern void func_004A5400(void *, void *, void *, void *);
 extern void func_004A7550(float *m);                       /* reads it */
+extern void RaceEntryCar__update(int stack);               /* which stack that is: 0 the view's, 1 the projection's */
 extern void func_004595C8(int body, float t);              /* the car's place at t, onto it */
 extern void func_00459610(int body, float t);
 extern float RaceCarSound__getMasterVolume(void);
@@ -98,10 +99,26 @@ static void mark(int what, int id)
     *(unsigned **)(s + 0x1F8) = p + 12;
 }
 
+/* Whether a car is there in the picture: GT4 draws it (RacePS2Base::isRenderCar: in the menus before and after a race the
+ * cameras show none), or it is the one the camera rides in, which isn't drawn then but lights the road */
+static int shown(char *race, char *cam, char *car, float t)
+{
+    const char *e = P(race, 0x64) + 0x490, *g = P(cam, 0) + 27 * 8; /* (the active camera: hfr_peer in func_0033EAB8) */
+    char *peer;
+    if (!I(race, 0xE338))
+        return 0;
+    if ((*(int (**)(void *, void *, void *, float))(e + 4))(race + *(const short *)e, car, cam, t))
+        return 1;
+    peer = (*(char *(**)(void *, int))(g + 4))(cam + *(const short *)g, I(cam, 0x9BC));
+    return peer && P(peer, 0x18C) == car;
+}
+
 /* Where the cars' lamps are in the picture that is begun. The view's matrix is on top */
 static void cars(char *race, float t)
 {
     char *list = P(P(race, 0x6C), 0x60);
+    const char *own = P(race, 0x64) + 0xD0;
+    char *cam = (*(char *(**)(void *, int))(own + 4))(race + *(const short *)own, 0);
     const int lamps = gt4_rygar_weather_lamps();
     int i;
     for (i = 0; list && i < I(list, 0); i++)
@@ -112,6 +129,8 @@ static void cars(char *race, float t)
             continue;
         if (lamps >= 0)
             I(model, 0x1680) = lamps; /* (GT4 lights them by the course's hour, once: here the clock runs) */
+        if (!shown(race, cam, car, t))
+            continue;
         func_004A53F8(0, 0, 0, 0);
         func_004595C8(I(model, 0), t);
         func_00459610(I(model, 0), t);
@@ -125,9 +144,14 @@ static void cars(char *race, float t)
     }
 }
 
+static float depths(void) { return F((char *)spr_base(), 0x23C); } /* (func_004A3230's) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
 {
-    g_id = gt4_rygar_env_begin(screen, view, 0, 0, volume(), own_night(race));
+    float projection[16] __attribute__((aligned(16)));
+    RaceEntryCar__update(1);
+    func_004A7550(projection);
+    RaceEntryCar__update(0);
+    g_id = gt4_rygar_env_begin(screen, view, projection, depths(), 0, volume(), own_night(race));
     if (!g_id)
         return;
     cars(race, t);
@@ -147,7 +171,7 @@ void gt4_rygar_mirror_begin(void *race, const float *rect)
 {
     float view[16] __attribute__((aligned(16)));
     func_004A7550(view);
-    g_mirror = g_id ? gt4_rygar_env_begin(-1, view, g_projection, rect, 0, own_night(race)) : 0;
+    g_mirror = g_id ? gt4_rygar_env_begin(-1, view, g_projection, depths(), rect, 0, own_night(race)) : 0;
     if (g_mirror)
         cars(race, 0), g_laters = 0, g_open = 1;
 }

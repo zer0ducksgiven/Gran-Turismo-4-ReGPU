@@ -38,7 +38,7 @@ StructuredBuffer<Light> light : register(t3);
 StructuredBuffer<uint> tile : register(t4);
 StructuredBuffer<Ground> ground : register(t5);
 static const uint2 TILES = uint2(32, 18);
-static const uint TILE = 32; // a count and up to 31 lights: their numbers, and what for
+static const uint TILE = 64; // a count and up to 63 lights: their numbers, and what for
 static const uint LIT = 0x10000, SEEN = 0x20000;
 static const float GLOW = 5; // metres around a lamp its glow is drawn
 
@@ -225,12 +225,16 @@ float3 Lit(float3 P, float3 N, float3 V, float gloss, float3 albedo, uint2 at, f
                 const float3 off = s.pos + V * along;
                 const float r2 = dot(off, off), size = s.kind > .5 ? .05 : .16;
                 const float facing = s.kind > 1.5 ? saturate(dot(V, s.dir) * 1.5) : s.kind > .5 ? pow(saturate(dot(V, s.dir)), 6) : 1;
-                const float near = saturate(1 - along / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
-                glow += s.colour * (facing * near * edge * (.55 * exp(-r2 / (size * size + along * along * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + along * along * 1e-5)));
+                // (how far away it seems: through a long lens it is no bigger than the lens shows it)
+                const float seems = along / max(1, abs(fx) / 1.75);
+                const float near = saturate(1 - seems / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
+                glow += s.colour * (facing * near * edge * (.55 * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
             }
         }
     }
-    sum /= 1 + .3 * dot(sum, float3(.3, .59, .11)); // (no brighter than a sunny day)
+    // (no brighter than a sunny day: one car's beams close by just reach it, a whole grid's together aren't more)
+    const float full = dot(sum, float3(.3, .59, .11)), eased = full / (1 + .3 * full);
+    sum *= (eased > 1 ? 1 + (eased - 1) / (1 + 2 * (eased - 1)) : eased) / max(full, 1e-6);
     return sum * albedo + spec;
 }
 

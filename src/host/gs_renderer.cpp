@@ -5295,6 +5295,59 @@ struct SsLightGround
     size_t from = 0, to = 0; // native shapes: the primitives, instead of vertices
 };
 std::vector<SsLightGround> g_sslGround;
+// The race's worlds in a frame that get Rygar Edition's night and weather (envlight.h), each from its own marks (GsPrim::Mark):
+// a frame can hold two pictures, and GT4 takes turns with two Z buffers
+struct EnvWorld
+{
+    static constexpr size_t kBefore = SIZE_MAX - 1;
+    uint32_t picture = 0;        // its number
+    size_t from = 0;             // the primitive it begins at; kBefore: in the frame before (one closed early, for a readback)
+    uint32_t fbp = 0, zbp = 0;   // what it is drawn into: where most of its drawing goes
+    UINT w = 0, h = 0;
+    std::vector<SsLightGround> ground;
+};
+std::vector<EnvWorld> g_envWorlds;
+void PlanEnvWorlds(const hal::GsFrame& f)
+{
+    g_envWorlds.clear();
+    constexpr size_t kNone = SIZE_MAX, kBefore = EnvWorld::kBefore;
+    struct Count { uint64_t key; uint32_t n; UINT w, h; };
+    static struct { uint32_t picture = 0; std::vector<Count> counts; } begun; // the last one that a frame ended in
+    std::vector<Count> counts;
+    size_t from = kBefore;
+    uint32_t picture = 0;
+    for (size_t k = 0; k < f.prims.size(); k++)
+    {
+        const hal::GsPrim& p = f.prims[k];
+        if (const uint32_t mark = p.Mark())
+        {
+            if (mark == hal::GsPrim::kMarkScene)
+                from = k, picture = p.MarkId(), counts.clear();
+            else if (mark == hal::GsPrim::kMarkWorldDrawn)
+            {
+                if (from == kBefore && begun.picture == p.MarkId())
+                    counts.insert(counts.end(), begun.counts.begin(), begun.counts.end());
+                else if (from == kBefore)
+                    from = kNone;
+                const auto most = std::max_element(counts.begin(), counts.end(), [](const Count& a, const Count& b) { return a.n < b.n; });
+                if (from != kNone && most != counts.end() && envlight::Has(p.MarkId()))
+                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {} });
+                from = kNone;
+            }
+            continue;
+        }
+        if (from == kNone || p.type < 3 || p.IsLocalCopy() || !((p.test >> 16) & 1) || ((p.test >> 17) & 3) < 2 || ((p.zbuf >> 32) & 1) || ((p.frame >> 16) & 0x3F) < 8)
+            continue;
+        const uint64_t key = (p.frame & 0x3F01FF) | (p.zbuf & 0x1FF) << 32;
+        auto at = std::find_if(counts.begin(), counts.end(), [&](const Count& c) { return c.key == key; });
+        if (at == counts.end())
+            at = counts.insert(at, { key, 0, 0, 0 });
+        at->n += p.type == native::kPrimShape ? f.shapes[p.shapeIndex].indices / 3 : 1;
+        at->w = std::max(at->w, UINT((p.scissor >> 16) & 0x7FF) + 1), at->h = std::max(at->h, UINT((p.scissor >> 48) & 0x7FF) + 1);
+    }
+    if (from != kNone && from != kBefore)
+        begun.picture = picture, begun.counts = std::move(counts);
+}
 SsLightPlan PlanSsLight(const hal::GsFrame& f)
 {
     SsLightPlan plan;
@@ -5653,10 +5706,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             Log("primlog: frame %u (%.2f s), %u prims, dispfb %llX", unsigned(g_r.number), nowSec, unsigned(f.prims.size()), (unsigned long long)f.displayFb);
         }
         g_vertexRuns.clear(), g_vertexJobs.clear();
-        // (Rygar Edition's night and weather, envlight.h: the frame carries a mark where the world is drawn)
         const bool sslWanted = SsLightOn();
-        const bool env = envlight::On() && std::any_of(f.prims.begin(), f.prims.end(), [](const hal::GsPrim& p) { return p.Mark() == envlight::kWorldDrawn && envlight::Has(p.MarkId()); });
-        SsLightPlan ssl = (sslWanted || env) && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
+        SsLightPlan ssl = sslWanted && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
+        g_envWorlds.clear();
+        if (envlight::On())
+            envlight::Warm(g_r.device), PlanEnvWorlds(f);
+        EnvWorld* env = !g_envWorlds.empty() && g_envWorlds[0].from == EnvWorld::kBefore ? &g_envWorlds[0] : nullptr; // the one that is being drawn, or was last
         // (GT4_SSLIGHT_STATS: how many pictures got the pass, every 300)
         static const bool sslStats = getenv("GT4_SSLIGHT_STATS") != nullptr;
         static unsigned sslPics = 0, sslPlanned = 0, sslCam = 0, sslLit[4] = {}, sslAt = 0;
@@ -5746,10 +5801,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
         };
         // The world's Z buffer with the ground's depths drawn into it as well (SsLightDepthCopy)
-        const auto groundDepths = [&](Target& t, Depth* zb) {
+        const auto groundDepths = [&](Target& t, Depth* zb, const std::vector<SsLightGround>& ground, uint32_t zbp) {
             const float s = t.sx, sy = t.sy;
             bool copy = false;
-            if (!g_sslGround.empty())
+            if (!ground.empty())
                 if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
                 {
                     copy = true;
@@ -5757,9 +5812,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
                     const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
                     list->RSSetViewports(1, &vp);
-                    for (const SsLightGround& gr : g_sslGround)
+                    for (const SsLightGround& gr : ground)
                     {
-                        if (gr.zbp != ssl.zbp)
+                        if (gr.zbp != zbp)
                             continue;
                         list->RSSetScissorRects(1, &gr.rect);
                         list->SetGraphicsRootDescriptorTable(1, SrvGpu(gr.srv));
@@ -5790,7 +5845,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     }
                     static int told = 0;
                     if (told < 1)
-                        told++, Log("sslight: %zu ground draws' depths drawn into the copy", g_sslGround.size());
+                        told++, Log("sslight: %zu ground draws' depths drawn into the copy", ground.size());
                 }
             return copy;
         };
@@ -5820,7 +5875,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     SsLightFrame lf = ssl.f;
                     lf.view = g_drawView, lf.sx = s, lf.sy = sy;
                     lf.gsW = std::min({ lf.gsW, t.w, zb->w }), lf.gsH = std::min({ lf.gsH, t.h, zb->h });
-                    const bool copy = sslCopied = groundDepths(t, zb);
+                    const bool copy = sslCopied = groundDepths(t, zb, g_sslGround, ssl.zbp);
                     SsLightDraw(g_r.device, list, t.tex.Get(), Rtv(t.rtv), zb->tex.Get(), lf, copy, rtTris.data(), UINT(rtTris.size() / 9), g_r.frame);
                     passDone();
                     g_cnt.draws += 2;
@@ -5833,22 +5888,24 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         const auto envApply = [&](uint32_t picture) {
             if (sslDirty && sslWanted)
                 sslApply();
-            if (Depth* zb = ssl.at != SIZE_MAX && Find(g_r.depths, g_r.depthAt, ssl.zbp, false) ? &DepthFor(ssl.zbp, list, ssl.w, ssl.h) : nullptr; zb && zb->tex)
+            bool drawn = false;
+            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex)
             {
-                Target& t = TargetFor(ssl.fbp, list);
+                Target& t = TargetFor(env->fbp, list);
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                const bool copy = sslCopied || groundDepths(t, zb);
+                const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
                 Target& scene = SelfCopy(t, list);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, ssl.slope, ssl.base, std::min({ ssl.w, t.w, zb->w }), std::min({ ssl.h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
-                envlight::Draw(g_r.device, list, picture, to);
+                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                drawn = envlight::Draw(g_r.device, list, picture, to);
                 passDone();
                 g_cnt.draws += 2;
             }
+            envlight::Note(picture, drawn);
             sslCopied = false;
-            g_sslGround.clear();
+            g_sslGround.clear(), env->ground.clear();
         };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
@@ -5870,16 +5927,20 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_depthFirst.Close();
                 if (!p0.Mark())
                     RunLocalCopy(p0, list);
-                else if (env)
+                else if (p0.Mark() == hal::GsPrim::kMarkScene)
                 {
-                    // the world before the mirror's picture goes over a part of it; then nothing is lit twice
-                    if (p0.Mark() == envlight::kScene)
-                        envDone = false;
-                    else if (p0.Mark() == envlight::kWorldDrawn && !envDone)
-                        envApply(p0.MarkId()), envDone = true;
-                    else if (p0.Mark() == envlight::kMirrorDrawn)
-                        envApply(p0.MarkId());
+                    envDone = false, env = nullptr;
+                    for (EnvWorld& w : g_envWorlds)
+                        if (w.from == i)
+                            env = &w;
                 }
+                else if (!env && !envDone && p0.Mark() == hal::GsPrim::kMarkWorldDrawn)
+                    envlight::Note(p0.MarkId(), false);
+                // the world before the mirror's picture goes over a part of it; then nothing is lit twice
+                else if (env && p0.Mark() == hal::GsPrim::kMarkWorldDrawn && !envDone)
+                    envApply(p0.MarkId()), envDone = true;
+                else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone)
+                    envApply(p0.MarkId());
                 segEnd = ++i; // (the next draws' extent from them)
                 continue;
             }
@@ -6777,13 +6838,17 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (rtOn && sslCars && !failing && !blend)
                             rtAddTris(i, j);
                     }
-                    if (ssl.at != SIZE_MAX && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3 && fbp == ssl.fbp)
+                    const bool sslHere = ssl.at != SIZE_MAX && fbp == ssl.fbp, envHere = env && fbp == env->fbp;
+                    if ((sslHere || envHere) && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3)
                     {
                         SsLightGround gr{ uint32_t(p0.zbuf & 0x1FF), first, used - first, ztst, srv, srv1, rect, {} };
                         memcpy(gr.consts, consts, sizeof consts);
                         if (shapes)
                             gr.from = i, gr.to = j;
-                        g_sslGround.push_back(gr);
+                        if (sslHere)
+                            g_sslGround.push_back(gr);
+                        if (envHere)
+                            env->ground.push_back(gr);
                     }
                     if (zcopy && !failing)
                     {

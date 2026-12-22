@@ -12,22 +12,22 @@
 
 namespace envlight
 {
-// Marks in a frame's primitives (hal::GsPrim::Mark): the scene begins, the world is drawn (but for the mirror), the mirror's is
-enum : uint32_t { kScene = 1, kWorldDrawn = 2, kMirrorDrawn = 3 };
-
 struct Target
 {
     ID3D12Resource *scene, *depth;  // the world as drawn (a copy, readable), its Z buffer (R32_TYPELESS, in DEPTH_WRITE; left there)
     D3D12_CPU_DESCRIPTOR_HANDLE rtv; // what is drawn into (in RENDER_TARGET)
-    int view = -1;                  // the screen or eye (SsLightCamera)
-    float depthK = 0.1f, depthBase = 0; // depth = depthK / w + depthBase
+    int view = -1;                  // the screen or eye
     UINT gsW = 640, gsH = 448;      // the world's picture in GS pixels
     float sx = 1, sy = 1;           // target pixels a GS pixel
     UINT slot = 0;                  // the renderer's frame slot (its memory is used again once that comes round)
     uint64_t frame = 0;             // and the frame's number
 };
 bool On(); // there may be something to do: the feature is on
+void Warm(ID3D12Device* device); // its shaders are made: with the first pictures, or the first race's menu began in daylight
 bool Has(uint32_t picture); // this picture has weather to draw
 // Draws it. Sets its own descriptor heap, root signature and pipeline: the caller sets its own again. False: nothing was drawn
+void Note(uint32_t picture, bool drawn); // whether a world that is drawn got it: one that didn't flickers, the log says so
+struct Count { uint32_t lit = 0, unlit = 0, cars = 0; }; // worlds so far, and the cars whose lamps the last one had
+Count Counted();
 bool Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
 }

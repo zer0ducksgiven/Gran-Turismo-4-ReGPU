@@ -430,6 +430,21 @@ weeks, the Sunday Cup presets, the real-time 24-hour clock, and the grip formula
 7. **Lamp posts.** The author's catalogue of 11 kinds (`game/lamps.json`) says where on the disc each model is, so it is cut from the
    player's own courses. No layout has any placed yet; the format is supported so that they can be added as data.
 
+**One picture, one light.** With the frame rate uncapped the game's thread can be dozens of pictures ahead of the renderer, a
+frame can end in the middle of a picture, or hold two, and GT4 takes turns with two Z buffers. A picture drawn with anything
+but its own data is a flash of daylight, or is lit through the wrong depths. So:
+
+- A picture's camera, its depth mapping (from the projection, exact) and its lamps are kept under its number until it is drawn.
+- The renderer finds the target and the Z buffer between that picture's own marks (`PlanEnvWorlds`), not from the whole frame.
+- A picture that has begun when a frame ends goes to the next frame whole (`TakeBegun` in [gs.cpp](../src/hal/gs.cpp)).
+- The log says when a picture misses its light, and `get_race_state` counts them (`weather.unlit`): it must stay 0. To look at every
+  picture shown, run with `GT4_REPLAY=1` and press F9: the last 4096 are written, small, as `seq_*.png`.
+
+**Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
+menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
+to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
+its two headlights stay two for as long as they are a pixel apart.
+
 Known traps: GT4 draws the ground without writing depth (the lighting pass redraws it into a copy); triple screen and VR
 have one camera per view; the lighting pass and frame interpolation turn the fast model path off.
 
