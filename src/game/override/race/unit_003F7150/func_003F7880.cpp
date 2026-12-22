@@ -1,6 +1,7 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 /* The run-up's speed limit of a rolling start: *out km/h for a car on autopilot before the line, until three seconds before it.
  * GT4 port: Rygar Edition's start in two files has its own (src/game/runtime/rygar_start.c). */
+#include "grid_ext.h"
 #include "rygar.h"
 struct VE { short delta; short pad; int (*fn)(void *); };
 struct Q {
@@ -34,7 +35,7 @@ extern "C" int func_003F7880(Obj *o, int *out)
         if (e->fn(b + e->delta) != 0) {
             s = t[0x4E];
         } else {
-            s = *(unsigned char *)(q->f440 + (int)b + 0xF866);
+            s = *(unsigned char *)gt4_grid_slot(b, 0xF866, 1, q->f440); /* GT4 port: grid > 6 cars: xF866[] overflow */
         }
         if (s == 0) return 0;
     }
