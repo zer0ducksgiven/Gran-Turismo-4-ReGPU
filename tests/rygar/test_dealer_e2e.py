@@ -47,9 +47,9 @@ class Page(Game):
         return [car["Name"] for _, car in self.cards()]
 
     def number(self):
-        """N cars, or n of N cars."""
-        n = [int(x) for x in re.findall(r"\d+", self.s.words("Count")[0])]
-        return n[0], n[-1]
+        """The cars shown and all there are."""
+        n = re.search(r"dealer: (\d+) of (\d+) cars", self.s.logged("dealer: ")[-1])
+        return int(n[1]), int(n[2])
 
     def keys(self, *buttons, settle=0.15):
         for b in buttons:
@@ -76,22 +76,40 @@ class Page(Game):
         if s.page(s.ui()) == "GetCarRoot":
             s.press("cross", settle=0.8)
 
+    PLACES = {"Country": (0, 0), "Maker": (1, 0), "Train": (2, 0), "Least": (0, 1), "Most": (1, 1), "Sort": (2, 1)}
+
     def menu(self):
         """The filter the cursor is on."""
         ui = self.s.ui()
-        x = [w for w in ui["widgets"] if w.get("focused") and w.get("visible")][-1]["x"]
-        menus = {name: w["x"] for name, w in self.widgets(ui).items() if name in ("Country", "Maker", "Train", "Sort")}
-        return max((at, name) for name, at in menus.items() if at <= x + 1)[1]
+        at = [w for w in ui["widgets"] if w.get("focused") and w.get("visible")][-1]
+        menus = {name: w for name, w in self.widgets(ui).items() if name in self.PLACES}
+        return next(name for name, w in menus.items() if w["x"] <= at["x"] + 1 < w["x"] + w["w"] and w["y"] <= at["y"] + 1 < w["y"] + w["h"])
+
+    def go(self, menu):
+        """From one filter to another."""
+        (x, y), (to, row) = self.PLACES[self.menu()], self.PLACES[menu]
+        self.keys(*["down" if row > y else "up"] * abs(row - y), *["right" if to > x else "left"] * abs(to - x), settle=0.3)
+        self.assertEqual(self.menu(), menu)
 
     def choose(self, menu, down):
-        """An entry of a filter: the cursor goes up from the list's top to the first filter."""
-        order = ["Country", "Maker", "Train", "Sort"]
-        self.assertEqual(self.menu(), "Country")
-        self.keys(*["right"] * order.index(menu), "cross", settle=0.35)
+        """An entry of a list, so many down (or up) from the one it is on."""
+        self.go(menu)
+        self.keys("cross", settle=0.35)
         self.keys(*(["down"] * down if down > 0 else ["up"] * -down))
         self.keys("cross", settle=0.6)
-        self.keys(*["left"] * order.index(menu), settle=0.25)
 
+    KEYS = {**{d: ((int(d) - 1) % 3, (int(d) - 1) // 3) for d in "123456789"}, "0": (3, 1)}
+
+    def type(self, menu, digits, delete=0):
+        """A price typed on the game's own keyboard, whose cursor begins on the 5."""
+        self.go(menu)
+        self.keys("cross", settle=0.35)
+        self.keys(*["square"] * delete)
+        x, y = 1, 1
+        for d in digits:
+            to, row = self.KEYS[d]
+            self.keys(*["down" if row > y else "up"] * abs(row - y), *["right" if to > x else "left"] * abs(to - x), "cross")
+            x, y = to, row
 
 class TestSameCars(Page):
     """The one page has the three lots' cars, each as GT4's own page has it."""
@@ -166,7 +184,8 @@ class TestDealer(Page):
         self.choose("Sort", -1)
         self.assertEqual(self.names(), first)
         # the maker's list is long: its last entry is reached and drawn on the screen
-        self.keys("right", "cross", *["down"] * 40, settle=0.12)
+        self.go("Maker")
+        self.keys("cross", *["down"] * 40, settle=0.12)
         s.look(0.4)
         s.screenshot("maker_menu")
         focused = [w for w in s.ui()["widgets"] if w.get("focused") and w.get("visible")][-1]
@@ -203,6 +222,95 @@ class TestDealer(Page):
         s.wait_page("UsedCarRoot")
         s.look(0.6)
         self.assertEqual(self.at(), self.names()[0])
+
+
+class TestPrices(Page):
+    """The least and the most a car may cost, typed on GT4's own keyboard."""
+
+    def prices(self):
+        return [int(re.sub(r"\D", "", car["Price"])) for _, car in self.cards()]
+
+    def line(self, menu):
+        return self.s.words("value", menu)
+
+    def test_typed(self):
+        s = self.s
+        self.lot()
+        everything = self.number()[1]
+        self.assertEqual((self.line("Least"), self.line("Most")), (["Any"], ["Any"]))
+        self.keys("up", settle=0.4)
+        self.assertEqual(self.menu(), "Least")  # over the left column
+        s.press("down", settle=0.4)
+        self.keys("right", "up", settle=0.4)
+        self.assertEqual(self.menu(), "Sort")  # over the right one
+        # typed, one digit too many taken back, done with triangle
+        self.type("Least", "120003")
+        self.assertEqual(self.line("Least"), ["120,003_"])
+        s.look(0.3)
+        s.screenshot("keyboard")
+        self.assertEqual(self.number(), (everything, everything))  # (not before it is done)
+        self.keys("square")
+        self.assertEqual(self.line("Least"), ["12,000_"])
+        self.keys("triangle", settle=0.8)
+        self.assertEqual((s.page(s.ui()), self.line("Least"), self.menu()), ("UsedCarRoot", ["12,000"], "Least"))
+        dear = self.number()[0]
+        self.assertTrue(0 < dear < everything)
+        self.assertGreaterEqual(min(self.prices()), 12000)
+        # the other end, done with Start; then both hold
+        self.type("Most", "30000")
+        self.keys("start", settle=0.8)
+        self.assertEqual((self.line("Least"), self.line("Most")), (["12,000"], ["30,000"]))
+        some = self.number()[0]
+        self.assertTrue(0 < some < dear)
+        self.choose("Sort", 1)
+        self.assertLessEqual(max(self.prices()), 30000)
+        self.assertGreaterEqual(min(self.prices()), 12000)
+        self.choose("Sort", -1)
+        s.screenshot("both")
+        # a look at one and back: still so
+        s.press("down", settle=0.4)
+        self.assertIsNotNone(self.at())
+        s.press("cross", settle=1.0)
+        s.wait_page("BuyCarRoot", focus="Buy", timeout=20)
+        s.press("triangle", settle=1.0)
+        s.wait_page("UsedCarRoot", timeout=20)
+        s.look(0.6)
+        self.assertEqual((self.number()[0], self.line("Least"), self.line("Most")), (some, ["12,000"], ["30,000"]))
+        # a most below the least: that one goes; the keyboard's own return key
+        while self.at():
+            self.keys("up", settle=0.3)
+        self.type("Most", "5000", delete=5)
+        self.keys("down", "cross", settle=0.6)
+        self.assertEqual((self.line("Least"), self.line("Most")), (["Any"], ["5,000"]))
+        self.assertLessEqual(max(self.prices()), 5000)
+        # nothing so cheap: it is said, and the page still works
+        self.type("Most", "1", delete=4)
+        self.keys("triangle", settle=0.8)
+        self.assertEqual((self.number()[0], self.names()), (0, []))
+        self.assertEqual(s.words("Empty"), ["No car matches these filters."])
+        s.press("down", settle=0.3)
+        self.type("Most", "", delete=1)
+        self.keys("triangle", settle=0.8)
+        self.assertEqual((self.number(), self.line("Most")), ((everything, everything), ["Any"]))
+
+
+class TestCursor(Page):
+    """The cursor's arrow is on the paint at the left of its car's card, in both columns, and a card's car is soon there."""
+
+    def test_it(self):
+        s = self.s
+        self.lot()
+        s.look(1)
+        for button in ("left", "right"):
+            s.press(button, settle=0.8)
+            card = next(w for w in s.ui()["widgets"] if w["text"] == s.focus(s.ui()))
+            s.screenshot(button)
+            self.assertEqual(card["x"], {"left": 22, "right": 317}[button] + 16)  # (its tip is at the left of what has it)
+        self.assertEqual(self.menu_after_up(), "Sort")
+
+    def menu_after_up(self):
+        self.keys("up", settle=0.4)
+        return self.menu()
 
 
 class TestEveryWay(Page):
@@ -260,7 +368,7 @@ class TestEventPage(Page):
         s.press("cross", settle=1.0)
         s.wait_page("UsedCarRoot")
         s.look(0.6)
-        self.assertEqual(s.words("Event"), ["Cars for " + title])
+        self.assertEqual(s.words("Event"), ["For " + title])
         shown, everything = self.number()
         self.assertTrue(0 < shown < everything)
         self.assertEqual({car["Spec0"] for _, car in self.cards()}, {"MR"})

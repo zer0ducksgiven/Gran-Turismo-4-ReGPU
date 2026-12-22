@@ -523,6 +523,23 @@ static void Dealer()
     CHECK(shown() == "a f d g c h ");
     l.SortBy(99);
     CHECK(l.Sorting() == List::kOldest);
+    // the prices, both of them in it
+    l.Reset(), fill(), l.SetPrice(List::kLeast, 300), l.Refresh();
+    CHECK(l.Filtered() && l.Shown() == 7 && at() == "b" && l.Options(List::kCountry) == std::vector<std::string>({ "FR", "JP", "US" }));
+    l.SetPrice(List::kMost, 600), l.Refresh();
+    CHECK(shown() == "b h c g - - " && l.Price(List::kLeast) == 300 && l.Price(List::kMost) == 600);
+    l.Choose(List::kMaker, "nissan"), l.SetPrice(List::kMost, 400), l.Refresh(); // no Nissan is that cheap: any maker again
+    CHECK(shown() == "b h - - - - " && l.Chosen(List::kMaker).empty());
+    l.SetPrice(List::kMost, 200), l.Refresh(); // under the least one: that one goes
+    CHECK(shown() == "e i - - - - " && l.Price(List::kLeast) == 0 && l.Price(List::kMost) == 200);
+    l.SetPrice(List::kLeast, 900), l.Refresh();
+    CHECK(shown() == "a - - - - - " && l.Price(List::kMost) == 0);
+    l.SetPrice(List::kLeast, 0), l.Choose(List::kMaker, "ford"), l.SetPrice(List::kLeast, 9000), l.Refresh(); // dearer than any: the choice waits
+    CHECK(l.Shown() == 0 && l.Chosen(List::kMaker) == "ford" && l.Options(List::kMaker) == std::vector<std::string>({ "ford" }) && l.CardAt() == -1);
+    l.SetPrice(List::kLeast, 0), l.Refresh();
+    CHECK(shown() == "d - - - - - ");
+    l.Reset(), l.SetPrice(List::kMost, 100), l.Reset(), l.Refresh();
+    CHECK(l.Shown() == 9 && !l.Filtered());
     // back from a car's page: the list and the cursor as they were, also where it is sold now
     l.Reset(), fill(), l.Choose(List::kTrain, "FF"), l.Refresh();
     CHECK(shown() == "i b h a - - ");

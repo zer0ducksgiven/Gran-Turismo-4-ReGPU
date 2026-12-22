@@ -21,6 +21,7 @@ public:
     };
     static constexpr int kCards = 6, kRows = kCards / 2, kFilters = 3;
     enum Filter { kCountry, kMaker, kTrain };
+    enum Bound { kLeast, kMost }; // the prices
     enum Sort { kCheap, kDear, kPowerful, kWeak, kNewest, kOldest, kSorts };
 
     void Clear() { cars_.clear(), shown_.clear(), best_ = -1; }
@@ -29,15 +30,17 @@ public:
     {
         for (std::string& c : chosen_)
             c.clear();
+        price_[kLeast] = price_[kMost] = 0;
         sort_ = kCheap, top_ = at_ = 0, selected_.clear();
     }
     // the cars as filtered and sorted now; the cursor stays on its car, or near its place when that one is gone
     void Refresh()
     {
-        for (int i = 1; i <= kFilters; i++) // a choice no car is left for goes, the newest one last
+        const bool any = std::any_of(cars_.begin(), cars_.end(), [&](const Car& c) { return c.fits && Affordable(c); }); // (prices no car has: the choices wait)
+        for (int i = 1; any && i <= kFilters; i++) // a choice no car is left for goes, the newest one last
         {
             const int f = (newest_ + i) % kFilters;
-            if (const std::vector<std::string> all = Options(Filter(f)); !chosen_[f].empty() && std::find(all.begin(), all.end(), chosen_[f]) == all.end())
+            if (!chosen_[f].empty() && std::none_of(cars_.begin(), cars_.end(), [&](const Car& c) { return Passes(c, -1); }))
                 chosen_[f].clear();
         }
         shown_.clear();
@@ -71,23 +74,33 @@ public:
                 at_ = int(i);
         Place();
     }
-    // what a filter offers: values of the cars the other filters let through, sorted
+    // what a filter offers: values of the cars the other filters let through, and its own choice, sorted
     std::vector<std::string> Options(Filter f) const
     {
         std::set<std::string> all;
         for (const Car& c : cars_)
             if (Passes(c, f))
                 all.insert(Of(c, f));
+        if (!chosen_[f].empty())
+            all.insert(chosen_[f]);
         return { all.begin(), all.end() };
     }
     const std::string& Chosen(Filter f) const { return chosen_[f]; } // "": all
     void Choose(Filter f, const std::string& value) { chosen_[f] = value, newest_ = f, top_ = at_ = 0, selected_.clear(); }
+    int Price(Bound b) const { return price_[b]; } // 0: any
+    // The one set now stays: the other one goes when no price is left between them
+    void SetPrice(Bound b, int price)
+    {
+        price_[b] = std::max(price, 0), top_ = at_ = 0, selected_.clear();
+        if (price_[kLeast] && price_[kMost] && price_[kLeast] > price_[kMost])
+            price_[b == kLeast ? kMost : kLeast] = 0;
+    }
     Sort Sorting() const { return sort_; }
     void SortBy(int s) { sort_ = Sort(std::clamp(s, 0, kSorts - 1)), top_ = at_ = 0, selected_.clear(); }
 
     int Shown() const { return int(shown_.size()); }
     int All() const { return int(cars_.size()); }
-    bool Filtered() const { return std::any_of(chosen_, chosen_ + kFilters, [](const std::string& c) { return !c.empty(); }); }
+    bool Filtered() const { return price_[kLeast] || price_[kMost] || std::any_of(chosen_, chosen_ + kFilters, [](const std::string& c) { return !c.empty(); }); }
     // The cards are a ring of rows: a row scrolled away becomes the one that comes in, the others keep their cars.
     int CarOf(int card) const // the car (its place in Add's order) a card has; -1: none
     {
@@ -133,12 +146,13 @@ public:
 
 private:
     static const std::string& Of(const Car& c, int f) { return f == kCountry ? c.country : f == kMaker ? c.maker : c.train; }
+    bool Affordable(const Car& c) const { return c.price >= price_[kLeast] && (!price_[kMost] || c.price <= price_[kMost]); }
     bool Passes(const Car& c, int but) const
     {
         for (int f = 0; f < kFilters; f++)
             if (f != but && !chosen_[f].empty() && Of(c, f) != chosen_[f])
                 return false;
-        return c.fits;
+        return c.fits && Affordable(c);
     }
     void Place() // the rows shown have the cursor's in them
     {
@@ -153,6 +167,6 @@ private:
     std::vector<int> shown_;
     std::string chosen_[kFilters], selected_;
     Sort sort_ = kCheap;
-    int newest_ = 0, top_ = 0, at_ = 0, best_ = -1;
+    int newest_ = 0, price_[2] = {}, top_ = 0, at_ = 0, best_ = -1;
 };
 }

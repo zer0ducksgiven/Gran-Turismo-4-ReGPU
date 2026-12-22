@@ -107,7 +107,7 @@ class TestSettings(Options):
         s.wait_page("OptionRoot")
         self.leave()
         s.open_map_icon("UsedCarUSA", "UsedCarRoot")
-        self.assertTrue(s.words("Count"), "the dealer stays as it was until the next start")  # (then: test_dealer_e2e.py TestDealerOff)
+        self.assertTrue(s.words("CountryLabel"), "the dealer stays as it was until the next start")  # (then: test_dealer_e2e.py TestDealerOff)
         s.back_to_map()
         self.sunday_cup()
         self.assertIn("penalties 0 s, disqualification 8.0 g", s.logged("rygar: am_sunday_0001:")[-1])

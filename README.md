@@ -253,8 +253,8 @@ Z-tune on or off, and with Spec II's content. Its heart is time and weather that
 - **Rules:** time penalties for contact, walls, cones and cutting the track with all four wheels, with the reason on the
   screen. A very hard impact disqualifies you.
 - **Economy:** the top three are paid more and the others nothing. Beginner races use no fuel and no tyres.
-- **Used car dealer:** all used cars on one page, with filters and sorting. An event's page has **Buy Used**, which shows
-  the cars that may enter it.
+- **Used car dealer:** all used cars on one page, with sorting and filters: country, maker, drivetrain,
+  and a minimum and a maximum price. An event's page has **Buy Used**, which shows the cars that may enter it.
 - **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, each with its own car, medal times,
   cups and prizes. It has its own place on the World Map. 25 circuits are open; the other 24 follow once their times are
   set.

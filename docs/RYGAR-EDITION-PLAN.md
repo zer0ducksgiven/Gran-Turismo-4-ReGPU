@@ -378,7 +378,15 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
 ### 5.7 Used car dealer (L)
 
 - All three lots in one list, each lot's cars, colours and prices exactly as GT4 or Z-tune made them.
-- Filters: country, maker, drivetrain. Sort: price, power, year, both ways.
+- Filters, in two rows of three: country, maker, drivetrain, the least and the most price, and the order: price, power, year,
+  both ways. A new choice that leaves no car for an older one takes that one's place.
+- **The prices are typed** on GT4's own on-screen keyboard, which any page can open (`context.openOSKeyboard`). It is made for
+  words: four characters a key, digits on the third page. `gt4_keyboard_numbers`
+  ([number_keyboard.c](../src/game/runtime/number_keyboard.c)) gives it number keys and a line of help for the one time a page
+  needs a number, and the port's `func_00250FC0` returns the pad's last buttons again, without which that keyboard never
+  heard the pad.
+- The cursor's arrow is on the paint of its car's card, in both columns. A car is there 0.3 s after its card has come in: GT4
+  fades a car in over two seconds, which is made for a page with one.
 - Marks: owned, sold out, best power-to-weight for the price. Pictures in the car's real colour.
 - **Buy Used** on the event page opens it with only cars that may enter, and returns to the event page afterwards.
 - Car pictures: the PS2 mod needed 2,417 prepared pictures. Here the cards show the cars themselves, live in 3D in their own

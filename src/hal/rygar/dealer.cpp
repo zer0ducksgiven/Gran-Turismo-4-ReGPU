@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "hal/game_abi.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_mesh.h"
 #include "hal/modules.h"
@@ -18,19 +19,27 @@
 #include "hal/vspec.h"
 #include "host/log.h"
 
+extern "C" void GT4_GAME_ABI gt4_keyboard_numbers(const char* help); // runtime/number_keyboard.c
+
 namespace
 {
 using namespace hal::script;
 using namespace hal::rygar;
 
 constexpr int kTop = 128, kCardW = 288, kCardH = 98, kStep = 101, kColumn[2] = { 22, 317 }, kBarH = 2 * kStep + kCardH;
+constexpr int kAim = 16; // the cursor's tip is at the left of what has it: a card begins this much in, so that the arrow is on its paint
 struct Menu
 {
     const char* name;
-    int x, w;
+    int x, y;
     const char* text;
 };
-constexpr Menu kMenus[] = { { "Country", 22, 140, "dealer.country" }, { "Maker", 168, 160, "dealer.maker" }, { "Train", 334, 110, "dealer.train" }, { "Sort", 450, 168, "dealer.sort" } };
+constexpr int kMenuW = 192, kMenuX[3] = { 22, 224, 426 }, kMenuY[2] = { 61, 101 }; // two rows of three
+constexpr Menu kMenus[] = { { "Country", kMenuX[0], kMenuY[0], "dealer.country" }, { "Maker", kMenuX[1], kMenuY[0], "dealer.maker" },
+    { "Train", kMenuX[2], kMenuY[0], "dealer.train" }, { "Sort", kMenuX[2], kMenuY[1], "dealer.sort" } };
+// the prices: typed on GT4's own keyboard, at most kDigits digits
+constexpr Menu kPrices[] = { { "Least", kMenuX[0], kMenuY[1], "dealer.least" }, { "Most", kMenuX[1], kMenuY[1], "dealer.most" } };
+constexpr size_t kDigits = 7;
 constexpr const char* kSorts[DealerList::kSorts] = { "sort.cheap", "sort.dear", "sort.powerful", "sort.weak", "sort.newest", "sort.oldest" };
 
 struct State
@@ -41,6 +50,8 @@ struct State
     std::string event, race; // the event it is open for: its name and its race's code; "": none
     enum { kNo, kGo, kOpen, kBack } from = kNo; // Buy Used was pressed; the page is open for it; it is left again
     std::string open;        // the number of the car whose own page is open
+    int typing = -1;         // the price that is being typed, its digits so far
+    std::string typed;
 } g;
 
 std::string Mark(const char* name, const std::string& rect, const char* picture)
@@ -57,31 +68,46 @@ std::string Badge(const char* name, const char* word, const std::string& colour,
 std::string Card(int c, const std::string& face)
 {
     const std::string ink = Rgba(40, 40, 44, 255);
+    const auto at = [](int x) { return N(x - kAim) + " "; };
     Lines in{
-        Plain("bg", "0 0 " + N(kCardW) + " " + N(kCardH), Rgba(255, 255, 255, 84)),
-        Plain("lit", "0 0 " + N(kCardW) + " " + N(kCardH), Rgba(255, 255, 255, 120), "visible_condition digit {2}\nvisible_compare digit {2}\n"),
-        Node("ColorChipFace", Box("chip", "0 0 9 " + N(kCardH), "image_path0 string {\"image/arcade/car/chip_metalic.png\"}\nimage_path1 string {\"image/arcade/car/chip_solid.png\"}\n")),
+        Plain("bg", at(0) + "0 " + N(kCardW) + " " + N(kCardH), Rgba(255, 255, 255, 84)),
+        Plain("lit", at(0) + "0 " + N(kCardW) + " " + N(kCardH), Rgba(255, 255, 255, 120), "visible_condition digit {2}\nvisible_compare digit {2}\n"),
+        Node("ColorChipFace", Box("chip", at(0) + "0 9 " + N(kCardH), "image_path0 string {\"image/arcade/car/chip_metalic.png\"}\nimage_path1 string {\"image/arcade/car/chip_solid.png\"}\n")),
         face,
-        Words("Name", "16 5 178 20", Rgba(110, 0, 0, 255), "hb_24", "3", "0.72", "skew vector {-12 0}\n"),
-        Words("Price", "200 5 82 20", Rgba(0, 0, 0, 255), "hb_24", "5", "0.72"),
+        Words("Name", at(16) + "5 178 20", Rgba(110, 0, 0, 255), "hb_24", "3", "0.72", "skew vector {-12 0}\n"),
+        Words("Price", at(200) + "5 82 20", Rgba(0, 0, 0, 255), "hb_24", "5", "0.72"),
     };
     for (int i = 0; i < 4; i++)
-        in.push_back(Words(("Spec" + N(i)).c_str(), "158 " + N(30 + i * 16) + " 104 16", ink, "hm_16", "3", "0.8"));
-    in.push_back(Mark("Best", "14 26 24 24", "best"));
-    in.push_back(Mark("Owned", "260 74 22 22", "owned"));
-    in.push_back(Badge("Rare", "RARE", Rgba(150, 20, 20, 255), 14));
-    in.push_back(Badge("Tuned", "TUNED", Rgba(230, 120, 0, 255), 67));
-    in.push_back(Words("SoldOut", "14 40 136 40", Rgba(230, 134, 0, 255), "hb_24", "4", "1", "visible digit {0}\nrotate digit {-12}\nshadow digit {2}\nshadow_color RGBA {0 0 0 191}\nkey string {\"SOLDOUT\"}\n"));
-    return Node("Composite", Box(("Card" + N(c)).c_str(), N(kColumn[c % 2]) + " " + N(kTop + c / 2 * kStep) + " " + N(kCardW) + " " + N(kCardH),
-        "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {4}\n" + Children(in)));
+        in.push_back(Words(("Spec" + N(i)).c_str(), at(158) + N(30 + i * 16) + " 104 16", ink, "hm_16", "3", "0.8"));
+    in.push_back(Mark("Best", at(14) + "26 24 24", "best"));
+    in.push_back(Mark("Owned", at(260) + "74 22 22", "owned"));
+    in.push_back(Badge("Rare", "RARE", Rgba(150, 20, 20, 255), 14 - kAim));
+    in.push_back(Badge("Tuned", "TUNED", Rgba(230, 120, 0, 255), 67 - kAim));
+    in.push_back(Words("SoldOut", at(14) + "40 136 40", Rgba(230, 134, 0, 255), "hb_24", "4", "1", "visible digit {0}\nrotate digit {-12}\nshadow digit {2}\nshadow_color RGBA {0 0 0 191}\nkey string {\"SOLDOUT\"}\n"));
+    return Node("Composite", Box(("Card" + N(c)).c_str(), N(kColumn[c % 2] + kAim) + " " + N(kTop + c / 2 * kStep) + " " + N(kCardW - kAim) + " " + N(kCardH),
+        "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {0}\n" + Children(in)));
+}
+// a line to type in, as GT4's own pages have them
+std::string Field(const Menu& m)
+{
+    const auto frame = [&](const char* name, const std::string& when, const std::string& of) {
+        std::string pictures;
+        const char* const corners[] = { "tl", "bl", "t", "b", "tr", "br" };
+        for (int i = 0; i < 6; i++)
+            pictures += std::string(corners[i]) + "_image_path string {\"image/DesignWork/inptxt_" + of + N(i + 1) + ".png\"}\n";
+        return Node("FrameImageFace", Box(name, "0 0 " + N(kMenuW) + " 24", when + pictures + "frame_width digit {12}\nframe_height digit {12}\n"));
+    };
+    return Node("Composite", Box(m.name, Rect(m.x, m.y, kMenuW, 24), "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {3}\ntooltip_key string {\"" + std::string(Say("dealer.tip.price")) + "\"}\n" + Children({
+        frame("bg", "visible_compare digit {2}\n", ""), frame("bgf", "visible_condition digit {2}\nvisible_compare digit {2}\n", "o"),
+        Words("value", "11 1 " + N(kMenuW - 20) + " 24", Rgba(0, 0, 0, 255), "hm_16", "3", "0.875") })));
 }
 std::string MenuItem(const Menu& m)
 {
-    return Node("Composite", Box((std::string(m.name) + "Item").c_str(), "0 0 " + N(m.w) + " 24", Children({
-        Plain("bgf", "-1 0 " + N(m.w + 1) + " 24", Rgba(184, 132, 46, 222), "visible_condition digit {2}\nvisible_compare digit {2}\n"),
-        Plain("bgi", "-1 0 " + N(m.w + 1) + " 24", Rgba(128, 128, 128, 222), "visible_condition digit {8}\nvisible_compare digit {8}\n"),
+    return Node("Composite", Box((std::string(m.name) + "Item").c_str(), "0 0 " + N(kMenuW) + " 24", Children({
+        Plain("bgf", "-1 0 " + N(kMenuW + 1) + " 24", Rgba(184, 132, 46, 222), "visible_condition digit {2}\nvisible_compare digit {2}\n"),
+        Plain("bgi", "-1 0 " + N(kMenuW + 1) + " 24", Rgba(128, 128, 128, 222), "visible_condition digit {8}\nvisible_compare digit {8}\n"),
         Node("ImageFace", Box("dot", "4 10 4 4", "visible_condition digit {1}\nvisible_compare digit {1}\ncolor [1] {\nRGBA {71 71 80 255}\n}\nimage_path string {\"image/system/dot.png\"}\n")),
-        Words("label", "10 1 " + N(m.w - 13) + " 24", Rgba(0, 0, 0, 255), "hm_16", "3", "0.875") })));
+        Words("label", "10 1 " + N(kMenuW - 32) + " 24", Rgba(0, 0, 0, 255), "hm_16", "3", "0.875") })));
 }
 
 // The page's script. DEALER("x") is what DealerText gives for x.
@@ -183,7 +209,7 @@ const char kList[] = R"~(
     if (but != "Maker") { rygarFill(context, "Maker"); }
     if (but != "Train") { rygarFill(context, "Train"); }
     if (but != "Sort") { rygarFill(context, "Sort"); }
-    UsedCarRoot::Count.text = DEALER("count");
+    rygarPrices(context);
     UsedCarRoot::Event.text = DEALER("event|line");
     UsedCarRoot::Event.adjustScale();
     UsedCarRoot::Empty.text = DEALER("empty");
@@ -212,6 +238,34 @@ const char kFill[] = R"~(
     menu.applyAppend(context);
     menu.setIndex(context, DEALER("chosen|" + name).toInt());
 )~";
+// the prices as they are, or as far as they are typed
+const char kPriceTexts[] = R"~(
+    UsedCarRoot::Filters::Least["value"].text = DEALER("price|0");
+    UsedCarRoot::Filters::Least["value"].adjustScale();
+    UsedCarRoot::Filters::Most["value"].text = DEALER("price|1");
+    UsedCarRoot::Filters::Most["value"].adjustScale();
+)~";
+const char kPriceOpen[] = R"~(
+    main::sound.play("ok");
+    DEALER("type|WHICH|open");
+    UsedCarRoot::rygarPrices(context);
+    context.openOSKeyboard(PLACE);
+    return 2;
+)~";
+// a digit, a delete or a return; any other key: what is typed is taken, and the key does what it does
+const char kPriceKeys[] = R"~(
+    did = DEALER("type|WHICH|" + event.keysym);
+    if (did == "") { return 0; }
+    if (did == "typed") { UsedCarRoot::rygarPrices(context); return 2; }
+    context.closeOSKeyboard();
+    UsedCarRoot::rygarList(context, "");
+    if (did == "left") { return 0; }
+    return 2;
+)~";
+const char kPriceLeft[] = R"~(
+    if (DEALER("type|WHICH|leave") != "") { context.closeOSKeyboard(); UsedCarRoot::rygarList(context, ""); }
+)~";
+// (a car GT4 loads fades in over two seconds, its pages have one: here in a fifth of one)
 const char kShow[] = R"~(
     c = 0;
     while (c < 6) {
@@ -225,6 +279,7 @@ const char kShow[] = R"~(
                 cg = UsedCarRoot::rygarCars[i];
                 face = card["CarFace"];
                 face.car_garage = cg;
+                if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 0.2; }
                 rygarTurn(face, 0);
                 card["chip"].setData(cg);
                 card["Name"].text = cg.short_name;
@@ -286,7 +341,10 @@ const char kKeys[] = R"~(
     to = DEALER("key|" + k);
     if (to == "") { return 2; }
     main::sound.play("cursor");
-    if (to == "filters") { UsedCarRoot.setFocus(UsedCarRoot::Filters::Country); return 2; }
+    if (to == "filters") {
+        if (w.name == "Card" + (w.name.substr(4).toInt() / 2 * 2)) { UsedCarRoot.setFocus(UsedCarRoot::Filters::Least); } else { UsedCarRoot.setFocus(UsedCarRoot::Filters::Sort); }
+        return 2;
+    }
     UsedCarRoot::rygarShow(context);
     if (DEALER("at") == w.name.substr(4)) {
         UsedCarRoot["Common"]["ToolTip"]["tip"].value = w.tooltip_key;
@@ -353,7 +411,7 @@ bool hal::rygar::DealerLayout(std::string& t)
     const size_t script = face.find("has_script digit {1}");
     if (script == face.npos)
         return false;
-    face.replace(script, 20, "geometry rectangle {14 28 140 70}");
+    face.replace(script, 20, "geometry rectangle {" + Rect(14 - kAim, 28, 140, 70) + "}");
     // nearer, and from a little above
     for (const auto& [was, now] : { std::pair<const char*, const char*>{ "view_angle digit {25}", "view_angle digit {13}" }, { "digit {0.98}", "digit {2.4}" }, { "digit {-3}", "digit {-11.5}" } })
         if (const size_t k = face.find(was); k != face.npos)
@@ -364,14 +422,15 @@ bool hal::rygar::DealerLayout(std::string& t)
     Lines cards, menus, items;
     for (int c = 0; c < DealerList::kCards; c++)
         cards.push_back(Card(c, face));
-    for (const Menu& m : kMenus)
-        menus.push_back(Words((std::string(m.name) + "Label").c_str(), N(m.x + 2) + " 82 " + N(m.w) + " 14", Rgba(0, 0, 0, 255), "hm_16", "3", "0.75", {}, Say(m.text))),
-            menus.push_back(DropDown(m.name, m.x, 97, m.w, m.w)), items.push_back(MenuItem(m));
+    const auto label = [](const Menu& m) { return Words((std::string(m.name) + "Label").c_str(), Rect(m.x + 2, m.y - 13, kMenuW, 12), Rgba(0, 0, 0, 255), "hm_16", "3", "0.72", {}, Say(m.text)); };
+    for (const Menu& m : kPrices)
+        menus.push_back(label(m)), menus.push_back(Field(m));
+    for (int i = 3; i >= 0; i--) // (the lower row first: the upper one's lists open over it)
+        menus.push_back(label(kMenus[i])), menus.push_back(DropDown(kMenus[i].name, kMenus[i].x, kMenus[i].y, kMenuW, kMenuW)), items.push_back(MenuItem(kMenus[i]));
     Lines page{
         Node("ImageFace", Box("bg", "0 0 640 480", "image_path string {\"image/gtmode/usedcar/used_bg.png\"}\n")),
         Shade("bg0", "0 400 640 80", { Rgba(0, 0, 0, 0), Rgba(0, 0, 0, 0), Rgba(0, 0, 0, 255), Rgba(0, 0, 0, 255) }),
-        Words("Count", "22 50 200 28", Rgba(255, 255, 255, 255), "hb_24", "3", "0.85", "shadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n"),
-        Words("Event", "226 50 392 28", Rgba(255, 190, 80, 255), "hb_24", "5", "0.85", "shadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n"),
+        Words("Event", Rect(kMenuX[2] + 52, kMenuY[1] - 17, kMenuW - 54, 20), Rgba(255, 176, 48, 255), "hb_24", "5", "0.6", "shadow digit {1.2}\nshadow_color RGBA {0 0 0 220}\n"),
         Words("Empty", "60 230 520 60", Rgba(0, 0, 0, 255), "hm_16", "4", "1", "multiline digit {1}\n"),
         Node("Composite", Box("Cards", "0 0 640 480", "has_script digit {1}\n" + Children(cards))),
         Node("Composite", Box("Bar", "612 " + N(kTop) + " 6 " + N(kBarH), Children({ Plain("bg", "0 0 6 " + N(kBarH), Rgba(0, 0, 0, 89), "round digit {4}\n"),
@@ -381,7 +440,8 @@ bool hal::rygar::DealerLayout(std::string& t)
         // GT4's own list, which its script names: never seen
         Node("ScrollBox", Box("ScrollBox", "0 0 1 1", "visible digit {0}\n" + Children({ Node("SelectBox", Box("SelectBox", "0 0 1 1", "has_script digit {1}\n")) }))),
     };
-    const Lines head = Head(); // (GT4's own shades)
+    Lines head = Head();
+    head.resize(2); // (GT4's own shades, without the band)
     page.insert(page.begin() + 1, head.begin(), head.end());
     t.replace(at, end - at, "RootWindow {\nname string {\"UsedCarRoot\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"MAP\"}\n}\n");
     return true;
@@ -413,7 +473,7 @@ bool hal::rygar::DealerScript(std::string& d)
     open.replace(open.find("METERWEEK"), 9, meter);
     const auto P = { "GTmodeProject", "UsedCarRoot" };
     const Lines page{ FunctionText("rygarOpen", { "context" }, open.c_str()), FunctionText("rygarList", { "context", "but" }, Asking(kList).c_str()),
-        FunctionText("rygarFill", { "context", "name" }, Asking(kFill).c_str()), FunctionText("rygarShow", { "context" }, Asking(kShow).c_str()),
+        FunctionText("rygarPrices", { "context" }, Asking(kPriceTexts).c_str()), FunctionText("rygarFill", { "context", "name" }, Asking(kFill).c_str()), FunctionText("rygarShow", { "context" }, Asking(kShow).c_str()),
         FunctionText("rygarTurn", { "face", "on" }, kTurn), FunctionText("rygarCursor", { "context" }, Asking(kCursor).c_str()), FunctionText("rygarClose", { "context" }, Asking(kClose).c_str()) };
     if (!InsertText(now, "onInitialize", "usedcar/", 0, { { "context", 0 } }, "return UsedCarRoot::rygarOpen(context);") ||
         !InsertText(now, "onFinalize", "ScrollBox|UsedCarModule", 0, { { "context", 0 } }, "UsedCarRoot::rygarClose(context);") ||
@@ -436,8 +496,64 @@ bool hal::rygar::DealerScript(std::string& d)
         if (!AddFunctions(now, { "GTmodeProject", "UsedCarRoot", "Filters", m.name }, { FunctionText("onValueChanged", { "context", "index" },
                 Asking("DEALER(\"choose|" + std::string(m.name) + "|\" + index); UsedCarRoot::rygarList(context, \"" + m.name + "\");").c_str()) }, true, next))
             return false;
+    for (int b = 0; b < 2; b++)
+    {
+        const Menu& m = kPrices[b];
+        const auto of = [&](std::string text) {
+            for (const auto& [word, is] : { std::pair<std::string, std::string>{ "WHICH", N(b) }, { "PLACE", N(m.x) + ", " + N(m.y) + ", " + N(kMenuW) + ", 24" } })
+                if (const size_t k = text.find(word); k != text.npos)
+                    text.replace(k, word.size(), is);
+            return Asking(text);
+        };
+        if (!AddFunctions(now, { "GTmodeProject", "UsedCarRoot", "Filters", m.name }, { FunctionText("onActivate", { "context", "event" }, of(kPriceOpen).c_str()),
+                FunctionText("onKeyPress", { "context", "event" }, of(kPriceKeys).c_str()), FunctionText("onFocusLeave", { "context", "event" }, of(kPriceLeft).c_str()) }, true, next))
+            return false;
+    }
     d.swap(now);
     return true;
+}
+
+namespace
+{
+std::string Money(const std::string& digits) // 1,234,567
+{
+    std::string s = digits;
+    for (int i = int(s.size()) - 3; i > 0; i -= 3)
+        s.insert(size_t(i), ",");
+    return s;
+}
+// What the player does in a price's line (its script's kPriceKeys): "typed", "done", "left" when a key for something else
+// ended it, "" when it is none of the line's business
+std::string Type(int b, const std::string& what)
+{
+    enum { kDelete = 0xFF08, kReturn = 0xFF0D };
+    const auto begin = [&] {
+        if (g.typing != b)
+            g.typing = b, g.typed = g.list.Price(DealerList::Bound(b)) ? N(g.list.Price(DealerList::Bound(b))) : "";
+    };
+    if (what == "open")
+    {
+        begin();
+        gt4_keyboard_numbers(Say("dealer.keyboard"));
+        return "typed";
+    }
+    const int key = atoi(what.c_str());
+    if (key == kDelete || (key >= '0' && key <= '9'))
+    {
+        begin();
+        if (key == kDelete)
+            g.typed.resize(g.typed.size() - !g.typed.empty());
+        else if (g.typed.size() < kDigits && (key != '0' || !g.typed.empty()))
+            g.typed += char(key);
+        return "typed";
+    }
+    if (g.typing != b)
+        return "";
+    g.typing = -1;
+    gt4_keyboard_numbers(nullptr);
+    g.list.SetPrice(DealerList::Bound(b), atoi(g.typed.c_str()));
+    return key == kReturn ? "done" : "left";
+}
 }
 
 std::string hal::rygar::DealerText(const char* what)
@@ -466,14 +582,17 @@ std::string hal::rygar::DealerText(const char* what)
         if (g.from != State::kGo && !(back && g.from == State::kOpen))
             g.event.clear(), g.race.clear();
         g.from = g.race.empty() ? State::kNo : State::kOpen;
-        g.open.clear(), g.owned.clear(), l.Clear(), g.drawn.assign(DealerList::kCards, -2);
+        g.typing = -1, g.open.clear(), g.owned.clear(), l.Clear(), g.drawn.assign(DealerList::kCards, -2);
     }
     else if (q == "owned")
         g.owned.insert(w[1]);
     else if (q == "car")
         l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0, w[12] == "1", w[13] == "1" });
     else if (q == "refresh")
+    {
         l.Refresh();
+        Log("rygar: dealer: %d of %d cars", l.Shown(), l.All());
+    }
     else if (q == "options" || q == "option" || q == "value" || q == "chosen" || q == "choose")
     {
         const int m = menu(w[1]);
@@ -495,8 +614,16 @@ std::string hal::rygar::DealerText(const char* what)
         else
             l.Choose(DealerList::Filter(m), i < 1 || i > int(all.size()) ? "" : all[size_t(i) - 1]);
     }
-    else if (q == "count")
-        return l.Shown() == l.All() || !l.Shown() ? N(l.Shown()) + Say(l.Shown() == 1 ? "dealer.car" : "dealer.cars") : N(l.Shown()) + Say("dealer.of") + N(l.All()) + Say("dealer.cars");
+    else if (q == "price")
+    {
+        const int b = number(1) != 0;
+        if (g.typing == b)
+            return Money(g.typed) + "_";
+        const int price = l.Price(DealerList::Bound(b));
+        return price ? Money(N(price)) : Say("dealer.any");
+    }
+    else if (q == "type")
+        return Type(number(1) != 0, w[2]);
     else if (q == "empty")
         return l.Shown() ? "" : Say(!l.All() ? "dealer.none" : g.event.empty() ? "dealer.none.filter" : "dealer.none.event");
     else if (q == "card")
@@ -585,6 +712,10 @@ void hal::rygar::DealerFiles(const ReadVolume& read, std::vector<VolumeFile>& fi
             for (const Picture& p : Unpack(read(pack)))
                 if (p.name.find("/DesignWork/") != p.name.npos || p.name.find("/popup_item_button") != p.name.npos || p.name == "image/system/dot.png" || p.name == "image/gtmode/car/env_akasaka.png")
                     Put(lot, p), n++;
+    if (!lot.empty()) // (the frame of a line to type in)
+        for (const Picture& p : Unpack(read("projects/option/US/LANRoot.gpb")))
+            if (p.name.find("/DesignWork/inptxt_") != p.name.npos)
+                Put(lot, p), n++;
     for (const Icon& i : kIcons)
         if (!strcmp(i.name, "best") || !strcmp(i.name, "owned"))
             if (const mods::Image picture = mods::ReadImage(i.png, i.size); !picture.empty() && !lot.empty())

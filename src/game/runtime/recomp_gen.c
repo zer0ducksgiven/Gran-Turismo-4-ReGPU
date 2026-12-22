@@ -12387,7 +12387,7 @@ L_00232120:;
     f23 = *(int *)(sp + 48);
     s1 = *(int *)(sp + 8);
     a2 = v0;
-    v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3);
+    { extern void gt4_keyboard_opened(void *, int); const int kb = a0; v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3); gt4_keyboard_opened((void *)kb, v0); }
     return v0;
 L_002321A8:;
     s0 = *(int *)(sp + 0);
