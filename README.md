@@ -243,6 +243,30 @@ choose it on the Z-tune tab and the game reads these from it while it runs:
 - Circuit de la Comunitat Valenciana.
 - Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
 
+## Rygar Edition
+
+A mod by Rygar Nelson, version 1.3.3, rebuilt for this port and included in it. It is a mod of its own, not a part of Z-tune:
+the two work together, or each without the other. Its heart is time and weather that change while you race.
+
+**It is off until you turn it on:** the switch is on the launcher's **Mods** tab, and in the game under **Options**, **ReGPU**,
+**Rygar Edition**. Each part has a switch of its own.
+
+- **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
+  storms, snow and fog, a road that gets wet and dries, and less grip on it. It needs the native renderer, and a night
+  storm can halve the frame rate.
+- **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
+  and the open car and wagon cups roll off.
+- **Rules:** time penalties for contact, walls, cones and leaving the track with all four wheels. A very hard impact
+  disqualifies you.
+- **Economy:** the top three are paid more and the others nothing. Beginner races use no fuel and no tyres.
+- **Used car dealer:** all used cars on one page, with sorting and filters. With Z-tune on, its tuned and rare cars, the Parts
+  clipboard and trade-in work there too.
+- **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, with medal times, cups and prizes. It has
+  its own place on the World Map.
+
+It keeps its progress in a file of its own beside the memory card. Switched off, the game is as it was, and your save works
+without it. It is new here: VR, triple screens and steering wheels have had little testing with it.
+
 ## Game presets
 
 Fresh installs use **Enhanced**. Choose **Original** or **Original HD** on the launcher's Graphics tab
@@ -442,6 +466,7 @@ wrong, please send a report from the launcher's Report tab or open an
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
+- **[Rygar Edition](#rygar-edition)** by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,
   which is the game code this port compiles. Their project in turn builds on
