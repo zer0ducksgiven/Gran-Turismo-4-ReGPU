@@ -31,6 +31,10 @@ public static class SpecII
     /// <summary>A gt4pc-specii.exe that came with the install (beside gt4pc.exe; a development tree's build\Release).</summary>
     static string Bundled => Path.Combine(Paths.GameDir, ExeName);
 
+    /// <summary>The old Spec II build is on this PC already. Releases carry it no more (since 0.9.10), so only then does the
+    /// launcher offer its tab.</summary>
+    public static bool Installed => File.Exists(Exe) || File.Exists(Bundled);
+
     /// <summary>The bundled exe is there and isn't the one in the specii folder (none yet, or an older copy).</summary>
     static bool BundledNewer()
     {
@@ -173,7 +177,7 @@ public static class SpecII
         if (!File.Exists(Exe))
             throw new InvalidOperationException(latest is null
                 ? "Couldn't reach GitHub to get Spec II's game: check your connection and try again."
-                : "Spec II's game isn't in a release yet.");
+                : "Spec II's game is no longer in the releases. Z-tune, on its own tab, replaces it.");
     }
 
     /// <summary>A gt4pc-specii.exe copied into the specii folder (its time kept: BundledNewer compares it).</summary>

@@ -54,11 +54,14 @@ WelcomeLabel2=This will install {#AppName} {#AppVersionName}, a native PC port o
 [Tasks]
 Name: "desktop"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
+[InstallDelete]
+; the 32-bit game, which releases up to 0.9.9 put beside the 64-bit one
+Type: files; Name: "{app}\gt4pc-x86.exe"
+Type: files; Name: "{app}\openxr_loader32.dll"
+
 [Files]
 Source: "{#Payload}\gt4pc.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\gt4pc-x86.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\openxr_loader32.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\openxr_loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#Payload}\openxr_loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion recursesubdirs
 Source: "{#Payload}\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion recursesubdirs
 Source: "{#Payload}\docs\*"; DestDir: "{app}"; Flags: ignoreversion
