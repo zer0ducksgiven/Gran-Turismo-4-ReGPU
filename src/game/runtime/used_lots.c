@@ -64,6 +64,7 @@ typedef struct
     float ps0, ps1;    /* power before and after the parts, worn as the car is (PS) */
     s32 cat;           /* the list's power (the catalogue's, in the options' unit) */
     s32 kg0, kg1;      /* weight before and after */
+    s32 logged;        /* its price is in the log */
 } UsedNote;
 enum { kNotes = 128 };
 static UsedNote g_notes[kNotes];
@@ -84,6 +85,7 @@ void gt4_used_note(void *car, int add, int permille, int count, const long long 
     n->permille = permille;
     n->tuned = count < kParts ? count : kParts;
     n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->kg0 = kg0, n->kg1 = kg1;
+    n->logged = 0;
     for (i = 0; i < n->tuned; i++)
     {
         n->parts[i] = parts[i];
@@ -109,6 +111,28 @@ static UsedNote *used_find(void *car)
     return 0;
 }
 
+/* A tuned car's premium, by what the parts do for this car rather than what they cost at a shop (where a big turbo on a
+ * cheap car cost more than the car): half its power gain in percent plus 3 % a part, of the car's own price, at most
+ * 90 % (a fully built car near double); and never more than a fifth of the parts' shop price (n->add), so a tuned car is always cheaper than buying the
+ * parts. */
+static s64 used_premium(UsedNote *n, s64 price, s32 *pm_out)
+{
+    s32 gain = 0, pm;
+    s64 premium;
+    if (n->tuned <= 0)
+        return 0;
+    if (n->ps0 > 0.0f && n->ps1 > n->ps0)
+        gain = (s32)((n->ps1 / n->ps0 - 1.0f) * 1000.0f); /* per mille */
+    pm = gain / 2 + 30 * n->tuned;
+    if (pm > 900)
+        pm = 900;
+    premium = price * pm / 1000;
+    if (premium > n->add)
+        premium = n->add;
+    *pm_out = gain;
+    return premium;
+}
+
 int gt4_used_price(void *car, int price)
 {
     s32 i;
@@ -119,7 +143,15 @@ int gt4_used_price(void *car, int price)
         if (&g_notes[i] == used_find(car))
         {
             g_priced = &g_notes[i];
-            p = (s64)price * (1000 + g_notes[i].permille) / 1000 + g_notes[i].add;
+            s32 gain = 0;
+            const s64 base = (s64)price * (1000 + g_notes[i].permille) / 1000;
+            const s64 premium = used_premium(&g_notes[i], base, &gain);
+            p = base + premium;
+            if (g_notes[i].tuned > 0 && !g_notes[i].logged)
+            {
+                g_notes[i].logged = 1;
+                gt4_used_priced((s32)base, (s32)premium, g_notes[i].add, gain, g_notes[i].tuned);
+            }
             p = (p + 50) / 100 * 100; /* GT4's used prices are in hundreds */
             return p < 100 ? 100 : p > 0x7FFFFFFF ? 0x7FFFFFFF : (int)p;
         }
