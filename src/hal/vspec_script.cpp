@@ -2086,10 +2086,11 @@ size_t ModuleAt(const std::string& d, const Function& root, std::initializer_lis
         at++;
     return at;
 }
-bool AddFunctions(std::string& d, std::initializer_list<const char*> path, const Lines& functions, bool newModule, std::initializer_list<const char*> before = {})
+bool AddFunctions(std::string& d, std::initializer_list<const char*> path, const Lines& functions, bool newModule, std::initializer_list<const char*> before = {},
+    const char* known = "GTmodeProject::WingShopRoot") // (known: a module of the project's)
 {
     Function root;
-    if (std::find(functions.begin(), functions.end(), std::string()) != functions.end() || !Find(d, "", "GTmodeProject::WingShopRoot", root))
+    if (std::find(functions.begin(), functions.end(), std::string()) != functions.end() || !Find(d, "", known, root))
         return false;
     static Lines lines;
     lines.clear();
@@ -3016,6 +3017,90 @@ std::string SynthEntry()
     )");
 }
 
+// The driver level card: XP won since it was last shown (races of the Synthesizer's and the builder's, the Auction's deals)
+// slides in over the page, its bar fills up, and a level reached says what it gives. Drawn as the Seasons page's cards are
+std::string XpCard(int x, int y = 150, const char* digits = "tr_30", double size = 1.25)
+{
+    namespace m = menu_text;
+    const auto round = [](const char* name, int x, int y, int w, int h, const char* colour) {
+        return m::Frame(m::Name(name) + m::Rect(x, y, w, h) + m::Color({ colour }), { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4);
+    };
+    const auto text = [](const char* name, int x, int y, int w, int h, int align, const char* colour, double scale, const char* font = "hm_16") {
+        return m::Node("TextFace", m::Name(name) + m::Rect(x, y, w, h) + " text_color RGBA {" + colour + " 255}\n font string {\"" + font + "\"}\n align digit {" + std::to_string(align) +
+            "}\n scale_x digit {" + std::to_string(scale) + "}\n scale_y digit {" + std::to_string(scale) + "}\n");
+    };
+    Lines in{ round("shadow", 4, 4, 300, 102, "0 0 0 130"), round("rim", 0, 0, 300, 102, "184 132 46 255"), round("back", 1, 1, 298, 100, "16 15 17 255"),
+        m::Frame(m::Name("head") + m::Rect(1, 1, 298, 20) + m::Color({ "41 34 29 255" }), { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_A", DW "4R_A" }, 4, 4),
+        text("title", 0, 2, 300, 18, 4, "160 160 166", 0.85), text("small", 12, 28, 56, 14, 4, "200 200 206", 0.7), text("num", 12, 40, 56, 34, 4, "255 210 120", size, digits),
+        text("got", 80, 27, 120, 20, 3, "255 255 255", 1.0), text("up", 180, 27, 108, 20, 5, "255 210 120", 0.9),
+        round("track", 80, 50, 208, 14, "0 0 0 255"), m::ColorFace("fill", m::Rect(82, 52, 204, 10), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
+        text("need", 148, 66, 140, 15, 5, "205 205 210", 0.7), text("why", 12, 80, 276, 17, 4, "235 235 235", 0.8) };
+    in[4].insert(in[4].rfind('}'), m::Words("Driver Level"));
+    in[5].insert(in[5].rfind('}'), m::Words("Level"));
+    in[8].insert(in[8].rfind('}'), m::Words("Level up!"));
+    return m::Node("Composite", m::Name("XpCard") + " visible digit {0}\n" + m::Rect(x, y, 304, 106) + m::Children(in));
+}
+Lines With(Lines a, const Lines& b)
+{
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+}
+// a page's functions for it: vspecLv sets the level where the page shows it (own) and on the card, vspecXpSee starts the card when there is XP to show
+Lines XpFunctions(const char* page, const std::string& own, const char* card = "Pane::XpCard", int y = 150)
+{
+    const std::string C = std::string("\n            C = ") + card + ";";
+    const std::string lv = own + C + R"(
+            C["num"].text = main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+            C["need"].text = main::menu::MUtility::GetFormatString("@synth", "xp:sneed");
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:spct").toInt();
+            if (pct < 10) { pct = 10; }
+            C["fill"].w = 204 * pct / 1000 + 0.0;
+        )";
+    const std::string see = std::string(R"(
+            vspecLv(context);
+            if (main::menu::MUtility::GetFormatString("@synth", "xp:pending") != "") {
+                context.pushEvent(main::menu::MScriptEvent(context, )") + page + R"(, "vspecXp", [0]));
+            }
+        )";
+    return { FunctionText("vspecLv", { "context" }, lv.c_str()), FunctionText("vspecXpSee", { "context" }, see.c_str()),
+        FunctionText("vspecXp", { "context", "dummy" }, (C + "\n            C.y = " + std::to_string(y) + ".0;" + R"(
+            C["got"].text = main::menu::MUtility::GetFormatString("@synth", "xp:got");
+            C["why"].text = main::menu::MUtility::GetFormatString("@synth", "xp:why");
+            C["why"].adjustScale();
+            C["up"].visible = 0;
+            C.actor = main::menu::MMoveActor(C, C.x + 0.0, 0.0 - 130.0);
+            C.actor.ratio = 0.14;
+            C.actor.out = 1;
+            C.actor.warp();
+            context.sync(0.5);
+            C.visible = 1;
+            C.actor.out = 0;
+            context.sync(0.5);
+            lv = main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+            main::menu::MUtility::GetFormatString("@synth", "xp:begin");
+            going = 1;
+            hold = 1.0;
+            while (going) {
+                context.sync(0.01);
+                if (main::menu::MUtility::GetFormatString("@synth", "xp:step") == "") { going = 0; }
+                vspecLv(context);
+                now = main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+                if (now != lv) {
+                    lv = now;
+                    main::sound.play("license_ok");
+                    C["up"].visible = 1;
+                    C["why"].text = main::menu::MUtility::GetFormatString("@synth", "xp:reward");
+                    C["why"].adjustScale();
+                    hold = 2.2;
+                }
+            }
+            context.sync(hold);
+            C.actor.out = 1;
+            context.sync(0.4);
+            C.visible = 0;
+        )").c_str()) };
+}
+
 // The Championship Builder (src/hal/vspec_champ.cpp): a place of its own on the World Map.
 // Championships enter directly. Single events keep the picker for choosing an individual round.
 // The page is a whole screen, as GT4's option pages and the co-op lobby are: their backdrop and heading, rounded panes with
@@ -3229,6 +3314,7 @@ bool ChampLayout(std::string& t)
 
     in.push_back(m::Button("Continue", "Continue", "Continue where you left off.", 344, 56, 136)); // (in the strip)
     in.push_back(m::Button("Start", "New Season", "Start a new season with new rivals.", 488, 56, 136));
+    in.push_back(XpCard(168));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + // the drop-downs' list lines
             m::Children({ ChampItem("Item", kChampSeasonDrop), ChampItem("WideItem", kChampRoundList), ChampItem("HeadItem", 318 - 18 - kChampHeadRounds), ChampItem("CountItem", kChampHeadRounds) })) }; // (the tip line is Common's)
@@ -3282,7 +3368,7 @@ bool ChampLayout(std::string& t)
         round("xptrack", 68, 75, 170, 10, "0 0 0 190"),
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
-        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)) };
+        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), XpCard(168) };
     seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one.   R2: Delete"));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
@@ -3310,6 +3396,7 @@ bool Champ(std::string& d)
             if (ed != "") { ChampMenu.setFocus(Pane::Cal[ed]); }
             vspecSlide(Pane::Cal, -360, 0);
             vspecSlide(Pane::Side, 320, 0);
+            vspecXpSee(context);
         )"),
         FunctionText("onFinalize", { "context" }, R"(
             leavePage(context, ChampMenu);
@@ -3608,12 +3695,6 @@ bool Champ(std::string& d)
             Pane::help2.text = main::menu::MUtility::GetFormatString("@synth", "xp:rewards");
             Pane::help2.adjustScale();
             Pane::help.adjustScale();
-            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
-            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
-            Pane::lvxp.adjustScale();
-            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
-            if (pct < 15) { pct = 15; }
-            Pane::xpfill.w = 166 * pct / 1000 + 0.0;
             photo = Pane::photo;
             photo.from_disk = 1;
             photo.cache = 0;
@@ -3627,6 +3708,7 @@ bool Champ(std::string& d)
             Pane::Cards.actor.out = 1;
             Pane::Cards.actor.warp();
             Pane::Cards.actor.out = 0;
+            vspecXpSee(context);
         )"),
         FunctionText("onFinalize", { "context" }, R"(
             leavePage(context, ChampSeasons);
@@ -3715,8 +3797,15 @@ bool Champ(std::string& d)
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Championship); return 1;)"),
         FunctionText("onLeave", { "context" }, R"(on_leave(context, Championship); return 1;)") };
     std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, page, true, { "GTmodeProject", "WheelPopup" }) ||
-        !AddFunctions(now, { "GTmodeProject", "ChampSeasons" }, seasons, true, { "GTmodeProject", "WheelPopup" }))
+    if (!AddFunctions(now, { "GTmodeProject", "ChampMenu" }, With(page, XpFunctions("ChampMenu", "")), true, { "GTmodeProject", "WheelPopup" }) ||
+        !AddFunctions(now, { "GTmodeProject", "ChampSeasons" }, With(seasons, XpFunctions("ChampSeasons", R"(
+            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:sneed");
+            Pane::lvxp.adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:spct").toInt();
+            if (pct < 15) { pct = 15; }
+            Pane::xpfill.w = 166 * pct / 1000 + 0.0;
+            )")), true, { "GTmodeProject", "WheelPopup" }))
         return false;
     // the entry rules' popup
     const Lines rules{
@@ -4019,6 +4108,7 @@ bool SynthLayout(std::string& t)
     in.push_back(m::Node("Composite", m::Name("Right") + m::Rect(0, 0, 640, 480) + m::Children(right)));
 
     in.push_back(m::Button("Start", "Start Race", "Go to the race.", 488, 56, 136));
+    in.push_back(XpCard(168));
     Lines page{ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(in)),
         m::Node("Composite", m::Name("hidden") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children({ ChampItem("Item", kSynthDrop) })) };
 
@@ -4065,6 +4155,7 @@ bool Synth(std::string& d)
             if (main::menu::MUtility::GetFormatString("@synth", "editing") == "1") { SynthMenu.setFocus(Pane::Left::Course); }
             vspecSlide(Pane::Left, -380, 0);
             vspecSlide(Pane::Right, 280, 0);
+            vspecXpSee(context);
         )"),
         FunctionText("onFinalize", { "context" }, R"(
             leavePage(context, SynthMenu);
@@ -4176,12 +4267,7 @@ bool Synth(std::string& d)
             card["cname"].adjustScale();
             card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
             card["spec"].adjustScale();
-            card["lvnum"].text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
-            card["lvxp"].text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
-            card["lvxp"].adjustScale();
-            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
-            if (pct < 15) { pct = 15; }
-            card["xpfill"].w = 156 * pct / 1000 + 0.0;
+            vspecLv(context);
             card["xpgot"].text = main::menu::MUtility::GetFormatString("@synth", "xp:last");
             card["xpgot"].adjustScale();
         )"),
@@ -4246,7 +4332,15 @@ bool Synth(std::string& d)
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Synthesizer); return 1;)"),
         FunctionText("onLeave", { "context" }, R"(on_leave(context, Synthesizer); return 1;)") };
     std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
+    if (!AddFunctions(now, { "GTmodeProject", "SynthMenu" }, With(page, XpFunctions("SynthMenu", R"(
+            card = Pane::Left::CarCard;
+            card["lvnum"].text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+            card["lvxp"].text = main::menu::MUtility::GetFormatString("@synth", "xp:sneed");
+            card["lvxp"].adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:spct").toInt();
+            if (pct < 15) { pct = 15; }
+            card["xpfill"].w = 156 * pct / 1000 + 0.0;
+            )")), true, { "GTmodeProject", "WheelPopup" }))
         return false;
     for (const ChampRow& r : kSynthRows)
         if (!AddFunctions(now, { "GTmodeProject", "SynthMenu", "Pane", "Right", r.name },
@@ -4330,6 +4424,7 @@ bool AuctionLayout(std::string& t)
             "can_focus digit {1}\ncursor_align digit {4}\ntooltip digit {1}\ntooltip_key string {\"Bid on this car.\"}\n" + Children(row))));
     }
     list.push_back(m::ColorFace("bg0", m::Rect(0, 400, 640, 80), { "0 0 0 0", "0 0 0 0", "0 0 0 255", "0 0 0 255" }));
+    list.push_back(XpCard(168));
     const std::string listPage = "RootWindow {\nname string {\"AuctionMenu\"}\nhas_script digit {1}\n" +
         Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(list)) }) + "bgm string {\"AUCTION\"}\n}\n";
 
@@ -4390,6 +4485,7 @@ bool AuctionLayout(std::string& t)
     bid.push_back(round("Bid", "Bid", g_auctionIcons ? kAuctionBidPicture : nullptr, 130, "Bid on the car. A rival may answer before the bar runs out."));
     bid.push_back(round("Jump", "Jump bid", g_auctionIcons ? kAuctionJumpPicture : nullptr, 290, "Bid well over the price. Fewer rivals will dare to answer."));
     bid.push_back(round("Leave", "Walk away", g_auctionIcons ? kAuctionLeavePicture : nullptr, 450, "Back to the cars. If you have bid, a rival has this car for the week."));
+    bid.push_back(XpCard(192));
     const std::string bidPage = "RootWindow {\nname string {\"AuctionBid\"}\nhas_script digit {1}\n" +
         Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(bid)) }) + "bgm string {\"AUCTION\"}\n}\n";
 
@@ -4416,17 +4512,12 @@ bool Auction(std::string& d)
     const Lines list{
         FunctionText("onInitialize", { "context" }, R"(
             enterPage(context, AuctionMenu, "Auction", 1);
-            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
-            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
-            Pane::lvxp.adjustScale();
-            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
-            if (pct < 15) { pct = 15; }
-            Pane::xpfill.w = 146 * pct / 1000 + 0.0;
             main::menu::MUtility::GetFormatString("@synth", "au:week|" + main::game.calendar.getElapsedWeek(100000).toString());
             main::menu::MUtility::GetFormatString("@synth", "au:view|this");
             vspecRows(context);
             n = main::menu::MUtility::GetFormatString("@synth", "au:focus");
             AuctionMenu.setFocus(Pane["Car" + n]);
+            vspecXpSee(context);
         )"),
         FunctionText("onFinalize", { "context" }, R"(
             leavePage(context, AuctionMenu);
@@ -4784,6 +4875,7 @@ bool Auction(std::string& d)
             Pane::Leave.x = 290.0;
             Pane::Leave.visible = 1;
             AuctionBid.setFocus(Pane::Leave);
+            vspecXpSee(context);
         )"),
         FunctionText("vspecClose", { "context", "dummy" }, R"(
             R = Pane::Right;
@@ -4874,8 +4966,15 @@ bool Auction(std::string& d)
         FunctionText("onEnter", { "context" }, R"(on_enter(context, Auction); return 1;)"),
         FunctionText("onLeave", { "context" }, R"(on_leave(context, Auction); return 1;)") };
     std::string now = d;
-    if (!AddFunctions(now, { "GTmodeProject", "AuctionMenu" }, list, true, { "GTmodeProject", "WheelPopup" }) ||
-        !AddFunctions(now, { "GTmodeProject", "AuctionBid" }, bid, true, { "GTmodeProject", "WheelPopup" }) ||
+    if (!AddFunctions(now, { "GTmodeProject", "AuctionMenu" }, With(list, XpFunctions("AuctionMenu", R"(
+            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:slevel");
+            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:sneed");
+            Pane::lvxp.adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:spct").toInt();
+            if (pct < 15) { pct = 15; }
+            Pane::xpfill.w = 146 * pct / 1000 + 0.0;
+            )")), true, { "GTmodeProject", "WheelPopup" }) ||
+        !AddFunctions(now, { "GTmodeProject", "AuctionBid" }, With(bid, XpFunctions("AuctionBid", "")), true, { "GTmodeProject", "WheelPopup" }) ||
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Auction" }, place, true,
             { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }))
         return false;
@@ -5436,6 +5535,27 @@ bool TradeIn(std::string& d)
     return true;
 }
 
+// A race's own Result page, after a race of the Synthesizer's or the builder's (projects quick-event, quick-championship):
+// the driver level card, above the table
+bool XpResultLayout(std::string& t)
+{
+    return AddChild(t, { "AfterRoot" }, XpCard(168, 4, "hb_24", 1.2)); // (GT4's race pages have not the menus' tr_30)
+}
+bool XpResult(std::string& d, const char* project)
+{
+    std::string now = d;
+    const std::string known = std::string(project) + "::AfterRoot";
+    Function f;
+    if (!Find(now, "onInitialize", "AfterRoot|numberOfEntries", f) || f.list.size() < 2 ||
+        !InsertText(now, "onInitialize", "AfterRoot|numberOfEntries", f.list.size() - 1, { { "context", 0 } }, "AfterRoot::vspecXpSee(context);") ||
+        !AddFunctions(now, { project, "AfterRoot" }, XpFunctions("AfterRoot", "", "AfterRoot[\"XpCard\"]", 4), false, {}, known.c_str()))
+        return false;
+    d.swap(now);
+    return true;
+}
+bool XpResultEvent(std::string& d) { return XpResult(d, "RaceEventProject"); }
+bool XpResultChamp(std::string& d) { return XpResult(d, "ChampionshipProject"); }
+
 struct Patch
 {
     const char *file, *what;
@@ -5511,6 +5631,10 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle, "awd" },
     { "projects/gtmode/gtmode.adc", "Championship Builder, single events page", ChampEventsTitle, "champ" },
+    { "projects/quick-event/quick-event.mproject", "Driver XP on the Result page, its card", XpResultLayout, "synth" },
+    { "projects/quick-event/quick-event.adc", "Driver XP on the Result page", XpResultEvent, "synth" },
+    { "projects/quick-championship/quick-championship.mproject", "Driver XP on a round's Result page, its card", XpResultLayout, "champ" },
+    { "projects/quick-championship/quick-championship.adc", "Driver XP on a round's Result page", XpResultChamp, "champ" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
     { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },

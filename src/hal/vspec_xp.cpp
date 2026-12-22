@@ -1,4 +1,4 @@
-// Driver levels (Vspec): XP from the Event Synthesizer's and the Championship Builder's races, kept in xp.ini beside the
+// Driver levels (Vspec): XP from the Event Synthesizer's and the Championship Builder's races and the Auction's deals, kept in xp.ini beside the
 // memory cards, outside the save. Each finished race gives XP by its place, its difficulty, its length and its field. A level
 // up gives: a little more prize money in those races (1 per cent a level); every second level, 5 per cent off the cars of
 // the maker you race most (up to 25); every fifth, 15 per cent off that maker's dearest car not discounted yet. Discounts are
@@ -9,6 +9,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -40,6 +41,13 @@ bool g_read = false;
 long g_xp = 0;
 std::map<std::string, int> g_makerOff, g_carOff, g_raced; // percent off by maker key and by car; races by maker
 std::string g_last;                                      // what the last race gave, for the pages
+// What the pages have not shown yet: a card slides in and its bar fills from the XP shown last to the XP now
+struct Gain { std::string why; bool race; };
+std::vector<Gain> g_gains;
+std::map<int, std::string> g_said; // a level reached since: its reward, in words
+double g_at = 0;                   // the XP on show; g_from: where this run of the bar began
+long g_from = 0;
+std::chrono::steady_clock::time_point g_begun;
 
 std::filesystem::path File() { return hal::CardRoot() / "xp.ini"; }
 
@@ -68,11 +76,8 @@ std::string Title(const std::string& maker)
     return t;
 }
 
-void Read()
+void Load()
 {
-    if (g_read)
-        return;
-    g_read = true;
     const HANDLE f = CreateFileW(File().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return;
@@ -103,9 +108,20 @@ void Read()
             break;
     }
 }
+void Read()
+{
+    if (g_read)
+        return;
+    g_read = true;
+    Load();
+    g_at = double(g_xp);
+    char b[16];
+    if (GetEnvironmentVariableA("GT4_XP_TEST", b, sizeof b)) // tests: this much of it not shown yet
+        g_at = double(std::max(0L, g_xp - atol(b))), g_gains = { { "1st place", true } };
+}
 void Write()
 {
-    std::string text = "; Vspec driver level: XP from the Event Synthesizer's and the Championship Builder's races, and what the levels gave\r\nxp=" +
+    std::string text = "; Vspec driver level: XP from the Event Synthesizer's and the Championship Builder's races and the Auction's deals, and what the levels gave\r\nxp=" +
         std::to_string(g_xp) + "\r\n";
     for (const auto& [k, v] : g_makerOff)
         text += "maker." + k + "=" + std::to_string(v) + "\r\n";
@@ -184,11 +200,26 @@ void hal::XpRace(int place, int laps, int level, int cars, bool round, const std
     if (!maker.empty())
         g_raced[maker]++;
     const char* const th[] = { "st", "nd", "rd" };
-    g_last = "+" + Money(xp) + " XP for " + std::to_string(place) + (place >= 1 && place <= 3 ? th[place - 1] : "th") + " place";
+    const std::string at = std::to_string(place) + (place >= 1 && place <= 3 ? th[place - 1] : "th") + " place";
+    g_last = "+" + Money(xp) + " XP for " + at;
+    g_gains.push_back({ at, true });
     for (int n = was + 1; n <= LevelOf(g_xp); n++)
-        g_last = Reward(n, maker);
+        g_said[n] = g_last = Reward(n, maker);
     Log("vspec: xp: place %d, %d laps, difficulty %d, %d cars%s: +%ld XP, %ld in all, level %d (%s)", place, laps, level, cars, round ? ", a round" : "", xp, g_xp,
         LevelOf(g_xp), g_last.c_str());
+    Write();
+}
+
+void hal::XpGain(int xp, const std::string& why)
+{
+    std::lock_guard guard(g_lock);
+    Read();
+    const int was = LevelOf(g_xp);
+    g_xp += std::max(1, xp);
+    g_gains.push_back({ why, false });
+    for (int n = was + 1; n <= LevelOf(g_xp); n++)
+        g_said[n] = Reward(n, "");
+    Log("vspec: xp: %s: +%d XP, %ld in all, level %d", why.c_str(), xp, g_xp, LevelOf(g_xp));
     Write();
 }
 
@@ -199,7 +230,8 @@ double hal::XpPrizeFactor()
     return 1.0 + (LevelOf(g_xp) - 1) / 100.0;
 }
 
-// the pages' questions: "xp:line" (level and XP), "xp:last" (the last race's), "xp:rewards" (what the levels gave)
+// the pages' questions: "xp:pending" (some XP is not shown yet), "xp:begin" then "xp:step" until it is "" (the bar runs),
+// "xp:slevel", "xp:sneed", "xp:spct" (as on show just now), "xp:got", "xp:why", "xp:reward" (the card's words); "xp:line" (level and XP), "xp:last" (the last race's), "xp:rewards" (what the levels gave)
 const char* hal::XpCommand(const char* what)
 {
     static std::string text;
@@ -207,7 +239,44 @@ const char* hal::XpCommand(const char* what)
     Read();
     const std::string w = what ? what : "";
     const int level = LevelOf(g_xp);
-    if (w == "line")
+    const long shown = std::lround(g_at);
+    const int slevel = LevelOf(shown);
+    if (w == "pending")
+        text = shown < g_xp ? "1" : "";
+    else if (w == "begin")
+        g_from = shown, g_begun = std::chrono::steady_clock::now(), text.clear();
+    else if (w == "step")
+    {
+        // longer with each level on the way, slow at both ends
+        const double takes = std::min(1.4 + 0.7 * (level - LevelOf(g_from)), 3.5);
+        const double t = std::min(std::chrono::duration<double>(std::chrono::steady_clock::now() - g_begun).count() / takes, 1.0);
+        g_at = t < 1 ? g_from + (g_xp - g_from) * t * t * (3 - 2 * t) : double(g_xp);
+        text = t < 1 ? "1" : "";
+        if (t >= 1)
+            g_gains.clear();
+    }
+    else if (w == "slevel")
+        text = std::to_string(slevel);
+    else if (w == "spct")
+        text = std::to_string(slevel < kTop ? int((g_at - NeedFor(slevel)) * 1000 / (NeedFor(slevel + 1) - NeedFor(slevel))) : 1000);
+    else if (w == "sneed")
+        text = slevel < kTop ? Money(shown - NeedFor(slevel)) + " / " + Money(NeedFor(slevel + 1) - NeedFor(slevel)) + " XP" : "Top level";
+    else if (w == "got")
+        text = "+" + Money(g_xp - shown) + " XP";
+    else if (w == "why")
+    {
+        const bool races = std::all_of(g_gains.begin(), g_gains.end(), [](const Gain& g) { return g.race; });
+        text = g_gains.empty() ? "" : g_gains.size() == 1 ? g_gains[0].why : races ? std::to_string(g_gains.size()) + " races" : g_gains.back().why + " and " + std::to_string(g_gains.size() - 1) + " more";
+    }
+    else if (w == "reward") // the level on show: what it gave
+    {
+        const auto s = g_said.find(slevel);
+        text = "Prize money +" + std::to_string(slevel - 1) + " per cent";
+        if (s != g_said.end())
+            if (const size_t more = s->second.find(", "); more != std::string::npos)
+                text += s->second.substr(more);
+    }
+    else if (w == "line")
         text = "Driver level " + std::to_string(level) + (level < kTop ? ":  " + Money(g_xp) + " of " + Money(NeedFor(level + 1)) + " XP" : ":  the top, " + Money(g_xp) + " XP");
     else if (w == "short")
         text = "Level " + std::to_string(level) + (level < kTop ? "   " + Money(g_xp - NeedFor(level)) + " / " + Money(NeedFor(level + 1) - NeedFor(level)) + " XP" : "");

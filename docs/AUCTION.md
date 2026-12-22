@@ -96,6 +96,17 @@ sale, the door goes back to the garage. Asked for by the user 2026-12-22; there 
   before this was added aren't known.
 - The car you are in can be sold, as in GT4's garage; you are then without one until you choose another.
 
+## Driver XP
+
+A deal gives driver XP (`DealXp`, auction.cpp): a car won 30 x log10(price / 1000), from 20 to 120 (Cr. 10,000: 30,
+100,000: 60, 1,000,000: 90); a car sold half of that, three quarters when it beat the dealer's price.
+
+New XP is shown once, on the driver level card (`XpCard`, `XpFunctions`, vspec_script.cpp): it slides in, its bar fills
+from the XP shown last to the XP now, and a level reached says what it gives. `hal::XpGain` and the races put XP in
+the queue; the next page with the card shows it: the race's own Result page (projects quick-event and
+quick-championship), the Synthesizer, the builder's two pages, the Auction's list and its sale page. The pages' own
+level bars move with it. Test: GT4_XP_TEST=250 makes that much of the card's XP new.
+
 ## The room
 
 GT4's showrooms are a flat backdrop picture (640 x 438, 256 colours: a wall of one material, out of focus, over a floor with a

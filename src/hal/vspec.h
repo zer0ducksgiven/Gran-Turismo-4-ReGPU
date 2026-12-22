@@ -78,6 +78,7 @@ std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENER
 std::set<std::string> VspecPrizeCars();
 // Driver levels (src/hal/vspec_xp.cpp): a race of ours finished (place from 1), the prize money's factor, the pages' questions
 void XpRace(int place, int laps, int level, int cars, bool round, const std::string& car);
+void XpGain(int xp, const std::string& why); // something else that gives XP: a car bought or sold at the Auction ("Car bought")
 double XpPrizeFactor();
 const char* XpCommand(const char* what);
 // the race the Synthesizer or the builder set up last: its laps, difficulty, cars and the car raced; false when none

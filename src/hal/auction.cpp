@@ -320,6 +320,9 @@ int JumpBid(const Lot& l)
 }
 constexpr double kJumpScare = 0.75;
 
+// XP for a car bought here: 30 for Cr. 10,000, 60 for 100,000, 90 for a million (a won race of three laps at difficulty 5
+// gives 180). A sale gives half of it, three quarters when it beat the dealer's price
+int DealXp(int price) { return std::clamp(int(std::lround(30 * std::log10(std::max(price, 1000) / 1000.0))), 20, 120); }
 int Level() { return std::clamp(atoi(hal::XpCommand("level")), 1, 30); }
 const char* Reputation() // your driver level as the room sees it
 {
@@ -491,7 +494,7 @@ const char* SaleCommand(const std::string& verb, const std::string& arg, std::st
         Log("auction: your %s %s at %s after %d bids%s", l.label.c_str(), text.empty() ? "stays yours" : "sold", Money(l.price).c_str(), l.bids, text.empty() ? "" : (", you receive " + Money(SalePays())).c_str());
     }
     else if (verb == "gone") // the garage has let it go
-        g_won.erase(std::remove(g_won.begin(), g_won.end(), l.label + " " + std::to_string(g_saleDay)), g_won.end()), Save();
+        g_won.erase(std::remove(g_won.begin(), g_won.end(), l.label + " " + std::to_string(g_saleDay)), g_won.end()), Save(), hal::XpGain(DealXp(l.price) / 2 * (l.price > g_saleDealer ? 3 : 2) / 2, "Car sold");
     else if (verb == "close")
         g_selling = false, g_busy = false;
     else if (verb == "retail")
@@ -578,6 +581,8 @@ const char* hal::AuctionCommand(const char* what)
         if (g_won.size() > 1000)
             g_won.erase(g_won.begin());
         Save();
+        if (g_current >= 0)
+            hal::XpGain(DealXp(g_lots[g_current].price), "Car bought");
         return "";
     }
     if (verb == "sold") // this week's sale has been
