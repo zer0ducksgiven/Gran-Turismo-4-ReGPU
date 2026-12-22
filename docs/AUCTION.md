@@ -76,8 +76,8 @@ would, so the names show how the bidding stands and don't change the odds. With 
 
 GT4's showrooms are a flat backdrop picture (640 x 438, 256 colours: a wall of one material, out of focus, over a floor with a
 pool of light), a round picture of what the paint reflects, and the page's own lights; the car and its mirror image are drawn
-over it. The Auction's are its own (tools/auction_hall.py, no part of the disc's): a curtain, a stage and the auctioneer's
-lectern, which is a picture of its own for the sake of its colours. They go into the showrooms' pack (BuyCarRoot.gpb).
+over it. The Auction's are its own (tools/auction_hall.py, no part of the disc's): a curtain, 11 m behind the
+car by the page's camera, and a stage. They go into the showrooms' pack (BuyCarRoot.gpb).
 
 ## Sounds
 

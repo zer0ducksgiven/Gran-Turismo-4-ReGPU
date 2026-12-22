@@ -4256,7 +4256,7 @@ bool Synth(std::string& d)
 // (AuctionMenu) and a page to bid on one (AuctionBid). Both are drawn with the showroom's pictures (BuyCarRoot.gpb:
 // mUpdateContextPS2__virtual_53.cpp), for its car view and buttons; the panels are plain colour.
 // Its own room (tools/auction_hall.py), lit warm, from above and a little from the sides
-const char kAuctionHall[] = "image/gtmode/car/auction_bg.png", kAuctionLectern[] = "image/gtmode/car/auction_lectern.png", kAuctionEnv[] = "image/gtmode/car/env_auction.png";
+const char kAuctionHall[] = "image/gtmode/car/auction_bg.png", kAuctionEnv[] = "image/gtmode/car/env_auction.png";
 bool g_auctionHall = false;
 const char kAuctionCarFace[] = "view_angle digit {25}\n"
     "camera_trans [3] {\ndigit {0}\ndigit {0.98}\ndigit {9}\n}\ncamera_rotate [3] {\ndigit {-3}\ndigit {0}\ndigit {0}\n}\nworld_ambient RGBA {50 50 50 255}\n"
@@ -4317,8 +4317,6 @@ bool AuctionLayout(std::string& t)
     Lines bid{ m::Node("ImageFace", m::Name("bg") + m::Rect(0, 0, 640, 438) + " image_path string {\"" + (g_auctionHall ? kAuctionHall : "image/gtmode/car/used_bg.png") + "\"}\n"),
         Node("CarFace", Box("CarFace", "0 0 640 438", std::string("image_path string {\"") + (g_auctionHall ? kAuctionEnv : "image/gtmode/car/env_akasaka.png") + "\"}\n" + kAuctionCarFace)),
         Node("Composite", Box("Logo", "370 45 250 89.29", Children({ Node("ImageFace", Box("bg", "0 0 250 89.29", "cache digit {0}\n")) }))) };
-    if (g_auctionHall)
-        bid.insert(bid.begin() + 1, m::Node("ImageFace", m::Name("lectern") + m::Rect(512, 150, 128, 172) + " image_path string {\"" + kAuctionLectern + "\"}\n"));
     const auto plain = [&](const std::string& name, int x, int y, int w, int h, int align, const char* colour, double scale, const char* font = "hm_16") {
         return Node("TextFace", Box(name.c_str(), std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(w) + " " + std::to_string(h),
             std::string("text_color RGBA {") + colour + "}\nfont string {\"" + font + "\"}\nalign digit {" + std::to_string(align) + "}\nscale_x digit {" +
@@ -5392,9 +5390,9 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
             more(kAuctionTick, kAuctionTickPng, sizeof kAuctionTickPng);
             more(kAuctionCross, kAuctionCrossPng, sizeof kAuctionCrossPng);
             g_auctionIcons = true;
-            const mods::Image hall = mods::ReadImage(kAuctionHallPng, sizeof kAuctionHallPng), env = mods::ReadImage(kAuctionEnvPng, sizeof kAuctionEnvPng), lectern = mods::ReadImage(kAuctionLecternPng, sizeof kAuctionLecternPng);
-            if (g_auctionHall = !hall.empty() && !env.empty() && !lectern.empty(); g_auctionHall)
-                put(showroom, { kAuctionHall, mods::MakePicture(hall, hall.w, hall.h, 256) }), put(showroom, { kAuctionEnv, mods::MakePicture(env, env.w, env.h, 256) }), put(showroom, { kAuctionLectern, mods::MakePicture(lectern, lectern.w, lectern.h, 256) });
+            const mods::Image hall = mods::ReadImage(kAuctionHallPng, sizeof kAuctionHallPng), env = mods::ReadImage(kAuctionEnvPng, sizeof kAuctionEnvPng);
+            if (g_auctionHall = !hall.empty() && !env.empty(); g_auctionHall)
+                put(showroom, { kAuctionHall, mods::MakePicture(hall, hall.w, hall.h, 256) }), put(showroom, { kAuctionEnv, mods::MakePicture(env, env.w, env.h, 256) });
         }
         size_t bars = 0;
         const std::vector<Picture> got = Unpack(read(kGetCarPack));
