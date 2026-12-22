@@ -38,7 +38,8 @@ struct Recipe
     float spread;   // within this many seconds
     float ring, ringHz; // the pipe's: share, Hz
     float drive;    // how hard it is pushed (the loud ones flatten)
-    float level;    // against the others, 1 the loudest
+    float level;    // against the others
+    float room = 0; // the bigger ones': how much of the street is heard after them
 };
 constexpr Recipe kRecipes[kKinds] = {
     // pop: a light, dry tap
@@ -46,19 +47,19 @@ constexpr Recipe kRecipes[kKinds] = {
     // crackle (the Z-tune 350Z's): sharp and thin, quick to go
     { { -12, -3, 0, -2, -5 }, { .034f, .030f, .024f, .017f, .012f }, -14, 140, .035f, 1.0f, 2, .012f, .22f, 460, 1.8f, .62f },
     // fireball: a soft-edged whump
-    { { -2, 0, -4, -9, -14 }, { .052f, .045f, .030f, .019f, .012f }, -4, 95, .055f, .6f, 3, .025f, .20f, 260, 1.6f, .75f },
+    { { -2, 0, -4, -9, -14 }, { .052f, .045f, .030f, .019f, .012f }, -4, 95, .055f, .6f, 3, .025f, .20f, 260, 1.6f, .57f, .13f },
     // spear: a big engine's deep bark
-    { { 0, 0, -4, -8, -12 }, { .058f, .048f, .032f, .020f, .013f }, 0, 78, .065f, .8f, 2, .020f, .35f, 190, 2.0f, .85f },
+    { { 0, 0, -4, -8, -12 }, { .058f, .048f, .032f, .020f, .013f }, 0, 78, .065f, .8f, 2, .020f, .35f, 190, 2.0f, .64f, .15f },
     // anti-lag: a hard bang, like a shot
-    { { -7, -1, 0, -1, -3 }, { .050f, .045f, .038f, .028f, .020f }, -7, 120, .045f, 1.3f, 2, .008f, .20f, 380, 2.8f, .92f },
+    { { -7, -1, 0, -1, -3 }, { .050f, .045f, .038f, .028f, .020f }, -7, 120, .045f, 1.3f, 2, .008f, .20f, 380, 2.8f, .69f, .12f },
     // rotary: a loud bright crack that hangs on
-    { { -4, 0, -2, -3, -5 }, { .050f, .052f, .044f, .030f, .021f }, -8, 110, .045f, 1.2f, 3, .024f, .28f, 330, 2.3f, .95f },
+    { { -4, 0, -2, -3, -5 }, { .050f, .052f, .044f, .030f, .021f }, -8, 110, .045f, 1.2f, 3, .024f, .28f, 330, 2.3f, .71f, .14f },
     // flash: the great one of a turbo race car
-    { { 0, 0, -2, -4, -6 }, { .062f, .055f, .040f, .026f, .017f }, 1, 70, .075f, 1.1f, 4, .028f, .20f, 240, 2.8f, 1.0f },
+    { { 0, 0, -2, -4, -6 }, { .062f, .055f, .040f, .026f, .017f }, 1, 70, .075f, 1.1f, 4, .028f, .20f, 240, 2.8f, .75f, .17f },
     // blue: a race engine's tight snap
     { { -14, -4, 0, 0, -3 }, { .030f, .030f, .026f, .020f, .014f }, -16, 160, .030f, 1.2f, 1, .006f, .35f, 620, 2.0f, .72f },
     // six: a fat bang, the middle ringing on
-    { { -7, 0, -1, -4, -6 }, { .046f, .058f, .040f, .021f, .013f }, -7, 105, .050f, 1.1f, 3, .020f, .32f, 410, 2.0f, .90f },
+    { { -7, 0, -1, -4, -6 }, { .046f, .058f, .040f, .021f, .013f }, -7, 105, .050f, 1.1f, 3, .020f, .32f, 410, 2.0f, .68f, .14f },
     // lick: a muffled tick
     { { -8, -2, -4, -10, -17 }, { .026f, .024f, .017f, .010f, .007f }, -16, 170, .025f, .5f, 1, .010f, .25f, 380, 1.0f, .30f },
 };
@@ -84,7 +85,7 @@ std::vector<int16_t> Make(const Recipe& r, unsigned seed)
     std::mt19937 rng(seed);
     const auto rnd = [&](float a, float b) { return a + (b - a) * float(rng() >> 8) / float(1 << 24); };
     const auto db = [](float v) { return std::pow(10.0f, v / 20); };
-    const int n = int(kRate * 0.55f);
+    const int n = int(kRate * (r.room > 0 ? 1.1f : 0.55f));
     std::vector<float> out(n);
     // when the charge goes: the first front, then the rest
     std::vector<std::pair<float, float>> goes{ { 0.0f, 1.0f } };
@@ -145,6 +146,33 @@ std::vector<int16_t> Make(const Recipe& r, unsigned seed)
         for (int i = late; i < n; i++)
             lp += 0.28f * (dry[i - late] - lp), out[i] += g * lp;
     }
+    if (r.room > 0) // a short soft tail: four combs that lose their highs, then two all-passes to smear them
+    {
+        static const int kComb[4] = { 1693, 1999, 2281, 2609 }, kPass[2] = { 613, 211 };
+        std::vector<float> wet(n, 0.0f);
+        for (const int d : kComb)
+        {
+            std::vector<float> line(d, 0.0f);
+            const float back = std::pow(10.0f, -3.0f * float(d) / kRate / 0.75f); // (gone in 0.75 s)
+            float lp = 0;
+            for (int i = 0, k = 0; i < n; i++, k = (k + 1) % d)
+            {
+                const float y = line[k];
+                lp += 0.35f * (y - lp), line[k] = dry[i] + back * lp, wet[i] += 0.5f * y;
+            }
+        }
+        for (const int d : kPass)
+        {
+            std::vector<float> line(d, 0.0f);
+            for (int i = 0, k = 0; i < n; i++, k = (k + 1) % d)
+            {
+                const float y = line[k] - 0.6f * wet[i];
+                line[k] = wet[i] + 0.6f * y, wet[i] = y;
+            }
+        }
+        for (int i = 0; i < n; i++)
+            out[i] += r.room * wet[i];
+    }
     float peak = 1e-6f, dc = 0, last = 0;
     for (float& v : out) // no rumble below 30 Hz
     {
@@ -166,7 +194,7 @@ struct Shot
     const std::vector<int16_t>* take = nullptr;
     float at = 0, step = 1, left = 0, right = 0, dull = 1, lp = 0;
 };
-constexpr int kShots = 40;
+constexpr int kShots = 56;
 Shot g_shots[kShots];
 std::mutex g_m;
 std::atomic<int> g_mode{ -1 };
