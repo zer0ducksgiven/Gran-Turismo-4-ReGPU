@@ -206,4 +206,4 @@ extern "C" int GT4_GAME_ABI gt4_backfire_kind(const char* label, const char* lay
 }
 
 // a race has begun: the pictures take a moment to make
-extern "C" void GT4_GAME_ABI gt4_backfire_prepare() { hal::FlameTexture(0); }
+extern "C" void GT4_GAME_ABI gt4_backfire_prepare() { hal::FlameTexture(0), hal::BackfireSoundPrepare(); }

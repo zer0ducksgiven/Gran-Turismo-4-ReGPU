@@ -74,6 +74,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "champ", "New races", "Championship Builder", "Make your own championships." },
     // on track
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },
+    { "backfire_sounds", "On track", "New backfire sounds", "A bang for every flash of the new exhaust flames, and a different one for each kind of car." },
 };
 
 namespace hal

@@ -1,7 +1,7 @@
 # Exhaust flames (Z-tune: "New exhaust flames", feature `backfires`)
 
 GT4 shows one small flame model for 0.1 to 0.2 s at each exhaust pipe. With the feature on, each backfire is a burst of its
-own, of a kind that suits the car. The sound is GT4's own; when a car backfires is GT4's own plus the times below. Off: GT4's flame.
+own, of a kind that suits the car. When a car backfires is GT4's own plus the times below. Off: GT4's flame.
 
 | Kind (`GT4_BACKFIRE_KIND`) | Cars | Look |
 |---|---|---|
@@ -41,3 +41,14 @@ goes by the engine's power, 0 at 90 PS to 1 at 500 (a little more for a turbo or
 fitted does so 0.7 times as often as a tuned one (`GT4_BACKFIRE_TUNED=1`: all as tuned). Weaker engines make more of the small faint
 licks (90% of theirs, 30% of the strongest's). Blue is the rarer colour on every car: `fire()` picks it hit by hit at the end. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
 4 standing blip, 5 standing held, 6 light change up).
+
+## The sound (feature `backfire_sounds`)
+
+GT4 has two bangs (effects 49 and 68) for every car, one a backfire, at one pitch and level. With the feature on, `fire()` notes
+each flash and `gt4_backfire_play()` plays a bang as it shows, with the level and side GT4 works out for the exhaust
+(`func_00392640`). `src/hal/backfire_sound.cpp` makes the sounds at the first race, ten takes for each of the ten kinds; nothing
+is recorded or shipped. Their bands and times follow measurements of real rotary and turbo-six backfires. They are mixed in
+`spu2.cpp` with the game's effects, so its volume and reverb apply. Needs `backfires`; with that off the sound is GT4's.
+
+`GT4_BACKFIRE_SOUND=0..2` (and the F8 panel's button): GT4's, GT4's two for each flash, the new ones.
+`GT4_BACKFIRE_WAV=file` writes every take (48 kHz, 16-bit, mono, raw).

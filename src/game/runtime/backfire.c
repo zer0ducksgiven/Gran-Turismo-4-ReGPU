@@ -52,7 +52,7 @@ static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
 enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds, kLick = kKinds };
 enum { BALL, JET, FLASH, SMOKE, SPARK };
 enum { WARM, COOL, LILAC };
-enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8 };
+enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8, kHits = 12 };
 
 typedef struct {
     float start, life, reach, r0, r1, bright, roll; /* seconds, metres; a jet's r0 and r1 are its half width and its length */
@@ -71,6 +71,8 @@ typedef struct {
     s32 gear, pending, light, why; /* pending: 1 with the sound, 2 without */
     float pedal, wait, rest, coast, next, held, lift, strength, often;
     s32 tuned; /* engine parts fitted */
+    struct { float at, power; s32 kind; } hit[kHits]; /* the flashes, for their bangs */
+    s32 hits, heard;
     Burst b[kBursts];
 } Car;
 static Car cars[kCars];
@@ -140,7 +142,7 @@ static void fire(Car *c, int light)
     const int hue = c->trait >> 8 & 3, kind = light ? kLick : choose(c);              /* and its leaning to a colour */
     float t = 0;
     int i, n, p;
-    c->count = 0, c->age = 0;
+    c->count = 0, c->age = 0, c->hits = c->heard = 0;
     c->size = own * rnd(c, 0.7f, 1.3f) * (0.75f + 0.45f * c->level);
     if (c->size > 1.2f) c->size = 1.2f;
     switch (kind) {
@@ -235,6 +237,15 @@ static void fire(Car *c, int light)
         for (n = i; n < c->count && c->b[n].start - c->b[i].start < 0.03f && c->b[n].start >= c->b[i].start; n++)
             if (c->b[n].type == BALL || c->b[n].type == JET) c->b[n].palette == WARM ? warm++ : cold++;
         if (!warm && !cold) continue;
+        if (c->hits < kHits) { /* its bang: by the fire's size */
+            float big = 0;
+            for (k = i; k < n; k++) {
+                const float r = c->b[k].type == BALL ? c->b[k].r1 : c->b[k].type == JET ? c->b[k].r1 * 0.5f : 0;
+                if (r > big) big = r;
+            }
+            c->hit[c->hits].at = c->b[i].start, c->hit[c->hits].kind = kind;
+            c->hit[c->hits++].power = (0.45f + 2.2f * big) * (0.7f + 0.35f * c->size);
+        }
         if (!warm && !chance(c, 0.45f)) { /* a blue one, turned yellow */
             for (k = i; k < n; k++) if (c->b[k].type != SMOKE && c->b[k].type != SPARK) c->b[k].palette = WARM;
             warm = 1;
@@ -396,6 +407,50 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
             return 0;
         }
         return react(c, source, engine, dt);
+    }
+}
+
+/* ---- the bangs: one for each flash. The race's car sound asks for a car's (func_003B6B78), works out how loud and to which
+ * side its exhaust is heard (func_00392640) and has them played: the new ones (src/hal/backfire_sound.cpp), or GT4's two. */
+int gt4_backfire_sound_mode(void);
+void gt4_backfire_shot(int kind, unsigned seed, int left, int right, int pitch, int near);
+void func_00392EB8(void *self, s32 id, float level, float gain, float x, float y);
+extern float gt4_se_pitch;
+static Car *g_heard;
+
+int gt4_backfire_heard(char *emitter, int near)
+{
+    if (!on() || !gt4_backfire_sound_mode()) return g_heard = 0, 0;
+    g_heard = find(emitter, 0);
+    if (g_heard && !near) g_heard->heard = g_heard->hits, g_heard = 0;
+    return 1;
+}
+void gt4_backfire_play(void *self, float gain, float x, float y)
+{
+    Car *c = g_heard;
+    g_heard = 0;
+    if (!c) return;
+    if (gain < 0) gain = -gain;
+    if (x < 0) x = -x;
+    if (y < 0) y = -y;
+    for (; c->heard < c->hits && c->hit[c->heard].at <= c->age; c->heard++) {
+        const float power = c->hit[c->heard].power, own = 0.93f + 0.14f * (float)(c->trait >> 12 & 255) / 255;
+        const int kind = c->hit[c->heard].kind;
+        float loud = 3 * gain, pitch; /* (3: GT4's own bang against the engine) */
+        if (c->age - c->hit[c->heard].at > 0.2f) continue; /* (missed: a pause) */
+        if (loud > 1) loud = 1;
+        loud *= power > 1.15f ? 1.15f : power;
+        if (loud < 0.004f) continue;
+        pitch = own * rnd(c, 0.92f, 1.09f);
+        if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire bang: car %d kind %d power %d%% loud %d%% late %d ms", *(u8 *)(*(char **)(c->emitter + 4) + 0x544), kind, (int)(power * 100), (int)(loud * 100), (int)((c->age - c->hit[c->heard].at) * 1000));
+        if (gt4_backfire_sound_mode() == 2)
+            gt4_backfire_shot(kind, (unsigned)rnd(c, 0, 9999), (int)(loud * x * 10000), (int)(loud * y * 10000), (int)(pitch * 1000), (int)(gain * 10000));
+        else {
+            static const u8 low[kKinds + 1] = { 118, 122, 95, 78, 108, 100, 80, 125, 98, 135 };
+            gt4_se_pitch = pitch * low[kind] / 100;
+            func_00392EB8(self, chance(c, 0.5f) ? 49 : 68, loud * (kind == kLick ? 0.35f : 1), 1, x, y);
+            gt4_se_pitch = 1;
+        }
     }
 }
 
