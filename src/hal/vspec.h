@@ -72,6 +72,7 @@ bool ChampCanResume(const char* code);
 bool ChampRow(uint32_t key, void* row);
 int ChampPool(uint32_t key, void* to);
 int ChampStartType();
+void ChampSave(); // the game is writing a save
 const char* ChampCommand(const char* what);
 std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENERIC_CAR's names)
 // Every car any prize gives (PresentData in projects/gtmode/US_carlist.adc: events, licences, missions), as the disc has them

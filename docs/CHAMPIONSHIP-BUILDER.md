@@ -67,7 +67,8 @@ once; any round can change its own laps or start type.
   round), Entry Rules (Event type, Years, Maker, Country, Power, Drivetrain, Aspiration), Races (Format, Laps,
   Difficulty, Start type). Continue and New Season sit in the heading's bar with the prize line under them.
 - **Format:** Championship (GT4's points, the season's bonus of half a win per round) or Single events (each race on its
-  own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus).
+  own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus; every one
+  of them won gives the season's prize car).
 - **Layout (after GT4's event pages):** a dark strip under the heading with the season's summary and prize; the
   Calendar on the left, a 30-high row a round with its number, its course's logo and its course; on the right the
   class's own GT4 event flyer (piece/event_flyer, Flyer() in vspec_champ.cpp) with its rules over the foot, an Entry
@@ -114,7 +115,8 @@ In the order to build them:
    level 10; three from 20). The Season box's Prize row picks one. Back from the season's last race with the title won,
    GT4's own prize page (PresentRoot) gives it: the GT Mode project's onLoad adds -1 to the prizes won, PresentRoot::play
    shows -1 itself through CarPane's get_car (kind "vspec", so no event of GT4's is looked up), and the season marks it
-   given. Won = the championship's record word holds 1st. GT4_CB_PRIZE_WON=1 forces it, for tests.
+   given. Won = the championship's record word holds 1st, or every single event's does (its
+   place is at bit 12 of the word, a round's at bit 8: `PlaceOf`). The Seasons page then says Won. GT4_CB_PRIZE_WON=1 forces it, for tests.
 2. **Ready-made series.** Shipped seasons to start from on the Seasons page: maker cups (one-make series, e.g. an MX-5
    cup, a Type R cup, a Porsche cup) and era tours (60s classics, 80s turbo era, 90s JDM, 2000s supercars), each on
    fitting courses.

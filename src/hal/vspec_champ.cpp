@@ -460,11 +460,12 @@ struct Season
     std::vector<int> courses; // places in Courses()
     int laps = 3, level = 5, grid = 0, era = 0, country = 0, drive = 0, asp = 0;
     std::vector<uint32_t> rivals;
-    std::vector<std::string> prizes; // the cars the championship can give (one, or a choice of two or three by driver level)
+    std::vector<std::string> prizes; // the cars the season can give (one, or a choice of two or three by driver level)
     int prize = 0;                   // the one picked
     bool taken = false;              // given already
 };
 Season g_season;
+std::set<int> g_given; // slots whose prize is in the garage but not in a save yet: a game closed unsaved gives it again
 std::vector<std::string> Items(const std::string& row)
 {
     std::vector<std::string> list;
@@ -530,7 +531,7 @@ std::vector<std::string> Items(const std::string& row)
         for (const std::string& car : g_season.prizes)
             list.push_back(gt4_vspec_label_name(hal::GameString(car.c_str())));
         if (list.empty())
-            list.push_back(g_season.rounds && g_season.format ? "None for single events" : "Drawn at New Season");
+            list.push_back("Drawn at New Season");
     }
     return list;
 }
@@ -706,6 +707,34 @@ std::map<std::string, std::string> Keys(const std::string& text) // key=value li
     }
     return keys;
 }
+// The best place in a race's record word, from 0 (15: not raced). GT4 writes it at bit 8; a single race's then moves on to bit 12
+// (gt4_modevent_record, mod_events.cpp), a championship's round stays
+int PlaceOf(uint32_t word) { return int(std::min(word >> 8 & 15, word >> 12 & 15)); }
+// a saved season's races: how many are raced, and whether it is won (single events: every one of them; a championship: the title)
+struct Results
+{
+    int raced = 0;
+    bool won = false;
+};
+Results ResultsOf(const std::map<std::string, uint32_t>& words, int rounds, bool events)
+{
+    Results out;
+    int first = 0;
+    for (int race = 1; race <= rounds; race++)
+        if (const auto w = words.find(Code(rounds, race, events)); w != words.end())
+            out.raced += PlaceOf(w->second) != 15, first += PlaceOf(w->second) == 0;
+    const auto title = words.find(Code(rounds, 0));
+    out.won = rounds && (events ? first == rounds : title != words.end() && PlaceOf(title->second) == 0);
+    return out;
+}
+Results ResultsOf(const std::map<std::string, std::string>& saved, int rounds, bool events)
+{
+    std::map<std::string, uint32_t> words;
+    for (const auto& [key, value] : saved)
+        if (!key.compare(0, strlen(kPrefix), kPrefix))
+            words[key] = uint32_t(strtoul(value.c_str(), nullptr, 16));
+    return ResultsOf(words, rounds, events);
+}
 std::string FormatName(int format) { return format ? "Events" : "Championship"; }
 std::string SlotName(int slot) // the Season row's line for a saved season
 {
@@ -716,11 +745,8 @@ std::string SlotName(int slot) // the Season row's line for a saved season
     if (!rounds)
         return name + (k.empty() ? "Empty" : "Not started");
     name += (type >= 0 && type < int(Types().size()) ? Types()[type].name : "Open") + std::string(", ") + std::to_string(rounds) + " " + (atoi(get("format").c_str()) ? "events" : "rounds");
-    int won = 0;
-    for (const auto& [key, value] : k)
-        if (!key.compare(0, 7, kPrefix) && key.size() > 5 && key.compare(key.size() - 5, 5, "_0000"))
-            won += (strtoul(value.c_str(), nullptr, 16) >> 8 & 15) != 15;
-    return won ? name + ", " + std::to_string(won) + " raced" : name;
+    const Results done = ResultsOf(k, rounds, atoi(get("season_format").c_str()) != 0);
+    return done.won ? name + ", won" : done.raced ? name + ", " + std::to_string(done.raced) + " raced" : name;
 }
 
 // a line of a saved season's card on the Seasons page: title, detail, status or flyer ("" for an empty slot's flyer)
@@ -747,14 +773,14 @@ std::string SlotCard(int slot, const std::string& field)
         return Flyer(Types()[type].name);
     if (field != "status" && field != "prog")
         return "";
-    int raced = 0;
-    for (const auto& [key, value] : k)
-        if (season && !key.compare(0, 7, kPrefix) && key.size() > 5 && key.compare(key.size() - 5, 5, "_0000"))
-            raced += (strtoul(value.c_str(), nullptr, 16) >> 8 & 15) != 15;
+    const Results done = ResultsOf(k, season, events);
+    const int raced = done.raced;
     if (field == "prog") // rounds raced, in thousandths, for the card's bar
         return std::to_string(season ? std::min(raced, season) * 1000 / season : 0);
     if (!season)
         return "Not started";
+    if (done.won)
+        return "Won";
     if (raced >= season)
         return "Finished";
     return events ? std::to_string(raced) + " / " + std::to_string(season) + " raced" : "Round " + std::to_string(raced + 1) + " / " + std::to_string(season);
@@ -863,7 +889,7 @@ std::string Saved() // the live choices and season, and the season's results, as
             "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\nseason_prizes=";
         for (size_t i = 0; i < g_season.prizes.size(); i++)
             text += std::string(i ? "," : "") + g_season.prizes[i];
-        text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken ? 1 : 0) +
+        text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken && !g_given.count(g_slot) ? 1 : 0) +
             "\r\n; its results (the game's record words)\r\n";
         for (const auto& [code, word] : hal::ModEventsTake(kPrefix))
         {
@@ -887,6 +913,7 @@ void LoadSlot(int slot) // a saved season in use: its choices, and its results i
     Fill(1);
     const std::map<std::string, std::string> k = Keys(ReadAll(SlotFile(slot)));
     Apply(k);
+    g_season.taken |= g_given.count(slot) != 0;
     hal::ModEventsForget(kPrefix);
     for (const auto& [key, value] : k)
         if (!key.compare(0, strlen(kPrefix), kPrefix))
@@ -970,6 +997,24 @@ double Km(const std::string& shown)
         if (isdigit(uint8_t(c)) || c == '.')
             km += c;
     return atof(km.c_str()) * (shown.find("mi") != std::string::npos ? 1.609344 : 1.0);
+}
+// A season's prize, for a championship's title or for every one of its single events won: a car that keeps the rules, from the
+// dearer ones; a choice of two from driver level 10, of three from 20
+void DrawPrizes(Season& s)
+{
+    std::mt19937 random{ std::random_device{}() };
+    const int level = atoi(hal::XpCommand("level")), choices = level >= 20 ? 3 : level >= 10 ? 2 : 1;
+    std::vector<std::pair<int, std::string>> fits;
+    std::set<std::string> named;
+    for (const SynthCar& o : kSynthCars)
+        if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
+            *gt4_vspec_label_name(hal::GameString(o.car)) && named.insert(gt4_vspec_label_name(hal::GameString(o.car))).second)
+            fits.push_back({ gt4_vspec_car_price(hal::GameString(o.car)), o.car });
+    std::sort(fits.begin(), fits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    fits.resize(std::min(fits.size(), std::max<size_t>(6, fits.size() / 3))); // (the dearest third, at least six)
+    std::shuffle(fits.begin(), fits.end(), random);
+    for (size_t i = 0; i < fits.size() && int(s.prizes.size()) < choices; i++)
+        s.prizes.push_back(fits[i].second);
 }
 // the season from the choices: "" when it can go, else why not
 std::string Start()
@@ -1064,24 +1109,10 @@ std::string Start()
     g_note = broke == 1 ? "1 rival outside the rules"
         : broke > 1 ? std::to_string(broke) + " rivals outside the rules" : "";
 
-    // the prize: a car that keeps the rules, from the dearer ones; a choice of two from driver level 10, of three from 20
-    if (!s.format)
-    {
-        const int level = atoi(hal::XpCommand("level")), choices = level >= 20 ? 3 : level >= 10 ? 2 : 1;
-        std::vector<std::pair<int, std::string>> fits;
-        std::set<std::string> named;
-        for (const SynthCar& o : kSynthCars)
-            if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
-                *gt4_vspec_label_name(hal::GameString(o.car)) && named.insert(gt4_vspec_label_name(hal::GameString(o.car))).second)
-                fits.push_back({ gt4_vspec_car_price(hal::GameString(o.car)), o.car });
-        std::sort(fits.begin(), fits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-        fits.resize(std::min(fits.size(), std::max<size_t>(6, fits.size() / 3))); // (the dearest third, at least six)
-        std::shuffle(fits.begin(), fits.end(), random);
-        for (size_t i = 0; i < fits.size() && int(s.prizes.size()) < choices; i++)
-            s.prizes.push_back(fits[i].second);
-    }
+    DrawPrizes(s);
     hal::ModEventsForget(kPrefix); // (a new season: none of the last one's results)
     g_season = std::move(s);
+    g_given.erase(g_slot);
     SaveChoices();
     std::string list;
     for (const int c : g_season.courses)
@@ -1215,6 +1246,19 @@ bool hal::ChampRow(uint32_t key, void* row)
     return true;
 }
 
+// The game writes a save: the prizes given since the last one are in it
+void hal::ChampSave()
+{
+    std::lock_guard guard(g_lock);
+    for (const int slot : g_given)
+    {
+        std::string text = ReadAll(SlotFile(slot));
+        if (const size_t at = text.find("season_prize_taken=0"); at != std::string::npos)
+            text[at + 19] = '1', WriteAll(SlotFile(slot), text);
+    }
+    g_given.clear();
+}
+
 int hal::ChampStartType() { return g_live && g_season.rounds ? g_season.grid : -1; }
 
 int hal::ChampPool(uint32_t key, void* to)
@@ -1321,6 +1365,7 @@ const char* hal::ChampCommand(const char* what)
         {
             std::error_code ec;
             std::filesystem::remove(SlotFile(n), ec);
+            g_given.erase(n);
             if (n == g_slot)
             {
                 LoadSlot(n); // (nothing to load: the choices and season back to new, its results forgotten)
@@ -1442,22 +1487,23 @@ const char* hal::ChampCommand(const char* what)
     }
     else if (!w.compare(0, 3, "is|")) // whether a list of the script's is one of those
         text = !w.compare(3, 11, "ChampEvents") ? "1" : "";
-    else if (w == "prizewon" || w == "prizetake") // the championship won and its car not yet given: the car's label, else ""
+    else if (w == "prizewon" || w == "prizetake") // the season won and its car not yet given: the car's label, else ""
     {
         text.clear();
-        if (g_season.rounds && !g_season.format && !g_season.taken && !g_season.prizes.empty())
+        if (g_season.rounds && !g_season.taken)
         {
             char e[4];
-            bool won = GetEnvironmentVariableA("GT4_CB_PRIZE_WON", e, sizeof e) > 0; // (for tests)
-            for (const auto& [code, word] : hal::ModEventsTake(kPrefix))
-                if (code == Code(g_season.rounds, 0))
-                    won |= (word >> 8 & 15) == 0 || (word >> 12 & 15) == 0;
-            if (won)
+            const auto taken = hal::ModEventsTake(kPrefix);
+            const bool won = GetEnvironmentVariableA("GT4_CB_PRIZE_WON", e, sizeof e) > 0 || // (for tests)
+                ResultsOf(std::map<std::string, uint32_t>(taken.begin(), taken.end()), g_season.rounds, g_season.format == 1).won;
+            if (won && g_season.prizes.empty()) // (single events begun before 0.9.11 have none drawn)
+                DrawPrizes(g_season), SaveChoices();
+            if (won && !g_season.prizes.empty())
             {
                 text = g_season.prizes[std::clamp(g_season.prize, 0, int(g_season.prizes.size()) - 1)];
                 if (w == "prizetake")
                 {
-                    g_season.taken = true;
+                    g_season.taken = true, g_given.insert(g_slot);
                     SaveChoices();
                     Log("vspec: championship builder: prize car %s given", text.c_str());
                 }

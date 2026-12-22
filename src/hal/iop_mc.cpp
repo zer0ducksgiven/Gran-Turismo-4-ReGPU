@@ -19,6 +19,7 @@
 
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
+#include "hal/vspec.h"
 #include "hal/iop.h"
 #include "hal/memory.h"
 #include "host/log.h"
@@ -430,7 +431,7 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     }
     case 4: result = Seek(s); break;
     case 5: result = Read(s); break;
-    case 6: result = Write(s); hal::ModEventsSave(); break;
+    case 6: result = Write(s); hal::ModEventsSave(), hal::ChampSave(); break;
     case 10: result = 0; break; // Flush: host writes are already through
     case 16: case 17: result = 0; break; // Format / Unformat: the folder is always formatted
     case 21: result = 1; break; // GetSlotMax: one slot per port (no multitap)

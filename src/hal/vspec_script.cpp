@@ -1793,7 +1793,7 @@ bool ChampPrize(std::string& d)
     // ("vspec": none of get_car's own kinds, so it looks up no event of GT4's; the line under the car is ours)
     return Find(d, "get_car", "since garage full you didnot get", f) && !f.list.empty() && f.list.back().op == kSetState &&
         InsertText(d, "get_car", "since garage full you didnot get", f.list.size() - 1, { { "context", 0 }, { "func", 1 }, { "no_get", 21 } }, R"(
-            if (func == "vspec") { ToolTip::tip.value = "Championship prize:  " + main::menu::MUtility::GetFormatString("@synth", "cb:title") + no_get; })");
+            if (func == "vspec") { ToolTip::tip.value = "Season prize:  " + main::menu::MUtility::GetFormatString("@synth", "cb:title") + no_get; })");
 }
 // GT4's course screen opened for a Championship Builder round: which groups L2/R2 go to, under the course's picture
 bool CourseHintLayout(std::string& t)
@@ -3115,10 +3115,10 @@ struct ChampRow
 const ChampRow kChampSeason[] = { { "Slot", "Season", "Saved season." },
     { "Theme", "Theme", "Course theme, or your own picks." },
     { "Rounds", "Rounds", "Number of rounds." },
-    { "Format", "Format", "Championship: points and a bonus.  Single events: separate races." },
+    { "Format", "Format", "Championship: points and a bonus.  Single events: separate races, win them all." },
     { "Laps", "Laps", "Laps per race." },
     { "Level", "Difficulty", "Rival pace." },
-    { "Grid", "Start type", "Rolling or standing start." }, { "Prize", "Prize", "Car for winning the championship." } };
+    { "Grid", "Start type", "Rolling or standing start." }, { "Prize", "Prize", "Car for winning the championship, or every single event." } };
 const ChampRow kChampRounds[] = { { "Round1", "1", "This round's course." }, { "Round2", "2", "This round's course." },
     { "Round3", "3", "This round's course." }, { "Round4", "4", "This round's course." },
     { "Round5", "5", "This round's course." }, { "Round6", "6", "This round's course." },
