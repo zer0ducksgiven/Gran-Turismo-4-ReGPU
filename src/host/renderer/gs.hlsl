@@ -404,6 +404,38 @@ PO ps(P i) {
 #ifdef GLARE
     const float4 ld = dstc.Load(int3(i.p.xy, 0));
     const uint lcode = uint(m7.w) - 1u;
+    if (lcode & (1u << 18)) {
+        // The shine is a few levels at most over much of the road, and it follows the eye: rounded to whole levels (its own
+        // target, the halving, the scene's alpha, each colour at another place) its fall-off became faint tinted
+        // patches with edges that slid over the road as the view turned. Here it is kept in fractions to the end, its
+        // target's own steps softened, and what an 8 bit picture cannot hold spread as a fine grain. A pixel with no
+        // shine comes out as below, to the bit.
+        const float2 lt1 = lper * 1.5;
+        const float2 lat = i.t.xy / i.t.z * ldim;
+        float3 shine = lt.rgb * 2.0;
+        [unroll] for (uint n = 0; n < 4; n++)
+            shine += tex.SampleLevel(sampL, clamp(lat + lt1 * float2(n & 1 ? 1.0 : -1.0, n & 2 ? 1.0 : -1.0), lmin, lmax) / ldim, 0).rgb;
+        shine *= 255.0 / 6.0 * lc / 128.0 * ld.a;
+        const float3 was = floor(ld.rgb * 255.0 + 0.5);
+        float3 by = float((lcode >> 9) & 255u) / 128.0;
+        float3 v = floor(was * by);
+#ifdef CURVED
+        const uint sby = uint(m2.z);
+        const float3 sc = float3(sby & 255u, (sby >> 8) & 255u, sby >> 16) / 128.0;
+        v = floor(v * sc), by *= sc;
+#endif
+        v = min(v + shine * by, 255.0);
+#ifdef CURVED
+        const uint3 k0 = uint3(v), k1 = min(k0 + 1u, 255u);
+        v = lerp(float3(pal.Load(int3(k0.r, 0, 0)).r, pal.Load(int3(k0.g, 0, 0)).g, pal.Load(int3(k0.b, 0, 0)).b),
+                 float3(pal.Load(int3(k1.r, 0, 0)).r, pal.Load(int3(k1.g, 0, 0)).g, pal.Load(int3(k1.b, 0, 0)).b), v - float3(k0)) * 255.0;
+#endif
+        const float grain = frac(52.9829189 * frac(dot(floor(i.p.xy), float2(0.06711056, 0.00583715))));
+        lo.c.rgb = min(floor(v + 1.0 / 128.0 + grain * (126.0 / 128.0)), 255.0) / 255.0;
+        lo.c.a = min(m2.x / 128.0, 1.0);
+        lo.a = clamp(floor(m2.x + 0.5), 0.0, 255.0) / 255.0;
+        return lo;
+    }
     lo.c.rgb = min(floor(lo.c.rgb * ld.a + floor(ld.rgb * 255.0 + 0.5) + 0.5), 255.0);
     lo.c.rgb = floor(lo.c.rgb * float((lcode >> 9) & 255u) / 128.0);
 #ifdef CURVED
