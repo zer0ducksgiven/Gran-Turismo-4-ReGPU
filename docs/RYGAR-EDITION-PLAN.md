@@ -453,6 +453,9 @@ but its own data is a flash of daylight, or is lit through the wrong depths. So:
 - A picture's camera, its depth mapping (from the projection, exact) and its lamps are kept under its number until it is drawn.
 - The renderer finds the target and the Z buffer between that picture's own marks (`PlanEnvWorlds`), not from the whole frame.
 - A picture that has begun when a frame ends goes to the next frame whole (`TakeBegun` in [gs.cpp](../src/hal/gs.cpp)).
+- What is sky and what is scenery behind the course (the mountains) is told by the depth GT4 marks it with (race
+  `func_00342470`). GT4 draws that mark in whatever colour the last picture's HUD ended with; it has its own now, as with the
+  time gap's last one, faded to nothing, the mountains were sky for a step (`TestTimeGap`).
 - The log says when a picture misses its light, and `get_race_state` counts them (`weather.unlit`): it must stay 0. To look at every
   picture shown, run with `GT4_REPLAY=1` and press F9: the last 4096 are written, small, as `seq_*.png`.
 

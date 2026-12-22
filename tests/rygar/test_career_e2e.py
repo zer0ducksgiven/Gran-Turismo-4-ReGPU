@@ -182,6 +182,61 @@ class TestQualifyingOff(Game):
         self.assertGreater(s.c.get_race_state()["total_laps"], 0)
 
 
+class TestTimeGap(Game):
+    """At night the mountains stay while the time gap fades: GT4 marks what is scenery behind the course with the colour the
+    HUD left, and with the gap's last, of no alpha, they were sky for a step (race func_00342470)."""
+    ini = ("rygar = true", "rygar_off = qualifying,penalties", "width = 960", "height = 540", "ultrawide = false")
+    env = {**patches("[event:am_sunday]\nlaps = 4\ncourse = 20r60r\n"), "GT4_RYGAR_SEED": "7", "GT4_RYGAR_TIME": "5", "GT4_RYGAR_SKY": "1"}
+
+    def test_mountains_stay(self):
+        from PIL import Image
+        s, g = self.s, self.s.c
+        self.sunday_cup()
+        s.press("cross", settle=1.0)
+        g.wait_for_race(timeout=60, min_cars=6)
+        others = range(1, 6)
+        for car in others:
+            g.set_car_control(car=car, throttle=0.0, brake=1.0)
+        g.set_speed(8.0)
+        self.until(lambda c: c[0]["lap"] == 1 and 150 < c[0]["course_v"] < 500)  # (before the line at the start it is the lap's end)
+        for car in others:
+            g.set_car_control(car=car, active=False)
+            g.set_car_ai(car, mode="ai")
+        self.until(lambda c: c[0]["lap"] >= 2)
+        g.set_speed(2.0)
+        self.until(lambda c: max(c[car]["lap"] for car in others) >= 2)  # the gap to it is shown for three seconds
+        g.pause()
+        g.set_speed(1.0)
+        Track(g).put(215.0, 0, 5.0)  # the mountains ahead
+        g.set_car_control(0, throttle=0.0, brake=1.0)
+        path, strips, gap = str(Path(s.inst.work_dir) / "gap.png"), [], []
+        g.step(130)  # (the car comes to rest, and the gap is still there)
+        for _ in range(80):
+            g.step(1)
+            g.screenshot(path)
+            with Image.open(path) as im:
+                w, h = im.size
+                grey = im.convert("L")
+                strips.append(grey.crop((int(w * .45), int(h * .40), int(w * .80), int(h * .53))).tobytes())
+                of = grey.crop((int(w * .38), int(h * .30), int(w * .62), int(h * .36)))
+                gap.append(max(of.tobytes()) - min(of.tobytes()))
+        self.assertGreater(gap[0], 60, "no gap is shown")
+        self.assertLess(gap[-1], 40, "the gap is still shown")
+        bright = [sum(b > max(a, c) + 5 for a, b, c in zip(*strips[i - 1:i + 2])) / len(strips[0]) for i in range(1, len(strips) - 1)]
+        end = next(i for i, g in enumerate(gap) if g < 40)
+        around = bright[max(end - 6, 0):end + 5]
+        print("the gap's end at", end, "of the strip brighter for a step:", [round(b, 3) for b in around])
+        self.assertLess(max(around), .03)
+
+    def until(self, there, timeout=45.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if there(self.s.c.get_race_state()["cars"]):
+                return
+            time.sleep(0.02)
+        self.fail(f"not in {timeout:.0f} s: {[(c['lap'], round(c['course_v'])) for c in self.s.c.get_race_state()['cars']]}")
+
+
 class TestModuleOff(TestQualifyingOff):
     ini = ("rygar = false",)
 
