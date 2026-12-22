@@ -159,7 +159,8 @@ gt4pc.exe --get-files "C:\path\to\your disc.iso" projects/slide/US "C:\work\file
 
 The first writes every path (about 18,000) to a text file. The second copies out one file, or a whole folder, to
 `C:\work\files\projects\slide\US\…`. Use full paths for the output. Both run without a window and write what they did
-to `gt4.log`.
+to `gt4.log`. The command prompt doesn't wait for them to finish: put `start /wait ""` in front in a script, or if you want
+the exit code.
 
 ### Changing them
 

@@ -901,7 +901,9 @@ class GT4Instance:
                     raise RuntimeError("No Proton or Wine found on Linux")
                 cmd = [wine, str(exe_path), "--boot", to_wine_path(disc_path)]
 
-        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdout=stdout_log, stderr=subprocess.STDOUT)
+        # No console window over what the user is doing: the game opens none itself, a build from before that did.
+        quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
+        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout_log, stderr=subprocess.STDOUT, **quiet)
         stdout_log.close()
 
         # Wait for GT4_CONTROL_PORT_FILE and verify ping().

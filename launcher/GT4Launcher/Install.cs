@@ -979,7 +979,7 @@ public static class Game
         }
         psi.WorkingDirectory = Path.GetDirectoryName(exe)!;
         psi.UseShellExecute = false;
-        psi.CreateNoWindow = true; // gt4pc is a console program: its log goes to gt4.log, so no console window
+        psi.CreateNoWindow = true; // (an older gt4pc.exe is a console program)
         foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
         return psi;
     }

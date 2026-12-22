@@ -325,6 +325,11 @@ BOOL StartSuspended(const wchar_t* exe, bool wine, PROCESS_INFORMATION& pi)
 {
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof(STARTUPINFOW);
+    // where this process writes to, the game process does too (a windowed program doesn't get it by itself)
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     DWORD64 policy = 0;
     char buf[32];
 #if GT4_X64
