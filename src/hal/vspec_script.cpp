@@ -22,6 +22,7 @@
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
+#include "hal/parts_sheet.h"
 #include "hal/map_models.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
@@ -1423,16 +1424,46 @@ bool UsedTagsLayout(std::string& t)
 // A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
 // window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
 // spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
-const char kPartsPicture[] = "image/gtmode/dealer/parts.png";
-bool g_partsPicture = false;
+const char kPartsPicture[] = "image/gtmode/dealer/parts.png", kPartsLeft[] = "image/gtmode/dealer/parts_sheet_l.png", kPartsRight[] = "image/gtmode/dealer/parts_sheet_r.png", kPartsTick[] = "image/gtmode/dealer/parts_tick.png";
+bool g_partsPicture = false, g_partsSheet = false;
+// With its pictures there, the button brings up a clipboard instead: the dealer's printed sheet of every part a lot's car
+// can have (parts_sheet.h, by tools/parts_sheet.py), those on this one ticked and their grade written in pen. The rows are
+// where the picture's lines are
+std::string PartsSheet()
+{
+    const auto ink = [](const std::string& name, double x, double y, double w, double h, int align, const char* scale = "scale_x digit {0.78}\nscale_y digit {0.82}\n") {
+        char box[64];
+        snprintf(box, sizeof box, "%g %g %g %g", x, y, w, h);
+        return Node("TextFace", Box(name.c_str(), box, "skew vector {-6 0}\ntext_color RGBA {28 40 104 255}\nfont string {\"hm_16\"}\nalign digit {" + std::to_string(align) + "}\n" + scale));
+    };
+    Lines all{ Node("ImageFace", Box("bg", "0 0 220 296", std::string("image_path string {\"") + kPartsLeft + "\"}\n")),
+        Node("ImageFace", Box("bg2", "220 0 220 296", std::string("image_path string {\"") + kPartsRight + "\"}\n")), ink("car", 170, 31, 240, 18, 3) };
+    const char* const cells[] = { "p0", "p1", "pd", "w0", "w1", "wd" };
+    for (int i = 0; i < 6; i++)
+        all.push_back(ink(cells[i], 104 + 104 * (i % 3), 64.5 + 14 * (i / 3), 96, 14, 4, "scale_x digit {0.7}\nscale_y digit {0.7}\n"));
+    for (int i = 0; i < 16; i++)
+    {
+        const int x = i < 8 ? 24 : 224, y = 111 + 20 * (i % 8);
+        all.push_back(Node("ImageFace", Box(("tick" + std::to_string(i)).c_str(), std::to_string(x) + " " + std::to_string(y) + " 16 16", std::string("visible digit {0}\nimage_path string {\"") + kPartsTick + "\"}\n")));
+        all.push_back(ink("line" + std::to_string(i), x + 96, y + 1, 92, 18, 5));
+    }
+    return Node("Composite", Box("PartsSheet", "178 490 440 296", "visible digit {0}\n" + Children(all)));
+}
 bool UsedPartsLayout(std::string& t)
 {
     const std::string label = "text_color RGBA {200 200 200 255}\nfont string {\"hm_16\"}\nshadow digit {2}\nshadow_color RGBA {0 0 0 153}\ntext string {\"Parts\"}\n";
     Lines parts{ Node("TextFace", Box("label", "-20 54 100 28", label)), Node("TextFace", Box("title", "0 0 1 1", "visible digit {0}\n")), Node("TextFace", Box("text", "0 0 1 1", "visible digit {0}\n")) };
     if (g_partsPicture)
         parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-4 -12 68 68", "cursor_align digit {3}\nimage_path string {\"" + std::string(kPartsPicture) + "\"}\n")));
-    return AddChild(t, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts))));
+    parts.push_back(Node("TextFace", Box("state", "0 0 1 1", "visible digit {0}\n")));
+    std::string now = t;
+    if (!AddChild(now, { "BuyCarRoot", "Pane" }, Node("Composite", Box("Parts", "410 354 60 52", "visible digit {0}\ncan_focus digit {1}\nhas_script digit {1}\n" + Children(parts)))) ||
+        (g_partsSheet && !AddChild(now, { "BuyCarRoot", "Pane" }, PartsSheet())))
+        return false;
+    t.swap(now);
+    return true;
 }
+bool PartsClipboard(std::string& d);
 // and, after Description's lines at the end of set_car_desc (the buttons stay centred under the car):
 //   parts = GetFormatString("@usedparts", current_type + ":" + car);  (only "used:" gives any: the car whose used price the page asked last)
 //   if (parts != "") { Pane::Parts.visible = 1;  Pane::Parts::text.text = parts;  Pane::Parts::title.text = car_data.name;
@@ -1488,6 +1519,8 @@ bool UsedLotParts(std::string& d)
             return c;
         }, 8, true)) // (Description's lines jump to the return when they're done: to these now)
         return false;
+    if (g_partsSheet)
+        return PartsClipboard(d);
     // the button's module, in the project's own code before the one of Purchase
     if (!Find(d, "", "BuyCarDialog", f))
         return false;
@@ -2068,6 +2101,70 @@ bool AddFunctions(std::string& d, std::initializer_list<const char*> path, const
         Add(lines, { Line(kNop), Line(kSetState, std::string(1, 0)) });
     const size_t module = ModuleAt(d, root, newModule ? before : path), at = newModule ? module : module + 2; // (its Nop)
     return module < root.list.size() && Insert(d, root, at, [](uint32_t, uint32_t) { return lines; }, 0);
+}
+
+// The clipboard comes up from below and goes back there: by the button again, or Back (Purchase, whose window
+// is see-through, takes it away at once). A used car's page starts on Purchase: it kept the last
+// car's button, which may be a Parts this one has not. state: "open" while it is up
+bool PartsClipboard(std::string& d)
+{
+    const Lines button{ FunctionText("onActivate", { "context" }, R"(
+            S = Pane::PartsSheet;
+            if (Pane::Parts["state"].text == "open") {
+                main::sound.play("cancel");
+                Pane::Parts["state"].text = "";
+                S.actor.out = 1;
+                return 2;
+            }
+            main::sound.play("ok");
+            S["car"].text = Pane::Parts["title"].text;
+            S["car"].adjustScale();
+            S["p0"].text = main::menu::MUtility::GetFormatString("@synth", "parts:p0");
+            S["p1"].text = main::menu::MUtility::GetFormatString("@synth", "parts:p1");
+            S["pd"].text = main::menu::MUtility::GetFormatString("@synth", "parts:pd");
+            S["w0"].text = main::menu::MUtility::GetFormatString("@synth", "parts:w0");
+            S["w1"].text = main::menu::MUtility::GetFormatString("@synth", "parts:w1");
+            S["wd"].text = main::menu::MUtility::GetFormatString("@synth", "parts:wd");
+            i = 0;
+            while (i < 16) {
+                n = i.toString();
+                t = main::menu::MUtility::GetFormatString("@synth", "parts:" + n);
+                S["line" + n].text = t;
+                S["line" + n].adjustScale();
+                S["tick" + n].visible = t != "";
+                i = i + 1;
+            }
+            if (!S.visible) {
+                S.y = 50.0;
+                S.actor = main::menu::MMoveActor(S, S.x, 490.0);
+                S.actor.ratio = 0.14;
+                S.actor.out = 1;
+                S.actor.warp();
+                S.visible = 1;
+            }
+            S.actor.out = 0;
+            Pane::Parts["state"].text = "open";
+            return 2;
+        )") };
+    std::string now = d;
+    if (!InsertText(now, "onCancel", "last_focus|set_car_info|ColScroll", 0, { { "context", 0 } }, R"(
+            if (Pane::Parts["state"].text == "open") {
+                main::sound.play("cancel");
+                Pane::Parts["state"].text = "";
+                Pane::PartsSheet.actor.out = 1;
+                return 2;
+            })") ||
+        !InsertText(now, "set_car_desc", "GetDescriptionID", 0, { { "context", 0 } }, R"(
+            Pane::Parts["state"].text = "";
+            Pane::PartsSheet.visible = 0;
+            if (current_type == "used") { BuyCarRoot.setFocus(Pane::Buy); })") ||
+        !InsertText(now, "onActivate", "getUsedPrice|BuyCarDialog", 0, { { "context", 0 } }, R"(
+            Pane::Parts["state"].text = "";
+            Pane::PartsSheet.visible = 0;)") ||
+        !AddFunctions(now, { "GTmodeProject", "BuyCarRoot", "Pane", "Parts" }, button, true, { "GTmodeProject", "BuyCarRoot", "Pane", "Buy" }))
+        return false;
+    d.swap(now);
+    return true;
 }
 
 // GT Auto paints your car: a fifth thing to choose on its page opens the wing shop's page with a row of the car's own
@@ -4542,6 +4639,14 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);
         if (!icon.empty())
             put(showroom, { kPartsPicture, mods::MakePicture(icon, icon.w, icon.h, 256) }), g_partsPicture = true;
+        size_t drawn = 0;
+        const auto add = [&](const char* name, const unsigned char* png, size_t size) {
+            const mods::Image image = mods::ReadImage(png, size);
+            if (!image.empty())
+                put(showroom, { name, mods::MakePicture(image, image.w, image.h, 256) }), drawn++;
+        };
+        add(kPartsLeft, kPartsSheetLPng, sizeof kPartsSheetLPng), add(kPartsRight, kPartsSheetRPng, sizeof kPartsSheetRPng), add(kPartsTick, kPartsTickPng, sizeof kPartsTickPng);
+        g_partsSheet = drawn == 3;
     }
     if (g_sheet || g_partsPicture)
         files.push_back({ kShowroomPack, Pack(showroom) });
