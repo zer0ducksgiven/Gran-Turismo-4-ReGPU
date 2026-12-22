@@ -243,33 +243,6 @@ choose it on the Z-tune tab and the game reads these from it while it runs:
 - Circuit de la Comunitat Valenciana.
 - Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
 
-## Rygar Edition
-
-Rygar Nelson's mod of the same name, version 1.3.3, rebuilt for this port and part of it. It works with your GT4 save, with
-Z-tune on or off, and with Spec II's content. Its heart is time and weather that change while you race.
-
-**It is off until you turn it on:** the switch is on the launcher's **Mods** tab, and in the game under **Options**, **ReGPU**,
-**Rygar Edition**. Each part has a switch of its own.
-
-- **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
-  storms, snow and fog, a road that gets wet and dries, and less grip on it. It stays dry in a tunnel. The menu before a
-  race shows its hour and weather. It needs the native renderer.
-- **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
-  and the open car and wagon cups roll off.
-- **Rules:** time penalties for contact, walls, cones and cutting the track with all four wheels, with the reason on the
-  screen. A very hard impact disqualifies you.
-- **Economy:** the top three are paid more and the others nothing. Beginner races use no fuel and no tyres.
-- **Used car dealer:** all used cars on one page, with sorting and filters: country, maker, drivetrain,
-  and a minimum and a maximum price. An event's page has **Buy Used**, which shows the cars that may enter it.
-- **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, each with its own car, medal times,
-  cups and prizes. It has its own place on the World Map. 25 circuits are open; the other 24 follow once their times are
-  set.
-
-Its switches and numbers (how long a penalty is, how high the payouts, how often it rains) are on the launcher's **Mods** tab,
-and in the game under **Options**, **ReGPU**. In gt4.ini they are `rygar`, `rygar_off` and the `rygar_` keys. Switched off, the
-game is as it was, and your save works without it. In a trial of the Circuit Experience, hold L3 (Backspace on the keyboard)
-to start again at once.
-
 ## Game presets
 
 Fresh installs use **Enhanced**. Choose **Original** or **Original HD** on the launcher's Graphics tab
@@ -400,7 +373,6 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Settings tab turns it off).
 - **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods tab.
-- **Mods with switches and options of their own,** for changed numbers and new events. See [docs/MODS.md](docs/MODS.md).
 - **Updates** (Updates tab) and **bug reports** (Report tab).
 
 ## Performance
@@ -682,7 +654,7 @@ weight = 980
 prizes = x2
 ```
 
-A number is the new value, or a change of the old one (`+10%`, `150%`, `-50`, `x1.5`). Files work together, in the order of their
+A number is the new value, or a change of the old one (`+10%`, `-50`, `x1.5`). Files work together, in the order of their
 names. At its first start with a patch there, the game writes `names.txt` into the folder: every car and event of your
 disc, with its numbers. Changes show the next time you start the game, and the log says what it could not use.
 
