@@ -104,6 +104,10 @@ static void add(Car *c, int type, int palette, int pipe, float start, float life
     b = &c->b[c->count++];
     b->type = (u8)type, b->palette = (u8)palette, b->pipe = (u8)pipe;
     b->start = start, b->life = life, b->reach = reach * c->size, b->r0 = r0 * c->size, b->r1 = r1 * c->size, b->bright = bright;
+    if (!c->race) { /* a road car's fire is shorter, in length and in time */
+        if (type == JET) b->r1 *= 0.6f;
+        if (type == BALL && life > 0.12f) b->life = 0.12f + (life - 0.12f) * 0.4f;
+    }
     b->roll = rnd(c, 0, 6.28f), b->cell = (u8)(rnd(c, 0, 3.99f));
 }
 static void sparks(Car *c, int pipe, float at, int n)
@@ -240,7 +244,7 @@ void gt4_backfire_step(char *emitter, float dt, int started, float level)
     {
         const s64 id = *(s64 *)(car + 0x20); /* (the car's set-up in use, which starts with its row) */
         char *engine = *(char **)(source + 0x10);
-        if (level < 0.25f) level = 0.25f;
+        if (level < 0.25f) level = gt4_envint("GT4_BACKFIRE_EVERY") > 0 ? 0.75f : 0.25f; /* (a forced one: as strong as they get) */
         c->level = level;
         if (c->kind < 0 || c->id != id || c->source != (s32)(long)source) {
             s64 info[8];
@@ -406,12 +410,15 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                     drag = a * a * (b->type == SMOKE ? 2.2f : 1.6f);
                     if (drag > a * 0.75f) drag = a * 0.75f;
                     if (b->type == JET) drag = 0;
-                    else { /* but the fire trails no further at 300 km/h than at 80: it would be metres long */
-                        const float free = b->type == SMOKE ? 2.0f : c->race ? 0.9f : 0.7f, more = b->type == SMOKE ? 2.0f : c->race ? 0.7f : 0.35f;
-                        const float over = drag * speed - free;
-                        if (over > 0) drag = (free + more * over / (over + more)) / speed;
-                    }
                     far = b->type == JET ? 0 : b->reach * (1 - (1 - k) * (1 - k));
+                    if (b->type != JET) { /* all the way from the pipe, by its own push and the car's speed: no further than this, at any speed */
+                        const float free = b->type == SMOKE ? 0.8f : c->race ? 0.45f : 0.25f, more = b->type == SMOKE ? 1.2f : c->race ? 0.45f : 0.25f;
+                        const float way = far + drag * speed, over = way - free;
+                        if (over > 0) {
+                            const float held = (free + more * over / (over + more)) / way;
+                            far *= held, drag *= held;
+                        }
+                    }
                     for (q = 0; q < 3; q++) m[q] = at[j][q] + dir[j][q] * far - vel[q] * drag;
                     { /* what drifts right up to the eye thins out */
                         const float e = root(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
