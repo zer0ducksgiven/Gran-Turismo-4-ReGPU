@@ -413,7 +413,7 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
 /* ---- the bangs: one for each flash. The race's car sound asks for a car's (func_003B6B78), works out how loud and to which
  * side its exhaust is heard (func_00392640) and has them played: the new ones (src/hal/backfire_sound.cpp), or GT4's two. */
 int gt4_backfire_sound_mode(void);
-void gt4_backfire_shot(int kind, unsigned seed, int left, int right, int pitch, int near);
+void gt4_backfire_shot(int what, unsigned seed, int left, int right, int pitch, int near);
 void func_00392EB8(void *self, s32 id, float level, float gain, float x, float y);
 extern float gt4_se_pitch;
 static Car *g_heard;
@@ -444,7 +444,7 @@ void gt4_backfire_play(void *self, float gain, float x, float y)
         pitch = own * rnd(c, 0.92f, 1.09f);
         if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire bang: car %d kind %d power %d%% loud %d%% late %d ms", *(u8 *)(*(char **)(c->emitter + 4) + 0x544), kind, (int)(power * 100), (int)(loud * 100), (int)((c->age - c->hit[c->heard].at) * 1000));
         if (gt4_backfire_sound_mode() == 2)
-            gt4_backfire_shot(kind, (unsigned)rnd(c, 0, 9999), (int)(loud * x * 10000), (int)(loud * y * 10000), (int)(pitch * 1000), (int)(gain * 10000));
+            gt4_backfire_shot(kind | (int)(power * 1000) << 8, (unsigned)rnd(c, 0, 9999), (int)(loud * x * 10000), (int)(loud * y * 10000), (int)(pitch * 1000), (int)(gain * 10000));
         else {
             static const u8 low[kKinds + 1] = { 118, 122, 95, 78, 108, 100, 80, 125, 98, 135 };
             gt4_se_pitch = pitch * low[kind] / 100;

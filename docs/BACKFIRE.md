@@ -47,7 +47,9 @@ licks (90% of theirs, 30% of the strongest's). Blue is the rarer colour on every
 GT4 has two bangs (effects 49 and 68) for every car, one a backfire, at one pitch and level. With the feature on, `fire()` notes
 each flash and `gt4_backfire_play()` plays a bang as it shows, with the level and side GT4 works out for the exhaust
 (`func_00392640`). `src/hal/backfire_sound.cpp` makes the sounds at the first race, ten takes for each of the ten kinds; nothing
-is recorded or shipped. Their bands and times follow measurements of real rotary and turbo-six backfires. They are mixed in
+is recorded or shipped. Each has an echo off
+the surroundings (five returns over a long dark roll, all round in stereo), more of it and longer the bigger the kind and the
+flash. Their bands and times follow measurements of real rotary and turbo-six backfires. They are mixed in
 `spu2.cpp` with the game's effects, so its volume and reverb apply. Needs `backfires`; with that off the sound is GT4's.
 
 `GT4_BACKFIRE_SOUND=0..2` (and the F8 panel's button): GT4's, GT4's two for each flash, the new ones.
