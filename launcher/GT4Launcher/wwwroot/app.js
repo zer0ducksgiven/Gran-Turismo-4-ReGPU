@@ -428,6 +428,21 @@ function evoRow(f, full) {
   row.append(text, sw)
   return row
 }
+// Car damage's own option, below it: off unless it is turned on here (All on leaves it alone)
+function damageDrivingRow(full) {
+  const row = el("div", "toggle-row evo-row")
+  const about = "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races."
+  row.dataset.tip = about
+  const text = el("div")
+  text.append(el("div", "toggle-title", "Damage affects driving"))
+  if (full) text.append(el("div", "toggle-sub", about))
+  const sw = el("button", "switch")
+  sw.setAttribute("role", "switch")
+  sw.dataset.damageDriving = ""
+  sw.onclick = () => change({ damageDriving: !state.settings.damageDriving })
+  row.append(text, sw)
+  return row
+}
 // the groups, each with its own On and Off
 function evoGroups(box, full) {
   if (box.childElementCount) return
@@ -447,7 +462,10 @@ function evoGroups(box, full) {
       head.append(b)
     }
     const rows = el("div", full ? "evo-rows" : "evo-rows two")
-    for (const f of keys) rows.append(evoRow(f, full))
+    for (const f of keys) {
+      rows.append(evoRow(f, full))
+      if (f.key === "car_damage") rows.append(damageDrivingRow(full))
+    }
     sec.append(head, rows)
     box.append(sec)
   }
@@ -462,6 +480,11 @@ function renderEvo(set) {
   for (const sw of document.querySelectorAll("[data-evo]")) {
     sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
     sw.disabled = !set.vspec
+  }
+  for (const sw of document.querySelectorAll("[data-damage-driving]")) {
+    const damage = set.vspec && !off.has("car_damage")
+    sw.classList.toggle("on", damage && set.damageDriving)
+    sw.disabled = !damage
   }
   $("evo-features-off").hidden = set.vspec
   $("evo-pop-off").hidden = set.vspec

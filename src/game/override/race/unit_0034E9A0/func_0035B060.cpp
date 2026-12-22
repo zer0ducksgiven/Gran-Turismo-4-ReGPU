@@ -38,6 +38,7 @@ extern "C" int func_003453A0(Car*);
 extern "C" void func_00345400(Car*);
 extern "C" int func_00345450(Car*);
 extern "C" float DynamicsConductor__GetCourseLength(char*);
+extern "C" void gt4_damage_repair(int car, float fraction); /* GT4 port: runtime/damage.c */
 extern "C" int func_0034C750(char*);
 extern "C" float func_0034C780(char*,int);
 extern "C" float func_0034C7A0(char*,int);
@@ -111,7 +112,7 @@ extern "C" void func_0035B060(Car*car,float pos,float old) {
       d->z=func_0034C7C0(car->owner,d->pit);
       func_0036C9F8((char*)d+0xc,(char*)d+0x18,(char*)d+0x24,d->x,d->y,d->z);
       func_0035ACD8(car,11);
-     } else if(d->timer==1) {d->service=0;d->flags&=0xfb;}
+     } else if(d->timer==1) {gt4_damage_repair(d->index,1.0f); /* GT4 port: a stop for tyres alone mends the car too */ d->service=0;d->flags&=0xfb;}
     if(d->service&0x100) {
      if(d->timer==0x285)d->service|=0x20;
      else if((unsigned short)(d->timer-1)<0x22a)return func_00354D60(car,0.0f);

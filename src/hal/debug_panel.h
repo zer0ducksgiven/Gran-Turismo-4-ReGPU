@@ -11,7 +11,7 @@ bool DebugPanelEnabled();
 bool DebugPanelOpen();
 void DebugPanelToggle();
 
-enum { kDebugButtons = 9 };
+enum { kDebugButtons = 10 };
 struct DebugPanelView
 {
     char status[96];               // credits and the day, as the game last reported them

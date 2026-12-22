@@ -12,6 +12,7 @@ const EVO_FEATURES = [
   {"key": "used_cars", "group": "GT Mode rules", "name": "More older used cars", "about": "Some everyday used cars make room for older ones, week by week."},
   {"key": "random_lots", "group": "GT Mode rules", "name": "Random used car lots", "about": "Each card gets its own used cars each week; some come tuned or with high mileage."},
   {"key": "auction", "group": "GT Mode rules", "name": "The Auction", "about": "A World Map place with six cars a week, race cars among them, won by bidding against rivals."},
+  {"key": "trade_in", "group": "GT Mode rules", "name": "Trade-in at the dealers", "about": "Part-exchange the car you are in: what it sells for comes off the new one's price."},
   {"key": "sales", "group": "GT Mode rules", "name": "Dealership sales", "about": "Each week three makers sell their cars for 20% less."},
   {"key": "earned_prizes", "group": "GT Mode rules", "name": "Prize cars on sale once earned", "about": "A prize car no shop sells is at its maker's once its event is won."},
   {"key": "car_stats", "group": "Cars and parts", "name": "Spec II's car corrections", "about": "Weights, balance, grip, downforce, torque and more for 185 cars."},
@@ -58,4 +59,7 @@ const EVO_FEATURES = [
   {"key": "secret_options", "group": "Menus", "name": "Hidden options shown", "about": "The two option pages GT4 keeps for controller 2."},
   {"key": "synth", "group": "New races", "name": "Event Synthesizer", "about": "Make your own races."},
   {"key": "champ", "group": "New races", "name": "Championship Builder", "about": "Make your own championships."},
+  {"key": "backfires", "group": "On track", "name": "New exhaust flames", "about": "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs."},
+  {"key": "backfire_sounds", "group": "On track", "name": "New backfire sounds", "about": "A bang for every flash of the new exhaust flames, and a different one for each kind of car."},
+  {"key": "car_damage", "group": "On track", "name": "Car damage", "about": "Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee."},
 ]

@@ -39,6 +39,23 @@
 
 #include "host/automation.h"
 #include "host/log.h"
+
+// Car damage (src/game/include/damage.h, GT4_DAMAGE_PHYSICS): a hit shakes the chase view for a moment
+extern "C" void gt4_impact_rumble(float amount); // iop_pad.cpp
+static std::atomic<float> g_impactAmt{ 0.0f };
+static std::atomic<ULONGLONG> g_impactAt{ 0 };
+static double ImpactKick()
+{
+    const double age = double(GetTickCount64() - g_impactAt.load()) / 1000.0;
+    return age > 2.0 ? 0.0 : double(g_impactAmt.load()) * std::exp(-age / 0.3);
+}
+extern "C" void GT4_GAME_ABI gt4_impact_fx(float amount)
+{
+    const float now = float(ImpactKick());
+    g_impactAmt = std::min(2.5f, now + std::min(amount, 2.0f));
+    g_impactAt = GetTickCount64();
+    gt4_impact_rumble(amount);
+}
 #include "host/presenter.h"
 #include "host/settings.h"
 #include "pause_menu.h"
@@ -492,6 +509,9 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
         g_active = false, Log("chase camera: off (an in-car view came up)");
     if (cls == 1 && g_custom.load() >= 0)
         g_custom = -1, Log("cameras: off (an in-car view came up)");
+    static const int always = [] { const char* e = getenv("GT4_CAMERA_ON"); return e ? atoi(e) - 1 : -1; }(); // (a test switch: this one of yours, from the start)
+    if (always >= 0 && cls == 2 && g_custom.load() < 0 && always < g_camCount.load())
+        g_custom = always, g_cs.have = false;
     if (const int on = g_custom.load(); on >= 0 && cls == 2)
     {
         {
@@ -575,13 +595,15 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
     const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
     const double time = (double(serial) - w) / 60.0;
     e[1] += up * amp * 0.05 * Noise(time, 0.7);
+    const double kick = ImpactKick();
+    e[1] += up * kick * 0.10 * Noise(time * 4.0, 0.3);
     double dir[3] = { aim[0] - e[0], aim[1] - e[1], aim[2] - e[2] };
     if (!Unit(dir))
         return;
     // the tilt: further down by c.tilt (and the shake's pitch), the heading kept
-    double pitch = std::asin(std::clamp(dir[1] * up, -1.0, 1.0)) - double(c.tilt) * kPi / 180.0 + amp * 0.006 * Noise(time, 2.3);
+    double pitch = std::asin(std::clamp(dir[1] * up, -1.0, 1.0)) - double(c.tilt) * kPi / 180.0 + amp * 0.006 * Noise(time, 2.3) + kick * 0.03 * Noise(time * 4.0, 2.9);
     pitch = std::clamp(pitch, -1.45, 1.45);
-    double flat = std::atan2(dir[2], dir[0]) + amp * 0.004 * Noise(time, 5.1);
+    double flat = std::atan2(dir[2], dir[0]) + amp * 0.004 * Noise(time, 5.1) + kick * 0.02 * Noise(time * 4.0, 5.7);
     dir[0] = std::cos(pitch) * std::cos(flat), dir[2] = std::cos(pitch) * std::sin(flat), dir[1] = up * std::sin(pitch);
 
     if (!PutView(m, e, dir, worldUpOf(up), off))
