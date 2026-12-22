@@ -6,8 +6,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.9.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.0-beta), Z-tune**
-(20 December 2026). [Install it](#installing), or read the [known issues](#known-issues).
+**Latest release: [0.9.9 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.9-beta)**
+(22 December 2026), with car damage and trade-ins in Z-tune. [Install it](#installing), see
+[what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
   <picture>
@@ -27,21 +28,18 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 
 ## Screenshots
 
-Captured from 0.5.2 on 13 Dec 2026 at render scale 4, with GT4's own 16:9 option on and the AI driving.
-
 ![Nürburgring Nordschleife](docs/screenshots/nurburgring.jpg)
 
-| Circuit de la Sarthe | Grand Canyon (dirt) |
+| Circuit de la Sarthe | Smokey Mountain (dirt) |
 |---|---|
-| ![Circuit de la Sarthe](docs/screenshots/sarthe.jpg) | ![Grand Canyon](docs/screenshots/grand-canyon.jpg) |
+| ![Circuit de la Sarthe](docs/screenshots/sarthe.jpg) | ![Smokey Mountain](docs/screenshots/smokey-mountain.jpg) |
 
-Extended Grid, 16 cars at Fuji Speedway:
+| Extended Grid: 16 cars at Fuji Speedway | Ultrawide (21:9) at Special Stage Route 5 |
+|---|---|
+| ![A 16-car race at Fuji Speedway](docs/screenshots/extended-grid.jpg) | ![Route 5 in 21:9](docs/screenshots/ultrawide.jpg) |
 
-![A 16-car race at Fuji Speedway](docs/screenshots/extended-grid.jpg)
-
-Ultrawide (21:9) at Special Stage Route 5:
-
-![Route 5 in 21:9](docs/screenshots/ultrawide.jpg)
+Z-tune's own screens are under [Z-tune](#z-tune). Smokey Mountain and the Z-tune pictures are from 0.9.9, the others
+from 0.5.2, all at render scale 4.
 
 ## Status
 
@@ -61,6 +59,189 @@ What works:
 - Photo mode.
 - Sound: menu effects and music, engines, tyres and race music, with the PS2's reverb.
 - Saves in the PS2's own memory card format.
+
+## Z-tune
+
+Z-tune is this port's overhaul of GT Mode: new races, rules, cars, parts, menus and effects for retail GT4. It runs on
+your own GT4 disc and your existing GT4 save.
+
+![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
+
+**To turn it on,** use the **Z-tune** switch on the launcher's Z-tune tab, or ReGPU, Enhancements on the game's own
+Options screen. It is off in a new install. Each of its 61 features has its own switch on that tab, so you can keep
+the ones you like and leave the rest.
+
+### On the track
+
+| Car damage | Backfires |
+|---|---|
+| ![A BMW M3 with a crushed front](docs/screenshots/ztune-damage.jpg) | ![A BMW M3 backfiring at night](docs/screenshots/ztune-backfire.jpg) |
+
+- **Car damage,** by [Aiden-Piercee](https://github.com/Aiden-Piercee): crashes dent the bodywork, scuff the paint and
+  break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
+  be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
+  bangs. They light up the road, and each kind of car has its own sounds.
+
+### Races of your own
+
+| Event Synthesizer | Championship Builder |
+|---|---|
+| ![The Event Synthesizer](docs/screenshots/ztune-synthesizer.jpg) | ![A six-round season in the Championship Builder](docs/screenshots/ztune-championship.jpg) |
+
+- **Event Synthesizer:** make a single race. Choose the course, laps, difficulty, rivals, number of cars (2 to 6) and a
+  rolling or standing start, then race it for prize money.
+- **Championship Builder:** make a season of your own, with the courses, entry rules, length and difficulty you want. It
+  is saved, so you can come back to it. Winning a championship wins a prize car.
+- **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
+  race most.
+- **Randomizers:** deal out GT Mode's prize cars and event tracks again from a seed. The same seed always gives the same
+  game, so you can share it.
+
+### Buying cars
+
+| Random used car lots | A tuned car's parts |
+|---|---|
+| ![Used cars with RARE and TUNED badges](docs/screenshots/ztune-used-lots.jpg) | ![The dealer's clipboard of fitted parts](docs/screenshots/ztune-parts.jpg) |
+
+| Trade-in | Quick Menu |
+|---|---|
+| ![Trading a Fiat Panda in for a Daihatsu MOVE](docs/screenshots/ztune-trade-in.jpg) | ![The Quick Menu over the World Map](docs/screenshots/ztune-quick-menu.jpg) |
+
+- **Random used car lots:** each save gets its own mix of used cars every week, with different paint, mileage and
+  prices. The dearest finds wear a **RARE** badge.
+- **Tuned used cars:** about one in eight comes with parts fitted and a **TUNED** badge. Its **Parts** button brings up
+  the dealer's clipboard, with every part, its grade, and power and weight against the stock car's.
+- **Trade-in:** at every dealer, the car you're in can go towards the next one. If yours is worth more, you get the
+  difference.
+- **More cars to buy:** cars hidden on the disc, a Vauxhall dealership, weekly 20% sales at three makers, and prize cars
+  on sale once you've won them. The hidden cars are in Arcade too.
+
+### Tuning and GT Auto
+
+- **More parts for more cars:** turbo kits, superchargers, displacement, stage 3 engine tuning, close gearboxes and AWD
+  conversions for cars GT4 sells none for. Parts are fitted at once, with no waiting.
+- **Paint shop, Full Restoration and the makers' own wheels** at GT Auto.
+- **Car corrections:** weights, balance, grip, downforce and torque put right for 185 cars.
+
+### Getting around
+
+- **Quick Menu:** press Select to jump to the garage, dealers, GT Auto, used car lots, licences and more.
+- **Car descriptions** and engine names at the dealers, more garage columns to sort by, and event pages that show the
+  prize car, the opponents and which of your cars can enter.
+
+### Every feature
+
+<details>
+<summary><b>All 61 features, as they are on the launcher's Z-tune tab</b></summary>
+
+**GT Mode rules**
+
+| Feature | What it does |
+|---|---|
+| Extreme Events at International B | Extreme Events ask for an International B licence, not A. |
+| Endurance events at 20% | Endurance events open once 20% of the game is done. |
+| Rigidity Refresher price | A quarter of the car's value, up to 35,000 Cr. |
+| Power limits include the exact value | A car with exactly an event's power limit may enter. |
+| Any car in events already won | Once every race of an event is won, any car may enter it. |
+| Cylinder rules | Four, Six and Eight-Plus Cylinder events check the engine. |
+| Shorter endurance races | 1000 Miles! and the Formula GT championship, a third as long. |
+| Road cars start on road tyres | New road cars come on N3 tyres; sports tyres are bought at the tune shop. |
+| Dirt and snow tyres for rally cars | Race cars that can take dirt tyres own a set of each. |
+| More older used cars | Some everyday used cars make room for older ones, week by week. |
+| Random used car lots | Each card gets its own used cars each week; some come tuned or with high mileage. |
+| Trade-in at the dealers | Part-exchange the car you are in: what it sells for comes off the new one's price. |
+| Dealership sales | Each week three makers sell their cars for 20% less. |
+| Prize cars on sale once earned | A prize car no shop sells is at its maker's once its event is won. |
+
+**Cars and parts**
+
+| Feature | What it does |
+|---|---|
+| Car corrections | Weights, balance, grip, downforce, torque and more for 185 cars. |
+| Power on every car's sheet | Power and torque where GT4 prints ----. |
+| Hidden cars on sale | Cars on the disc that no shop sells: the Mini 1.3i, the Altezzas, the Esso cars and more. |
+| Vauxhall dealership | Six Vauxhalls in the British showroom. |
+| Ford GT without stripes | Sold beside the striped one. |
+| Turbo kits for more cars | Stages 1 to 3 for the road cars GT4 sells none for. |
+| Superchargers | For 110 road cars. |
+| More displacement for every car | GT4's one bore-up, for every tunable car but the rotaries. |
+| Stage 3 engine tuning | For the 11 road cars GT4 stops at stage 2. |
+| Close and super-close gearboxes | For the cars GT4 sells only a close one, or none. |
+| AWD conversions | For two-wheel-drive road cars, 25,000 Cr. |
+| Missing parts | Dirt and snow tyres for every road car, nitrous for four more; intercoolers need boost. |
+| Parts fitted at once | No timer bar, no question: a bought part is on the car. |
+
+**GT Auto**
+
+| Feature | What it does |
+|---|---|
+| Paint shop | Repaint your car in any of its colours, 5,000 Cr. |
+| Full Restoration | Engine, oil and body as new, the mileage back to 0. |
+| Maker wheels | The makers' own wheels at the Wheel Shop. |
+
+**Menus**
+
+| Feature | What it does |
+|---|---|
+| Z-tune logo on the title screen | Under the Gran Turismo 4 logo. |
+| Quick Menu on Select | Jump to any place in GT Mode. |
+| L1 and R1 jump by 10 | In lists and sliders. |
+| L2 and R2 on the world map | To GT Auto and Tuner Village. |
+| Makers A to Z in the garage | The garage lists its makers in alphabetical order. |
+| Garage columns | Engine, displacement, length, year, mileage and oil, to show and sort by. |
+| Owned cars marked | "(owned)" after a car's name in the showrooms and used car lots. |
+| Car descriptions | A Description button in the dealers, and a line in the garage's car view. |
+| Engine names | On the spec sheet and in the descriptions. |
+| Fixed car names | 102 names with their spacing and slips put right. |
+| Gear chart lines | Upright lines at 100, 200 and 300 km/h in the Gear Ratios chart. |
+| The week on Home | The week number after the days. |
+| Your car on Home | Its power, weight and engine under the garage door. |
+| Prize car on event pages | The car an event gives, on its page. |
+| Prize car's paint name | On the prize screen. |
+| Best A-spec points on event pages | Your best A-spec points for the event, on its page. |
+| Opponents on event pages | Every car an event's first race can give you. |
+| Garage from an event's page | When an event does not take your car, your garage with only the cars it does. |
+| Your best licence times | On the licence pages. |
+| Licence and mission prize cars | Shown in the licence hall and the missions. |
+| Next prize car and course | In Game Status. |
+| Different cars owned | "3 cars (3 of 721)" in Game Status. |
+| Ask before the Replay Theater | A question before the Replay Theater opens. |
+| Course Registration of any course | Courses not open yet can be registered too. |
+| Arcade laps up to 99 | Options, Arcade and 2 Player (GT4: 50). |
+| Hidden options shown | The two option pages GT4 keeps for controller 2. |
+
+**New races**
+
+| Feature | What it does |
+|---|---|
+| Event Synthesizer | Make your own races. |
+| Championship Builder | Make your own championships. |
+
+**On track**
+
+| Feature | What it does |
+|---|---|
+| New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
+| New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
+| Car damage | Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
+
+All are on when Z-tune is on. Car damage also has the **Damage affects driving** switch, off by default; licences, time
+trials and LAN races never use it.
+
+</details>
+
+![Z-tune's features in the launcher, each with its own switch](docs/screenshots/ztune-launcher.jpg)
+
+### Spec II content, from your own copy
+
+Z-tune is complete without it, and includes none of Spec II's files. If you have your own **Spec II 1.10** disc image,
+choose it on the Z-tune tab and the game reads these from it while it runs:
+
+- Ten more cars at the dealers and in Arcade, and more paints for 13 of GT4's cars.
+- 21 more events, and Spec II's changes to GT4's own.
+- Circuit de la Comunitat Valenciana.
+- Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
 
 ## Game presets
 
@@ -91,14 +272,14 @@ their order. Use the launcher to replace the preset's values together in a fully
   race menus stay in the middle at 16:9. Menus and movies are 16:9 with bars.
 - **Car detail:** GT4 swaps rival cars for simpler models from about 8 metres away. High keeps the detailed ones three
   times as far, Ultra ten times (it costs speed with a big grid). High by default; change it on the in-game ReGPU
-  Graphics screen or in the launcher. Not in Spec II yet.
+  Graphics screen or in the launcher.
 - **Texture packs made for PCSX2:** put a pack's folder (`SCUS-97328`, or its `replacements` folder) in a folder named
   `textures` beside `gt4pc.exe`. PNG, JPG and DDS pictures are read. **Texture packs** on the in-game ReGPU Graphics
   screen or in the launcher turns them off.
 - **Mods:** replace GT4's own files (cars, courses, sounds, menus) without touching your disc image. Install them in
   the launcher's Mods tab from a zip, a folder or loose files, and switch them on and off there.
   [docs/MODS.md](docs/MODS.md) covers installing them, making one and packing it for others,
-  and the commands scripts and AI agents can use. Not in Spec II.
+  and the commands scripts and AI agents can use.
 - **Sharp UI:** the race HUD and the menus' lettering redrawn by hand to match GT4's, so they're sharp at any
   resolution. It's a remake, not an upscale. On by default; the launcher's Enhancements tab turns it off.
 - **Clarity mode** (full-resolution effects, filtered scaling) and an optional deflicker filter.
@@ -136,10 +317,10 @@ their order. Use the launcher to replace the preset's values together in a fully
   the long waits in missions 25 to 34 skipped (the other cars keep their head start), and ASM and TCS off in GT
   Mode without changing every car. In the launcher's Racing panel and on the game's own Options screen.
 - **Your own events:** races and championships you write as small text files join GT Mode's event halls, with your
-  choice of courses, cars, rules and prizes. See [Your own events](#your-own-events). Not in Spec II.
+  choice of courses, cars, rules and prizes. See [Your own events](#your-own-events).
 - **Data patches:** small text files change the numbers of GT4's cars and events: power, weight, gears, prices, laps,
-  prizes and more. See [Data patches](#data-patches). Not in Spec II.
-- **Your own paint colours** for GT4's cars, from small text files. See [Your own paints](#your-own-paints). Not in Spec II.
+  prizes and more. See [Data patches](#data-patches).
+- **Your own paint colours** for GT4's cars, from small text files. See [Your own paints](#your-own-paints).
 - **Steering wheels of any make,** with force feedback: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube
   and others. GT4 sees a Logitech Driving Force Pro, the wheel it was made for. Separate pedals, H-shifters,
   handbrakes and button boxes work alongside it, and every control can be bound in the launcher's Wheel tab.
@@ -155,16 +336,16 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
 - **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
-  by default, on the launcher's Enhancements tab. Not in Spec II yet.
+  by default, on the launcher's Enhancements tab.
 - **Look around** in races with the right stick.
 - **Turn the cars in the showrooms**, the garage and Arcade's car selection with the right stick, and click
-  it to zoom in or out. Two seconds after you let go, the car turns by itself again. Not in Spec II yet.
+  it to zoom in or out. Two seconds after you let go, the car turns by itself again.
 - **Rumble**, from GT4's own DualShock 2 vibration (Options > Vibration turns it off).
 - **DualSense triggers:** the brake trigger stiffens with speed and throbs as the ABS works, and the throttle buzzes
   as the driven wheels slip. They work on L2 and R2 when GT4's controller options have the brake and the throttle
-  there. Trigger effects on the launcher's Enhancements tab turns them off. Not in Spec II yet.
+  there. Trigger effects on the launcher's Enhancements tab turns them off.
 - **Settings in the game:** the game's own Options screen has a ReGPU section: graphics, enhancements and the wheel,
-  most of it changing at once. Not in Spec II yet.
+  most of it changing at once.
 - **A race HUD of your own:** Race HUD and Race meters on that screen show or hide each part of it: course map,
   position, lap counter, lap times, speedometer, rev counter, gear, G meter, tyres, fuel and more.
 
@@ -180,14 +361,14 @@ their order. Use the launcher to replace the preset's values together in a fully
   each card. Turn one off and the card's own money, licenses and unlocks come back.
 - **Gran Turismo 2 music** (Enhancements tab): an optional pack that adds GT2's nine menu songs to GT4's menus,
   beside GT4's own. Choose your own GT2 disc image, the GT Mode (Simulation) disc, as a `.cue`, `.bin` or `.iso`,
-  and the launcher makes the songs from it. No GT2 music comes with the port. Not in Spec II.
+  and the launcher makes the songs from it. No GT2 music comes with the port.
 - **Your own MIDI songs:** put `.mid` files in a folder named `midi` beside `gt4pc.exe` and GT4 plays them on the World
   Map, GT Mode's main menu, every other time you open it. The other menus keep their own music. GT4's own music player
-  plays them, with GT4's own instruments, off your disc. Not in races, and not in Spec II.
+  plays them, with GT4's own instruments, off your disc. Not in races.
 - **Your own mp3 songs:** put `.mp3` files in a folder named `mp3` beside `gt4pc.exe` and they join the Jukebox Library
   (the music icon at the top right of the World Map), with the title, artist and genre from their tags, or from a file
   name like `Artist - Title.mp3`. Play them there, and add them to the Race or Slideshow playlist like GT4's own songs.
-  Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists. Not in Spec II.
+  Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists.
 - **Telemetry for SimHub:** revs, gear, speed, pedals, G-forces and more in Forza's Data Out layout, for dashboards
   and motion rigs (Settings tab, **Telemetry out (SimHub)**).
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
@@ -220,28 +401,12 @@ What limits it:
   second after a minute, lower the internal resolution.
 - Compare settings back to back: busy background programs and Windows' core sharing can move the frame rate by 30%.
 
-## Z-tune
-
-Z-tune is this port's GT Mode overhaul: new rules, cars, parts, menus and events for retail GT4, on your own GT4 disc
-and your own GT4 save.
-
-- **Every feature its own switch:** 56 of them, so you keep the changes you like and leave the rest.
-- **Its own events and seasons:** the Event Synthesizer, the Championship Builder (seasons of your own, saved) and
-  randomizers run by a seed you can share. Start Race and New Season take you straight to the race menu.
-  Exit returns to the builder. The Event Synthesizer shows the first-place payout even on Random. Press Random
-  again to draw a new course. A season of single events still lets you choose which round to enter.
-- **Native on PC:** the port's sharp renderer, wheel support, 360 Hz physics and uncapped races.
-- **Spec II's content, if you have it:** add Spec II's new cars, Circuit Valencia, its events and its engine sounds,
-  read from a Spec II disc image of your own while the game runs. Z-tune is complete without it.
-
-Turn it on, choose its features and add the Spec II image on the launcher's **Z-tune** tab (gt4.ini `vspec`, `evo_off`).
-
 ## Gran Turismo 4 Spec II (legacy)
 
 The launcher's **Spec II** tab runs Gran Turismo 4 Spec II as a second
 game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
 fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
-(hidden unless Settings > Legacy shows it).
+(hidden unless Settings > Legacy shows it), and many of the port's newer features aren't in it.
 
 **Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
 wrong, please send a report from the launcher's Report tab or open an
@@ -262,6 +427,8 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
 - **The game closes straight after Play** ([#1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/1)):
   0.5.2 works around memory that Kaspersky reserves inside the game. Not yet confirmed on a PC with Kaspersky. If
   yours still closes, please send a report from the Report tab.
+- **Data patches and replays:** a replay, licence demo or title-screen replay can play out differently while a patch
+  changes a car in it.
 - **Extended Grid:**
   - You hear the engines of the eight loudest cars around you.
   - Saved replays keep the first eight cars; pit crews and B-spec show the first six.
@@ -422,7 +589,9 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
-| `vspec` | `true`, `false` (default) | Z-tune, the GT Mode overhaul: new rules, cars and events |
+| `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
+| `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune tab writes it |
+| `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
