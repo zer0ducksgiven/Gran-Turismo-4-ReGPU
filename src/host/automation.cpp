@@ -242,6 +242,18 @@ struct PendingCmd
 };
 PendingCmd g_cmd;
 
+// A command is queued: a paused race's gate wakes and carries it out, without advancing the physics. The gate looks for commands
+// while it holds the race's lock: passing through that lock here means it is either asleep by now, and woken, or has yet to
+// look. (Else a command queued between its look and its sleep was not seen: "teleport_car timed out".) lk: g_cmd's, given up
+// meanwhile, as the gate takes the two in the other order.
+void WakeGate(std::unique_lock<std::mutex>& lk)
+{
+    lk.unlock();
+    { std::lock_guard race(g_race.m); }
+    g_race.cvGate.notify_all();
+    lk.lock();
+}
+
 // --- Screenshot sync slot ---
 struct ShotMgr
 {
@@ -1192,8 +1204,7 @@ Value HandleCommand(const Value& req)
         g_cmd.teleportOk = false;
         g_cmd.teleportMsg.clear();
         g_cmd.hasTeleport = true;
-        // If paused inside race gate, wake the gate to process queued commands without advancing physics.
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.teleportDone; }))
         {
             g_cmd.hasTeleport = false;
@@ -1237,7 +1248,7 @@ Value HandleCommand(const Value& req)
         g_cmd.aiOk = false;
         g_cmd.aiMsg.clear();
         g_cmd.hasAi = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.aiDone; }))
         {
             g_cmd.hasAi = false;
@@ -1260,7 +1271,7 @@ Value HandleCommand(const Value& req)
         g_cmd.sampleOk = false;
         g_cmd.samplePts.clear();
         g_cmd.hasSample = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] { return g_cmd.sampleDone && g_cmd.sample.id == id; }))
         {
             g_cmd.hasSample = false;
@@ -1300,7 +1311,7 @@ Value HandleCommand(const Value& req)
         g_cmd.snapOk = false;
         g_cmd.snapMsg.clear();
         g_cmd.hasSnap = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] { return g_cmd.snapDone && g_cmd.snap.id == id; }))
         {
             g_cmd.hasSnap = false;
@@ -1320,7 +1331,7 @@ Value HandleCommand(const Value& req)
         g_cmd.skipCountdownDone = false;
         g_cmd.skipCountdownOk = false;
         g_cmd.hasSkipCountdown = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.skipCountdownDone; }))
         {
             g_cmd.hasSkipCountdown = false;
