@@ -220,6 +220,42 @@ class TestModuleOff(TestOff):
     settings = {"ini": ("rygar = false",)}
 
 
+class TestFlames(Race):
+    """Exhaust flames at night: as bright as they are, not darkened with the course, and their light is on the road."""
+    ini = ("rygar = true", "rygar_off = penalties,disqualification")
+    settings = {"ini": (*ini, "vspec = true")}
+    env = sky(NIGHT, CLEAR, GT4_BACKFIRE_EVERY="250", GT4_BACKFIRE_KIND="3")
+    fire = 150  # (what the brightest orange in the pictures reaches, 0..255)
+
+    def test_they_shine(self):
+        from PIL import Image
+        self.picture(type(self).__name__)
+        bright, road = [], []
+        for i in range(14):
+            self.g.step(3)
+            path = SHOTS / f"{type(self).__name__}{i}.png"
+            self.g.screenshot(str(path))
+            im = Image.open(path).convert("RGB")
+            w, h = im.size
+            pipe = im.crop((int(w * .42), int(h * .84), int(w * .68), int(h * .97)))  # (below the rear lamps and the page's words)
+            red = sorted(pipe.getchannel("R").tobytes())
+            bright.append(red[-20])
+            road.append(sum(red) / len(red))
+        said = f"brightest {bright}, around {[round(v) for v in road]}"
+        self.assertGreater(max(bright), self.fire, said)
+        self.assertLess(min(bright), self.fire * .6, said + ": none between two flames")
+        self.assertGreater(max(road), min(road) * 1.5, said + ": they light what is around them")
+
+
+class TestFlamesOfGT4(TestFlames):
+    """GT4's own, without Z-tune."""
+    settings = {"ini": (*TestFlames.ini, "vspec = false")}
+
+
+class TestFlamesInTheStorm(TestFlames):
+    env = sky(NIGHT, STORM, GT4_BACKFIRE_EVERY="250", GT4_BACKFIRE_KIND="3")
+
+
 class TestRally(Race):
     """A dirt course: weather in the air, GT4's own ground."""
     settings, env = {"course": "capri", "race": "rh_capri_e_0001"}, sky(DUSK, RAIN)

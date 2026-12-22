@@ -103,8 +103,8 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  func_004A1638(5);
  V *er=(V *)(P(self,0x64)+0x380);
  ((Render)er->fn)(self+er->d,&aux,2,0,0.0f,-1);
- func_004AB040(5);func_004AB040(4);func_004AB040(6);
  gt4_rygar_mirror_end(); /* port */
+ func_004AB040(5);func_004AB040(4);func_004AB040(6);
  int width=b.v[6];
  int height=func_001058A0(&b)-1;
  func_004AA168(0);

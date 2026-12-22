@@ -175,7 +175,7 @@ public sealed class GameSettings
     public string EvoOff { get; set; } = "";
     /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
-    public bool Rygar { get; set; } = true;
+    public bool Rygar { get; set; }
     public string RygarOff { get; set; } = "";
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>

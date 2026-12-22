@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "hal/disc_volume.h"
+#include "hal/map_icon.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_mesh.h"
 #include "hal/modules.h"
@@ -161,15 +162,13 @@ std::string Trials()
 }
 // Its place on the world map, between the licence centre, the driving missions and the beginners' hall. The map's cursor goes
 // from cell to cell of a grid of its own: this is the free one between the licence centre's and the beginners' hall's
+hal::MapIcon g_mapIcon{ "circuit", "image/gtmode/map/circuit.mdl", kCircuit, false };
 std::string Place()
 {
-    const std::string model = "model_set_path string {\"image/gtmode/map/hall_2.mdl\"}\nmodel_rotate vector3 {15 30 0}\nview_angle digit {7.3}\nfar digit {50}\n"
-        "camera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-        "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {120 170 235 255}\nl0_dif RGBA {150 205 255 255}\nl0_spe RGBA {230 240 255 255}\n";
     return Node("Composite", Box("RygarCircuit", "590 770 80 110", "can_focus digit {1}\nnavigate_source region {162 -130 306 -66}\nnavigate_target region {242 -130 306 -66}\ntooltip digit {1}\nhas_script digit {1}\n"
         "tooltip_key string {\"" + std::string(Say("circuit.map")) + "\"}\n" + Children({
             Words("label", "-44 82 168 26", Rgba(50, 50, 53, 255), "hm_16", "1", "0.9", {}, Say("circuit")),
-            Node("ModelFace", Box("bg", "-10 0 100 81.82", model)) })));
+            hal::MapFace(g_mapIcon, { "-10 0 100 81.82", "", 15 }, { "-10 0 100 81.82", "image/gtmode/map/hall_2.mdl", 30, "120 170 235", "150 205 255", "230 240 255" }) })));
 }
 
 const char kOnMap[] = R"~(
@@ -507,7 +506,7 @@ bool hal::rygar::CircuitScript(std::string& d)
     const auto keys = [](const char* root, const char* page, const char* start) { return Filled(kKeys, { { "ROOT", root }, { "PAGE", page }, { "START", start } }); };
     if (!AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "RygarCircuit" },
             { FunctionText("onActivate", { "context", "event", "object" }, Asking(kOnMap).c_str()), FunctionText("onEnter", C1, "on_enter(context, RygarCircuit); return 1;"),
-                FunctionText("onLeave", C1, "on_leave(context, RygarCircuit, 1); return 1;") },
+                FunctionText("onLeave", C1, "on_leave(context, RygarCircuit); return 1;") },
             true, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }))
         return false;
     const Lines hall{ FunctionText("onInitialize", C1, Asking(kHallOpen).c_str()), FunctionText("onFinalize", C1, Filled(kLeave, { { "ROOT", "RygarCircuitRoot" } }).c_str()),
@@ -892,6 +891,9 @@ void hal::rygar::CircuitFiles(const ReadVolume& read, std::vector<VolumeFile>& f
                 Put(pack, { "image/rygar/" + std::string(i.name) + ".png", mods::MakePicture(picture, picture.w, picture.h, 256) });
     for (const char* page : { "RygarCircuitRoot", "RygarTrialRoot" })
         files.push_back({ std::string("projects/gtmode/US/") + page + ".gpb", Pack(pack) });
+    std::vector<Picture> places = Unpack(read(kMapPack));
+    if (AddMapIcon(places, g_mapIcon); g_mapIcon.on)
+        files.push_back({ kMapPack, Pack(places) });
     CupModel cup(read("race/trophy.mdl")); // and the one at the finish
     if (const char* wrong = cup.AddAzure(); *wrong)
         Log("rygar: circuit: no azure cup at the finish: race/trophy.mdl, %s", wrong);

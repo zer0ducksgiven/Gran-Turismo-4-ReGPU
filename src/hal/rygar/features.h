@@ -9,6 +9,7 @@ namespace hal::rygar
 {
 inline constexpr const char* kId = "rygar";
 inline constexpr ModuleFeature kFeatures[] = {
+    { "weather", "Time and weather", "Dynamic time and weather", "Day turns to night and the weather changes as you race: rain, storms, snow, fog and grip. Needs the native renderer.", "start" },
     { "qualifying", "Race weekend", "Qualifying", "A session alone on the track sets the grid. Without a time you start last.", "race" },
     { "start_types", "Race weekend", "Cup start types", "Beginner cups stand on the grid; open cars and wagons roll off at 30 km/h.", "race" },
     { "penalties", "Rules", "Penalties", "Time lost for contact, walls, cones and leaving the track with all four wheels.", "race" },
@@ -17,7 +18,6 @@ inline constexpr ModuleFeature kFeatures[] = {
     { "beginner_wear", "Economy", "No wear in Beginner events", "Beginner races use no fuel and no tyres.", "start" },
     { "dealer", "Economy", "Used car dealer", "All used cars on one page, with filters, and Buy Used on the event page.", "start" },
     { "circuit", "Circuit Experience", "Circuit Experience", "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "start" },
-    { "weather", "Weather and night", "Weather and time of day", "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "start" },
 };
 inline constexpr ModuleOption kOptions[] = {
     { "penalty_s", "penalties", "Length", "How long a penalty lasts.", "s", 1, 10, 1, 5 },

@@ -83,13 +83,13 @@ class TestSettings(Options):
         self.options()
         self.tile("Rygar Edition", "RegpuRygar")
         s.screenshot("switches")
-        self.choose(3, 1)  # Penalties: Off
+        self.choose(4, 1)  # Penalties: Off
         s.press("triangle", settle=0.8)  # left without OK
         s.wait_page("OptionRoot")
         self.assertNotIn("rygar_off", self.file())
         self.tile("Rygar Edition", "RegpuRygar")
-        self.choose(3, 1)
-        self.choose(7, 1)  # Used car dealer: Off
+        self.choose(4, 1)
+        self.choose(8, 1)  # Used car dealer: Off
         self.ok()
         self.assertEqual(self.file()["rygar_off"], "penalties, dealer")
         self.assertEqual(self.file()["rygar"], "true")
@@ -114,19 +114,21 @@ class TestSettings(Options):
 
 
 class TestAsInstalled(Options):
-    """A gt4.ini from before Rygar Edition, without its line: all of it is on, and is put there only when changed."""
+    """A gt4.ini from before Rygar Edition, without its line: it is off, GT4 is as it was, and its page is there to turn it on."""
     ini = ("-rygar",)
 
     def test_the_page(self):
         s = self.s
         self.assertNotIn("rygar", self.file())
-        self.assertTrue(s.widget(s.ui(), "RygarCircuit"), "its place on the map")
+        self.assertFalse([w for w in s.ui()["widgets"] if w.get("text") == "RygarCircuit"], "no place on the map")
         self.options()
         names = {t["words"].strip() for t in s.ui()["words"]}
-        self.assertLessEqual({"Rygar Edition", "Rygar options"}, names)
+        self.assertIn("Rygar Edition", names)
+        self.assertNotIn("Rygar options", names)
         self.leave()
         self.sunday_cup()
-        self.assertIn("penalties 5 s, disqualification 6.0 g", s.logged("rygar: am_sunday_0001:")[-1])
+        self.assertFalse(s.logged("rygar: am_sunday_0001:"))
+        self.assertNotIn("rygar", self.file())
 
 
 class TestSwitchedOff(Options):

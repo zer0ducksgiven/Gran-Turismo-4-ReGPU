@@ -68,6 +68,12 @@ struct Picture
     hal::rygar::WeatherShown shown;
     std::shared_ptr<const hal::rygar::CourseGround> ground;
     std::vector<Car> cars;
+    struct Flame
+    {
+        Vec at;
+        float strength, warm;
+    };
+    std::vector<Flame> flames; // of the exhausts, in the view
     float rain = 0, snow = 0, roofed = 0; // at the camera
     Vec fall;                              // how the drops come past the camera, in the world, metres a second
     float fallen = 0, drift = 0, clock = 0;
@@ -247,6 +253,20 @@ extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void
                 c.tails.push_back(at);
         }
     g_now->cars.push_back(std::move(c));
+}
+
+// An exhaust's flame (rygar_scene.c)
+extern "C" void GT4_GAME_ABI gt4_rygar_env_flame(const float* m, const float* at, float strength, float warm)
+{
+    if (!g_now)
+        return;
+    const auto row = [&](int r) { return Vec{ m[r * 4], m[r * 4 + 1], -m[r * 4 + 2] }; };
+    g_now->flames.push_back({ row(3) + row(0) * at[0] + row(1) * at[1] + row(2) * at[2], strength, warm });
+}
+// How bright a thing that doesn't shine is now against the day, as it is painted (not squared)
+extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
+{
+    return g_now ? 1 - .82f * rygar_weather_night(g_now->shown.plan.now.minute) : 1;
 }
 
 bool envlight::Has(uint32_t picture)
@@ -512,6 +532,15 @@ void LightsOf(const Picture& p, std::vector<Light>& out)
         {
             Light l;
             l.kind = 3, l.reach = 3.4f, l.pos = c->at + c->up * .6f, l.dir = c->ahead, l.up = c->up;
+            out.push_back(l);
+        }
+    // the exhausts' flames: by day there is GT4's own light on the road
+    const float night = rygar_weather_night(p.shown.plan.now.minute);
+    for (const Picture::Flame& f : p.flames)
+        if (night > .02f && f.at.Length() < 150)
+        {
+            Light l;
+            l.reach = 7, l.pos = f.at, l.colour = Mix({ .35f, .55f, 1.3f }, { 1.5f, .62f, .17f }, f.warm) * (f.strength * night);
             out.push_back(l);
         }
     if (p.shown.plan.lamps)

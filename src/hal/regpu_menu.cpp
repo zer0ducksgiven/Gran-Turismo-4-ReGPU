@@ -90,7 +90,7 @@ std::string HelpLine(const std::string& about, const std::string& then)
 }
 Page RygarSwitches()
 {
-    Page p{ "RegpuRygar", "Rygar Edition", "Qualifying, penalties, weather, the used car dealer and more, each with its switch.", "Race", {}, "", 420 };
+    Page p{ "RegpuRygar", "Rygar Edition", "Dynamic time and weather, qualifying, penalties, the used car dealer and more, each with its switch.", "Race", {}, "", 420 };
     p.rows.push_back({ "Rygar Edition", Keep(std::string("All of it, on or off.") + kFromStart), "rygar", [] { return double(hal::ModuleChosen("")); },
         [](double v) { hal::ModuleChoose("", v != 0); }, kOnOff });
     for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
@@ -103,7 +103,7 @@ Page RygarSwitches()
 }
 Page RygarNumbers()
 {
-    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: penalties, payouts, how often it rains, how bright the night is.", "Misc", {}, "", 420 };
+    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: how often it rains, how bright the night is, penalties, payouts.", "Misc", {}, "", 420 };
     for (const hal::ModuleOption& o : hal::rygar::kOptions)
     {
         std::vector<Choice> choices;

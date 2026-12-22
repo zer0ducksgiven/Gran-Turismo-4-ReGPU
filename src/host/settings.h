@@ -132,7 +132,7 @@ struct Settings
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
     // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
-    bool rygar = true;
+    bool rygar = false;
     std::string rygarOff;
     std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any

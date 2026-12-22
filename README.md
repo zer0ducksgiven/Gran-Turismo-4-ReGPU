@@ -240,8 +240,14 @@ Turn it on, choose its features and add the Spec II image on the launcher's **Z-
 ## Rygar Edition
 
 Rygar Nelson's mod of the same name, version 1.3.3, rebuilt for this port and part of it. It works with your GT4 save, with
-Z-tune on or off, and with Spec II's content. It is on from the start; the whole of it and each part have a switch.
+Z-tune on or off, and with Spec II's content. Its heart is time and weather that change while you race.
 
+**It is off until you turn it on:** the switch is on the launcher's **Mods** tab, and in the game under **Options**, **ReGPU**,
+**Rygar Edition**. Each part has a switch of its own.
+
+- **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
+  storms, snow and fog, a road that gets wet and dries, and less grip on it. The event's page has the forecast. It needs the
+  native renderer.
 - **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
   and the open car and wagon cups roll off.
 - **Rules:** time penalties for contact, walls, cones and cutting the track with all four wheels, with the reason on the
@@ -252,8 +258,6 @@ Z-tune on or off, and with Spec II's content. It is on from the start; the whole
 - **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, each with its own car, medal times,
   cups and prizes. It has its own place on the World Map. 25 circuits are open; the other 24 follow once their times are
   set.
-- **Weather and time of day:** races at dawn, noon, dusk and night, with rain, storms, snow and fog, wet road and less
-  grip. The event's page has the forecast. It needs the native renderer.
 
 Its switches and numbers (how long a penalty is, how high the payouts, how often it rains) are on the launcher's **Mods** tab,
 and in the game under **Options**, **ReGPU**. In gt4.ini they are `rygar`, `rygar_off` and the `rygar_` keys. Switched off, the

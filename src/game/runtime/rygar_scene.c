@@ -16,6 +16,8 @@ extern void func_00459610(int body, float t);
 extern float RaceCarSound__getMasterVolume(void);
 extern float RaceCarSound__external_volume_;
 extern char *D_00622F4C;
+extern float gt4_backfire_light(char *emitter, float t, float *warm); /* backfire.c */
+static int g_id, g_mirror; /* the numbers of the picture and of the mirror's that are being drawn, 0: none */
 #define F(p, o) (*(float *)((char *)(p) + (o)))
 
 /* How loud the race's effects are: GT4's fades, and the player's setting (func_00393548) */
@@ -28,6 +30,55 @@ static float own_night(char *race)
     if (!scene)
         return 0;
     return F(scene, 0xE0) < .13f ? 1 : F(scene, 0xE0) < .26f && (I(scene, 0x10) & 0x200000) ? .6f : 0;
+}
+
+/* The exhausts' flames of the picture, until its night is over it (func_00452AC8, which draws them, asks). Their light on what
+ * is around them is a lamp's: GT4's own patch of it on the road is painted under the night */
+extern void func_00452AC8(void *model, void *emitter, int ground, void *flame, float t);
+extern char *func_00450FB0(void *model); /* what the model's file says of its exhausts: +0x38 how many, +0x3C place and way of each */
+static struct { void *model, *emitter, *flame; float t; } g_later[72];
+static int g_laters, g_open;
+int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t)
+{
+    if (!g_open || g_laters == (int)(sizeof g_later / sizeof *g_later))
+        return 0;
+    g_later[g_laters].model = model, g_later[g_laters].emitter = emitter, g_later[g_laters].flame = flame, g_later[g_laters].t = t;
+    g_laters++;
+    return 1;
+}
+float gt4_rygar_scene_day(void) { return g_id || g_mirror ? gt4_rygar_env_day() : 1; }
+static void flames(void)
+{
+    int i;
+    g_open = 0;
+    for (i = 0; i < g_laters; i++)
+        func_00452AC8(g_later[i].model, g_later[i].emitter, 0, g_later[i].flame, g_later[i].t);
+    g_laters = 0;
+}
+static void flame_light(char *model, const float *m, float t)
+{
+    char *emitter = P(model, 0), *data = func_00450FB0(model + 0x18);
+    const float *pipes = data ? (const float *)P(data, 0x3C) : 0;
+    const int n = data ? I(data, 0x38) : 0;
+    float light, warm = 1, at[3] = { 0, 0, 0 };
+    int i, k;
+    if (!pipes || n <= 0)
+        return;
+    light = gt4_backfire_light(emitter, t, &warm);
+    if (light < 0) /* GT4's own: four sparks, how bright each is */
+        for (light = 0, i = 0; i < 4; i++) {
+            const char *e = P(emitter, 0) + 0xD8;
+            float v[8] = { 0 };
+            (*(void (**)(float *, void *, int, float))(e + 4))(v, emitter + *(const short *)e, i, t);
+            if (v[0] > light)
+                light = v[0];
+        }
+    if (light < .02f)
+        return;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < 3; k++)
+            at[k] += (pipes[i * 6 + k] + pipes[i * 6 + 3 + k] * .35f) / n;
+    gt4_rygar_env_flame(m, at, light, warm);
 }
 
 /* A mark: the GS register LABEL (0x62), which GT4 never writes, behind what is drawn so far */
@@ -70,10 +121,10 @@ static void cars(char *race, float t)
             const char *e = P(model, 8) + 0x50; /* the model's lamps (RaceCarModel__virtual_35) */
             gt4_rygar_env_car(i, m, (const void *)(*(int (**)(void *))(e + 4))(model + *(const short *)e));
         }
+        flame_light(model, m, t);
     }
 }
 
-static int g_id;
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
 {
     g_id = gt4_rygar_env_begin(screen, view, 0, 0, volume(), own_night(race));
@@ -81,15 +132,15 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
         return;
     cars(race, t);
     mark(1, g_id);
+    g_laters = 0, g_open = 1;
 }
 /* The world is drawn: what follows shines (lamps, flares) or lies over it (the mirror, the HUD) */
 void gt4_rygar_scene_end(void)
 {
     if (g_id)
-        mark(2, g_id);
+        mark(2, g_id), flames();
 }
 /* The mirror (RacePS2Base__render_back_mirror): its projection as it is drawn with, its rectangle, and its view on top */
-static int g_mirror;
 static float g_projection[16] __attribute__((aligned(16)));
 void gt4_rygar_mirror_projection(void) { func_004A7550(g_projection); }
 void gt4_rygar_mirror_begin(void *race, const float *rect)
@@ -98,11 +149,11 @@ void gt4_rygar_mirror_begin(void *race, const float *rect)
     func_004A7550(view);
     g_mirror = g_id ? gt4_rygar_env_begin(-1, view, g_projection, rect, 0, own_night(race)) : 0;
     if (g_mirror)
-        cars(race, 0);
+        cars(race, 0), g_laters = 0, g_open = 1;
 }
 void gt4_rygar_mirror_end(void)
 {
     if (g_mirror)
-        mark(3, g_mirror);
+        mark(3, g_mirror), flames();
     g_mirror = 0;
 }

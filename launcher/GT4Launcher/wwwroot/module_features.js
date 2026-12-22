@@ -1,7 +1,8 @@
 // The port's own mods (made by tools/module_features.py from src/hal/*/features.h: change them there)
 const MODULES = [
-  {"id": "rygar", "name": "Rygar Edition", "author": "Rygar Nelson", "version": "1.3.3", "about": "Qualifying, penalties, higher payouts and the cups' own starts.",
+  {"id": "rygar", "name": "Rygar Edition", "author": "Rygar Nelson", "version": "1.3.3", "about": "Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience.",
     "features": [
+      {"key": "weather", "group": "Time and weather", "name": "Dynamic time and weather", "about": "Day turns to night and the weather changes as you race: rain, storms, snow, fog and grip. Needs the native renderer.", "when": "start"},
       {"key": "qualifying", "group": "Race weekend", "name": "Qualifying", "about": "A session alone on the track sets the grid. Without a time you start last.", "when": "race"},
       {"key": "start_types", "group": "Race weekend", "name": "Cup start types", "about": "Beginner cups stand on the grid; open cars and wagons roll off at 30 km/h.", "when": "race"},
       {"key": "penalties", "group": "Rules", "name": "Penalties", "about": "Time lost for contact, walls, cones and leaving the track with all four wheels.", "when": "race"},
@@ -10,7 +11,6 @@ const MODULES = [
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
       {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page.", "when": "start"},
       {"key": "circuit", "group": "Circuit Experience", "name": "Circuit Experience", "about": "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "when": "start"},
-      {"key": "weather", "group": "Weather and night", "name": "Weather and time of day", "about": "Each race has its own hour, sky, rain, snow and grip. Needs the native renderer.", "when": "start"},
     ],
     "options": [
       {"key": "penalty_s", "feature": "penalties", "name": "Length", "about": "How long a penalty lasts.", "unit": "s", "least": 1, "most": 10, "step": 1, "normal": 5},

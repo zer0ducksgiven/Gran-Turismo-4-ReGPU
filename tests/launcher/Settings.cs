@@ -42,7 +42,8 @@ static class Tests
         Same("# mine", File.ReadLines(file).First(), "the comment");
         Same(false, File.ReadAllText(file).Contains("evil"), "a key of another kind");
         File.WriteAllText(file, "disc = x\n");
-        Same(true, GameSettings.Load(file).Rygar, "on in a gt4.ini from before it");
+        Same(false, GameSettings.Load(file).Rygar, "off in a gt4.ini from before it");
+        Same(false, new GameSettings().Rygar, "off for a new player");
         s.Save(file);
         var again = File.ReadAllText(file);
         GameSettings.Load(file).Save(file);

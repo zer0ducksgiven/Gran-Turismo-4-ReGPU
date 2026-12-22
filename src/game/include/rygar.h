@@ -90,6 +90,9 @@ int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
 void gt4_rygar_scene_end(void);
+/* An exhaust's flames shine of themselves: with a night or weather over the picture they are drawn after it. 1: kept for then */
+int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t);
+float gt4_rygar_scene_day(void); /* how much of the day's light there is, 1: all (for what doesn't shine but is drawn with them) */
 void gt4_rygar_mirror_projection(void);                   /* the mirror's: on top now */
 void gt4_rygar_mirror_begin(void *race, const float *rect); /* its view is; rect: x, y, w, h */
 void gt4_rygar_mirror_end(void);
@@ -97,6 +100,8 @@ void gt4_rygar_mirror_end(void);
 /* the picture's number; 0: nothing to do. projection, rect: the mirror's (0: the view's own) */
 int gt4_rygar_env_begin(int screen, const float *view, const float *projection, const float *rect, float volume, float own);
 void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
+void gt4_rygar_env_flame(const float *matrix, const float *place, float strength, float warm); /* a flame at a place of the car's: 0 to 1.4; warm 1: orange, 0: blue */
+float gt4_rygar_env_day(void);                                                                  /* gt4_rygar_scene_day's */
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);

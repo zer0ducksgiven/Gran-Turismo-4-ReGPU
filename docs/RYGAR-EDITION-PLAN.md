@@ -1,6 +1,6 @@
 # Rygar Edition: integration plan
 
-Written 2026-12-21. Status: **built, and on by default.** What only a person can judge is still open: section 9. It brings version 1.3.3 of the PS2 mod *Gran Turismo 4 Rygar
+Written 2026-12-21. Status: **built. Off until the player turns it on** (decided 2026-12-22). What only a person can judge is still open: section 9. It brings version 1.3.3 of the PS2 mod *Gran Turismo 4 Rygar
 Edition* into the port as a first-party mod, with the track limits and lights its author made afterwards, and gives the port the mod interface it needs for that.
 
 How to read it: sections 1 to 3 are for everyone, 4 and 5 for whoever builds it, 6 for the screens, 7 to 9 for the order of
@@ -37,7 +37,7 @@ All 53 were made by the mod's author on 2026-12-21.
 | 4 | Weather | Ships together with everything else |
 | 5 | Medal times | Check the 25 timed circuits, lock the other 24 |
 | 6 | Z-tune | Independent: each has its own switch |
-| 7 | First-time default | Full edition on |
+| 7 | First-time default | Off, for new players and for those who update; turned on, it is the full edition (2026-12-22; before: on) |
 | 8 | Licence | The author's own work may be used under MIT. Permission given by the author, the mod's only developer |
 | 9 | Name | Rygar Edition |
 | 10 | Launcher | Inside the Mods tab |

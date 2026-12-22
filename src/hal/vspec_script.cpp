@@ -21,7 +21,7 @@
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
-#include "hal/map_models.h"
+#include "hal/map_icon.h"
 #include "hal/ztune_logo.h"
 #include "host/log.h"
 #include "host/settings.h"
@@ -2262,55 +2262,10 @@ std::string Dimmed(std::string page)
         page.insert(at, Node("ColorFace", Box("dim", "0 0 640 480", "color [1] {\nRGBA {0 0 0 140}\n}\n")));
     return page;
 }
-// our places' icons on the World Map: 3D models in the manner of the map's own (tools/map_models.py), added to its pack
-const char kMapPack[] = "projects/gtmode/US/TopRoot.gpb";
-struct MapIcon
-{
-    const char *feature, *path;
-    const MapModel& model;
-    bool on; // it is in the pack
-};
+// our places' icons on the World Map (map_icon.h)
+using hal::MapFace, hal::MapIcon;
 MapIcon g_mapChamp{ "champ", "image/gtmode/map/championship.mdl", kTrophy, false },
     g_mapSynth{ "synth", "image/gtmode/map/synthesizer.mdl", kDesk, false };
-mods::Model IconModel(const MapModel& from)
-{
-    mods::Model g;
-    constexpr uint32_t side = kMapModelSide;
-    mods::Image i{ side, side, mods::Bytes(size_t(side) * side * 4, 255) };
-    for (uint32_t y = 0; y < side; y++) // a column a colour, dark (a corner that gets little light) to light
-        for (uint32_t x = 0; x < side; x++)
-            for (int k = 0; k < 3; k++)
-                i.rgba[(size_t(y) * side + x) * 4 + k] = uint8_t(std::lround(from.colours[x * from.colourCount / side][k] * (0.42 + 0.58 * y / (side - 1))));
-    g.images.push_back(std::move(i));
-    mods::Material m;
-    m.name = "icon", m.image = 0;
-    g.materials.push_back(m);
-    mods::Mesh mesh;
-    for (unsigned n = 0; n < from.vertexCount; n++)
-    {
-        const float* v = from.vertices[n];
-        mesh.vertices.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, { v[6], v[7] } });
-    }
-    mesh.indices.assign(from.triangles, from.triangles + from.numberCount);
-    g.meshes.push_back(std::move(mesh));
-    return g;
-}
-// the place's ModelFace, seen as the map's own are; without its model, one of the map's in a light of our colour. (Its name
-// is bg: the game's script turns that one under the cursor, and back when on_leave has no third argument; the halls, round,
-// have one and stay as they are.)
-struct MapLook
-{
-    std::string box, path;
-    int turn;
-    const char *ambient = "212 212 212", *diffuse = "255 255 255", *specular = "127 127 127";
-};
-std::string MapFace(const MapIcon& icon, const MapLook& ours, const MapLook& theirs)
-{
-    const MapLook& l = icon.on ? ours : theirs;
-    return Node("ModelFace", Box("bg", l.box, "model_set_path string {\"" + (icon.on ? std::string(icon.path) : l.path) + "\"}\nmodel_rotate vector3 {15 " + std::to_string(l.turn) +
-        " 0}\nview_angle digit {7.3}\nfar digit {50}\ncamera_trans [3] {\ndigit {0}\ndigit {7.2}\ndigit {14}\n}\ncamera_rotate [3] {\ndigit {-25}\ndigit {0}\ndigit {0}\n}\n"
-        "l0_pos [4] {\ndigit {0}\ndigit {0.629198}\ndigit {0.777245}\ndigit {0}\n}\nl0_amb RGBA {" + l.ambient + " 255}\nl0_dif RGBA {" + l.diffuse + " 255}\nl0_spe RGBA {" + l.specular + " 255}\n"));
-}
 bool ChampLayout(std::string& t)
 {
     namespace m = menu_text;
@@ -3798,21 +3753,12 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
             g_sheet = true;
             break;
         }
-    std::vector<Picture> map = Unpack(read(kMapPack));
-    mods::Bytes home;
-    for (const Picture& p : map)
-        if (p.name == "image/gtmode/map/home.mdl") home = p.data;
+    std::vector<Picture> map = Unpack(read(hal::kMapPack));
     for (MapIcon* icon : { &g_mapChamp, &g_mapSynth })
-        if (!home.empty() && VspecFeature(icon->feature))
-        {
-            const float* w = icon->model.shadow;
-            const mods::Bytes made = mods::MakeIcon(home, IconModel(icon->model), { w[0], w[1], w[2], w[3] });
-            if (icon->on = !made.empty(); icon->on)
-                put(map, { icon->path, made });
-            Log("vspec: the map's %s, %zu bytes", icon->path, made.size());
-        }
+        if (VspecFeature(icon->feature))
+            hal::AddMapIcon(map, *icon);
     if (g_mapChamp.on || g_mapSynth.on)
-        files.push_back({ kMapPack, Pack(map) });
+        files.push_back({ hal::kMapPack, Pack(map) });
     if (hal::VspecFeature("random_lots") && !showroom.empty())
     {
         const mods::Image icon = mods::ReadImage(kPartsIconPng, sizeof kPartsIconPng);

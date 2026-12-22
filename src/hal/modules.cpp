@@ -55,7 +55,7 @@ std::span<const hal::ModuleInfo> hal::Modules()
 {
     static const ModuleInfo list[] = {
         { "ztune", "Z-tune", "", "", "Our GT Mode overhaul.", ZTune(), {} },
-        { rygar::kId, "Rygar Edition", "Rygar Nelson", "1.3.3", "Qualifying, penalties, higher payouts and the cups' own starts.", rygar::kFeatures, rygar::kOptions },
+        { rygar::kId, "Rygar Edition", "Rygar Nelson", "1.3.3", "Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience.", rygar::kFeatures, rygar::kOptions },
     };
     return list;
 }

@@ -1064,8 +1064,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about
 document.addEventListener("DOMContentLoaded", () => {
   const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
   if (startTab) startTab.click()
+  refresh().then(() => { loadChime(true); checkUpdates(true) }) // (its answer draws the Mods page too: modules.js)
 })
-refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
   if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
   if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden || !$("page-evo").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }

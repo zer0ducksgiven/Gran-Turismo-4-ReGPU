@@ -67,10 +67,11 @@ vspec = false
 random_prizes = false
 random_tracks = false
 random_seed =
-# Rygar Edition: qualifying, penalties, payouts, a used car dealer, the Circuit Experience, weather and night (README.md).
-# rygar_off lists the features that are off, with commas between: qualifying, start_types, penalties, disqualification,
-# payouts, beginner_wear, dealer, circuit, weather
-rygar = true
+# Rygar Edition: time of day and weather that change as you race, qualifying, penalties, payouts, a used car dealer and the
+# Circuit Experience (README.md). Off unless it is turned on here, on the launcher's Mods tab or on the game's Options screen.
+# rygar_off lists the features that are off, with commas between: weather, qualifying, start_types, penalties,
+# disqualification, payouts, beginner_wear, dealer, circuit
+rygar = false
 rygar_off =
 # its numbers, on the launcher's Mods tab too. Without a line each is as shown here:
 # seconds a penalty lasts (1-10), the impact in g that disqualifies (4-12), and what the top three are paid (1-3 times GT4's)

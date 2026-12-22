@@ -802,9 +802,16 @@ void PlaceFiles()
     };
     std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
     std::vector<hal::rygar::VolumeFile> later;
-    for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(read))
+    const auto ours = [&](const std::string& path) { return std::find_if(own.begin(), own.end(), [&](const hal::VspecVolumeFile& f) { return f.path == path; }); };
+    const auto readNow = [&](const char* path) { // (as Z-tune leaves it: both can add to one file, the World Map's icons)
+        const auto at = ours(path);
+        return at == own.end() ? read(path) : at->bytes;
+    };
+    for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(readNow))
         if (f.make)
             later.push_back(std::move(f));
+        else if (const auto at = ours(f.path); at != own.end())
+            at->bytes = std::move(f.bytes);
         else
             own.push_back({ f.path, std::move(f.bytes) });
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
