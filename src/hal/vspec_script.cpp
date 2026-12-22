@@ -4499,6 +4499,138 @@ bool EventLists(std::string& d)
     return true;
 }
 
+// Trade-in: a third button in the dealers' purchase window, by Cancel and Purchase. The car you are in goes in part
+// exchange: what the garage would pay for it, up to the next 100, comes off the price (and is paid out where it is more).
+// Its layout: a copy of Cancel, out of sight until the window has a use for it
+bool TradeInLayout(std::string& t)
+{
+    const size_t dialog = t.find("name string {\"BuyCarDialog\"}");
+    const size_t buttons = dialog == std::string::npos ? dialog : t.find("name string {\"Buttons\"}", dialog);
+    const size_t cancel = buttons == std::string::npos ? buttons : t.find("name string {\"Cancel\"}", buttons);
+    const size_t buy = cancel == std::string::npos ? cancel : t.find("name string {\"Buy\"}", cancel);
+    if (buy == std::string::npos || buy - buttons > 5000)
+        return false;
+    const size_t from = t.rfind("Composite {", cancel);
+    std::string trade = t.substr(from, t.rfind("Composite {", buy) - from);
+    for (const auto& [a, b] : { std::pair<std::string, std::string>{ "name string {\"Cancel\"}", "name string {\"Trade\"}\nvisible digit {0}" },
+             { "geometry rectangle {80 8 120 32}", "geometry rectangle {255 8 120 32}" }, { "key string {\"cancel\"}", "text string {\"Trade-in\"}" } })
+    {
+        const size_t at = trade.find(a);
+        if (at == std::string::npos)
+            return false;
+        trade.replace(at, a.size(), b);
+    }
+    trade.resize(trade.find_last_not_of(" \t\r\n") + 1); // (ends at its closing brace)
+    return AddChild(t, { "BuyCarDialog", "Buttons" }, trade + "\n");
+}
+// the slot of a function's own variable, as the game's code has it; ~0: none of that name. at: where it is first used
+uint32_t SlotOf(const std::string& d, const Function& f, const char* name, size_t& at)
+{
+    const std::string mine = Word(1) + Text(name);
+    for (at = 0; at < f.list.size(); at++)
+        if (f.list[at].op == kVariablePush && !d.compare(f.list[at].operands, mine.size(), mine))
+        {
+            uint32_t slot;
+            memcpy(&slot, &d[f.list[at].operands + mine.size()], 4);
+            return slot;
+        }
+    return ~0u;
+}
+bool TradeIn(std::string& d)
+{
+    std::string now = d;
+    // what the dealer gives (0: no car, or one worth nothing), and whether a full garage may buy all the same
+    const Lines window{ FunctionText("tradeValue", { "context" }, R"(
+            if (!main::game.garage.hasRidingCar()) { return 0; }
+            return (main::game.garage.riding_car.getUsedSellPrice() + 99) / 100 * 100;
+        )"),
+        FunctionText("tradeFull", { "context" }, R"(
+            if (main::game.garage.isFull()) {
+                if (BuyCarDialog::tradeValue(context) > 0) { return 1; }
+            }
+            return 0;
+        )") };
+    const Lines button{ FunctionText("onActivate", { "context" }, R"(
+            main::sound.play("ok");
+            value = BuyCarDialog::tradeValue(context);
+            if (BuyCarDialog::current_gcar != nil) { price = BuyCarDialog::current_gcar.getUsedPrice(); }
+            else { price = main::menu::MCarData::GetPrice(BuyCarDialog::current_car); }
+            pay = price - value;
+            text = "Price:  Cr. " + main::menu::MUtility::GetMoneyString(price) + "
+Trade-in:  Cr. " + main::menu::MUtility::GetMoneyString(value) + "
+";
+            if (pay < 0) { text = text + "You receive:  Cr. " + main::menu::MUtility::GetMoneyString(0 - pay); }
+            if (pay == 0) { text = text + "Nothing to pay"; }
+            if (pay > 0) { text = text + "To pay:  Cr. " + main::menu::MUtility::GetMoneyString(pay); }
+            if (!main::game.isEnoughMoney(pay)) {
+                openConfirmDialog(context, 0, text + "
+
+Not enough credits");
+                return 2;
+            }
+            if (openConfirmDialog(context, 1, "Trade in your " + main::game.garage.riding_car.short_name + "?
+
+" + text)) {
+                BuyCarDialog::result = 2;
+                close(context);
+            }
+            return 2;
+        )") };
+    if (!AddFunctions(now, { "GTmodeProject", "BuyCarDialog" }, window, false) ||
+        !AddFunctions(now, { "GTmodeProject", "BuyCarDialog", "Pane", "VBox", "Buttons", "Trade" }, button, true, { "GTmodeProject", "BuyCarDialog", "Pane", "VBox", "Buttons", "Buy" }))
+        return false;
+    // the window as it opens: three buttons in the row, or GT4's two where they were
+    Function f;
+    if (!Find(now, "onInitialize", "YourMoney", f) || f.list.size() < 2 || !InsertText(now, "onInitialize", "YourMoney", f.list.size() - 1, { { "context", 0 } }, R"(
+            show = 0;
+            if (!sell) {
+                if (BuyCarDialog::tradeValue(context) > 0) { show = 1; }
+                if (showroom) {
+                    if (main::menu::MCarData::NotForSell(current_car)) { show = 0; }
+                }
+                if (main::game.garage.isFull()) { Pane::VBox::Buttons::Buy.insensitive = 1; }
+            }
+            Pane::VBox::Buttons::Trade.visible = show;
+            if (show) { Pane::VBox::Buttons::Cancel.x = 15; Pane::VBox::Buttons::Buy.x = 135; }
+            else { Pane::VBox::Buttons::Cancel.x = 80; Pane::VBox::Buttons::Buy.x = 200; }
+        )"))
+        return false;
+    // Purchase on the car's page: past the full garage's refusal (isFull() != tradeFull()), then, before the new car goes in
+    // the garage, the old one out. One entry in the diary, the purchase: a sale's would cost a second day
+    if (!Find(now, "onActivate", "putBuyNewCarEvent", f))
+        return false;
+    const size_t full = After(now, f, kAttributePush, Text("isFull"), kCall) + 1; // (the call's eval)
+    if (full >= f.list.size() || f.list[full].op != kJumpZero ||
+        !Insert(now, f, full, [](uint32_t slot, uint32_t) {
+            return Lines{ Line(kVariablePush, Path({ "BuyCarDialog", "tradeFull" }, slot)), Line(kEval), Local("context", 0), Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kBinaryOperator, Text("!=")) };
+        }) ||
+        !Find(now, "onActivate", "putBuyNewCarEvent", f))
+        return false;
+    size_t at, bought;
+    const uint32_t price = SlotOf(now, f, "price", at), res = SlotOf(now, f, "res", at), idx = SlotOf(now, f, "idx", bought);
+    if (price == ~0u || res == ~0u || idx == ~0u || !InsertText(now, "onActivate", "putBuyNewCarEvent", bought, { { "context", 0 }, { "price", price }, { "res", res } }, R"(
+            if (res == 2) {
+                price = price - BuyCarDialog::tradeValue(context);
+                main::game.garage.delCar(main::game.garage.riding_car.getGarageIndex());
+            }
+        )"))
+        return false;
+    // and the new car's page: when it is now the only one, straight in, with no "Get in this car now?" (what its Yes does)
+    if (!InsertText(now, "start_phase0", "Pane0", 0, { { "context", 0 } }, R"(
+            if (BuyCarDialog::result == 2) {
+                BuyCarDialog::result = 0;
+                if (main::game.garage.count == 1) {
+                    context.sync(1.0);
+                    GetCarRoot::start_phase1(context, 1);
+                    return;
+                }
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 struct Patch
 {
     const char *file, *what;
@@ -4547,6 +4679,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
     { "projects/gtmode/gtmode.adc", "A tuned used car's Parts button", UsedLotParts, "random_lots" },
     { "projects/gtmode/gtmode.mproject", "A tuned used car's Parts button, its layout", UsedPartsLayout, "random_lots" },
+    { "projects/gtmode/gtmode.adc", "Trade-in at the dealers", TradeIn, "trade_in" },
+    { "projects/gtmode/gtmode.mproject", "Trade-in at the dealers, its button", TradeInLayout, "trade_in" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
