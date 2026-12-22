@@ -42,6 +42,8 @@ void func_00452480(void *);
 const char *func_00443E60(void *database, s64 id);
 const char *func_00446138(void *setup);
 s32 func_00448820(s64 id, void *info);
+int SPEC_DATABASE__DatabaseStorage__IsExistID(void *database, s64 id);
+s32 SPEC_DATABASE__DatabaseStorage__getRow(void *database, s64 id, s32 to);
 extern char g_bf_database[] __asm__("_D_006235A8");
 extern char g_bf_state[] __asm__("_D_00682F98"); /* the race cars' state table: an emitter's first word */
 
@@ -67,7 +69,8 @@ typedef struct {
     float since;
     /* when it backfires beyond GT4's own times (react) */
     s32 gear, pending, light, why; /* pending: 1 with the sound, 2 without */
-    float pedal, wait, rest, coast, next, held, lift, strength;
+    float pedal, wait, rest, coast, next, held, lift, strength, often;
+    s32 tuned; /* engine parts fitted */
     Burst b[kBursts];
 } Car;
 static Car cars[kCars];
@@ -244,7 +247,7 @@ static void fire(Car *c, int light)
             }
             warm = 0;
         }
-        if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire hit: kind %d %s", kind, warm ? "yellow" : "blue");
+        if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire hit: kind %d %s", kind, warm ? "yellow" : "blue");
     }
 }
 
@@ -270,6 +273,21 @@ static float strength_of(char *engine, int race)
     s = (ps - 90) / 410 + (*(float *)(engine + 0x230) > 0 ? 0.08f : 0) + (race ? 0.1f : 0);
     return s < 0 ? 0 : s > 1 ? 1 : s;
 }
+/* how many of a set-up's engine parts are not those the car was sold with (a race car's may be of a high stage from new);
+ * the places are func_00444480's, which gives a car its own */
+static int tuned_parts(char *setup)
+{
+    static const u8 at[8][2] = { { 17, 14 }, { 18, 15 }, { 19, 16 }, { 20, 17 }, { 21, 12 }, { 22, 13 }, { 26, 19 }, { 27, 18 } };
+    const s64 *q = (const s64 *)setup;
+    s64 row[32], own[64];
+    int i, n = 0;
+    if (!SPEC_DATABASE__DatabaseStorage__IsExistID(g_bf_database, q[0])) return 0;
+    SPEC_DATABASE__DatabaseStorage__getRow(g_bf_database, q[0], (s32)(long)row);
+    if (!SPEC_DATABASE__DatabaseStorage__IsExistID(g_bf_database, row[0])) return 0;
+    SPEC_DATABASE__DatabaseStorage__getRow(g_bf_database, row[0], (s32)(long)own);
+    for (i = 0; i < 8; i++) n += q[at[i][0]] != own[at[i][1]];
+    return n + (q[33] != -1); /* a supercharger, which no car has from new */
+}
 static float light_share(Car *c) { return 0.9f - 0.6f * c->strength; } /* how many are light ones */
 
 static int react(Car *c, char *source, char *engine, float dt)
@@ -287,12 +305,12 @@ static int react(Car *c, char *source, char *engine, float dt)
     if (c->lift > 0) c->lift -= dt;
     if (was < 0) return 0;
 
-    if (gear && was && gear < was && speed > 6 && revs > 0.4f && chance(c, 0.04f + 0.84f * s)) /* down a gear */
+    if (gear && was && gear < was && speed > 6 && revs > 0.4f && chance(c, (0.04f + 0.84f * s) * c->often)) /* down a gear */
         c->why = 1, c->pending = 1, c->light = chance(c, light_share(c)), c->wait = rnd(c, 0.03f, 0.12f);
-    if (was && gear > was && pedal > 0.8f && revs > 0.6f && *(float *)(engine + 0x10DC) < 0.25f && chance(c, 0.02f + 0.9f * s))
+    if (was && gear > was && pedal > 0.8f && revs > 0.6f && *(float *)(engine + 0x10DC) < 0.25f && chance(c, (0.02f + 0.9f * s) * c->often))
         c->why = 6, c->pending = 1, c->light = 1, c->wait = rnd(c, 0.02f, 0.06f); /* up a gear, too weak for GT4's own: a light one */
     if (before > 0.5f && pedal <= 0.5f && revs > (still ? 0.45f : 0.6f) && c->lift <= 0) { /* off the throttle */
-        if (chance(c, still ? 0.06f + 0.88f * s : 0.03f + 0.52f * s))
+        if (chance(c, (still ? 0.06f + 0.88f * s : 0.03f + 0.52f * s) * c->often))
             c->why = still ? 4 : 2, c->pending = 1, c->light = chance(c, still ? light_share(c) * 0.7f : light_share(c)), c->wait = rnd(c, 0.04f, 0.15f);
         c->lift = still ? 0.3f : 1.5f; /* (no more often: a computer driver dabs at the pedal) */
         c->coast = still ? 0.9f : 1.6f, c->next = rnd(c, 0.3f, 0.7f);
@@ -302,21 +320,21 @@ static int react(Car *c, char *source, char *engine, float dt)
         if (pedal > 0.5f || revs < 0.35f) c->coast = 0;
         else if (c->next <= 0) {
             c->next = rnd(c, 0.25f, 0.65f);
-            if (!c->pending && chance(c, 0.02f + 0.6f * s)) c->why = still ? 4 : 3, c->pending = 2, c->light = 1, c->wait = 0;
+            if (!c->pending && chance(c, (0.02f + 0.6f * s) * c->often)) c->why = still ? 4 : 3, c->pending = 2, c->light = 1, c->wait = 0;
         }
     }
     if (still && pedal > 0.8f && revs > 0.88f) { /* held on the revs at a standstill */
         c->held += dt;
         if (c->held > 0.35f) {
             c->held = 0.35f - rnd(c, 0.2f, 0.55f);
-            if (!c->pending && chance(c, 0.04f + 0.8f * s)) c->why = 5, c->pending = 1, c->light = chance(c, light_share(c) * 0.8f), c->wait = 0;
+            if (!c->pending && chance(c, (0.04f + 0.8f * s) * c->often)) c->why = 5, c->pending = 1, c->light = chance(c, light_share(c) * 0.8f), c->wait = 0;
         }
     } else c->held = 0;
 
     if (!c->pending || (c->wait -= dt) > 0 || c->rest > 0) return 0;
     {
         const int loud = c->pending == 1;
-        if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire: own car %d, light %d sound %d why %d gear %d revs %d%% speed %d strength %d%%", *(u8 *)(source + 0x544), c->light, loud, c->why, gear, (int)(revs * 100), (int)(speed * 3.6f), (int)(s * 100));
+        if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: own car %d, light %d sound %d why %d gear %d revs %d%% speed %d strength %d%%", *(u8 *)(source + 0x544), c->light, loud, c->why, gear, (int)(revs * 100), (int)(speed * 3.6f), (int)(s * 100));
         c->pending = 0, c->rest = 0.22f;
         fire(c, c->light);
         return loud;
@@ -359,10 +377,13 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
     {
         const s64 id = *(s64 *)(car + 0x20); /* (the car's set-up in use, which starts with its row) */
         char *engine = *(char **)(source + 0x10);
-        if (c->kind < 0 || c->id != id || c->source != (s32)(long)source) {
+        const int tuned = tuned_parts(car + 0x20);
+        if (c->kind < 0 || c->id != id || c->source != (s32)(long)source || c->tuned != tuned) {
             s64 info[8];
             const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
-            c->race = race;
+            c->race = race, c->tuned = tuned;
+            c->often = tuned || gt4_envint("GT4_BACKFIRE_TUNED") > 0 ? 1 : 0.7f; /* a car as sold: a little less often */
+            if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: car %d, %d engine parts, often %d%%", *(u8 *)(source + 0x544), tuned, (int)(c->often * 100));
             c->id = id, c->source = (s32)(long)source;
             c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
                                         *(float *)(engine + 0x230) > 0, (int)(level * 100), &c->trait);
@@ -370,7 +391,7 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
         }
         c->strength = strength_of(engine, c->race);
         if (started) { /* GT4's own time, a gear change at full throttle: its flame, now and then a light one */
-            if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
+            if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
             fire(c, chance(c, light_share(c) * 0.6f)), c->rest = 0.25f, c->pending = 0;
             return 0;
         }
