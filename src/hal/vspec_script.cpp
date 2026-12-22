@@ -4287,9 +4287,20 @@ bool AuctionLayout(std::string& t)
         list.push_back(m::Node("ImageFace", m::Name("Year") + m::Rect(190, 146, 260, 260) + " opacity digit {0.5}\n image_path string {\"" + std::string(kAuctionEmblem) + "\"}\n"));
     list.push_back(m::ColorFace("ColorFace0", m::Rect(0, 0, 640, 80), { "0 0 0 50", "0 0 0 25", "0 0 0 0", "0 0 0 0" }));
     list.push_back(m::ColorFace("ColorFace", m::Rect(0, 0, 640, 47), { "72 123 160 255", "72 123 160 12", "72 123 160 0", "72 123 160 101" }));
-    list.push_back(m::ColorFace("ColorFace2", m::Rect(0, 47, 320, 40), { "121 121 127 25", "20 20 20 127", "20 20 20 127", "121 121 127 25" }));
-    list.push_back(m::ColorFace("ColorFace1", m::Rect(320, 47, 320, 40), { "20 20 20 127", "121 121 127 25", "121 121 127 25", "20 20 20 127" }));
-    list.push_back(Node("TextFace", Box("Title", "22 47 316 40", "font string {\"hb_24\"}\nalign digit {3}\nscale_x digit {1.2}\nscale_y digit {1.2}\nshadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n")));
+    list.push_back(m::ColorFace("ColorFace2", m::Rect(0, 47, 320, 42), { "20 20 20 150", "20 20 20 150", "20 20 20 150", "20 20 20 150" }));
+    list.push_back(m::ColorFace("ColorFace1", m::Rect(320, 47, 320, 42), { "20 20 20 150", "121 121 127 25", "121 121 127 25", "20 20 20 150" }));
+    list.push_back(Node("TextFace", Box("Title", "22 46 316 22", "font string {\"hb_24\"}\nalign digit {3}\nscale_x digit {0.92}\nscale_y digit {0.92}\nshadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n")));
+    // under it your driver level, as on the championships' page: the gold-rimmed badge, the XP bar (the script sets the fill's width) and the XP
+    const auto pill = [](const char* name, int x, int y, int w, int h, const char* colour) {
+        return m::Frame(m::Name(name) + m::Rect(x, y, w, h) + m::Color({ colour }), { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4);
+    };
+    const auto small = [](const char* name, const char* box, int align, const char* colour) {
+        return Node("TextFace", Box(name, box, std::string("text_color RGBA {") + colour + " 255}\nfont string {\"hm_16\"}\nalign digit {" + std::to_string(align) + "}\nscale_x digit {0.7}\nscale_y digit {0.7}\n"));
+    };
+    for (const std::string& part : { pill("lvframe", 22, 70, 44, 17, "184 132 46 230"), pill("lvback", 23, 71, 42, 15, "14 12 10 240"), small("lvnum", "23 71 42 15", 4, "255 210 120"),
+             pill("xptrack", 72, 74, 150, 10, "0 0 0 190"),
+             m::ColorFace("xpfill", m::Rect(74, 76, 146, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }), small("lvxp", "228 71 110 16", 3, "255 255 255") })
+        list.push_back(part);
     list.push_back(m::Button("Sell", "Sell a car", "Put a car from your garage up for auction.", 346, 51, 124));
     list.push_back(m::Button("Week", "Last week", "Change between this week's cars and last week's sales.", 478, 51, 124));
     for (int i = 0; i < 6; i++)
@@ -4396,6 +4407,12 @@ bool Auction(std::string& d)
     const Lines list{
         FunctionText("onInitialize", { "context" }, R"(
             enterPage(context, AuctionMenu, "Auction", 1);
+            Pane::lvnum.text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
+            Pane::lvxp.text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
+            Pane::lvxp.adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
+            if (pct < 15) { pct = 15; }
+            Pane::xpfill.w = 146 * pct / 1000 + 0.0;
             main::menu::MUtility::GetFormatString("@synth", "au:week|" + main::game.calendar.getElapsedWeek(100000).toString());
             main::menu::MUtility::GetFormatString("@synth", "au:view|this");
             vspecRows(context);

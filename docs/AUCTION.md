@@ -72,6 +72,9 @@ would, so the names show how the bidding stands and don't change the odds. With 
 - Walk away (or Back) after bidding asks first, then the car is a rival's for the week. Before any bid, leaving costs
   nothing.
 
+The list's band shows your driver level as the championships' page does: the gold-rimmed badge, the XP bar and the XP
+(asked for by the user 2026-12-22). The clipboard on the bid page has it in words, as your reputation.
+
 ## Selling your car
 
 "Sell a car" on the list opens GT4's garage as "Sell a car", with only the cars that can be sold here and what a dealer pays for
