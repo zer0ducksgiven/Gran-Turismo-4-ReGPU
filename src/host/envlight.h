@@ -33,5 +33,7 @@ Count Counted();
 // A picture that didn't have it finds its road from the finished world
 bool HasGround(uint32_t picture);
 void DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
+// Before those, once the sky is drawn and nothing of the course: a copy of it from the target (in COPY_SOURCE)
+void KeepSky(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, ID3D12Resource* target, const Target& t);
 bool Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
 }

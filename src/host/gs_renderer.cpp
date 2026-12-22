@@ -5914,6 +5914,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             sslCopied = false;
             g_sslGround.clear(), env->ground.clear();
         };
+        // its sky, before anything comes before it
+        const auto envSky = [&](uint32_t picture) {
+            if (!envlight::Has(picture))
+                return;
+            Target& t = TargetFor(env->fbp, list);
+            MsResolve(list, t);
+            Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            envlight::KeepSky(g_r.device, list, picture, t.tex.Get(), { nullptr, nullptr, {}, g_drawView, std::min(env->w, t.w), std::min(env->h, t.h), t.sx, t.sy, UINT(g_r.frame), g_r.number });
+            passDone();
+        };
         // its road, before anything stands on it
         const auto envGround = [&](uint32_t picture) {
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
@@ -5955,6 +5965,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (EnvWorld& w : g_envWorlds)
                         if (w.from == i)
                             env = &w;
+                }
+                else if (p0.Mark() == hal::GsPrim::kMarkSkyDrawn)
+                {
+                    if (env)
+                        envSky(p0.MarkId());
                 }
                 else if (p0.Mark() == hal::GsPrim::kMarkCourseDrawn)
                 {

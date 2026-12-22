@@ -26,7 +26,8 @@ struct RoofMap
     float x0 = 0, z0 = 0, low = 0;           // the first cell's corner, the height of 1
     int nx = 0, nz = 0;                      // tiles
     std::vector<uint32_t> tiles;             // nx * nz: 0 open, else its number in tops from 1
-    std::vector<uint16_t> tops;              // kSide * kSide a tile, row (z) by row: 0 open, else the height
+    std::vector<uint16_t> tops;              // kSide * kSide a tile, row (z) by row: 0 open, kWall, else the height
+    static constexpr uint16_t kWall = 1;     // no roof, but the wall beside one: nothing is blown in from there (Shut in the shader)
 
     bool Any() const { return !tops.empty(); }
     float Top(float x, float z) const // -infinity: the open sky
@@ -37,7 +38,7 @@ struct RoofMap
             return none;
         const uint32_t t = tiles[size_t(cz / kSide) * nx + cx / kSide];
         const uint16_t v = t ? tops[(size_t(t - 1) * kSide + cz % kSide) * kSide + cx % kSide] : 0;
-        return v ? low + v * kStep : none;
+        return v > kWall ? low + v * kStep : none;
     }
     bool Under(float x, float y, float z) const { return Top(x, z) > y + kHead; }
 };
@@ -358,16 +359,105 @@ inline RoofMap MakeRoofMap(std::span<const uint8_t> file, const std::vector<roof
         top.swap(next);
     };
     pass(true), pass(false), pass(false), pass(true);
+    // Walls. Where a roof over the ground ends and the ground does too, a tunnel has its side: what is up to twelve metres beyond keeps
+    // out what the wind would blow in, and the strip along it, up to four metres wide, where the vault is too low for a roof, is under it
+    std::vector<uint8_t> floor(top.size());
+    for (const Triangle& t : ground)
+        cover(t, [&](size_t i, float) { floor[i] = 1; });
+    std::vector<uint8_t> wall(top.size());
+    {
+        struct Cell { int x, z; float y; };
+        const auto index = [&](int x, int z) -> ptrdiff_t {
+            if (x < 0 || z < 0 || x >= m.nx * side || z >= m.nz * side)
+                return -1;
+            const uint32_t n = numbers[size_t(z / side) * m.nx + x / side];
+            return n ? ptrdiff_t((size_t(n - 1) * side + z % side) * side + x % side) : -1;
+        };
+        const auto round = [&](std::vector<Cell>& now, auto&& take) { // to the cells next to them that take() takes
+            std::vector<Cell> next;
+            for (const Cell& c : now)
+                for (int k = 0; k < 9; k++)
+                    if (const ptrdiff_t i = index(c.x + k % 3 - 1, c.z + k / 3 - 1); i >= 0 && take(size_t(i)))
+                        next.push_back({ c.x + k % 3 - 1, c.z + k / 3 - 1, c.y });
+            now.swap(next);
+        };
+        std::vector<Cell> edge, walls, strip;
+        for (int tz = 0; tz < m.nz; tz++)
+            for (int tx = 0; tx < m.nx; tx++)
+                if (const uint32_t n = numbers[size_t(tz) * m.nx + tx])
+                    for (int c = 0; c < cells; c++)
+                        if (const size_t i = size_t(n - 1) * cells + c; top[i] > -1e8f && floor[i])
+                            edge.push_back({ tx * side + c % side, tz * side + c / side, top[i] });
+        std::vector<uint8_t> been(top.size());
+        std::vector<Cell> over = edge;
+        for (int step = 0; step < 4; step++) // (a roof may reach past the ground's end)
+        {
+            round(over, [&](size_t i) { return top[i] > -1e8f && !floor[i] && !been[i] && (been[i] = 1); });
+            edge.insert(edge.end(), over.begin(), over.end());
+        }
+        for (int step = 0; step < 4; step++) // from the roofs over the strips
+        {
+            round(edge, [&](size_t i) { return top[i] < -1e8f && !been[i] && (been[i] = 1); });
+            for (const Cell& c : edge)
+                if (const size_t i = size_t(index(c.x, c.z)); !floor[i] && !wall[i])
+                    wall[i] = 1, walls.push_back(c);
+        }
+        std::vector<Cell> outer = walls, inner = walls;
+        for (int step = 0; step < 12; step++)
+        {
+            round(outer, [&](size_t i) { return top[i] < -1e8f && !floor[i] && !wall[i] && (wall[i] = 1); });
+        }
+        std::fill(been.begin(), been.end(), uint8_t(0));
+        for (int step = 0; step < 4; step++) // back over the strips
+        {
+            round(inner, [&](size_t i) { return top[i] < -1e8f && floor[i] && !been[i] && (been[i] = 1); });
+            for (const Cell& c : inner)
+                for (int k = 0; k < 9; k++) // the wall at one side, a roof at the other, no more than four metres between
+                {
+                    int ways[2]{ 9, 9 };
+                    float y = -1e9f;
+                    for (int w = 0; w < 2 && k != 4; w++)
+                        for (int s = 1; s <= 4; s++)
+                            if (const ptrdiff_t i = index(c.x + (k % 3 - 1) * (w ? -s : s), c.z + (k / 3 - 1) * (w ? -s : s)); i >= 0 && (w ? top[i] > -1e8f : wall[i] != 0))
+                            {
+                                ways[w] = s, y = w ? top[i] : y;
+                                break;
+                            }
+                    if (ways[0] + ways[1] <= 5)
+                    {
+                        strip.push_back({ c.x, c.z, y });
+                        break;
+                    }
+                }
+        }
+        for (const Cell& c : strip)
+            top[size_t(index(c.x, c.z))] = c.y;
+        for (int step = 0; step < 2; step++) // (the wall itself, two metres of it, is under the roof: a drop's middle may be in it)
+        {
+            std::vector<Cell> in;
+            for (const Cell& c : walls)
+                if (const size_t i = size_t(index(c.x, c.z)); top[i] < -1e8f)
+                    for (int k = 0; k < 9; k++)
+                        if (const float v = at(top, c.x + k % 3 - 1, c.z + k / 3 - 1); v > -1e8f)
+                        {
+                            in.push_back({ c.x, c.z, v });
+                            break;
+                        }
+            for (const Cell& c : in)
+                top[size_t(index(c.x, c.z))] = c.y;
+        }
+    }
     uint32_t kept = 0;
     for (size_t i = 0; i < numbers.size(); i++)
         if (const uint32_t n = numbers[i])
         {
             const float* from = &top[size_t(n - 1) * cells];
-            if (std::all_of(from, from + cells, [](float v) { return v < -1e8f; }))
+            const uint8_t* beside = &wall[size_t(n - 1) * cells];
+            if (std::all_of(from, from + cells, [](float v) { return v < -1e8f; }) && std::all_of(beside, beside + cells, [](uint8_t v) { return !v; }))
                 continue;
             m.tiles[i] = ++kept;
             for (int c = 0; c < cells; c++)
-                m.tops.push_back(from[c] < -1e8f ? uint16_t(0) : uint16_t(std::clamp((from[c] - m.low) / RoofMap::kStep, 1.0f, 65535.0f)));
+                m.tops.push_back(from[c] < -1e8f ? uint16_t(beside[c] ? RoofMap::kWall : 0) : uint16_t(std::clamp((from[c] - m.low) / RoofMap::kStep, 2.0f, 65535.0f)));
         }
     return m;
 }

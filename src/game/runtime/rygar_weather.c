@@ -225,6 +225,31 @@ void gt4_rygar_weather_tyres(void *car, int wheels)
     }
 }
 
+/* How loose the road is under a car's wheels, for the player's hands (pad_feel.c): 0 dry, about a third in light rain, two thirds
+ * in heavy, most of it on snow, 1 on ice; *snow: how much of that is white */
+float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
+{
+    float all = 0, white = 0;
+    int i;
+    *snow = 0;
+    if (!w.on || !w.road || P(car, 4) != w.conductor || wheels < 1)
+        return 0;
+    for (i = 0; i < wheels && i < 4; i++)
+    {
+        const RygarRoadTriangle *r;
+        const int ground = under(car, i, &r);
+        if (ground == RYGAR_WET)
+            all += .35f + .35f * rw_unit(w.plan.now.rain + (w.plan.heavy_rain - w.plan.now.rain) * rygar_weather_heavy(&w.plan, r->along * PART));
+        else if (ground >= RYGAR_SNOW)
+        {
+            const float much = ground == RYGAR_ICE ? 1 : .8f;
+            all += much, white += much;
+        }
+    }
+    *snow = white / i;
+    return all / i;
+}
+
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
 int gt4_rygar_weather_sunless(void) /* neither its flare nor its shadows */
 {

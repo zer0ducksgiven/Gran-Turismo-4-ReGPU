@@ -24,6 +24,8 @@
 #include "hal/vspec.h"
 #include "host/log.h"
 
+extern "C" int GT4_GAME_ABI gt4_start_type(void);
+
 namespace
 {
 using namespace hal;
@@ -102,6 +104,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     to->dq = judged ? r.dq : 0;
     to->fresh = On("beginner_wear") && rygar::WearOffFor(e);
     to->start = r.starts ? rygar::StartFor(e) : 0;
+    to->files = r.starts && rygar::TwoFilesFor(e, gt4_start_type() == 1);
     to->qualifying = r.qualifying && rygar::QualifyingFor(e);
     static const int start = [] { char v[4]; return GetEnvironmentVariableA("GT4_RYGAR_START", v, sizeof v) ? atoi(v) : 0; }(); // tests: every race's
     if (start)
@@ -110,8 +113,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     to->judge = judge;
     static std::string said;
     char text[160];
-    snprintf(text, sizeof text, "rygar: %.32s: penalties %d s, disqualification %d.%d g, start %s, qualifying %s%s", race ? race : "?", to->penalties, to->dq / 10,
-        to->dq % 10, to->start == 1 ? "rolling" : to->start == 2 ? "standing" : "the course's", to->qualifying ? "on" : "off", to->fresh ? ", no wear" : "");
+    snprintf(text, sizeof text, "rygar: %.32s: penalties %d s, disqualification %d.%d g, start %s%s, qualifying %s%s", race ? race : "?", to->penalties, to->dq / 10,
+        to->dq % 10, to->start == 1 ? "rolling" : to->start == 2 ? "standing" : "the course's", to->files ? " in two files" : "", to->qualifying ? "on" : "off", to->fresh ? ", no wear" : "");
     std::lock_guard guard(g_lock);
     if (said != text && ModuleOn(rygar::kId))
         Log("%s", (said = text).c_str());

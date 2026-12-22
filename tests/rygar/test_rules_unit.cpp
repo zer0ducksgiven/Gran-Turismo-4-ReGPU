@@ -138,9 +138,11 @@ static void Events()
         CHECK(EventOf(none).origin == EventOrigin::None || printf("%s\n", none) < 0);
 
     const auto of = [](const char* c) { return EventOf(c); };
-    CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && !rygar::PayoutFor(of("am_zzcb05x_0002")) && !rygar::PayoutFor(of("sample_entry_6")));
+    CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && rygar::PayoutFor(of("am_zzcb05x_0002")) && rygar::PayoutFor(of("am_zzsynthx_0001")) && !rygar::PayoutFor(of("am_zzmy_cupx_0001")) && !rygar::PayoutFor(of("sample_entry_6")));
     CHECK(rygar::PenaltiesFor(of("de_audi_tt_0001")) && rygar::PenaltiesFor(of("sample_entry_6")) && rygar::PenaltiesFor(of("am_zzsynthx_0001")) && !rygar::PenaltiesFor(of("rh_icerace_e_0001")) && !rygar::PenaltiesFor(of("usl0m0034")));
-    CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")));
+    CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")) && rygar::QualifyingFor(of("am_zzsynthx_0001")) && rygar::QualifyingFor(of("am_zzcb05x_0002")) && rygar::QualifyingFor(of("am_zzcbe03x_0001")));
+    CHECK(rygar::TwoFilesFor(of("am_zzsynthx_0001"), false) && rygar::TwoFilesFor(of("am_zzcb05x_0002"), false) && !rygar::TwoFilesFor(of("pr_na_0001"), false) && rygar::TwoFilesFor(of("pr_na_0001"), true));
+    CHECK(!rygar::TwoFilesFor(of("rh_icerace_e_0001"), true) && !rygar::TwoFilesFor(of("usl0a0001"), true));
     CHECK(rygar::WearOffFor(of("am_zzs2wagonx_0001")) && !rygar::WearOffFor(of("pr_na_0001")) && !rygar::WearOffFor(of("am_zzmy_cupx_0001")));
     SAME(rygar::StartFor(of("am_sunday_0001")), 2);
     SAME(rygar::StartFor(of("am_zzs2fourcylx_0001")), 2);

@@ -163,6 +163,12 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
     mark(1, g_id);
     g_laters = 0, g_open = 1;
 }
+/* The sky is drawn with what is painted on it, the course isn't: whatever is another colour later has come before it */
+void gt4_rygar_scene_sky(int mirror)
+{
+    if (mirror ? g_mirror : g_id)
+        mark(5, mirror ? g_mirror : g_id);
+}
 /* The course is drawn, the cones and the cars aren't: what is road is told apart now */
 void gt4_rygar_scene_course(int mirror)
 {

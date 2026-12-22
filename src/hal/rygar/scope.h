@@ -10,8 +10,9 @@ inline bool RaceHall(const EventInfo& e) // the seven halls of races, GT4's and 
 {
     return (e.origin == EventOrigin::GT4 || e.origin == EventOrigin::SpecII) && e.hall >= Hall::Beginner && e.hall <= Hall::European;
 }
-inline bool QualifyingFor(const EventInfo& e) { return RaceHall(e); }
-inline bool PayoutFor(const EventInfo& e) { return RaceHall(e); }
+inline bool MadeByPlayer(const EventInfo& e) { return e.origin == EventOrigin::Synthesizer || e.origin == EventOrigin::Builder; } // in Z-tune's Synthesizers
+inline bool QualifyingFor(const EventInfo& e) { return RaceHall(e) || MadeByPlayer(e); } // (on tarmac only: gt4_rygar_qualify_reset asks the course)
+inline bool PayoutFor(const EventInfo& e) { return RaceHall(e) || MadeByPlayer(e); }
 inline bool WearOffFor(const EventInfo& e) { return RaceHall(e) && e.hall == Hall::Beginner; }
 // penalties and disqualification (on tarmac only: the race's side asks the course)
 inline bool PenaltiesFor(const EventInfo& e) { return e.origin != EventOrigin::None && e.hall != Hall::Rally; }
@@ -28,6 +29,8 @@ inline int StartFor(const EventInfo& e)
             return 1;
     return 0;
 }
+// A start that rolls does so in two files: where the player made the race, or asks for a rolling start in every race
+inline bool TwoFilesFor(const EventInfo& e, bool asked) { return MadeByPlayer(e) || (asked && PenaltiesFor(e)); }
 // Its weather: the author's table for GT4's and Spec II's series, else by the hall. Rally, licences and missions keep GT4's own.
 struct WeatherOf
 {

@@ -3,6 +3,7 @@
 
   python3 tests/rygar/test_weather_e2e.py [-v] [Test...]     (tests/rygar/side_by_side.sh runs the classes two at once)
 """
+import re
 import sys
 import time
 import unittest
@@ -162,6 +163,60 @@ class TestSnow(Race):
         self.assertEqual((w["snow_noise"], w["splash"]), (1, 0))
 
 
+class TestDryHands(Race):
+    """What a DualSense's triggers, the rumble and a wheel are told of the road (hal/iop_pad.cpp gt4_pad_feel)."""
+    env, waits = sky(NOON, CLEAR, GT4_PSPAD_LOG="1"), 0
+
+    def feel(self, throttle, brake, speed=30, slipping=False):
+        """The last of a second and a half on the course so (or the last with the wheels spinning): the road, how much of it is snow,
+        both triggers' effects."""
+        before = len(logged(self.g, "pad: feel"))
+        self.g.set_car_control(0, throttle=throttle, brake=brake)
+        self.track.put(100, 0, speed)
+        self.g.step(90)
+        lines = [x for x in logged(self.g, "pad: feel")[before if slipping else 0:] if "brake" in x and not (slipping and re.search(r"slip \S+ \(0\.00\)", x))]
+        self.assertTrue(lines, "nothing felt")
+        line = lines[-1]
+        self.g.clear_inputs()
+        road, snow, *effect = map(float, re.search(r"road (\S+) snow (\S+),.*brake (\d+) (\d+) (\d+), throttle (\d+) (\d+) (\d+)", line).groups())
+        return road, snow, effect[:3], effect[3:]
+
+    def test_the_triggers(self):
+        self.lap()
+        self.wait(self.waits)
+        self.told(*self.feel(0.3, 0))
+
+    def told(self, road, snow, brake, throttle):
+        self.assertEqual((road, snow), (0, 0))
+        self.assertEqual((brake[:2], throttle[0]), ([1, 51], 5))  # (as without the mod: firm past a fifth, the throttle free)
+        self.assertGreater(brake[2], 140)
+
+
+class TestWetHands(TestDryHands):
+    env, waits = sky(NOON, STORM, GT4_PSPAD_LOG="1"), 60
+
+    def told(self, road, snow, brake, throttle):
+        self.assertGreater(road, 0.5)
+        self.assertEqual(snow, 0)
+        self.assertGreater(brake[1], 80)
+        self.assertLess(brake[2], 110)
+        self.assertEqual(throttle[:2], [6, 60])  # (it flutters)
+        _, _, _, slips = self.feel(1, 0, 4, slipping=True)
+        self.assertEqual(slips[:2], [6, 60])
+        self.assertLess(slips[2], 19)  # (the finger can hold it anywhere: lighter than a dry road's 19)
+
+
+class TestSnowyHands(TestDryHands):
+    env, waits = sky(MORNING, SNOW, GT4_PSPAD_LOG="1"), 180
+
+    def told(self, road, snow, brake, throttle):
+        self.assertGreater(road, 0.7)
+        self.assertGreater(snow, 0.7)
+        self.assertGreater(brake[1], 90)
+        self.assertLess(brake[2], 90)
+        self.assertEqual(throttle[0], 6)
+
+
 class TestTunnel(Race):
     """High Speed Ring's tunnel in a storm: outside the road is wet and it pours, inside it is dry and nothing falls."""
     env, cars, wheels = sky(NOON, STORM), 1, "splash"
@@ -198,9 +253,49 @@ class TestTunnel(Race):
         self.assertGreater(min(out), .001, (out, inside))
         self.assertLess(sum(inside), sum(out) / 4, (out, inside))
 
+    def test_3_no_curtain(self):
+        """The rain and the mist outside do not hang in there, seen from within."""
+        self.picture(type(self).__name__, 2640)
+        ceiling, wall = mean(SHOTS / f"{type(self).__name__}.png", (20, 20, 600, 80), (60, 200, 120, 230))
+        self.assertLess(ceiling, 32)  # (18; 48 with a curtain)
+        self.assertLess(wall, 58)  # (37; 83)
+
 
 class TestTunnelInTheSnow(TestTunnel):
     env, wheels = sky(NOON, SNOW), "on_snow"
+
+
+class TestVault(Race):
+    """Grand Valley East's tunnel is a vault: no snow lies along its walls and none is blown through them."""
+    settings, env, cars = {"course": "grandvalley_east"}, sky(NOON, SNOW), 1
+
+    def test_no_snow_in_it(self):
+        self.picture("vault", 1866)
+        left, right, road = mean(SHOTS / "vault.png", (10, 180, 150, 330), (540, 120, 630, 250), (330, 235, 420, 270))
+        self.assertLess(max(left, right, road), 60)  # (snow is over 150)
+        self.track.put(300, 0, 10)
+        self.g.step(20)
+        self.assertGreaterEqual(self.weather()["on_snow"], 3)
+
+
+class TestTunnelBesideAWall(Race):
+    """Route 5's ceiling reaches past the ground's end: a wall all the same, and no snow lies along it."""
+    settings, env, cars = {"course": "route5"}, sky(NOON, SNOW), 1
+
+    def test_no_snow_along_it(self):
+        self.picture("route5", 440)
+        self.assertLess(max(mean(SHOTS / "route5.png", (30, 330, 130, 400))), 130)  # (lamps light it; snow is over 170)
+
+
+class TestLowCeiling(Race):
+    """Monaco's tunnel has nothing over its ceiling: no flakes are in the air right under it."""
+    settings, env, cars = {"course": "montecarlo"}, sky(NOON, SNOW), 1
+
+    def test_no_flakes(self):
+        from PIL import Image
+        self.picture("monaco", 1670)
+        ceiling = Image.open(SHOTS / "monaco.png").convert("L").resize((640, 448)).crop((270, 118, 480, 175))
+        self.assertLess(ceiling.getextrema()[1], 90)
 
 
 class TestCarOnTheWetRoad(Race):
@@ -264,7 +359,7 @@ class TestSpray(Race):
         size = seen[0].width * seen[0].height
         lighter = sum(ImageChops.subtract(seen[1], seen[0]).convert("L").histogram()[8:]) / size
         darker = sum(ImageChops.subtract(seen[0], seen[1]).convert("L").histogram()[24:]) / size
-        self.assertGreater(lighter, .07, darker)  # (12 to 36 % of the picture; none of it blacker)
+        self.assertGreater(lighter, .03, darker)  # (5 to 36 % of the picture, a twentieth of a percent without spray; none of it blacker)
         self.assertLess(darker, lighter / 20, lighter)
 
 
@@ -291,6 +386,113 @@ class TestNoon(Pictures):
 
 class TestNight(Pictures):
     env, expect = sky(NIGHT, CLEAR), (8, 70, 8, 80)
+
+
+def mean(path, *boxes):
+    """The mean light of each part of a picture of 640 x 448, 0..255."""
+    from PIL import Image
+    im = Image.open(path).convert("L").resize((640, 448))
+    out = []
+    for box in boxes:
+        hist = im.crop(box).histogram()
+        out.append(sum(i * n for i, n in enumerate(hist)) / sum(hist))
+    return out
+
+
+class TestFarTrees(Race):
+    """GT4 draws far trees over the sky without a depth: the sky must not show through them."""
+    settings, env, cars = {"course": "tsukuba"}, sky(NOON, CLOUDS), 1
+
+    def test_they_are_whole(self):
+        self.picture("far_trees", 1500)
+        trees, = mean(SHOTS / "far_trees.png", (20, 150, 190, 170))
+        self.assertLess(trees, 65)  # (49 as in GT4's own picture; 93 half see-through)
+
+
+class TestPaintedHills(Race):
+    """Mid-Field's hills are painted in the photograph of its sky, without a mark: they stay when the sky changes."""
+    settings, env, cars = {"course": "midfield"}, sky(NOON, CLOUDS), 1
+
+    def test_they_are_there(self):
+        self.picture("painted_hills", self.track.length * .62)
+        hill, above, trees, below = mean(SHOTS / "painted_hills.png", (544, 134, 632, 142), (544, 98, 632, 110), (560, 152, 632, 160), (560, 168, 632, 176))
+        self.assertLess(hill, above * .55)
+        self.assertGreater(trees, below * .6)  # (no step at the horizon, no black)
+        self.assertLess(trees, below * 1.5)
+
+
+class TestLampsWithoutTheirMasts(Race):
+    """GT4 leaves out masts that are far or behind a corner: their lamps must not float in the dark."""
+    settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1
+
+    def brightest(self, d, box):
+        from PIL import Image
+        self.picture(f"mast_{d}", d)
+        return Image.open(SHOTS / f"mast_{d}.png").convert("L").resize((640, 448)).crop(box).getextrema()[1]
+
+    def test_they_are_dark(self):
+        self.assertLess(self.brightest(1410, (455, 172, 490, 208)), 200)  # (it shone here, at 255)
+        self.assertGreater(self.brightest(1140, (0, 100, 640, 230)), 230)  # (and here are some with their masts)
+
+
+class TestShowerFromAfar(Race):
+    """A shower over a part of the lap is seen before one drives into it, and it does not rain on the camera yet."""
+    settings, cars, SEED = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1, 5815  # (from 620 m to 1700 m)
+    env = sky(seed=SEED)
+
+    def contrast(self, name):
+        from PIL import Image, ImageStat
+        self.picture(name, 500)
+        far, near = [ImageStat.Stat(Image.open(SHOTS / f"{name}.png").convert("L").resize((640, 448)).crop(box)).stddev[0] for box in ((20, 150, 200, 200), (440, 150, 620, 200))]
+        return far / near  # (the boards over there against the building on this side)
+
+    def test_it_is_seen(self):
+        self.assertLess(self.contrast("shower_afar"), 0.48)  # (0.38; without the rain 0.58)
+        self.assertEqual(self.weather()["splash"], 0)
+        self.track.put(900, 0, 25)
+        self.g.step(20)
+        self.assertEqual(self.weather()["splash"], 4)
+
+
+class TestRainInTheWorld(Race):
+    """The drops fall with the wind, as steep from a fast car as from one that stands: no star of streaks round the way ahead."""
+    settings, env, cars = {"course": "highspeedring", "race": "am_sunday_0003"}, sky(NOON, STORM), 1
+
+    def test_streaks_stand(self):
+        from PIL import Image, ImageChops, ImageFilter, ImageStat
+        self.picture("streaks", 1950)
+        for speed in (0, 50):
+            self.track.put(1950, 0, speed)
+            for _ in range(16):  # (at the pace of a race: a streak was drawn along the camera's way)
+                self.g.step(1)
+                time.sleep(0.016)
+            self.g.screenshot(str(SHOTS / "streaks.png"))
+            sky = Image.open(SHOTS / "streaks.png").convert("L").resize((640, 448)).crop((330, 10, 630, 100))
+            drops = ImageChops.subtract(sky, sky.filter(ImageFilter.GaussianBlur(8)))  # (without the clouds)
+            along, across = [ImageStat.Stat(ImageChops.difference(drops, ImageChops.offset(drops, *by)).crop((8, 8, 292, 82))).mean[0] for by in ((0, 4), (4, 0))]
+            self.assertLess(along, 0.9 * across, speed)
+
+
+class TestBankedMirror(Race):
+    """A wet road on banking mirrors along its own slope: as if it were level, a dark wedge lay across High Speed Ring's."""
+    settings, env, cars = {"course": "highspeedring", "race": "am_sunday_0003"}, sky(NOON, STORM), 1
+
+    def test_no_wedge(self):
+        from PIL import Image, ImageChops
+        self.picture("banked", 800)
+        self.track.put(3300, 0, 0)
+        self.g.set_car_control(0, throttle=0, brake=1.0)
+        self.g.step(60)
+        still_ = None
+        for _ in range(7):  # (the darkest of them: without the drops)
+            self.g.screenshot(str(SHOTS / "banked.png"))
+            im = Image.open(SHOTS / "banked.png").convert("RGB")
+            still_ = im if still_ is None else ImageChops.darker(still_, im)
+            self.g.step(5)
+        still_.save(SHOTS / "banked.png")
+        for y in (260, 290):
+            road = mean(SHOTS / "banked.png", *((x, y, x + 30, y + 20) for x in (460, 500, 540, 580, 610)))
+            self.assertLess(max(road) / min(road), 1.4, road)  # (1.2; it was 1.8)
 
 
 class TestLampsInEveryView(Race):

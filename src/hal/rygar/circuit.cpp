@@ -77,6 +77,7 @@ bool g_read;
 int g_now = -1; // the trial of the race now set up
 int g_driven = -1; // the last one there was
 rygar::TrialRun g_run;
+std::vector<rygar::TrialRun> g_won; // with a new cup, since CircuitWon
 bool g_unsaved;
 
 Record& Of(int trial) // (under g_lock)
@@ -133,6 +134,7 @@ void hal::rygar::CircuitForget()
 {
     std::lock_guard guard(g_lock);
     g_read = false;
+    g_won.clear();
 }
 
 // The rows a trial needs, copied from an S licence test's (one car, a rolling start): 215 races, and a car a circuit on its
@@ -273,6 +275,9 @@ extern "C" int GT4_GAME_ABI gt4_rygar_ce_paid(const char* code, unsigned time, i
     const int credits = PrizeOf(kTrials[i], now) - PrizeOf(kTrials[i], before);
     g_unsaved = true;
     g_run = { i, 12 - cup, credits, time, Platinum(i, k) && k.paid < 4 };
+    const uint32_t platinum = kTrials[i].times[kPlatinum];
+    if (credits || (Platinum(i, k) && time < platinum && k.unit.runs[1].time >= platinum)) // (its first platinum lap brings no credits)
+        g_won.push_back(g_run);
     Log("rygar: circuit: %s in %u.%03u s, cup %d, best %d, %d credits%s", code, time / 1000, time % 1000, 12 - cup, now, credits, Platinum(i, k) ? ", platinum" : "");
     return credits;
 }
@@ -370,6 +375,11 @@ hal::rygar::TrialRun hal::rygar::CircuitRun(bool forget)
 {
     std::lock_guard guard(g_lock);
     return forget ? std::exchange(g_run, {}) : g_run;
+}
+std::vector<hal::rygar::TrialRun> hal::rygar::CircuitWon()
+{
+    std::lock_guard guard(g_lock);
+    return std::exchange(g_won, {});
 }
 bool hal::rygar::CircuitUnsaved()
 {

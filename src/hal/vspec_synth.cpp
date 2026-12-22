@@ -37,6 +37,8 @@
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
 
+extern "C" int GT4_GAME_ABI gt4_rygar_prize(const char* race, int credits, unsigned place);
+
 namespace
 {
 constexpr const char* kSeries = "am_zzsynthx"; // (a mod event's code: _zz marks ours)
@@ -446,7 +448,7 @@ static const char* impl_gt4_vspec_synth(const char* what)
         text = "1st place: -";
         if (course >= 0)
         {
-            std::string n = std::to_string(RacePrizes(kSynthCourses[course])[0] * 100);
+            std::string n = std::to_string(gt4_rygar_prize((std::string(kSeries) + "_0001").c_str(), RacePrizes(kSynthCourses[course])[0] * 100, 0));
             for (int i = int(n.size()) - 3; i > 0; i -= 3)
                 n.insert(size_t(i), ",");
             text = "1st place: Cr. " + n;
@@ -544,4 +546,10 @@ static const char* impl_gt4_vspec_synth(const char* what)
         text = Text(w);
     }
     return text.c_str();
+}
+
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_on(const char* course)
+{
+    const auto c = std::find_if(std::begin(kSynthCourses), std::end(kSynthCourses), [&](const SynthCourse& s) { return course && !strcmp(s.course, course); });
+    return c == std::end(kSynthCourses) || (c->tire < 3 && !Drag(c->course));
 }

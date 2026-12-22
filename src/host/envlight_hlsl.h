@@ -8,9 +8,9 @@ struct Light // in the view: x right, y up, z ahead
     float3 pos; float reach;
     float3 colour; float kind;     // 0 a lamp beside the track, 1 a car's beam, 2 a point (its tail lamps), 3 a car's own box
     float3 dir; float cosOuter;
-    float3 up; float cosInner;
+    float3 up; float cosInner;     // (a lamp beside the track: up.x 1)
 };
-struct Ground { float3 pos; float along; uint what; }; // what: 1 road, 2 grass and gravel
+struct Ground { float3 pos; float along; uint what; float2 slope; }; // what: 1 road, 2 grass and gravel; slope: x and z of its upward normal
 cbuffer C : register(b0)
 {
     float4 toWorld[3];    // rows: the world's axes in the view; .w the camera's place in the world
@@ -24,14 +24,16 @@ cbuffer C : register(b0)
     float clouds, rain, snow, stars;  // rain, snow: in the air, at the camera's place on the lap
     float wet, white, wetMode, rainLevel;
     float3 moon; float moonOn;        // where the moon is, in the world
-    float3 fall; float fallSpeed;     // which way the drops come past the camera (in the view), metres a second
-    float fallen, drift, albedo, flash;
+    float3 fall; float fallSpeed;     // which way the drops fall with the wind (in the view), metres a second
+    float drift, albedo, flash, skyKept; // skyKept: skyWas is this picture's
     uint groundSeed, airSeed, lights, quality;
     float2 cloudAt; float wetSoak, showerStart;
     float showerLength, moonAge, depthBase, debug;
     float3 skyDay; float own;         // a guess of the sky of the day, for what the road mirrors
     float2 roofAt; float roofLow; uint roofX; // the map of the roofs (src/hal/rygar/roofs.h): its corner, the height of 1, its tiles
-    float2 lean; uint roofZ; float roofNone;  // lean: where what comes down was a metre higher
+    float2 lean; uint roofZ; float roofNone; // lean: where what comes down was a metre higher
+    float3 dropAt; float rainMost;    // the camera's place among the drops, metres; the hardest rain anywhere round here
+    float2 fieldAt; float fieldCell, fieldSide; // where on the course it rains how hard: fieldSide squared places; 0: the same everywhere
 };
 Texture2D<float4> scene : register(t0);
 Texture2D<float> dep : register(t1);
@@ -41,10 +43,15 @@ StructuredBuffer<uint> tile : register(t4);
 StructuredBuffer<Ground> ground : register(t5);
 Buffer<uint> roofTile : register(t6); // 0: nothing over it, else its number in roofTop
 Buffer<uint> roofTop : register(t7);  // 16 x 16 a tile, the first one all 0
-Texture2D<float> maskDep : register(t8); // the depth the mask was made with: what has come before it since is no road
+Texture2D<float2> drops : register(t9);  // what comes down, a picture of its own: close by, and afar
+Texture2D<float4> skyWas : register(t10); // the picture when it was sky alone
+Texture2D<float> held : register(t11);   // a pixel a light: whether what it hangs on is in the picture
+Buffer<float> field : register(t12);     // the rain
+Texture2D<float2> maskDep : register(t8); // and the ground's slope (SlopeIn), beside the depth the mask was made with: what has come before it since is no road
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 64; // a count and up to 63 lights: their numbers, and what for
 static const uint LIT = 0x10000, SEEN = 0x20000;
+static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
 static const float GLOW = 5; // metres around a lamp its glow is drawn
 
 // --- helpers ---
@@ -83,14 +90,17 @@ float RoofAt(float2 p) // RoofMap::Top
     const uint2 c = uint2(clamp(at, 0, max(size - 1, 0)));
     const uint t = roofTile[(c.y >> 4) * roofX + (c.x >> 4)];
     const uint v = roofTop[(t * 16 + (c.y & 15)) * 16 + (c.x & 15)];
-    return v && all(at == float2(c)) ? roofLow + v * .05 : -1e9;
+    return v && all(at == float2(c)) ? v == 1 ? 1e9 : roofLow + v * .05 : -1e9; // (1e9: a wall beside one)
 }
-// Nothing comes down there: a roof is over it, and none was blown in from beside it
-bool Shut(float3 w)
+// Nothing comes down there: a roof is over it, and none was blown in from beside it. head: a roof is that much higher than what is on
+// the ground (RoofMap::kHead)
+bool Shut(float3 w, float head)
 {
     const float top = RoofAt(w.xz);
-    return top > w.y + 2 && RoofAt(w.xz + lean * min(top - w.y, 6)) > w.y + 2;
+    return top > w.y + head && top < 1e8 && RoofAt(w.xz + lean * min(top - w.y, 6)) > w.y + head;
 }
+bool Shut(float3 w) { return Shut(w, 2); }
+bool ShutAir(float3 w) { return Shut(w, -.2); } // up in the air: right up to the ceiling
 float Open(float3 w) // the same with a soft edge
 {
     if (!roofX)
@@ -101,6 +111,72 @@ float Open(float3 w) // the same with a soft edge
     return 1 - lerp(lerp(s.x, s.y, f.x), lerp(s.z, s.w, f.x), f.y);
 }
 
+// How hard it rains there
+float RainAt(float2 p)
+{
+    if (fieldSide <= 0)
+        return rain;
+    const float2 q = clamp((p - fieldAt) / fieldCell - .5, 0, fieldSide - 1.001), a = floor(q), f = q - a;
+    const uint2 c = uint2(a);
+    const uint n = uint(fieldSide), k = c.y * n + c.x;
+    return lerp(lerp(field[k], field[k + 1], f.x), lerp(field[k + n], field[k + n + 1], f.x), f.y);
+}
+// What the air keeps back over that way: x the rain wherever the way goes through it, y how much of the way is under the open sky (no
+// rain and next to no fog hang in a tunnel)
+float2 Veil(float3 dirW, float way)
+{
+    if (fieldSide <= 0 && (fog <= 0 || !roofX))
+        return float2(0, 1);
+    const float far = min(way, min(700, 160 / max(dirW.y, 1e-3))); // (it falls from the clouds)
+    const uint steps = quality > 1 ? 14 : quality > 0 ? 9 : 5;
+    const float3 from = float3(toWorld[0].w, toWorld[1].w, toWorld[2].w);
+    const float2 blown = lean * 8.5 * clock; // (Drops: 8.5 metres a second)
+    float sum = 0, open = roofX ? 0 : 1;
+    bool dry = roofX && ShutAir(from);
+    [loop] for (uint k = 0; k < steps; k++)
+    {
+        // how much of this step is under the open sky: where a roof begins or ends in it is looked for (chance would show as grain)
+        float part = 1;
+        if (roofX)
+        {
+            const bool next = ShutAir(from + dirW * (far * (k + 1) / steps));
+            part = dry ? 0 : 1;
+            if (next != dry)
+            {
+                float a = 0, b = 1;
+                [unroll] for (int n = 0; n < 5; n++)
+                {
+                    const float m = (a + b) * .5;
+                    if (ShutAir(from + dirW * (far * (k + m) / steps)) == dry)
+                        a = m;
+                    else
+                        b = m;
+                }
+                part = dry ? 1 - a : a;
+            }
+            dry = next;
+            open += part / steps;
+        }
+        if (part <= 0)
+            continue;
+        const float3 w = from + dirW * (far * (k + .5) / steps);
+        // it comes in sheets that stand in the world, slant as the drops do and drift with the wind
+        const float2 sheet = w.xz - lean * w.y + blown;
+        const float r = fieldSide > 0 ? RainAt(w.xz) * (.5 + .65 * Noise(sheet / 34, 61) + .35 * Noise(sheet / 13, 62)) : 0;
+        sum += part * (r * .0026 + saturate(r * 8) * .0017); // (a light one is seen from afar too)
+    }
+    if (sum <= 0)
+        return float2(0, open);
+    return float2(sum / steps * far, open);
+}
+
+// Something seen through so much fog and so much of that rain (which is grey, where the fog is bright)
+float3 Through(float3 c, float misty, float2 veil)
+{
+    const float wet_ = veil.x, all = misty * lerp(.1, 1, veil.y) + wet_;
+    return lerp(c, fogColour * lerp(1, lerp(.42, .9, night), wet_ / max(all, 1e-6)), saturate(1 - exp(-all)));
+}
+
 float4 FullVS(uint id : SV_VertexID) : SV_Position
 {
     const float2 uv = float2((id << 1) & 2, id & 2);
@@ -108,20 +184,23 @@ float4 FullVS(uint id : SV_VertexID) : SV_Position
 }
 
 // --- what the weather has put on the ground: the course's collision mesh seen from the camera ---
-struct GroundOut { float4 pos : SV_Position; float3 view : TEXCOORD0; float2 xz : TEXCOORD1; float along : TEXCOORD2; nointerpolation uint what : TEXCOORD3; };
+struct GroundOut { float4 pos : SV_Position; float3 view : TEXCOORD0; float2 xz : TEXCOORD1; float along : TEXCOORD2; nointerpolation uint what : TEXCOORD3; float2 slope : TEXCOORD4; };
+float SlopeIn(float2 s) { const float2 q = round(clamp(s, -1, 1) * 2000 + 2000); return q.x * 4096 + q.y; } // (whole numbers below 2^24: exact)
+float3 SlopeOf(float p) { const float x = floor(p / 4096); const float2 s = (float2(x, p - x * 4096) - 2000) / 2000; return float3(s.x, sqrt(max(1 - dot(s, s), 0)), s.y); }
 GroundOut GroundVS(uint id : SV_VertexID)
 {
     const Ground g = ground[id];
     GroundOut o;
     o.view = float3(dot(toView[0].xyz, g.pos) + toView[0].w, dot(toView[1].xyz, g.pos) + toView[1].w, dot(toView[2].xyz, g.pos) + toView[2].w);
     o.pos = float4(fx * o.view.x + ox * o.view.z, fy * o.view.y + oy * o.view.z, .5 * o.view.z, o.view.z);
-    o.xz = g.pos.xz, o.along = g.along, o.what = g.what;
+    o.xz = g.pos.xz, o.along = g.along, o.what = g.what, o.slope = g.slope;
     return o;
 }
 float Ramp(float weight, float share, float soft) { return share <= 0 ? 0 : share >= 1 ? 1 : saturate((share - weight) / soft + .5); }
-float4 GroundPS(GroundOut i, out float made : SV_Target1) : SV_Target
+float4 GroundPS(GroundOut i, out float2 made : SV_Target1) : SV_Target
 {
-    const float d = made = DepthAt(int2(i.pos.xy));
+    const float d = DepthAt(int2(i.pos.xy));
+    made = float2(d, SlopeIn(i.slope));
     if (debug > 4.5)
     {
         const float q = WOf(d) - i.view.z;
@@ -261,7 +340,7 @@ float3 Lit(float3 P, float3 N, float3 V, float gloss, float3 albedo, uint2 at, f
                 spec += s.colour * a * (s.kind > .5 ? .15 * saturate(ahead * 4) + .85 * shape : 1) * streak * 1.6;
             }
         }
-        [branch] if (entry & SEEN)
+        [branch] if ((entry & SEEN) && held.Load(int3(entry & 0xFFFF, 0, 0)) > .5)
         {
             // the lamp itself, seen from here through the damp air
             const float along = dot(s.pos, -V);
@@ -280,58 +359,70 @@ float3 Lit(float3 P, float3 N, float3 V, float gloss, float3 albedo, uint2 at, f
     // (no brighter than a sunny day: one car's beams close by just reach it, a whole grid's together aren't more)
     const float full = dot(sum, float3(.3, .59, .11)), eased = full / (1 + .3 * full);
     sum *= (eased > 1 ? 1 + (eased - 1) / (1 + 2 * (eased - 1)) : eased) / max(full, 1e-6);
-    return sum * albedo + spec;
+    // (a mast's lamps mirrored in a wet road, one over the other: bright, not a white sheet)
+    return sum * albedo + spec / (1 + 2.8 * dot(spec, float3(.3, .59, .11)));
 }
 
-// --- rain and snow: the drops come past the camera along one way (fall); each layer is a tube around that way, its drops cells of it ---
-float3 Falling(float3 dir, float dist, float3 around, float3 headlight)
+// --- rain and snow: each drop has its own place in the world and falls through it; what the camera does only changes how it is seen.
+// They fill boxes around the camera, one in the other (the two great ones have few and long ones: rain seen from afar), and one that leaves its box comes in again at the other side. In dropAt
+// is where the camera is among them: its place less how far they have all fallen, so that a drop's own place there never changes ---
+struct DropOut { float4 pos : SV_Position; float2 at : TEXCOORD0; nointerpolation float4 how : TEXCOORD1; nointerpolation float3 centre : TEXCOORD2; };
+DropOut DropVS(uint corner : SV_VertexID, uint id : SV_InstanceID)
 {
-    const float amount = max(rain, snow);
-    if (amount <= 0)
-        return 0;
-    const bool flakes = snow > rain;
-    const float3 axis = -fall; // towards where they come from
-    const float3 side = normalize(abs(axis.y) < .9 ? cross(axis, float3(0, 1, 0)) : cross(axis, float3(1, 0, 0))), other = cross(axis, side);
-    const float ca = dot(dir, axis), sa = sqrt(max(1 - ca * ca, 1e-6));
-    const float turn = atan2(dot(dir, other), dot(dir, side)) / 6.2831853 + .5;
-    const uint layers = flakes ? 4 + quality * 3 : 3 + quality * 3;
-    float sum = 0;
-    [loop] for (uint k = 0; k < layers; k++)
-    {
-        const float r = (flakes ? 1.3 : 1.1) * pow(flakes ? 1.6 : 1.5, k);
-        const float ray = r / sa;
-        if (ray > dist)
-            continue;
-        const float place = ray * ca + fallen; // along the way
-        const float columns = floor(6.2831853 * r / (flakes ? .60 : .26));
-        const float x = turn * columns, column = floor(x);
-        const float gap = flakes ? 1.1 : 3.2;
-        const float y = place / gap + Rand((int)column, (int)k, 31) * 97, cell = floor(y);
-        const float chance = Rand((int)column + 911 * (int)k, (int)cell, 32);
-        if (chance > (flakes ? .15 + .75 * amount : .12 + .85 * amount))
-            continue;
-        if (roofX && Shut(World(dir * ray)))
-            continue;
-        const float2 at = float2(Rand((int)column, (int)cell, 33 + k), Rand((int)cell, (int)column, 57 + k)) * .6 + .2;
-        const float2 f = frac(float2(x, y));
-        const float across = abs(f.x - at.x) / columns * 6.2831853 * r;  // metres
-        const float px = ray / (abs(fx) * .5 * area.z);          // a pixel's, there
-        if (flakes)
-        {
-            const float along = (f.y - at.y) * gap;
-            const float size = .007 + .009 * chance, blur = max(fallSpeed * .006, size);
-            const float q = across * across / (size * size + px * px) + along * along / (blur * blur + px * px);
-            sum += exp(-q * 1.4) * saturate(size / max(px, size * .5)) * .6;
-        }
-        else
-        {
-            const float length_ = clamp(fallSpeed * .016, .16, 1.4) / gap;
-            const float along = saturate(1 - abs(f.y - at.y) / (length_ * .5));
-            const float width = .0016 + .0016 * chance;
-            sum += saturate(1.4 - across / (width + px * .7)) * along * saturate(width / max(px * .6, width)) * (.30 + .5 * amount);
-        }
-    }
-    return min(sum, flakes ? .8 : 1) * saturate(sa * 3.5) * (around + headlight); // (thinned where they all come from)
+    const bool flakes = snow > rainMost;
+    const uint part = id % 96;
+    const float box = part < 2 ? 8 : part < 12 ? 16 : part < 32 ? 32 : part < 56 ? 128 : 384; // metres; the nearest has the most of them
+    const float great = part < 32 ? 1 : part < 56 ? 3 : 7;
+    const float3 room = float3(box, part < 32 ? box : part < 56 ? 48 : 96, box);
+    const float3 place = float3(Rand((int)id, 1, 31), Rand((int)id, 2, 32), Rand((int)id, 3, 33));
+    const float size = Rand((int)id, 4, 34);
+    const float3 rel = (frac(place - dropAt / room + .5) - .5) * room + float3(0, great > 1 ? room.y * .3 : 0, 0); // from the camera, along the world's axes
+    const float away = length(rel);
+    DropOut o;
+    o.pos = float4(0, 0, -1, 1), o.at = 0, o.how = 0, o.centre = 0;
+    const float seen = smoothstep(great > 1 ? box * .09 : .5, great > 1 ? box * .16 : 1.1, away) * smoothstep(box * .5, box * .4, away);
+    if (seen <= 0)
+        return o;
+    // it rains there, or it doesn't
+    const float amount = flakes ? snow : RainAt(float2(toWorld[0].w, toWorld[2].w) + rel.xz), most = max(rainMost, snow);
+    if (Rand((int)id, 5, 35) * (.12 + .85 * most) >= (.12 * saturate(amount * 40) + .85 * amount) * (great > 1 ? 3 : 1))
+        return o;
+    // a streak along its own fall: the camera's movement has no part in it
+    const float3 c = ViewDir(rel);
+    const float along = flakes ? max(fallSpeed * .006, .007 + .009 * size) * 1.8 : clamp(fallSpeed * .016, .16, 1.4) * .5;
+    const float longer = flakes ? 1 : great * (great > 1 ? 1.6 : 1);
+    float3 a = c - fall * (along * longer), b = c + fall * (along * longer);
+    if (max(a.z, b.z) < .2)
+        return o;
+    if (a.z < .2)
+        a = lerp(a, b, (.2 - a.z) / (b.z - a.z));
+    if (b.z < .2)
+        b = lerp(b, a, (.2 - b.z) / (a.z - b.z));
+    const bool end = corner == 1 || corner == 2 || corner == 4, right = corner == 2 || corner == 4 || corner == 5;
+    float3 v = end ? b : a;
+    const float px = v.z / (abs(fx) * .5 * area.z); // a pixel's metres, there
+    float3 side = cross(b - a, c);
+    side = dot(side, side) > 1e-10 ? normalize(side) : float3(1, 0, 0);
+    const float thick = (flakes ? .007 + .009 * size : .0016 + .0016 * size) * great, wide = flakes ? 1.8 * sqrt(thick * thick + px * px) : 1.4 * (thick + px * .7);
+    // (never less than a pixel long: one that comes straight at the camera is a point)
+    if (length(b.xy / b.z - a.xy / a.z) * v.z < px * 2)
+        v += normalize(cross(side, c)) * (end ? px : -px);
+    v += side * (right ? wide : -wide);
+    o.pos = float4(fx * v.x + ox * v.z, fy * v.y + oy * v.z, .5 * v.z, v.z);
+    o.at = float2(right ? 1 : -1, end ? 1 : -1);
+    o.how = float4(seen * (great > 1 ? 2.2 : 1) * (flakes ? saturate(thick / max(px, thick * .5)) * .6 : saturate(thick / max(px * .6, thick)) * (.30 + .5 * amount)), flakes, great > 1, 0);
+    o.centre = World(c);
+    return o;
+}
+float2 DropPS(DropOut i) : SV_Target
+{
+    const float d = dep.Load(int3(i.pos.xy, 0));
+    if (d > 0 && WOf(d) < i.pos.w)
+        discard;
+    if (roofX && ShutAir(i.centre))
+        discard;
+    const float much = i.how.x * (i.how.y > 0 ? exp(-dot(i.at, i.at) * 4.5) : saturate(1.4 - abs(i.at.x) * 1.4) * saturate(1 - abs(i.at.y)));
+    return i.how.z > 0 ? float2(0, much) : float2(much, 0);
 }
 
 bool OnCar(float3 P, uint2 at)
@@ -370,22 +461,135 @@ bool ThroughCar(float3 P, float3 R, uint2 at)
     return false;
 }
 
+// Whether what a lamp beside the track hangs on is in the picture: GT4 leaves out what a stretch isn't meant to see, and a lamp
+// alone would float in the sky. A pixel a light
+float HeldPS(float4 sv : SV_Position) : SV_Target
+{
+    const uint i = uint(sv.x);
+    if (i >= lights)
+        return 0;
+    const Light s = light[i];
+    if (s.kind > .5 || s.up.x < .5 || s.pos.z < .5)
+        return 1;
+    const float2 at = PixelOf(s.pos);
+    const float r = max(abs(fx) * .5 * area.z * 2.5 / s.pos.z, 3);
+    if (any(at < area.xy - r) || any(at >= area.xy + area.zw + r))
+        return 1;
+    [loop] for (int y = -5; y <= 5; y++)
+        [loop] for (int x = -5; x <= 5; x++)
+        {
+            const float2 p = at + float2(x, y) * (r / 5);
+            if (any(p < area.xy) || any(p >= area.xy + area.zw))
+                continue;
+            const float d = dep.Load(int3(p, 0));
+            if (d > 0 && abs(WOf(d) - s.pos.z) < 3 + s.pos.z * .01)
+                return 1;
+        }
+    return 0;
+}
+
+// The sky without what is drawn over it, near there
+float3 ClearSky(int2 tc, float3 none)
+{
+    const int s1 = max(int(area.w / 448), 1);
+    [loop] for (int r = 1; r < 9; r++)
+        [unroll] for (int k = 0; k < 4; k++)
+        {
+            const float4 s = skyWas.Load(int3(tc + int2(k == 0 ? -1 : k == 1 ? 1 : 0, k == 2 ? -1 : k == 3 ? 1 : 0) * r * s1, 0));
+            if (s.a <= 0 && any(s.rgb > 0))
+                return s.rgb;
+        }
+    return none;
+}
+
+// Hills in the sky's own photograph (Mid-Field's), which GT4 has no mark for: low, and far darker than the sky above them
+float Hills(int2 tc, float height)
+{
+    if (height > .32 || own > .6)
+        return 0;
+    float sky = .28;
+    [unroll] for (int k = 0; k < 6; k++)
+    {
+        const float4 s = skyWas.Load(int3(tc.x, lerp(area.y, tc.y, (k + .5) / 6), 0));
+        if (s.a <= 0)
+            sky = max(sky, max(s.r, max(s.g, s.b)));
+    }
+    // (its own light spots go with what is round them: above and at the sides, as a hill goes down to the horizon)
+    float self = 0, round_ = 0;
+    const int s1 = max(int(area.w / 448), 1);
+    [unroll] for (int j = 0; j < 9; j++)
+    {
+        const int2 o = j == 0 ? 0 : int2((j % 3 - 1) * 2, j < 3 ? 0 : j < 6 ? -2 : -5) * s1;
+        const float4 s = skyWas.Load(int3(tc + o, 0));
+        const float hill = s.a > 0 ? 0 : 1 - smoothstep(.42, .54, (max(s.r, max(s.g, s.b)) + 1.1 * max(s.b - s.r, 0)) / sky); // (blue is sky)
+        if (j == 0)
+            self = hill;
+        round_ += hill / 9;
+    }
+    return max(self * smoothstep(.1, .3, round_), smoothstep(.3, .5, round_));
+}
+
 float4 EnvPS(float4 sv : SV_Position) : SV_Target
 {
     const int2 tc = int2(sv.xy);
     const float4 was = scene.Load(int3(tc, 0));
-    const float d = dep.Load(int3(tc, 0));
+    float d = dep.Load(int3(tc, 0));
     const float3 ray = ViewPos(sv.xy, depthK + depthBase); // (at the distance 1)
     const float3 dirV = normalize(ray), dirW = WorldDir(dirV);
-    const float3 day = Lin(was.rgb);
+    // What of this pixel is scenery (part), and its own colour (raw). GT4 draws leaves, wires and whole rows of far trees over the sky
+    // without a depth, or half through: skyWas, the picture when it was sky alone, tells them
+    float part = d > 0 ? 1 : 0;
+    float3 raw = was.rgb, sky_ = was.rgb;
+    bool flat_ = false, painted = d > 0 && d < FAR; // no shape to read from the depths; the sky's own
+    if (skyKept > 0)
+    {
+        const float4 before = skyWas.Load(int3(tc, 0));
+        const float3 off = was.rgb - before.rgb;
+        const float differs = max(abs(off.r), max(abs(off.g), abs(off.b)));
+        const float hills = d <= 0 && dirW.y >= -.01 ? Hills(tc, dirW.y) : 0;
+        if (d <= 0)
+        {
+            sky_ = before.rgb;
+            const float3 least = float3(off.r < 0 ? -off.r / max(before.r, .004) : off.r / max(1 - before.r, .004), off.g < 0 ? -off.g / max(before.g, .004) : off.g / max(1 - before.g, .004), off.b < 0 ? -off.b / max(before.b, .004) : off.b / max(1 - before.b, .004));
+            part = saturate(max(least.r, max(least.g, least.b)) * 1.6) * smoothstep(1.5 / 255, 6.0 / 255, differs);
+            if (dirW.y < -.01) // (no sky down there to show through)
+                part = 0;
+            if (part > 0)
+            {
+                // as far away as what is round it: the leaves of a tree that is there; else a far row of them
+                float away = 0, round_ = 0;
+                const int s2 = max(int(area.w / 448 * 2), 2);
+                [unroll] for (int k = 0; k < 8; k++)
+                {
+                    const int2 o = int2(k < 3 ? -1 : k < 5 ? 0 : 1, k == 0 || k == 3 || k == 5 ? -1 : k == 1 || k == 6 ? 0 : 1);
+                    const float dk = DepthAt(tc + o * s2);
+                    if (dk > FAR)
+                        away = max(away, WOf(dk)), round_++;
+                }
+                d = depthK / (round_ > 3 ? min(away, 500) : 400) + depthBase, flat_ = true;
+            }
+        }
+        if (hills > part) // (some of the sky shows through, as through a mile of air; what is drawn over them is as they are)
+            part = hills * (differs < 4.0 / 255 ? .9 : 1), raw = was.rgb, painted = flat_ = true, d = depthBase + FAR * .7;
+        else if (painted && differs < 4.0 / 255) // the sky's own scenery: how much it covers is in its alpha
+        {
+            part = saturate(before.a * (255.0 / 128)), flat_ = true;
+            if (part < .97)
+                sky_ = ClearSky(tc, was.rgb);
+        }
+        if (part > 0 && part < .97 && hills < part)
+            raw = saturate((was.rgb - sky_ * (1 - part)) / part);
+    }
+    const float3 day = Lin(raw);
     const float3 V = -dirV;
     const uint2 at = uint2((sv.xy - area.xy) / area.zw * float2(TILES));
-    float3 c, glow = 0;
+    float3 c = 0, glow = 0, behind = 0;
     float dist = 1e5;
-    if (d <= 0 && dirW.y < -.01) // (the sea is drawn without a depth)
-        c = lerp(day * ambient, fogColour, saturate(1 - exp(-fog * min(3 / -dirW.y, 900))));
-    else if (d <= 0)
+    if (part < 1 && dirW.y < -.01) // (the sea is drawn without a depth)
+        behind = lerp(Lin(was.rgb) * ambient, fogColour, saturate(1 - exp(-fog * min(3 / -dirW.y, 900))));
+    else if (part < 1)
     {
+        const float3 day = Lin(sky_);
         // wires and the lattice of a pylon are drawn over the sky without a depth of their own: what is darker than the sky at both its sides
         const int s1 = max(int(area.w * .0045), 2);
         float thin = 1;
@@ -394,13 +598,13 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             const int2 o = k == 0 ? int2(s1, 0) : k == 1 ? int2(0, s1) : k == 2 ? int2(s1, s1) : int2(s1, -s1);
             thin = min(thin, (dot(day, float3(.3, .59, .11)) + .004) / (min(dot(Lin(scene.Load(int3(tc + o, 0)).rgb), float3(.3, .59, .11)), dot(Lin(scene.Load(int3(tc - o, 0)).rgb), float3(.3, .59, .11))) + .004));
         }
-        c = Sky(dirW, day) * lerp(1, smoothstep(.35, .85, thin), max(night, saturate(clouds)) * (1 - own));
+        behind = Sky(dirW, day) * (skyKept > 0 ? 1 : lerp(1, smoothstep(.35, .85, thin), max(night, saturate(clouds)) * (1 - own)));
         float3 none;
         none = Lit(float3(0, 0, 1e6), float3(0, 0, -1), V, 0, 0, at, 1e5, glow);
         // the fog over the horizon
-        c = lerp(c, fogColour, saturate(1 - exp(-fog * 900 * exp(-max(dirW.y, 0) * 9))));
+        behind = Through(behind, fog * 900 * exp(-max(dirW.y, 0) * 9), Veil(dirW, 1e5));
     }
-    else
+    if (part > 0) // (its d may be below 0: depthBase is, on some courses)
     {
         const float3 P = ray * WOf(d);
         dist = length(P);
@@ -410,10 +614,13 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
         float3 N = normalize(cross(dx, dy));
         if (dot(N, V) < 0)
             N = -N;
+        if (flat_)
+            N = V;
         const float3 up = ViewDir(float3(0, 1, 0));
         const float3 NW = WorldDir(N);
-        const float4 on = WOf(d) > WOf(maskDep.Load(int3(tc, 0))) * .996 ? mask.Load(int3(tc, 0)) : 0;
+        const float4 on = !flat_ && WOf(d) > WOf(maskDep.Load(int3(tc, 0)).x) * .996 ? mask.Load(int3(tc, 0)) : 0;
         const float3 PW = World(P);
+        const float rain = RainAt(PW.xz); // (there)
         // the surface as the day shows it, wet or white
         float3 base = day;
         if (own > 0 && night < 1) // (the lamps' painted light goes, the dark comes up)
@@ -424,7 +631,9 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
         float wetness = on.r * (1 - on.g);
         const float level = saturate(NW.y);
         // on a road that is being rained on: puddles where the noise is low
-        const float pool = wetness > 0 ? smoothstep(.45, .8, Noise(PW.xz * .23, 5) * .65 + Noise(PW.xz * .9, 6) * .35 + (wetness - .5) * .5) : 0;
+        // (which way is up there: a road on banking or a hill mirrors along its own slope, and no water stands on it)
+        const float3 ground_up = wetness > 0 ? SlopeOf(maskDep.Load(int3(tc, 0)).y) : float3(0, 1, 0);
+        const float pool = wetness > 0 ? smoothstep(.985, .998, ground_up.y) * smoothstep(.45, .8, Noise(PW.xz * .23, 5) * .65 + Noise(PW.xz * .9, 6) * .35 + (wetness - .5) * .5) : 0;
         base *= lerp(1, .52, wetness);
         const float open = rain > 0 || white > 0 ? Open(PW) : 1;
         if (rain > 0)
@@ -447,16 +656,19 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
         if (moonOn > 0)
             light_ *= lerp(1, .72 + .55 * saturate(dot(NW, moon)), night * moonOn);
-        const float gloss = wetness * (.45 + .55 * pool) * smoothstep(.6, .9, level);
+        const float gloss = wetness * (.45 + .55 * pool) * smoothstep(.6, .85, ground_up.y) * smoothstep(.3, .6, level);
         float3 wetN = N;
+        float seen_ = 1; // how much of the ripples a pixel can still show: from afar they are finer than that, and only dull the mirror
         if (wetness > 0)
         {
             // the road's ripples: many and small in the rain, none in a still pool
             const float2 q = PW.xz * 9;
-            const float amp = lerp(.045, .008, pool) + rain * .02;
+            const float across = dist * 2 / (fx * area.z);
+            seen_ = saturate(.11 / max(across / sqrt(max(dot(ViewDir(ground_up), V), .004)), 1e-4));
+            const float amp = (lerp(.045, .008, pool) + rain * .02) * seen_;
             const float e = .35;
             const float n0 = Noise(q + clock * rain * 5, 41);
-            wetN = normalize(up + ViewDir(float3(Noise(q + float2(e, 0) + clock * rain * 5, 41) - n0, 0, Noise(q + float2(0, e) + clock * rain * 5, 41) - n0)) * amp);
+            wetN = normalize(ViewDir(ground_up) + ViewDir(float3(Noise(q + float2(e, 0) + clock * rain * 5, 41) - n0, 0, Noise(q + float2(0, e) + clock * rain * 5, 41) - n0)) * amp);
         }
         c = base * light_;
         const float3 rough = base * albedo * lerp(1.15, 1.7, wetness) + lerp(.003, .015, smoothstep(.75, .95, level)) * (1 - cover); // (GT4's asphalt is painted for the sun: nearly black)
@@ -466,9 +678,9 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             // the world upside down in the road
             const float3 R = reflect(dirV, wetN);
             const float cosV = saturate(dot(wetN, V));
-            const float fresnel = .03 + .97 * pow(1 - cosV, 5);
+            const float fresnel = .03 + .97 * pow(1 - max(cosV, (1 - seen_) * .2), 5);
             const float3 RW = WorldDir(R);
-            float3 mirror = Sky(normalize(float3(RW.x, abs(RW.y) + .02, RW.z)), skyDay);
+            float3 mirror = Sky(normalize(float3(RW.x, max(RW.y, 0) + .02, RW.z)), skyDay) * lerp(1, .3, smoothstep(0, -.12, RW.y)); // (below the horizon: some land)
             if (ThroughCar(P, R, at))
                 mirror = ambient * .012;
             if (quality > 0)
@@ -480,19 +692,20 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
                     const float3 q = P + R * s;
                     if (q.z < .1)
                         break;
-                    const float2 p = PixelOf(q);
-                    if (any(p < area.xy) || any(p >= area.xy + area.zw))
+                    float2 p = PixelOf(q);
+                    if (p.y < area.y || p.y >= area.y + area.w)
                         break;
+                    p.x = clamp(p.x, area.x, area.x + area.z - 1); // (what stands beside the picture is taken to be as at its edge)
                     const float dq = dep.Load(int3(p, 0));
                     const float wq = dq > 0 ? WOf(dq) : 1e6;
                     if (wq < q.z && q.z - wq < max(s - was_, .3) * 1.8)
                     {
                         const float3 m = Lin(scene.Load(int3(p, 0)).rgb) * ambient;
-                        const float2 edge = saturate(min(p - area.xy, area.xy + area.zw - p) / (area.zw * .06));
+                        const float edge = saturate(min(p.y - area.y, area.y + area.w - p.y) / (area.w * .06));
                         float3 g2;
                         const float3 mp = ViewPos(p, dq);
                         const float3 ml = quality > 1 ? Lit(mp, -R, -normalize(mp), 0, Lin(scene.Load(int3(p, 0)).rgb) * albedo, uint2((p - area.xy) / area.zw * float2(TILES)), 0, g2) : 0;
-                        mirror = lerp(mirror, m + ml, edge.x * edge.y);
+                        mirror = lerp(mirror, m + ml, edge);
                         break;
                     }
                     was_ = s;
@@ -501,8 +714,7 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             }
             c = lerp(c, mirror, saturate(fresnel * gloss * (.55 + .45 * pool)));
         }
-        const float veil = 1 - exp(-max(dist - 2, 0) * fog);
-        c = lerp(c, fogColour, saturate(veil));
+        c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), Veil(dirW, dist));
         c += flash * day * .8;
         if (debug > 5.5)
         {
@@ -512,11 +724,16 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
         if (debug > .5)
             return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? N * .5 + .5 : float3(on.r, on.g, on.a), was.a);
     }
-    c += glow;
+    c = lerp(behind, c, part) + glow;
     // in the air: lit by the sky and by the car's own beams
     const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.012, .013, .016), night * .5) * 1.1;
     const float beam = exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dirV.x / .5, 2));
-    c += Falling(dirV, dist, fallLight, float3(.32, .32, .30) * beam);
+    if (max(rainMost, snow) > 0)
+    {
+        const float2 fallen = drops.Load(int3(tc, 0));
+        c = lerp(c, fogColour * (snow > rainMost ? 1.25 : lerp(.5, 1.2, night)) + .01 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
+        c += min(fallen.x, snow > rainMost ? .8 : 1) * (fallLight + float3(.32, .32, .30) * beam);
+    }
     // (the night's dark shades are few in 8 bits: a fine grain between them)
     const float grain = Rand(tc.x, tc.y, asuint(clock)) + Rand(tc.y, tc.x, asuint(clock) + 1) - 1;
     return float4(Out(c) + grain / 255, was.a);

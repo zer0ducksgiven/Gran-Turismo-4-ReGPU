@@ -209,7 +209,7 @@ codes of ours (`..._zzs2...`), and mod events and the Championship Builder have 
 Builder, Arcade, Circuit Experience), Spec II's name if it has one, and whether it is rally or a one-make cup.
 [vspec.h](../src/hal/vspec.h) already keeps Spec II's name (`theirs`) for the events it adds.
 
-Scope of each rule. The last two rows are **proposed**, since 1.3.3 had no such races:
+Scope of each rule. 1.3.3 had no races like those of the Synthesizers and the mod events; the rules for them are this port's:
 
 | Races | Qualifying | Penalties, disqualification | Payout | Weather |
 |---|---|---|---|---|
@@ -218,9 +218,13 @@ Scope of each rule. The last two rows are **proposed**, since 1.3.3 had no such 
 | One-make cups | No | Yes | No | By licence; time only without one |
 | Rally | No | GT4's own | No | No |
 | Arcade single race | No | Yes | No | Player's choice, Random by default |
-| Event Synthesizer | No | Yes | No | Random date |
-| Mod events, Championship Builder | Off unless the event asks | Yes | No | Yes |
+| Event Synthesizer | Yes, on tarmac | Yes | Yes | Random date |
+| Championship Synthesizer | Yes, on tarmac | Yes | Yes | Yes |
+| Mod events | Off unless the event asks | Yes | No | Yes |
 | Licences, missions, two players | No | No | No | No |
+
+The Synthesizers' races have no session on dirt, snow or the drag strip (`gt4_rygar_qualify_on`), and their pages name the credits
+as they are paid.
 
 ### 4.6 Scene
 
@@ -371,6 +375,8 @@ together 25 m before the line; files merge after the start.
 At 1.3.3's spacing 64 cars are 32 rows, about 500 m long, with the last row over 600 m before the line. Where even the
 smallest spacing does not fit, the grid starts further back or the race stands, and the event page says so.
 
+- The two files are also how a race of the Synthesizers rolls, and any race the player asks to roll (`TwoFilesFor`); not on dirt
+  or snow, nor on courses that cannot roll. `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds.
 - Autumn Ring Mini reversed and Amalfi reversed keep the special grids of 1.3.3.
 - **Not matched in retail yet**: the pace limiter (0x20DA78, 0x20DC18 in Spec II) and the lap release (0x208988). The port's
   own rolling start already does part of this (`gt4_roll_distance`, `func_00358608`, `func_00363B10`).
@@ -422,9 +428,12 @@ It counts from the start. Braking takes about 1.6 times as long as on a dry road
 
 **Roofs.** Nothing falls in a tunnel, and its road stays dry. When a race with weather loads, [roofs.h](../src/hal/rygar/roofs.h) makes a map
 of the course from above out of the course as GT4 draws it (its models, placed as its draw programs place them): for each metre,
-how high the topmost thing over it is. Things no more than two metres wide, such as banners and cables, keep no rain off. One map serves
+how high the topmost thing over it is. Things no more than two metres wide, such as banners and cables, keep no rain off. Where a
+roof ends and the ground under it does too there is a wall (also where the ceiling reaches a few metres past the ground's end:
+`TestTunnelBesideAWall`): nothing is blown in through it, and the strip along it, where a vault is too low to be a roof, is dry as well
+(`TestVault`). A roof counts for the ground from two metres over it, for what is in the air right up to the ceiling (`TestLowCeiling`). One map serves
 everything: each drop and flake asks it for its own place, leaning with the wind at the mouth of a tunnel; so do the ground's
-wetness and whiteness, the surface under the wheels, and the sound at the camera. It takes 10 to 70 ms, 200 on the Nurburgring.
+wetness and whiteness, the surface under the wheels, and the sound at the camera. It takes 50 to 120 ms, 360 on the Nurburgring, once as the race loads.
 
 **Drawing** is new, for the port's renderer:
 
@@ -463,6 +472,17 @@ but its own data is a flash of daylight, or is lit through the wrong depths. So:
 - The log says when a picture misses its light, and `get_race_state` counts them (`weather.unlit`): it must stay 0. To look at every
   picture shown, run with `GT4_REPLAY=1` and press F9: the last 4096 are written, small, as `seq_*.png`.
 
+**What stands before the sky.** A sky of ours can only take the place of GT4's where nothing is drawn over it, and the depths do not
+tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a depth, or half through. So:
+
+- The picture is copied when it is sky alone (mark 5, `gt4_rygar_scene_sky`, before the course is drawn; `KeepSky`). What differs from
+  that copy is scenery, and how much of a pixel it covers follows from by how much. Its own colour is lit, the rest is our sky
+  (`EnvPS`, `TestFarTrees`).
+- The hills of Mid-Field are painted in the photograph of its sky, and nothing marks them. What is low there and far darker than the
+  sky above it is taken for hills (`Hills`, `TestPaintedHills`).
+- A lamp beside the track shines only when something is drawn where it hangs: GT4 leaves masts out by distance and by the part of the
+  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
+
 **Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
@@ -475,6 +495,29 @@ gets a copy of the table with rows of ours, drawn behind the cars as on Tsukuba 
 
 Known traps: GT4 draws the ground without writing depth (the lighting pass redraws it into a copy); triple screen and VR
 have one camera per view; the lighting pass and frame interpolation turn the fast model path off.
+
+**Rain and snow fall in the world.** Each drop has its place in one of five boxes around the camera (8 to 384 m) that repeat
+endlessly, so the camera moves among the drops and none moves with it. A streak lies along the drop's own fall, gravity and wind, however fast
+the camera goes (`TestRainInTheWorld`). They are drawn as quads into a picture of their own, against
+the course's depth, and that is laid over the scene (`DropVS`, `DropPS` in [envlight_hlsl.h](../src/host/envlight_hlsl.h)).
+
+**A shower is seen from outside it.** The renderer has a map of how hard it rains over the whole course, 128 cells square, made from
+the lap's plan whenever that changes (`MakeField`, `RainAt`). A drop is drawn when it rains where the drop is, not where the camera is,
+and the rain between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`), in sheets that stand in the world and drift with the wind. Under a
+roof there is neither rain nor mist in the way (`TestTunnel`). It snows
+all over the lap or nowhere, so snow needs no map.
+
+**What the wet road mirrors** it mirrors along its own slope: the collision mesh's normals, smooth over the triangles that meet, are drawn
+beside the mask's depths (`Slopes`, `SlopeIn`). Taken as level, High Speed Ring's banking had a dark wedge across it
+(`TestBankedMirror`). No puddles stand on a slope. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
+Beside the picture, the scenery is taken to go on as at its edge.
+
+**The hands feel the road.** How loose it is under the wheels (`gt4_rygar_weather_loose`: 0 dry, 1 ice) goes to the controller with
+the car's speed, ABS and slip (`gt4_pad_feel`). A DualSense's brake is softer and firm later, its ABS begins sooner and throbs slower
+on snow; the throttle buzzes sooner but lighter than on a dry road (a strong buzz in the middle of its travel pushed the finger off
+it), and before that it flutters on standing water and crunches on snow. With GT4's
+Vibration on, every pad has a faint hum on water and a roll on snow. A wheel's steering force is up to 35 % lighter. On a dry road
+all of it is as without the mod (`TestDryHands`, `TestWetHands`, `TestSnowyHands`).
 
 **Look and quality are separate settings.** The graphics preset picks the style (PS2-like or modern). Weather quality (Low,
 Medium, High) sets how much is drawn: beam detail, reflection resolution, particle count. Neither changes grip, rain
@@ -674,6 +717,9 @@ Gold in                         -0.166
   Retry   > Next   Replay   Exit
 ```
 
+- Exit, from the result or the pause, leads past what was won: the page with the new cup and its credits counted into the player's
+  money (`RygarPrizeRoot`; a first platinum lap has it too, "Full lap: platinum cup", though it pays nothing), then the car of a
+  first platinum lap, then the trial's menu (Start, Next, Exit). Without a new cup it is that menu at once.
 - Next appears only if there is a next trial that is open.
 - The gap line names the next medal, up to gold. Platinum is never announced: it is hidden, as in 1.3.3.
 - Instant restart: hold the button for about half a second (proposed), with a ring filling up. It must not clash with any
@@ -751,7 +797,8 @@ Without a beta, this list replaces outside testing. All of it has to be true. Ti
 
 ### 10.1 For the author
 
-1. **Rules in mod events and the Championship Builder** (last rows of the table in 4.5). Built as proposed there: confirmed.
+1. **Rules in mod events and the Synthesizers** (table in 4.5). Mod events: as proposed, confirmed. The Synthesizers have every rule
+   of the mod, as the author asked after playing them.
 2. **Drawn limits for more layouts.** 27 of the raced layouts have them. The rest use the automatic map, or none.
 
 ### 10.2 For the maintainer

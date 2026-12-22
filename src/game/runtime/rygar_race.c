@@ -96,11 +96,15 @@ static int for_two(char *race)
     return SPEC_DATABASE__DatabaseStorage__getRow_2(D_006235A8, I(P(race, 0x70), 0xA0), 0x22, row) && row[17] <= 2 && row[18] == 0;
 }
 
+static int loose(void *conductor) /* dirt or snow */
+{
+    const int type = DynamicsConductor__getCourseType(conductor);
+    return type == 2 || type == 3;
+}
 static void rules(char *conductor, Gt4RygarRules *to)
 {
     static const Gt4RygarRules none;
     char *race = P(conductor, 0);
-    const int type = DynamicsConductor__getCourseType(conductor);
     *to = none;
     if (!ours(conductor) || !race || !P(race, 0x70))
         return;
@@ -108,7 +112,7 @@ static void rules(char *conductor, Gt4RygarRules *to)
         *to = g_replay;
     else
         gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), to);
-    if (type == 2 || type == 3 || for_two(race)) /* (2 dirt, 3 snow) */
+    if (loose(conductor) || for_two(race))
         to->penalties = to->dq = 0;
 }
 
@@ -131,9 +135,8 @@ extern void func_00360348(void *conductor);
 static void weather(char *conductor)
 {
     char *race = P(conductor, 0), *base = race ? P(race, 0x84) : 0;
-    const int type = DynamicsConductor__getCourseType(conductor);
     gt4_rygar_weather_scene(conductor, race && P(race, 0x70) ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0, base ? I(base, 0xCC8) : 0,
-        ours(conductor) && type != 2 && type != 3, g.qualifying);
+        ours(conductor) && !loose(conductor), g.qualifying);
 }
 
 void gt4_rygar_race_begin(void *conductor)
@@ -335,8 +338,7 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
     const int again = replaying(conductor);
     if (P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable)
         rules(conductor, &r);
-    if (!rolls || r.start != GT4_START_ROLLING)
-        r.start = GT4_START_GAME;
+    r.start = rolls && (r.start == GT4_START_ROLLING || (r.files && !loose(conductor))) ? GT4_START_ROLLING : GT4_START_GAME;
     gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0);
     gt4_rygar_roll_room(g_room); /* (as it begins: a wall met on the way changes it) */
     if (!again) /* the race just driven is shown again from memory: nothing is loaded then */

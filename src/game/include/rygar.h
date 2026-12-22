@@ -40,6 +40,7 @@ int gt4_rygar_roll_all(void *conductor);                               /* the fi
 
 /* src/game/runtime/rygar_qualify.c: the qualifying session before a race. race: the course object, its cars at +0x60 */
 void gt4_rygar_qualify_reset(void *race); /* a new event, round or attempt: asks for the session again; 0: the event is left */
+int gt4_rygar_qualify_on(const char *course); /* 0: dirt, snow or a drag strip, which only a race of the player's own making can bring (src/hal/vspec_synth.cpp) */
 int gt4_rygar_qualify_due(void);          /* Start runs the session, not the race */
 void gt4_rygar_qualify_begin(void *race); /* clears every car's best lap */
 int gt4_rygar_qualify_end(void *race);    /* its cars are still there: 1 when they are to be put on the grid by their laps */
@@ -78,6 +79,7 @@ void gt4_rygar_ce_course(void *race_course);     /* src/game/runtime/rygar_circu
 void gt4_rygar_weather_event(const char *label); /* entered; 0: left */
 void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int ours, int qualifying);
 void gt4_rygar_weather_frame(void *conductor);
+float gt4_rygar_weather_loose(void *car, int wheels, float *snow); /* 0 dry .. 1 ice under its wheels */
 void gt4_rygar_weather_tyres(void *car, int wheels);
 void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
@@ -90,6 +92,7 @@ int gt4_rygar_weather_sunless(void);
 int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
+void gt4_rygar_scene_sky(int mirror); /* the sky is drawn, nothing of the course yet */
 void gt4_rygar_scene_course(int mirror); /* the course is drawn, nothing that stands on it yet */
 void gt4_rygar_scene_end(void);
 /* An exhaust's flames shine of themselves: with a night or weather over the picture they are drawn after it. 1: kept for then */

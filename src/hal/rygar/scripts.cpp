@@ -155,6 +155,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Tips as an event is entered and left", hal::rygar::TipsScript, "" },
     { "projects/gtmode/gtmode.mproject", "The Circuit Experience, its pages", hal::rygar::CircuitLayout, "circuit" },
     { "projects/gtmode/gtmode.adc", "The Circuit Experience", hal::rygar::CircuitScript, "circuit" },
+    { "projects/quick-license/quick-license.mproject", "The Circuit Experience, the page of its credits", hal::rygar::TrialMenuLayout, "circuit" },
     { "projects/quick-license/quick-license.adc", "The Circuit Experience, the menu before a run", hal::rygar::TrialMenuScript, "circuit" },
 };
 }

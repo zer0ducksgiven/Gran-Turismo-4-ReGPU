@@ -152,14 +152,38 @@ class Pages(Game):
         return first
 
     def leave(self):
-        """From the result back to the menu before the trial."""
-        self.s.press("down", settle=0.3)
-        self.s.press("cross", settle=1.5)
+        """From the result back to the menu before the trial, past what it earned: the page of the new cup and its credits, then the
+        car of a first platinum lap. self.passed: those pages in order, each with all it said."""
+        s, self.passed = self.s, []
+        s.look(3.0)  # (the result takes no keys while it comes in; a lost one would be RETRY)
+        s.press("down", settle=0.5)
+        s.press("cross", settle=0.5)
+        for _ in range(150):
+            ui = s.ui()
+            page, focus = s.page(ui), s.focus(ui)
+            if page == "LicenseRoot" and focus:
+                break
+            if page in ("RygarPrizeRoot", "PresentRoot"):
+                if not self.passed or self.passed[-1][0] != page:
+                    self.passed.append((page, set()))
+                self.passed[-1][1].update(t["words"].strip() for t in ui["words"])
+                if page == "PresentRoot" or focus == "OK":
+                    s.c.screenshot(str(ROOT / f"build/rygar/earned_{page}{len(self.s.logged('rygar: circuit: usl0e'))}.png"))
+                    s.press("cross", settle=1.2 if page == "PresentRoot" else 0.3)  # (one too many would start the trial again)
+            s.look(0.2)
+        else:
+            self.fail(f"not back in the trial's menu: {page} {focus} {self.passed}")
+        s.look(1.0)
+        result = self.result()
+        self.assertEqual([name for name, _ in self.passed], ["RygarPrizeRoot"] * bool(result and (result[1] or result[2])) + ["PresentRoot"] * bool(result and result[2]))
 
     def back(self):
-        """From that menu to the circuit's page, past the ceremony of a prize car."""
-        self.s.press("triangle", settle=1.0)
-        self.s.wait_for(lambda ui: self.s.page(ui) in ("RygarTrialRoot", "PresentRoot"), "the circuit's page", 40)
+        """From that menu to the circuit's page."""
+        for _ in range(4):  # (the menu takes no keys while it comes in)
+            self.s.press("triangle", settle=3.0)
+            if self.s.page(self.s.ui()) != "LicenseRoot":
+                break
+        self.s.wait_page("RygarTrialRoot", timeout=40)
 
     def result(self):
         """What the last run brought, as the game logs it: (cup 0-3, credits, platinum)."""
@@ -207,9 +231,6 @@ class Every(Pages):
         self.drive(t)
         self.leave()
         self.back()
-        if self.s.page(self.s.ui()) == "PresentRoot":  # a lap this short is platinum: its car
-            self.s.press("cross", settle=1.0)
-            self.s.wait_for(lambda ui: self.s.page(ui) == "RygarTrialRoot" or self.s.press("cross", settle=1.0), "the circuit's page after the prize car", 60)
         self.s.look(0.4)
         time_ = self.shown()[t.n][1]
         self.assertTrue(ms(time_) and 1500 < ms(time_) < 8000, f"its time is {time_}")
@@ -279,15 +300,11 @@ class TestLoop(Pages):
         self.drive(lap, 9000)
         self.leave()
         self.assertEqual(self.result(), (3, 0, True))
+        self.assertIn("Beginner Course\nFull lap: platinum cup", self.passed[0][1])
+        self.assertIn("For your platinum lap of Beginner Course.", " ".join(self.passed[-1][1]))
+        best = self.s.words("besttime")
+        self.assertTrue(best and 9000 <= ms(best[0]) < 12000, f"the menu's best after the car: {best}")
         self.back()
-        self.s.wait_page("PresentRoot")
-        self.s.look(1.5)
-        self.s.c.screenshot(str(ROOT / "build/rygar/platinum_car.png"))
-        self.s.wait_for(lambda ui: "For your platinum lap of Beginner Course." in " ".join(t["words"] for t in ui["words"]), "what the car is for", 15)
-        for _ in range(6):
-            if self.s.page(self.s.ui()) == "RygarTrialRoot":
-                break
-            self.s.press("cross", settle=1.0)
         self.s.look(0.5)
         self.assertEqual(self.credits(), money + 875 + 875 + 3500)
         shown = self.shown()

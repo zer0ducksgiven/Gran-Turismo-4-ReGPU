@@ -48,7 +48,10 @@ class Page(Game):
 
     def number(self):
         """The cars shown and all there are."""
-        n = re.search(r"dealer: (\d+) of (\d+) cars", self.s.logged("dealer: ")[-1])
+        end = time.monotonic() + 10  # (the page may be on its way in)
+        while not (n := [m for line in self.s.logged("dealer: ") if (m := re.search(r"dealer: (\d+) of (\d+) cars", line))]) and time.monotonic() < end:
+            self.s.look(0.2)
+        n = n[-1]
         return int(n[1]), int(n[2])
 
     def keys(self, *buttons, settle=0.15):

@@ -10,6 +10,7 @@ namespace hal::rygar
 {
 bool CircuitLayout(std::string& t); // gtmode.mproject: the pages and the place on the map
 bool CircuitScript(std::string& d); // gtmode.adc: what they do
+bool TrialMenuLayout(std::string& t); // quick-license.mproject: the credits before that menu
 bool TrialMenuScript(std::string& d); // quick-license.adc: the menu before a run
 std::string CircuitText(const char* what); // what they ask (GetFormatString("@rygar", "circuit|..."))
 void CircuitFiles(const ReadVolume& read, std::vector<VolumeFile>& files); // their pictures

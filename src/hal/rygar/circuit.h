@@ -4,6 +4,7 @@
 // rows added to the tables (vspec.cpp), its records are kept here, outside the game's save.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace hal::rygar
 {
@@ -25,6 +26,7 @@ struct TrialRun // the last one that took a cup
     bool platinum = false; // the first time
 };
 TrialRun CircuitRun(bool forget = false);
+std::vector<TrialRun> CircuitWon(); // the runs that brought a new cup since this was last asked
 bool CircuitUnsaved();         // a cup was won since this was last asked
 int CircuitDue(int circuit = -1);  // a full lap whose platinum has not given its car yet, on this circuit or on any; -1: none
 void CircuitGiven(int trial);  // its car is in the garage

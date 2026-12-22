@@ -696,7 +696,7 @@ void Rumble(int user, WORD left, WORD right)
 // A DualSense's triggers in a race (gt4_pad_feel): on the triggers GT4's controller set-up gives the brake
 // and the throttle, while the car is driven, with GT4's Vibration on and trigger_effects not off.
 std::atomic<uint32_t> g_triggerUse{ 0 };                                   // what L2 and R2 do (GT4's function ids): L2 << 8 | R2
-std::atomic<float> g_feelSpeed{ 0 }, g_feelAbs{ 0 }, g_feelTraction{ 0 };
+std::atomic<float> g_feelSpeed{ 0 }, g_feelAbs{ 0 }, g_feelTraction{ 0 }, g_feelLoose{ 0 }, g_feelSnow{ 0 };
 std::atomic<ULONGLONG> g_feelAt{ 0 };
 void UpdateTriggers(bool on)
 {
@@ -705,7 +705,7 @@ void UpdateTriggers(bool on)
     const uint32_t use = g_triggerUse;
     const int l2 = int(use >> 8 & 0xFF), r2 = int(use & 0xFF);
     const auto side = [&](int id) { return l2 == id ? 0 : r2 == id ? 1 : -1; };
-    PsPadDrive({ g_feelSpeed, g_feelAbs, g_feelTraction }, side(5), side(4)); // (ids: func_0043CF90's override)
+    PsPadDrive({ g_feelSpeed, g_feelAbs, g_feelTraction, g_feelLoose, g_feelSnow }, side(5), side(4)); // (ids: func_0043CF90's override)
 }
 void UpdateRumble(bool padIn)
 {
@@ -715,10 +715,17 @@ void UpdateRumble(bool padIn)
     const bool kick = padIn && kickAge < 250;
     const int kickBig = kick ? int(g_impactRumble.load() * (1.0 - kickAge / 250.0)) : 0;
     const int big = std::max(live ? int(m & 0xFF) : 0, kickBig), small = live ? int(m >> 8 & 0xFF) : (kick && g_impactRumble.load() > 120 ? 1 : 0);
-    const double left = big ? std::sqrt(big / 255.0) : 0.0;
+    // a wet or white road under the car (gt4_pad_feel): water hums in the small motor, snow rolls in the big one
+    double hum = 0, roll = 0;
+    if (live && (m >> 16 & 1) && GetTickCount64() - g_feelAt.load() < 200)
+    {
+        const double speed = std::clamp(g_feelSpeed * 3.6 / 120.0, 0.0, 1.0), snow = g_feelSnow, wet = std::max(g_feelLoose - snow, 0.0);
+        hum = std::round(wet * speed * 0.35 * 32) / 32, roll = std::round(snow * std::sqrt(speed) * 0.35 * 32) / 32; // (in steps: each is a report)
+    }
+    const double left = std::max(big ? std::sqrt(big / 255.0) : 0.0, roll), right = small ? 0.75 : hum;
     const bool ps = g_source == Source::Ps;
-    Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(small && !ps ? 0xC000 : 0));
-    PsPadRumble(uint8_t(ps ? std::lround(255.0 * left) : 0), small && ps ? 0xC0 : 0);
+    Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(ps ? 0 : std::lround(65535.0 * right)));
+    PsPadRumble(uint8_t(ps ? std::lround(255.0 * left) : 0), uint8_t(ps ? std::lround(255.0 * right) : 0));
     UpdateTriggers(live && ps && (m >> 16 & 1));
 }
 struct RumbleOff
@@ -1182,25 +1189,32 @@ extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse 
 // The player's car this simulation step (src/game/runtime/pad_feel.c): m/s, and 0..1 the ABS at work and
 // the driven wheels' slip. Both flicker from step to step at the limit, and every start of an effect moves
 // the trigger, so the finger gets them eased: the ABS at once, gone in 0.15 s; the slip in over 0.1 s, out
-// over 0.25 s, held for 0.3 s once begun.
-extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction)
+// over 0.25 s, held for 0.3 s once begun. loose, snow: the road (gt4_rygar_weather_loose).
+// The road's looseness while a car is driven: a wheel's forces ease with it (host/wheel.cpp)
+extern "C" float gt4_pad_loose() { return GetTickCount64() - g_feelAt.load() < 200 ? g_feelLoose.load() : 0.0f; }
+extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction, float loose, float snow)
 {
     constexpr float dt = 1 / 60.0f, kFloor = 0.125f;
     static float a = 0, t = 0, hold = 0;
     if (GetTickCount64() - g_feelAt.load() > 500)
-        a = t = hold = 0; // another race, or back from the pause
+        a = t = hold = 0, g_feelLoose = loose, g_feelSnow = snow; // another race, or back from the pause
     a = std::max(std::clamp(abs, 0.0f, 1.0f), a - dt / 0.15f);
     traction = std::clamp(traction, 0.0f, 1.0f);
     t = traction > t ? std::min(traction, t + dt / 0.1f) : std::max(traction, t - dt / 0.25f);
     hold = traction > 0 ? 0.3f : std::max(hold - dt, 0.0f);
+    g_feelLoose = g_feelLoose + (loose - g_feelLoose) * 0.1f, g_feelSnow = g_feelSnow + (snow - g_feelSnow) * 0.1f;
     g_feelSpeed = speed, g_feelAbs = std::max(a, 0.0f);
     g_feelTraction = hold > 0 && t >= kFloor / 2 ? std::max(t, kFloor) : t < kFloor ? 0.0f : t;
     g_feelAt = GetTickCount64();
     static const bool logged = getenv("GT4_PSPAD_LOG") != nullptr; // test runs: four times a second
     static unsigned n = 0;
     if (logged && ++n % 15 == 0)
-        Log("pad: feel %.0f km/h, abs %.2f (%.2f), slip %.2f (%.2f), L2 %d R2 %d", speed * 3.6f, abs, g_feelAbs.load(), traction, g_feelTraction.load(),
-            int(g_triggerUse >> 8 & 0xFF), int(g_triggerUse & 0xFF));
+    {
+        const PsPadFeel feel{ g_feelSpeed, g_feelAbs, g_feelTraction, g_feelLoose, g_feelSnow };
+        const pspad::Effect b = pspad::BrakeEffect(feel), g = pspad::ThrottleEffect(feel);
+        Log("pad: feel %.0f km/h, abs %.2f (%.2f), slip %.2f (%.2f), road %.2f snow %.2f, L2 %d R2 %d: brake %d %d %d, throttle %d %d %d", speed * 3.6f, abs, g_feelAbs.load(), traction, g_feelTraction.load(),
+            loose, snow, int(g_triggerUse >> 8 & 0xFF), int(g_triggerUse & 0xFF), b[0], b[1], b[2], g[0], g[1], g[2]);
+    }
 }
 
 // GT4's DualShock 2 motors (func_0043D520): on: the Options' Vibration; small on/off, big 0-255

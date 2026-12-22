@@ -15,6 +15,7 @@
 #define RECORD 0x1158 /* its best sectors and, at +0x40, its best lap: a session starts from them */
 
 extern char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *spec);
+extern const char *func_004472A0(void *spec); /* the course's name */
 extern int func_0035E3F0(void *car); /* its best lap in ms */
 extern void func_003BB858(void *record); /* clears one */
 extern void RaceOrganization__movePosition(void *race, int from, int to);
@@ -38,7 +39,7 @@ void gt4_rygar_qualify_reset(void *race)
     if (race)
         gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), &r);
     gt4_rygar_weather_event(race ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0);
-    g.asked = r.qualifying;
+    g.asked = r.qualifying && gt4_rygar_qualify_on(func_004472A0(P(race, 0x70)));
     g.done = g.player = g.n = 0;
 }
 /* What Start does now: 1 the session, 0 the race */
