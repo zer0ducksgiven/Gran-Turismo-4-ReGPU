@@ -3983,11 +3983,16 @@ bool SynthLayout(std::string& t)
         text("kind2", lx + 12, cy + ph + 50, lw - 24, 16, 3, "255 210 120 255", 0.75),
         m::Button("Course", "Change Course...", "Choose the course.  L2/R2: course group.", lx, cy + ch + 6, 222),
         m::Button("Random", "Random", "A random course.", lx + 228, cy + ch + 6, lw - 228),
-        // the car you are in
+        // the car you are in, and your driver level as on the Seasons page: the badge, the XP bar (the script sets the fill's width) and the XP
         m::Node("Composite", m::Name("CarCard") + m::Rect(lx, cy + ch + 46, lw, 56) +
             m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
-                text("cname", 10, 21, lw - 170, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
-                text("xpgot", lw - 150, 21, 140, 17, 5, "140 220 120 255", 0.75), text("level", 150, 38, lw - 160, 16, 5, "255 210 120 255", 0.75) })),
+                text("cname", 10, 20, 204, 17, 3, "240 240 240 255", 0.85), text("spec", 218, 20, lw - 228, 17, 5, "200 200 206 255", 0.75),
+                text("xpgot", 232, 2, lw - 242, 17, 5, "140 220 120 255", 0.75),
+                round("lvframe", 10, 37, 44, 17, "184 132 46 230"), round("lvback", 11, 38, 42, 15, "14 12 10 240"),
+                m::Node("TextFace", m::Name("lvnum") + m::Rect(11, 38, 42, 15) + " text_color RGBA {255 210 120 255}\n font string {\"hm_16\"}\n align digit {4}\n scale_x digit {0.7}\n scale_y digit {0.7}\n"),
+                round("xptrack", 60, 41, 160, 10, "0 0 0 190"),
+                m::ColorFace("xpfill", m::Rect(62, 43, 156, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
+                text("lvxp", 226, 38, lw - 236, 16, 5, "235 235 235 255", 0.7) })),
         m::Button("Garage", "Garage...", "Change car. Rivals are matched to it.", lx, cy + ch + 106, lw) };
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
@@ -4171,8 +4176,12 @@ bool Synth(std::string& d)
             card["cname"].adjustScale();
             card["spec"].text = "%d%s".format(car.getCurrentPower(), main::menu::MUnit::GetUnitOfPower()) + "   " + car.getCurrentMs("%d%s");
             card["spec"].adjustScale();
-            card["level"].text = main::menu::MUtility::GetFormatString("@synth", "xp:short");
-            card["level"].adjustScale();
+            card["lvnum"].text = "Lv " + main::menu::MUtility::GetFormatString("@synth", "xp:level");
+            card["lvxp"].text = main::menu::MUtility::GetFormatString("@synth", "xp:need");
+            card["lvxp"].adjustScale();
+            pct = main::menu::MUtility::GetFormatString("@synth", "xp:pct").toInt();
+            if (pct < 15) { pct = 15; }
+            card["xpfill"].w = 156 * pct / 1000 + 0.0;
             card["xpgot"].text = main::menu::MUtility::GetFormatString("@synth", "xp:last");
             card["xpgot"].adjustScale();
         )"),
