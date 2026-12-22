@@ -16,6 +16,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
+| `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 
 `GT4_DISC` names the disc image. The tests with Spec II's content also need `GT4_SPECII_IMAGE`; without it they are skipped.
 

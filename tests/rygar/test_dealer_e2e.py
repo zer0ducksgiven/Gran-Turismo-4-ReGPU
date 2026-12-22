@@ -4,6 +4,7 @@
   python3 tests/rygar/test_dealer_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
 """
 import re
+import shutil
 import sys
 import time
 import unittest
@@ -340,6 +341,15 @@ class TestNewWeek(Page):
 class TestRandomLots(Page):
     """Z-tune's random used car lots on the one page: badges, the same price on a car's own page, its parts, and they come with it."""
 
+    seed = "1B2C3D4E"  # (the card's own number)
+
+    def card(self):
+        new = gtmode.ROOT / "build" / ("rygar_card_" + type(self).__name__)
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(rich(), new)
+        (new / "usedcars.ini").write_text(f"[used]\nseed={self.seed}\n")
+        return new
+
     def badged(self, word):
         """The cards that wear a badge: their widgets' names."""
         ui = self.s.ui()
@@ -354,25 +364,15 @@ class TestRandomLots(Page):
         self.assertTrue(s.logged("used lots: week"))
         everything = self.number()[1]
         self.assertGreater(everything, 60)
-        found = {}
-        for _ in range(everything // 6 + 2):
-            for word in ("RARE", "TUNED"):
-                if word not in found and self.badged(word):
-                    found[word] = len(found)
-                    s.screenshot(word.lower())
-            if "TUNED" in found:
+        for step in range(everything * 2):  # card by card: a tuned one, its badge under it
+            if "Tuned" in s.tip():
                 break
-            self.keys("r1", settle=0.5)
-        self.assertIn("TUNED", found)
-        want = self.badged("TUNED")[0]
-        for k in ("up", "up", "left", "right", "down", "left", "down", "right"):
-            if s.focus(s.ui()) == want:
-                break
-            self.keys(k, settle=0.4)
-            if want not in self.badged("TUNED"):  # (the rows went on)
-                want = self.badged("TUNED")[0]
-        self.assertEqual(s.focus(s.ui()), want)
+            self.keys(*(("right",) if step % 2 == 0 else ("left", "down")), settle=0.25)
+        want = s.focus(s.ui())
         self.assertIn("Tuned", s.tip())
+        self.assertIn(want, self.badged("TUNED"))
+        self.assertEqual("rare" in s.tip(), want in self.badged("RARE"))
+        s.screenshot("tuned")
         car, price = self.at(), dict(self.cards())[want]["Price"]
         s.press("cross", settle=1.0)
         s.wait_page("BuyCarRoot", focus="Buy", timeout=20)
@@ -395,6 +395,11 @@ class TestRandomLots(Page):
         built = int(re.search(r"with its (\d+) parts", s.logged("used lots: garage slot")[-1])[1])
         self.assertEqual(kept, built)
         self.assertGreater(kept, 0)
+
+
+class TestRandomLots2(TestRandomLots):
+    """Another card's."""
+    seed = "00C0FFEE"
 
 
 class TestDealerOff(Page):
