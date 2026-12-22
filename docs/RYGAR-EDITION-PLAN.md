@@ -456,6 +456,10 @@ but its own data is a flash of daylight, or is lit through the wrong depths. So:
 - What is sky and what is scenery behind the course (the mountains) is told by the depth GT4 marks it with (race
   `func_00342470`). GT4 draws that mark in whatever colour the last picture's HUD ended with; it has its own now, as with the
   time gap's last one, faded to nothing, the mountains were sky for a step (`TestTimeGap`).
+- What is road is told once the course is drawn and before a cone or a car stands on it (mark 4, `envlight::DrawGround`), and only
+  where nothing has come before it since. The drawn road lies some centimetres off the collision mesh, more seen from afar, so a
+  car's lowest part cannot be told from it by its height: a replay's long lens made bumpers and wheels wet road that mirrored the
+  sky, as if the car were see-through (`TestCarOnTheWetRoad`). What the road mirrors under a car is the car's floor (`ThroughCar`).
 - The log says when a picture misses its light, and `get_race_state` counts them (`weather.unlit`): it must stay 0. To look at every
   picture shown, run with `GT4_REPLAY=1` and press F9: the last 4096 are written, small, as `seq_*.png`.
 
@@ -463,6 +467,11 @@ but its own data is a flash of daylight, or is lit through the wrong depths. So:
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
 its two headlights stay two for as long as they are a pixel apart.
+
+**What the tyres throw up** is GT4's own (`RaceSmoke`), by a table in each course's scene. A course GT4 has neither rain nor snow on
+has blank rows there: its spray was opaque black, blots on the cars, and its snow a rally's brown dust. A race that can have either
+gets a copy of the table with rows of ours, drawn behind the cars as on Tsukuba Wet, and no brighter than the hour and the clouds
+(`gt4_rygar_weather_smoke`, `TestSpray`).
 
 Known traps: GT4 draws the ground without writing depth (the lighting pass redraws it into a copy); triple screen and VR
 have one camera per view; the lighting pass and frame interpolation turn the fast model path off.

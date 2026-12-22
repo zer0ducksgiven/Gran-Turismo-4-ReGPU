@@ -41,6 +41,7 @@ StructuredBuffer<uint> tile : register(t4);
 StructuredBuffer<Ground> ground : register(t5);
 Buffer<uint> roofTile : register(t6); // 0: nothing over it, else its number in roofTop
 Buffer<uint> roofTop : register(t7);  // 16 x 16 a tile, the first one all 0
+Texture2D<float> maskDep : register(t8); // the depth the mask was made with: what has come before it since is no road
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 64; // a count and up to 63 lights: their numbers, and what for
 static const uint LIT = 0x10000, SEEN = 0x20000;
@@ -118,9 +119,9 @@ GroundOut GroundVS(uint id : SV_VertexID)
     return o;
 }
 float Ramp(float weight, float share, float soft) { return share <= 0 ? 0 : share >= 1 ? 1 : saturate((share - weight) / soft + .5); }
-float4 GroundPS(GroundOut i) : SV_Target
+float4 GroundPS(GroundOut i, out float made : SV_Target1) : SV_Target
 {
-    const float d = DepthAt(int2(i.pos.xy));
+    const float d = made = DepthAt(int2(i.pos.xy));
     if (debug > 4.5)
     {
         const float q = WOf(d) - i.view.z;
@@ -349,6 +350,26 @@ bool OnCar(float3 P, uint2 at)
     return false;
 }
 
+// A way through a car: what the road under it mirrors is its floor, which the picture doesn't show
+bool ThroughCar(float3 P, float3 R, uint2 at)
+{
+    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
+    const uint n = min(tile[t], TILE - 1);
+    [loop] for (uint k = 0; k < n; k++)
+    {
+        const Light s = light[tile[t + 1 + k] & 0xFFFF];
+        if (s.kind < 2.5)
+            return false;
+        const float3 side = cross(s.up, s.dir), q = P - s.pos;
+        const float3 from = float3(dot(q, side), dot(q, s.up), dot(q, s.dir)), way = float3(dot(R, side), dot(R, s.up), dot(R, s.dir));
+        const float3 per = 1 / (abs(way) < 1e-5 ? 1e-5 : way), a = (float3(-.75, -.45, -1.95) - from) * per, b = (float3(.75, .5, 1.95) - from) * per;
+        const float3 in_ = min(a, b), out_ = max(a, b);
+        if (max(in_.x, max(in_.y, in_.z)) < min(out_.x, min(out_.y, out_.z)) && min(out_.x, min(out_.y, out_.z)) > 0)
+            return true;
+    }
+    return false;
+}
+
 float4 EnvPS(float4 sv : SV_Position) : SV_Target
 {
     const int2 tc = int2(sv.xy);
@@ -391,7 +412,7 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             N = -N;
         const float3 up = ViewDir(float3(0, 1, 0));
         const float3 NW = WorldDir(N);
-        const float4 on = mask.Load(int3(tc, 0));
+        const float4 on = WOf(d) > WOf(maskDep.Load(int3(tc, 0))) * .996 ? mask.Load(int3(tc, 0)) : 0;
         const float3 PW = World(P);
         // the surface as the day shows it, wet or white
         float3 base = day;
@@ -448,6 +469,8 @@ float4 EnvPS(float4 sv : SV_Position) : SV_Target
             const float fresnel = .03 + .97 * pow(1 - cosV, 5);
             const float3 RW = WorldDir(R);
             float3 mirror = Sky(normalize(float3(RW.x, abs(RW.y) + .02, RW.z)), skyDay);
+            if (ThroughCar(P, R, at))
+                mirror = ambient * .012;
             if (quality > 0)
             {
                 const uint steps = quality > 1 ? 28 : 14;

@@ -271,7 +271,11 @@ extern "C" void GT4_GAME_ABI gt4_rygar_env_flame(const float* m, const float* at
 // How bright a thing that doesn't shine is now against the day, as it is painted (not squared)
 extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
 {
-    return g_now ? 1 - .82f * rygar_weather_night(g_now->shown.plan.now.minute) : 1;
+    if (!g_now)
+        return 1;
+    const RygarWeatherRow& now = g_now->shown.plan.now;
+    const float day = 1 - .27f * std::min(now.clouds * .5f, 1.0f), n = rygar_weather_night(now.minute);
+    return std::pow(day + (.18f - day) * n, 1 - g_now->own * n);
 }
 
 bool envlight::Has(uint32_t picture)
@@ -333,8 +337,9 @@ struct Pass
     ComPtr<ID3D12PipelineState> ground, env;
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
-    ComPtr<ID3D12Resource> mask;
+    ComPtr<ID3D12Resource> mask, maskDepth; // and the depths it was made with
     UINT maskW = 0, maskH = 0;
+    uint32_t grounded = 0; // the picture whose road is in it already
     // memory a frame slot: a new frame starts at its beginning
     struct Upload
     {
@@ -351,7 +356,7 @@ struct Pass
 };
 Pass g;
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 5, kRing = 128 * kViews; // descriptors, five a draw
+constexpr UINT kViews = 6, kRing = 256 * kViews; // descriptors, six a pass, two passes a world
 
 void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
@@ -398,8 +403,8 @@ bool Make(ID3D12Device* device)
     if (!compile("FullVS", "vs_5_0", full) || !compile("GroundVS", "vs_5_0", groundVs) || !compile("GroundPS", "ps_5_0", groundPs) || !compile("EnvPS", "ps_5_0", envPs))
         return false;
     // b0 the constants; t0..t2 the scene, its depth, the mask; t3 the lights, t4 the tiles, t5 the course; t6, t7 its roofs (views with a size: what
-    // is read past them is 0)
-    const D3D12_DESCRIPTOR_RANGE ranges[]{ { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0, 0 }, { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 6, 0, 3 } };
+    // is read past them is 0), t8 the depths of the mask
+    const D3D12_DESCRIPTOR_RANGE ranges[]{ { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0, 0 }, { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 6, 0, 3 } };
     D3D12_ROOT_PARAMETER params[5]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -411,7 +416,7 @@ bool Make(ID3D12Device* device)
     if (FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err)) ||
         FAILED(device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(), IID_PPV_ARGS(&g.root))))
         return Log("envlight: root signature failed"), false;
-    const auto pipeline = [&](ID3DBlob* vs, ID3DBlob* ps, ComPtr<ID3D12PipelineState>& out) {
+    const auto pipeline = [&](ID3DBlob* vs, ID3DBlob* ps, ComPtr<ID3D12PipelineState>& out, bool depths = false) {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = g.root.Get();
         pd.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
@@ -419,17 +424,17 @@ bool Make(ID3D12Device* device)
         pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
         pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = pd.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         pd.SampleMask = ~0u;
-        pd.NumRenderTargets = 1;
-        pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        pd.NumRenderTargets = depths ? 2 : 1;
+        pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM, pd.RTVFormats[1] = depths ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_UNKNOWN;
         pd.SampleDesc.Count = 1;
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
-    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground) || !pipeline(full.Get(), envPs.Get(), g.env))
+    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(full.Get(), envPs.Get(), g.env))
         return Log("envlight: pipelines failed"), false;
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kRing, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
-    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
+    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
     if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g.srvs))) || FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&g.rtvs))))
         return false;
     g.srvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -476,22 +481,28 @@ uint8_t* Take(ID3D12Device* device, const envlight::Target& t, UINT64 size, D3D1
 }
 bool MaskFor(ID3D12Device* device, UINT w, UINT h)
 {
-    if (g.mask && g.maskW == w && g.maskH == h)
+    if (g.mask && g.maskDepth && g.maskW == w && g.maskH == h)
         return true;
-    if (g.mask)
-        g.dead.emplace_back(Seconds(), std::move(g.mask));
+    g.grounded = 0;
+    for (ComPtr<ID3D12Resource>* old : { std::addressof(g.mask), std::addressof(g.maskDepth) })
+        if (*old)
+            g.dead.emplace_back(Seconds(), std::move(*old));
     D3D12_HEAP_PROPERTIES hp{};
     hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     rd.Width = w, rd.Height = h, rd.DepthOrArraySize = 1, rd.MipLevels = 1, rd.SampleDesc.Count = 1;
-    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    D3D12_CLEAR_VALUE clear{};
-    clear.Format = rd.Format;
-    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&g.mask))))
-        return g.mask.Reset(), false;
-    device->CreateRenderTargetView(g.mask.Get(), nullptr, g.rtvs->GetCPUDescriptorHandleForHeapStart());
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    for (ComPtr<ID3D12Resource>* made : { std::addressof(g.mask), std::addressof(g.maskDepth) })
+    {
+        D3D12_CLEAR_VALUE clear{};
+        clear.Format = rd.Format = made == std::addressof(g.mask) ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R32_FLOAT;
+        if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(made->ReleaseAndGetAddressOf()))))
+            return made->Reset(), false;
+        device->CreateRenderTargetView(made->Get(), nullptr, rtv);
+        rtv.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    }
     g.maskW = w, g.maskH = h;
     return true;
 }
@@ -770,9 +781,102 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
 }
+
+// What both passes are drawn with: the constants, the views, the part of the picture. False: no memory for it
+bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, D3D12_GPU_VIRTUAL_ADDRESS lights, D3D12_GPU_VIRTUAL_ADDRESS tiles)
+{
+    D3D12_GPU_VIRTUAL_ADDRESS constants;
+    uint8_t* c = Take(device, t, sizeof made, constants);
+    if (!c)
+        return false;
+    memcpy(c, &made, sizeof made);
+    const UINT at = (g.next++ % (kRing / kViews)) * kViews;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srvs->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = g.srvs->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += SIZE_T(at) * g.srvStep, gpu.ptr += UINT64(at) * g.srvStep;
+    const auto picture = [&](ID3D12Resource* r, DXGI_FORMAT format) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sd.Texture2D.MipLevels = 1;
+        sd.Format = format, device->CreateShaderResourceView(r, &sd, cpu), cpu.ptr += g.srvStep;
+    };
+    picture(t.scene, DXGI_FORMAT_R8G8B8A8_UNORM), picture(t.depth, DXGI_FORMAT_R32_FLOAT), picture(g.mask.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+    for (const bool tops : { false, true })
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.ViewDimension = D3D12_SRV_DIMENSION_BUFFER, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sd.Format = tops ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
+        sd.Buffer.FirstElement = tops ? g.roofTiles * 2 : 0, sd.Buffer.NumElements = g.roofs ? UINT(tops ? g.roofTops : g.roofTiles) : 1;
+        device->CreateShaderResourceView(g.roofs.Get(), &sd, cpu), cpu.ptr += g.srvStep;
+    }
+    picture(g.maskDepth.Get(), DXGI_FORMAT_R32_FLOAT);
+
+    ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
+    list->SetDescriptorHeaps(1, heaps);
+    list->SetGraphicsRootSignature(g.root.Get());
+    list->SetGraphicsRootConstantBufferView(0, constants);
+    list->SetGraphicsRootDescriptorTable(1, gpu);
+    list->SetGraphicsRootShaderResourceView(2, lights ? lights : constants);
+    list->SetGraphicsRootShaderResourceView(3, tiles ? tiles : constants);
+    list->SetGraphicsRootShaderResourceView(4, g.corners ? g.corners->GetGPUVirtualAddress() : constants);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const float* a = made.area;
+    const D3D12_VIEWPORT vp{ a[0], a[1], a[2], a[3], 0, 1 };
+    const D3D12_RECT rect{ LONG(a[0]), LONG(a[1]), LONG(std::min(a[0] + a[2], float(w))), LONG(std::min(a[1] + a[3], float(h))) };
+    list->RSSetViewports(1, &vp);
+    list->RSSetScissorRects(1, &rect);
+    return true;
+}
+// Where the road is wet or white, from the depths there are now (t.depth, readable); after Bind
+void Road(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
+{
+    for (ID3D12Resource* r : { g.mask.Get(), g.maskDepth.Get() })
+        Barrier(list, r, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { g.rtvs->GetCPUDescriptorHandleForHeapStart() };
+    rtvs[1].ptr = rtvs[0].ptr + device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    list->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
+    const float nothing[4]{};
+    for (const D3D12_CPU_DESCRIPTOR_HANDLE& rtv : rtvs)
+        list->ClearRenderTargetView(rtv, nothing, 0, nullptr);
+    if (g.cornerCount && (made.wet > 0 || made.wetSoak > 0 || made.white > 0))
+    {
+        list->SetPipelineState(g.ground.Get());
+        list->DrawInstanced(g.cornerCount, 1, 0, 0);
+    }
+    for (ID3D12Resource* r : { g.mask.Get(), g.maskDepth.Get() })
+        Barrier(list, r, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+}
+std::shared_ptr<const Picture> Of(uint32_t picture)
+{
+    std::lock_guard guard(g_lock);
+    const auto at = g_pictures.find(picture);
+    return at != g_pictures.end() ? at->second : nullptr;
+}
 }
 
 void envlight::Warm(ID3D12Device* device) { Ready(device); }
+bool envlight::HasGround(uint32_t picture)
+{
+    const auto p = Of(picture);
+    return p && g.state == 2 && p->ground && (p->shown.plan.now.wet > 0 || p->shown.plan.now.rain > 0 || p->shown.plan.now.cover > 0);
+}
+void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t)
+{
+    const auto p = Of(picture);
+    const UINT w = UINT(std::lround(t.gsW * t.sx)), h = UINT(std::lround(t.gsH * t.sy));
+    if (!p || !Ready(device) || !w || !h || !MaskFor(device, w, h))
+        return;
+    CourseFor(device, list, p->ground.get());
+    Constants made;
+    Fill(made, *p, t, p->camera, w, h);
+    if (!Bind(device, list, t, made, w, h, 0, 0))
+        return;
+    Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    Road(device, list, made);
+    Barrier(list, t.depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    g.grounded = picture;
+}
 bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t)
 {
     std::shared_ptr<const Picture> p;
@@ -796,69 +900,26 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     g_cars = uint32_t(p->cars.size());
     std::vector<Light> lights;
     LightsOf(*p, float(p->mirror ? p->rect[2] * t.sx : w), lights);
-    D3D12_GPU_VIRTUAL_ADDRESS constantsAt, lightsAt, tilesAt;
-    auto* c = reinterpret_cast<Constants*>(Take(device, t, sizeof(Constants), constantsAt));
+    D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
     auto* tiles = reinterpret_cast<uint32_t*>(Take(device, t, sizeof(uint32_t) * kTilesX * kTilesY * kTile, tilesAt));
-    if (!c || !l || !tiles)
+    if (!l || !tiles)
         return false;
     Constants made;
     Fill(made, *p, t, cam, w, h);
-    if (c && getenv("GT4_ENV_DEBUG") && g.next % 60 == 0 && !p->cars.empty())
+    if (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0 && !p->cars.empty())
         Log("envlight: car 0 at %.3f %.3f %.3f, up %.3f %.3f %.3f, eye %.3f %.3f %.3f, view up %.4f %.4f %.4f", p->cars[0].at.x, p->cars[0].at.y, p->cars[0].at.z, p->cars[0].up.x, p->cars[0].up.y, p->cars[0].up.z, p->eye.x, p->eye.y, p->eye.z, p->to[0][1], p->to[1][1], p->to[2][1]);
     made.lights = uint32_t(lights.size());
-    memcpy(c, &made, sizeof made);
     memcpy(l, lights.data(), lights.size() * sizeof(Light));
     static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile); // (not worked out in the upload memory, which is slow to read)
     TilesOf(lights, cam, table.data());
     memcpy(tiles, table.data(), table.size() * 4);
-
-    const UINT at = (g.next++ % (kRing / kViews)) * kViews;
-    D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srvs->GetCPUDescriptorHandleForHeapStart();
-    D3D12_GPU_DESCRIPTOR_HANDLE gpu = g.srvs->GetGPUDescriptorHandleForHeapStart();
-    cpu.ptr += SIZE_T(at) * g.srvStep, gpu.ptr += UINT64(at) * g.srvStep;
-    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
-    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    sd.Texture2D.MipLevels = 1;
-    const std::pair<ID3D12Resource*, DXGI_FORMAT> views[] = { { t.scene, DXGI_FORMAT_R8G8B8A8_UNORM }, { t.depth, DXGI_FORMAT_R32_FLOAT }, { g.mask.Get(), DXGI_FORMAT_R8G8B8A8_UNORM } };
-    for (const auto& [r, format] : views)
-        sd.Format = format, device->CreateShaderResourceView(r, &sd, cpu), cpu.ptr += g.srvStep;
-    sd = {};
-    sd.ViewDimension = D3D12_SRV_DIMENSION_BUFFER, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    for (const bool tops : { false, true })
-    {
-        sd.Format = tops ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
-        sd.Buffer.FirstElement = tops ? g.roofTiles * 2 : 0, sd.Buffer.NumElements = g.roofs ? UINT(tops ? g.roofTops : g.roofTiles) : 1;
-        device->CreateShaderResourceView(g.roofs.Get(), &sd, cpu), cpu.ptr += g.srvStep;
-    }
-
+    if (!Bind(device, list, t, made, w, h, lightsAt, tilesAt))
+        return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Barrier(list, g.mask.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
-    list->SetDescriptorHeaps(1, heaps);
-    list->SetGraphicsRootSignature(g.root.Get());
-    list->SetGraphicsRootConstantBufferView(0, constantsAt);
-    list->SetGraphicsRootDescriptorTable(1, gpu);
-    list->SetGraphicsRootShaderResourceView(2, lightsAt);
-    list->SetGraphicsRootShaderResourceView(3, tilesAt);
-    list->SetGraphicsRootShaderResourceView(4, g.corners ? g.corners->GetGPUVirtualAddress() : lightsAt);
-    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    const float* a = made.area;
-    const D3D12_VIEWPORT vp{ a[0], a[1], a[2], a[3], 0, 1 };
-    const D3D12_RECT rect{ LONG(a[0]), LONG(a[1]), LONG(std::min(a[0] + a[2], float(w))), LONG(std::min(a[1] + a[3], float(h))) };
-    list->RSSetViewports(1, &vp);
-    list->RSSetScissorRects(1, &rect);
-    const D3D12_CPU_DESCRIPTOR_HANDLE maskRtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
-    list->OMSetRenderTargets(1, &maskRtv, FALSE, nullptr);
-    const float nothing[4]{};
-    list->ClearRenderTargetView(maskRtv, nothing, 0, nullptr);
-    if (g.cornerCount && (made.wet > 0 || made.wetSoak > 0 || made.white > 0))
-    {
-        list->SetPipelineState(g.ground.Get());
-        list->DrawInstanced(g.cornerCount, 1, 0, 0);
-    }
-    Barrier(list, g.mask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    if (g.grounded != picture)
+        Road(device, list, made);
+    g.grounded = 0;
     list->OMSetRenderTargets(1, &t.rtv, FALSE, nullptr);
     list->SetPipelineState(g.env.Get());
     list->DrawInstanced(3, 1, 0, 0);

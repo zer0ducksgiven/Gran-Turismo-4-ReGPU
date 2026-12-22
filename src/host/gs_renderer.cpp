@@ -5914,6 +5914,21 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             sslCopied = false;
             g_sslGround.clear(), env->ground.clear();
         };
+        // its road, before anything stands on it
+        const auto envGround = [&](uint32_t picture) {
+            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
+            {
+                Target& t = TargetFor(env->fbp, list);
+                MsDepthResolve(list, *zb);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                const bool copy = groundDepths(t, zb, env->ground, env->zbp);
+                envlight::Target to{ nullptr, copy ? SsLightDepthCopyTexture() : zb->tex.Get(), {}, g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                envlight::DrawGround(g_r.device, list, picture, to);
+                sslCopied = false;
+                passDone();
+                g_cnt.draws++;
+            }
+        };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
         const bool original = GetSettings().profile == Profile::Original;
@@ -5940,6 +5955,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (EnvWorld& w : g_envWorlds)
                         if (w.from == i)
                             env = &w;
+                }
+                else if (p0.Mark() == hal::GsPrim::kMarkCourseDrawn)
+                {
+                    if (env)
+                        envGround(p0.MarkId());
                 }
                 else if (!env && !envDone && p0.Mark() == hal::GsPrim::kMarkWorldDrawn)
                     envlight::Note(p0.MarkId(), false);

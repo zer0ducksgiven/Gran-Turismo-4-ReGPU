@@ -155,8 +155,19 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
     if (!g_id)
         return;
     cars(race, t);
+    { /* the race's smoke (RaceSmoke, a member of it): its kinds, and how bright what is thrown up now is */
+        char *smoke = (char *)race + 0x31D0;
+        P(smoke, 0x38) = gt4_rygar_weather_smoke(P(smoke, 0x38));
+        F(smoke, 0x40) = gt4_rygar_env_day();
+    }
     mark(1, g_id);
     g_laters = 0, g_open = 1;
+}
+/* The course is drawn, the cones and the cars aren't: what is road is told apart now */
+void gt4_rygar_scene_course(int mirror)
+{
+    if (mirror ? g_mirror : g_id)
+        mark(4, mirror ? g_mirror : g_id);
 }
 /* The world is drawn: what follows shines (lamps, flares) or lies over it (the mirror, the HUD) */
 void gt4_rygar_scene_end(void)

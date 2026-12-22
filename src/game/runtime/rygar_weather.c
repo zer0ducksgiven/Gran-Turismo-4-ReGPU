@@ -163,6 +163,38 @@ int gt4_rygar_weather_surface(void *car, int i, int surface)
     const int ground = w.on && w.plan.way >= 2 ? under(car, i, &r) : -1;
     return ground < RYGAR_WET ? surface : rygar_weather_surface(surface, ground);
 }
+/* What the tyres throw up: a course's scene has a row for each kind of ground (17 words at 0x4D0: colour, opacity, size and growth,
+ * speed, spin, how fast it fades, fall, size at its end, how many). Where GT4 has neither water nor snow those rows are blank
+ * (black, opaque: dark blots on the cars) or a rally's brown dust: a race that can have either gets a copy of the scene with rows of
+ * ours, and draws them as Tsukuba Wet does its spray: into a layer of half the size, behind what stands before it */
+char *gt4_rygar_weather_smoke(char *scene)
+{
+    enum { ROWS = 0x4D0, ROW = 0x44, SNOW = 4, WATER = 5, SIZE = 0x920 };
+    static const float water[13] = { 1, 1, 1, .09f, 1, 3.2f, 1.25f, 240, .04f, 0, 0, .5f, 1 }, snow[13] = { .86f, .89f, .94f, .09f, .7f, 3, .5f, 30, .1f, 0, 0, .5f, .5f };
+    static union { unsigned long long align; char bytes[SIZE]; } ours;
+    char *row;
+    int i;
+    if (!scene || scene == ours.bytes || !gt4_rygar_weather_noises())
+        return scene;
+    for (i = 0; i < SIZE; i++)
+        ours.bytes[i] = scene[i];
+    I(ours.bytes, 0x914) = I(ours.bytes, 0x91C) = 2;
+    row = ours.bytes + ROWS + WATER * ROW;
+    if (F(row, 0) + F(row, 4) + F(row, 8) < .3f)
+    {
+        for (i = 0; i < 13; i++)
+            F(row, i * 4) = water[i];
+        I(row, 0x40) = 6;
+    }
+    row = ours.bytes + ROWS + SNOW * ROW;
+    if (F(row, 8) < .8f)
+    {
+        for (i = 0; i < 13; i++)
+            F(row, i * 4) = snow[i];
+        I(row, 0x40) = 40;
+    }
+    return ours.bytes;
+}
 int gt4_rygar_weather_noises(void) /* their banks, loaded with the race's when the weather can bring them (func_00360348's bits) */
 {
     int i, bits = 0;

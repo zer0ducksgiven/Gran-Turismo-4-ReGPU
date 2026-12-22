@@ -85,10 +85,12 @@ void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
 int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
+char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
 int gt4_rygar_weather_sunless(void);
 int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
+void gt4_rygar_scene_course(int mirror); /* the course is drawn, nothing that stands on it yet */
 void gt4_rygar_scene_end(void);
 /* An exhaust's flames shine of themselves: with a night or weather over the picture they are drawn after it. 1: kept for then */
 int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t);

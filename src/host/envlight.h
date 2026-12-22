@@ -29,5 +29,9 @@ bool Has(uint32_t picture); // this picture has weather to draw
 void Note(uint32_t picture, bool drawn); // whether a world that is drawn got it: one that didn't flickers, the log says so
 struct Count { uint32_t lit = 0, unlit = 0, cars = 0; }; // worlds so far, and the cars whose lamps the last one had
 Count Counted();
+// Before Draw, once the course is drawn and nothing that stands on it: where the road is wet or white (t.scene and t.rtv aren't used).
+// A picture that didn't have it finds its road from the finished world
+bool HasGround(uint32_t picture);
+void DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
 bool Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
 }

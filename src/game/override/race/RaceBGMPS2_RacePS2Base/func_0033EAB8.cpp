@@ -373,6 +373,7 @@ extern "C" void gt4_sun_view(int view, const f32 *viewMatrix, const f32 *sun, in
 extern "C" void gt4_triple_screen(const f32 *screen, const f32 *composite);
 /* port: Rygar Edition's night and weather (runtime/rygar_scene.c) */
 extern "C" void gt4_rygar_scene_begin(void *race, int screen, const f32 *view, f32 t);
+extern "C" void gt4_rygar_scene_course(int mirror);
 extern "C" void gt4_rygar_scene_end(void);
 extern "C" int gt4_rygar_weather_sunless(void);
 static void wide_projection(void) {
@@ -443,6 +444,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
         { V *e = method(self, 0x370); ((FnPI)e->fn)(self + e->d, cam, I(self, 0xE334)); }
         if (I(self, 0xE34C)) func_001079C8(0, 0);
         { V *e = method(self, 0x378); ((FnPPIF)e->fn)(self + e->d, buf, aux, I(self, 0xE334), t); }
+        gt4_rygar_scene_course(0); /* port */
     }
     func_00397D48(scene);
     func_00342580(buf, F(scene, 0x3C), 1.0f);

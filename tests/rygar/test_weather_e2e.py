@@ -206,6 +206,75 @@ class TestTunnelInTheSnow(TestTunnel):
     env, wheels = sky(NOON, SNOW), "on_snow"
 
 
+class TestCarOnTheWetRoad(Race):
+    """A car far away through a long lens stands on the wet road, down to its tyres: none of it is taken for the road."""
+    env = sky(NOON, STORM, GT4_ENV_DEBUG="1")  # (the picture is the road's mask: red where it is wet, blue where it is road)
+    settings = {"course": "highspeedring", "race": "am_sunday_0003", "scale": 2.0}
+
+    def test_none_of_it_is_road(self):
+        from PIL import Image
+        self.picture(type(self).__name__, 300.0)
+        d, away = 300.0, 110.0
+        self.track.put(2000.0, 0, 0, car=1)
+        self.track.put(d, 0, 0)
+        self.g.set_car_control(0, throttle=0, brake=1.0)
+        self.g.step(120)
+        x, y, z, _ = self.track.at(d)
+        ex, ey, ez, _ = self.track.at(d + away)
+        self.g.set_camera((ex, ey + 2, ez), (x, y, z), fov=4)
+        self.g.step(4)
+        path = SHOTS / f"{type(self).__name__}.png"
+        self.g.screenshot(str(path))
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        # the hole it leaves in the road: as wide as the car, and at its foot two tyres with the road between them
+        rows = [sum(max(im.getpixel((c, r))) < 60 for c in range(w * 2 // 5, w * 3 // 5)) for r in range(h * 2 // 5, h * 3 // 5)]
+        wide, foot = max(rows), [n for n in rows if n][-3:]
+        self.assertGreater(wide, w // 20, rows)
+        self.assertTrue(all(0 < n < wide * .5 for n in foot), rows)
+
+
+class TestSpray(Race):
+    """What the tyres throw up on a course GT4 has no rain or snow on: a light mist, no black blots and no brown dust."""
+    env, place = sky(NOON, STORM), 1500.0
+    settings = {"course": "highspeedring", "race": "am_sunday_0003", "scale": 1.0}
+
+    def test_it_is_light(self):
+        from PIL import Image, ImageChops
+        self.picture(type(self).__name__, 300.0)
+        d = self.place
+        self.track.put(300.0, 0, 0, car=1)
+        ex, ey, ez, _ = self.track.at(d + 10, 9)
+        x, y, z, _ = self.track.at(d + 10)
+        seen = []
+        self.g.step(400)  # (the race's title goes)
+        self.g.set_car_control(0, throttle=1.0, brake=0.0)
+        self.track.put(d - 20, 0, 45)
+        self.g.set_camera((ex, ey + 3, ez), (x, y + .5, z), fov=35)
+        for i in range(2):  # a car has gone over it; then the road alone, the car standing a little further
+            self.g.step(500 if i else 50)
+            path, still = SHOTS / f"{type(self).__name__}_{i}.png", None
+            for _ in range(5):  # (the darkest of a few: without what falls)
+                self.g.step(2)
+                self.g.screenshot(str(path))
+                im = Image.open(path).convert("RGB")
+                w, h = im.size
+                im = im.crop((w * 3 // 10, h * 3 // 10, w * 8 // 10, h * 3 // 4))
+                still = ImageChops.darker(still, im) if still else im
+            seen.insert(0, still)
+            self.g.set_car_control(0, throttle=0, brake=1.0)
+        self.g.clear_camera()
+        size = seen[0].width * seen[0].height
+        lighter = sum(ImageChops.subtract(seen[1], seen[0]).convert("L").histogram()[8:]) / size
+        darker = sum(ImageChops.subtract(seen[0], seen[1]).convert("L").histogram()[24:]) / size
+        self.assertGreater(lighter, .07, darker)  # (12 to 36 % of the picture; none of it blacker)
+        self.assertLess(darker, lighter / 20, lighter)
+
+
+class TestSprayOfSnow(TestSpray):
+    env = sky(NOON, SNOW)
+
+
 class Pictures(Race):
     """The light of every hour, on a course painted at noon."""
     expect = None
