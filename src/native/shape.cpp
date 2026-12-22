@@ -426,6 +426,12 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     // before emitting any registers or GIF commands.
     if (visible && behind && c.clips && (prim & 32))
         return g_n.left++, false;
+    // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
+    // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their
+    // neighbours by the GPU (exact), the shared edges had hairline gaps, and each pinhole became a dark speck
+    // on the road, several in a line (Motegi at dusk). In a picture that small every shape goes the one way.
+    if (visible && c.clips && std::fabs(c.k[4][0]) < 40.0f) // (half the picture's width: the screen's is 320)
+        return g_n.left++, false;
     if (c.loads)
     {
         memcpy(&vu.vf[28], c.k[0], 64);

@@ -54,7 +54,8 @@ The vertex shader applies the VU limits and viewport after computing the homogen
 It truncates projected X and Y to sixteenths of a pixel and uses integer depth. Colour and fog
 interpolate linearly on screen. Texture coordinates retain perspective correction. Alpha values
 above 0x80 survive until blending. When a clipped, fogged shape's bounds cross the eye plane,
-VU1 clips it and calculates fog at the new vertices on every preset. This decision happens before
+VU1 clips it and calculates fog at the new vertices on every preset. Shapes drawn into a picture about 64
+pixels wide (the low sun's shine, stretched over the screen afterwards) all go to VU1, so that shared edges have no gaps. This decision happens before
 the shape changes GS state. The Original presets also avoid the darkening approximation, delayed
 lamp readbacks and extra depth bias used by Enhanced.
 
