@@ -363,7 +363,11 @@ int gt4_backfire_due(char *emitter, float dt)
     return 1;
 }
 
-/* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp) */
+/* How many of all the backfires there could be are let through, GT4's own among them (the user's wish: far fewer). */
+#define kOften 0.25f
+
+/* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp): 1 one GT4 has no sound for,
+ * -1 GT4's own start is left out, flame and sound */
 int gt4_backfire_step(char *emitter, float dt, int started, float level)
 {
     char *car = emitter - 0x2890, *source = *(char **)(emitter + 4);
@@ -393,7 +397,7 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
             s64 info[8];
             const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
             c->race = race, c->tuned = tuned;
-            c->often = tuned || gt4_envint("GT4_BACKFIRE_TUNED") > 0 ? 1 : 0.7f; /* a car as sold: a little less often */
+            c->often = kOften * (tuned || gt4_envint("GT4_BACKFIRE_TUNED") > 0 ? 1 : 0.7f); /* a car as sold: a little less often */
             if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: car %d, %d engine parts, often %d%%", *(u8 *)(source + 0x544), tuned, (int)(c->often * 100));
             c->id = id, c->source = (s32)(long)source;
             c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
@@ -401,6 +405,7 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
             c->gear = -1, c->pending = 0, c->rest = c->coast = c->held = 0;
         }
         c->strength = strength_of(engine, c->race);
+        if (started && gt4_envint("GT4_BACKFIRE_EVERY") <= 0 && !chance(c, kOften)) return -1;
         if (started) { /* GT4's own time, a gear change at full throttle: its flame, now and then a light one */
             if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
             fire(c, chance(c, light_share(c) * 0.6f)), c->rest = 0.25f, c->pending = 0;

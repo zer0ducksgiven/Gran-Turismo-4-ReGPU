@@ -444,7 +444,8 @@ const Key kDrivingKeys[] = {
     { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
 };
 
-// Whether one of this process's windows has focus (the keyboard and the controller count only then)
+// Whether one of this process's windows has focus (the keyboard counts only then, and the controller too with
+// gt4.ini's controller_background off)
 bool Focused()
 {
     DWORD pid = 0;
@@ -490,7 +491,8 @@ uint16_t KeyboardButtons(int& steer)
 // clicks L3/R3, the d-pad, both sticks (analog, a round deadzone: gt4.ini's stick_deadzone_*, else XInput's
 // recommended sizes).
 // GT4's own controller options then work as on the PS2 (the right stick for throttle/brake, say).
-// The first connected controller, while the game window has focus; never in hidden runs, and
+// The first connected controller, in the background too (gt4.ini's controller_background = false: only while the
+// game window has focus); never in hidden runs, and
 // GT4_XINPUT=0 turns it off. xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
 // first needed: no import, so a PC without either still starts.
 struct XPad
@@ -674,7 +676,7 @@ bool AnyPad(XPad& out)
 // the Options' Vibration is): the small one on or off, the big one 0-255. On the controller the big one
 // is the left (low) motor, the small one the right; the big one's values are mostly low (11-37 on grass,
 // a DualShock 2 motor barely turns below about 64), so they go through a square root. They stop when
-// the game stops setting them (menus that never do), the window loses focus, or the game ends.
+// the game stops setting them (menus that never do), the controller stops counting (see above), or the game ends.
 std::atomic<uint32_t> g_rumble{ 0 };   // Vibration on << 16 | small << 8 | big
 std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
 std::atomic<ULONGLONG> g_impactRumbleAt{ 0 }; // a car-damage hit's kick (gt4_impact_rumble)
@@ -955,10 +957,10 @@ void WriteReport(uint32_t socket)
     int steer = 0;
     uint16_t pressed = KeyboardButtons(steer);
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
-    // the controller (read while focused, as the keyboard): its buttons with the keyboard's, its
+    // the controller (in the background too, unless controller_background is off): its buttons with the keyboard's, its
     // sticks unless a key or a scripted push says otherwise
     XPad pad;
-    const bool padIn = (Focused() || PsPadTest()) && AnyPad(pad);
+    const bool padIn = (GetSettings().controllerBackground || Focused() || PsPadTest()) && AnyPad(pad);
     if (socket == 0)
         UpdateRumble(padIn);
     if (padIn)

@@ -54,6 +54,7 @@ extern "C" void func_003D6D30(Emitter *self, float dt)
     if (trigger && level < func_003D6D18(self))
         trigger = 0;
     if (gt4_backfire_due((char *)self, dt)) trigger = 1;
+    const int heard = self->spawned; /* GT4 port */
     int busy = 0; /* GT4 port: a start is one that starts a spark */
     for (i = 0; i < 4; i++) busy += self->sparks[i].active;
 
@@ -75,6 +76,7 @@ extern "C" void func_003D6D30(Emitter *self, float dt)
             self->spawned = 1;
         }
     }
-    if (gt4_backfire_step((char *)self, dt, trigger && busy < 4, level))
-        self->spawned = 1; /* one GT4 has no flame for: its sound */
+    const int more = gt4_backfire_step((char *)self, dt, trigger && busy < 4, level);
+    if (more)
+        self->spawned = more > 0 ? 1 : heard; /* one GT4 has no flame for: its sound; or one left out: none */
 }

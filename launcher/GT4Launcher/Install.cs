@@ -123,6 +123,8 @@ public sealed class GameSettings
     public bool RtShadows { get; set; }
     /// <summary>Enhancements, Trigger effects: a DualSense's triggers in races (trigger_effects; src/host/settings.h).</summary>
     public bool TriggerEffects { get; set; } = true;
+    /// <summary>Enhancements, Controller: it works while another window is in front (controller_background).</summary>
+    public bool ControllerBackground { get; set; } = true;
     /// <summary>Enhancements, Turn showroom cars: the right stick turns the car on show in the dealerships, the garage and Arcade (showroom_rotate).</summary>
     public bool ShowroomRotate { get; set; } = true;
     /// <summary>Enhancements, Controller: the sticks' deadzones, % of their travel; -1 is each controller's usual one
@@ -301,6 +303,7 @@ public sealed class GameSettings
                 case "paint_coat": s.PaintCoat = Num(v, 0, 1, 0); break;
                 case "rt_shadows": s.RtShadows = Bool(v); break;
                 case "trigger_effects": s.TriggerEffects = Bool(v); break;
+                case "controller_background": s.ControllerBackground = Bool(v); break;
                 case "showroom_rotate": s.ShowroomRotate = Bool(v); break;
                 case "stick_deadzone_left": s.StickDeadzoneLeft = Num(v, 0, 50, -1); break;
                 case "stick_deadzone_right": s.StickDeadzoneRight = Num(v, 0, 50, -1); break;
@@ -423,6 +426,7 @@ public sealed class GameSettings
             ("paint_coat", N(Math.Clamp(PaintCoat, 0, 1))),
             ("rt_shadows", B(RtShadows)),
             ("trigger_effects", B(TriggerEffects)),
+            ("controller_background", B(ControllerBackground)),
             ("showroom_rotate", B(ShowroomRotate)),
             ("stick_deadzone_left", StickDeadzoneLeft < 0 ? "auto" : N(Math.Clamp(StickDeadzoneLeft, 0, 50))),
             ("stick_deadzone_right", StickDeadzoneRight < 0 ? "auto" : N(Math.Clamp(StickDeadzoneRight, 0, 50))),

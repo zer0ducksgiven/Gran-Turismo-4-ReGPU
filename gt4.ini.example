@@ -35,6 +35,8 @@ deflicker = false
 clarity = true
 # a DualSense's triggers in races: brake resistance, ABS and wheelspin
 trigger_effects = true
+# the controller keeps working while another window is in front (the keyboard and mouse never do)
+controller_background = true
 # Turn off to leave the right stick available for GT4 throttle and brake controls.
 look_camera = true
 # the right stick turns the car on show in the dealerships, the garage and Arcade's car selection (it turns by
