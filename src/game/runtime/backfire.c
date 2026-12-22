@@ -149,12 +149,12 @@ static void fire(Car *c, int light)
         }
         if (chance(c, 0.4f)) add(c, SMOKE, 0, kAll, 0.05f, 0.45f, 0.35f, 0.1f, 0.34f, 0.16f);
         break;
-    case kLick: /* a weak or a slowing engine's: small, faint and blue */
+    case kLick: /* a weak or a slowing engine's: small and faint */
         for (i = 0, n = (int)rnd(c, 1, 3.6f); i < n; i++, t += rnd(c, 0.05f, 0.12f)) {
             p = n > 1 ? (int)rnd(c, 0, 3.99f) : kAll;
-            add(c, FLASH, chance(c, 0.3f) ? LILAC : COOL, p, t, 0.05f, 0.05f, 0.06f, 0.12f, 0.8f);
-            if (chance(c, 0.5f)) add(c, JET, COOL, p, t, rnd(c, 0.05f, 0.07f), 0, 0.06f, rnd(c, 0.2f, 0.32f), 0.85f);
-            else add(c, BALL, COOL, p, t, rnd(c, 0.05f, 0.08f), 0.15f, 0.05f, rnd(c, 0.11f, 0.16f), 0.8f);
+            add(c, FLASH, WARM, p, t, 0.05f, 0.05f, 0.06f, 0.12f, 0.8f);
+            if (chance(c, 0.5f)) add(c, JET, WARM, p, t, rnd(c, 0.05f, 0.07f), 0, 0.06f, rnd(c, 0.2f, 0.32f), 0.85f);
+            else add(c, BALL, WARM, p, t, rnd(c, 0.05f, 0.08f), 0.15f, 0.05f, rnd(c, 0.11f, 0.16f), 0.8f);
         }
         break;
     case kCrackle:
@@ -225,24 +225,32 @@ static void fire(Car *c, int light)
         }
         break;
     }
-    /* among the red ones, some burn blue */
-    if (kind != kRotary && kind != kLick) {
-        float at = -1;
-        int blue = 0;
-        for (i = 0; i < c->count; i++) {
-            Burst *b = &c->b[i];
-            if (b->type == SMOKE || b->type == SPARK) continue;
-            if (b->start != at) at = b->start, blue = chance(c, 0.33f);
-            if (!blue || b->palette != WARM) continue;
-            b->palette = b->type == FLASH && hue == 0 ? LILAC : COOL;
-            b->r0 *= 0.8f, b->r1 *= 0.8f, b->bright *= 0.9f;
+    /* The colours, hit by hit: mostly yellow and red, some blue among them, a little more of it on a weak engine; blue stays
+     * the rarer one on every car (the user's wish). A hit is all that starts together. */
+    for (i = 0; i < c->count; i = n) {
+        int warm = 0, cold = 0, k;
+        for (n = i; n < c->count && c->b[n].start - c->b[i].start < 0.03f && c->b[n].start >= c->b[i].start; n++)
+            if (c->b[n].type == BALL || c->b[n].type == JET) c->b[n].palette == WARM ? warm++ : cold++;
+        if (!warm && !cold) continue;
+        if (!warm && !chance(c, 0.45f)) { /* a blue one, turned yellow */
+            for (k = i; k < n; k++) if (c->b[k].type != SMOKE && c->b[k].type != SPARK) c->b[k].palette = WARM;
+            warm = 1;
+        } else if (warm && kind != kRotary && chance(c, kind == kLick ? 0.35f - 0.15f * c->strength : 0.13f)) {
+            for (k = i; k < n; k++) {
+                Burst *b = &c->b[k];
+                if (b->type == SMOKE || b->type == SPARK || b->palette != WARM) continue;
+                b->palette = b->type == FLASH && hue == 0 ? LILAC : COOL;
+                b->r0 *= 0.8f, b->r1 *= 0.8f, b->bright *= 0.9f;
+            }
+            warm = 0;
         }
+        if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire hit: kind %d %s", kind, warm ? "yellow" : "blue");
     }
 }
 
 /* ---- when. GT4 lets a car backfire only on a gear change at full throttle, and only a strong one. The rest is here: on a
  * change down, on lifting off at high revs and while the car then slows on the engine, and on the revs at a standstill. How
- * often goes by the engine's power (c->strength: 0 at 90 PS, 1 at 500); weak engines and slowing make light blue licks. */
+ * often goes by the engine's power (c->strength: 0 at 90 PS, 1 at 500); weak engines and slowing make small faint licks. */
 static struct { char *engine; float ps; } powers[96];
 
 void gt4_backfire_power(char *engine, float ps) /* (src/game/override/race/unit_003F1660/func_003F3278.cpp) */

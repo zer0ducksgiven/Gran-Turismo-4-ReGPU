@@ -37,6 +37,6 @@ GT4 backfires only on a gear change at full throttle, and only above a power lim
 `src/game/runtime/backfire.c` adds: changes down, lifting off at high revs, pops while the car slows on the engine (no
 sound), revving at a standstill (blips and held revs), and light ones on changes up for cars too weak for GT4's own. How often
 goes by the engine's power, 0 at 90 PS to 1 at 500 (a little more for a turbo or a race car); the power is caught in
-`func_003F3278`. Weaker engines make more of the small blue licks (90% of theirs, 30% of the strongest's), and about a third
-of the flashes among the red ones burn blue. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
+`func_003F3278`. Weaker engines make more of the small faint
+licks (90% of theirs, 30% of the strongest's). Blue is the rarer colour on every car: `fire()` picks it hit by hit at the end. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
 4 standing blip, 5 standing held, 6 light change up).
