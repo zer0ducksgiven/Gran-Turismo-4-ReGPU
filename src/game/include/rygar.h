@@ -88,6 +88,7 @@ int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one und
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
+float gt4_rygar_weather_sun(void); /* how much of the sun is seen, 1: as GT4 has it */
 int gt4_rygar_weather_sunless(void);
 int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
@@ -97,6 +98,7 @@ void gt4_rygar_scene_course(int mirror); /* the course is drawn, nothing that st
 void gt4_rygar_scene_end(void);
 /* An exhaust's flames shine of themselves: with a night or weather over the picture they are drawn after it. 1: kept for then */
 int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t);
+float gt4_rygar_scene_shine(void *race); /* how much of the painted shine on its road is left, 1: all */
 float gt4_rygar_scene_day(void); /* how much of the day's light there is, 1: all (for what doesn't shine but is drawn with them) */
 void gt4_rygar_mirror_projection(void);                   /* the mirror's: on top now */
 void gt4_rygar_mirror_begin(void *race, const float *rect); /* its view is; rect: x, y, w, h */

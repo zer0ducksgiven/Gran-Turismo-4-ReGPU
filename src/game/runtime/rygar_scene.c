@@ -33,6 +33,15 @@ static float own_night(char *race)
     return F(scene, 0xE0) < .13f ? 1 : F(scene, 0xE0) < .26f && (I(scene, 0x10) & 0x200000) ? .6f : 0;
 }
 
+/* How much of the shine on the road is left (RacePS2Base__render_reflection): the sun's goes with it. A city painted as a night
+ * without a sun (Route 5) has its lamps' there */
+float gt4_rygar_scene_shine(void *race)
+{
+    const char *course = P(P(P(race, 0x6C), 0x80), 4), *scene = course ? P(course, 0x80) : 0;
+    const int has_sun = scene && (I(scene, 0x10) & 0x400);
+    return !has_sun && own_night((char *)race) > 0 ? 1 : gt4_rygar_weather_sun();
+}
+
 /* The exhausts' flames of the picture, until its night is over it (func_00452AC8, which draws them, asks). Their light on what
  * is around them is a lamp's: GT4's own patch of it on the road is painted under the night */
 extern void func_00452AC8(void *model, void *emitter, int ground, void *flame, float t);

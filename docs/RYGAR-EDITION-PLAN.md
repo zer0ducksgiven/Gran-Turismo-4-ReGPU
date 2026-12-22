@@ -488,6 +488,19 @@ menus around a race show none), or when the camera rides in it. The replay's cam
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
 its two headlights stay two for as long as they are a pixel apart.
 
+**GT4's own sun** is painted for the hour the course was made at: its disc and rays (scene flag 0x400) and its shine on the road
+(`RacePS2Base::render_reflection`) go with the sun of the mod's clock and with what is before it (`rygar_weather_sun`,
+`TestSunByDay`, `TestNoSunAtNight`, `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+
+**Triple screens.** A side screen's projection is turned (`src/hal/triple.h`): it looks another way than the camera. `gt4_rygar_env_begin`
+takes the way it looks from the projection's w and turns the world, the cars and the depths into it (`TestTripleScreen`).
+
+**What it costs.** The lamps' light and the mist change little from one pixel to the next, so `AirPS` works them out for one pixel
+in four, and `EnvPS` takes them from the ones around it that show the same surface; where none does it works them out itself. The high
+quality does without it. What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
+white keeps `Noise`, which must be the numbers of the grip. A storm at night with 16 cars (Tsukuba, 1720 x 1440, scale 4, a Radeon RX
+7900): 190 pictures a second before, 264 now.
+
 **What the tyres throw up** is GT4's own (`RaceSmoke`), by a table in each course's scene. A course GT4 has neither rain nor snow on
 has blank rows there: its spray was opaque black, blots on the cars, and its snow a rally's brown dust. A race that can have either
 gets a copy of the table with rows of ours, drawn behind the cars as on Tsukuba Wet, and no brighter than the hour and the clouds

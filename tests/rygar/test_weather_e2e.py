@@ -3,7 +3,9 @@
 
   python3 tests/rygar/test_weather_e2e.py [-v] [Test...]     (tests/rygar/side_by_side.sh runs the classes two at once)
 """
+import math
 import re
+import struct
 import sys
 import time
 import unittest
@@ -419,6 +421,97 @@ class TestPaintedHills(Race):
         self.assertLess(hill, above * .55)
         self.assertGreater(trees, below * .6)  # (no step at the horizon, no black)
         self.assertLess(trees, below * 1.5)
+
+
+class TestMastInTheWetRoad(Race):
+    """A floodlight mast mirrored in the wet road is a pale streak, not a white sheet beside the car."""
+    settings, env, cars = {"course": "tsukuba"}, sky(DAWN, RAIN, seed=7), 1
+
+    def test_no_white_sheet(self):
+        from PIL import Image
+        name = type(self).__name__
+        self.picture(name, 112.0)
+        hist = Image.open(SHOTS / f"{name}.png").convert("L").resize((640, 448)).crop((420, 210, 640, 397)).histogram()
+        self.assertLess(sum(hist[170:]) / sum(hist), .03)  # (it was .24)
+
+
+class TestTripleScreen(Race):
+    """The side screens look another way than the camera (hal/triple.h): the lit ground goes on over their edges."""
+    env, cars = sky(NIGHT, CLEAR), 1
+    settings = {"course": "tsukuba", "ini": ("rygar = true", "rygar_off = penalties,disqualification", "triple = true")}
+
+    def test_it_goes_on(self):
+        from PIL import Image
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not logged(self.g, "envlight: shaders"):
+            self.g.step(1)
+            time.sleep(0.2)
+        self.g.step(120)
+        self.track.put(200, 0, 10)
+        self.g.set_speed(1)  # (a set of screens is shown only while the race runs)
+        self.g.resume()
+        time.sleep(.5)
+        path = SHOTS / f"{type(self).__name__}.png"
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(path), source="window")
+        self.g.pause()
+        im = Image.open(path).convert("L").resize((1920, 360))
+        def ground(x):
+            hist = im.crop((x, 230, x + 50, 350)).histogram()
+            return sum(i * n for i, n in enumerate(hist)) / sum(hist)
+        for edge in (640, 1280):
+            side, middle = sorted((ground(edge - 55), ground(edge + 5)))
+            self.assertGreater(side, middle * .7)
+
+
+class TestSunByDay(Race):
+    """GT4's sun, its rays and its shine on the road: at Motegi the road runs right at it (the player's picture of 22:03)."""
+    settings, env, cars = {"course": "motegi"}, sky(NOON, CLEAR), 1
+
+    def views(self):
+        """The sky where the sun is, and the road below it."""
+        def word(at):
+            return int.from_bytes(self.g.read_mem(at, 4), "little")
+        scene = word(word(word(0x6D6060) + 4) + 0x80)
+        self.assertTrue(word(scene + 0x10) & 0x400)  # (the course has one)
+        up, round_ = (math.radians(a) for a in struct.unpack("<2f", self.g.read_mem(scene + 0x9DC, 8)))
+        way = -math.sin(round_) * math.cos(up), math.sin(up), math.cos(round_) * math.cos(up)
+        self.picture("sun_road", 4545)
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        out = []
+        for name, high, aim in (("sun_sky", 25, way), ("sun_road", 1.2, (way[0], 0, way[2]))):
+            eye = x + way[0] * 3, y + high, z + way[2] * 3
+            self.g.set_camera(eye, [e + a * 100 for e, a in zip(eye, aim)], fov=60)
+            self.g.set_speed(1)  # (the rays want a race that runs: stepped, they blink, as GT4's test of what hides them comes late)
+            self.g.resume()
+            time.sleep(1)
+            self.g.screenshot(str(SHOTS / f"{type(self).__name__}_{name}.png"))
+            self.g.pause()
+            box = (300, 204, 340, 244) if high > 2 else (120, 250, 520, 400)
+            out += mean(SHOTS / f"{type(self).__name__}_{name}.png", box)
+        return out
+
+    def test_the_sun(self):
+        sun, road = self.views()
+        self.assertGreater(sun, 220)
+        self.assertGreater(road, 80)
+
+
+class TestNoSunAtNight(TestSunByDay):
+    env = sky(NIGHT, CLEAR)
+
+    def test_the_sun(self):
+        sun, road = self.views()
+        self.assertLess(sun, 100)
+        self.assertLess(road, 25)  # (13; with the shine 41)
+
+
+class TestNoSunBehindClouds(TestNoSunAtNight):
+    """And none behind a storm by day."""
+    env = sky(NOON, STORM)
+
+    def test_the_sun(self):
+        self.assertLess(self.views()[0], 200)
 
 
 class TestLampsWithoutTheirMasts(Race):

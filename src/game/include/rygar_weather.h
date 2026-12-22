@@ -519,6 +519,12 @@ static inline float rygar_weather_night(float minute)
     minute -= (int)(minute / 1440) * 1440;
     return rw_unit(minute < 720 ? (480 - minute) / 240 : (minute - 1020) / 180);
 }
+/* How much of the sun is seen: none at night (from about 18:20 to 06:10), under a closed sky, in rain, snow or thick fog */
+static inline float rygar_weather_sun(const RygarWeatherRow *r)
+{
+    const float less = rw_unit((rygar_weather_night(r->minute) - .2f) * 4) + rw_unit((r->clouds - .7f) * 2.5f) + rw_unit((r->fog - .1f) * 2.5f) + rw_unit((r->rain + r->snow) * 10);
+    return 1 - rw_unit(less);
+}
 /* The warm light of dawn (most at 05:00) and dusk (19:00) */
 static inline float rygar_weather_warm(float minute)
 {

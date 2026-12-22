@@ -312,6 +312,20 @@ static void Weathers()
             if (time == RW_TIME_NOON && sky != RW_SKY_FOG && sky)
                 CHECK(!a.lamps && rygar_weather_night(a.now.minute) == 0);
         }
+    // The sun: seen by day, gone from dusk to dawn and behind weather, and never at once
+    const auto sun = [](float minute, float clouds, float fog, float rain, float snow) {
+        RygarWeatherRow r = {};
+        r.minute = minute, r.clouds = clouds, r.fog = fog, r.rain = rain, r.snow = snow;
+        return rygar_weather_sun(&r);
+    };
+    for (int m = 0; m < 2880; m++)
+    {
+        const float s = sun(float(m), .3f, 0, 0, 0), next = sun(float(m + 1), .3f, 0, 0, 0);
+        const int day = m % 1440;
+        CHECK(s >= 0 && s <= 1 && std::abs(next - s) < .03f);
+        CHECK(day >= 1110 || day < 360 ? s == 0 : day < 440 || day > 1050 || s == 1); // (none from 18:30 to 06:00, all of it from 07:20 to 17:30)
+        CHECK(sun(float(m), 2, 0, 0, 0) == 0 && sun(float(m), 0, 1, 0, 0) == 0 && sun(float(m), 0, 0, .3f, 0) == 0 && sun(float(m), 0, 0, 0, .3f) == 0);
+    }
     // Grip: 1.3.3's table, from full at the start to the worst after many minutes
     RygarGrip g;
     a = {};

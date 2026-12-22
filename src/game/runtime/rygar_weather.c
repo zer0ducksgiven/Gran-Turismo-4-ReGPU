@@ -251,11 +251,8 @@ float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
 }
 
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
-int gt4_rygar_weather_sunless(void) /* neither its flare nor its shadows */
-{
-    const RygarWeatherRow *r = &w.plan.now;
-    return w.on && (rygar_weather_night(r->minute) > .35f || r->clouds > 1 || r->rain + r->snow > 0 || r->fog > .4f);
-}
+float gt4_rygar_weather_sun(void) { return w.on ? rygar_weather_sun(&w.plan.now) : 1; } /* its disc and its rays: 1 as GT4 has them, 0 none */
+int gt4_rygar_weather_sunless(void) { return gt4_rygar_weather_sun() < .4f; }           /* too weak for shadows */
 
 void gt4_rygar_weather_picture(void) { gt4_rygar_weather_shown(w.on, w.racing, w.ms, w.on ? &w.plan : 0); }
 
