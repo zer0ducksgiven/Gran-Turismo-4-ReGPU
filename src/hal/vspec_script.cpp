@@ -1422,8 +1422,8 @@ bool UsedTagsLayout(std::string& t)
 }
 
 // A tuned car from Z-tune's random used lots gets a third button by Purchase and Description, Parts, which opens the same
-// window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a chrome
-// spanner on a cog, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
+// window with its power and weight against the factory's and the parts it comes with, one a line (its picture, a piston
+// on its rod, parts_icon.h, goes in the showrooms' pack in VspecVolume). Its layout:
 const char kPartsPicture[] = "image/gtmode/dealer/parts.png", kPartsLeft[] = "image/gtmode/dealer/parts_sheet_l.png", kPartsRight[] = "image/gtmode/dealer/parts_sheet_r.png", kPartsTick[] = "image/gtmode/dealer/parts_tick.png";
 bool g_partsPicture = false, g_partsSheet = false;
 // With its pictures there, the button brings up a clipboard instead: the dealer's printed sheet of every part a lot's car
