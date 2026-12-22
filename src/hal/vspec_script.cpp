@@ -23,6 +23,7 @@
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
+#include "hal/auction_hall.h"
 #include "hal/auction_icons.h"
 #include "hal/parts_sheet.h"
 #include "hal/map_models.h"
@@ -4254,11 +4255,14 @@ bool Synth(std::string& d)
 // Z-tune's Auction (src/hal/auction.cpp, docs/AUCTION.md): its place on the World Map, a page of the week's six cars
 // (AuctionMenu) and a page to bid on one (AuctionBid). Both are drawn with the showroom's pictures (BuyCarRoot.gpb:
 // mUpdateContextPS2__virtual_53.cpp), for its car view and buttons; the panels are plain colour.
-const char kAuctionCarFace[] = "image_path string {\"image/gtmode/car/env_akasaka.png\"}\nview_angle digit {25}\n"
+// Its own room (tools/auction_hall.py), lit warm, from above and a little from the sides
+const char kAuctionHall[] = "image/gtmode/car/auction_bg.png", kAuctionLectern[] = "image/gtmode/car/auction_lectern.png", kAuctionEnv[] = "image/gtmode/car/env_auction.png";
+bool g_auctionHall = false;
+const char kAuctionCarFace[] = "view_angle digit {25}\n"
     "camera_trans [3] {\ndigit {0}\ndigit {0.98}\ndigit {9}\n}\ncamera_rotate [3] {\ndigit {-3}\ndigit {0}\ndigit {0}\n}\nworld_ambient RGBA {50 50 50 255}\n"
-    "l0_pos [4] {\ndigit {0.58}\ndigit {0.58}\ndigit {0.58}\ndigit {0}\n}\nl0_amb RGBA {0 0 0 255}\nl0_dif RGBA {255 255 255 255}\nl0_spe RGBA {239 239 239 255}\n"
+    "l0_pos [4] {\ndigit {0.58}\ndigit {0.58}\ndigit {0.58}\ndigit {0}\n}\nl0_amb RGBA {0 0 0 255}\nl0_dif RGBA {255 246 232 255}\nl0_spe RGBA {239 230 214 255}\n"
     "l1_enable digit {1}\nl1_pos [4] {\ndigit {0}\ndigit {0.894427}\ndigit {-0.2}\ndigit {0}\n}\nl1_amb RGBA {0 0 0 255}\nl1_dif RGBA {60 60 60 255}\nl1_spe RGBA {108 108 108 255}\n"
-    "l2_enable digit {1}\nl2_pos [4] {\ndigit {-1}\ndigit {0}\ndigit {0}\ndigit {0}\n}\nl2_amb RGBA {0 0 0 255}\nl2_dif RGBA {216 216 216 255}\nl2_spe RGBA {198 198 198 255}\n";
+    "l2_enable digit {1}\nl2_pos [4] {\ndigit {-1}\ndigit {0}\ndigit {0}\ndigit {0}\n}\nl2_amb RGBA {0 0 0 255}\nl2_dif RGBA {216 200 184 255}\nl2_spe RGBA {198 184 168 255}\n";
 // its own pictures (tools/auction_icons.py): the Bid and Walk away buttons in the showroom's pack, the list's gavel in
 // the used car lots' (AuctionMenu is drawn with UsedCarRoot's pack))
 const char kAuctionBidPicture[] = "image/gtmode/dealer/auction_bid.png", kAuctionLeavePicture[] = "image/gtmode/dealer/auction_leave.png", kAuctionJumpPicture[] = "image/gtmode/dealer/auction_jump.png",
@@ -4310,9 +4314,11 @@ bool AuctionLayout(std::string& t)
 
     // a car's page, drawn as the used car showroom is (BuyCarRoot: its backdrop and light, the maker's logo at the top
     // right, round buttons under the car): the price at the top left, the bidding and its closing bar under the car
-    Lines bid{ m::Node("ImageFace", m::Name("bg") + m::Rect(0, 0, 640, 438) + " image_path string {\"image/gtmode/car/used_bg.png\"}\n"),
-        Node("CarFace", Box("CarFace", "0 0 640 438", kAuctionCarFace)),
+    Lines bid{ m::Node("ImageFace", m::Name("bg") + m::Rect(0, 0, 640, 438) + " image_path string {\"" + (g_auctionHall ? kAuctionHall : "image/gtmode/car/used_bg.png") + "\"}\n"),
+        Node("CarFace", Box("CarFace", "0 0 640 438", std::string("image_path string {\"") + (g_auctionHall ? kAuctionEnv : "image/gtmode/car/env_akasaka.png") + "\"}\n" + kAuctionCarFace)),
         Node("Composite", Box("Logo", "370 45 250 89.29", Children({ Node("ImageFace", Box("bg", "0 0 250 89.29", "cache digit {0}\n")) }))) };
+    if (g_auctionHall)
+        bid.insert(bid.begin() + 1, m::Node("ImageFace", m::Name("lectern") + m::Rect(512, 150, 128, 172) + " image_path string {\"" + kAuctionLectern + "\"}\n"));
     const auto plain = [&](const std::string& name, int x, int y, int w, int h, int align, const char* colour, double scale, const char* font = "hm_16") {
         return Node("TextFace", Box(name.c_str(), std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(w) + " " + std::to_string(h),
             std::string("text_color RGBA {") + colour + "}\nfont string {\"" + font + "\"}\nalign digit {" + std::to_string(align) + "}\nscale_x digit {" +
@@ -5386,6 +5392,9 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
             more(kAuctionTick, kAuctionTickPng, sizeof kAuctionTickPng);
             more(kAuctionCross, kAuctionCrossPng, sizeof kAuctionCrossPng);
             g_auctionIcons = true;
+            const mods::Image hall = mods::ReadImage(kAuctionHallPng, sizeof kAuctionHallPng), env = mods::ReadImage(kAuctionEnvPng, sizeof kAuctionEnvPng), lectern = mods::ReadImage(kAuctionLecternPng, sizeof kAuctionLecternPng);
+            if (g_auctionHall = !hall.empty() && !env.empty() && !lectern.empty(); g_auctionHall)
+                put(showroom, { kAuctionHall, mods::MakePicture(hall, hall.w, hall.h, 256) }), put(showroom, { kAuctionEnv, mods::MakePicture(env, env.w, env.h, 256) }), put(showroom, { kAuctionLectern, mods::MakePicture(lectern, lectern.w, lectern.h, 256) });
         }
         size_t bars = 0;
         const std::vector<Picture> got = Unpack(read(kGetCarPack));
