@@ -384,7 +384,7 @@ public sealed class Bridge
                 card = Saves.ActiveName,
                 running = Game.Running,
                 openxr = Game.VrBuilt,
-                has32 = Game.Has32,
+                specii = SpecII.Installed,
             },
             options = new
             {

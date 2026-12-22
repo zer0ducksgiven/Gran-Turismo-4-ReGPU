@@ -247,13 +247,14 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "stick_deadzone_left") s.stickDeadzoneLeft = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "stick_deadzone_right") s.stickDeadzoneRight = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "trigger_effects") s.triggerEffects = ParseBool(value);
+        else if (key == "controller_background") s.controllerBackground = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
-        else if (key == "game_32bit") {} // the launcher's: which build it starts (gt4pc-x86.exe, the 32-bit fallback)
+        else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
         else if (key == "telemetry_target") s.telemetryTarget = value;
         else if (key == "discord_status") s.discordStatus = ParseBool(value);

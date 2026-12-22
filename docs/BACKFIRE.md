@@ -44,6 +44,9 @@ fitted does so 0.7 times as often as a tuned one (`GT4_BACKFIRE_TUNED=1`: all as
 licks (90% of theirs, 30% of the strongest's). Blue is the rarer colour on every car: `fire()` picks it hit by hit at the end. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
 4 standing blip, 5 standing held, 6 light change up).
 
+Only some of these happen, GT4's own among them, by size (`let()`): six in ten of the small licks, four in ten of the pops,
+crackles, spears and blue jets, a quarter of the big loud kinds. One left out has no flame and no sound.
+
 ## The sound (feature `backfire_sounds`)
 
 GT4 has two bangs (effects 49 and 68) for every car, one a backfire, at one pitch and level. With the feature on, `fire()` notes
