@@ -57,4 +57,6 @@ const EVO_FEATURES = [
   {"key": "secret_options", "group": "Menus", "name": "Hidden options shown", "about": "The two option pages GT4 keeps for controller 2."},
   {"key": "synth", "group": "New races", "name": "Event Synthesizer", "about": "Make your own races."},
   {"key": "champ", "group": "New races", "name": "Championship Builder", "about": "Make your own championships."},
+  {"key": "backfires", "group": "On track", "name": "New exhaust flames", "about": "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs."},
+  {"key": "backfire_sounds", "group": "On track", "name": "New backfire sounds", "about": "A bang for every flash of the new exhaust flames, and a different one for each kind of car."},
 ]

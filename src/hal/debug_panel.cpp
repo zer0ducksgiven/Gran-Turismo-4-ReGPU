@@ -1,6 +1,7 @@
 // The testing panel (debug_panel.h). The buttons only leave requests here; the game takes them on its own thread
 // (gt4_debug_take, from src/game/runtime/used_lots.c, once a frame) and reports its credits and day back.
 #include "hal/debug_panel.h"
+#include "hal/backfire.h"
 
 #include <windows.h>
 
@@ -93,6 +94,14 @@ void Press(int button)
         break;
     }
     case 6:
+    {
+        static const char* const names[] = { "Backfires: GT4's own, one bang each", "Backfires: GT4's bangs, one a flash", "Backfires: the new sounds" };
+        const int next = (hal::BackfireSoundMode() + 1) % 3;
+        hal::BackfireSoundSetMode(next);
+        Note(names[next]);
+        break;
+    }
+    case 7:
         g_open = false;
         g_version++;
         break;
@@ -146,7 +155,7 @@ void hal::DebugPanelGet(DebugPanelView& v)
     }
     snprintf(v.note, sizeof v.note, "%s", g_note);
     const int odds = UsedLotsTunedOdds();
-    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "Close (F8)" };
+    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, nullptr, "Close (F8)" };
     for (int i = 0; i < kDebugButtons; i++)
         if (labels[i])
             snprintf(v.labels[i], sizeof v.labels[i], "%s", labels[i]);
@@ -154,6 +163,8 @@ void hal::DebugPanelGet(DebugPanelView& v)
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: all");
     else
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: 1 in %d", odds);
+    static const char* const sounds[] = { "Backfire sound: GT4", "Backfire sound: GT4 synced", "Backfire sound: new" };
+    snprintf(v.labels[6], sizeof v.labels[6], "%s", sounds[BackfireSoundMode()]);
     if (g_flash >= 0 && GetTickCount64() > g_flashUntil)
         g_flash = -1, g_version++;
     v.flash = g_flash;

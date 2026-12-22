@@ -492,6 +492,9 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
         g_active = false, Log("chase camera: off (an in-car view came up)");
     if (cls == 1 && g_custom.load() >= 0)
         g_custom = -1, Log("cameras: off (an in-car view came up)");
+    static const int always = [] { const char* e = getenv("GT4_CAMERA_ON"); return e ? atoi(e) - 1 : -1; }(); // (a test switch: this one of yours, from the start)
+    if (always >= 0 && cls == 2 && g_custom.load() < 0 && always < g_camCount.load())
+        g_custom = always, g_cs.have = false;
     if (const int on = g_custom.load(); on >= 0 && cls == 2)
     {
         {

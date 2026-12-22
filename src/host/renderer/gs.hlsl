@@ -2,7 +2,7 @@
 cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; float4 m7; float4 m8; float4 m9; float4 m10; };
 // m8, m9: a car paint reflection drawn as a clear coat (PaintCoat): m8 x its strength (0: GT4's), y depthK (the view
 // distance w = y / depth), zw the camera's fx, fy; m9 xy its ox, oy, zw the world's picture in GS pixels (sslight.h);
-// m10 xyz the sun's direction in the view, w 1 when there is one (its glint on the coat)
+// m10 xyz the sun's direction in the view, w 1 when there is one (its glint on the coat); else w -2, -3: SCANMSK
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target, or of a target read as a texture (m6.z 2)
@@ -522,6 +522,11 @@ PO ps(P i) {
         }
         c.rgb = lerp(c.rgb, coat, saturate(abs(m8.x)));
     }
+#ifndef PLAIN
+    // SCANMSK (m10.w -2: even lines not drawn, -3: odd): by lines of the target, not of the GS, so that the shrinking to
+    // half the height that follows (the wheel blur) takes one of each at any scale
+    if (m10.w < -1.5 && (uint(i.p.y) & 1u) == (m10.w < -2.5 ? 1u : 0u)) discard;
+#endif
     // alpha test: pad.x = TEST.ATST, pad.y = TEST.AREF; mode.z = 1 draws the failing pixels instead
     float a8 = floor(min(ga, 255.0) + 0.5);
     bool ok = true;

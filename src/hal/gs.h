@@ -58,6 +58,7 @@ struct GsPrim
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
     // for GT4_PRIMLOG, bit 0 of each: COLCLAMP (0x46) in bit 0, PABE (0x49) bit 1, FBA (0x4A+ctx) bit 2,
+    // SCANMSK (0x22) bits 4 and 5 (drawn with: gs.cpp, ScanMask),
     // DTHE (0x45) bit 3 (whole registers made every primitive 32 bytes bigger, and it is copied twice)
     uint8_t regBits = 0;
     bool darken = false;

@@ -175,6 +175,7 @@ static void engineArbitrate(Self *self, f32 score)
  * players (D_0088F2C0) are played, the ones from index 3 on with the same smoothing. Last, every
  * trigger whose level reaches the threshold D_006213E4 fires func_00392EB8 on its channel.
  */
+extern "C" void gt4_backfire_play(void *self, f32 gain, f32 x, f32 y); /* src/game/runtime/backfire.c */
 extern "C" void func_00392640(Self *self, Info *info) {
     f32 px[3], py[3], atten[3], gain[3];
     f32 amp;
@@ -270,4 +271,5 @@ extern "C" void func_00392640(Self *self, Info *info) {
         s32 fire = D_006213E4 <= level;
         if (fire) func_00392EB8(self, t->id, level, chanGain, chanX, chanY);
     }
+    gt4_backfire_play(self, gain[2], px[2], py[2]); /* GT4 port: Z-tune's, at the exhaust */
 }
