@@ -19,12 +19,16 @@ CARD = common.ROOT / "build" / "rygar_card"  # git-ignored; delete it to have it
 
 
 class Career(gtmode.GTModeSession):
+    PACE = 4.0  # (these were written at 4 times real time)
+
     @classmethod
-    def start(cls, name, variant="ztune", ini=("rygar = true",), card=True, hz=60, env=None, speed=4.0, autodrive=True, **more):
+    def start(cls, name, variant="ztune", ini=("rygar = true",), card=True, hz=60, env=None, speed=gtmode.SPEED, autodrive=True, **more):
         inst = common.launch(hidden=True, speed=speed, movie_cut=1.0, autodrive=autodrive, clock_seed=4, physics_hz=hz,
                              memcard_template=saved() if card is True else card, ini_extra=[*gtmode.variant_ini(variant), *ini],
                              extra_env={"GT4_SPECII_IMAGE": None, **(env or {})}, keep_dir=True, startup_timeout=120.0, **more)
-        return cls(inst, name, dwell=1.0)
+        s = cls(inst, name, dwell=1.0)
+        s.speed = speed
+        return s
 
     def rygar(self):
         return self.c.get_race_state().get("rygar", {})
@@ -66,7 +70,7 @@ class Career(gtmode.GTModeSession):
         self.press("down", settle=0.4)
         self.press("cross", settle=1.0)
 
-    def laps(self, n, timeout=75.0, speed=12.0):
+    def laps(self, n, timeout=75.0, speed=16.0):
         """The player's car round until it has begun lap n + 1; the state then."""
         st = self.c.wait_for_race(timeout=60, min_cars=2)
         self.c.set_speed(speed)
@@ -74,7 +78,7 @@ class Career(gtmode.GTModeSession):
         while time.monotonic() < end:
             st = self.c.get_race_state()
             if st["cars"][0]["lap"] > n and st["cars"][0]["course_v"] > 20:
-                self.c.set_speed(4.0)
+                self.c.set_speed(self.speed)
                 return st
             time.sleep(0.05)
         raise AssertionError(f"no {n} laps in {timeout:.0f} s: {st['cars'][0]}")

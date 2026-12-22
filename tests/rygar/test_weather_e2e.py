@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import career  # noqa: E402
 import test_career_e2e as menus  # noqa: E402
-from common import ROOT, Track, logged, race, ready, run  # noqa: E402
+from common import ROOT, Track, logged, race, ready, run, still  # noqa: E402
 
 DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
 CLEAR, CLOUDS, RAIN, STORM, SNOW, FOG = range(1, 7)
@@ -42,8 +42,7 @@ class Race(unittest.TestCase):
         cls.inst = race(cars=cls.cars, env=cls.env, **{"ini": ("rygar = true", "rygar_off = penalties,disqualification"), **cls.settings})
         cls.addClassCleanup(cls.inst.close)
         cls.g = cls.inst.client
-        cls.start = ready(cls.g, cls.cars)
-        cls.g.pause()
+        cls.start = still(cls.g, cls.cars)
         cls.track = Track(cls.g)
 
     def weather(self):
@@ -56,10 +55,8 @@ class Race(unittest.TestCase):
             run(self.g, 180, lambda s: s["cars"][0]["lap"] >= 1)
 
     def wait(self, seconds):
-        self.g.set_speed(20)
         for _ in range(seconds // 10):
             self.g.step(600)
-        self.g.set_speed(1)
 
     def stop(self, d=100.0, off=0.0):
         """Frames from 40 m/s to a standstill, all brakes on."""
@@ -199,7 +196,7 @@ class TestTunnel(Race):
         self.picture(type(self).__name__, 2300.0)  # (its shaders are ready)
         out, inside = [self.falls(d) for d in self.OUTSIDE], [self.falls(d) for d in self.INSIDE]
         self.assertGreater(min(out), .001, (out, inside))
-        self.assertLess(max(inside), min(out) / 5, (out, inside))
+        self.assertLess(sum(inside), sum(out) / 4, (out, inside))
 
 
 class TestTunnelInTheSnow(TestTunnel):

@@ -128,7 +128,7 @@ class Pages(Game):
             time.sleep(0.02)
         else:
             self.fail(f"{t.code}: the car does not stand before START: {me['course_v']:.0f} m, START at {t.start:.0f}")
-        c.set_speed(4.0)
+        c.set_speed(s.speed)
         goal = min(t.goal, t.circuit.length - 8)
         until = max(2300, (over or 0) - 700)
         for _ in range(600):

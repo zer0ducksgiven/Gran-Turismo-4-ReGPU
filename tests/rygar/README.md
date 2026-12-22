@@ -22,6 +22,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 
 `side_by_side.sh <file> [at once] [Class…]` runs a file's classes each in a game of its own. The games are hidden, silent
 and run at low priority. No more than two are open at once however many tests are started (`common.py`), and none outlives
-its test. The first run makes a memory card in `build/rygar_card`.
+its test. They run at 12 times real time, races through the menus at 16 (`GT4_TEST_SPEED=1`: to watch one): waits count on the
+game's clock (`Career.wait`), and a race that is measured stands and goes on by `step` (`common.still`). The first run makes a memory card in `build/rygar_card`.
 
 The launcher's side of it is in [tests/launcher](../launcher).

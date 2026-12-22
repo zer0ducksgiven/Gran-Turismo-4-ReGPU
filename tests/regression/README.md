@@ -53,7 +53,8 @@ python3 tests/regression/test_sunday_cup.py -v -k ztune_new    # one
 GT4_REGRESSION_VERBOSE=1 python3 tests/regression/test_sunday_cup.py -v -k original_existing  # each button
 ```
 
-Every scenario boots its own game (hidden window, menus at 3x speed, races at 8x). Screenshots of each
+Every scenario boots its own game (hidden window, menus at 12x speed, races at 16x; `GT4_TEST_SPEED=3` slows the menus
+down to look at them). Screenshots of each
 step land in `build/regression/<scenario>/`; a failed one adds `diagnostics.json` (UI, race and log state
 from `tools/gt4_auto.py`), `steps.txt` (each button pressed) and `gt4.log`. A crash fails with the screens
 before it and the crash lines of `gt4.log`; `tools/addr2func.py` names the addresses.
@@ -70,6 +71,10 @@ the game with `gtmode.GTModeSession`:
 - `open_map_icon(icon, page)`, `back_to_map()`, `buy_used_car()`, `visit_used_car_lot(lot)`,
   `open_quick_menu()`, `quick_menu_dealer()`, `close_quick_menu()`, `enter_sunday_cup()`, `run_race(win=...)`,
   `prize_screen()`, `leave_event_to_map()`; `existing_save_card()` for the existing-save rows.
+- `wait(seconds)`, never `time.sleep`: it, `settle` and `look()` count on the game's own clock (`PACE`, 3 game seconds in
+  one), so that a test does the same at any speed and on any computer. While a tap goes down and up the game
+  runs at 1.6x (a button takes the computer's time to get through to it). A screenshot of a race that stands (`pause`,
+  `step`) is of where it stands.
 - `press(button)`, `wait_page(page, focus=...)`, `look()` (stay on a screen as a player would: some
   crashes only come a moment after a screen opens), `screenshot(label)`.
 

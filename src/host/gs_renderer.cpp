@@ -7282,7 +7282,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         }
         // Live on-demand screenshot RPC (host/automation.h): captures target or window backbuffer
         // immediately on this presented frame and returns RGBA8 to AutomationFinishShot.
-        if (host::AutoShotReq aReq; !shadow && !triHold && host::AutomationTakeShotReq(aReq))
+        if (host::AutoShotReq aReq; !shadow && !triHold && host::AutomationTakeShotReq(aReq, f.vblankAt))
         {
             const bool win = aReq.window;
             const float sc = shown->sx;

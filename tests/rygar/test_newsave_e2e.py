@@ -101,7 +101,7 @@ class FirstHour(Pages, Page):
         self.assertEqual(s.focus(s.ui()), "BuyUsed")
         s.press("cross", settle=1.0)
         s.wait_page("UsedCarRoot")  # (the tip was shown)
-        self.assertEqual(s.words("Event"), ["Cars for Sunday Cup"])
+        self.assertEqual(s.words("Event"), ["For Sunday Cup"])
         s.press("triangle", settle=1.0)
         s.wait_page("EventInfoDialog", focus="OK", timeout=30)
         s.press("cross", settle=1.2)

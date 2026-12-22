@@ -6,7 +6,7 @@
 import math
 import unittest
 
-from common import logged, race
+from common import FAST, logged, race
 
 ROLLS, STANDS = "am_spider_0001", "am_kcar_0001"
 
@@ -18,10 +18,14 @@ class Start(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.inst = race(course=cls.course, race=cls.race, cars=cls.cars, skip_countdown=False, autodrive=True, **cls.more)
+        # The race runs while the test waits for it: not so fast that the first look comes late.
+        cls.inst = race(course=cls.course, race=cls.race, cars=cls.cars, skip_countdown=False, autodrive=True, speed=min(4, FAST), **cls.more)
         g = cls.g = cls.inst.client
         try:
-            cls.first = st = g.wait_for_race(timeout=60, min_cars=cls.cars)
+            g.wait_for_race(timeout=60, min_cars=cls.cars)
+            g.pause()
+            g.set_speed(FAST)
+            cls.first = st = g.get_race_state()
             cls.length = length = st["course_length"]
             points = g.sample_course_spline(step_m=max(2.0, length / 4000))["points"]
             near = [p for p in points if p["d"] < 700 or p["d"] > length - 800]

@@ -85,12 +85,12 @@ class TestSingleEvent(Game):
         self.assertEqual(st["cars"][0]["rank"], place, [c["rank"] for c in st["cars"]])
         self.assertEqual(st["total_laps"], 2)
         car = {}
-        s.c.set_speed(8)
+        s.c.set_speed(16)
         for rival in range(1, 6):
             s.c.set_car_control(car=rival, throttle=0.0, brake=1.0, steer=0.0)
         s.wait_page("PrizeRoot", timeout=150, focus="OK")
         s.c.clear_inputs()
-        s.c.set_speed(4)
+        s.c.set_speed(s.speed)
         s.screenshot("prize")
         s.press("cross", settle=1.5)
         for _ in range(4):  # (a win can bring more pages: a prize car, a message)
@@ -206,7 +206,6 @@ class TestTimeGap(Game):
         g.set_speed(2.0)
         self.until(lambda c: max(c[car]["lap"] for car in others) >= 2)  # the gap to it is shown for three seconds
         g.pause()
-        g.set_speed(1.0)
         Track(g).put(215.0, 0, 5.0)  # the mountains ahead
         g.set_car_control(0, throttle=0.0, brake=1.0)
         path, strips, gap = str(Path(s.inst.work_dir) / "gap.png"), [], []
@@ -303,7 +302,7 @@ class TestDisqualified(Game):
         self.sunday_cup()
         s.press("cross", settle=0.5)
         s.c.wait_for_race(timeout=60, min_cars=6)
-        time.sleep(3)  # (the countdown, at the harness' speed)
+        s.wait(3)  # (the countdown)
         s.c.pause()
         s.c.set_car_control(car=0, throttle=1.0)
         Track(s.c).put(300, 0, 55, turn=1.5)
@@ -312,7 +311,7 @@ class TestDisqualified(Game):
         s.screenshot("out")
         s.c.clear_inputs()
         s.c.resume()
-        s.c.set_speed(6)
+        s.c.set_speed(s.speed)
         s.wait_page("AfterRoot", timeout=30, focus="Start")  # (no page for a prize)
         s.look(1.0)
         s.screenshot("result")
@@ -350,14 +349,14 @@ class Compact(Game):
         s = self.s
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=6)
-        s.c.set_speed(12)
+        s.c.set_speed(16)
         try:
             s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 180)
         except AssertionError:
             print("the race goes on:", s.c.get_race_state(), flush=True)
             raise
         s.c.clear_inputs()
-        s.c.set_speed(4)
+        s.c.set_speed(s.speed)
         for _ in range(5):  # (a place that pays, and what comes with it)
             if s.page(s.ui()) == "AfterRoot":
                 break
@@ -510,7 +509,7 @@ class TestChampionshipPaid(Compact):
             s.c.set_speed(24)
             s.wait_page("PrizeRoot", focus="OK", timeout=80)  # (the race is shown again first)
             s.c.clear_inputs()
-            s.c.set_speed(4)
+            s.c.set_speed(s.speed)
             s.look(0.5)
             paid.append(s.credits() - had)
             print(f"round {round_}: {paid}", flush=True)

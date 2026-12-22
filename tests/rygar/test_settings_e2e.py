@@ -240,7 +240,7 @@ class TestTipsAfter(TestTips):
         run(s.c, 60, lambda q: q["rygar"]["reason"])
         s.c.resume()
         self.assertTrue(s.logged("rygar: penalty"), s.rygar())
-        s.c.set_speed(4.0)
+        s.c.set_speed(s.speed)
         s.look(1.0)
         s.leave_session()
         s.press("down", settle=0.4)  # (a race asks: Are you sure? Continue, Exit)

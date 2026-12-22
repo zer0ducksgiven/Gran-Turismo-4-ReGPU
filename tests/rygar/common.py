@@ -16,6 +16,7 @@ import gt4_auto  # noqa: E402
 NONE, CONTACT, WALL, CONE, LIMITS, IMPACT = range(6)  # src/game/runtime/rygar_race.c
 
 
+FAST = float(os.environ.get("GT4_TEST_SPEED", "12"))  # times real time, wherever a test doesn't need to look closer
 GAMES = int(os.environ.get("GT4_TEST_GAMES", "2"))  # at once, over all the tests running on this computer
 
 
@@ -99,7 +100,7 @@ def launch(**how):
     return inst
 
 
-def race(course="autumn", race="am_sunday_0001", car="ka_01", cars=2, ini=("rygar = true",), hz=60, env=None, speed=4.0, scale=1.0, **more):
+def race(course="autumn", race="am_sunday_0001", car="ka_01", cars=2, ini=("rygar = true",), hz=60, env=None, speed=FAST, scale=1.0, **more):
     spec = {"course": course, "car": car, "race": race, "opponents": ["today_g_85"] * (cars - 1), "grid_cars": cars, "skip_countdown": True, **more}
     return launch(direct_race=spec, hidden=True, speed=speed, render_scale=scale, physics_hz=hz, clock_seed=42, ini_extra=list(ini), extra_env=env, startup_timeout=60)
 
@@ -107,6 +108,14 @@ def race(course="autumn", race="am_sunday_0001", car="ka_01", cars=2, ini=("ryga
 def ready(g, cars=2):
     st = g.wait_for_race(timeout=60, min_cars=cars)
     g.set_speed(1.0)
+    return st
+
+
+def still(g, cars=2):
+    """The same, and the race stands: it goes on by step alone, as fast as the computer makes the frames."""
+    st = ready(g, cars)
+    g.pause()
+    g.set_speed(FAST)
     return st
 
 

@@ -170,7 +170,7 @@ int gt4_rygar_weather_surface(void *car, int i, int surface)
 char *gt4_rygar_weather_smoke(char *scene)
 {
     enum { ROWS = 0x4D0, ROW = 0x44, SNOW = 4, WATER = 5, SIZE = 0x920 };
-    static const float water[13] = { 1, 1, 1, .09f, 1, 3.2f, 1.25f, 240, .04f, 0, 0, .5f, 1 }, snow[13] = { .86f, .89f, .94f, .09f, .7f, 3, .5f, 30, .1f, 0, 0, .5f, .5f };
+    static const float water[13] = { 1, 1, 1, .09f, 1, 3.2f, 1.25f, 240, .04f, 0, 0, .5f, 1 }, snow[13] = { 1.2f, 1.23f, 1.28f, .08f, .7f, 3, .5f, 30, .1f, 0, 0, .5f, .5f };
     static union { unsigned long long align; char bytes[SIZE]; } ours;
     char *row;
     int i;

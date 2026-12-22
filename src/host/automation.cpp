@@ -68,6 +68,19 @@ struct PadState
     std::deque<int> chars;
 };
 PadState g_pad;
+// At 12 times real time a tap of 0.08 s is over in 7 ms, and in a race, whose loop then stands still for 40 ms now and
+// again until the renderer has caught up, one in ten was never seen. Held for longer it repeats, by the game's time. So
+// the game runs no faster than this while a tap goes down and up, and in a race it has a moment to catch up first.
+constexpr double kTapSpeed = 1.6;
+constexpr DWORD kTapCatchUpMs = 60;
+
+// How fast the game runs: as last asked for, or as it was started.
+double SpeedNow()
+{
+    static const double started = getenv("GT4_SPEED") ? std::max(atof(getenv("GT4_SPEED")), 0.0) : 0.0;
+    const double asked = g_speedOverride.load();
+    return asked > 0.0 ? asked : started > 0.0 ? started : 1.0;
+}
 
 struct MouseState
 {
@@ -736,6 +749,14 @@ Value HandleCommand(const Value& req)
         const int frames = int(req.GetInt("frames", -1));
         const bool replace = req.GetBool("replace", false);
         const bool clear = req.GetBool("clear", false);
+        const double speed = SpeedNow();
+        const bool fast = isTap && req.GetBool("wait", false) && dur > 0.0 && speed > kTapSpeed;
+        if (fast)
+        {
+            g_speedOverride.store(kTapSpeed);
+            if (g_driving.load())
+                Sleep(kTapCatchUpMs);
+        }
         {
             std::lock_guard lk(g_pad.m);
             if (clear)
@@ -766,10 +787,12 @@ Value HandleCommand(const Value& req)
         }
         if (isTap && req.GetBool("wait", false) && dur > 0.0)
         {
-            const double until = hal::GameSeconds() + dur + 0.05;
+            const double until = hal::GameSeconds() + dur + (fast ? dur : 0.05);
             const ULONGLONG limit = GetTickCount64() + 10000;
             while (hal::GameSeconds() < until && GetTickCount64() < limit)
-                Sleep(10);
+                Sleep(fast ? 2 : 10);
+            if (fast)
+                g_speedOverride.store(speed);
         }
         return Ok();
     }
@@ -981,10 +1004,19 @@ Value HandleCommand(const Value& req)
         const int timeoutMs = int(std::clamp<int64_t>(req.GetInt("timeout_ms", 10000), 100, 60000));
         const bool includeData = req.GetBool("include_data", true);
         uint64_t id = 0;
+        bool stands = false;
+        {
+            std::lock_guard lk(g_race.m);
+            stands = g_race.inRace && g_race.paused;
+        }
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         {
             std::unique_lock lk(g_shot.m);
             id = g_shot.nextId++;
             g_shot.req.id = id;
+            // (two VBLANKs on: what the DMA side still held is in it)
+            g_shot.req.from = stands ? now + int64_t(2e9 / 59.94 / std::max(1.0, SpeedNow())) : 0;
+            g_shot.req.latest = now + 1000000000;
             g_shot.req.window = (req.GetStr("source") == "window");
             g_shot.req.alpha = req.GetBool("alpha", false);
             g_shot.req.path = req.GetStr("path");
@@ -1975,11 +2007,13 @@ double AutomationSpeedOverride(double fallback)
     return sp > 0.0 ? sp : fallback;
 }
 
-bool AutomationTakeShotReq(AutoShotReq& out)
+bool AutomationTakeShotReq(AutoShotReq& out, int64_t vblankAt)
 {
     if (!AutomationActive()) return false;
     std::lock_guard lk(g_shot.m);
     if (!g_shot.pending) return false;
+    if (vblankAt < g_shot.req.from && std::chrono::steady_clock::now().time_since_epoch() < std::chrono::nanoseconds(g_shot.req.latest))
+        return false;
     out = g_shot.req;
     g_shot.pending = false;
     return true;

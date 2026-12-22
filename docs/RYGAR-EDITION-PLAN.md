@@ -649,7 +649,7 @@ Country [All]  Maker [All]  Drive [All]  Sort [Price ^]
 +------------------------+------------------------+
 ```
 
-- From an event, a line above the list names it: "Cars for Sunday Cup". That filter cannot be removed, only left.
+- From an event, a line above the list names it: "For Sunday Cup". That filter cannot be removed, only left.
 - An empty list says why and puts the cursor on the filters.
 - Filters and position survive a car's own page and reset on leaving the dealer.
 

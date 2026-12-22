@@ -6,7 +6,7 @@
 import time
 import unittest
 
-from common import CONE, CONTACT, IMPACT, LIMITS, NONE, WALL, Track, logged, race, ready, run
+from common import CONE, CONTACT, IMPACT, LIMITS, NONE, WALL, Track, logged, race, ready, run, still
 
 
 class Race(unittest.TestCase):
@@ -17,8 +17,7 @@ class Race(unittest.TestCase):
     def setUpClass(cls):
         cls.inst = race(cars=cls.cars, **cls.settings)
         cls.g = cls.inst.client
-        cls.start = ready(cls.g, cls.cars)
-        cls.g.pause()
+        cls.start = still(cls.g, cls.cars)
         cls.track = Track(cls.g)
 
     @classmethod
