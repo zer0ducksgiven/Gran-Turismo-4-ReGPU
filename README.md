@@ -305,6 +305,9 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   LZMA SDK; [third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt)) for CHD disc images.
 - [zlib](https://zlib.net/) (zlib licence), [Photino.NET](https://www.tryphotino.io/) (Apache 2.0) for
   the launcher.
+- **[Fredrik Johansson](https://fredrikj.net)**: the Auction's music, "maybe", from his
+  [MIDI collection](https://github.com/fredrik-johansson/midi) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)),
+  played on GT4's instruments.
 - [TeX Gyre Adventor](https://www.gust.org.pl/projects/e-foundry/tex-gyre) by the GUST e-foundry (GUST Font
   License) for the PC font option.
 
@@ -563,4 +566,5 @@ ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), 
 ([third_party/silent-cheats/LICENSE](third_party/silent-cheats/LICENSE)); zlib under the zlib licence; libchdr and
 what it bundles under their own ([third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt));
 TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).
+The Auction's music is under CC BY-SA 4.0 ([assets/auction_song.txt](assets/auction_song.txt)).
 Gran Turismo is a trademark of Sony Interactive Entertainment.

@@ -80,6 +80,14 @@ blows in the same hall, when a car is won or you leave it to a rival. The gavel 
 Sardin, BigSoundBank.com no. 1589, CC0 (assets/auction_gavel.wav, tools/auction_gavel.py). At the game's effects volume. `GT4_AUCTION_WAV=file`
 writes both (48 kHz stereo, no header).
 
+## Music
+
+The pages ask for `AUCTION`: the World Map's place in the game's table of songs, with a song that comes with the port
+(src/hal/music_pack.cpp), played on GT4's own instruments as a player's MIDI files are (src/hal/midi_song.cpp). It is
+"maybe" by Fredrik Johansson, CC BY-SA 4.0 (assets/auction_song.mid and .txt, tools/auction_song.py). It plays on from the
+list to a car's page, and starts over after a car is won, as GT4's page for that has no music. The map's own songs are left
+as they are.
+
 ## The card's file
 
 `auction.ini` beside the saves: the card's number, the week, and each car sold or bought this week with its price

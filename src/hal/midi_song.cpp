@@ -13,6 +13,8 @@
 // - the instruments are brought to the levels General MIDI's have, so that the parts stay in balance.
 // - the sound chip plays a sample at up to four times its speed, two octaves above GT4's recording or
 //   a little more. Notes above that get a copy at half the rate, good for another octave.
+// - a General MIDI song is written narrow; the game's own fill the room. All but the basses and drums play as a pair, a
+//   little apart in pitch, one to each side.
 // - songs are brought to about the loudness of the game's own.
 #include "hal/midi_song.h"
 
@@ -20,13 +22,16 @@
 #include <array>
 #include <climits>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <list>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 
 #include "hal/midi_match.h"
+#include "host/log.h"
 
 namespace
 {
@@ -394,6 +399,43 @@ struct Reading // sets the bank's waves apart while instruments are read
     }
 };
 
+// General MIDI's basses
+bool Bass(int program)
+{
+    return program >= 32 && program < 40;
+}
+
+// A beep: a sound that holds one short loop at one level, or that the game keeps out of its echo as it does basses. How much
+// worse, in decibels, that makes it for a part that isn't a bass.
+double Beep(const Instrument& instrument, const std::array<int, 128>& keys, Set& set)
+{
+    double sum = 0, n = 0;
+    for (const Region& g : instrument.regions)
+    {
+        const double count = std::accumulate(keys.begin() + g.lo, keys.begin() + g.hi + 1, 0);
+        if (!count)
+            continue;
+        Wave& w = set.waves[size_t(g.wave)];
+        Decode(w);
+        const bool holds = (g.a2 >> 8 & 31) == 31, flat = holds && w.loops && w.pcm.size() - w.loopStart < 44100 * 0.03;
+        sum += count * ((flat ? 6 : 0) + (g.flags & 0x80 ? 0 : 3)), n += count;
+    }
+    return n ? sum / n : 0;
+}
+
+// The pair: the same sound to the left and, a sixteenth of a semitone higher, to the right
+void Widen(Instrument& instrument)
+{
+    for (size_t i = 0, n = instrument.regions.size(); i < n; i++)
+    {
+        if (instrument.regions[i].pan < 48 || instrument.regions[i].pan > 80) // it is one already
+            continue;
+        Region other = instrument.regions[i];
+        instrument.regions[i].pan = 10, other.pan = 118, other.pitch--;
+        instrument.regions.push_back(other);
+    }
+}
+
 const Instrument* Find(const Set& set, bool drums, uint32_t program)
 {
     // the one asked for; for drums the kit's family, the plain kit
@@ -444,6 +486,11 @@ Set Choose(const Use& use, const hal::GameBanks& banks, size_t room)
             p.unlike[size_t(i)] = Over(keys, m.off) / 8;
             p.instruments[size_t(i)] = reading.Melodic(int(program), m, std::pow(10, Over(keys, m.gain) / 40));
             reading.Reach(p.instruments[size_t(i)], played);
+            if (!Bass(p.program))
+            {
+                p.unlike[size_t(i)] += Beep(p.instruments[size_t(i)], keys, set);
+                Widen(p.instruments[size_t(i)]);
+            }
             for (const Region& g : p.instruments[size_t(i)].regions)
                 if (std::any_of(keys.begin() + g.lo, keys.begin() + g.hi + 1, [](int n) { return n > 0; }))
                     p.waves[size_t(i)].push_back(g.wave);
@@ -481,6 +528,13 @@ Set Choose(const Use& use, const hal::GameBanks& banks, size_t room)
         if (size <= room || perByte > 1)
             break;
     }
+    if (getenv("GT4_MIDI_LOG"))
+        for (const Part& p : parts)
+            for (int i = 0; i < 8; i++)
+            {
+                const midi_match::Sound& o = midi_match::kSounds[midi_match::kMatch[p.program][i].sound];
+                Log("midi: part %d (%.0f notes)%s %s program %d, unlike %.1f", p.program, p.weight, i == p.choice ? " >" : "  ", midi_match::kBanks[o.bank], o.program, p.unlike[size_t(i)]);
+            }
     for (Part& p : parts)
         set.instruments.push_back(std::move(p.instruments[size_t(p.choice)]));
     return set;

@@ -37,6 +37,7 @@ uint16_t GetCoreAttr(uint16_t entry);
 void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear);
 
 // sound RAM (2 MB), byte addresses
+void SetRoom(float times); // the echo of the game's sound, times what the game asks for
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);
 void ReadRam(uint32_t byteAddr, void* dst, uint32_t bytes);
 

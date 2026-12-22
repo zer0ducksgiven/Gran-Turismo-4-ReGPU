@@ -50,7 +50,7 @@ extern "C" void GTSOUNDINSTRUMENTJAM__structor_0(int idx)
     /* GT4 port: with extra songs for this page, some openings play one of those. t->c is the page's
        next song, stepped on by whatever played last: the game's list, the extra one and the MIDI
        files each keep their own place in it. */
-    static int place[10][3], played[10];
+    static int place[10][4], played[10];
     int extra = gt4_music_extra(t->name, (void *)D_008468D0.f10);
     place[idx][played[idx]] = t->c;
     t->c = place[idx][extra];
