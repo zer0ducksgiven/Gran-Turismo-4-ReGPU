@@ -74,9 +74,10 @@ would, so the names show how the bidding stands and don't change the odds. With 
 
 ## Sounds
 
-`src/hal/auction_sound.cpp`, made at the first visit (0.3 s, on a thread of its own), none recorded: a murmur of twenty
-voices that say nothing, swelling with each bid (more for a jump) and dying away over some seconds; and the gavel, two
-knocks in a hall, when a car is won or you leave it to a rival. At the game's effects volume. `GT4_AUCTION_WAV=file`
+`src/hal/auction_sound.cpp`, made ready at the first visit (0.3 s, on a thread of its own): a murmur of twenty voices that
+say nothing, made in code, swelling with each bid (more for a jump) and dying away over some seconds; and the gavel, two
+blows in the same hall, when a car is won or you leave it to a rival. The gavel is a recording, "Gavel, 2 blows" by Joseph
+Sardin, BigSoundBank.com no. 1589, CC0 (assets/auction_gavel.wav, tools/auction_gavel.py). At the game's effects volume. `GT4_AUCTION_WAV=file`
 writes both (48 kHz stereo, no header).
 
 ## The card's file

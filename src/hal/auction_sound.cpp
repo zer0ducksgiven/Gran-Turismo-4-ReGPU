@@ -1,9 +1,9 @@
-// Z-tune's Auction (docs/AUCTION.md): the room's sounds, made here, none recorded. A murmur of people that swells with each
-// bid and dies away, and the gavel's knock when a car is sold.
+// Z-tune's Auction (docs/AUCTION.md): the room's sounds. A murmur of people, made here, that swells with each bid and dies away,
+// and the gavel when a car is sold: a recording in the public domain (auction_gavel.h).
 //
 // The murmur: twenty voices, each a buzz at its own pitch through three resonances that move from vowel to vowel a syllable at a
 // time, in phrases with pauses between, so no word is ever said; all heard through a hall. Twelve seconds, its end faded into
-// its start. The gavel: a click, the wood's own notes, each dying away faster the higher it is, the block's thump, the hall.
+// its start.
 #define NOMINMAX
 #include <windows.h>
 #undef near
@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "hal/auction_gavel.h"
 #include "hal/auction_sound.h"
 #include "hal/spu2.h"
 #include "host/log.h"
@@ -146,34 +147,17 @@ std::vector<int16_t> Murmur()
     return Finish(both, kLoop);
 }
 
+// the recording, in the murmur's hall
 std::vector<int16_t> Gavel()
 {
-    static const float kNote[7][3] = { { 172, 0.90f, 0.055f }, { 418, 1.0f, 0.042f }, { 655, 0.55f, 0.034f }, { 1040, 0.75f, 0.024f }, { 1710, 0.42f, 0.015f }, { 2640, 0.26f, 0.010f }, { 4150, 0.14f, 0.006f } };
-    std::mt19937 rng(7);
-    const int n = int(1.7f * kRate);
-    std::vector<float> both(size_t(n) * 2, 0.0f);
-    const auto knock = [&](float at, float loud) {
-        float hold = 0;
-        for (int i = int(at * kRate); i < n; i++)
-        {
-            const float t = float(i) / kRate - at;
-            if (t > 0.6f)
-                break;
-            float s = 0;
-            for (const auto& note : kNote)
-                s += note[1] * std::exp(-t / note[2]) * std::sin(2 * kPi * note[0] * t);
-            const float noise = float(rng() >> 8) / float(1 << 23) - 1;
-            hold += 0.5f * (noise - hold);
-            s += hold * 1.6f * std::exp(-t / 0.0022f);
-            both[size_t(i) * 2] += loud * s, both[size_t(i) * 2 + 1] += loud * s;
-        }
-    };
-    knock(0.0f, 1.0f), knock(0.19f, 0.32f); // (it bounces once on its block)
-    Hall(both, 0.45f, 0.9f);
-    for (int i = 0; i < n; i++)
-        for (int c = 0; c < 2; c++)
-            both[size_t(i) * 2 + c] *= std::min(1.0f, float(n - i) / (0.3f * kRate));
-    return Finish(both, size_t(n));
+    const size_t n = size_t(1.9f * kRate);
+    std::vector<float> both(n * 2, 0.0f);
+    for (size_t i = 0; i < std::size(kAuctionGavel); i++)
+        both[i * 2] = both[i * 2 + 1] = std::tanh(1.8f * float(kAuctionGavel[i]) / 32768); // (its first instant is all peak: held down, the wood is heard over the music)
+    Hall(both, 0.22f, 0.9f);
+    for (size_t i = 0; i < n * 2; i++)
+        both[i] *= std::min(1.0f, float(n - i / 2) / (0.3f * kRate));
+    return Finish(both, n);
 }
 
 void Pull(int16_t* out, uint32_t frames) // the mixer's (spu2.cpp)
@@ -190,7 +174,7 @@ void Pull(int16_t* out, uint32_t frames) // the mixer's (spu2.cpp)
             g_at = (g_at + 1) % (g_murmur.size() / 2);
         }
         if (g_knock < g_gavel.size() / 2)
-            l += float(g_gavel[g_knock * 2]) * 0.55f, r += float(g_gavel[g_knock * 2 + 1]) * 0.55f, g_knock++;
+            l += float(g_gavel[g_knock * 2]) * 0.65f, r += float(g_gavel[g_knock * 2 + 1]) * 0.65f, g_knock++;
         out[i * 2] = int16_t(std::clamp(l, -32000.0f, 32000.0f)), out[i * 2 + 1] = int16_t(std::clamp(r, -32000.0f, 32000.0f));
     }
 }
