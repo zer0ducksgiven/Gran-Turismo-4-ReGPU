@@ -136,10 +136,19 @@ static int choose(Car *c)
     }
 }
 
-static void fire(Car *c, int light)
+/* How many of all the backfires there could be are let through, GT4's own among them, by size (the user's wish: the small
+ * ones often, the big loud ones rarely). */
+static int let(Car *c, int kind)
+{
+    static const float share[kKinds + 1] = { /* pop */ 0.4f, /* crackle */ 0.4f, /* fireball */ 0.25f, /* spear */ 0.4f,
+        /* anti-lag */ 0.25f, /* rotary */ 0.25f, /* flash */ 0.25f, /* blue */ 0.4f, /* six */ 0.25f, /* lick */ 0.6f };
+    return gt4_envint("GT4_BACKFIRE_EVERY") > 0 || chance(c, share[kind]);
+}
+
+static void fire(Car *c, int kind)
 {
     const float own = 0.85f + 0.3f * (float)(c->trait & 255) / 255; /* this car's size */
-    const int hue = c->trait >> 8 & 3, kind = light ? kLick : choose(c);              /* and its leaning to a colour */
+    const int hue = c->trait >> 8 & 3;                                    /* and its leaning to a colour */
     float t = 0;
     int i, n, p;
     c->count = 0, c->age = 0, c->hits = c->heard = 0;
@@ -344,10 +353,11 @@ static int react(Car *c, char *source, char *engine, float dt)
 
     if (!c->pending || (c->wait -= dt) > 0 || c->rest > 0) return 0;
     {
-        const int loud = c->pending == 1;
+        const int loud = c->pending == 1, kind = c->light ? kLick : choose(c);
+        if (!let(c, kind)) return c->pending = 0;
         if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: own car %d, light %d sound %d why %d gear %d revs %d%% speed %d strength %d%%", *(u8 *)(source + 0x544), c->light, loud, c->why, gear, (int)(revs * 100), (int)(speed * 3.6f), (int)(s * 100));
         c->pending = 0, c->rest = 0.22f;
-        fire(c, c->light);
+        fire(c, kind);
         return loud;
     }
 }
@@ -362,9 +372,6 @@ int gt4_backfire_due(char *emitter, float dt)
     c->since = 0;
     return 1;
 }
-
-/* How many of all the backfires there could be are let through, GT4's own among them (the user's wish: far fewer). */
-#define kOften 0.25f
 
 /* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp): 1 one GT4 has no sound for,
  * -1 GT4's own start is left out, flame and sound */
@@ -397,7 +404,7 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
             s64 info[8];
             const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
             c->race = race, c->tuned = tuned;
-            c->often = kOften * (tuned || gt4_envint("GT4_BACKFIRE_TUNED") > 0 ? 1 : 0.7f); /* a car as sold: a little less often */
+            c->often = tuned || gt4_envint("GT4_BACKFIRE_TUNED") > 0 ? 1 : 0.7f; /* a car as sold: a little less often */
             if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: car %d, %d engine parts, often %d%%", *(u8 *)(source + 0x544), tuned, (int)(c->often * 100));
             c->id = id, c->source = (s32)(long)source;
             c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
@@ -405,10 +412,11 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
             c->gear = -1, c->pending = 0, c->rest = c->coast = c->held = 0;
         }
         c->strength = strength_of(engine, c->race);
-        if (started && gt4_envint("GT4_BACKFIRE_EVERY") <= 0 && !chance(c, kOften)) return -1;
         if (started) { /* GT4's own time, a gear change at full throttle: its flame, now and then a light one */
+            const int kind = chance(c, light_share(c) * 0.6f) ? kLick : choose(c);
+            if (!let(c, kind)) return -1;
             if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
-            fire(c, chance(c, light_share(c) * 0.6f)), c->rest = 0.25f, c->pending = 0;
+            fire(c, kind), c->rest = 0.25f, c->pending = 0;
             return 0;
         }
         return react(c, source, engine, dt);
