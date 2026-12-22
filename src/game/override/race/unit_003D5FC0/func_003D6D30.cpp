@@ -29,7 +29,7 @@ struct Emitter {
 extern "C" float func_003F33A8(void *source, int *out);
 extern "C" float func_003D6D18(Emitter *self); /* random float from self->seed */
 
-extern "C" void gt4_backfire_step(char *emitter, float dt, int started, float level); /* GT4 port: Z-tune's flames (src/game/runtime/backfire.c) */
+extern "C" int gt4_backfire_step(char *emitter, float dt, int started, float level); /* GT4 port: Z-tune's flames (src/game/runtime/backfire.c) */
 
 extern "C" int gt4_backfire_due(char *emitter, float dt);
 
@@ -75,5 +75,6 @@ extern "C" void func_003D6D30(Emitter *self, float dt)
             self->spawned = 1;
         }
     }
-    gt4_backfire_step((char *)self, dt, trigger && busy < 4, level);
+    if (gt4_backfire_step((char *)self, dt, trigger && busy < 4, level))
+        self->spawned = 1; /* one GT4 has no flame for: its sound */
 }

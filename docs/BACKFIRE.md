@@ -1,7 +1,7 @@
 # Exhaust flames (Z-tune: "New exhaust flames", feature `backfires`)
 
 GT4 shows one small flame model for 0.1 to 0.2 s at each exhaust pipe. With the feature on, each backfire is a burst of its
-own, of a kind that suits the car. When a car backfires, how often, and the sound are GT4's own, unchanged. Off: GT4's flame.
+own, of a kind that suits the car. The sound is GT4's own; when a car backfires is GT4's own plus the times below. Off: GT4's flame.
 
 | Kind (`GT4_BACKFIRE_KIND`) | Cars | Look |
 |---|---|---|
@@ -30,3 +30,13 @@ pipe on a road car and 0.9 m on a race car, at any speed. The flames light the r
 
 Tests: `GT4_BACKFIRE_EVERY=ms` makes every car backfire that often (GT4's own flame too, with the feature off), `GT4_BACKFIRE_KIND=1..9` forces a
 kind, 10 shows each in turn, `GT4_CAMERA_ON=n` starts a race on the n-th camera of cameras.ini.
+
+## When
+
+GT4 backfires only on a gear change at full throttle, and only above a power limit. With the feature on, `react()` in
+`src/game/runtime/backfire.c` adds: changes down, lifting off at high revs, pops while the car slows on the engine (no
+sound), revving at a standstill (blips and held revs), and light ones on changes up for cars too weak for GT4's own. How often
+goes by the engine's power, 0 at 90 PS to 1 at 500 (a little more for a turbo or a race car); the power is caught in
+`func_003F3278`. Weaker engines make more of the small blue licks (90% of theirs, 30% of the strongest's), and about a third
+of the flashes among the red ones burn blue. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
+4 standing blip, 5 standing held, 6 light change up).

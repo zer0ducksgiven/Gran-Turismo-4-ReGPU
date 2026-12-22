@@ -13,6 +13,7 @@ typedef unsigned int u32;
 typedef long long s64;
 typedef unsigned long long u64;
 
+void gt4_dbg(const char *, ...);
 int gt4_envint(const char *name);
 int gt4_backfire_kind(const char *label, const char *layout, int race, int turbo, int level, unsigned *seed); /* src/hal/backfire.cpp */
 
@@ -46,7 +47,7 @@ extern char g_bf_state[] __asm__("_D_00682F98"); /* the race cars' state table: 
 
 static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
 
-enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds };
+enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds, kLick = kKinds };
 enum { BALL, JET, FLASH, SMOKE, SPARK };
 enum { WARM, COOL, LILAC };
 enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8 };
@@ -64,6 +65,9 @@ typedef struct {
     int moved, turn, race;
     u32 trait, rng;
     float since;
+    /* when it backfires beyond GT4's own times (react) */
+    s32 gear, pending, light, why; /* pending: 1 with the sound, 2 without */
+    float pedal, wait, rest, coast, next, held, lift, strength;
     Burst b[kBursts];
 } Car;
 static Car cars[kCars];
@@ -127,10 +131,10 @@ static int choose(Car *c)
     }
 }
 
-static void fire(Car *c)
+static void fire(Car *c, int light)
 {
     const float own = 0.85f + 0.3f * (float)(c->trait & 255) / 255; /* this car's size */
-    const int hue = c->trait >> 8 & 3, kind = choose(c);              /* and its leaning to a colour */
+    const int hue = c->trait >> 8 & 3, kind = light ? kLick : choose(c);              /* and its leaning to a colour */
     float t = 0;
     int i, n, p;
     c->count = 0, c->age = 0;
@@ -144,6 +148,14 @@ static void fire(Car *c)
             add(c, BALL, WARM, p, t + 0.012f, rnd(c, 0.07f, 0.12f), 0.28f, 0.07f, 0.2f, i ? 0.6f : 0.9f);
         }
         if (chance(c, 0.4f)) add(c, SMOKE, 0, kAll, 0.05f, 0.45f, 0.35f, 0.1f, 0.34f, 0.16f);
+        break;
+    case kLick: /* a weak or a slowing engine's: small, faint and blue */
+        for (i = 0, n = (int)rnd(c, 1, 3.6f); i < n; i++, t += rnd(c, 0.05f, 0.12f)) {
+            p = n > 1 ? (int)rnd(c, 0, 3.99f) : kAll;
+            add(c, FLASH, chance(c, 0.3f) ? LILAC : COOL, p, t, 0.05f, 0.05f, 0.06f, 0.12f, 0.8f);
+            if (chance(c, 0.5f)) add(c, JET, COOL, p, t, rnd(c, 0.05f, 0.07f), 0, 0.06f, rnd(c, 0.2f, 0.32f), 0.85f);
+            else add(c, BALL, COOL, p, t, rnd(c, 0.05f, 0.08f), 0.15f, 0.05f, rnd(c, 0.11f, 0.16f), 0.8f);
+        }
         break;
     case kCrackle:
         for (i = 0, n = (int)rnd(c, 3, 6.99f); i < n; i++, t += rnd(c, 0.04f, 0.1f)) {
@@ -213,6 +225,94 @@ static void fire(Car *c)
         }
         break;
     }
+    /* among the red ones, some burn blue */
+    if (kind != kRotary && kind != kLick) {
+        float at = -1;
+        int blue = 0;
+        for (i = 0; i < c->count; i++) {
+            Burst *b = &c->b[i];
+            if (b->type == SMOKE || b->type == SPARK) continue;
+            if (b->start != at) at = b->start, blue = chance(c, 0.33f);
+            if (!blue || b->palette != WARM) continue;
+            b->palette = b->type == FLASH && hue == 0 ? LILAC : COOL;
+            b->r0 *= 0.8f, b->r1 *= 0.8f, b->bright *= 0.9f;
+        }
+    }
+}
+
+/* ---- when. GT4 lets a car backfire only on a gear change at full throttle, and only a strong one. The rest is here: on a
+ * change down, on lifting off at high revs and while the car then slows on the engine, and on the revs at a standstill. How
+ * often goes by the engine's power (c->strength: 0 at 90 PS, 1 at 500); weak engines and slowing make light blue licks. */
+static struct { char *engine; float ps; } powers[96];
+
+void gt4_backfire_power(char *engine, float ps) /* (src/game/override/race/unit_003F1660/func_003F3278.cpp) */
+{
+    static int next;
+    int i;
+    for (i = 0; i < 96 && powers[i].engine != engine; i++) {}
+    if (i == 96) i = next, next = (next + 1) % 96;
+    powers[i].engine = engine, powers[i].ps = ps;
+}
+static float strength_of(char *engine, int race)
+{
+    float ps = 150, s;
+    int i;
+    for (i = 0; i < 96; i++)
+        if (powers[i].engine == engine) { ps = powers[i].ps; break; }
+    s = (ps - 90) / 410 + (*(float *)(engine + 0x230) > 0 ? 0.08f : 0) + (race ? 0.1f : 0);
+    return s < 0 ? 0 : s > 1 ? 1 : s;
+}
+static float light_share(Car *c) { return 0.9f - 0.6f * c->strength; } /* how many are light ones */
+
+static int react(Car *c, char *source, char *engine, float dt)
+{
+    char *d = source + 0x104;                                       /* the drive's state: */
+    const int gear = *(u8 *)(d + 0x520), was = c->gear;             /* 0: out of gear */
+    const float pedal = *(float *)(d + 0x488), before = c->pedal;
+    const float limit = *(unsigned short *)(engine + 0x200) * 0.10472f;
+    const float revs = limit > 0 ? *(float *)(d + 0x4FC) / limit : 0; /* of the most it turns */
+    const float speed = root(c->vel[0] * c->vel[0] + c->vel[1] * c->vel[1] + c->vel[2] * c->vel[2]), s = c->strength;
+    const int still = speed < 2.5f;
+    c->gear = gear, c->pedal = pedal;
+    if (dt <= 0) return 0;
+    if (c->rest > 0) c->rest -= dt;
+    if (c->lift > 0) c->lift -= dt;
+    if (was < 0) return 0;
+
+    if (gear && was && gear < was && speed > 6 && revs > 0.4f && chance(c, 0.04f + 0.84f * s)) /* down a gear */
+        c->why = 1, c->pending = 1, c->light = chance(c, light_share(c)), c->wait = rnd(c, 0.03f, 0.12f);
+    if (was && gear > was && pedal > 0.8f && revs > 0.6f && *(float *)(engine + 0x10DC) < 0.25f && chance(c, 0.02f + 0.9f * s))
+        c->why = 6, c->pending = 1, c->light = 1, c->wait = rnd(c, 0.02f, 0.06f); /* up a gear, too weak for GT4's own: a light one */
+    if (before > 0.5f && pedal <= 0.5f && revs > (still ? 0.45f : 0.6f) && c->lift <= 0) { /* off the throttle */
+        if (chance(c, still ? 0.06f + 0.88f * s : 0.03f + 0.52f * s))
+            c->why = still ? 4 : 2, c->pending = 1, c->light = chance(c, still ? light_share(c) * 0.7f : light_share(c)), c->wait = rnd(c, 0.04f, 0.15f);
+        c->lift = still ? 0.3f : 1.5f; /* (no more often: a computer driver dabs at the pedal) */
+        c->coast = still ? 0.9f : 1.6f, c->next = rnd(c, 0.3f, 0.7f);
+    }
+    if (c->coast > 0) { /* and the pops as the revs fall */
+        c->coast -= dt, c->next -= dt;
+        if (pedal > 0.5f || revs < 0.35f) c->coast = 0;
+        else if (c->next <= 0) {
+            c->next = rnd(c, 0.25f, 0.65f);
+            if (!c->pending && chance(c, 0.02f + 0.6f * s)) c->why = still ? 4 : 3, c->pending = 2, c->light = 1, c->wait = 0;
+        }
+    }
+    if (still && pedal > 0.8f && revs > 0.88f) { /* held on the revs at a standstill */
+        c->held += dt;
+        if (c->held > 0.35f) {
+            c->held = 0.35f - rnd(c, 0.2f, 0.55f);
+            if (!c->pending && chance(c, 0.04f + 0.8f * s)) c->why = 5, c->pending = 1, c->light = chance(c, light_share(c) * 0.8f), c->wait = 0;
+        }
+    } else c->held = 0;
+
+    if (!c->pending || (c->wait -= dt) > 0 || c->rest > 0) return 0;
+    {
+        const int loud = c->pending == 1;
+        if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire: own car %d, light %d sound %d why %d gear %d revs %d%% speed %d strength %d%%", *(u8 *)(source + 0x544), c->light, loud, c->why, gear, (int)(revs * 100), (int)(speed * 3.6f), (int)(s * 100));
+        c->pending = 0, c->rest = 0.22f;
+        fire(c, c->light);
+        return loud;
+    }
 }
 
 /* a test switch, for GT4's own flame too: GT4_BACKFIRE_EVERY=ms, a backfire that often */
@@ -227,13 +327,13 @@ int gt4_backfire_due(char *emitter, float dt)
 }
 
 /* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp) */
-void gt4_backfire_step(char *emitter, float dt, int started, float level)
+int gt4_backfire_step(char *emitter, float dt, int started, float level)
 {
     char *car = emitter - 0x2890, *source = *(char **)(emitter + 4);
     float p[8];
     Car *c;
     int i;
-    if (!on() || *(char **)emitter != g_bf_state || !(c = find(emitter, 1))) return;
+    if (!on() || *(char **)emitter != g_bf_state || !(c = find(emitter, 1))) return 0;
     { static int asked; if (!asked) asked = 1, gt4_backfire_prepare(); }
     c->dt = dt, c->age += dt;
     { /* the car's speed through the world, from where it is */
@@ -245,12 +345,12 @@ void gt4_backfire_step(char *emitter, float dt, int started, float level)
         }
         c->moved = 1;
     }
-    if (!started) return;
+    level = *(float *)(*(char **)(source + 0x10) + 0x10DC); /* (func_003F3278's, which GT4 hands over only on a gear change) */
+    if (level < 0.25f) level = gt4_envint("GT4_BACKFIRE_EVERY") > 0 ? 0.75f : 0.25f; /* (a forced one: as strong as they get) */
+    c->level = level;
     {
         const s64 id = *(s64 *)(car + 0x20); /* (the car's set-up in use, which starts with its row) */
         char *engine = *(char **)(source + 0x10);
-        if (level < 0.25f) level = gt4_envint("GT4_BACKFIRE_EVERY") > 0 ? 0.75f : 0.25f; /* (a forced one: as strong as they get) */
-        c->level = level;
         if (c->kind < 0 || c->id != id || c->source != (s32)(long)source) {
             s64 info[8];
             const int race = func_00448820(id, info) && ((u8 *)info)[0x11] == 1;
@@ -258,8 +358,15 @@ void gt4_backfire_step(char *emitter, float dt, int started, float level)
             c->id = id, c->source = (s32)(long)source;
             c->kind = gt4_backfire_kind(func_00443E60(g_bf_database, id), func_00446138(car + 0x20), race,
                                         *(float *)(engine + 0x230) > 0, (int)(level * 100), &c->trait);
+            c->gear = -1, c->pending = 0, c->rest = c->coast = c->held = 0;
         }
-        fire(c);
+        c->strength = strength_of(engine, c->race);
+        if (started) { /* GT4's own time, a gear change at full throttle: its flame, now and then a light one */
+            if (gt4_envint("GT4_BACKFIRE_LOG")) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
+            fire(c, chance(c, light_share(c) * 0.6f)), c->rest = 0.25f, c->pending = 0;
+            return 0;
+        }
+        return react(c, source, engine, dt);
     }
 }
 
