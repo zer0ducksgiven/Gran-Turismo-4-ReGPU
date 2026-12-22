@@ -12,6 +12,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
+#include "hal/vspec_features.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/packed_args.h"
@@ -566,11 +567,11 @@ extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
     return int(GetSettings().gridCars);
 }
 
-// Car damage (src/game/include/damage.h): bit 0 = on (gt4.ini car_damage: off, visual or full; GT4_DAMAGE=0/1/2 for test runs), bit 1 = log each
-// hit (GT4_DAMAGE_LOG=1), bit 9 = it acts on driving (full).
+// Car damage (src/game/include/damage.h): bit 0 = on (Z-tune's car_damage; GT4_DAMAGE=0/1/2 for test runs), bit 1 = log each
+// hit (GT4_DAMAGE_LOG=1), bit 9 = it acts on driving (gt4.ini damage_driving).
 extern "C" int GT4_GAME_ABI gt4_damage_host(void)
 {
-    static const int mode = getenv("GT4_DAMAGE") ? atoi(getenv("GT4_DAMAGE")) : int(GetSettings().carDamage);
+    static const int mode = getenv("GT4_DAMAGE") ? atoi(getenv("GT4_DAMAGE")) : !hal::VspecFeature("car_damage") ? 0 : GetSettings().damageDriving ? 2 : 1;
     static const int flags = (mode ? 1 : 0)
                            | (getenv("GT4_DAMAGE_LOG") && atoi(getenv("GT4_DAMAGE_LOG")) != 0 ? 2 : 0)
                            | (getenv("GT4_DAMAGE_DUMP") && atoi(getenv("GT4_DAMAGE_DUMP")) != 0 ? 4 : 0)

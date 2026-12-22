@@ -76,6 +76,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     // on track
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },
     { "backfire_sounds", "On track", "New backfire sounds", "A bang for every flash of the new exhaust flames, and a different one for each kind of car." },
+    { "car_damage", "On track", "Car damage", "Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee." },
 };
 
 namespace hal

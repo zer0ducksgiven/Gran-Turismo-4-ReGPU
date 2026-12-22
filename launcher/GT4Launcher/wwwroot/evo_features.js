@@ -60,4 +60,5 @@ const EVO_FEATURES = [
   {"key": "champ", "group": "New races", "name": "Championship Builder", "about": "Make your own championships."},
   {"key": "backfires", "group": "On track", "name": "New exhaust flames", "about": "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs."},
   {"key": "backfire_sounds", "group": "On track", "name": "New backfire sounds", "about": "A bang for every flash of the new exhaust flames, and a different one for each kind of car."},
+  {"key": "car_damage", "group": "On track", "name": "Car damage", "about": "Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee."},
 ]

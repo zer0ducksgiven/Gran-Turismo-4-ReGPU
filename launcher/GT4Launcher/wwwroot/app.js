@@ -227,7 +227,6 @@ function render() {
   const laps = o.lapMultipliers.includes(set.lapMultiplier) ? o.lapMultipliers : [...o.lapMultipliers, set.lapMultiplier].sort((x, y) => x - y) // one set by hand
   fill($("lapMultiplier"), laps.map((m) => ({ value: m, name: m === 1 ? "1x (GT4's own laps)" : m + "x" })), set.lapMultiplier)
   fill($("startType"), o.startTypes, set.startType)
-  fill($("carDamage"), o.carDamage, set.carDamage)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
@@ -389,7 +388,6 @@ $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) c
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("lapMultiplier").onchange = (e) => change({ lapMultiplier: +e.target.value })
 $("startType").onchange = (e) => change({ startType: e.target.value })
-$("carDamage").onchange = (e) => change({ carDamage: e.target.value })
 $("drivingAids").onchange = (e) => change({ drivingAids: e.target.value })
 $("stickDeadzones").onclick = () => {
   const s = state.settings, v = s.stickDeadzoneLeft >= 0 || s.stickDeadzoneRight >= 0 ? -1 : stickDeadzoneStart
@@ -430,6 +428,21 @@ function evoRow(f, full) {
   row.append(text, sw)
   return row
 }
+// Car damage's own option, below it: off unless it is turned on here (All on leaves it alone)
+function damageDrivingRow(full) {
+  const row = el("div", "toggle-row evo-row")
+  const about = "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races."
+  row.dataset.tip = about
+  const text = el("div")
+  text.append(el("div", "toggle-title", "Damage affects driving"))
+  if (full) text.append(el("div", "toggle-sub", about))
+  const sw = el("button", "switch")
+  sw.setAttribute("role", "switch")
+  sw.dataset.damageDriving = ""
+  sw.onclick = () => change({ damageDriving: !state.settings.damageDriving })
+  row.append(text, sw)
+  return row
+}
 // the groups, each with its own On and Off
 function evoGroups(box, full) {
   if (box.childElementCount) return
@@ -449,7 +462,10 @@ function evoGroups(box, full) {
       head.append(b)
     }
     const rows = el("div", full ? "evo-rows" : "evo-rows two")
-    for (const f of keys) rows.append(evoRow(f, full))
+    for (const f of keys) {
+      rows.append(evoRow(f, full))
+      if (f.key === "car_damage") rows.append(damageDrivingRow(full))
+    }
     sec.append(head, rows)
     box.append(sec)
   }
@@ -464,6 +480,11 @@ function renderEvo(set) {
   for (const sw of document.querySelectorAll("[data-evo]")) {
     sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
     sw.disabled = !set.vspec
+  }
+  for (const sw of document.querySelectorAll("[data-damage-driving]")) {
+    const damage = set.vspec && !off.has("car_damage")
+    sw.classList.toggle("on", damage && set.damageDriving)
+    sw.disabled = !damage
   }
   $("evo-features-off").hidden = set.vspec
   $("evo-pop-off").hidden = set.vspec
