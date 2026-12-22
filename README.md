@@ -7,7 +7,7 @@ renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes 
 overhaul of GT Mode.
 
 **Latest release: [0.9.10 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.10-beta)**
-(22 December 2026), with car damage and trade-ins in Z-tune. [Install it](#installing), see
+(22 December 2026), a small update after 0.9.9's car damage and trade-ins. [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
@@ -352,9 +352,8 @@ their order. Use the launcher to replace the preset's values together in a fully
 ### Launcher
 
 - Graphics, enhancement, wheel and game settings in one place.
-- **Fallbacks** (Graphics tab): the game is a 64-bit program from 0.8.0, with a new renderer. If either gives you
-  trouble on your PC, **32-bit game** starts the 32-bit build the earlier releases had (`gt4pc-x86.exe`, installed
-  beside `gt4pc.exe`, with the same settings, saves and mods), and **Older renderer** draws races the way 0.7.3 did.
+- **Older renderer** (Graphics tab): a fallback that draws races the way 0.7.3 did, if the new renderer gives you
+  trouble on your PC.
 - **Memory cards** (Saves tab): any number of cards, with backups, export, and copying a save from card to card.
   It imports PCSX2 memory cards and `.psu` saves, so a save from PCSX2 or a real PS2 carries on here.
 - **Cheats** (Saves tab): infinite money, all licenses complete and everything unlocked in Arcade, switched on for
@@ -385,7 +384,6 @@ Your numbers will differ; they show what costs what.
 |---|---|
 | Tsukuba, 1920x1080 native, uncapped, 64-bit, by grid size | 6 cars 659 fps, 16 cars 604, 24 cars 593, 32 cars 380-480 |
 | New renderer against the old one, Hong Kong | about 1.6 times the frame rate |
-| 64-bit game against 32-bit, same uncapped race | 200-213 fps against 196-197 |
 | Graphics memory, 16 cars at 6x render scale | 5.2 GB (12.2 GB before 0.8.0's fix), 103 fps |
 | GTX 970 (4 GB), a race | 90 fps at 3x (1.75 GB), 72 fps at 4x (2.35 GB) |
 | Car detail Ultra, 16 cars | about 25% slower than High; High costs nothing measurable |
@@ -401,23 +399,18 @@ What limits it:
   second after a minute, lower the internal resolution.
 - Compare settings back to back: busy background programs and Windows' core sharing can move the frame rate by 30%.
 
-## Gran Turismo 4 Spec II (legacy)
+## Gran Turismo 4 Spec II
 
-The launcher's **Spec II** tab runs Gran Turismo 4 Spec II as a second
-game beside GT4, with the same graphics, wheel and PC controls, 360 Hz physics and uncapped races. Spec II is a
-fan mod of the GT4 Online Public Beta. The tab is legacy and no longer supported: Z-tune replaces it
-(hidden unless Settings > Legacy shows it), and many of the port's newer features aren't in it.
+**The port doesn't run the Spec II mod.** Releases up to 0.9.9 had an old, separate Spec II game beside GT4. It was no
+longer supported, and it is gone from 0.9.10 on: [Z-tune](#z-tune) replaces it. If the launcher has already installed it
+for you, it stays on your PC, under Settings > Legacy.
+
+If you have your own Spec II 1.10 disc image, Z-tune can still
+[add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
 
 **Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
 wrong, please send a report from the launcher's Report tab or open an
 [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves tab).
-
-Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the disc image: you need
-your own **Spec II 1.10** disc image (the GT4 Online Public Beta, NTSC-U SCUS-97436, already patched with Spec II
-1.10). Choose it on the Z-tune tab, under Spec II content, then **Play Spec II**. Spec II keeps its saves on its own
-memory card.
-
-Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, races, and saving and loading.
 
 ## Known issues
 
@@ -433,8 +426,6 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
   - You hear the engines of the eight loudest cars around you.
   - Saved replays keep the first eight cars; pit crews and B-spec show the first six.
   - Saving partway through a championship and continuing later hasn't been tested with more than six cars.
-- **Spec II:** only version 1.10 (Full) runs, as a 32-bit game with the older renderer. Championships, endurance
-  races and the online-only pages are not yet tested.
 - **Triple screens and VR** haven't been tried on real triple-screen or headset hardware yet.
 - **Linux** has only run under Wine in WSL2 on a software Vulkan driver, not yet on a real Linux graphics driver.
 - **GT Mode:** long championships and endurance races haven't been played through yet.
@@ -478,8 +469,8 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
 ## How it works
 
 - **Game code:** gt4-decomp's C and C++ (`src/game`, imported at the revision in
-  [src/game/decomp.lock](src/game/decomp.lock)), compiled with clang-cl for 64-bit Windows, with the 32-bit build
-  of the same code beside it as a fallback ([docs/X64.md](docs/X64.md)). Functions the decomp
+  [src/game/decomp.lock](src/game/decomp.lock)), compiled with clang-cl for 64-bit Windows
+  ([docs/X64.md](docs/X64.md)). Functions the decomp
   doesn't have in C yet are recompiled from the PS2 code. Where the PS2
   and the PC disagree (calling conventions, float maths, 64-bit values) the fix is a per-function override in
   `src/game/override`; checkers in `tools/check_*.py` find each class of mismatch.
@@ -488,11 +479,8 @@ Arcade races work, and in GT Mode the dealers, GT Auto, Home, licence tests, rac
 - **Graphics:** the Graphics Synthesizer is replaced by a Direct3D 12 renderer; the VU1 microcode the game
   uploads is translated to native code (`tools/vu1_translate.py`).
 - **Sound:** the SPU2 is reimplemented natively and mixed through WASAPI.
-- **Spec II:** there is no decompilation of the beta, so `gt4pc-specii.exe` is a static recompilation of it on the
-  same native hardware layer ([docs/SPEC-II-STAGE2.md](docs/SPEC-II-STAGE2.md)). Spec II's own code is read from
-  your disc and interpreted while it runs.
 - **Launcher:** `launcher/` is the settings and update app (C#, .NET 10, Photino/WebView2): resolution,
-  display mode, image quality, the disc image, wheels, memory cards and backups, Spec II, and updates from this
+  display mode, image quality, the disc image, wheels, memory cards and backups, and updates from this
   repository's releases.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full design.
@@ -526,7 +514,7 @@ installer downloads if it is missing.
 
 Updates: the launcher's Updates tab checks this repository's releases and installs the newest
 `GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and
-uninstalling leaves them too. The Spec II tab downloads Spec II's game (`GT4-SpecII-<version>.zip`) itself. Problems: the launcher's Report tab sends a bug report with your `gt4.log`
+uninstalling leaves them too. Problems: the launcher's Report tab sends a bug report with your `gt4.log`
 (your Windows user and PC names are removed first).
 
 Releases are built with `installer\build-release.ps1` (Inno Setup 6): it stages the port's own files only.
@@ -545,9 +533,7 @@ Python 3. The launcher needs the .NET 10 SDK.
    ```bat
    build64.cmd Release
    ```
-   GAME-BUILD.md covers the game library steps (`tools/port_import.py`, `port_build.py`, `port_link.py`). The
-   32-bit build is the same steps in a second checkout with `GT4_ARCH=x86` set and `build.cmd`
-   ([docs/X64.md](docs/X64.md)); a release packs both (`installer\build-release.ps1 -Exe32 <its gt4pc.exe>`).
+   GAME-BUILD.md covers the game library steps (`tools/port_import.py`, `port_build.py`, `port_link.py`). 
 3. Build the launcher:
    ```bat
    dotnet build -c Release launcher\GT4Launcher
@@ -720,7 +706,7 @@ before starting the game, and set it up on the launcher's Wheel tab. F9 saves th
 
 A beta since 0.8.0: `GT4-ReGPU-Linux-<version>.tar.gz` on the release page holds the same 64-bit game, run through
 Proton (or Wine), and the launcher built for Linux. `README-LINUX.md` inside says what it needs and what is Windows
-only (the 32-bit fallback, HDR, ray-traced shadows, VR, triple screens, Spec II, Discord status). It has run menus and
+only (HDR, ray-traced shadows, VR, triple screens, Discord status). It has run menus and
 races under Wine with VKD3D-Proton in WSL2, on a software Vulkan driver; it hasn't been tried on a real Linux graphics
 driver yet. `tools/make_linux.py` builds the package; `tools/wine/setup.sh` and `tools/wine/run.sh` run a build in a
 Wine prefix.

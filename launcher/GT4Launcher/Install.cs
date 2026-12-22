@@ -91,10 +91,7 @@ public sealed class GameSettings
     public bool Clarity { get; set; } = true;
     /// <summary>Graphics, Older renderer: races drawn as up to 0.7.3 (old_renderer; src/host/old_renderer.cpp).</summary>
     public bool OldRenderer { get; set; }
-    /// <summary>Graphics, 32-bit game: start gt4pc-x86.exe, the 32-bit build beside the 64-bit one, instead (game_32bit;
-    /// a fallback, Game.ExeFor).</summary>
-    public bool Game32 { get; set; }
-    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
+    /// <summary>Settings, Legacy (only where it is installed): shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
     public bool LegacySpecII { get; set; }
     /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
     public string LauncherTheme { get; set; } = "system";
@@ -283,7 +280,6 @@ public sealed class GameSettings
                     break;
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
-                case "game_32bit": s.Game32 = Bool(v); break;
                 case "legacy_specii": s.LegacySpecII = Bool(v); break;
                 case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
@@ -406,7 +402,6 @@ public sealed class GameSettings
             ("render_scale", RenderScale <= 0 ? "native" : Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
-            ("game_32bit", B(Game32)),
             ("legacy_specii", B(LegacySpecII)),
             ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
             ("texture_packs", B(TexturePacks)),
@@ -790,10 +785,6 @@ public static class Game
     /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
     public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
 
-    /// <summary>The 32-bit game a 64-bit install keeps beside gt4pc.exe, as a fallback (Graphics, 32-bit game).</summary>
-    public static string Exe32 => Path.Combine(Paths.GameDir, "gt4pc-x86.exe");
-    public static bool Has32 => !Platform.Linux && File.Exists(Exe32) && Is64(Paths.Exe); // (Linux: the 64-bit game only)
-
     /// <summary>A Windows program or DLL built for x64 (its PE header's machine), not x86.</summary>
     public static bool Is64(string file)
     {
@@ -809,26 +800,8 @@ public static class Game
         catch { return false; }
     }
 
-    /// <summary>An OpenXR loader beside <paramref name="exe"/> of its own width (src/host/xr.cpp looks for the same names).</summary>
-    public static bool VrFor(string exe)
-    {
-        var dir = Path.GetDirectoryName(exe)!;
-        var names = Is64(exe) ? new[] { "openxr_loader.dll" } : ["openxr_loader32.dll", "openxr_loader.dll"];
-        return names.Select(n => Path.Combine(dir, n)).Any(f => File.Exists(f) && Is64(f) == Is64(exe));
-    }
-
-    /// <summary>The VR tab works: with the 64-bit game's loader, or the 32-bit game's (a VR run then starts that one).</summary>
-    public static bool VrBuilt => !Platform.Linux && (VrFor(Paths.Exe) || Has32 && VrFor(Exe32)); // (Linux: no OpenXR runtime under Wine)
-
-    /// <summary>The game to start: gt4pc.exe, or the 32-bit gt4pc-x86.exe when the player picked it, or for VR when only
-    /// it has an OpenXR loader.</summary>
-    public static string ExeFor(GameSettings s, string mode)
-    {
-        if (!Has32) return Paths.Exe;
-        if (s.Game32) return Exe32;
-        if (mode == "vr" && !VrFor(Paths.Exe) && VrFor(Exe32)) return Exe32;
-        return Paths.Exe;
-    }
+    /// <summary>The VR tab works: the 64-bit OpenXR loader is beside gt4pc.exe (src/host/xr.cpp).</summary>
+    public static bool VrBuilt => !Platform.Linux && Is64(Path.Combine(Paths.GameDir, "openxr_loader.dll")); // (Linux: no OpenXR runtime under Wine)
 
     static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
     {
@@ -1021,14 +994,12 @@ public static class Game
             env["GT4_RESOLUTION"] = s.ResolutionFor(mode);
             LauncherLog.Note($"launch: {mode} run, {env["GT4_RESOLUTION"]}");
         }
-        var exe = ExeFor(GameSettings.Load(), mode);
-        if (exe != Paths.Exe) LauncherLog.Note($"launch: the 32-bit game ({(GameSettings.Load().Game32 ? "picked on the Graphics page" : "VR: only it has an OpenXR loader")})");
-        await Start(exe, disc, Paths.Log, env: env, fallbacks: exe == Paths.Exe && Has32);
+        await Start(Paths.Exe, disc, Paths.Log, env: env, fallback: true);
     }
 
     /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card
     /// are beside it): gt4pc.exe, or Spec II's gt4pc-specii.exe (SpecII.Launch).</summary>
-    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallbacks = false)
+    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallback = false)
     {
         var name = Path.GetFileName(exe);
         // (Linux: without Microsoft's shader compiler the game starts and draws wrong: ShaderCompiler)
@@ -1075,8 +1046,7 @@ public static class Game
                 0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
                 _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
             };
-            // the 64-bit game is new: point at the fallbacks (Graphics page)
-            if (fallbacks) message += " If it keeps happening, turn on 32-bit game (or Older renderer) on the Graphics page.";
+            if (fallback) message += " If it keeps happening, turn on Older renderer on the Graphics page.";
             throw new InvalidOperationException(message);
         }
     }
