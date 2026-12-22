@@ -531,6 +531,13 @@ struct ReplayCarsTag { /* after the start's: only for a race with Vspec's cars *
     int version; /* of the numbers in vspec_cars.h */
     int check;
 };
+struct ReplayDamageTag { /* after the cars': only for a race whose damage acted on driving */
+    char magic[8];
+    int full;
+    int check;
+};
+static const char replay_damage_magic[8] = {'G', 'T', '4', 'P', 'C', 'D', 'M', 0};
+extern "C" int gt4port_damage_full; /* runtime/damage.c */
 extern "C" void gt4_dbg(const char *, ...);
 static const char replay_cars_magic[8] = {'G', 'T', '4', 'P', 'C', 'V', 'C', 0};
 static const char replay_rate_magic[8] = {'G', 'T', '4', 'P', 'C', 'H', 'Z', 0};
@@ -555,6 +562,11 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
         cars &= c->magic[i] == replay_cars_magic[i];
     replay_has_disc_cars = !(cars && c->check == (c->version ^ 0x5A17C0DE));
     gt4port_start_used = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start == 1 || s->start == 2) ? s->start : 0;
+    const ReplayDamageTag *d = (const ReplayDamageTag *)(replay + 0xF8);
+    same = d->full == 1 && d->check == (1 ^ 0x5A17C0DE);
+    for (int i = 0; i < 8; i++)
+        same &= d->magic[i] == replay_damage_magic[i];
+    gt4port_damage_full = same;
 }
 
 /* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with */
@@ -579,6 +591,13 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
             s->magic[i] = replay_start_magic[i];
         s->start = gt4port_start_used;
         s->check = gt4port_start_used ^ 0x5A17C0DE;
+    }
+    if (gt4port_damage_full) {
+        ReplayDamageTag *d = (ReplayDamageTag *)(replay + 0xF8);
+        for (int i = 0; i < 8; i++)
+            d->magic[i] = replay_damage_magic[i];
+        d->full = 1;
+        d->check = 1 ^ 0x5A17C0DE;
     }
     if (gt4port_replay_div <= 1)
         return;

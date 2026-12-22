@@ -46,12 +46,24 @@ int gt4_damage_sel(void)
     return g_sel;
 }
 
+/* 1: this race's damage acts on driving. Set as each race starts (gt4_damage_begin) and kept in its replay's header, so a
+   replay runs as its race did whatever the option says now (func_0034DB30.cpp). */
+int gt4port_damage_full;
+
+/* a race starts: mayFull, it is a kind where damage may act on driving; a replay has set gt4port_damage_full from its header */
+void gt4_damage_begin(int replay, int mayFull)
+{
+    if (!replay)
+        gt4port_damage_full = mayFull && (gt4_damage_host() & 1) && (gt4_damage_host() & 512);
+    gt4_dbg("damage: %s%s", gt4port_damage_full ? "acts on driving" : (gt4_damage_host() & 1) ? "visual only" : "off", replay ? " (a replay, as its race)" : "");
+}
+
 int gt4_damage_on(void)
 {
     static int on = -1;
     if (on < 0)
         on = (gt4_damage_host() & 1) != 0;
-    return on;
+    return on || gt4port_damage_full;
 }
 
 static int logging(void)
@@ -297,7 +309,7 @@ float gt4_damage_friction(void)
 
 int gt4_damage_physics(void)
 {
-    return gt4_damage_on() && (gt4_damage_host() & 512) != 0;
+    return gt4port_damage_full;
 }
 
 /* how crushed a car is so far, 0..1: its worst zone */
