@@ -400,16 +400,31 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
 ### 5.8 Weather and night (XL)
 
 **Kept from the mod**: the planner (up to 24 rows a race), season and licence odds, endurance fronts, the Christmas and July
-weeks, the Sunday Cup presets, the real-time 24-hour clock, and the grip formulas.
+weeks, the Sunday Cup presets, and the real-time 24-hour clock.
 
-**Grip.** Applied in [func_003535B0](../src/game/override/race/unit_0034E9A0/func_003535B0.cpp), right after the tyre curve
+**The road under a wheel.** GT4 has a wet road and snow of its own (Tsukuba Wet, the snow courses): each is a surface, with its tyre
+curves, its noise and its spray, and the AI knows them. So a wet or white place on the road *is* that surface for the wheel that
+stands on it ([func_00369888](../src/game/override/race/unit_00364818/func_00369888.cpp), `rygar_weather_surface`): asphalt becomes the
+wet asphalt, kerbs and paint the wet ones, all of them snow under a cover. Grass and gravel stay what they are. The course's tyre
+noises for them are loaded with the race ([func_00360348](../src/game/override/race/unit_0034E9A0/func_00360348.cpp)).
+
+**Grip.** A factor on top of that surface's own curves, applied in [func_003535B0](../src/game/override/race/unit_0034E9A0/func_003535B0.cpp), right after the tyre curve
 (`func_00351850`). Retail already scales wheel values at this place for its handicap.
 
-| Surface | Factor (t in race seconds, R and S intensity 0 to 1) |
+| Surface | Factor (R and S: how much rain and snow falls, 0 to 1) |
 |---|---|
-| Wet | 1 - (0.08 + 0.20 R) t / (t + 120) |
-| Snow | 1 - (0.08 + 0.12 S) t / (t + 180) |
-| Ice | 0.70 - 0.25 t / (t + 180) |
+| Wet | 1.10 - 0.18 R: a damp road is better than Tsukuba Wet, a cloudburst worse |
+| Snow | 0.74 - 0.10 S |
+| Ice | 0.50 |
+
+It counts from the start. Braking takes about 1.6 times as long as on a dry road in rain, 1.8 times in a storm, twice on snow.
+(1.3.3's own formulas lose up to 28 % on the *dry* road's curves over minutes; a replay from before keeps them: `way` in the plan.)
+
+**Roofs.** Nothing falls in a tunnel, and its road stays dry. When a race with weather loads, [roofs.h](../src/hal/rygar/roofs.h) makes a map
+of the course from above out of the course as GT4 draws it (its models, placed as its draw programs place them): for each metre,
+how high the topmost thing over it is. Things no more than two metres wide, such as banners and cables, keep no rain off. One map serves
+everything: each drop and flake asks it for its own place, leaning with the wind at the mouth of a tunnel; so do the ground's
+wetness and whiteness, the surface under the wheels, and the sound at the camera. It takes 10 to 70 ms, 200 on the Nurburgring.
 
 **Drawing** is new, for the port's renderer:
 
@@ -417,7 +432,7 @@ weeks, the Sunday Cup presets, the real-time 24-hour clock, and the grip formula
    the lighting pass guesses where the world ends by counting (`PlanSsLight`). Game code around the course, car and sky
    drawing must mark its draws. `GsBatch` already sends a marker along the same path. What shines of itself is drawn after the
    pass, behind the mark: the lamps' flares, and the exhausts' flames (Z-tune's and GT4's), which `func_00452AC8` hands to
-   `gt4_rygar_scene_later` and which light what is around them as a lamp does.
+   `gt4_rygar_scene_later` and which light what is behind their car, not through it.
 2. **Environment state** per frame: time, sun and moon, sky colours, fog, rain, snow, wetness, lamps.
 3. **Relighting.** Course light is baked into vertex colours, so a time of day is a tint by label, plus the sky.
 4. **Passes** in the place the screen-space lighting uses ([sslight.h](../src/host/sslight.h)), which has depth, camera and sun per
@@ -425,7 +440,8 @@ weeks, the Sunday Cup presets, the real-time 24-hour clock, and the grip formula
 5. **Headlights** are spotlights tested against depth, in place of the PS2 light textures and triangle clipping. Automatic
    at dusk and in heavy weather.
 6. **Trackside lights.** The author's 8,318 lights over 70 layouts (up to 452 on one), lit from 18:30 to 06:00: position, colour,
-   strength, reach, direction and cone. They are read from the mod's data into the scene's light list. The nearest are lit per
+   strength, reach, direction and cone. A course that places its floodlights by a template (Beginner Course) has them at each place
+   ([rygar_data.py](../tools/rygar_data.py), `standing`); every lamp is within 2 m of something the course draws. They are read from the mod's data into the scene's light list. The nearest are lit per
    pixel, sorted into screen tiles, and how many depends on weather quality. One layout, `tt_valencia`, is not on the retail disc.
 7. **Lamp posts.** The author's catalogue of 11 kinds (`game/lamps.json`) says where on the disc each model is, so it is cut from the
    player's own courses. No layout has any placed yet; the format is supported so that they can be added as data.
@@ -586,12 +602,18 @@ First visit              After qualifying
   Settings                 Settings
   Exit                     Exit
 
-Start 18:40, cloudy, dry.  Later: rain possible.
+```
+
+```
+Beginner Course                19:00 [moon] [dry road] >> [rain ?]
+Sunday Cup                               Best A-spec Points : 000
 ```
 
 - Tooltip on Qualifying: leaving without a time means starting last. On B-Spec: starts last, without qualifying.
 - The forecast is read from the plan this race will use, and stays the same after Retry.
-- Proposed wording of chance: none, possible, likely, certain. Never minutes or percentages.
+- The weather is on the course's own line: the course on the left, at the right the hour, the sky and the road in icons. Then two
+  arrows and what is to come: rain or snow, with a question mark where it may stay away; a cloud with one where it may stop. Nothing
+  there: nothing else is to come. Never minutes or percentages. A race without weather has GT4's own line.
 
 ### 6.5 In the race
 

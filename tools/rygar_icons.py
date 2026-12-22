@@ -93,9 +93,44 @@ def disqualification():  # a black flag
     return i
 
 
+def maybe(i):  # "?" in the corner: it may, or may not
+    i.disc(48, 48, 15, INK), i.ring(48, 48, 15, w=2.5)
+    i.d.arc(u(42.5, 38.5, 53.5, 49.5), 180, 90, fill=WHITE, width=4 * K)
+    i.line(48, 48, 48, 51, w=4), i.disc(48, 56.5, 2.4)
+    return i
+
+
+def road(kind):  # the road ahead: grey, with puddles and drops, or white
+    i = Icon({"dry": (112, 98, 78, 255), "wet": (40, 86, 130, 255), "snow": (104, 140, 172, 255)}[kind])
+    i.poly(24, 11, 40, 11, 57, 54, 7, 54, fill={"dry": (58, 60, 66, 255), "wet": (26, 34, 48, 255), "snow": WHITE}[kind])
+    line = (120, 142, 162, 255) if kind == "snow" else WHITE
+    for y, h in ((14, 6), (25, 8), (39, 12)):
+        w = 1 + (y - 11) * .045
+        i.poly(32 - w, y, 32 + w, y, 32 + w + h * .04, y + h, 32 - w - h * .04, y + h, fill=line)
+    if kind == "wet":
+        for x, y, r in ((21, 44, 5.5), (43, 31, 4.5), (46, 48, 5)):
+            blue = (150, 208, 255, 255)
+            i.disc(x, y, r, blue), i.poly(x - r * .86, y - r * .5, x, y - r * 2.1, x + r * .86, y - r * .5, fill=blue)
+    elif kind == "snow":
+        for x, y, r in ((19, 45, 6.5), (44, 27, 5.5), (46, 46, 6.5)):
+            for k in range(3):
+                a = k * math.pi / 3 + math.pi / 2
+                i.line(x - r * math.cos(a), y - r * math.sin(a), x + r * math.cos(a), y + r * math.sin(a), w=2.6, fill=(52, 96, 140, 255))
+    return i
+
+
+def later():  # what comes after
+    i = Icon()
+    for x in (14, 32):
+        i.line(x, 14, x + 17, 32, w=8), i.line(x + 17, 32, x, 50, w=8)
+    return i
+
+
 def weather(kind):
+    if kind.endswith("_maybe"):
+        return maybe(weather(kind[:-6]))
     i = Icon({"clear": (58, 128, 190, 255), "clouds": (92, 116, 140, 255), "rain": (40, 86, 130, 255), "storm": (34, 52, 92, 255),
-              "snow": (104, 140, 172, 255), "fog": (112, 122, 130, 255), "night": (24, 32, 66, 255)}[kind])
+              "snow": (104, 140, 172, 255), "fog": (112, 122, 130, 255), "night": (24, 32, 66, 255), "sun_clouds": (58, 128, 190, 255), "night_clouds": (24, 32, 66, 255)}[kind])
     if kind == "clear":
         i.disc(32, 32, 11, (255, 214, 92, 255))
         for k in range(8):
@@ -103,6 +138,10 @@ def weather(kind):
             i.line(32 + 17 * math.cos(a), 32 + 17 * math.sin(a), 32 + 22 * math.cos(a), 32 + 22 * math.sin(a), w=4, fill=(255, 214, 92, 255))
     elif kind == "night":
         i.disc(32, 32, 18, (240, 232, 190, 255)), i.disc(40, 27, 15, (24, 32, 66, 255))
+    elif kind == "sun_clouds":
+        i.disc(42, 21, 10, (255, 214, 92, 255)), cloud(i, 11)
+    elif kind == "night_clouds":
+        i.disc(41, 22, 12, (240, 232, 190, 255)), i.disc(46, 18, 10, (24, 32, 66, 255)), cloud(i, 11, (190, 198, 214, 255))
     elif kind == "clouds":
         cloud(i, 6)
     elif kind == "fog":
@@ -154,7 +193,8 @@ def lock():  # a padlock
 
 
 ICONS = {"qualifying": qualifying, "standing": standing, "rolling": rolling, "penalty": penalty, "dq": disqualification,
-         **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night")}, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock}
+         **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night", "sun_clouds", "night_clouds", "clouds_maybe", "rain_maybe", "snow_maybe")},
+         **{f"road_{k}": (lambda k=k: road(k)) for k in ("dry", "wet", "snow")}, "later": later, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock}
 
 if __name__ == "__main__":
     folder = ROOT / "assets/rygar"

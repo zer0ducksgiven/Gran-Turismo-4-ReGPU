@@ -65,6 +65,24 @@ def wrapped(items, width=150):
     return "\n".join(lines + [line])
 
 
+# The Beginner Course keeps its floodlight once, three times too big and by the origin, and its models' programs put it on ten
+# poles; the notes have the lamps where it is kept. Where they stand (heads x, y, z and the way they look), as src/hal/rygar/roofs.h
+# (DrawnShapes) reads those programs. No other layout's lamps are like that (each is within 2 m of something drawn)
+FLOODLIGHTS = [
+    (-179.19, 7.21, -38.75, 0), (-177.63, 7.21, -38.75, 0), (54.73, 6.43, -73.84, 0), (56.29, 6.43, -73.84, 0), (83.16, 6.77, 83.26, 177.9),
+    (81.60, 6.77, 83.21, 177.9), (-149.96, 6.50, 47.02, 177.9), (-151.52, 6.50, 46.97, 177.9), (-102.32, 9.85, 18.86, -23), (-100.88, 9.85, 19.47, -23),
+    (-99.09, 9.85, -21.86, 177.9), (-100.65, 9.85, -21.92, 177.9), (-1.86, 9.85, -26.67, -179), (-3.42, 9.84, -26.64, -179), (-4.39, 9.85, 15.58, 36.6),
+    (-3.13, 9.85, 14.65, 36.6), (54.57, 9.85, -13.97, 82), (54.79, 9.85, -15.51, 82), (-170.78, 9.85, -1.81, -93.8), (-170.88, 9.85, -0.25, -93.8)]
+
+
+def standing(layout, lights):
+    kept = [l for l in lights if layout not in ("20r60r", "r_20r60r") or max(abs(l["pos"][0]), abs(l["pos"][2])) > 5]
+    if len(kept) == len(lights):
+        return lights
+    like = next(l for l in lights if l not in kept)
+    return kept + [{**like, "pos": [x, y, z], "yaw": yaw, "intensity": 1.2, "radius": 45} for x, y, z, yaw in FLOODLIGHTS]
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -91,7 +109,7 @@ def main():
             runs += inside
         if d.get("lights"):
             first = len(lights)
-            for l in d["lights"]:
+            for l in standing(layout, d["lights"]):
                 on, off = (int(t[:2]) * 60 + int(t[3:]) for t in (l["from"], l["to"]))
                 lights.append((*l["pos"], int(l["colour"][1:], 16), l["intensity"], l["radius"], l["yaw"], l["pitch"], l["cone"], on, off))
             layouts.append((layout, which(vol, files, layout), first, len(lights) - first))

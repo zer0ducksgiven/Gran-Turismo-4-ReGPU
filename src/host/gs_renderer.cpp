@@ -4934,6 +4934,13 @@ bool ReplayOn()
     static const bool on = getenv("GT4_REPLAY") != nullptr;
     return on;
 }
+// GT4_REPLAY_ALL=1: every shown picture is written, numbered by its place in the run (seq_<n>): a whole scripted tour
+// without gaps (pictures are kept while others are written)
+bool ReplayAll()
+{
+    static const bool on = getenv("GT4_REPLAY_ALL") != nullptr;
+    return on;
+}
 
 void SeqCollect()
 {
@@ -7225,7 +7232,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_vrFlatCur = (g_vrFlatCur + 1) % kVrRing;
             }
         }
-        if (ReplayOn() && g_replay.drainAt == g_replay.drainEnd)
+        if (ReplayOn() && (g_replay.drainAt == g_replay.drainEnd || ReplayAll()))
         {
             if (!g_replay.tex)
             {
@@ -7503,29 +7510,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (g_replay.autoDue != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= g_replay.autoDue)
                 autoNow = true;
         }
-        // GT4_REPLAY_ALL=1: every shown picture is written, 512 at a time, numbered by its place in
-        // the run (seq_<n>): a whole scripted tour without gaps
-        static const bool replayAll = getenv("GT4_REPLAY_ALL") != nullptr;
-        if (ReplayOn() && replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && g_replay.count - g_replay.allEnd >= 512)
+        const bool replayAll = ReplayAll();
+        const auto replayTurn = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+            D3D12_RESOURCE_BARRIER bb{};
+            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to };
+            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+        };
+        if (ReplayOn() && replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && g_replay.count > g_replay.allEnd)
         {
             g_replay.drainEnd = g_replay.count;
             g_replay.drainAt = std::max(g_replay.allEnd, g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0);
             if (g_replay.drainAt != g_replay.allEnd)
                 Log("gs renderer: GT4_REPLAY_ALL: pictures %llu to %llu were overwritten before being written", (unsigned long long)g_replay.allEnd, (unsigned long long)g_replay.drainAt);
             g_replay.allEnd = g_replay.count;
-            D3D12_RESOURCE_BARRIER bb{};
-            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
         }
-        else if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
+        else if (ReplayOn() && !replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
         {
             if (autoNow)
                 g_replay.autoDue = {}, g_replay.autoLeft--;
             g_replay.dumps++;
             g_replay.drainEnd = g_replay.count, g_replay.drainAt = g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0;
-            D3D12_RESOURCE_BARRIER bb{};
-            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+            replayTurn(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
             Log("gs renderer: %s: writing the last %llu pictures (GT4_REPLAY) from seq_%d", autoNow ? "GT4_REPLAY_AUTO" : "F9", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt), (g_replay.dumps - 1) * 10000);
         }
         if (g_replay.drainAt != g_replay.drainEnd)
@@ -7536,6 +7541,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 queued = g_seq.ready.size() + g_seq.pending.size();
             }
             const UINT pitch = (kReplayW * 4 + 255) & ~255u;
+            if (replayAll) // (more of them are drawn into it before this lot is out)
+                replayTurn(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
             const uint64_t first = g_replay.drainEnd > kReplaySlots ? g_replay.drainEnd - kReplaySlots : 0;
             for (int k = 0; k < 16 && queued < 96 && g_replay.drainAt != g_replay.drainEnd; k++, queued++)
             {
@@ -7560,11 +7567,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, replayAll ? int(g_replay.drainAt) : int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
                 g_replay.drainAt++;
             }
-            if (g_replay.drainAt == g_replay.drainEnd)
+            if (replayAll)
+                replayTurn(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            else if (g_replay.drainAt == g_replay.drainEnd)
             {
-                D3D12_RESOURCE_BARRIER bb{};
-                bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET };
-                NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+                replayTurn(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Log("gs renderer: F9: the replay pictures are queued; keeping pictures again");
             }
         }

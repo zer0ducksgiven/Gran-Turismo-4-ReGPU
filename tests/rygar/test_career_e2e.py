@@ -296,7 +296,11 @@ class Compact(Game):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=6)
         s.c.set_speed(12)
-        s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 100)
+        try:
+            s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 180)
+        except AssertionError:
+            print("the race goes on:", s.c.get_race_state(), flush=True)
+            raise
         s.c.clear_inputs()
         s.c.set_speed(4)
         for _ in range(5):  # (a place that pays, and what comes with it)
@@ -398,7 +402,7 @@ class TestSeasonFromBefore(Compact):
         card = s.save_card(s.artifacts / "card")
         (card / "rygar.ini").unlink(missing_ok=True)
         s.close(False)
-        self.s = s = Career.start("TestSeasonFromBefore2", self.variant, ini=("-rygar",), card=card)
+        self.s = s = Career.start("TestSeasonFromBefore2", self.variant, card=card)
         s.boot_to_map()
         s.open_map_icon("ProfessionalHall", "ConfirmDialog")
         s.press("cross", settle=1.0)

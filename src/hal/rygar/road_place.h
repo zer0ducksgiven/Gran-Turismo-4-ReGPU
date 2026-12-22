@@ -1,6 +1,7 @@
 #pragma once
 // Where each triangle of a course's collision mesh lies on the lap and what it is, for the weather: its middle, how far round
-// the lap that is (against the line through the checkpoints), whether it is road, and whether a roof covers it. Worked out from
+// the lap that is (against the line through the checkpoints), whether it is road, and whether it is one of the listed roofed
+// stretches (what the first way kept dry; since then roofs.h says). Worked out from
 // the mesh once a course. Adapted from storm-module.py of the PS2 mod "Gran Turismo 4 Rygar Edition", by its author's permission.
 #include <algorithm>
 #include <cmath>
@@ -115,7 +116,7 @@ inline RoadPlaces MakeRoadPlaces(const RoadMesh& m)
         t.along = float(metres / lap);
         for (const RoofedRoad& r : kRoofedRoads)
             if (r.course == out.course && metres >= r.from && metres < r.to)
-                t.roofed = 1;
+                t.roofed = RYGAR_ROOF_LISTED;
     }
     out.lap = float(lap);
     return out;

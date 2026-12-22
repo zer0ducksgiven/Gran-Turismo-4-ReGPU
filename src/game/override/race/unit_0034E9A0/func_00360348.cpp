@@ -17,7 +17,7 @@ struct Obj {
 };
 
 extern "C" Info *CourseData__getRunway(void *);
-extern "C" int gt4_rygar_weather_rains(void); /* port: Rygar Edition: the wet road's bank as well */
+extern "C" int gt4_rygar_weather_noises(void); /* port: Rygar Edition: the wet and the snowy road's as well */
 
 static inline bool is_clear(int masked) { return !__builtin_expect(masked, 0); }
 extern "C" void func_00360348(Obj *o) {
@@ -71,7 +71,6 @@ extern "C" void func_00360348(Obj *o) {
             }
         }
     }
-    if (gt4_rygar_weather_rains()) /* port */
-        flags |= 4;
+    flags |= gt4_rygar_weather_noises(); /* port */
     o->out = flags;
 }

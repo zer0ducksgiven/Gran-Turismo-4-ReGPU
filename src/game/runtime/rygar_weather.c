@@ -23,6 +23,7 @@ typedef unsigned char u8;
 extern char *func_0034C190(void *conductor, int i);
 extern char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *spec);
 extern char *CourseData__getRunway(void *data);
+extern const char *func_004472A0(void *spec); /* the course's name */
 extern void func_0042EFF0(void *calendar, int *year, int *month, int *day); /* the career's date */
 extern char *D_00622F4C;
 extern char D_0088F2C0[]; /* the tyre noises loaded (func_003922B0) */
@@ -52,6 +53,7 @@ static void plan_of(const RygarWeatherSeed *s)
 {
     static const char *const sunday[] = { "", "am_sunday_0001", "am_sunday_0002", "am_sunday_0003" };
     rygar_weather_plan(&w.plan, sunday[s->sunday & 3], s->category, s->seed, s->year, s->month, s->day, s->duration_ms, s->odds * .1f);
+    w.plan.way = s->way;
     rygar_weather_choose(&w.plan, s->time, s->sky);
 }
 static void look(unsigned ms) /* the plan at a moment, and the grip then */
@@ -121,7 +123,7 @@ void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int o
         plan_of(&w.race);
         look(w.racing ? 0 : w.end_ms);
         if (P(conductor, 0xCBD8))
-            w.road = gt4_rygar_weather_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
+            w.road = gt4_rygar_weather_road(func_004472A0(P(P(conductor, 0), 0x70)), CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
     }
     gt4_rygar_weather_picture();
 }
@@ -153,20 +155,20 @@ static int under(void *car, int i, const RygarRoadTriangle **at)
     return rygar_weather_ground(&w.plan, &w.grip, (*at)->along * PART, (*at)->weight * PART, (*at)->white * PART, (*at)->roofed);
 }
 
-/* The tyres' noise. GT4 has a wet road's own (its wet courses' tarmac is another surface: func_003600E8); its bank is loaded with
- * the race's when the weather can bring rain (func_00360348) */
-int gt4_rygar_weather_splash(void *car, int i)
+/* The surface a wheel runs on (func_00369888, each tick): on our wet and white road GT4's own ones. All that a wet or snowy course
+ * has comes with them: the tyres' curves, their noise, the spray */
+int gt4_rygar_weather_surface(void *car, int i, int surface)
 {
     const RygarRoadTriangle *r;
-    return under(car, i, &r) == RYGAR_WET;
+    const int ground = w.on && w.plan.way >= 2 ? under(car, i, &r) : -1;
+    return ground < RYGAR_WET ? surface : rygar_weather_surface(surface, ground);
 }
-int gt4_rygar_weather_rains(void)
+int gt4_rygar_weather_noises(void) /* their banks, loaded with the race's when the weather can bring them (func_00360348's bits) */
 {
-    int i;
+    int i, bits = 0;
     for (i = 0; w.on && i < w.plan.count; i++)
-        if (w.plan.rows[i].wet > 0 || w.plan.rows[i].rain > 0)
-            return 1;
-    return 0;
+        bits |= (w.plan.rows[i].wet > 0 || w.plan.rows[i].rain > 0 ? 4 : 0) | (w.plan.rows[i].cover > 0 ? 8 : 0);
+    return bits;
 }
 
 /* The tyres of a car, right after their curves (func_00351850): along (+0x54) and across (+0x58) */
@@ -224,15 +226,21 @@ int gt4_rygar_weather_state(int what) /* (the automation's) */
     case 13: return w.triangles;
     case 14: return w.plan.lamps;
     case 15: return w.plan.now.ground_mode;
-    case 16: /* the player's wheels on a wet road, and whether its noise is loaded */
+    case 16: /* the player's wheels on a wet road and on a white one, and whether their noises are loaded */
+    case 18:
     {
         char *me = w.on && w.racing && w.conductor ? func_0034C190(w.conductor, 0) : 0;
         int i, n = 0;
         for (i = 0; me && i < 4; i++)
-            n += gt4_rygar_weather_splash(me, i);
+        {
+            const RygarRoadTriangle *r;
+            const int ground = under(me, i, &r);
+            n += what == 16 ? ground == RYGAR_WET : ground >= RYGAR_SNOW;
+        }
         return n;
     }
     case 17: return D_0088F2C0[2];
+    case 19: return D_0088F2C0[3];
     }
     return 0;
 }

@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -13,6 +14,7 @@
 #include <string>
 
 #include "game/include/rygar_rules.h"
+#include "hal/disc_volume.h"
 #include "hal/event_info.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
@@ -136,6 +138,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_seed(const char* label, int year,
     to->month = uint8_t(Env("GT4_RYGAR_MONTH", to->month)), to->day = uint8_t(Env("GT4_RYGAR_DAY", to->day));
     if (to->time || to->sky)
         to->sunday = 0;
+    to->way = uint8_t(Env("GT4_RYGAR_WAY", RYGAR_WEATHER_VERSION));
     to->category = uint8_t(w.category);
 }
 
@@ -159,7 +162,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigne
         rygar::TipDue("night");
 }
 
-extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const void* runway, int mode, unsigned seed, int* triangles)
+extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const char* course, const void* runway, int mode, unsigned seed, int* triangles)
 {
     *triangles = 0;
     rygar::RoadMesh m;
@@ -184,7 +187,23 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const vo
             for (const uint16_t k : v)
                 ground->indices.push_back(k < m.vertexCount ? k : 0u);
         }
-        Log("rygar: weather: course %08x, %.0f m, %d triangles", ground->places.course, ground->places.lap, m.triangleCount);
+        // what it has overhead: from the course as it is drawn
+        std::vector<rygar::roofs::Triangle> low;
+        for (size_t i = 0; i + 2 < ground->indices.size(); i += 3)
+        {
+            rygar::roofs::Triangle t;
+            for (int k = 0; k < 3; k++)
+                memcpy(&t.p[k], &ground->vertices[ground->indices[i + k] * 3], sizeof t.p[k]);
+            low.push_back(t);
+        }
+        const auto from = std::chrono::steady_clock::now();
+        ground->roofs = rygar::MakeRoofMap(hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str()), low);
+        int covered = 0;
+        for (rygar::RoadPlace& p : ground->places.places)
+            if (ground->roofs.Under(p.x, p.y, p.z))
+                p.roofed |= RYGAR_ROOF, covered += p.road;
+        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered,
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
     {
         std::lock_guard guard(g_lock);

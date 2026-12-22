@@ -9,7 +9,7 @@
 #ifndef GT4_RYGAR_WEATHER_H
 #define GT4_RYGAR_WEATHER_H
 
-#define RYGAR_WEATHER_VERSION 1
+#define RYGAR_WEATHER_VERSION 2 /* 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
 #define RW_MAX_ROWS 24
 /* RW_LIGHT: Professional and regional cups without a licence or with B. A raises the odds of rain and snow, IB changes during the
  * race, IA has a little more of both and more weather in a part of the lap only. */
@@ -28,7 +28,8 @@ typedef struct RygarWeatherPlan
     unsigned seed;
     int category, count, year, month, day;
     int lamps;    /* the cars' */
-    int sheltered; /* roofed road keeps dry */
+    int sheltered; /* roofed road keeps dry (since way 2 it always does) */
+    int way;       /* RYGAR_WEATHER_VERSION it is driven by */
     float heavy_rain, heavy_loss; /* the second half of the lap: more rain, and at once less grip */
     RygarWeatherRow rows[RW_MAX_ROWS], now;
 } RygarWeatherPlan;
@@ -414,13 +415,15 @@ typedef struct RygarWeatherSeed
     unsigned char sunday;         /* rygar_weather_sunday */
     unsigned char odds;           /* tenths */
     unsigned char time, sky;      /* RW_TIME_*, RW_SKY_* */
+    unsigned char way;            /* RYGAR_WEATHER_VERSION; 0 the first one's */
 } RygarWeatherSeed;
 /* A triangle of the course's collision mesh, for the ground under a wheel (the host makes them: src/hal/rygar/road_place.h) */
 typedef struct RygarRoadTriangle
 {
     unsigned short along, weight, white; /* in 65536ths: how far round the lap; rygar_weather_region of the ground and of the snow's field */
-    unsigned char road, roofed;
+    unsigned char road, roofed; /* RYGAR_ROOF_* */
 } RygarRoadTriangle;
+enum { RYGAR_ROOF_LISTED = 1, RYGAR_ROOF = 2 }; /* a stretch the first way had written down; under something of the course itself */
 
 /* --- where. along: how far round the lap, 0..1 --- */
 static inline float rw_wrap(float a)
@@ -525,7 +528,9 @@ static inline float rygar_weather_warm(float minute)
                                           : 0;
 }
 
-/* --- grip: what a wheel's tyre curves are multiplied by, along and across --- */
+/* --- grip: what a wheel's tyre curves are multiplied by, along and across ---
+ * GT4 has a wet road and snow of its own (Tsukuba Wet, the snow courses): a surface under the wheel, with its tyre's curves, noise
+ * and spray (rygar_weather_surface). They count from the start; these numbers put them between a damp road and a cloudburst. */
 typedef struct RygarGrip
 {
     float wet, wet_heavy, snow, ice, ice_cover; /* ice_cover: the part of the snow that is ice */
@@ -533,6 +538,15 @@ typedef struct RygarGrip
 static inline void rygar_weather_grip(const RygarWeatherPlan *p, unsigned ms, RygarGrip *g)
 {
     const float t = (float)ms, wet_age = t / (t + 120000), snow_age = t / (t + 180000);
+    if (p->way >= 2)
+    {
+        g->wet = 1.10f - .18f * rw_unit(p->now.rain);
+        g->wet_heavy = p->heavy_rain > 0 ? 1.10f - .18f * rw_unit(p->heavy_rain) : g->wet;
+        g->snow = .74f - .10f * rw_unit(p->now.snow);
+        g->ice = .50f;
+        g->ice_cover = rygar_weather_winter(p->month, p->day) * (.08f + .22f * snow_age);
+        return;
+    }
     g->wet = 1 - (.08f + .20f * rw_unit(p->now.rain)) * wet_age;
     g->wet_heavy = p->heavy_rain > 0 ? 1 - (.08f + .20f * rw_unit(p->heavy_rain)) * wet_age - p->heavy_loss : g->wet;
     g->snow = 1 - (.08f + .12f * rw_unit(p->now.snow)) * snow_age;
@@ -546,14 +560,23 @@ static inline int rygar_weather_road(unsigned surface)
     return surface == 0 || surface == 1 || surface == 7 || surface == 9 || (surface >= 10 && surface <= 12);
 }
 enum { RYGAR_DRY, RYGAR_WET, RYGAR_SNOW, RYGAR_ICE };
+/* The surface GT4 has for it: its wet road, kerbs and paint (as func_003F4E40 makes them of its wet courses' ground), its snow */
+static inline int rygar_weather_surface(int surface, int ground)
+{
+    if (!rygar_weather_road((unsigned)surface) || surface >= 20)
+        return surface;
+    return ground == RYGAR_WET ? (surface == 0 || surface == 7 ? 20 : surface == 9 ? 22 : 21) : ground >= RYGAR_SNOW ? 5 : surface;
+}
 /* What lies at a place. weight and white: rygar_weather_region of the ground (as its mode says) and of the snow's 64 m field */
 static inline int rygar_weather_ground(const RygarWeatherPlan *p, const RygarGrip *g, float along, float weight, float white, int roofed)
 {
     const RygarWeatherRow *r = &p->now;
+    if (p->way >= 2 && roofed & RYGAR_ROOF)
+        return RYGAR_DRY;
     if (r->cover > 0 && white < r->cover)
         return white < r->cover * g->ice_cover ? RYGAR_ICE : RYGAR_SNOW;
     if (r->wet <= 0 && r->rain <= 0)
         return RYGAR_DRY;
-    return weight < rygar_weather_wet_at(r, along) && !(roofed && p->sheltered) ? RYGAR_WET : RYGAR_DRY;
+    return weight < rygar_weather_wet_at(r, along) && !(roofed & RYGAR_ROOF_LISTED && p->sheltered && p->way < 2) ? RYGAR_WET : RYGAR_DRY;
 }
 #endif

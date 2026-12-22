@@ -1,39 +1,42 @@
 #pragma once
-// The weather of a race in one line, for the menu before it: how it starts, and in words how likely rain or snow is after that.
-// Read from the race's own plan, so it says the same after Retry; never minutes or percentages (a race should keep something).
+// The weather of a race in a few icons (icons.h), for the menu before it: the hour it starts at, the sky and the road then, and what may
+// come later. Read from the race's own plan, so it says the same after Retry; never minutes or percentages (a race should keep something).
 #include <algorithm>
 #include <cstdio>
 #include <string>
 
 #include "game/include/rygar_weather.h"
-#include "hal/rygar/texts.h"
 
 namespace hal::rygar
 {
-inline std::string Forecast(RygarWeatherPlan p)
+struct ForecastShown
 {
+    std::string hour, sky, road; // "19:00", and the names of two icons
+    std::string later;           // an icon's name, "" when nothing else is to come; "..._maybe": it may not
+};
+inline ForecastShown Forecast(RygarWeatherPlan p)
+{
+    ForecastShown f;
     if (p.count < 1)
-        return {};
+        return f;
     rygar_weather_at(&p, 0);
     const RygarWeatherRow& now = p.now;
     const int minute = int(now.minute + .5f) % 1440;
+    char hour[8];
+    snprintf(hour, sizeof hour, "%02d:%02d", minute / 60, minute % 60);
+    f.hour = hour;
     const float worst = std::max(now.rain, p.heavy_rain);
-    const char* sky = now.snow > 0 ? "sky.snow" : worst > .7f && now.clouds > 1.5f ? "sky.storm" : worst > 0 ? "sky.rain" : now.fog > .35f ? "sky.fog" : now.clouds > 1.4f ? "sky.grey" : now.clouds > .6f ? "sky.clouds" : "sky.clear";
-    const char* road = now.cover > .02f ? "road.snow" : now.wet > .02f ? "road.wet" : "road.dry";
+    const bool night = rygar_weather_night(now.minute) > .5f;
+    f.sky = now.snow > 0 ? "snow" : worst > .7f && now.clouds > 1.5f ? "storm" : worst > 0 ? "rain" : now.fog > .35f ? "fog" : now.clouds > 1.4f ? "clouds" : now.clouds > .6f ? night ? "night_clouds" : "sun_clouds" : night ? "night" : "clear";
+    f.road = now.cover > .02f ? "road_snow" : now.wet > .02f ? "road_wet" : "road_dry";
     // later: how many of the rows after the first it falls in
     int falls = 0, snows = 0, dark = 0;
     for (int i = 1; i < p.count; i++)
         falls += p.rows[i].rain + p.rows[i].snow > 0, snows += p.rows[i].snow > 0, dark += p.rows[i].clouds > 1.2f;
-    const bool starts = now.rain + now.snow > 0;
-    const char* later = nullptr;
-    if (p.count > 1 && starts)
-        later = falls < p.count - 1 ? "later.stops" : nullptr;
-    else if (p.count > 1)
-        later = falls * 5 >= (p.count - 1) * 3 ? "later.certain" : falls * 4 >= p.count - 1 ? "later.likely" : falls || dark ? "later.possible" : "later.none";
-    char b[200];
-    int n = snprintf(b, sizeof b, Say("forecast"), minute / 60, minute % 60, Say(sky), Say(road));
-    if (later)
-        snprintf(b + n, sizeof b - size_t(n), Say(later), Say(snows || (!falls && rygar_weather_winter(p.month, p.day) > .5f) ? "snow" : "rain"));
-    return b;
+    if (now.rain + now.snow > 0)
+        f.later = p.count > 1 && falls < p.count - 1 ? "clouds_maybe" : ""; // (it may stop)
+    else if (falls || dark)
+        f.later = std::string(snows || (!falls && rygar_weather_winter(p.month, p.day) > .5f) ? "snow" : "rain") + (falls * 4 >= p.count - 1 ? "" : "_maybe");
+    return f;
 }
 }

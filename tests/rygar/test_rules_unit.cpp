@@ -4,8 +4,10 @@
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
+#include "hal/rygar/roofs.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
+#include "hal/rygar/icons.h"
 #include "hal/rygar/storm_sound.h"
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_gates.h"
@@ -325,6 +327,24 @@ static void Weathers()
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 1) == RYGAR_WET && rygar_weather_ground(&a, &g, 0, .6f, 0, 0) == RYGAR_DRY);
     a.sheltered = 1;
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 1) == RYGAR_DRY);
+    // The way of the game now (2): GT4's own wet road and snow carry the loss, these numbers go round it, all from the start
+    a = {};
+    a.way = 2, a.month = 7, a.now.rain = .2f, a.now.wet = 1, a.now.cover = 0;
+    rygar_weather_grip(&a, 0, &g);
+    const float light = g.wet;
+    a.now.rain = 1, a.now.snow = 1;
+    rygar_weather_grip(&a, 0, &g);
+    CHECK(light > g.wet && std::abs(g.wet - .92f) < 1e-5f && std::abs(g.snow - .64f) < 1e-5f && g.ice < g.snow);
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 0) == RYGAR_WET && rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF_LISTED) == RYGAR_WET);
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF) == RYGAR_DRY); // under a roof of the course: dry
+    a.now.cover = 1;
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, .5f, 0) == RYGAR_SNOW && rygar_weather_ground(&a, &g, 0, .4f, .5f, RYGAR_ROOF) == RYGAR_DRY);
+    // the game's surfaces for it: asphalt, kerbs, paint; grass and gravel stay what they are, a wet course's road too
+    CHECK(rygar_weather_surface(0, RYGAR_WET) == 20 && rygar_weather_surface(1, RYGAR_WET) == 21 && rygar_weather_surface(9, RYGAR_WET) == 22);
+    for (const int ground : { RYGAR_DRY, RYGAR_WET, RYGAR_SNOW, RYGAR_ICE })
+        for (const int own : { 2, 3, 4, 20, 21, 22 })
+            SAME(rygar_weather_surface(own, ground), own);
+    CHECK(rygar_weather_surface(0, RYGAR_DRY) == 0 && rygar_weather_surface(0, RYGAR_SNOW) == 5 && rygar_weather_surface(1, RYGAR_ICE) == 5);
     // A field of patches or of the 64 m kind covers about its share of the ground, and is seamless over 0
     for (const int mode : { RW_ALL, RW_PATCHES })
     {
@@ -424,7 +444,7 @@ static void Storm()
     CHECK(bolt.Silent()); // and it is quiet again
 }
 
-// The line in the menu before a race
+// The icons in the menu before a race
 static void Forecasts()
 {
     const auto say = [](std::initializer_list<RygarWeatherRow> rows, int month = 7) {
@@ -432,28 +452,35 @@ static void Forecasts()
         p.month = month, p.day = 1;
         for (RygarWeatherRow r : rows)
             r.at_ms = unsigned(p.count) * 60000, p.rows[p.count++] = r;
-        return hal::rygar::Forecast(p);
+        const hal::rygar::ForecastShown f = hal::rygar::Forecast(p);
+        for (const std::string& name : { f.sky, f.road, f.later }) // each has its drawing
+            CHECK(name.empty() || std::any_of(std::begin(hal::rygar::kIcons), std::end(hal::rygar::kIcons), [&](const auto& i) { return i.name == name; }));
+        return f.hour + " " + f.sky + " " + f.road + " " + f.later;
     };
     const auto row = [](float minute, float clouds, float rain = 0, float snow = 0, float wet = 0, float cover = 0, float fog = 0) {
         RygarWeatherRow r{};
         r.minute = minute, r.clouds = clouds, r.rain = rain, r.snow = snow, r.wet = wet, r.cover = cover, r.fog = fog;
         return r;
     };
-    const RygarWeatherRow fair = row(1120, .2f), wet = row(600, 1.8f, .3f, 0, 1);
-    CHECK(say({}) == "");
-    CHECK(say({ fair }) == "Start 18:40, clear, dry road.");
-    CHECK(say({ wet }) == "Start 10:00, rain, wet road.");
-    CHECK(say({ row(0, 2, .9f, 0, 1) }) == "Start 00:00, heavy rain, wet road.");
-    CHECK(say({ row(1439, 1, 0, 0, 0, 0, .5f) }) == "Start 23:59, foggy, dry road.");
-    CHECK(say({ row(1500, 1, 0, .4f, 0, .6f) }) == "Start 01:00, snow, snow on the road.");
-    CHECK(say({ fair, fair, fair }) == "Start 18:40, clear, dry road.  Later: dry.");
-    CHECK(say({ fair, row(600, 1.5f), fair }) == "Start 18:40, clear, dry road.  Later: rain possible.");
-    CHECK(say({ fair, row(600, 1.5f), fair }, 1) == "Start 18:40, clear, dry road.  Later: snow possible.");
-    CHECK(say({ fair, wet, fair, fair }) == "Start 18:40, clear, dry road.  Later: rain likely.");
-    CHECK(say({ fair, wet, wet, fair }) == "Start 18:40, clear, dry road.  Later: rain certain.");
-    CHECK(say({ fair, fair, row(0, 2, 0, .5f), row(0, 2, 0, .5f) }) == "Start 18:40, clear, dry road.  Later: snow certain.");
-    CHECK(say({ wet, wet, fair }) == "Start 10:00, rain, wet road.  Later: it may stop.");
-    CHECK(say({ wet, wet }) == "Start 10:00, rain, wet road.");
+    const RygarWeatherRow fair = row(720, .2f), wet = row(600, 1.8f, .3f, 0, 1);
+    CHECK(say({}) == "   ");
+    CHECK(say({ fair }) == "12:00 clear road_dry ");
+    CHECK(say({ row(1380, .2f) }) == "23:00 night road_dry ");
+    CHECK(say({ row(720, 1) }) == "12:00 sun_clouds road_dry ");
+    CHECK(say({ row(120, 1) }) == "02:00 night_clouds road_dry ");
+    CHECK(say({ row(720, 1.7f, 0, 0, 1) }) == "12:00 clouds road_wet ");
+    CHECK(say({ wet }) == "10:00 rain road_wet ");
+    CHECK(say({ row(0, 2, .9f, 0, 1) }) == "00:00 storm road_wet ");
+    CHECK(say({ row(1439, 1, 0, 0, 0, 0, .5f) }) == "23:59 fog road_dry ");
+    CHECK(say({ row(1500, 1, 0, .4f, 0, .6f) }) == "01:00 snow road_snow ");
+    CHECK(say({ fair, fair, fair }) == "12:00 clear road_dry ");
+    CHECK(say({ fair, row(600, 1.5f), fair }) == "12:00 clear road_dry rain_maybe");
+    CHECK(say({ fair, row(600, 1.5f), fair }, 1) == "12:00 clear road_dry snow_maybe");
+    CHECK(say({ fair, wet, fair, fair }) == "12:00 clear road_dry rain");
+    CHECK(say({ fair, wet, fair, fair, fair, fair }) == "12:00 clear road_dry rain_maybe");
+    CHECK(say({ fair, fair, row(0, 2, 0, .5f), row(0, 2, 0, .5f) }) == "12:00 clear road_dry snow");
+    CHECK(say({ wet, wet, fair }) == "10:00 rain road_wet clouds_maybe");
+    CHECK(say({ wet, wet }) == "10:00 rain road_wet ");
 }
 
 // The used car dealer's list
@@ -826,13 +853,58 @@ static void ModFiles()
     CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 1, 0 } }));
 }
 
+// What a course has overhead, from its file: High Speed Ring's tunnel from wall to wall, and nothing over the rest of its road
+static void Roofs(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(!RoofMap().Any() && !RoofMap().Under(0, 0, 0));
+    RoofMap one; // a tile with one cell covered, 5 m up
+    one.nx = one.nz = 1, one.tiles = { 1 }, one.tops.assign(256, 0), one.tops[16 * 3 + 2] = 100;
+    CHECK(one.Under(2.5f, 0, 3.5f) && !one.Under(2.5f, 3.5f, 3.5f) && !one.Under(3.5f, 0, 3.5f) && !one.Under(-1, 0, 3) && !one.Under(2.5f, 0, 1e6f));
+    CHECK(!MakeRoofMap({}, {}).Any());
+    for (const std::string name : { "highspeedring", "tsukuba" })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + name);
+        const size_t at = std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
+        CHECK(at != std::string_view::npos);
+        const uint8_t* p = d.data() + at;
+        const auto u16 = [&](int o) { uint16_t v; memcpy(&v, p + o, 2); return int(v); };
+        const auto u32 = [&](int o) { uint32_t v; memcpy(&v, p + o, 4); return v; };
+        std::vector<float> v(size_t(u16(0x46)) * 4);
+        memcpy(v.data(), p + u32(0x74), v.size() * 4);
+        const RoadMesh m{ p + u32(0x60), u16(0x3C), v.data(), u16(0x46), p + u32(0x78), u16(0x48), nullptr };
+        std::vector<roofs::Triangle> ground;
+        for (int i = 0; i < m.triangleCount; i++)
+        {
+            uint16_t k[3];
+            memcpy(k, m.triangles + i * 12, 6);
+            const auto corner = [&](int c) { const float* q = &v[size_t(k[c]) * 4]; return roofs::Point{ q[0], q[1], q[2] }; };
+            ground.push_back({ { corner(0), corner(1), corner(2) } });
+        }
+        const RoofMap map = MakeRoofMap(d, ground);
+        const RoadPlaces places = MakeRoadPlaces(m);
+        int inside = 0, covered = 0, outside = 0;
+        for (const RoadPlace& t : places.places)
+            if (t.road)
+            {
+                const float metres = t.along * places.lap;
+                const bool tunnel = name == "highspeedring" && metres > 2580 && metres < 2780, under = map.Under(t.x, t.y, t.z);
+                inside += tunnel, covered += tunnel && under, outside += !(name == "highspeedring" && metres > 2540 && metres < 2820) && under;
+            }
+        CHECK(name == "tsukuba" || (inside > 20 && covered == inside) || printf("%s: %d of %d\n", name.c_str(), covered, inside) < 0);
+        CHECK(outside < int(places.places.size()) / 50 || printf("%s: %d outside\n", name.c_str(), outside) < 0);
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 40 + 1) // a file that ends early is no crash
+            MakeRoofMap(std::span(d).first(cut), ground);
+    }
+}
+
 int main(int argc, char** argv)
 {
     Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]);
+        Models(argv[2]), Roofs(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

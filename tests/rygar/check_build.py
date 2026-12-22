@@ -19,5 +19,9 @@ bad += [f"a PS2 instruction left in it (the import rewrites only the decomp's ow
         for f in overrides.rglob("*.c*") if re.search(r'__asm__\s*(?:volatile\s*)?\("\s*(?:sqrt|rsqrt|min|max|abs)\.s', f.read_text(errors="replace"))]
 order = subprocess.run([sys.executable, str(ROOT / "tools/check_float_order.py")], capture_output=True, text=True).stdout.splitlines()
 bad += order[1:]
+# an override of ours that the link leaves out for the function's recompiled copy does nothing, without an error
+came = {q[1]: q[2] for q in re.finditer(r"^\s*[0-9a-f]{4}:[0-9a-f]{8}\s+_(func_[0-9A-F]{8})\s.*?(\S+)$", (ROOT / "build/linux/gt4pc.map").read_text(errors="replace"), re.M)}
+ours = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", "--diff-filter=d", "origin/main", "--", "src/game/override"], capture_output=True, text=True).stdout.split()
+bad += [f"the build has its recompiled copy: {f}" for f in map(Path, ours) if "recomp" in came.get(f.stem, "")]
 print("\n".join(bad) or f"{len(list(overrides.rglob('*.c*')))} overrides, all in the build")
 sys.exit(bool(bad))

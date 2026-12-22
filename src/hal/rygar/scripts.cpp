@@ -46,8 +46,34 @@ const char kStartText[] = R"~(
         }
     }
 )~";
-// and the weather it starts in, under the grid
-const char kForecastText[] = R"~(PAGE::RygarWeather.text = main::menu::MUtility::GetFormatString("@rygar", "forecast");)~";
+// and at the top right the hour and the weather it starts in, in icons: the sky, the road, what may come later. The course's name
+// goes to the left for them.
+const char kForecastIcons[] = R"~(
+    rygarHour = main::menu::MUtility::GetFormatString("@rygar", "forecast:hour");
+    rygarBox = PAGE::RygarWeather;
+    rygarBox.visible = rygarHour != "";
+    if (rygarHour != "") {
+        PAGE::Title.x = 40;
+        PAGE::Title.w = 358;
+        PAGE::Title.align = 3;
+        PAGE::Title.adjustScale();
+        rygarBox["Hour"].text = rygarHour;
+        rygarIcon = 0;
+        while (rygarIcon < 4) {
+            rygarFile = main::menu::MUtility::GetFormatString("@rygar", "forecast:" + rygarIcon);
+            rygarFace = rygarBox["Icon" + rygarIcon];
+            rygarFace.visible = rygarFile != "";
+            if (rygarFile != "") {
+                rygarFace.from_disk = 1;
+                rygarFace.cache = 0;
+                rygarFace.image_path = "piece/rygar/" + rygarFile + ".img";
+                rygarFace.doInitialize(context);
+            }
+            rygarIcon = rygarIcon + 1;
+        }
+        if (rygarFile == "") { rygarBox.x = 470; }
+    }
+)~";
 std::string For(std::string text, const std::string& page)
 {
     for (size_t at; (at = text.find("PAGE")) != text.npos;)
@@ -94,18 +120,21 @@ bool ChampStart(std::string& d)
     )~") && StartPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot");
 }
 
-bool ForecastLine(std::string& t, const char* page)
+bool ForecastIcons(std::string& t, const char* page)
 {
-    return AddChild(t, { page }, Node("TextFace", Box("RygarWeather", "40 344 560 18", "visible_compare digit {64}\nfont string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")));
+    Lines faces = { Node("TextFace", Box("Hour", "0 0 62 28", "visible_compare digit {8}\nfont string {\"hb_24\"}\nalign digit {5}\nshadow digit {1}\nshadow_color RGBA {0 0 0 178}\n")) };
+    for (const auto& [name, box] : { std::pair{ "Icon0", "70 1 28 26" }, { "Icon1", "102 1 28 26" }, { "Icon2", "134 5 18 17" }, { "Icon3", "154 1 28 26" } }) // sky, road, an arrow, later
+        faces.push_back(Node("ImageFace", Box(name, box, "")));
+    return AddChild(t, { page }, Node("Composite", Box("RygarWeather", "418 66 182 28", Children(faces))));
 }
 bool ForecastPage(std::string& d, const char* page, const char* known)
 {
     Function f;
-    return Find(d, "onInitialize", known, f) && InsertText(d, "onInitialize", known, f.list.size() - 1, {}, For(kForecastText, page).c_str());
+    return Find(d, "onInitialize", known, f) && InsertText(d, "onInitialize", known, f.list.size() - 1, { { "context", 0 } }, For(kForecastIcons, page).c_str());
 }
-bool EventWeather(std::string& t) { return ForecastLine(t, "RaceEventRoot"); }
+bool EventWeather(std::string& t) { return ForecastIcons(t, "RaceEventRoot"); }
 bool EventForecast(std::string& d) { return ForecastPage(d, "RaceEventRoot", "BestScore"); }
-bool ChampWeather(std::string& t) { return ForecastLine(t, "ChampionshipRoot"); }
+bool ChampWeather(std::string& t) { return ForecastIcons(t, "ChampionshipRoot"); }
 bool ChampForecast(std::string& d) { return ForecastPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot"); }
 
 constexpr Patch kPatches[] = {
@@ -174,11 +203,12 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
         const std::string n = std::to_string(place) + (last >= 1 && last <= 3 ? kPlace[last - 1] : "th");
         snprintf(b, sizeof b, Say(due ? "start.qualify" : ms ? "start.race" : "start.last"), n.c_str(), lap(ms).c_str());
     }
-    else if (!strcmp(what, "forecast"))
+    else if (!strncmp(what, "forecast:", 9))
     {
         const hal::rygar::WeatherShown w = hal::rygar::Weather();
-        if (w.on)
-            return hal::GameString(hal::rygar::Forecast(w.plan).c_str());
+        const hal::rygar::ForecastShown f = w.on ? hal::rygar::Forecast(w.plan) : hal::rygar::ForecastShown{};
+        const std::string of = what + 9;
+        snprintf(b, sizeof b, "%s", of == "hour" ? f.hour.c_str() : of == "0" ? f.sky.c_str() : of == "1" ? f.road.c_str() : of == "3" ? f.later.c_str() : f.later.empty() ? "" : "later");
     }
     else if (!strcmp(what, "bspec") && asked)
         snprintf(b, sizeof b, "%s", Say("bspec.last"));

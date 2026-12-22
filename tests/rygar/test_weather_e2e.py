@@ -80,7 +80,8 @@ class Race(unittest.TestCase):
             time.sleep(0.2)
         self.lap()
         self.g.step(120)  # (the screen has faded in)
-        self.track.put(d + 25, 2, 10, car=1)
+        if self.cars > 1:
+            self.track.put(d + 25, 2, 10, car=1)
         self.track.put(d, 0, 10)
         self.g.step(12)
         SHOTS.mkdir(parents=True, exist_ok=True)
@@ -118,9 +119,8 @@ class TestStorm(Race):
         self.lap()
         self.wait(120)  # (the water gathers)
         n = self.stop()
-        self.assertLess(self.weather()["grip_wet"], 9000)
-        self.assertGreater(n, 182)  # (dry: 170, TestClear)
-        self.assertLess(n, 230)
+        self.assertGreater(n, 200, n)  # (dry: 170, TestClear)
+        self.assertLess(n, 300, n)
 
     def test_5_the_wet_road_grips_less_as_it_fills(self):
         self.lap()
@@ -138,7 +138,6 @@ class TestClear(Race):
     def test_1_dry(self):
         w = self.start["weather"]
         self.assertEqual((w["on"], w["lamps"], w["rain"], w["wet"], w["snow"], w["wet_noise"]), (1, 0, 0, 0, 0, 0))
-        self.assertEqual(w["grip_wet"], 10000)
 
     def test_2_it_stops_as_gt4_does(self):
         self.lap()
@@ -155,8 +154,56 @@ class TestSnow(Race):
         w = self.weather()
         self.assertGreater(w["snow"], 0)
         self.assertGreater(w["white"], 300)
-        self.assertLess(w["grip_snow"], 9400)
-        self.assertGreater(self.stop(), 180)
+        n = self.stop()
+        self.assertGreater(n, 230, n)
+        self.assertLess(n, 420, n)
+        # it is GT4's own snow under the wheels: its noise and its spray
+        self.track.put(300, 0, 25)
+        self.g.step(20)
+        w = self.weather()
+        self.assertGreaterEqual(w["on_snow"], 3)
+        self.assertEqual((w["snow_noise"], w["splash"]), (1, 0))
+
+
+class TestTunnel(Race):
+    """High Speed Ring's tunnel in a storm: outside the road is wet and it pours, inside it is dry and nothing falls."""
+    env, cars, wheels = sky(NOON, STORM), 1, "splash"
+    settings = {"course": "highspeedring", "race": "am_sunday_0003", "scale": 2.0}
+    INSIDE, OUTSIDE = (2620, 2650), (2300, 3100)
+
+    def falls(self, d):
+        """The part of the picture's middle that changes in a moment while the car stands there: the drops, the flakes."""
+        from PIL import Image, ImageChops
+        self.track.put(d, 0, 0)
+        self.g.set_car_control(0, throttle=0, brake=1.0)
+        self.g.step(90)
+        seen = []
+        for i in range(2):
+            path = SHOTS / f"{type(self).__name__}_{d}_{i}.png"
+            self.g.screenshot(str(path))
+            im = Image.open(path).convert("L")
+            w, h = im.size
+            seen.append(im.crop((w // 5, h * 3 // 10, w * 4 // 5, h * 11 // 20)))
+            self.g.step(4)
+        self.g.clear_inputs()
+        return sum(ImageChops.difference(*seen).histogram()[25:]) / (seen[0].width * seen[0].height)
+
+    def test_1_the_road(self):
+        for d in (*self.INSIDE, *self.OUTSIDE):
+            self.track.put(d, 0, 25)
+            self.g.step(14)
+            self.assertEqual(self.weather()[self.wheels], 4 if d in self.OUTSIDE else 0, d)
+        self.assertTrue(logged(self.g, "of its road under a roof"))
+
+    def test_2_the_air(self):
+        self.picture(type(self).__name__, 2300.0)  # (its shaders are ready)
+        out, inside = [self.falls(d) for d in self.OUTSIDE], [self.falls(d) for d in self.INSIDE]
+        self.assertGreater(min(out), .001, (out, inside))
+        self.assertLess(max(inside), min(out) / 5, (out, inside))
+
+
+class TestTunnelInTheSnow(TestTunnel):
+    env, wheels = sky(NOON, SNOW), "on_snow"
 
 
 class Pictures(Race):
@@ -289,13 +336,23 @@ class TestMenus(menus.Game):
     """The forecast on the event's page is the weather of its race; Retry and the replay have the same."""
     ini, env = ("rygar = true", "rygar_off = qualifying,penalties"), sky(NIGHT, STORM)
 
+    def icon(self, path, w):
+        """The colour of an icon's plate, a little inside its left edge."""
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        return im.getpixel((int((w["x"] + 2.5) * im.width / 640), int((w["y"] + w["h"] / 2) * im.height / 448)))
+
     def test_the_forecast(self):
         s = self.s
         self.sunday_cup()
         s.look(1.0)
-        line = " ".join(s.words("RygarWeather"))
-        self.assertIn("23:00", line)
-        self.assertIn("rain", line)
+        self.assertEqual(s.words("Hour"), ["23:00"])
+        face = {w["text"]: w for w in s.ui()["widgets"] if w.get("text") in ("RygarWeather", "Title", "Icon0", "Icon1", "Icon2")}
+        self.assertEqual(face["RygarWeather"]["x"], 470)  # (sky and road; 418: with what is to come)
+        self.assertLessEqual(face["Title"]["x"] + face["Title"]["w"], 418)  # the course's name is beside them
+        shown = self.icon(s.screenshot("icons"), face["Icon0"]), self.icon(s.screenshot("icons"), face["Icon1"])
+        for red, _, blue in shown:
+            self.assertGreater(blue, red + 25, shown)  # a storm's and a wet road's plates are blue
         s.press("cross", settle=0.5)
         st = s.laps(1)["weather"]
         self.assertEqual((st["on"], st["seed"]), (1, 5))

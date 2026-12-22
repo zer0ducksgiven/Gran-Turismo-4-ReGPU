@@ -7,6 +7,7 @@
 
 #include "game/include/rygar_weather.h"
 #include "hal/rygar/road_place.h"
+#include "hal/rygar/roofs.h"
 
 namespace hal::rygar
 {
@@ -28,6 +29,7 @@ struct CourseGround
     RoadPlaces places;
     std::vector<float> vertices;    // x, y, z each
     std::vector<uint32_t> indices;  // three a triangle
+    RoofMap roofs;                  // what it has overhead
 };
 std::shared_ptr<const CourseGround> Ground();
 // What is heard at the camera: once a picture of a race (the sound dies away when none comes)

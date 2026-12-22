@@ -82,8 +82,8 @@ void gt4_rygar_weather_tyres(void *car, int wheels);
 void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
 void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
-int gt4_rygar_weather_splash(void *car, int wheel); /* the wheel runs on a wet road */
-int gt4_rygar_weather_rains(void);                   /* there can be one in this race */
+int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
+int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 int gt4_rygar_weather_sunless(void);
 int gt4_rygar_weather_state(int what);
@@ -106,7 +106,7 @@ float gt4_rygar_env_day(void);                                                  
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);
 void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan);
-const RygarRoadTriangle *gt4_rygar_weather_road(const void *runway, int mode, unsigned seed, int *triangles);
+const RygarRoadTriangle *gt4_rygar_weather_road(const char *course, const void *runway, int mode, unsigned seed, int *triangles);
 
 void gt4_rygar_replay_load(const char *replay); /* the replay's rules from its header, and into it */
 void gt4_rygar_replay_save(char *replay);

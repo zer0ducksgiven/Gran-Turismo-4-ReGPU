@@ -246,8 +246,8 @@ Z-tune on or off, and with Spec II's content. Its heart is time and weather that
 **Rygar Edition**. Each part has a switch of its own.
 
 - **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
-  storms, snow and fog, a road that gets wet and dries, and less grip on it. The event's page has the forecast. It needs the
-  native renderer.
+  storms, snow and fog, a road that gets wet and dries, and less grip on it. It stays dry in a tunnel. The menu before a
+  race shows its hour and weather. It needs the native renderer.
 - **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
   and the open car and wagon cups roll off.
 - **Rules:** time penalties for contact, walls, cones and cutting the track with all four wheels, with the reason on the
