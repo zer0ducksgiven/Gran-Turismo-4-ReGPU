@@ -4305,7 +4305,7 @@ bool AuctionLayout(std::string& t)
     }
     list.push_back(m::ColorFace("bg0", m::Rect(0, 400, 640, 80), { "0 0 0 0", "0 0 0 0", "0 0 0 255", "0 0 0 255" }));
     const std::string listPage = "RootWindow {\nname string {\"AuctionMenu\"}\nhas_script digit {1}\n" +
-        Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(list)) }) + "bgm string {\"keep\"}\n}\n";
+        Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(list)) }) + "bgm string {\"MAP\"}\n}\n";
 
     // a car's page, drawn as the used car showroom is (BuyCarRoot: its backdrop and light, the maker's logo at the top
     // right, round buttons under the car): the price at the top left, the bidding and its closing bar under the car
@@ -4362,7 +4362,7 @@ bool AuctionLayout(std::string& t)
     bid.push_back(round("Bid", "Bid", g_auctionIcons ? kAuctionBidPicture : nullptr, 210, "Bid on the car. A rival may answer before the bar runs out."));
     bid.push_back(round("Leave", "Walk away", g_auctionIcons ? kAuctionLeavePicture : nullptr, 370, "Back to the cars. If you have bid, a rival has this car for the week."));
     const std::string bidPage = "RootWindow {\nname string {\"AuctionBid\"}\nhas_script digit {1}\n" +
-        Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(bid)) }) + "bgm string {\"keep\"}\n}\n";
+        Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(bid)) }) + "bgm string {\"MAP\"}\n}\n";
 
     // its place on the map: right of the 1990s used cars, in the grid cell (1120, 352) that was theirs too (both cells took
     // you to them); a gavel on its block, lit and seen as the map's own models are (without it, a car of the map's)
