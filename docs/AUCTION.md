@@ -74,24 +74,24 @@ would, so the names show how the bidding stands and don't change the odds. With 
 
 ## Selling your car
 
-"Sell a car" on the list puts the car you are in up for sale, on the same page: the paddle starts it, the coins change the
-reserve (none, what a dealer pays, half as much again; the dealer's price to begin with) and the door goes back. Asked for by the
-user 2026-12-22.
+"Sell a car" on the list opens GT4's garage as "Sell a car", with only the cars that can be sold here and what a dealer pays for
+each (`vspecPick`, the garage's own filter `@eligible`). The car pressed comes up on the bid page: the paddle starts the
+sale, the door goes back to the garage. Asked for by the user 2026-12-22; there is no reserve, as the risk is the point.
 
 - GT4 pays a quarter of a car's used value (func_004411F0), and fitted parts count for nothing in it. The Auction goes by the
   same value (four times `getUsedSellPrice`), so parts don't count here either.
-- Bids open at 12 % of the used value. Five rivals (six from level 15) each have a limit of 15-50 % of it, most of them low;
-  your level draws a keener room. A bid is 5-12 % over the last and starts the bar over. Simulated, after the fee: 33 % of
-  the value on average at level 1, 38 % at 30; over the dealer's price 84 and 98 times in 100; a reserve of half as much
-  again is met 41 and 69 times. A sale takes about half a minute.
-- The house keeps 5 %. Under the reserve, or with no bids, the car stays yours.
-- One sale a week, sold or not (`sale=` in the card's file, written as the bidding starts, so stopping the game half-way
-  doesn't give another try). The car goes and the money comes together at the end, then the game's autosave (or the mark
-  that a save is needed) and its sell event in the diary, which takes a day.
-- Refused: no current car, a car GT4 gives nothing for, and cars won here (`car=` in the card's file: the car's label and the
-  day its garage record has, `gt4_garage_day`), as at a high level they could be sold for more than they were won for. Cars won
+- Bids open at 12 % of the used value. Six rivals each have a limit of 13-55 % of it, most of them low, all up to 15 % more
+  or less with the room's mood; your level draws a keener room. A bid is 5-12 % over the last and starts the bar over.
+  Simulated, after the fee: 1.5 times the dealer's price on average at level 1 (0.9 to 2.1 times in nine sales of ten,
+  more than the dealer 90 times in 100), 1.7 times at level 30 (99). A sale takes about half a minute.
+- The house keeps 5 %. The last bid takes the car, however low.
+- One sale a week (`sale=` in the card's file, written as the bidding starts, so stopping the game half-way doesn't give
+  another try). The car goes and the money comes together at the end, then the game's autosave (or the mark that a save is
+  needed) and its sell event in the diary, which takes a day.
+- Not in the list: cars GT4 gives nothing for, and cars won here (`car=` in the card's file: the car's label and the day its
+  garage record has, `gt4_garage_day`), as at a high level they could be sold for more than they were won for. Cars won
   before this was added aren't known.
-- Your only car can be sold, as in GT4's garage; you are then without one.
+- The car you are in can be sold, as in GT4's garage; you are then without one until you choose another.
 
 ## The room
 

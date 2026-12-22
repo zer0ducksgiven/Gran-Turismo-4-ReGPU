@@ -4290,7 +4290,7 @@ bool AuctionLayout(std::string& t)
     list.push_back(m::ColorFace("ColorFace2", m::Rect(0, 47, 320, 40), { "121 121 127 25", "20 20 20 127", "20 20 20 127", "121 121 127 25" }));
     list.push_back(m::ColorFace("ColorFace1", m::Rect(320, 47, 320, 40), { "20 20 20 127", "121 121 127 25", "121 121 127 25", "20 20 20 127" }));
     list.push_back(Node("TextFace", Box("Title", "22 47 316 40", "font string {\"hb_24\"}\nalign digit {3}\nscale_x digit {1.2}\nscale_y digit {1.2}\nshadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n")));
-    list.push_back(m::Button("Sell", "Sell a car", "Put the car you are in up for auction.", 346, 51, 124));
+    list.push_back(m::Button("Sell", "Sell a car", "Put a car from your garage up for auction.", 346, 51, 124));
     list.push_back(m::Button("Week", "Last week", "Change between this week's cars and last week's sales.", 478, 51, 124));
     for (int i = 0; i < 6; i++)
     {
@@ -4479,6 +4479,39 @@ bool Auction(std::string& d)
             }
             if (shown == 0) { Pane::Title.text = "No cars were sold last week."; }
         )"),
+        // the garage, with the cars that can be sold here (all but those won here and those GT4 gives nothing for)
+        FunctionText("vspecPick", { "context" }, R"(
+            why = "";
+            if (main::menu::MUtility::GetFormatString("@synth", "au:sold") != "") { why = "One sale a week. Come back next week."; }
+            if (why == "") {
+                main::menu::MUtility::GetFormatString("@eligible", "start");
+                cars = main::game.garage.pickup("all", "all", "all");
+                i = 0;
+                while (i < cars.size) {
+                    car = cars[i];
+                    at = car.getGarageIndex().toString();
+                    if (main::menu::MUtility::GetFormatString("@synth", "au:sellable|" + car.getCarLabel() + " " + car.getUsedSellPrice().toString() + " " + at) != "") {
+                        main::menu::MUtility::GetFormatString("@eligible", at);
+                    }
+                    i = i + 1;
+                }
+                if (main::menu::MUtility::GetFormatString("@eligible", "show") == "0") {
+                    main::menu::MUtility::GetFormatString("@eligible", "off");
+                    why = "You have no car to sell here.";
+                }
+            }
+            if (why != "") {
+                main::sound.play("disable");
+                AuctionMenu::Pane::Title.text = why;
+                AuctionMenu::Pane::Title.adjustScale();
+                return 2;
+            }
+            main::sound.play("ok");
+            main::menu::MUtility::GetFormatString("@synth", "au:picking|1");
+            GarageRoot::open(context);
+            GarageRoot::item0_ = 4;
+            return 2;
+        )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
             past = main::menu::MUtility::GetFormatString("@synth", "au:view");
@@ -4490,21 +4523,8 @@ bool Auction(std::string& d)
                 return 2;
             }
             if (name == "Sell") {
-                what = "";
-                if (main::game.garage.hasRidingCar()) {
-                    mine = main::game.garage.riding_car;
-                    what = mine.getCarLabel() + " " + mine.getUsedSellPrice().toString();
-                }
-                why = main::menu::MUtility::GetFormatString("@synth", "au:sell|" + what);
-                if (why != "") {
-                    main::sound.play("disable");
-                    Pane::Title.text = why;
-                    Pane::Title.adjustScale();
-                    return 2;
-                }
-                main::sound.play("ok");
-                start_page(context, AuctionBid);
-                return 2;
+                GarageRoot::resetCondition();
+                return vspecPick(context);
             }
             if (name.substr(0, 3) != "Car") { return 0; }
             if (past != "") {
@@ -4537,12 +4557,10 @@ bool Auction(std::string& d)
             label = main::menu::MUtility::GetFormatString("@synth", "au:label|" + s);
             selling = main::menu::MUtility::GetFormatString("@synth", "au:selling");
             if (selling != "") {
-                cg = main::menu::MCarGarage();
-                cg.copyFrom(main::game.garage.riding_car);
+                cg = CarViewRoot::current_car;
                 label = cg.getCarLabel();
                 Pane::Bid.tooltip_key = "Start the bidding. The house keeps 5 per cent of the price.";
-                Pane::Jump.tooltip_key = "Change the lowest price you will take.";
-                Pane::Leave.tooltip_key = "Back to the cars.";
+                Pane::Leave.tooltip_key = "Back to your garage.";
                 Pane::Leave["label"].text = "Back";
             } else {
                 cg = main::menu::MCarGarage(label);
@@ -4554,7 +4572,7 @@ bool Auction(std::string& d)
                 Pane::Leave["label"].text = "Walk away";
             }
             Pane::Bid.visible = 1;
-            Pane::Jump.visible = 1;
+            Pane::Jump.visible = selling == "";
             Pane::Leave.visible = 1;
             Pane::Right::mileage.text = "Mileage: " + cg.getOdometer("%.1t%s");
             logo = Pane::Logo::bg;
@@ -4643,8 +4661,11 @@ bool Auction(std::string& d)
         FunctionText("vspecLeave", { "context" }, R"(
             if (main::menu::MUtility::GetFormatString("@synth", "au:busy") != "") { return 2; }
             if (main::menu::MUtility::GetFormatString("@synth", "au:selling") != "") {
-                main::sound.play("cancel");
+                early = main::menu::MUtility::GetFormatString("@synth", "au:stage");
                 main::menu::MUtility::GetFormatString("@synth", "au:close");
+                if (early == "0") { return AuctionMenu::vspecPick(context); }
+                main::sound.play("cancel");
+                CarViewRoot::current_car = nil;
                 start_page(context, AuctionMenu);
                 return 2;
             }
@@ -4707,7 +4728,7 @@ bool Auction(std::string& d)
             R["closing"].visible = 0;
             pays = main::menu::MUtility::GetFormatString("@synth", "au:ended");
             if (pays != "") {
-                mine = main::game.garage.riding_car;
+                mine = CarViewRoot::current_car;
                 code = mine.car_code;
                 col = mine.getColorIndex();
                 main::game.garage.delCar(mine.getGarageIndex());
@@ -4729,6 +4750,7 @@ bool Auction(std::string& d)
                 if (main::game.option.auto_save) { saved = doAutoSave(context, AuctionBid, nil, 0); }
                 if (!saved) { main::game.setNeedSave(); }
             }
+            Pane::Leave.tooltip_key = "Back to the cars.";
             Pane::Leave.visible = 1;
             AuctionBid.setFocus(Pane::Leave);
         )"),
@@ -4780,11 +4802,6 @@ bool Auction(std::string& d)
             if (main::menu::MUtility::GetFormatString("@synth", "au:selling") != "") {
                 if (main::menu::MUtility::GetFormatString("@synth", "au:stage") != "0") { return 2; }
                 main::sound.play("ok");
-                if (name == "Jump") {
-                    main::menu::MUtility::GetFormatString("@synth", "au:reserve");
-                    vspecShow(context);
-                    return 2;
-                }
                 main::menu::MUtility::GetFormatString("@synth", "au:begin");
                 Pane::Bid.visible = 0;
                 Pane::Jump.visible = 0;
@@ -4830,6 +4847,49 @@ bool Auction(std::string& d)
         !AddFunctions(now, { "GTmodeProject", "AuctionBid" }, bid, true, { "GTmodeProject", "WheelPopup" }) ||
         !AddFunctions(now, { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "Auction" }, place, true,
             { "GTmodeProject", "TopRoot", "ScrollWindow", "clip", "space", "ProfessionalHall" }))
+        return false;
+    // the garage while it is open to choose the car: its title, a car pressed goes to the sale, Back to the Auction
+    Function f;
+    if (!Find(now, "onInitialize", "trade_mode_", f) || f.list.size() < 2 ||
+        !InsertText(now, "onInitialize", "trade_mode_", f.list.size() - 1, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "au:picking") != "") { setPageTitle(context, GarageRoot, "Sell a car"); }
+        )") ||
+        !InsertText(now, "onActivate", "do you buy this?", 0, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "au:picking") != "") {
+                i = GarageRoot::List::Cars::index_ + 10 * GarageRoot::page_;
+                if (i < GarageRoot::list_.size) {
+                    car = GarageRoot::list_[i];
+                    manager = checkGameData(context, 0, nil);
+                    if (manager != nil) {
+                        r = main::game.garage.popGarageCar(car.getGarageIndex(), car, manager);
+                        if (r == "OK") {
+                            main::sound.play("ok");
+                            main::menu::MUtility::GetFormatString("@synth", "au:sell|" + car.getCarLabel() + " " + car.getUsedSellPrice().toString() + " " + car.getGarageIndex().toString());
+                            main::menu::MUtility::GetFormatString("@synth", "au:picking|0");
+                            main::menu::MUtility::GetFormatString("@eligible", "off");
+                            CarViewRoot::current_car = car;
+                            start_page(context, AuctionBid);
+                        } else { reportGameDataError(context, 0, 0, r); }
+                    }
+                }
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onCancel", "trade_game_", 0, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "au:picking") != "") {
+                main::menu::MUtility::GetFormatString("@synth", "au:picking|0");
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                main::sound.play("cancel");
+                start_page(context, AuctionMenu);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "au:picking") != "") {
+                main::menu::MUtility::GetFormatString("@synth", "au:picking|0");
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+            }
+        )"))
         return false;
     d.swap(now);
     return true;
