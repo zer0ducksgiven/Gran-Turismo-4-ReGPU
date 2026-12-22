@@ -152,6 +152,8 @@ public sealed class GameSettings
     public bool SkipMissionWait { get; set; }
     /// <summary>Enhancements, race options: ASM and TCS in GT Mode, original (each car's own), tcs or off (driving_aids).</summary>
     public string DrivingAids { get; set; } = "original";
+    /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
+    public bool DamageDriving { get; set; }
     /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
@@ -318,6 +320,7 @@ public sealed class GameSettings
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
+                case "damage_driving": s.DamageDriving = Bool(v); break;
                 case "driving_aids": s.DrivingAids = Options.OneOf(Options.DrivingAids, v); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
@@ -443,6 +446,7 @@ public sealed class GameSettings
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),
             ("start_type", Options.OneOf(Options.StartTypes, StartType)),
             ("skip_mission_wait", B(SkipMissionWait)),
+            ("damage_driving", B(DamageDriving)),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),

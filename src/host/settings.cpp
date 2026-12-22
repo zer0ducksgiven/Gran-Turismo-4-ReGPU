@@ -236,6 +236,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
         else if (key == "debug_panel") s.debugPanel = ParseBool(value);
+        else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);
         else if (key == "render_scale") s.renderScale = value == "native" || value == "auto" || std::atof(value.c_str()) <= 0.0 ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
         else if (key == "car_detail") s.carDetail = ParseCarDetail(value);

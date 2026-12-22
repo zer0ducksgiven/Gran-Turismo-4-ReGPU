@@ -3746,6 +3746,251 @@ bool EventLists(std::string& d)
     return true;
 }
 
+// Trade-in: a third button in the dealers' purchase window, by Cancel and Purchase. The car you are in goes in part
+// exchange: what the garage would pay for it, up to the next 100, comes off the price (and is paid out where it is more).
+// Its layout: a copy of Cancel, out of sight until the window has a use for it. What it brings up is the same window's other
+// side, TradeSheet: the two cars side by side in GT4's own studio pictures, then the sum, the total in the window's dark bar
+std::string TradeSheet(const std::string& cancel)
+{
+    const auto text = [](const char* name, const char* box, const char* colour, const char* font, int align, const char* scale, const std::string& more = {}) {
+        return Node("TextFace", Box(name, box, std::string("text_color RGBA {") + colour + " 255}\nfont string {\"" + font + "\"}\nalign digit {" + std::to_string(align) + "}\nscale_x digit {" + scale + "}\nscale_y digit {" + scale + "}\n" + more));
+    };
+    const auto fill = [](const char* name, const char* box, const char* rgba) { return Node("ColorFace", Box(name, box, std::string("color [1] {\nRGBA {") + rgba + "}\n}\n")); };
+    const auto says = [](const char* what) { return std::string("text string {\"") + what + "\"}\n"; };
+    Lines all{ text("title", "22 7 390 20", "0 0 0", "hb_24", 4, "0.75", says("Trade-in")) };
+    for (const bool other : { false, true })
+        all.push_back(Node("Composite", Box(other ? "New" : "Old", other ? "223 40 189 146" : "22 40 189 146", Children({ fill("card", "0 0 189 146", "255 255 255 110"), fill("strip", "0 0 189 21", "77 77 77 255"),
+            Node("ColorChipFace", Box("chip", "6 2.5 6 16", "image_path0 string {\"image/arcade/car/chip_metalic.png\"}\nimage_path1 string {\"image/arcade/car/chip_solid.png\"}\n")),
+            text("caption", "18 0 165 21", "200 200 200", "hm_16", 6, "0.8", says(other ? "New car" : "Your car")), Node("ImageFace", Box("image", "14 21 160 100")),
+            text("name", "5 121 179 22", "0 0 0", "hm_16", 4, "0.8") }))));
+    all.push_back(text("th0", "22 197 190 24", "0 0 0", "hm_16", 6, "0.85", says("Price")));
+    all.push_back(text("td0", "214 200 188 24", "77 77 77", "hb_24", 8, "0.85"));
+    all.push_back(fill("rule0", "22 223 390 1", "77 77 77 130"));
+    all.push_back(text("th1", "22 227 190 24", "0 0 0", "hm_16", 6, "0.85", says("Trade-in value")));
+    all.push_back(text("td1", "214 230 188 24", "77 77 77", "hb_24", 8, "0.85"));
+    all.push_back(fill("rule1", "22 253 390 1", "77 77 77 130"));
+    all.push_back(fill("bar", "22 266 390 27", "77 77 77 255"));
+    all.push_back(text("th2", "28 267 190 25", "200 200 200", "hm_16", 6, "0.9"));
+    all.push_back(text("td2", "214 270 188 25", "200 200 200", "hb_24", 8, "1.05"));
+    all.push_back(text("td2_red", "214 270 188 25", "230 134 0", "hb_24", 8, "1.05"));
+    all.push_back(text("short", "22 300 390 20", "150 70 0", "hm_16", 4, "0.8", says("Not enough credits")));
+    // its buttons, where the window's own two are
+    std::string yes = cancel, no = cancel;
+    const auto swap = [](std::string& t, const char* a, const char* b) { if (const size_t at = t.find(a); at != std::string::npos) t.replace(at, strlen(a), b); };
+    swap(no, "geometry rectangle {80 8 120 32}", "geometry rectangle {102 345 120 32}");
+    swap(yes, "geometry rectangle {80 8 120 32}", "geometry rectangle {222 345 120 32}");
+    swap(yes, "name string {\"Cancel\"}", "name string {\"Ok\"}");
+    swap(yes, "key string {\"cancel\"}", "text string {\"Trade-in\"}");
+    all.push_back(no + "\n");
+    all.push_back(yes + "\n");
+    return Node("Composite", Box("TradeSheet", "0 0 430 386", "visible digit {0}\n" + Children(all)));
+}
+bool TradeInLayout(std::string& t)
+{
+    const size_t dialog = t.find("name string {\"BuyCarDialog\"}");
+    const size_t buttons = dialog == std::string::npos ? dialog : t.find("name string {\"Buttons\"}", dialog);
+    const size_t cancel = buttons == std::string::npos ? buttons : t.find("name string {\"Cancel\"}", buttons);
+    const size_t buy = cancel == std::string::npos ? cancel : t.find("name string {\"Buy\"}", cancel);
+    if (buy == std::string::npos || buy - buttons > 5000)
+        return false;
+    const size_t from = t.rfind("Composite {", cancel);
+    std::string trade = t.substr(from, t.rfind("Composite {", buy) - from);
+    trade.resize(trade.find_last_not_of(" \t\r\n") + 1); // (ends at its closing brace)
+    const std::string sheet = TradeSheet(trade);
+    for (const auto& [a, b] : { std::pair<std::string, std::string>{ "name string {\"Cancel\"}", "name string {\"Trade\"}\nvisible digit {0}" },
+             { "geometry rectangle {80 8 120 32}", "geometry rectangle {255 8 120 32}" }, { "key string {\"cancel\"}", "text string {\"Trade-in\"}" } })
+    {
+        const size_t at = trade.find(a);
+        if (at == std::string::npos)
+            return false;
+        trade.replace(at, a.size(), b);
+    }
+    std::string now = t;
+    if (!AddChild(now, { "BuyCarDialog", "Buttons" }, trade + "\n") || !AddChild(now, { "BuyCarDialog", "Pane" }, sheet))
+        return false;
+    t.swap(now);
+    return true;
+}
+// the slot of a function's own variable, as the game's code has it; ~0: none of that name. at: where it is first used
+uint32_t SlotOf(const std::string& d, const Function& f, const char* name, size_t& at)
+{
+    const std::string mine = Word(1) + Text(name);
+    for (at = 0; at < f.list.size(); at++)
+        if (f.list[at].op == kVariablePush && !d.compare(f.list[at].operands, mine.size(), mine))
+        {
+            uint32_t slot;
+            memcpy(&slot, &d[f.list[at].operands + mine.size()], 4);
+            return slot;
+        }
+    return ~0u;
+}
+bool TradeIn(std::string& d)
+{
+    std::string now = d;
+    // what the dealer gives (0: no car, or one worth nothing), and whether a full garage may buy all the same
+    const Lines window{ FunctionText("tradeValue", { "context" }, R"(
+            if (!main::game.garage.hasRidingCar()) { return 0; }
+            return (main::game.garage.riding_car.getUsedSellPrice() + 99) / 100 * 100;
+        )"),
+        FunctionText("tradeFull", { "context" }, R"(
+            if (main::game.garage.isFull()) {
+                if (BuyCarDialog::tradeValue(context) > 0) { return 1; }
+            }
+            return 0;
+        )") };
+    const Lines sheet{ FunctionText("tradeCar", { "context", "box", "label" }, R"(
+            image = box["image"];
+            path = main::menu::MUtility::GetFormatString("@synth", "carpict:" + label);
+            image.x = 14.0; image.y = 21.0; image.w = 160.0; image.h = 100.0;
+            if (path == "") {
+                path = "piece/car_mini/" + label + ".img";
+                image.x = 13.0; image.y = 26.0; image.w = 162.0; image.h = 87.0;
+            }
+            image.from_disk = 1;
+            image.image_path = path;
+            image.doInitialize(context);
+            box["chip"].doInitialize(context);
+            box["name"].adjustScale();
+        )"),
+        // the window goes down, turns over and comes up again, as it does to open
+        FunctionText("tradeTurn", { "context", "on" }, R"(
+            context.cursor_visible = 0;
+            Pane.actor.destinationY = 448.0;
+            Pane.actor.out = 1;
+            context.sync(0.3);
+            Pane::VBox.visible = !on;
+            Pane::line.visible = !on;
+            Pane::TradeSheet.visible = on;
+            Pane.actor.out = 0;
+            if (on) {
+                if (Pane::TradeSheet::Ok.insensitive) { BuyCarDialog.setFocus(Pane::TradeSheet::Cancel); }
+                else { BuyCarDialog.setFocus(Pane::TradeSheet::Ok); }
+            }
+            else { BuyCarDialog.setFocus(Pane::VBox::Buttons::Trade); }
+            context.sync(0.3);
+            context.cursor_visible = 1;
+        )") };
+    const Lines button{ FunctionText("onActivate", { "context" }, R"(
+            main::sound.play("ok");
+            S = Pane::TradeSheet;
+            value = BuyCarDialog::tradeValue(context);
+            mine = main::game.garage.riding_car;
+            S["Old"]["name"].text = mine.short_name;
+            S["Old"]["chip"].setData(mine);
+            BuyCarDialog::tradeCar(context, S["Old"], mine.getCarLabel());
+            S["New"]["name"].text = Pane::VBox::Title::label.text;
+            if (BuyCarDialog::current_gcar != nil) {
+                price = BuyCarDialog::current_gcar.getUsedPrice();
+                S["New"]["chip"].setData(BuyCarDialog::current_gcar);
+                BuyCarDialog::tradeCar(context, S["New"], BuyCarDialog::current_gcar.getCarLabel());
+            }
+            else {
+                price = main::menu::MCarData::GetPrice(BuyCarDialog::current_car);
+                S["New"]["chip"].setData(BuyCarRoot::CarFace.car_data, BuyCarRoot::current_col);
+                BuyCarDialog::tradeCar(context, S["New"], main::menu::MCarData::GetCarLabel(BuyCarDialog::current_car));
+            }
+            pay = price - value;
+            S["td0"].text = "Cr. " + main::menu::MUtility::GetMoneyString(price);
+            S["td1"].text = "- Cr. " + main::menu::MUtility::GetMoneyString(value);
+            S["th2"].text = "To pay";
+            total = "Cr. 0";
+            if (pay > 0) { total = "Cr. " + main::menu::MUtility::GetMoneyString(pay); }
+            if (pay < 0) {
+                S["th2"].text = "You receive";
+                total = "Cr. " + main::menu::MUtility::GetMoneyString(0 - pay);
+            }
+            enough = main::game.isEnoughMoney(pay);
+            S["td2"].text = total;
+            S["td2_red"].text = total;
+            S["td2"].visible = enough;
+            S["td2_red"].visible = !enough;
+            S["short"].visible = !enough;
+            S["Ok"].insensitive = !enough;
+            BuyCarDialog::tradeTurn(context, 1);
+            return 2;
+        )") };
+    // (Back and the sheet's Cancel: close() below turns the window over again)
+    const Lines no{ FunctionText("onActivate", { "context" }, R"(
+            main::sound.play("cancel");
+            BuyCarDialog::result = 0;
+            BuyCarDialog::close(context);
+            return 2;
+        )") };
+    const Lines yes{ FunctionText("onActivate", { "context" }, R"(
+            main::sound.play("ok");
+            BuyCarDialog::result = 2;
+            BuyCarDialog::close(context);
+            return 2;
+        )") };
+    const std::initializer_list<const char*> buy{ "GTmodeProject", "BuyCarDialog", "Pane", "VBox", "Buttons", "Buy" };
+    if (!AddFunctions(now, { "GTmodeProject", "BuyCarDialog" }, window, false) || !AddFunctions(now, { "GTmodeProject", "BuyCarDialog" }, sheet, false) ||
+        !AddFunctions(now, { "GTmodeProject", "BuyCarDialog", "Pane", "VBox", "Buttons", "Trade" }, button, true, buy) ||
+        !AddFunctions(now, { "GTmodeProject", "BuyCarDialog", "Pane", "TradeSheet", "Cancel" }, no, true, buy) ||
+        !AddFunctions(now, { "GTmodeProject", "BuyCarDialog", "Pane", "TradeSheet", "Ok" }, yes, true, buy) ||
+        !InsertText(now, "close", "BuyCarDialog|destinationY", 0, { { "context", 0 } }, R"(
+            if (Pane::TradeSheet.visible) {
+                if (BuyCarDialog::result != 2) {
+                    BuyCarDialog::tradeTurn(context, 0);
+                    return;
+                }
+            }
+        )"))
+        return false;
+    // the window as it opens: three buttons in the row, or GT4's two where they were
+    Function f;
+    if (!Find(now, "onInitialize", "YourMoney", f) || f.list.size() < 2 || !InsertText(now, "onInitialize", "YourMoney", f.list.size() - 1, { { "context", 0 } }, R"(
+            Pane::TradeSheet.visible = 0;
+            Pane::VBox.visible = 1;
+            Pane::line.visible = 1;
+            show = 0;
+            if (!sell) {
+                if (BuyCarDialog::tradeValue(context) > 0) { show = 1; }
+                if (showroom) {
+                    if (main::menu::MCarData::NotForSell(current_car)) { show = 0; }
+                }
+                if (main::game.garage.isFull()) { Pane::VBox::Buttons::Buy.insensitive = 1; }
+            }
+            Pane::VBox::Buttons::Trade.visible = show;
+            if (show) { Pane::VBox::Buttons::Cancel.x = 15; Pane::VBox::Buttons::Buy.x = 135; }
+            else { Pane::VBox::Buttons::Cancel.x = 80; Pane::VBox::Buttons::Buy.x = 200; }
+        )"))
+        return false;
+    // Purchase on the car's page: past the full garage's refusal (isFull() != tradeFull()), then, before the new car goes in
+    // the garage, the old one out. One entry in the diary, the purchase: a sale's would cost a second day
+    if (!Find(now, "onActivate", "putBuyNewCarEvent", f))
+        return false;
+    const size_t full = After(now, f, kAttributePush, Text("isFull"), kCall) + 1; // (the call's eval)
+    if (full >= f.list.size() || f.list[full].op != kJumpZero ||
+        !Insert(now, f, full, [](uint32_t slot, uint32_t) {
+            return Lines{ Line(kVariablePush, Path({ "BuyCarDialog", "tradeFull" }, slot)), Line(kEval), Local("context", 0), Line(kEval), Line(kCall, Word(1)), Line(kEval), Line(kBinaryOperator, Text("!=")) };
+        }) ||
+        !Find(now, "onActivate", "putBuyNewCarEvent", f))
+        return false;
+    size_t at, bought;
+    const uint32_t price = SlotOf(now, f, "price", at), res = SlotOf(now, f, "res", at), idx = SlotOf(now, f, "idx", bought);
+    if (price == ~0u || res == ~0u || idx == ~0u || !InsertText(now, "onActivate", "putBuyNewCarEvent", bought, { { "context", 0 }, { "price", price }, { "res", res } }, R"(
+            if (res == 2) {
+                price = price - BuyCarDialog::tradeValue(context);
+                main::game.garage.delCar(main::game.garage.riding_car.getGarageIndex());
+            }
+        )"))
+        return false;
+    // and the new car's page: when it is now the only one, straight in, with no "Get in this car now?" (what its Yes does)
+    if (!InsertText(now, "start_phase0", "Pane0", 0, { { "context", 0 } }, R"(
+            if (BuyCarDialog::result == 2) {
+                BuyCarDialog::result = 0;
+                if (main::game.garage.count == 1) {
+                    context.sync(1.0);
+                    GetCarRoot::start_phase1(context, 1);
+                    return;
+                }
+            }
+        )"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Extreme Events at International B", ExtremeAtInternationalB, "extreme_b" },
     { "projects/gtmode/gtmode.adc", "Endurance events at 20%", EnduranceAt20, "endurance_20" },
@@ -3788,6 +4033,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "About the car, in the garage's car view", AboutInCarView, "descriptions" },
     { "projects/gtmode/gtmode.adc", "A tuned used car's Parts button", UsedLotParts, "random_lots" },
     { "projects/gtmode/gtmode.mproject", "A tuned used car's Parts button, its layout", UsedPartsLayout, "random_lots" },
+    { "projects/gtmode/gtmode.adc", "Trade-in at the dealers", TradeIn, "trade_in" },
+    { "projects/gtmode/gtmode.mproject", "Trade-in at the dealers, its button", TradeInLayout, "trade_in" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },

@@ -410,6 +410,14 @@ static const char* impl_gt4_vspec_synth(const char* what)
         return hal::XpCommand(w.c_str() + 3);
     if (!w.compare(0, 6, "parts:")) // a tuned used car's Parts clipboard (src/hal/used_lots.cpp)
         return hal::UsedLotsSheet(w.substr(6));
+    if (!w.compare(0, 8, "carpict:")) // a car's studio picture for the trade-in window: its file, "" where the disc has none of it
+    {
+        const std::string path = "piece/car_pict/" + w.substr(8) + ".img";
+        const std::vector<uint8_t> picture = hal::DiscVolumeFile(path.c_str());
+        // (some 80 cars have a stand-in there, another car altogether: the one called disable)
+        text = picture.empty() || picture == hal::DiscVolumeFile("piece/car_pict/disable.img") ? "" : path;
+        return text.c_str();
+    }
     if (w == "specii") // the user's Spec II image is in use (docs/SPECII-ASSETS.md)
         return hal::SpecIIOn() ? "1" : "0";
     if (!w.compare(0, 7, "s2rule|")) // a Spec II event's engine rule: what it asks, "" none (s2rule|race code)
