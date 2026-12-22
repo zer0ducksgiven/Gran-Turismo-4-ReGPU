@@ -46,7 +46,7 @@ extern char g_bf_state[] __asm__("_D_00682F98"); /* the race cars' state table: 
 
 static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
 
-enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kKinds };
+enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds };
 enum { BALL, JET, FLASH, SMOKE, SPARK };
 enum { WARM, COOL, LILAC };
 enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8 };
@@ -104,10 +104,6 @@ static void add(Car *c, int type, int palette, int pipe, float start, float life
     b = &c->b[c->count++];
     b->type = (u8)type, b->palette = (u8)palette, b->pipe = (u8)pipe;
     b->start = start, b->life = life, b->reach = reach * c->size, b->r0 = r0 * c->size, b->r1 = r1 * c->size, b->bright = bright;
-    if (!c->race) { /* a road car's fire is shorter, in length and in time */
-        if (type == JET) b->r1 *= 0.6f;
-        if (type == BALL && life > 0.12f) b->life = 0.12f + (life - 0.12f) * 0.4f;
-    }
     b->roll = rnd(c, 0, 6.28f), b->cell = (u8)(rnd(c, 0, 3.99f));
 }
 static void sparks(Car *c, int pipe, float at, int n)
@@ -120,8 +116,9 @@ static int choose(Car *c)
 {
     static const u8 near[kKinds][3] = {
         { kPop, kPop, kCrackle }, { kPop, kCrackle, kBlue }, { kPop, kFlash, kCrackle }, { kBlue, kCrackle, kFireball },
-        { kFlash, kFireball, kPop }, { kFireball, kFlash, kRotary }, { kFireball, kAntilag, kSpear }, { kSpear, kPop, kCrackle } };
-    const int force = gt4_envint("GT4_BACKFIRE_KIND") - 1; /* (a test switch: 1 to 8, 9 each in turn) */
+        { kFlash, kFireball, kPop }, { kFireball, kFlash, kRotary }, { kFireball, kAntilag, kSpear }, { kSpear, kPop, kCrackle },
+        { kFireball, kCrackle, kSix } };
+    const int force = gt4_envint("GT4_BACKFIRE_KIND") - 1; /* (a test switch: 1 to 9, 10 each in turn) */
     if (force == kKinds) return c->turn++ % kKinds;
     if (force >= 0 && force < kKinds) return force;
     {
@@ -138,7 +135,7 @@ static void fire(Car *c)
     int i, n, p;
     c->count = 0, c->age = 0;
     c->size = own * rnd(c, 0.7f, 1.3f) * (0.75f + 0.45f * c->level);
-    if (!c->race && kind == kFireball && c->size > 0.7f) c->size = 0.7f + (c->size - 0.7f) * 0.3f; /* tuning adds little */
+    if (c->size > 1.2f) c->size = 1.2f;
     switch (kind) {
     case kPop:
         for (i = 0, n = chance(c, 0.4f) ? 2 : 1; i < n; i++, t += rnd(c, 0.08f, 0.17f)) {
@@ -156,55 +153,63 @@ static void fire(Car *c)
             if (chance(c, 0.5f)) sparks(c, p, t, 2);
         }
         break;
+    /* The rest keep to the crackle's measure (the user's pick, on the Z-tune 350Z): quick flashes of 0.05 to 0.1 s, one or a
+     * string of them, none held: fire that stays is for a car standing on its revs. Colour, number, beat and shape differ. */
     case kFireball:
-        add(c, FLASH, WARM, kAll, 0, 0.05f, 0.08f, 0.14f, 0.28f, 1.3f);
-        add(c, JET, WARM, kAll, 0, 0.13f, 0, 0.17f, rnd(c, 0.6f, 0.95f), 1.1f);
-        for (i = 0; i < 4; i++)
-            add(c, BALL, WARM, kAll, 0.015f + 0.025f * i, rnd(c, 0.15f, 0.25f), rnd(c, 0.35f, 0.95f), 0.11f, rnd(c, 0.26f, 0.44f), 0.85f);
-        add(c, SMOKE, 0, kAll, 0.12f, 0.7f, 0.9f, 0.2f, 0.75f, 0.26f);
+        for (i = 0, n = (int)rnd(c, 1, 3.99f); i < n; i++, t += rnd(c, 0.06f, 0.12f)) {
+            add(c, FLASH, WARM, kAll, t, 0.05f, 0.05f, 0.09f, 0.18f, 1.2f);
+            add(c, BALL, WARM, kAll, t, rnd(c, 0.07f, 0.11f), rnd(c, 0.2f, 0.4f), 0.07f, i ? rnd(c, 0.14f, 0.22f) : rnd(c, 0.2f, 0.28f), 1.0f);
+        }
+        if (chance(c, 0.4f)) add(c, SMOKE, 0, kAll, t, 0.4f, 0.35f, 0.1f, 0.34f, 0.15f);
         break;
     case kSpear:
-        add(c, FLASH, LILAC, kAll, 0, 0.06f, 0.06f, 0.12f, 0.24f, 1.4f);
-        if (chance(c, 0.75f)) add(c, JET, WARM, kAll, 0, 0.075f, 0, 0.24f, rnd(c, 1.0f, 1.45f), 1.0f);
-        add(c, JET, LILAC, kAll, 0.02f, rnd(c, 0.1f, 0.15f), 0, 0.13f, rnd(c, 1.2f, 1.7f), 1.35f);
-        add(c, JET, COOL, kAll, 0.09f, rnd(c, 0.09f, 0.15f), 0, 0.1f, rnd(c, 0.6f, 0.95f), 1.2f);
-        if (chance(c, 0.35f)) add(c, JET, LILAC, kAll, 0.26f, 0.08f, 0, 0.09f, 0.7f, 1.1f);
+        for (i = 0, n = (int)rnd(c, 1, 3.99f); i < n; i++, t += rnd(c, 0.06f, 0.12f)) {
+            const int warm = chance(c, 0.4f);
+            add(c, FLASH, warm ? WARM : LILAC, kAll, t, 0.05f, 0.05f, 0.08f, 0.16f, 1.2f);
+            add(c, JET, warm ? WARM : hue & 1 ? COOL : LILAC, kAll, t, rnd(c, 0.06f, 0.09f), 0, warm ? 0.12f : 0.08f, rnd(c, 0.35f, 0.55f), 1.1f);
+        }
         break;
     case kAntilag:
-        for (i = 0, n = (int)rnd(c, 3, 7.99f); i < n; i++, t += rnd(c, 0.05f, 0.11f)) {
-            const int warm = chance(c, 0.45f);
-            add(c, FLASH, COOL, kAll, t, 0.045f, 0.06f, 0.13f, 0.24f, 1.5f);
-            add(c, JET, warm ? WARM : hue & 1 ? LILAC : COOL, kAll, t, rnd(c, 0.045f, 0.08f), 0, warm ? 0.17f : 0.1f, rnd(c, 0.4f, 0.85f), 1.2f);
-            if (warm) add(c, BALL, WARM, kAll, t + 0.01f, rnd(c, 0.09f, 0.14f), rnd(c, 0.3f, 0.6f), 0.1f, rnd(c, 0.2f, 0.34f), 0.9f);
-            if (chance(c, 0.4f)) sparks(c, kAll, t, 1);
+        for (i = 0, n = (int)rnd(c, 3, 6.99f); i < n; i++, t += rnd(c, 0.045f, 0.09f)) {
+            const int warm = chance(c, 0.55f);
+            add(c, FLASH, COOL, kAll, t, 0.045f, 0.05f, 0.08f, 0.17f, 1.2f);
+            if (warm) add(c, BALL, WARM, kAll, t, rnd(c, 0.06f, 0.1f), rnd(c, 0.2f, 0.4f), 0.06f, rnd(c, 0.15f, 0.25f), 1.0f);
+            else add(c, JET, hue & 1 ? LILAC : COOL, kAll, t, rnd(c, 0.05f, 0.07f), 0, 0.08f, rnd(c, 0.28f, 0.45f), 1.1f);
+            if (chance(c, 0.3f)) sparks(c, kAll, t, 1);
         }
-        add(c, SMOKE, 0, kAll, t, 0.5f, 0.6f, 0.15f, 0.5f, 0.18f);
         break;
-    case kRotary:
-        for (n = (int)rnd(c, 7, 15.99f), i = 0; i < n; i++, t += rnd(c, 0.025f, 0.045f)) {
-            const float k = i < n / 2 ? 1.0f : 1.2f - 0.8f * (float)i / n;
-            add(c, BALL, WARM, kAll, t, rnd(c, 0.13f, 0.2f), rnd(c, 0.7f, 1.35f), 0.1f * k, rnd(c, 0.24f, 0.42f) * k, 0.8f);
-            add(c, JET, WARM, kAll, t, rnd(c, 0.05f, 0.09f), 0, 0.19f * k, rnd(c, 0.7f, 1.15f) * k, 0.9f);
+    case kRotary: /* one to three large flashes, each gone in a moment, the dark between them: as RX-7s on an anti-lag tune do */
+        for (i = 0, n = (int)rnd(c, 1, 3.99f); i < n; i++, t += rnd(c, 0.13f, 0.21f)) {
+            const float big = i ? rnd(c, 0.75f, 1.0f) : 1;
+            add(c, FLASH, WARM, kAll, t, 0.05f, 0.12f, 0.16f * big, 0.27f * big, 1.1f);
+            add(c, BALL, WARM, kAll, t, rnd(c, 0.05f, 0.07f), rnd(c, 0.3f, 0.45f), 0.22f * big, rnd(c, 0.34f, 0.44f) * big, 1.15f);
         }
-        add(c, FLASH, WARM, kAll, 0, 0.06f, 0.08f, 0.16f, 0.32f, 1.3f);
-        if (chance(c, 0.5f)) sparks(c, kAll, 0.02f, 3);
+        add(c, SMOKE, 0, kAll, 0.05f, 0.6f, 0.4f, 0.12f, 0.45f, 0.13f);
+        break;
+    case kSix: /* a turbo six, as an R34 GT-R: single hits, a fat white one or a thin pink tongue, at times a last orange lick */
+        for (i = 0, n = chance(c, 0.55f) ? 1 : 2; i < n; i++, t += rnd(c, 0.11f, 0.2f)) {
+            if (chance(c, 0.6f)) {
+                add(c, BALL, WARM, kAll, t, 0.055f, 0.14f, 0.13f, rnd(c, 0.2f, 0.25f), 1.2f);
+                add(c, BALL, chance(c, 0.5f) ? LILAC : WARM, kAll, t, 0.055f, 0.36f, 0.13f, rnd(c, 0.19f, 0.26f), 1.2f);
+            } else
+                add(c, JET, LILAC, kAll, t, rnd(c, 0.05f, 0.07f), 0, 0.08f, rnd(c, 0.45f, 0.6f), 1.2f);
+        }
+        if (chance(c, 0.45f)) add(c, BALL, WARM, kAll, t - 0.08f, 0.08f, 0.15f, 0.05f, 0.11f, 0.8f);
         break;
     case kFlash:
-        add(c, FLASH, WARM, kAll, 0, 0.055f, 0.3f, 0.34f, 0.75f, 1.7f);
-        add(c, JET, WARM, kAll, 0, 0.1f, 0, 0.27f, rnd(c, 1.0f, 1.4f), 1.2f);
-        for (i = 0; i < 5; i++)
-            add(c, BALL, WARM, kAll, 0.01f + 0.022f * i, rnd(c, 0.14f, 0.26f), rnd(c, 0.4f, 1.25f), 0.17f, rnd(c, 0.34f, 0.6f), 0.85f);
-        sparks(c, kAll, 0, 4);
-        if (chance(c, 0.5f)) {
-            add(c, FLASH, COOL, kAll, 0.24f, 0.05f, 0.06f, 0.1f, 0.2f, 1.2f);
-            add(c, JET, COOL, kAll, 0.24f, 0.08f, 0, 0.09f, 0.55f, 1.1f);
+        for (i = 0, n = (int)rnd(c, 2, 4.99f); i < n; i++, t += rnd(c, 0.05f, 0.11f)) {
+            const int cold = i && chance(c, 0.35f);
+            add(c, FLASH, cold ? COOL : WARM, kAll, t, 0.05f, 0.05f, 0.1f, i ? 0.17f : 0.24f, 1.2f);
+            if (cold) add(c, JET, COOL, kAll, t, 0.06f, 0, 0.08f, rnd(c, 0.28f, 0.4f), 1.1f);
+            else add(c, BALL, WARM, kAll, t, rnd(c, 0.07f, 0.12f), rnd(c, 0.25f, 0.5f), 0.09f, i ? rnd(c, 0.16f, 0.25f) : rnd(c, 0.25f, 0.32f), 1.0f);
         }
-        add(c, SMOKE, 0, kAll, 0.14f, 0.85f, 1.2f, 0.25f, 0.95f, 0.3f);
+        sparks(c, kAll, 0, 2);
+        if (chance(c, 0.4f)) add(c, SMOKE, 0, kAll, t, 0.45f, 0.4f, 0.12f, 0.4f, 0.16f);
         break;
     default: /* kBlue */
-        for (i = 0, n = chance(c, 0.45f) ? 2 : 1; i < n; i++, t += rnd(c, 0.09f, 0.16f)) {
-            add(c, FLASH, COOL, kAll, t, 0.05f, 0.05f, 0.08f, 0.17f, 1.3f);
-            add(c, JET, hue == 1 ? LILAC : COOL, kAll, t, rnd(c, 0.07f, 0.12f), 0, 0.09f, rnd(c, 0.55f, 1.0f), 1.3f);
+        for (i = 0, n = (int)rnd(c, 1, 3.99f); i < n; i++, t += rnd(c, 0.06f, 0.13f)) {
+            add(c, FLASH, COOL, kAll, t, 0.05f, 0.05f, 0.08f, 0.16f, 1.2f);
+            add(c, JET, hue == 1 ? LILAC : COOL, kAll, t, rnd(c, 0.05f, 0.08f), 0, 0.08f, rnd(c, 0.28f, 0.5f), 1.15f);
         }
         break;
     }
@@ -347,7 +352,7 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
         if (b->palette == WARM) lr += l; else lb += l;
     }
     if (!any || n <= 0) return 1;
-    if (light > 2.2f) light = 2.2f;
+    if (light > 1.4f) light = 1.4f;
     lr = lr > 0 ? lr / (lr + lb) : 0;
     crowd = n > 2 ? root(2.0f / n) : 1; /* four pipes side by side: a smaller flame each */
 
@@ -429,7 +434,8 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                         float s[3] = { d[1] * m[2] - d[2] * m[1], d[2] * m[0] - d[0] * m[2], d[0] * m[1] - d[1] * m[0] };
                         const float sl = root(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]), ml = root(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
                         const float slant = ml > 0 ? sl / ml : 0; /* 0: looked at from straight behind */
-                        const float w = b->r0 * (1.15f - 0.45f * k) * vary * 1.7f, bright = b->bright * (k < 0.4f ? 1 : (1 - k) / 0.6f);
+                        const float wide = b->r0 * (1.15f - 0.45f * k) * vary * 1.7f, most = 0.04f + 0.4f * len * slant; /* no taller than it looks long */
+                        const float w = wide < most ? wide : most, bright = b->bright * (k < 0.4f ? 1 : (1 - k) / 0.6f);
                         const int cell = (b->palette == WARM ? 0 : 4) + (b->cell + j) % 4;
                         const float u0 = (float)(cell & 1) * 0.5f + TEXEL, v0 = 0.5f + (float)(cell >> 1) * 0.125f + TEXEL;
                         float side = slant < 0.12f ? 0 : slant > 0.42f ? 1 : (slant - 0.12f) / 0.3f;
@@ -441,7 +447,7 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                         }
                         if (side < 1) { /* end on, a jet is a ball of light */
                             for (q = 0; q < 3; q++) m[q] += d[q] * len * 0.3f;
-                            sprite(m, w * 0.95f, b->roll + j, b->palette == WARM ? b->cell : 5, tint(bright, bright, bright, 1 - side));
+                            sprite(m, wide * 0.95f, b->roll + j, b->palette == WARM ? b->cell : 5, tint(bright, bright, bright, 1 - side));
                         }
                     } else if (b->type == SPARK) {
                         const float a1 = (float)((i * 7 + j * 3) & 15) * 0.4f, wob = 0.35f;

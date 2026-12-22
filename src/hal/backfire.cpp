@@ -173,7 +173,7 @@ std::shared_ptr<const GsTexture> hal::FlameTexture(uint64_t tex0)
 // it is a race car, has a turbo, and how strong GT4 rates its backfires (0 to 75 %). seed: what else tells one car from another.
 extern "C" int GT4_GAME_ABI gt4_backfire_kind(const char* label, const char* layout, int race, int turbo, int level, unsigned* seed)
 {
-    enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue };
+    enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix };
     const std::string name = label ? label : "", l = layout ? layout : "";
     unsigned h = 2166136261u;
     for (const char c : name)
@@ -187,6 +187,8 @@ extern "C" int GT4_GAME_ABI gt4_backfire_kind(const char* label, const char* lay
         kind = kRotary;
     else if (has("wrc") || has("rally") || has("pikes") || has("escudo"))
         kind = kAntilag;
+    else if (turbo && (cylinders == 6 || has("skyline") || has("supra")))
+        kind = kSix;
     else if (turbo && race)
         kind = cylinders <= 4 && cylinders ? kAntilag : kFlash;
     else if (turbo)
