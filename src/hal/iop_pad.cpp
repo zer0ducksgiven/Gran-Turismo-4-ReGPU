@@ -677,6 +677,8 @@ bool AnyPad(XPad& out)
 // the game stops setting them (menus that never do), the window loses focus, or the game ends.
 std::atomic<uint32_t> g_rumble{ 0 };   // Vibration on << 16 | small << 8 | big
 std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
+std::atomic<ULONGLONG> g_impactRumbleAt{ 0 }; // a car-damage hit's kick (gt4_impact_rumble)
+std::atomic<int> g_impactRumble{ 0 };         // its strength 0-255
 void Rumble(int user, WORD left, WORD right)
 {
     using SetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
@@ -708,7 +710,10 @@ void UpdateRumble(bool padIn)
 {
     const uint32_t m = g_rumble.load();
     const bool live = padIn && GetTickCount64() - g_rumbleAt.load() < 200;
-    const int big = live ? int(m & 0xFF) : 0, small = live ? int(m >> 8 & 0xFF) : 0;
+    const ULONGLONG kickAge = GetTickCount64() - g_impactRumbleAt.load();
+    const bool kick = padIn && kickAge < 250;
+    const int kickBig = kick ? int(g_impactRumble.load() * (1.0 - kickAge / 250.0)) : 0;
+    const int big = std::max(live ? int(m & 0xFF) : 0, kickBig), small = live ? int(m >> 8 & 0xFF) : (kick && g_impactRumble.load() > 120 ? 1 : 0);
     const double left = big ? std::sqrt(big / 255.0) : 0.0;
     const bool ps = g_source == Source::Ps;
     Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(small && !ps ? 0xC000 : 0));
@@ -1181,6 +1186,12 @@ extern "C" void GT4_GAME_ABI gt4_pad_rumble(int on, int small, int big)
         Log("pad: rumble small %d big %d", small ? 1 : 0, big & 0xFF);
     g_rumble = m;
     g_rumbleAt = GetTickCount64();
+}
+
+extern "C" void gt4_impact_rumble(float amount)
+{
+    g_impactRumble = int(std::clamp(amount * 255.0f, 80.0f, 255.0f));
+    g_impactRumbleAt = GetTickCount64();
 }
 
 extern "C" void GT4_GAME_ABI gt4_pad_tap_cross()

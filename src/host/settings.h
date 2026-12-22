@@ -110,6 +110,7 @@ struct Settings
     uint32_t physicsHz = 360;
     // grid_cars = 6..32: the most cars a race holds (the launcher's Fun stuff option; GT4_GRID_CARS overrides it).
     // 6 is GT4's own grid; more needs the port's grid extension (src/game/include/grid_ext.h).
+    uint32_t carDamage = 1; // src/game/runtime/damage.c: 0 off, 1 it only shows (GT4's own driving), 2 it also acts on driving; read once, at the first race
     uint32_t gridCars = 6;
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
     // nearest lap (gt4_career_laps, src/game/include/grid_ext.h); GT4_LAP_MULTIPLIER overrides it. 1 is GT4's own.

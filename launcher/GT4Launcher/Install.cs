@@ -152,6 +152,8 @@ public sealed class GameSettings
     public bool SkipMissionWait { get; set; }
     /// <summary>Enhancements, race options: ASM and TCS in GT Mode, original (each car's own), tcs or off (driving_aids).</summary>
     public string DrivingAids { get; set; } = "original";
+    /// <summary>Car damage: off, visual (it only shows, the default) or full (it also acts on driving) (car_damage).</summary>
+    public string CarDamage { get; set; } = "visual";
     /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
@@ -313,6 +315,7 @@ public sealed class GameSettings
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
+                case "car_damage": s.CarDamage = Options.CarDamageOf(v); break;
                 case "driving_aids": s.DrivingAids = Options.OneOf(Options.DrivingAids, v); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
@@ -435,6 +438,7 @@ public sealed class GameSettings
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),
             ("start_type", Options.OneOf(Options.StartTypes, StartType)),
             ("skip_mission_wait", B(SkipMissionWait)),
+            ("car_damage", Options.CarDamageOf(CarDamage)),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
@@ -595,6 +599,9 @@ public static partial class Options
     public static readonly double[] LapMultipliers = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, LapMultiplierMax];
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
+    public static readonly (string Value, string Name)[] CarDamage = [("visual", "Visual only"), ("full", "Full (affects driving)"), ("off", "Off")];
+    /// <summary>A car_damage value as the game reads it: off in its older spellings, full, else visual.</summary>
+    public static string CarDamageOf(string? v) => v is "off" or "false" or "0" ? "off" : v == "full" ? "full" : "visual";
     public static readonly (string Value, string Name)[] DrivingAids = [("original", "Each car's own"), ("tcs", "TCS only"), ("off", "Off")];
     /// <summary>A randomizer seed as gt4.ini can hold it: no '#' (the game cuts a line there) and at most 32 characters.</summary>
     public static string SeedOf(string? v)

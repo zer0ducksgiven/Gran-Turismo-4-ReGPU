@@ -649,6 +649,7 @@ static int Draw308(int cmd)
     }
     return func_0049D308(cmd);
 }
+void gt4_dmg_tick(void);
 /* 0x00455708 */
 int model_render(u8 *self, int index, u8 *arg) __asm__("_ModelSet2___render");
 int model_render(u8 *self, int index, u8 *arg)
@@ -656,6 +657,8 @@ int model_render(u8 *self, int index, u8 *arg)
     u8 *model, *pc, *vars, *cb;
     const float *f;
     int inside = 0, hostDone = 0, lod = 0, colour, n, v;
+
+    gt4_dmg_tick();
 
     if (!(index < *(u16 *)(self + 0x16)))
         return 0;

@@ -57,6 +57,9 @@ race_gauge = original
 # championships run, to the nearest lap (1 to 10; 1 is GT4's own)
 grid_cars = 6
 lap_multiplier = 1
+# car damage: visual (dents, scuffs, broken lamps, lost parts; the driving stays GT4's own), full (it also acts on
+# driving; not in licences, time trials and LAN races) or off
+car_damage = visual
 # how ordinary races start: original (as the course has it), rolling or standing
 start_type = original
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
