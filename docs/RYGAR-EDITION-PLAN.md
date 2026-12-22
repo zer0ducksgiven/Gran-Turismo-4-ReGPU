@@ -73,7 +73,7 @@ All 53 were made by the mod's author on 2026-12-21.
 | 17 | Event page | A row of rule icons with tooltips |
 | 18 | Qualifying | The Start button reads Qualifying, then Race |
 | 19 | Used car dealer | The three map icons stay, all open the unified dealer |
-| 20 | Circuit Experience | Its own World Map icon |
+| 20 | Circuit Experience | Its own World Map icon (a 3D model in the map's manner, as Z-tune's: `src/hal/map_icon.h`, `tools/map_models.py`) |
 | 21 | Penalties | GT4's message plus the reason |
 | 22 | Forecast | Before the race only, nothing on the race HUD |
 | 23 | Disqualification | The 1.3.3 sequence plus the measured impact and the limit |
@@ -407,7 +407,9 @@ weeks, the Sunday Cup presets, the real-time 24-hour clock, and the grip formula
 
 1. **Labels.** The renderer cannot tell road, scenery, car, sky, effects and HUD apart: a primitive has only GS registers, and
    the lighting pass guesses where the world ends by counting (`PlanSsLight`). Game code around the course, car and sky
-   drawing must mark its draws. `GsBatch` already sends a marker along the same path.
+   drawing must mark its draws. `GsBatch` already sends a marker along the same path. What shines of itself is drawn after the
+   pass, behind the mark: the lamps' flares, and the exhausts' flames (Z-tune's and GT4's), which `func_00452AC8` hands to
+   `gt4_rygar_scene_later` and which light what is around them as a lamp does.
 2. **Environment state** per frame: time, sun and moon, sky colours, fog, rain, snow, wetness, lamps.
 3. **Relighting.** Course light is baked into vertex colours, so a time of day is a tint by label, plus the sky.
 4. **Passes** in the place the screen-space lighting uses ([sslight.h](../src/host/sslight.h)), which has depth, camera and sun per
@@ -481,8 +483,8 @@ The Mods tab gets a "Built in" card above the installed mods:
 ```
 MODS
 +----------------------------------------------------------+
-| Rygar Edition 1.3.3                 built in       [ON ] |
-| Qualifying, weather, used car dealer, Circuit Experience |
+| Rygar Edition 1.3.3                 built in       [OFF] |
+| Time and weather, qualifying, used car dealer, circuits  |
 | by Rygar Nelson                              [ Options ] |
 +----------------------------------------------------------+
 Installed mods
@@ -494,6 +496,12 @@ Options opens the page. A data mod with switches opens the same page with its ow
 ```
 RYGAR EDITION                                       [ON ]
 Preset  [ Full edition v ]        Full / Rules only / Custom
+
+TIME AND WEATHER                           restart needed
+  Dynamic time and weather                           [x]
+     How often         -----o----   normal
+     Quality           [ Medium v ]
+     Night brightness  -----o----   realistic
 
 RACE WEEKEND
   Qualifying                                         [x]
@@ -515,12 +523,6 @@ ECONOMY
 GT MODE
   Unified used car dealer                            [x]
   Circuit Experience                                 [x]
-
-WEATHER AND NIGHT                          restart needed
-  Weather and time of day                            [x]
-     How often         -----o----   normal
-     Quality           [ Medium v ]
-     Night brightness  -----o----   realistic
 
 [ Reset tips ]   [ Restore defaults ]
 ```

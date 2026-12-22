@@ -283,7 +283,7 @@ class TestLoop(Pages):
         self.s.wait_page("PresentRoot")
         self.s.look(1.5)
         self.s.c.screenshot(str(ROOT / "build/rygar/platinum_car.png"))
-        self.assertIn("For your platinum lap of Beginner Course.", " ".join(t["words"] for t in self.s.ui()["words"]))
+        self.s.wait_for(lambda ui: "For your platinum lap of Beginner Course." in " ".join(t["words"] for t in ui["words"]), "what the car is for", 15)
         for _ in range(6):
             if self.s.page(self.s.ui()) == "RygarTrialRoot":
                 break

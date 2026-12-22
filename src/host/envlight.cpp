@@ -540,7 +540,7 @@ void LightsOf(const Picture& p, std::vector<Light>& out)
         if (night > .02f && f.at.Length() < 150)
         {
             Light l;
-            l.reach = 7, l.pos = f.at, l.colour = Mix({ .35f, .55f, 1.3f }, { 1.5f, .62f, .17f }, f.warm) * (f.strength * night);
+            l.reach = 7, l.pos = f.at, l.colour = Mix({ .35f, .55f, 1.3f }, { 1.5f, .62f, .17f }, f.warm) * (f.strength * night * (p.rain > .05f || p.snow > .05f || p.shown.plan.now.fog > .3f ? .3f : .6f)); // (damp air makes a great glow of it)
             out.push_back(l);
         }
     if (p.shown.plan.lamps)
