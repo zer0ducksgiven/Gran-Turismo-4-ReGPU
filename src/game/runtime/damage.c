@@ -176,7 +176,7 @@ void gt4_damage_repair(int car, float fraction)
     c = &g_car[car];
     if (!c->ndents && !c->nscuffs)
         return;
-    keep = 1.0f - fraction;
+    keep = fraction >= 1.0f ? 0.0f : 1.0f - fraction;
     for (z = 0; z < GT4_DMG_ZONES; z++)
         c->zone[z] *= keep;
     for (j = 0; j < c->ndents; j++)
@@ -194,10 +194,13 @@ void gt4_damage_repair(int car, float fraction)
             c->scuffs[j] = c->scuffs[--c->nscuffs];
         } else
             j++;
+    if (!c->ndents && !c->nscuffs) /* nothing left to see: nothing left to feel either */
+        for (z = 0; z < GT4_DMG_ZONES; z++)
+            c->zone[z] = 0.0f;
     compute_fx(c);
     c->hits++; /* tells the model side to rebuild */
     if (logging() && !c->ndents && !c->nscuffs)
-        gt4_dbg("damage: car %d repaired in the pits", car);
+        gt4_dbg("damage: car %d repaired in the pits, crush left %.3f", car, (double)gt4_damage_crush(car));
 }
 
 void gt4_damage_note_restitution(float stock, float used, float crush)
