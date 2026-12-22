@@ -16,7 +16,7 @@ $runs = foreach ($i in 0..($Players - 1)) {
     $dir = Join-Path $Out "p$i"
     New-Item -ItemType Directory -Force "$dir\mc\port0" | Out-Null
     Copy-Item -Recurse -Force (Join-Path $Card "*") "$dir\mc\port0"
-    $vars = @{ GT4_HIDDEN = "1"; GT4_MEMCARD = "$dir\mc\port0"; GT4_COOP = "$(if ($i) { 'join' } else { 'host' }):127.0.0.1:$Port"; GT4_COOP_SEAT = "$i"; GT4_COOP_NAME = $names[$i]
+    $vars = @{ GT4_HIDDEN = "1"; GT4_DISCORD = "0"; GT4_MEMCARD = "$dir\mc\port0"; GT4_COOP = "$(if ($i) { 'join' } else { 'host' }):127.0.0.1:$Port"; GT4_COOP_SEAT = "$i"; GT4_COOP_NAME = $names[$i]
                GT4_COOP_SIM = $Sim; GT4_COOP_LOG = "1"; GT4_RUN_SECONDS = "$Secs"; GT4_SHOT = $Shots; GT4_SHOT_WIN = "1"; GT4_RENDER_SCALE = "1"; GT4_MOVIE_CUT = "8" }
     if ($Menus -or $Open) {
         if ($Open) { if ($i -eq $Opener) { $vars["GT4_COOP_OPEN"] = $Open }; $vars["GT4_COOP_JOIN"] = "play"; $vars["GT4_AUTODRIVE"] = "1" }

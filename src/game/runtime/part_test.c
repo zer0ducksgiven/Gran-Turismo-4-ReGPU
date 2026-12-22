@@ -23,7 +23,7 @@ extern float pt_power(void *car, int *rpm) __asm__("_func_00364E78");
 extern const char *pt_label(void *db, s64 id) __asm__("_func_00443E60");
 extern s64 pt_wheel(const char *label) __asm__("_func_004409D8");
 extern s64 pt_wing(const char *label) __asm__("_func_00440B18");
-extern int gt4_coop_spec_good(const void *spec, int kind);
+extern int gt4_coop_spec_good(void *spec, int kind);
 
 static float power(char *record) {
     int car[8], rpm[4];

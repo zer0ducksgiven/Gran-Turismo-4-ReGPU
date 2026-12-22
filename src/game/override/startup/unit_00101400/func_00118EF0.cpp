@@ -126,6 +126,7 @@ int gt4_coop_event_cars(int own);
 void gt4_coop_event_field(void *course);
 void gt4_coop_event_again(void *course);
 void gt4_coop_event_page(const char *label, const char *course, int cars);
+void gt4_coop_event_rows(const char *label); /* its races, for those it is shared with */
 void gt4_coop_event_over(void);
 void gt4_coop_event_close(void);
 void gt4_coop_series(char *info);
@@ -188,7 +189,7 @@ static int champ_run(int start) {
  int fresh=start;
  if(start) {hud->f0=start;start=0;} /* (1 Start, 14 B-spec's Start) */
  else {
- if(gt4_coop_role()) gt4_coop_event_page((const char *)info+0x130,"",rounds||resumed ? 0 : *(s32 *)course->p60);
+ if(gt4_coop_role()) gt4_coop_event_rows((const char *)info+0x130), gt4_coop_event_page((const char *)info+0x130,"",rounds||resumed ? 0 : *(s32 *)course->p60);
  func_00119890(run);
  }
  switch(mode->f0) {

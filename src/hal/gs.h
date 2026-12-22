@@ -4,6 +4,7 @@
 #include <memory>
 #include "hal/gs_tex.h"
 #include "native/shape.h"
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
@@ -20,7 +21,8 @@ bool GsReadbackDrawnOnly(const uint64_t regs[3], uint8_t* dst, uint32_t qwc);
 bool GsLampFinish();
 void GsLampRecord();
 double FrameSeconds();                              // game frames shown / 59.94 (see gs.cpp) transfer data (VIF1, FDR)
-void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
+struct GsSource;
+void GsImage(const uint8_t* data, uint32_t qwc, GsSource* source);   // IMAGE-mode data (HWREG)
 
 // Local -> host readbacks of rectangles the renderer draws: the renderer copies what it drew in
 // each rectangle the game has read back, and later readbacks see that instead of local memory.
@@ -56,8 +58,11 @@ struct GsPrim
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
     // for GT4_PRIMLOG, bit 0 of each: COLCLAMP (0x46) in bit 0, PABE (0x49) bit 1, FBA (0x4A+ctx) bit 2,
+    // SCANMSK (0x22) bits 4 and 5 (drawn with: gs.cpp, ScanMask),
     // DTHE (0x45) bit 3 (whole registers made every primitive 32 bytes bigger, and it is copied twice)
-    uint32_t regBits = 0;
+    uint8_t regBits = 0;
+    bool darken = false;
+    uint16_t tilePage = 0; // BatchTiles, in GS pages
     // the VU1 batch that drew it (hal::GsBatch, 0: not VU1: PATH2/3) and the index of its completing
     // vertex within the batch: the same object's primitive in the next frame has the same pair
     uint64_t batch = 0;
@@ -73,11 +78,50 @@ struct GsPrim
     int memIdx = -1, memPal = -1;
     int pack = -1; // a texture pack's picture drawn in the texture's place (texpack.h): its number * 4 + the axes CLAMP cuts; -1 none
     bool Mem() const { return memIdxFbp >= 0 || memClutFbp >= 0; }
-    // A GS local -> local transfer out of a frame buffer the renderer drew (gs.cpp LocalCopy): type
-    // kLocalCopy (PRIM's reserved 7), no vertices, BITBLTBUF in tex0, TRXPOS in clamp, TRXREG in
-    // texa, FRAME the destination with kLocalCopyMark in its unused bits 9-15 and every bit masked
-    enum : uint32_t { kLocalCopy = 7, kLocalCopyMark = 0x7F };
-    bool IsLocalCopy() const { return type == int(kLocalCopy) && count == 0 && ((frame >> 9) & 0x7F) == kLocalCopyMark; }
+    uint32_t shapeIndex = 0; // only for native::kPrimShape
+    struct Composite
+    {
+        int16_t scene = -1; // source FBP in blocks, or the destination itself
+        uint8_t fix = 0, alpha = 0;
+        uint32_t rgb = 0;
+        bool operator==(const Composite&) const = default;
+    } composite; // FoldDarken and FoldScene
+
+    // A local copy holds BITBLTBUF, TRXPOS and TRXREG in tex0, clamp and texa.
+    // FRAME identifies the destination. Keep the marker to break ordinary runs.
+    enum : int { kLocalCopy = 8, kLocalCopyMark = 0x7F, kCurvePass = -3, kDeadPrim = -1 };
+    enum class Op { Draw, Shape, Copy, Curves, Composite, Discard };
+    bool IsLocalCopy() const { return type == kLocalCopy; }
+    Op Operation() const
+    {
+        switch (type)
+        {
+        case kDeadPrim: return Op::Discard;
+        case kCurvePass: return Op::Curves;
+        case kLocalCopy: return Op::Copy;
+        case native::kPrimShape: return Op::Shape;
+        default: return darken ? Op::Composite : Op::Draw;
+        }
+    }
+    uint32_t Destination() const { return uint32_t(frame & 0x1FF) * 32; }
+    // Explicit texture inputs, including transfers with PRIM.TME clear.
+    // The host can keep a depth and a colour target at the same GS address.
+    bool ReadsTarget(uint32_t blocks, bool includeDepth = true) const
+    {
+        if (type == kDeadPrim) return false;
+        if (IsLocalCopy()) return (tex0 & 0x3FFF) == blocks;
+        if (memIdxFbp == int(blocks) || memClutFbp == int(blocks) ||
+            (darken && composite.scene == int(blocks)))
+            return true;
+        return fbTex == int(blocks) && (includeDepth || ((tex0 >> 20) & 0x30) != 0x30);
+    }
+    void Remap(int textureBase, uint32_t shapeBase)
+    {
+        if (tex >= 0) tex += textureBase;
+        if (memIdx >= 0) memIdx += textureBase;
+        if (memPal >= 0) memPal += textureBase;
+        if (type == native::kPrimShape) shapeIndex += shapeBase;
+    }
     // Kick sets every field: Fill skips the zeroing value-initialisation does first
     struct Fill {};
     GsPrim() = default;
@@ -112,6 +156,7 @@ struct GsFrame
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
+    int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
 };
 
@@ -121,8 +166,9 @@ void GsTilesQuiet(bool on);                              // (registers only, no 
 void TilesLearned(uint64_t hash);                        // the renderer: a set it can do with the first tile alone
 bool GsTakeFrame(GsFrame& out);
 void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
-void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
+void GsRecycle(GsFrame& done); // its empty arrays go back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
+std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last took a frame
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
 // picture (func_001016E8 override): Tick right after the VBLANK flip, Mid ones later in the frame
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
@@ -140,8 +186,9 @@ void GsBusyResume();
 void GsBusyThread(int which); // the calling thread's busy clock: 2 the GS back thread
 void GsFlushFront(); // the GS thread's records so far go to the back thread (src/hal/gs.cpp)
 void GsBackDrain();  // waits until the back thread has processed everything flushed
-void GsShape(const uint8_t* shape); // GS thread: a native::ShapeDraw, drawn with the registers as they are
+void GsShape(const uint8_t* shape, GsSource* source); // GS thread: a native::ShapeDraw, drawn with the registers as they are
 void GsBatch(uint64_t key); // GS thread: the packets that follow come from this VU1 batch (0: none)
+bool GsNeedsBatchIds(); // whether unique per-batch IDs are needed (interpolation, ultrawide, VR, diagnostics)
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
 }

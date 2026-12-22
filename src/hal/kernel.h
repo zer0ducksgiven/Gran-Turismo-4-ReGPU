@@ -2,6 +2,7 @@
 #pragma once
 #include <chrono>
 #include <cstdint>
+#include <vector>
 
 namespace hal
 {
@@ -25,6 +26,13 @@ bool IntcEnabled(int cause); // the cause's INTC mask bit (EnableIntc / DisableI
 bool DmacPending(); // a DMAC interrupt raised and not handled yet
 void KernelBarrier(); // returns once no interrupt handler or kernel call is in progress
 void RaiseIntc(int cause); // from a device thread: the game's INTC handlers run at the next kernel entry or tick
+// GT4_ARCH_EEWAIT (src/hal/arch_opt.h): the game thread's race waits (gs.cpp gt4_race_free_wait) block
+// instead of spinning. EeWake: after changing anything such a wait checks (a VBLANK, a pending interrupt,
+// a reschedule, a picture closed, taken or drawn). EeWait: until EeWake, the steady_clock deadline
+// untilNs (0: none) or mostNs from now, whichever comes first.
+bool EeWaitOn();
+void EeWake();
+void EeWait(int64_t untilNs, int64_t mostNs);
 
 struct VideoMode
 {
@@ -49,4 +57,29 @@ double MarkSeconds();
 void ClockWaitBegin();
 void ClockWaitEnd();
 uint32_t ThreadFuncOfHost(unsigned long tid); // the entry of the game thread a host thread runs (0: none)
+
+struct ThreadSnapshot
+{
+    int id = 0;
+    int status = 0;
+    int priority = 0;
+    int waitType = 0;
+    int waitId = 0;
+    uint32_t func = 0;
+    uint32_t hostTid = 0;
+};
+struct KernelSnapshot
+{
+    int currentTid = 0;
+    uint32_t intcMask = 0;
+    uint32_t pendingIntc = 0;
+    bool dmacPending = false;
+    uint64_t vsyncs = 0;
+    uint64_t clockWaits = 0;
+    uint64_t clockHolds = 0;
+    size_t semaCount = 0;
+    std::vector<ThreadSnapshot> threads;
+};
+KernelSnapshot GetKernelSnapshot();
+void PhysStepStats(double& lastUs, double& meanUs, double& maxUs, uint64_t& samples);
 }

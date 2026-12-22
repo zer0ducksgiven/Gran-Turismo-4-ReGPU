@@ -182,6 +182,19 @@ static inline VEntry *ventry(Conductor *self, int off) {
 #include "race_options.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
+extern "C" int gt4_course_cannot_roll(void);
+/* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
+   and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
+   that branch comes in, add !gt4_coop_shared() here.) */
+extern char DynamicsConductorBattle2P__vtable[];
+extern char DynamicsConductorMission__vtable[];
+extern "C" void gt4_damage_begin(int replay, int mayFull);
+static void gt4_choose_damage(Conductor *self) {
+    char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
+    gt4_damage_begin(base && *(unsigned *)(base + 0xCC8) >= 2,
+                     self->vtbl == DynamicsConductorSinglePlayer__vtable || self->vtbl == DynamicsConductorBattle2P__vtable
+                         || self->vtbl == DynamicsConductorMission__vtable);
+}
 static void gt4_choose_start(Conductor *self) {
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     const int replay = base && *(unsigned *)(base + 0xCC8) >= 2;
@@ -194,6 +207,12 @@ static void gt4_choose_start(Conductor *self) {
     gt4_dbg("race start: %s, wanted %d, the course %s, start type %d, %d cars, course kind %d, replay %d",
             self->vtbl == DynamicsConductorSinglePlayer__vtable ? "single player" : "other", want, rolls ? "rolls" : "stands",
             info[0x40], self->count, ((u8 *)self)[0xCBDE], replay);
+    if (rolls && gt4_course_cannot_roll()) { /* its run-up never hands the car over: it stands */
+        self->xF886 = 0;
+        if (!replay)
+            gt4port_start_used = GT4_START_STANDING;
+        return;
+    }
     if (want == GT4_START_GAME || (want == GT4_START_ROLLING) == rolls)
         return;
     if (self->vtbl != DynamicsConductorSinglePlayer__vtable || info[0x40] != 2 || self->count < 2 || ((u8 *)self)[0xCBDE] == 1)
@@ -258,6 +277,7 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
         }
     }
     gt4_choose_start(self); /* GT4 port */
+    gt4_choose_damage(self);
     self->xCBE4 = 0;
     self->xCBE3 = 0;
     self->xCBF4 = 0;

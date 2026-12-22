@@ -1,6 +1,8 @@
 /* port: see g_impact (physics ticks, race func_0034DB30) */
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "grid_ext.h"
+#include "damage.h"
+#include "damage_wall.hpp"
 struct Item { char pad[0x3f0]; int hit; int special; char pad2[4]; float time; char rest[0xf0]; };
 struct Obj { int x, count, y; Item items[1]; };
 struct Car { char pad[0x54c]; float value; };
@@ -72,9 +74,14 @@ void func_0045BB60(Obj *p) {
   finalTime=time;
   for(i=0;i<count;i++) func_0045C668(gt4_item(p,i),time);
   if(selected&0x200) {
+   GT4DamageWallProbe wall(gt4_item(p,selected&~0x200),selected&~0x200);
    if(gt4_item(p,selected&~0x200)->special) func_0045E028(gt4_item(p,selected&~0x200));
    else func_0045E570(gt4_item(p,selected&~0x200));
-  } else func_0045F340(gt4_item(p,selected));
+  } else {
+   gt4_damage_set_sel(selected);
+   func_0045F340(gt4_item(p,selected));
+   gt4_damage_set_sel(-1);
+  }
  }
  for(i=0;i<count;i++) {
   func_0045CA60(gt4_item(p,i),finalTime);
@@ -96,6 +103,14 @@ void func_0045BB60(Obj *p) {
    if(!hit[1]) hit[1]=g_contact[i][1];
   }
   func_0045CC60(gt4_item(p,i),func_0045B8A8(p,i));
+ }
+ if(gt4_damage_dumping()) for(i=0;i<count;i++) {
+  char *it=(char *)gt4_item(p,i);
+  gt4_damage_dump_item(i,(unsigned)it,*(unsigned *)(it+0x450),(unsigned)func_0045B8A8(p,i),*(float *)(it+0x48C),*(float *)(it+0x490),*(float *)(it+0x494),*(float *)(it+0x460),*(float *)(it+0x464),*(float *)(it+0x468),*(float *)(it+0x480));
+ }
+ if(gt4_damage_on() && (gt4port_phys_div<=1 || gt4port_phys_last)) {
+  gt4_damage_commit(count);
+  for(i=0;i<count;i++) gt4_damage_emit_fx(i,(char *)gt4_item(p,i));
  }
 }
 }

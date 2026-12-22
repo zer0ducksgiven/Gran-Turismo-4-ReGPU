@@ -1,4 +1,5 @@
 #include "discord.h"
+#include "hal/game_abi.h"
 
 #include <windows.h>
 

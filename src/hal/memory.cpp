@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include "host/log.h"
+#include "host/settings.h"
 
 // The 64-bit build maps it the same way: the game side keeps 4-byte pointers (docs/X64.md).
 
@@ -31,8 +32,7 @@ struct View
 // the PS2's RAM doesn't have, so the section grows and the game heap runs on into it
 // (src/game/override/libstream/unit_005676B0/func_00575C78.cpp). The launcher decides and tells the
 // game process through GT4_GUEST_RAM_MB.
-// A line of gt4.ini before the settings are read: false when it is not there
-bool IniEarly(const char* key, char (&value)[32])
+Settings MemorySettings()
 {
     wchar_t path[MAX_PATH];
     if (!GetEnvironmentVariableW(L"GT4_INI", path, MAX_PATH))
@@ -41,45 +41,16 @@ bool IniEarly(const char* key, char (&value)[32])
         if (wchar_t* slash = wcsrchr(path, L'\\'))
             wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"gt4.ini");
     }
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return false;
-    char text[16384];
-    DWORD got = 0;
-    ReadFile(f, text, sizeof(text) - 1, &got, nullptr);
-    CloseHandle(f);
-    text[got] = 0;
-    for (char* line = strtok(text, "\r\n"); line; line = strtok(nullptr, "\r\n"))
-    {
-        while (*line == ' ' || *line == '\t')
-            line++;
-        const size_t n = strlen(key);
-        if (strncmp(line, key, n) || (line[n] != ' ' && line[n] != '\t' && line[n] != '='))
-            continue;
-        if (const char* eq = strchr(line, '='))
-        {
-            strncpy_s(value, eq + 1 + strspn(eq + 1, " \t"), _TRUNCATE);
-            return true;
-        }
-    }
-    return false;
-}
-uint32_t GridCarsEarly()
-{
+    Settings settings = ReadMemorySettings(path);
     char buf[32];
-    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)) || IniEarly("grid_cars", buf))
-        return strtoul(buf, nullptr, 10);
-    return 6;
+    if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
+        settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 64u);
+    if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", buf, sizeof(buf)); n && n < 8)
+        settings.vspec = buf[0] != '0';
+    if (const DWORD n = GetEnvironmentVariableA("GT4_COOP", buf, sizeof(buf)); n && n < 8 && !strcmp(buf, "off"))
+        settings.coop = false;
+    return settings;
 }
-uint32_t CoopGuestsEarly() // the co-op guests' cars; none with co-op switched off
-{
-    char buf[32];
-    if (!IniEarly("coop", buf))
-        return 5;
-    buf[strcspn(buf, " \t")] = 0;
-    return !strcmp(buf, "true") || !strcmp(buf, "1") || !strcmp(buf, "yes") || !strcmp(buf, "on") ? 5 : 0; // (as settings.cpp reads it)
-}
-
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
 // a place as big as the biggest (gt4_car_room, mod_cars.cpp).
 bool ModCarsEarly()
@@ -98,8 +69,6 @@ bool ModCarsEarly()
 #endif
     return false;
 }
-
-uint32_t g_ramSize = 0;
 
 // Memory inside the guest RAM's range that isn't ours. Kaspersky, for one, puts a few 4 KB blocks into every new 32-bit
 // process before we can map anything (seen at 0x01FE0000 and 0x01FF0000, every time). They are left alone: the RAM
@@ -125,7 +94,14 @@ struct HoleNote
 constexpr uint32_t kHoleMagic = 0x454C4F48;
 }
 
-uint32_t GuestRamSize()
+uint32_t g_ramSize = 0;
+
+#ifdef _MSC_VER
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+uint32_t GuestRamSizeInit()
 {
     if (g_ramSize)
         return g_ramSize;
@@ -138,13 +114,22 @@ uint32_t GuestRamSize()
     }
     else
     {
-        const uint32_t cars = std::clamp(GridCarsEarly() + CoopGuestsEarly(), 6u, 32u);
+        const Settings settings = MemorySettings();
+        uint32_t cars = settings.gridCars;
+        if (settings.coop) // room for the co-op guests' cars, in a race of 32 at most
+            cars = std::max(cars, std::min(cars + 5, 32u));
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModCarsEarly())
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
-        mb = std::min(32 + (more + 15) / 16 * 16, 128u); // in 16 MB steps
+#if !GT4_SPECII
+        // Some races fill the PS2's heap almost to the last byte (Laguna Seca with six cars leaves under
+        // 1 MB), so a little the menus still hold when a race loads hangs the load for good (issue 96).
+        // 16 MB more costs nothing and the game never minds where its blocks are.
+        more = std::max(more, 16u);
+#endif
+        mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
-    if (mb < 32 || mb > 128)
+    if (mb < 32 || mb > 192)
         mb = 32;
     return g_ramSize = mb << 20;
 }

@@ -331,3 +331,21 @@ A player can drive a shared race in B-spec, from the event page's B-spec icon or
 Test aids: `GT4_COOP_JOIN=bspec` (a scripted guest starts from the B-spec icon), `GT4_TEST_BSPEC=1` (a direct race
 runs as a B-spec race), `GT4_TEST_PIT_BSPEC=1` (B-spec takes over this player's car 1200 steps in, as the pit menu
 does it). In a B-spec race R1 opens the Race Monitor, Select pauses.
+
+## Z-tune in a session (co-op protocol 10)
+
+Z-tune (src/hal/vspec*.cpp) can be on for one player and off for another, or set differently for each. What a shared race
+needs the same everywhere is settled by the copies themselves:
+
+- **The event.** Its RACE rows go with the invitation as the starter's game has them (RowMsg: track, laps, rules, prizes,
+  and its opponents where they are not the disc's), and a guest's game reads those in place of its own until the event is
+  left (CoopRaceRow, CoopRacePool). So random tracks with another seed, the Event Synthesizer, the Championship Builder
+  and changed rows are the starter's race for everybody. The invitation shows once all of the rows are there.
+- **An event or track a game does not have** is declined at once, with the reason, so the starter does not wait.
+- **The cars.** Each status carries a number made of the car changes in use (VspecCarChanges). When those in a race have
+  different ones, everybody's cars use GT4's own numbers for that race, by the way old replays do (gt4port_disc_cars).
+- **Damage on driving** (damage_driving) acts only when it is on for everybody in the race. How damage looks is each player's own.
+- **A part this game does not have** (a supercharger with Z-tune off): the car's own part stands in. The car is driven by its
+  owner's copy, so this is for the looks and sound.
+
+The Championship Builder's maker and power limits are in no row (GT4 has no place for them): a guest is not held to them.

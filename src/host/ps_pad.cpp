@@ -313,6 +313,7 @@ bool Find(Device& d)
 
 void Loop()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 pad");
     Device d;
     Output sent;
     bool fresh = false;                // just opened: what it was left doing is not known

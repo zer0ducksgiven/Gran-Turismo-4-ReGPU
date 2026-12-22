@@ -1,5 +1,6 @@
 #include "types.h"
 #include "grid_ext.h"
+#include "mod_events.h"
 /* GT-mode event race information set-up (func_00113B48): base set-up from the set-up block's race code,
  * the course key, the car count from the course's row (byte +0x11, through vtable +0x50, the entry-car
  * setter), then the player's car record.
@@ -25,7 +26,12 @@ static inline void *self_at(S *self, V *e) { return (char *)self + e->delta; }
 extern "C" void func_001140C0(S *self) {
     char sp[0x20];
     char **gp = &D_00622F4C;
-    gt4_grid_extra_reset(); /* GT4 port: grid > 6 cars: entries past the sixth come from the event's list */
+    /* GT4 port: grid > 6 cars: an event that picks its own rivals (the race's list) forgets the last Arcade race's
+       extra picks. One whose menu already picked them (the Family Cup's rivals, in the set-up block at +0xD4 and
+       copied in by func_00110938, from MCarData.PickUpEnemyCars) keeps the extra picks made with them: clearing
+       those left every car past the sixth the event's default car */
+    if (*(s32 *)(*gp + 0xD4) <= 0)
+        gt4_grid_extra_reset();
     func_003BB440((s32)self, *gp + 0x44);
     char *s0 = *gp + 4;
     if (func_0057F260(s0)) {
@@ -41,6 +47,13 @@ extern "C" void func_001140C0(S *self) {
         V *r = slot(self, 0x98);
         if (((R *(*)(void *))r->fn)(self_at(self, r))->count >= GT4_GRID_GAME)
             n = gt4_grid_own();
+    }
+    /* GT4 port: a mod event (hal/mod_events.cpp) may ask for fewer cars than the course takes: its row's count */
+    if (gt4_modevent_is(*gp + 0x44)) {
+        V *r = slot(self, 0x98);
+        s32 want = ((R *(*)(void *))r->fn)(self_at(self, r))->count;
+        if (want >= 2 && want < n)
+            n = want;
     }
     n = gt4_coop_event_cars(n); /* GT4 port: a race shared with another player: one car more */
     V *e9 = slot(self, 0x50);

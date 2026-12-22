@@ -1,6 +1,8 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 /* Port: the car's spec row id is 64 bits (table in the high word); it was passed as a pointer, so
- * the lookup read stack garbage as the table and crashed after buying a used car. */
+ * the lookup read stack garbage as the table and crashed after buying a used car.
+ * Port: a maker with no name (no spec row, or an index past the name table) gave null to strcmp and
+ * crashed Z-tune's Quick Menu (reports issue 80); such a name is left out of the list. */
 struct H { void *p; char pad[12]; };
 struct Str {char *p; char pad[12];};
 struct Rep {int len,cap,ref,sel;};
@@ -41,9 +43,9 @@ extern "C" void MCarGarage__getTunerList(H *out,H *src) {
  long long obj=func_004454C0(func_00441248(func_00147D80(f.h.p)));
  func_0013BD68(&f.h,2);
  func_002EFBF0(&f.h);
- func_00448788(obj,&f.a,&f.b);
- const char *text=func_00448DF0(f.b);
- if(func_0057F238(text,D_0068EEB0)!=0) {
+ f.b=-1;
+ const char *text=func_00448788(obj,&f.a,&f.b)?func_00448DF0(f.b):0;
+ if(text&&func_0057F238(text,D_0068EEB0)!=0) {
  H *pr=&f.r;
  void *arr=f.h.p;
  Str *ps=&f.str;
@@ -65,6 +67,7 @@ extern "C" void MCarGarage__getTunerList(H *out,H *src) {
  do {
  H *pr=&f.r;
  const char *s=func_00448DF0(*cur++);
+ if(!s) continue;
  void *arr=f.h.p;
  char *d;
  if(r->sel)d=func_005C2560(r);else {d=(char*)(r+1);r->ref++;}

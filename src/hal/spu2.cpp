@@ -23,6 +23,7 @@ constexpr uint32_t kRamBytes = 2u << 20;
 std::mutex g_mutex;
 void (*g_music)(int16_t*, uint32_t);
 void (*g_movieAudio)(int16_t*, uint32_t);
+void (*g_shotsPull)(int16_t*, uint32_t);
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -39,11 +40,12 @@ struct Volume
         wait = 0;
     }
     void Step();
+    void StepMany(uint32_t count);
 };
 
 // The envelope step rule shared by ADSR phases and volume sweeps.
 // shift 0..31, step +7..+4 (increase) or -8..-5 (decrease); exponential changes slow down.
-void EnvStep(int32_t& level, uint32_t& wait, uint32_t shift, int32_t step, bool exponential, bool decrease)
+inline void EnvStep(int32_t& level, uint32_t& wait, uint32_t shift, int32_t step, bool exponential, bool decrease)
 {
     if (wait > 0)
     {
@@ -60,7 +62,7 @@ void EnvStep(int32_t& level, uint32_t& wait, uint32_t shift, int32_t step, bool 
     wait = cycles - 1;
 }
 
-void Volume::Step()
+inline void Volume::Step()
 {
     if (!(reg & 0x8000))
         return;
@@ -70,6 +72,27 @@ void Volume::Step()
     int32_t mag = level < 0 ? -level : level;
     EnvStep(mag, wait, shift, step, exp, dec);
     level = neg ? -mag : mag;
+}
+
+void Volume::StepMany(uint32_t count)
+{
+    if (!(reg & 0x8000))
+        return;
+    while (count)
+    {
+        if (wait >= count)
+        {
+            wait -= count;
+            return;
+        }
+        if (wait > 0)
+        {
+            count -= wait;
+            wait = 0;
+        }
+        Step();
+        count--;
+    }
 }
 
 enum class Phase : uint8_t { Off, Attack, Decay, Sustain, Release };
@@ -88,7 +111,7 @@ struct Voice
     int16_t block[28]{};
     uint32_t blockPos = 28; // next sample in block (28: decode the block at nax)
     int32_t prev1 = 0, prev2 = 0;
-    int32_t hist[kSincTaps * 2]{}; // the last 16 samples, a ring written twice: oldest first from hist[histPos]
+    int16_t hist[kSincTaps * 2]{}; // the last 16 samples, a ring written twice: oldest first from hist[histPos]
     uint32_t histPos = 0;
     int32_t out = 0;   // the last output before volume (pitch modulation source)
     int32_t peak = 0;  // GT4_SPU_LOG: the largest |output after volume| since the last log
@@ -172,7 +195,7 @@ int16_t NextSample(Voice& v, uint32_t coreIdx)
     return v.block[v.blockPos++];
 }
 
-void StepEnvelope(Voice& v)
+inline void StepEnvelope(Voice& v)
 {
     switch (v.phase)
     {
@@ -180,30 +203,36 @@ void StepEnvelope(Voice& v)
         v.env = 0;
         break;
     case Phase::Attack:
-    {
-        const bool exp = v.adsr1 & 0x8000;
-        EnvStep(v.env, v.envWait, (v.adsr1 >> 10) & 0x1F, 7 - int32_t((v.adsr1 >> 8) & 3), exp, false);
+        if (v.envWait > 0)
+            v.envWait--;
+        else
+            EnvStep(v.env, v.envWait, (v.adsr1 >> 10) & 0x1F, 7 - int32_t((v.adsr1 >> 8) & 3), (v.adsr1 & 0x8000) != 0, false);
         if (v.env >= 0x7FFF)
             v.phase = Phase::Decay, v.envWait = 0;
         break;
-    }
     case Phase::Decay:
-    {
-        EnvStep(v.env, v.envWait, (v.adsr1 >> 4) & 0xF, -8, true, true); // rate D << 2: shift D, step -8
-        const int32_t sl = int32_t((v.adsr1 & 0xF) + 1) * 0x800;
-        if (v.env <= sl)
+        if (v.envWait > 0)
+            v.envWait--;
+        else
+            EnvStep(v.env, v.envWait, (v.adsr1 >> 4) & 0xF, -8, true, true); // rate D << 2: shift D, step -8
+        if (v.env <= int32_t((v.adsr1 & 0xF) + 1) * 0x800)
             v.phase = Phase::Sustain, v.envWait = 0;
         break;
-    }
     case Phase::Sustain:
-    {
-        const bool exp = v.adsr2 & 0x8000, dec = v.adsr2 & 0x4000;
-        const int32_t step = dec ? -8 + int32_t((v.adsr2 >> 6) & 3) : 7 - int32_t((v.adsr2 >> 6) & 3);
-        EnvStep(v.env, v.envWait, (v.adsr2 >> 8) & 0x1F, step, exp, dec);
+        if (v.envWait > 0)
+            v.envWait--;
+        else
+        {
+            const bool exp = (v.adsr2 & 0x8000) != 0, dec = (v.adsr2 & 0x4000) != 0;
+            const int32_t step = dec ? -8 + int32_t((v.adsr2 >> 6) & 3) : 7 - int32_t((v.adsr2 >> 6) & 3);
+            EnvStep(v.env, v.envWait, (v.adsr2 >> 8) & 0x1F, step, exp, dec);
+        }
         break;
-    }
     case Phase::Release:
-        EnvStep(v.env, v.envWait, v.adsr2 & 0x1F, -8, (v.adsr2 & 0x20) != 0, true); // rate R << 2: shift R, step -8
+        if (v.envWait > 0)
+            v.envWait--;
+        else
+            EnvStep(v.env, v.envWait, v.adsr2 & 0x1F, -8, (v.adsr2 & 0x20) != 0, true); // rate R << 2: shift R, step -8
         if (v.env <= 0)
             v.phase = Phase::Off, v.env = 0;
         break;
@@ -283,9 +312,22 @@ enum { dAPF1, dAPF2, vIIR, vCOMB1, vCOMB2, vCOMB3, vCOMB4, vWALL, vAPF1, vAPF2, 
 void ReverbStep(Core& c, int32_t inL, int32_t inR, int32_t& outL, int32_t& outR)
 {
     const uint32_t size = c.revEnd - c.revStart + 1;
+    const uint32_t base = c.revCur - c.revStart;
     auto at = [&](uint32_t reg, int32_t adj) -> int16_t& {
-        const uint32_t off = (c.revCur - c.revStart + c.rev[reg] * 4u + uint32_t(adj) + size * 2) % size;
-        return *reinterpret_cast<int16_t*>(&g_ram[(c.revStart + off) * 2 & (kRamBytes - 1)]);
+        int32_t off = int32_t(base + c.rev[reg] * 4u) + adj;
+        if (off < 0)
+        {
+            off += int32_t(size);
+            if (off < 0)
+                off = int32_t((uint32_t(off) + size * 2) % size);
+        }
+        else if (uint32_t(off) >= size)
+        {
+            off -= int32_t(size);
+            if (uint32_t(off) >= size)
+                off = int32_t(uint32_t(off) % size);
+        }
+        return *reinterpret_cast<int16_t*>(&g_ram[(c.revStart + uint32_t(off)) * 2 & (kRamBytes - 1)]);
     };
     auto co = [&](uint32_t reg) { return int32_t(int16_t(c.rev[reg])); };
     auto sat = [](int32_t v) { return int16_t(std::clamp(v, -0x8000, 0x7FFF)); };
@@ -313,52 +355,185 @@ void ReverbStep(Core& c, int32_t inL, int32_t inR, int32_t& outL, int32_t& outR)
     c.revCur = c.revCur >= c.revEnd ? c.revStart : c.revCur + 1;
 }
 
-// one 48 kHz frame of a core: dry and effect-send sums
-void CoreFrame(uint32_t ci, int32_t& dryL, int32_t& dryR, int32_t& wetL, int32_t& wetR)
+constexpr uint32_t kMixChunk = 256;
+
+// Voice-outer mix of one core for n <= kMixChunk frames: bit-identical to frame-by-frame CoreFrame,
+// hoisting clearSound/SincWeights/band/routing/noise/sweep checks out of the sample loop and skipping
+// SincSample when noise, zero envelope, zero volume, or unrouted voices make the filtered sample unused.
+void MixCoreVoices(uint32_t ci, uint32_t n, bool clear, const SincTable& sinc, bool logVoices,
+                   int32_t* dryL, int32_t* dryR, int32_t* wetL, int32_t* wetR)
 {
     Core& c = g_cores[ci];
-    const bool clear = GetSettings().clearSound;
-    StepNoise(c);
-    int32_t prevOut = 0;
+    memset(dryL, 0, n * sizeof(int32_t));
+    memset(dryR, 0, n * sizeof(int32_t));
+    memset(wetL, 0, n * sizeof(int32_t));
+    memset(wetR, 0, n * sizeof(int32_t));
+
+    int16_t noiseBuf[kMixChunk];
+    const bool needNoise = c.non != 0;
+    const int32_t nStep = 4 + (c.noiseClock & 3);
+    if (!needNoise && c.noiseTimer >= nStep * int32_t(n))
+        c.noiseTimer -= nStep * int32_t(n);
+    else
+        for (uint32_t f = 0; f < n; f++)
+        {
+            StepNoise(c);
+            if (needNoise)
+                noiseBuf[f] = int16_t(c.noise);
+        }
+
+    int32_t pmonBuf[2][kMixChunk];
+    int32_t* prevOut = pmonBuf[0];
+    int32_t* curOut = pmonBuf[1];
+
     for (int i = 0; i < 24; i++)
     {
         Voice& v = c.voices[i];
-        v.volL.Step(), v.volR.Step();
+        const uint32_t bit = 1u << i;
+        const bool usesPmon = i > 0 && (c.pmon & bit) != 0;
+        const bool feedsPmon = i < 23 && (c.pmon & (1u << (i + 1))) != 0;
+        const bool fixedVol = !(v.volL.reg & 0x8000) && !(v.volR.reg & 0x8000);
+
         if (v.phase == Phase::Off)
         {
+            if (!fixedVol)
+                v.volL.StepMany(n), v.volR.StepMany(n);
             v.out = 0;
-            prevOut = 0;
+            if (feedsPmon)
+            {
+                memset(curOut, 0, n * sizeof(int32_t));
+                std::swap(prevOut, curOut);
+            }
             continue;
         }
-        // pitch, modulated by the previous voice's output
-        uint32_t step = std::min<uint32_t>(v.pitch, 0x3FFF);
-        if (i > 0 && (c.pmon & (1u << i)))
-            step = uint32_t(std::clamp<int64_t>((int64_t(step) * (0x8000 + prevOut)) >> 15, 0, 0x3FFF));
-        const int32_t* hist = v.hist + v.histPos;
-        int32_t sample = clear ? SincSample(SincWeights(), hist, v.counter, step) : GaussSample(hist + kSincTaps - 4, v.counter);
-        if (c.non & (1u << i))
-            sample = int16_t(c.noise);
-        v.counter += step;
-        while (v.counter >= 0x1000)
+
+        const bool isNoise = (c.non & bit) != 0;
+        const bool mDryL = (c.vmixl & bit) != 0;
+        const bool mDryR = (c.vmixr & bit) != 0;
+        const bool mWetL = (c.vmixel & bit) != 0;
+        const bool mWetR = (c.vmixer & bit) != 0;
+        const bool routed = mDryL || mDryR || mWetL || mWetR;
+        const uint32_t baseStep = std::min<uint32_t>(v.pitch, 0x3FFF);
+        const auto& bandRows = sinc[SincBand(baseStep)];
+        int32_t volL = v.volL.level, volR = v.volR.level;
+        int32_t peak = v.peak;
+
+        // Fast path for the common case: active voice, clear sinc filter, fixed nonzero volume,
+        // routed, no pitch modulation, no noise, no SPU log. Keeps hot state in registers and
+        // avoids per-sample branches and out-of-line StepEnvelope calls while waiting in Sustain.
+        if (clear && !usesPmon && !feedsPmon && !isNoise && fixedVol && routed && (volL != 0 || volR != 0) && !logVoices)
         {
-            v.counter -= 0x1000;
-            v.hist[v.histPos] = v.hist[v.histPos + kSincTaps] = NextSample(v, ci);
-            v.histPos = (v.histPos + 1) % kSincTaps;
+            uint32_t counter = v.counter;
+            uint32_t histPos = v.histPos;
+            const auto* rows = bandRows.data();
+            int16_t* histBase = v.hist;
+            for (uint32_t f = 0; f < n; f++)
+            {
+                if (v.phase == Phase::Off)
+                {
+                    v.out = 0;
+                    break;
+                }
+                const int32_t sample = (v.env == 0 && (v.envWait > 0 || v.phase == Phase::Decay || v.phase == Phase::Release ||
+                                                       (v.phase == Phase::Sustain && (v.adsr2 & 0x4000))))
+                    ? 0
+                    : SincSampleRow(rows[(counter >> 4) & 0xFF].data(), histBase + histPos);
+
+                counter += baseStep;
+                while (counter >= 0x1000)
+                {
+                    counter -= 0x1000;
+                    const int16_t ns = v.blockPos < 28 ? v.block[v.blockPos++] : NextSample(v, ci);
+                    histBase[histPos] = histBase[histPos + kSincTaps] = ns;
+                    histPos = (histPos + 1) & (kSincTaps - 1);
+                }
+
+                if (v.phase == Phase::Sustain && v.envWait > 0)
+                    v.envWait--;
+                else
+                    StepEnvelope(v);
+
+                const int32_t o = (sample * v.env) >> 15;
+                v.out = o;
+                const int32_t l = (o * volL) >> 15, r = (o * volR) >> 15;
+                if (mDryL) dryL[f] += l;
+                if (mDryR) dryR[f] += r;
+                if (mWetL) wetL[f] += l;
+                if (mWetR) wetR[f] += r;
+            }
+            v.counter = counter;
+            v.histPos = histPos;
+            continue;
         }
-        StepEnvelope(v);
-        const int32_t o = (sample * v.env) >> 15;
-        v.out = o;
-        prevOut = o;
-        const int32_t l = (o * v.volL.level) >> 15, r = (o * v.volR.level) >> 15;
-        v.peak = std::max(v.peak, std::max(std::abs(l), std::abs(r)));
-        if (c.vmixl & (1u << i))
-            dryL += l;
-        if (c.vmixr & (1u << i))
-            dryR += r;
-        if (c.vmixel & (1u << i))
-            wetL += l;
-        if (c.vmixer & (1u << i))
-            wetR += r;
+
+        for (uint32_t f = 0; f < n; f++)
+        {
+            if (!fixedVol)
+            {
+                v.volL.Step(), v.volR.Step();
+                volL = v.volL.level, volR = v.volR.level;
+            }
+            if (v.phase == Phase::Off)
+            {
+                v.out = 0;
+                if (feedsPmon)
+                    memset(curOut + f, 0, (n - f) * sizeof(int32_t));
+                if (!fixedVol && f + 1 < n)
+                    v.volL.StepMany(n - 1 - f), v.volR.StepMany(n - 1 - f);
+                break;
+            }
+            uint32_t step = baseStep;
+            if (usesPmon)
+                step = uint32_t(std::clamp<int64_t>((int64_t(baseStep) * (0x8000 + prevOut[f])) >> 15, 0, 0x3FFF));
+
+            int32_t sample = 0;
+            if (isNoise)
+                sample = noiseBuf[f];
+            else
+            {
+                const bool envZero = v.env == 0 && (v.envWait > 0 || v.phase == Phase::Decay || v.phase == Phase::Release ||
+                                                    (v.phase == Phase::Sustain && (v.adsr2 & 0x4000)));
+                const bool audible = feedsPmon || ((routed || logVoices) && (volL != 0 || volR != 0));
+                if (!envZero && audible)
+                {
+                    const int16_t* hist = v.hist + v.histPos;
+                    sample = clear
+                        ? SincSampleRow(usesPmon ? SincRow(sinc, v.counter, step) : bandRows[(v.counter >> 4) & 0xFF].data(), hist)
+                        : GaussSample(hist + kSincTaps - 4, v.counter);
+                }
+            }
+
+            v.counter += step;
+            while (v.counter >= 0x1000)
+            {
+                v.counter -= 0x1000;
+                const int16_t ns = NextSample(v, ci);
+                v.hist[v.histPos] = v.hist[v.histPos + kSincTaps] = ns;
+                v.histPos = (v.histPos + 1) & (kSincTaps - 1);
+            }
+            StepEnvelope(v);
+            const int32_t o = (sample * v.env) >> 15;
+            v.out = o;
+            if (feedsPmon)
+                curOut[f] = o;
+            if (routed || logVoices)
+            {
+                const int32_t l = (o * volL) >> 15, r = (o * volR) >> 15;
+                if (logVoices)
+                    peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
+                if (mDryL)
+                    dryL[f] += l;
+                if (mDryR)
+                    dryR[f] += r;
+                if (mWetL)
+                    wetL[f] += l;
+                if (mWetR)
+                    wetR[f] += r;
+            }
+        }
+        v.peak = peak;
+        if (feedsPmon)
+            std::swap(prevOut, curOut);
     }
 }
 }
@@ -638,59 +813,77 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
-    static std::vector<int16_t> music, movie;
+    static std::vector<int16_t> music, movie, shots;
+    if (g_shotsPull)
+        shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
         movie.resize(size_t(frames) * 2), g_movieAudio(movie.data(), frames);
-    for (uint32_t f = 0; f < frames; f++)
+    const bool clear = GetSettings().clearSound;
+    const SincTable& sinc = SincWeights();
+    int32_t dryL[2][kMixChunk], dryR[2][kMixChunk], wetL[2][kMixChunk], wetR[2][kMixChunk];
+    for (uint32_t base = 0; base < frames; base += kMixChunk)
     {
-        int32_t L = g_music ? music[f * 2] : 0, R = g_music ? music[f * 2 + 1] : 0;
-        if (g_movieAudio)
-            L += movie[f * 2], R += movie[f * 2 + 1];
-        for (uint32_t ci = 0; ci < 2; ci++)
+        const uint32_t n = std::min(kMixChunk, frames - base);
+        MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0]);
+        MixCoreVoices(1, n, clear, sinc, logVoices, dryL[1], dryR[1], wetL[1], wetR[1]);
+        if (g_shotsPull)
+            for (uint32_t f = 0; f < n; f++)
+            {
+                const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
+                dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
+            }
+        for (uint32_t f = 0; f < n; f++)
         {
-            Core& c = g_cores[ci];
-            int32_t dryL = 0, dryR = 0, wetL = 0, wetR = 0;
-            CoreFrame(ci, dryL, dryR, wetL, wetR);
-            if (logVoices)
-                g_peak[ci][0] = std::max(g_peak[ci][0], std::max(std::abs(dryL), std::abs(dryR)));
-            if (c.inCount)
+            const uint32_t idx = base + f;
+            int32_t L = g_music ? music[idx * 2] : 0, R = g_music ? music[idx * 2 + 1] : 0;
+            if (g_movieAudio)
+                L += movie[idx * 2], R += movie[idx * 2 + 1];
+            for (uint32_t ci = 0; ci < 2; ci++)
             {
-                const uint32_t cap = uint32_t(c.input.size() / 2);
+                Core& c = g_cores[ci];
+                int32_t dL = dryL[ci][f], dR = dryR[ci][f];
+                const int32_t wL = wetL[ci][f], wR = wetR[ci][f];
                 if (logVoices)
-                    g_peak[ci][2] = std::max<int32_t>(g_peak[ci][2], std::abs(int32_t(c.input[c.inRead * 2])));
-                dryL += (c.input[c.inRead * 2] * c.avolL) >> 15;
-                dryR += (c.input[c.inRead * 2 + 1] * c.avolR) >> 15;
-                c.inRead = (c.inRead + 1) % cap, c.inCount--;
-            }
-            if ((c.attr & (1u << 1)) && c.revOn) // effect enabled
-            {
-                // the reverb runs at 24 kHz: two frames' sends averaged in, its output eased across them
-                int32_t el, er;
-                if (!c.revHalf)
+                    g_peak[ci][0] = std::max(g_peak[ci][0], std::max(std::abs(dL), std::abs(dR)));
+                if (c.inCount)
                 {
-                    c.revInL = wetL, c.revInR = wetR, c.revHalf = true;
-                    el = (c.revPrevL + c.revOutL) >> 1, er = (c.revPrevR + c.revOutR) >> 1;
+                    const uint32_t cap = uint32_t(c.input.size() / 2);
+                    if (logVoices)
+                        g_peak[ci][2] = std::max<int32_t>(g_peak[ci][2], std::abs(int32_t(c.input[c.inRead * 2])));
+                    dL += (c.input[c.inRead * 2] * c.avolL) >> 15;
+                    dR += (c.input[c.inRead * 2 + 1] * c.avolR) >> 15;
+                    c.inRead = (c.inRead + 1) % cap, c.inCount--;
                 }
-                else
+                if ((c.attr & (1u << 1)) && c.revOn) // effect enabled
                 {
-                    c.revPrevL = c.revOutL, c.revPrevR = c.revOutR, c.revHalf = false;
-                    ReverbStep(c, std::clamp((c.revInL + wetL) >> 1, -0x8000, 0x7FFF), std::clamp((c.revInR + wetR) >> 1, -0x8000, 0x7FFF), c.revOutL, c.revOutR);
-                    el = c.revPrevL, er = c.revPrevR;
+                    // the reverb runs at 24 kHz: two frames' sends averaged in, its output eased across them
+                    int32_t el, er;
+                    if (!c.revHalf)
+                    {
+                        c.revInL = wL, c.revInR = wR, c.revHalf = true;
+                        el = (c.revPrevL + c.revOutL) >> 1, er = (c.revPrevR + c.revOutR) >> 1;
+                    }
+                    else
+                    {
+                        c.revPrevL = c.revOutL, c.revPrevR = c.revOutR, c.revHalf = false;
+                        ReverbStep(c, std::clamp((c.revInL + wL) >> 1, -0x8000, 0x7FFF), std::clamp((c.revInR + wR) >> 1, -0x8000, 0x7FFF), c.revOutL, c.revOutR);
+                        el = c.revPrevL, er = c.revPrevR;
+                    }
+                    const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
+                    if (logVoices)
+                        g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
+                    dL += (el * dl) >> 15;
+                    dR += (er * dr) >> 15;
                 }
-                const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
-                if (logVoices)
-                    g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
-                dryL += (el * dl) >> 15;
-                dryR += (er * dr) >> 15;
+                c.mvolL.Step(), c.mvolR.Step();
+                L += (dL * c.mvolL.level) >> 15;
+                R += (dR * c.mvolR.level) >> 15;
             }
-            c.mvolL.Step(), c.mvolR.Step();
-            L += (dryL * c.mvolL.level) >> 15;
-            R += (dryR * c.mvolR.level) >> 15;
+            out[idx * 2] = int16_t(std::clamp(L, -0x8000, 0x7FFF));
+            out[idx * 2 + 1] = int16_t(std::clamp(R, -0x8000, 0x7FFF));
         }
-        out[f * 2] = int16_t(std::clamp(L, -0x8000, 0x7FFF));
-        out[f * 2 + 1] = int16_t(std::clamp(R, -0x8000, 0x7FFF));
     }
 }
 }
@@ -698,6 +891,11 @@ void hal::spu2::SetMusic(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
     g_music = pull;
+}
+void hal::spu2::SetShots(void (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_shotsPull = pull;
 }
 void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
 {

@@ -11,7 +11,7 @@ $runs = foreach ($who in "host", "join") {
     New-Item -ItemType Directory -Force "$dir\mc\port0" | Out-Null
     $card = if ($first) { $HostCard } else { $GuestCard }
     if ($card) { Copy-Item -Recurse -Force (Join-Path $card "*") "$dir\mc\port0" }
-    $vars = @{ GT4_HIDDEN = "1"; GT4_MEMCARD = "$dir\mc\port0"; GT4_MOVIE_CUT = "8"; GT4_COOP = "${who}:127.0.0.1:$Port"; GT4_COOP_SIM = $Sim; GT4_COOP_LOG = "1"
+    $vars = @{ GT4_HIDDEN = "1"; GT4_DISCORD = "0"; GT4_MEMCARD = "$dir\mc\port0"; GT4_MOVIE_CUT = "8"; GT4_COOP = "${who}:127.0.0.1:$Port"; GT4_COOP_SIM = $Sim; GT4_COOP_LOG = "1"
                GT4_RUN_SECONDS = "$Secs"; GT4_SHOT = $Shots; GT4_SHOT_WIN = "1"; GT4_RENDER_SCALE = "1"; GT4_INPUT = $(if ($first) { $HostInput } else { $GuestInput }) }
     foreach ($pair in ("$Env;" + $(if ($first) { $HostEnv } else { $GuestEnv })) -split ";") { if ($pair) { $k, $v = $pair -split "=", 2; $vars[$k] = $v } }
     foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }

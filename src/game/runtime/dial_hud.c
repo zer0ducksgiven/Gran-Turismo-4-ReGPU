@@ -211,7 +211,8 @@ int gt4_dial_draw(char *p, int frame) {
 
     gear = *(signed char *)(p + 0x178);
     buf[0] = (char)(gear ? gear + '0' : 'R'), buf[1] = 0;
-    func_004AA1D8(0.063f, 0.067f, 0.075f, alpha);
+    /* half as bright while no gear is engaged (a shift, the handbrake), as RaceShiftPositionDisplay draws it (its +0x57) */
+    func_004AA1D8(0.063f, 0.067f, 0.075f, *(u8 *)(p + 0x17B) ? alpha : alpha * 0.5f);
     text(buf, cx + s->gear_x, cy + s->gear_y, s->gear_h, 0);
     if (*(u8 *)(p + 0x17C)) { /* the suggested gear, blinking and fading as the game has it */
         a = alpha * *(float *)(p + 0x17C + 0x38);

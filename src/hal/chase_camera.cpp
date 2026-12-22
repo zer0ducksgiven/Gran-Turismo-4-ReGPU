@@ -19,6 +19,7 @@
 // last two steps' states, as the game's own getters blend the cars.
 //
 // gt4.ini chase_* (host/settings.h ChaseCamSettings), set live on the page; GT4_CHASELOG=1 traces it.
+#include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "chase_camera.h"
 
@@ -36,9 +37,28 @@
 #include <string>
 #include <vector>
 
+#include "host/automation.h"
 #include "host/log.h"
+
+// Car damage (src/game/include/damage.h, GT4_DAMAGE_PHYSICS): a hit shakes the chase view for a moment
+extern "C" void gt4_impact_rumble(float amount); // iop_pad.cpp
+static std::atomic<float> g_impactAmt{ 0.0f };
+static std::atomic<ULONGLONG> g_impactAt{ 0 };
+static double ImpactKick()
+{
+    const double age = double(GetTickCount64() - g_impactAt.load()) / 1000.0;
+    return age > 2.0 ? 0.0 : double(g_impactAmt.load()) * std::exp(-age / 0.3);
+}
+extern "C" void GT4_GAME_ABI gt4_impact_fx(float amount)
+{
+    const float now = float(ImpactKick());
+    g_impactAmt = std::min(2.5f, now + std::min(amount, 2.0f));
+    g_impactAt = GetTickCount64();
+    gt4_impact_rumble(amount);
+}
 #include "host/presenter.h"
 #include "host/settings.h"
+#include "pause_menu.h"
 #include "triple.h"
 
 namespace
@@ -48,8 +68,6 @@ constexpr double kChaseFrom = 3.5;       // metres from the car: GT4's chase vie
 constexpr double kTopSpeed = 250 / 3.6;  // the speed the speed settings are given for (m/s)
 constexpr double kAimHeight = 0.6;       // the point looked at: this far over the orbit point (m)
 constexpr double kAxle = 1.3;            // the orbit point's rear / front setting: this far behind / ahead of the car's middle (m)
-constexpr double kMaxLag = 1.1;          // the heading never lags more than this (radians)
-constexpr int kSubsteps = 4;             // spring substeps a 1/60 s step
 constexpr double kPitchRate = 10.0;      // the slope's ease (1/s)
 
 double Wrap(double a) // to (-pi, pi]
@@ -70,7 +88,7 @@ struct State
 {
     bool have = false;
     unsigned serial = 0;
-    double camYaw = 0, yawVel = 0;   // the heading's spring
+    double camYaw = 0, yawVel = 0, yawAcc = 0; // the heading's spring (GT3's: its last force kept)
     double pitch = 0;                // the car's pitch (its slope), smoothed: the camera rides the car's frame
     bool lookBack = false;           // GT4's look-back is on (its chase eye in front of the car)
     double speed = 0;                // m/s, smoothed
@@ -99,21 +117,21 @@ double Noise(double t, double seed) // smooth, about -1..1
 void Step(State& s, const float* pivot, double yaw, double pitch, unsigned gap)
 {
     const ChaseCamSettings& c = GetSettings().chase;
-    // smoothing 0..100 %: the heading spring's stiffness from 50 down to 0.5 (FM2's 4.5 at about 52 %),
-    // damped a touch over critical as FM2's is (D / 2 sqrt K = 1.04)
-    const double k = 0.5 * std::pow(100.0, 1.0 - std::clamp(double(c.smoothing), 0.0, 100.0) / 100.0);
-    const double d = 2.07 * std::sqrt(k);
-    const double h = 1.0 / (60.0 * kSubsteps);
-    for (unsigned g = 0; g < gap * kSubsteps; g++)
+    // The orbit: GT3's chase view's heading spring (GT4's own, func_00345658, with the 30 and 10 of the GT3 style camera),
+    // stepped as GT4 steps it: once each 1/60 s, the velocity from the mean of the last and this step's force, the
+    // angle wrapped. Just under critical damping (10 / 2 sqrt 30 = 0.91), so the car turns in front of the camera and the
+    // camera swings round after it. Orbit lag 50 % is GT3's; 0 % four times stiffer, 100 % four times softer, the
+    // damping kept in the same ratio.
+    const double f = std::pow(4.0, (50.0 - std::clamp(double(c.smoothing), 0.0, 100.0)) / 50.0);
+    const double k = 30.0 * f, d = 10.0 * std::sqrt(f), h = 1.0 / 60.0;
+    for (unsigned g = 0; g < gap; g++)
     {
-        const double e = Wrap(yaw - s.camYaw);
-        s.yawVel += (k * e - d * s.yawVel) * h;
+        const double force = Wrap(yaw - s.camYaw) * k - s.yawVel * d;
+        const double sum = s.yawAcc + force;
+        s.yawAcc = force;
+        s.yawVel += sum * 0.5 * h;
         s.camYaw = Wrap(s.camYaw + s.yawVel * h);
     }
-    // never further behind than kMaxLag (a spin: the camera is dragged round)
-    const double e = Wrap(yaw - s.camYaw);
-    if (std::fabs(e) > kMaxLag)
-        s.camYaw = Wrap(yaw - std::copysign(kMaxLag, e)), s.yawVel = 0;
     // the slope: eased over about a tenth of a second (kerbs and bumps don't shake the view; crests
     // and dips carry the camera round with the car, so it never sinks to the road behind it)
     s.pitch += (std::clamp(pitch, -0.6, 0.6) - s.pitch) * (1 - std::exp(-kPitchRate * gap / 60.0));
@@ -125,7 +143,7 @@ void Step(State& s, const float* pivot, double yaw, double pitch, unsigned gap)
 
 void Fresh(State& s, const float* pivot, double yaw, double pitch)
 {
-    s.camYaw = yaw, s.yawVel = 0;
+    s.camYaw = yaw, s.yawVel = 0, s.yawAcc = 0;
     s.pitch = std::clamp(pitch, -0.6, 0.6);
     s.speed = 0;
     s.px = pivot[0], s.py = pivot[1], s.pz = pivot[2];
@@ -491,6 +509,9 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
         g_active = false, Log("chase camera: off (an in-car view came up)");
     if (cls == 1 && g_custom.load() >= 0)
         g_custom = -1, Log("cameras: off (an in-car view came up)");
+    static const int always = [] { const char* e = getenv("GT4_CAMERA_ON"); return e ? atoi(e) - 1 : -1; }(); // (a test switch: this one of yours, from the start)
+    if (always >= 0 && cls == 2 && g_custom.load() < 0 && always < g_camCount.load())
+        g_custom = always, g_cs.have = false;
     if (const int on = g_custom.load(); on >= 0 && cls == 2)
     {
         {
@@ -554,7 +575,6 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
     const double back[3] = { hx * cp, up * spch, hz * cp };       // the camera's heading, on the slope
     const double lift[3] = { -hx * spch, up * cp, -hz * spch };   // the car's up, tipped with the slope
     const double ahead[3] = { cx * cp, up * spch, cz * cp };      // the car's heading, on the slope
-    const double liftC[3] = { -cx * spch, up * cp, -cz * spch };
     // looking back (L1 / LB: GT4's own look-back moves its chase eye in front of the car): the same
     // camera mirrored, in front of the car and looking behind it
     const double hdx = off[0], hdz = off[2];
@@ -568,19 +588,22 @@ extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* piv
         // the orbit point: the car's middle (its position), or about its rear or front axle
         const double base = pivotT[k] + ahead[k] * kAxle * (std::clamp(c.orbit, 0, 2) - 1);
         e[k] = base - f * back[k] * dist + lift[k] * c.height;
-        aim[k] = base + f * ahead[k] * c.lookAhead + liftC[k] * kAimHeight;
+        aim[k] = base + f * back[k] * c.lookAhead + lift[k] * kAimHeight; // (along the camera's own heading, as GT3's:
+                                                                           // the car turns in the picture as the camera lags)
     }
     // the shake: a little pitch and heading jitter and a bob, growing with the square of the speed
     const double amp = std::clamp(double(c.shake), 0.0, 100.0) / 100.0 * sp * sp;
     const double time = (double(serial) - w) / 60.0;
     e[1] += up * amp * 0.05 * Noise(time, 0.7);
+    const double kick = ImpactKick();
+    e[1] += up * kick * 0.10 * Noise(time * 4.0, 0.3);
     double dir[3] = { aim[0] - e[0], aim[1] - e[1], aim[2] - e[2] };
     if (!Unit(dir))
         return;
     // the tilt: further down by c.tilt (and the shake's pitch), the heading kept
-    double pitch = std::asin(std::clamp(dir[1] * up, -1.0, 1.0)) - double(c.tilt) * kPi / 180.0 + amp * 0.006 * Noise(time, 2.3);
+    double pitch = std::asin(std::clamp(dir[1] * up, -1.0, 1.0)) - double(c.tilt) * kPi / 180.0 + amp * 0.006 * Noise(time, 2.3) + kick * 0.03 * Noise(time * 4.0, 2.9);
     pitch = std::clamp(pitch, -1.45, 1.45);
-    double flat = std::atan2(dir[2], dir[0]) + amp * 0.004 * Noise(time, 5.1);
+    double flat = std::atan2(dir[2], dir[0]) + amp * 0.004 * Noise(time, 5.1) + kick * 0.02 * Noise(time * 4.0, 5.7);
     dir[0] = std::cos(pitch) * std::cos(flat), dir[2] = std::cos(pitch) * std::sin(flat), dir[1] = up * std::sin(pitch);
 
     if (!PutView(m, e, dir, worldUpOf(up), off))
@@ -634,6 +657,13 @@ extern "C" void GT4_GAME_ABI gt4_fov_distance(float* m, int kind, const float* p
 // view is worked out from the projection itself (its height over its width is the screen's).
 extern "C" void GT4_GAME_ABI gt4_chase_projection(float* p)
 {
+    struct NoteOnExit
+    {
+        const float* p;
+        ~NoteOnExit() { host::AutomationNoteCameraProj(p); }
+    } note{ p };
+    if (host::AutomationCameraProj(p))
+        return;
     const double fov = g_s.fovScale;
     if (fov <= 0 || (!g_active.load() && g_custom.load() < 0))
         return;
@@ -670,8 +700,8 @@ const Row kRows[] = {
     { "Distance", &ChaseCamSettings::distance, 3, 14, 0.1f, " m", 1 },
     { "Height", &ChaseCamSettings::height, 0.5f, 6, 0.1f, " m", 1 },
     { "Tilt", &ChaseCamSettings::tilt, -10, 25, 0.5f, " deg", 1 },
-    { "Turn rotation", &ChaseCamSettings::swing, 0, 100, 5, " %", 0 },
-    { "Rotation smoothing", &ChaseCamSettings::smoothing, 0, 100, 5, " %", 0 },
+    { "Orbit swing", &ChaseCamSettings::swing, 0, 100, 5, " %", 0 },
+    { "Orbit lag", &ChaseCamSettings::smoothing, 0, 100, 5, " %", 0 },
     { "Look ahead", &ChaseCamSettings::lookAhead, 0, 10, 0.25f, " m", 2 },
     { "Speed field of view", &ChaseCamSettings::speedFov, 0, 25, 1, " deg", 0 },
     { "Speed pull-back", &ChaseCamSettings::speedDistance, -2, 4, 0.1f, " m", 1 },
@@ -830,4 +860,65 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     return n;
 }
 
-bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp(); }
+bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
+
+// ---- the pause menu's Camera Settings page (pause.strb's sliders CAM0.., one a row of kRows, the reset row left out)
+
+namespace
+{
+int CamRow(const char* name)
+{
+    if (name && _stricmp(name, "DEFAULT") == 0) // (the first row: the cursor starts on it)
+        return 0;
+    if (!name || _strnicmp(name, "CAM", 3) != 0)
+        return -1;
+    const int row = atoi(name + 3);
+    return row >= 0 && row < kRowCount - 1 ? row : -1;
+}
+}
+
+static const char* impl_gt4_cam_text(const char* name);
+extern "C" const char* GT4_GAME_ABI gt4_cam_text(const char* name)
+{
+    return hal::GameString(impl_gt4_cam_text(name));
+}
+static const char* impl_gt4_cam_text(const char* name)
+{
+    static char text[kRowCount][24];
+    const int row = CamRow(name);
+    if (row < 0)
+        return "";
+    const ChaseCamSettings& c = GetSettings().chase;
+    char* o = text[row];
+    if (row == 0)
+        strcpy_s(text[row], c.inCycle ? "On" : "Off");
+    else if (row == kOrbitRow)
+        strcpy_s(text[row], kOrbitNames[std::clamp(c.orbit, 0, 2)]);
+    else
+    {
+        const Row& r = kRows[row];
+        auto res = std::to_chars(o, o + sizeof text[row] - 8, double(c.*r.field), std::chars_format::fixed, r.decimals);
+        *res.ptr = 0;
+        if (!strchr(r.unit, '%')) // (GT4's text takes % for a code)
+            strcat_s(text[row], r.unit);
+    }
+    return o;
+}
+
+extern "C" int GT4_GAME_ABI gt4_cam_step(const char* name, int dir)
+{
+    const int row = CamRow(name);
+    if (row < 0 || dir == 0)
+        return 0;
+    const ChaseCamSettings before = GetSettings().chase;
+    if (row == 0)
+        GetSettings().chase.inCycle = dir > 0; // (right: on, left: off)
+    else
+        Adjust(row, dir > 0 ? 1 : -1);
+    if (memcmp(&before, &GetSettings().chase, sizeof before) == 0)
+        return 0;
+    g_version++;
+    SaveChaseSettings();
+    g_changed = false;
+    return 1;
+}

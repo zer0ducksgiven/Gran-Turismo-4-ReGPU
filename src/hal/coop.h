@@ -19,6 +19,11 @@ bool CoopInput(uint16_t pressed);
 uint16_t CoopFriendButtons(); // GT4_COOP_JOIN=play: what a player would press who joins and races by themself
 enum class CoopLink { Off, Calling, Waiting, Searching, Linked, Ended };
 
+// ---- a friend's event, raced as it is in the friend's game (hal/coop_net.cpp) ----
+void CoopRaceRow(uint32_t key, void* row);  // its RACE row in place of this game's, if key is one of the event joined
+int CoopRacePool(uint32_t key, void* to);   // ... and its opponents, as gt4_modevent_pool; 0 this game's own
+bool CoopRaced(int& laps, int& level, int& cars); // the race just run was a friend's: what it was like
+
 // ---- the names over the cars (hal/coop_names.cpp) ----
 bool CoopCarName(int id, std::string& name, uint32_t& colour); // hal/coop_net.cpp; false: not to be shown
 std::shared_ptr<const hal::GsTexture> CoopNameTexture(uint32_t which);

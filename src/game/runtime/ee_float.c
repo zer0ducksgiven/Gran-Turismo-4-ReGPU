@@ -26,31 +26,30 @@ typedef unsigned long long u64;
 #define EXP(x) (((x) >> 23) & 0xFFu)
 #define MANT(x) (((x) & 0x7FFFFFu) | 0x800000u)
 
-/* With the smaller operand's raw bits below the alignment cleared, nothing of it is shifted out (its low
-   bits are zero that far), so the sum is exact and is then truncated to 24 bits. Nothing here branches on
-   the operands' order or the sum's size, which the CPU cannot guess (checked against the step by step
-   version it replaces on 10^9 pairs of every kind: the same bits). */
+/* Works on a<<1 and b<<1 (sign dropped, exponent in the top byte): the order of those is the order of
+   the magnitudes. The mantissas stay doubled (tx = 2 * 24-bit mantissa) and the sum keeps that scale:
+   the old code's sum was this one times 32, which only moves the leading-zero count by 5. */
 u32 gt4_ee_add(u32 a, u32 b)
 {
-    u32 ma = a & 0x7FFFFFFFu, mb = b & 0x7FFFFFFFu;
-    if (__builtin_expect(ma < 0x800000u || mb < 0x800000u, 0))
-    {
-        if (ma >= 0x800000u) return a;
-        if (mb >= 0x800000u) return b;
-        return (a & b) & 0x80000000u;
-    }
-    const u32 x = ma < mb ? b : a, y = ma < mb ? a : b;
-    const u32 ex = EXP(x), r = ex - EXP(y);
-    if (r > 24) return x;
-    const u32 t = ((MANT(y) & ((0xFFFFFFFFu << r) >> 1)) << 6) >> r;
-    const u32 neg = 0u - ((x ^ y) >> 31);
-    const u32 am = (MANT(x) << 6) + ((t ^ neg) - neg);
+    const u32 A = a << 1, B = b << 1;
+    const int sw = A < B; /* b is the larger */
+    const u32 xs = sw ? B : A, ys = sw ? A : B;
+    const u32 x = sw ? b : a;
+    if (__builtin_expect(ys < 0x01000000u, 0)) /* the smaller has exponent 0: it is zero */
+        return xs >= 0x01000000u ? x : (a & b) & 0x80000000u;
+    const u32 ex = xs >> 24;
+    u32 r = ex - (ys >> 24); /* the gap; 25 and up shift all of y out and x comes back as it is */
+    r = r > 31 ? 31 : r;
+    const u32 tx = (xs & 0xFFFFFFu) | 0x1000000u, ty = (ys & 0xFFFFFFu) | 0x1000000u;
+    /* y's bits below the alignment are dropped (the shift), the rest added or subtracted exactly */
+    const u32 neg = (u32)((s32)(a ^ b) >> 31); /* signs differ: subtract */
+    const u32 am = (tx - neg) + ((ty >> r) ^ neg);
     if (__builtin_expect(am == 0, 0)) return 0;
     const u32 lz = (u32)__builtin_clz(am);
-    const u32 e = ex + 1 - lz; /* less one: the mantissa's top bit adds it */
+    const u32 e = ex + 6 - lz; /* the mantissa's top bit adds one */
     const u32 sign = x & 0x80000000u;
     if (__builtin_expect(e > 254u, 0)) return (s32)e < 0 ? sign : sign | 0x7FFFFFFFu;
-    return sign | ((e << 23) + ((am << lz) >> 8));
+    return sign + (e << 23) + ((am << lz) >> 8);
 }
 
 u32 gt4_ee_sub(u32 a, u32 b) { return gt4_ee_add(a, b ^ 0x80000000u); }
@@ -58,21 +57,31 @@ u32 gt4_ee_sub(u32 a, u32 b) { return gt4_ee_add(a, b ^ 0x80000000u); }
 /* game_native.c: the Booth-tree mantissa product */
 u64 gt4_ee_mul_mant(u32 a, u32 b);
 
-u32 gt4_ee_mul(u32 x, u32 y)
+/* the rare case (bits 15..22 of the product clear, so the tree's correction may borrow into the kept
+   bits), out of line so the fast path needs no frame */
+static __attribute__((noinline)) u32 ee_mul_tree(u32 x, u32 y)
 {
     const u32 ex = EXP(x), ey = EXP(y), sign = (x ^ y) & 0x80000000u;
-    if (__builtin_expect(!ex || !ey, 0)) return sign;
-    const u32 a = MANT(x), b = MANT(y);
-    u64 p = (u64)a * b;
-    /* the tree's correction takes 2^15 off at most: it reaches the kept bits (23 up) only through a borrow,
-       when bits 15..22 are all clear. The tree recodes b's low 16 bits: those zero (most constants), it adds
-       nothing up and there is no correction */
-    if (__builtin_expect(!((u32)p & 0x7F8000u), 0) && (b & 0xFFFFu)) p = gt4_ee_mul_mant(a, b);
-    const u32 hi = (u32)(p >> 32), top = hi >> 15;
-    const u32 m = ((hi << 9) | ((u32)p >> 23)) >> top;
+    const u64 p = gt4_ee_mul_mant(MANT(x), MANT(y));
+    const u32 top = (u32)(p >> 47);
     const u32 e = ex + ey + top - 128;
+    if (e > 254u) return (s32)e < 0 ? sign : sign | 0x7FFFFFFFu;
+    return sign | ((e << 23) + (u32)(p >> (23 + top)));
+}
+
+u32 gt4_ee_mul(u32 x, u32 y)
+{
+    const u32 X = x << 1, Y = y << 1, sign = (x ^ y) & 0x80000000u;
+    if (__builtin_expect((X < 0x01000000u) | (Y < 0x01000000u), 0)) return sign; /* an exponent 0 */
+    const u32 b = MANT(y);
+    const u64 p = (u64)MANT(x) * b;
+    /* the tree's correction takes 2^15 off at most: it reaches the kept bits (23 up) only through a borrow,
+       when bits 15..22 are all clear; b's low 16 bits zero: no correction */
+    if (__builtin_expect(!((u32)p & 0x7F8000u), 0) && (b & 0xFFFFu)) return ee_mul_tree(x, y);
+    const u32 top = (u32)(p >> 47);
+    const u32 e = (X >> 24) + (Y >> 24) + top - 128;
     if (__builtin_expect(e > 254u, 0)) return (s32)e < 0 ? sign : sign | 0x7FFFFFFFu;
-    return sign | ((e << 23) + m);
+    return sign | ((e << 23) + (u32)(p >> (23 + top)));
 }
 
 /* GT4_EE_INLINE_ONLY: the bitcode tools/port_build.py links into each EE-exact source, so the short
@@ -88,40 +97,160 @@ void gt4_irq_take(void);
 #define IRQ_POLL() do { if (gt4_irq_gfx) gt4_irq_take(); } while (0)
 #endif
 
-/* SRT digit from the carry-save remainder: +1 at >= 1/4, -1 below -1/2, else 0 */
-static int ee_sel(u32 sum, u32 carry)
+/* div.s: 25 digits of SRT, bit for bit as before (checked on about 1e10 pairs, 64- and 32-bit).
+   State (cs,cc) is the carry-save remainder; each step subtracts digit*divisor, reads the new
+   digit from the top 9 bits of the result and shifts.  What changed:
+   - the +1 carry-in of a +1 digit sits in bit 0 of cc (always clear after the shift);
+   - the digit stays in r = t - 2^23 (t = the old ee_digit's sum): +1 if r < 0x7F800000, nonzero if
+     r < 0xFE800000, so the compares feed cmovs directly and no digit masks are built;
+   - the quotient is q = 2(q + pos) - nz, digit by digit; the 25th digit needs no step;
+   - on a zero digit the estimate reads the old (cs,cc), otherwise the new remainder (lo,hi). */
+#define EE_EST(s_, c_) ((((s_) & 0xFF000000u) + (c_)) | ((s_) & 0x800000u))
+
+#if __SIZEOF_POINTER__ >= 8
+/* 64-bit: pick the addend first (nbm for +1, bm for -1, 0 for 0) so each iteration runs one
+   carry-save add and one EE_EST without spilling callee-saved registers. Algebraically identical
+   to the 3-way speculative step (bm is a multiple of 4, so nbm = bm ^ 0xFFFFFFFE = ~bm on bits 1..31). */
+#define EE_STEP() do { \
+    const u32 pos = r < 0x7F800000u, nz = r < 0xFE800000u; \
+    const u32 add = nz ? (pos ? nbm : bm) : 0u; \
+    const u32 u = cs ^ cc, g = cs & cc; \
+    const u32 lo = u ^ add, gg = g | (u & add) | pos; \
+    const u32 s = nz ? lo : cs, c = nz ? gg * 2 : cc; \
+    q = 2 * (q + pos) - nz; \
+    r = EE_EST(s, c) - 0x800000u; \
+    cs = lo << 1; cc = gg << 2; } while (0)
+
+/* (defined in src/hal/gs.cpp, which sets gt4_div_cache from GT4_DIV_CACHE) */
+#ifndef GT4_EE_SCRATCH
+extern unsigned gt4_div_cache;
+extern u64 gt4_div_counts[2];
+struct DivSlot { u64 key; u32 q; };
+extern struct DivSlot gt4_div_slots[16384];
+#endif
+
+static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, s32 e_base, u32 sign)
 {
-    const s32 t = (s32)(((sum & ~0xFFFFFFu) + carry) | (sum & 0xFFFFFFu));
-    return t >= (1 << 23) ? 1 : t < -(1 << 24) ? -1 : 0;
+    u32 q;
+#ifndef GT4_EE_SCRATCH
+    const u64 key = ((u64)ma << 24) | mb;
+    const u32 slot = (u32)((key * 0x9E3779B97F4A7C15ull) >> 50);
+    if (gt4_div_cache && gt4_div_slots[slot].key == key)
+    {
+        q = gt4_div_slots[slot].q;
+        if (gt4_div_cache == 2) gt4_div_counts[1]++;
+    }
+    else
+#endif
+    {
+        const u32 bm = mb << 2, nbm = bm ^ 0xFFFFFFFEu;
+        /* Step 0 always has digit +1 (r = 0x800000) and cc = 0 */
+        const u32 cs0 = ma << 2;
+        const u32 lo0 = cs0 ^ nbm, gg0 = (cs0 & nbm) | 1u;
+        u32 r = EE_EST(lo0, gg0 * 2) - 0x800000u;
+        u32 cs = lo0 << 1, cc = gg0 << 2;
+        q = 1;
+        for (int i = 0; i < 23; i++) EE_STEP();
+        q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
+#ifndef GT4_EE_SCRATCH
+        if (gt4_div_cache) gt4_div_slots[slot].key = key, gt4_div_slots[slot].q = q;
+#endif
+    }
+#ifndef GT4_EE_SCRATCH
+    if (gt4_div_cache == 2) gt4_div_counts[0]++;
+#endif
+    const u32 top = q >> 24;
+    const s32 e = e_base + (s32)top;
+    q >>= top;
+    if (e > 255) return sign | 0x7FFFFFFFu;
+    if (e < 1) return sign;
+    return sign | ((u32)e << 23) | (q & 0x7FFFFFu);
 }
 
-/* the same digit as two flags */
-static inline __attribute__((always_inline)) u32 ee_digit(u32 sum, u32 carry, u32 *neg)
-{
-    const s32 t = (s32)(((sum & ~0xFFFFFFu) + carry) | (sum & 0xFFFFFFu));
-    *neg = t < -(1 << 24);
-    return t >= (1 << 23);
-}
-/* (the digits are as good as random: chosen with masks, not branches) */
 u32 gt4_ee_div(u32 x, u32 y)
 {
     IRQ_POLL();
     const s32 ea = (s32)EXP(x), eb = (s32)EXP(y);
     const u32 sign = (x ^ y) & 0x80000000u;
     if (__builtin_expect(!ea || !eb, 0)) return !ea && eb ? sign : sign | 0x7FFFFFFFu;
-    const u32 bm = MANT(y) << 2;
-    u32 cs = MANT(x) << 2, cc = 0, q = 0, pos = 1, neg = 0;
-    for (int i = 0; i < 25; i++)
+    const u32 ma = MANT(x), mb = MANT(y);
+    /* Exact fast paths (out-of-line SRT keeps this frame-free):
+     * By induction on the SRT invariant (-bm < rem_k < bm), the 25-digit quotient q always
+     * satisfies q in {Q24, Q24 + 1} where Q24 = floor(2^24 * ma / mb). For any ma >= mb (top = 1),
+     * when Q24 is even, both Q24 >> 1 and (Q24 + 1) >> 1 equal Q24 >> 1. IEEE double division
+     * computes Q24 exactly in every rounding mode because 1 ULP at 2^25 is 2^-28 << 2^-24 < 1/mb. */
+    if (__builtin_expect(mb == 0x800000u, 0))
     {
-        q = q + q + pos - neg;
-        const u32 add = (~bm & (0u - pos)) | (bm & (0u - neg));
-        const u32 c1 = cc + pos, u = cs ^ c1;
-        const u32 any = 0u - (pos | neg);
-        const u32 lo = u ^ add, hi = ((cs & c1) | (u & add)) << 1;
-        const u32 s = (lo & any) | (cs & ~any), c = (hi & any) | (cc & ~any);
-        pos = ee_digit(s, c, &neg);
-        cs = lo << 1, cc = hi << 1;
+        const s32 e = ea - eb + 127;
+        if (e > 255) return sign | 0x7FFFFFFFu;
+        if (e < 1) return sign;
+        return sign | ((u32)e << 23) | (ma & 0x7FFFFFu);
     }
+    if (ma >= mb)
+    {
+        if (ma == mb)
+        {
+            const s32 e = ea - eb + 127;
+            if (e > 255) return sign | 0x7FFFFFFFu;
+            if (e < 1) return sign;
+            return sign | ((u32)e << 23);
+        }
+        const u32 q24 = (u32)(((double)ma * 16777216.0) / (double)mb);
+        if ((q24 & 1u) == 0)
+        {
+            const s32 e = ea - eb + 127;
+            if (e > 255) return sign | 0x7FFFFFFFu;
+            if (e < 1) return sign;
+            return sign | ((u32)e << 23) | ((q24 >> 1) & 0x7FFFFFu);
+        }
+    }
+    return ee_div_srt(ma, mb, ea - eb + 126, sign);
+}
+#else
+/* 32-bit: too few registers for that, so the digit picks the step first */
+#define EE_STEP() do { \
+    const u32 add = r < 0xFE800000u ? (r < 0x7F800000u ? ~bm : bm) : 0u, u = cs ^ cc, g = cs & cc; \
+    const u32 lo = u ^ add, hi = (g | (u & add)) << 1; \
+    const u32 s = r < 0xFE800000u ? lo : cs, c = r < 0xFE800000u ? hi : cc; \
+    q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u); \
+    r = (((s & 0xFF000000u) + c) | (s & 0xFFFFFFu)) - 0x800000u; \
+    cs = lo << 1; cc = (hi << 1) + (r < 0x7F800000u); } while (0)
+#define EE_DIV_INIT u32 cs = MANT(x) << 2, cc = 1, q = 0, r = 0x800000u /* digit +1 and its carry-in */
+
+/* (defined in src/hal/gs.cpp, which sets gt4_div_cache from GT4_DIV_CACHE) */
+extern unsigned gt4_div_cache;
+extern u64 gt4_div_counts[2];
+struct DivSlot { u64 key; u32 q; };
+extern struct DivSlot gt4_div_slots[16384];
+u32 gt4_ee_div(u32 x, u32 y)
+{
+    IRQ_POLL();
+    const s32 ea = (s32)EXP(x), eb = (s32)EXP(y);
+    const u32 sign = (x ^ y) & 0x80000000u;
+    if (__builtin_expect(!ea || !eb, 0)) return !ea && eb ? sign : sign | 0x7FFFFFFFu;
+    /* The quotient's digits depend on the two mantissas alone, so the last ones met are kept: about half of a race's
+       divides find theirs (gt4_div_cache, on by default: src/hal/gs.cpp; 2 counts the hits too). Only the game's threads
+       divide, one at a time, and an interrupt is taken only at IRQ_POLL above, so the table needs no lock. Replays
+       trace bit for bit with it on. */
+    u32 qv;
+    const u64 key = (u64)MANT(x) << 24 | MANT(y);
+    const u32 slot = (u32)((key * 0x9E3779B97F4A7C15ull) >> 50);
+    if (gt4_div_cache && gt4_div_slots[slot].key == key)
+    {
+        qv = gt4_div_slots[slot].q;
+        if (gt4_div_cache == 2) gt4_div_counts[1]++;
+    }
+    else
+    {
+        const u32 bm = MANT(y) << 2;
+        EE_DIV_INIT;
+        for (int i = 0; i < 24; i++) EE_STEP();
+        q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
+        qv = q;
+        if (gt4_div_cache) gt4_div_slots[slot].key = key, gt4_div_slots[slot].q = q;
+    }
+    if (gt4_div_cache == 2) gt4_div_counts[0]++;
+    u32 q = qv;
     s32 e = ea - eb + 126;
     const u32 top = q >> 24;
     e += (s32)top, q >>= top;
@@ -129,31 +258,49 @@ u32 gt4_ee_div(u32 x, u32 y)
     if (e < 1) return sign;
     return sign | ((u32)e << 23) | (q & 0x7FFFFFu);
 }
+#undef EE_DIV_INIT
+#endif
+#undef EE_STEP
+#undef EE_EST
 
-/* sqrt.s: the root of |x| (a negative input sets the invalid flag only), +0 for exponent 0 */
+/* sqrt.s: the root of |x| (a negative input sets the invalid flag only), +0 for exponent 0.
+ * The same 25-digit SRT as before, with the digit kept as two masks (mp = +1, mn = -1) instead of a
+ * branch, and fully unrolled so the shifts are constants. The digit is read from the top 9 bits only
+ * (the compare thresholds sit at bits 23/24, so the low 23 bits of the estimate never matter): the
+ * estimate is taken from the carry-save pair before the add when the digit is 0, after it otherwise
+ * (both are computed, one is picked). Step 24 only adds 2*digit to a q that is a multiple of 4, which
+ * shows after >> 2 only as a -1, so it is not run. Checked against the old code on all 2^32 inputs. */
+#define SQ_EST(s, c) ((((s) & 0xFF000000u) + (c)) | ((s) & 0x800000u))
+#define SQ_STEP(i, last) do { \
+        const u32 h_ = 1u << (24 - (i)); \
+        const u32 any = mp | mn; \
+        const u32 add = ((~(q + h_)) & mp) | ((q - h_) & mn); /* ~adjust for +1, adjust for -1 */ \
+        q += ((h_ << 1) & mp) - ((h_ << 1) & mn); \
+        cc -= mp;                                            /* the +1's carry in */ \
+        const u32 u = cs ^ cc, lo = u ^ add, hi = ((cs & cc) | (u & add)) << 1; \
+        const u32 t0 = SQ_EST(cs, cc), t1 = SQ_EST(lo, hi), t = any ? t1 : t0;  /* both, then pick */ \
+        if (!(last)) mp = (u32)((s32)(0x7FFFFFu - t) >> 31); /* t >= 2^23 */ \
+        mn = (u32)((s32)(t + 0x1000000u) >> 31);             /* t < -2^24 */ \
+        cs = lo << 1; cc = hi << 1; \
+    } while (0)
 u32 gt4_ee_sqrt(u32 x)
 {
     IRQ_POLL();
     if (!(x & 0x7F800000u))
         return 0;
-    u32 cs = MANT(x) << 1, cc = 0, q = 0;
+    u32 cs = MANT(x) << 1, cc = 0, q = 0, mp = ~0u, mn = 0;
     if (!(x & 0x800000u))
         cs <<= 1;
-    int qb = 1;
-    for (int i = 0; i < 25; i++)
-    {
-        const u32 adjust = q + (u32)(qb * (1 << (24 - i)));
-        q += (u32)(qb * (1 << (25 - i)));
-        const u32 add = qb > 0 ? ~adjust : qb < 0 ? adjust : 0;
-        if (qb > 0) cc++;
-        const u32 u = cs ^ cc, lo = u ^ add, hi = ((cs & cc) | (u & add)) << 1;
-        qb = qb ? ee_sel(lo, hi) : ee_sel(cs, cc);
-        cs = lo << 1;
-        cc = hi << 1;
-    }
+    SQ_STEP(0,0);  SQ_STEP(1,0);  SQ_STEP(2,0);  SQ_STEP(3,0);  SQ_STEP(4,0);
+    SQ_STEP(5,0);  SQ_STEP(6,0);  SQ_STEP(7,0);  SQ_STEP(8,0);  SQ_STEP(9,0);
+    SQ_STEP(10,0); SQ_STEP(11,0); SQ_STEP(12,0); SQ_STEP(13,0); SQ_STEP(14,0);
+    SQ_STEP(15,0); SQ_STEP(16,0); SQ_STEP(17,0); SQ_STEP(18,0); SQ_STEP(19,0);
+    SQ_STEP(20,0); SQ_STEP(21,0); SQ_STEP(22,0); SQ_STEP(23,1);  /* 23 leaves only mn (digit 24 == -1) */
     const u32 e = (EXP(x) + 127) >> 1;
-    return ((q >> 2) & 0x7FFFFFu) | (e << 23);
+    return (((q >> 2) + mn) & 0x7FFFFFu) | (e << 23);
 }
+#undef SQ_STEP
+#undef SQ_EST
 
 /* rsqrt.s fd, fs, ft: fs / sqrt(|ft|) */
 u32 gt4_ee_rsqrt(u32 s, u32 t) { return gt4_ee_div(s, gt4_ee_sqrt(t & 0x7FFFFFFFu)); }

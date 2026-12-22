@@ -32,6 +32,14 @@ public static class Paths
     /// <summary>Files in place of the disc's GT4.VOL files, by the same paths (src/hal/disc_volume.h).</summary>
     public static string Mods => Path.Combine(GameDir, "mods");
     public static string Log => Path.Combine(GameDir, "gt4.log");
+    /// <summary>Linux: what Proton or Wine said while the game ran (the game's own log is gt4.log).</summary>
+    public static string RunnerLog => Path.Combine(GameDir, "proton.log");
+    /// <summary>Linux: the Proton prefix the game runs in (GT4_COMPATDATA, else GT4_LINUX_HOME or ~/.gt4-linux, then
+    /// compatdata; as play.sh picks it). Nothing of the player's is in it: the cards, gt4.ini and logs stay beside gt4pc.exe.</summary>
+    public static string CompatData =>
+        Environment.GetEnvironmentVariable("GT4_COMPATDATA") is { Length: > 0 } c ? c
+        : Path.Combine(Environment.GetEnvironmentVariable("GT4_LINUX_HOME") is { Length: > 0 } h ? h
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gt4-linux"), "compatdata");
 
     static string FindExe()
     {
@@ -65,6 +73,12 @@ public static class Paths
 public sealed class GameSettings
 {
     // The game's defaults (src/host/settings.h) when a key isn't in the file.
+    public string Profile { get; set; } = "enhanced";
+    public bool LookCamera { get; set; } = true;
+    public bool NativeLines { get; set; } = true;
+    public bool SharpTextures { get; set; }
+    public int Msaa { get; set; }
+    public double SceneLines { get; set; } = 1;
     public string Resolution { get; set; } = "1920x1080";
     public bool Fullscreen { get; set; }
     public bool Vsync { get; set; } = true;
@@ -73,13 +87,17 @@ public sealed class GameSettings
     /// <summary>Race physics steps a second: 60 (the PS2's) or a multiple up to 960 (physics_hz, src/host/settings.h).</summary>
     public int PhysicsHz { get; set; } = 360;
     public string Aspect { get; set; } = "native";
-    public double RenderScale { get; set; } = 1;
+    public double RenderScale { get; set; } = 0; // (0: native, the window's own resolution, as the game takes it)
     public bool Clarity { get; set; } = true;
     /// <summary>Graphics, Older renderer: races drawn as up to 0.7.3 (old_renderer; src/host/old_renderer.cpp).</summary>
     public bool OldRenderer { get; set; }
     /// <summary>Graphics, 32-bit game: start gt4pc-x86.exe, the 32-bit build beside the 64-bit one, instead (game_32bit;
     /// a fallback, Game.ExeFor).</summary>
     public bool Game32 { get; set; }
+    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
+    public bool LegacySpecII { get; set; }
+    /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
+    public string LauncherTheme { get; set; } = "system";
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
@@ -91,6 +109,7 @@ public sealed class GameSettings
     public bool Hdr { get; set; }
     public double HdrPeak { get; set; }
     public double HdrHighlights { get; set; } = 4;
+    public double HdrPaperWhite { get; set; } = 250;
     /// <summary>Graphics, colour with tone mapping or HDR on (vibrance, wide_gamut; defaults: the GT7 look, Options.Gt7Look).</summary>
     public double Vibrance { get; set; } = 0.3;
     public double WideGamut { get; set; } = 0.6;
@@ -104,6 +123,8 @@ public sealed class GameSettings
     public bool RtShadows { get; set; }
     /// <summary>Enhancements, Trigger effects: a DualSense's triggers in races (trigger_effects; src/host/settings.h).</summary>
     public bool TriggerEffects { get; set; } = true;
+    /// <summary>Enhancements, Controller: it works while another window is in front (controller_background).</summary>
+    public bool ControllerBackground { get; set; } = true;
     /// <summary>Enhancements, Turn showroom cars: the right stick turns the car on show in the dealerships, the garage and Arcade (showroom_rotate).</summary>
     public bool ShowroomRotate { get; set; } = true;
     /// <summary>Enhancements, Controller: the sticks' deadzones, % of their travel; -1 is each controller's usual one
@@ -118,7 +139,7 @@ public sealed class GameSettings
     public string UiUpscale { get; set; } = "off";
     /// <summary>The upscaler's PC font, not on any page now: an installed font family or a font file; empty: the game's own lettering (uiFont).</summary>
     public string UiFont { get; set; } = Options.BundledFont;
-    /// <summary>Enhancements, GT3 camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
+    /// <summary>Enhancements, GT3 style camera: GT4's own chase view follows the car as loosely as GT3's did (gt3_camera).</summary>
     public bool Gt3Camera { get; set; }
     /// <summary>Enhancements, Ultracam: the chase camera in the change-view cycle (chase_camera; its own settings,
     /// chase_*, are set in the game's race pause menu and kept as they are here).</summary>
@@ -135,6 +156,8 @@ public sealed class GameSettings
     public string DrivingAids { get; set; } = "original";
     /// <summary>Enhancements, Co-op: GT Mode's events shared with friends, from a place on the World Map (coop).</summary>
     public bool Coop { get; set; } = true;
+    /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
+    public bool DamageDriving { get; set; }
     /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
@@ -151,6 +174,20 @@ public sealed class GameSettings
     public double FfbDamper { get; set; } = 100;
     public double FfbConstant { get; set; } = 100;
     public bool FfbInvert { get; set; }
+    /// <summary>Enhancements, Vspec (vspec) and its randomizer: the events' prize cars and tracks, dealt out by a seed,
+    /// any text (random_prizes, random_tracks, random_seed; src/host/settings.h).</summary>
+    public bool Vspec { get; set; }
+    /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
+    public string EvoOff { get; set; } = "";
+    /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
+    public bool UseSpecIIImage { get; set; }
+    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
+    public bool SpecIISounds { get; set; } = true;
+    /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
+    public bool SpecIIEventChanges { get; set; } = true;
+    public bool RandomPrizes { get; set; }
+    public bool RandomTracks { get; set; }
+    public string RandomSeed { get; set; } = "";
     /// <summary>The Triple screens tab (src/hal/triple.h). Triple screen is on only for runs started there (GT4_TRIPLE,
     /// GT4_RESOLUTION, GT4_FULLSCREEN for that run; gt4.ini keeps triple = false): its window (resolution "same" = the
     /// Graphics tab's; normally the three screens together) and the layout the game reads (triple_*).</summary>
@@ -191,16 +228,50 @@ public sealed class GameSettings
     static string Axis(string v) => Options.WheelAxes.Contains(v) ? v : "";
     static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
+    public static GameSettings ForProfile(string name) => name switch
+    {
+        "original" or "original_hd" => new()
+        {
+            Profile = name, NativeLines = name == "original_hd", RenderScale = name == "original" ? 1 : 0,
+            PhysicsHz = 60, Aspect = "4:3", CarDetail = "original",
+            SharpUi = false, Ultrawide = false, TexturePacks = false, Clarity = false, Deflicker = true,
+            ClearSound = false, TriggerEffects = false, LookCamera = false, ShowroomRotate = false, ChaseCamera = false
+        },
+        _ => new()
+    };
+
+    // Only these properties are replaced when applying a preset. Leave display
+    // mode, bindings, wheel, saves, disc, race rules and connectivity alone.
+    public static object ProfilePatch(string name)
+    {
+        var s = ForProfile(name);
+        return new
+        {
+            s.Profile, s.PhysicsHz, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
+            s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
+            s.Tonemap, s.Hdr, s.SsLighting, s.PaintCoat, s.RtShadows, s.SharpUi, s.UiUpscale,
+            s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
+        };
+    }
+
     /// <summary>gt4.ini, or another game's (Spec II's, beside gt4pc-specii.exe).</summary>
     public static GameSettings Load(string? file = null)
     {
-        var s = new GameSettings();
+        var entries = Read(file ?? Paths.SettingsFile);
+        var profile = entries.LastOrDefault(k => k.Key == "profile").Value;
+        int.TryParse(entries.LastOrDefault(k => k.Key == "settings_version").Value, out var version);
+        bool legacy = profile is not ("original" or "original_hd" or "enhanced") && version < 4 &&
+            (version > 0 || entries.Any(k => k.Key is not ("disc" or "memory_card" or "settings_version" or "profile")));
+        var s = ForProfile(profile ?? "enhanced");
         string w = "1920", h = "1080";
-        int version = 0;
-        foreach (var (k, v) in Read(file ?? Paths.SettingsFile))
+        foreach (var (k, v) in entries)
             switch (k)
             {
-                case "settings_version": version = int.TryParse(v, out var sv) ? sv : 0; break;
+                case "look_camera": s.LookCamera = Bool(v); break;
+                case "native_lines": s.NativeLines = Bool(v); break;
+                case "sharp_textures": s.SharpTextures = Bool(v); break;
+                case "msaa": s.Msaa = int.TryParse(v, out var samples) ? Math.Clamp(samples, 0, 8) : 0; break;
+                case "scene_lines": s.SceneLines = Num(v, 1, 2, 1); break;
                 case "width": w = v; break;
                 case "height": h = v; break;
                 case "fullscreen": s.Fullscreen = Bool(v); break;
@@ -210,11 +281,13 @@ public sealed class GameSettings
                 case "physics_hz": s.PhysicsHz = Options.PhysicsHzOf(v); break;
                 case "aspect": s.Aspect = v is "16:9" or "4:3" ? v : "native"; break;
                 case "render_scale":
-                    s.RenderScale = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ? Math.Clamp(r, 0.25, 8) : 1;
+                    s.RenderScale = Options.RenderScaleOf(v);
                     break;
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
                 case "game_32bit": s.Game32 = Bool(v); break;
+                case "legacy_specii": s.LegacySpecII = Bool(v); break;
+                case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
@@ -223,6 +296,7 @@ public sealed class GameSettings
                 case "hdr": s.Hdr = Bool(v); break;
                 case "hdr_peak": s.HdrPeak = Num(v, 0, 10000, 0); break;
                 case "hdr_highlights": s.HdrHighlights = Num(v, 0, 20, 4); break;
+                case "hdr_paper_white": s.HdrPaperWhite = Num(v, 80, 1000, 250); break;
                 case "vibrance": s.Vibrance = Num(v, 0, 1, 0.3); break;
                 case "wide_gamut": s.WideGamut = Num(v, 0, 1, 0.6); break;
                 case "ss_lighting": s.SsLighting = Bool(v); break;
@@ -231,6 +305,7 @@ public sealed class GameSettings
                 case "paint_coat": s.PaintCoat = Num(v, 0, 1, 0); break;
                 case "rt_shadows": s.RtShadows = Bool(v); break;
                 case "trigger_effects": s.TriggerEffects = Bool(v); break;
+                case "controller_background": s.ControllerBackground = Bool(v); break;
                 case "showroom_rotate": s.ShowroomRotate = Bool(v); break;
                 case "stick_deadzone_left": s.StickDeadzoneLeft = Num(v, 0, 50, -1); break;
                 case "stick_deadzone_right": s.StickDeadzoneRight = Num(v, 0, 50, -1); break;
@@ -246,6 +321,7 @@ public sealed class GameSettings
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
+                case "damage_driving": s.DamageDriving = Bool(v); break;
                 case "driving_aids": s.DrivingAids = Options.OneOf(Options.DrivingAids, v); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
@@ -259,6 +335,14 @@ public sealed class GameSettings
                 case "ffb_damper": s.FfbDamper = Num(v, 0, 200, 100); break;
                 case "ffb_constant": s.FfbConstant = Num(v, 0, 200, 100); break;
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
+                case "vspec": s.Vspec = Bool(v); break;
+                case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
+                case "specii_sounds": s.SpecIISounds = Bool(v); break;
+                case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
+                case "random_prizes": s.RandomPrizes = Bool(v); break;
+                case "random_tracks": s.RandomTracks = Bool(v); break;
+                case "random_seed": s.RandomSeed = Options.SeedOf(v); break;
                 case "triple_resolution": s.TripleResolution = RunResolution(v); break;
                 case "triple_fullscreen": s.TripleFullscreen = Bool(v); break;
                 case "triple_mode": s.TripleMode = v == "physical" ? "physical" : "auto"; break;
@@ -287,12 +371,12 @@ public sealed class GameSettings
             }
         // before settings_version 2 the defaults were 60 Hz physics with high frame rate races (written out
         // by the launcher): such a file takes the new defaults, 360 Hz and uncapped races (as the game does)
-        if (version < 2)
+        if (legacy && version < 2)
         {
             if (s.PhysicsHz == 60) s.PhysicsHz = 360;
             s.FrameInterpolation = false;
         }
-        if (version < 3) s.ClearSound = true; // before 3 the PS2's filter was the default, written out the same way
+        if (legacy && version < 3) s.ClearSound = true; // before 3 the PS2's filter was the default, written out the same way
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
         return s;
     }
@@ -307,7 +391,13 @@ public sealed class GameSettings
         var disc = Disc.Contains('#') || Disc.Any(char.IsControl) ? null : Disc.Trim();
         var values = new List<(string Key, string Value)>
         {
-            ("settings_version", "3"),
+            ("settings_version", "4"),
+            ("profile", Profile is "original" or "original_hd" ? Profile : "enhanced"),
+            ("look_camera", B(LookCamera)),
+            ("native_lines", B(NativeLines)),
+            ("sharp_textures", B(SharpTextures)),
+            ("msaa", Math.Clamp(Msaa, 0, 8).ToString(CultureInfo.InvariantCulture)),
+            ("scene_lines", Math.Clamp(SceneLines, 1, 2).ToString(CultureInfo.InvariantCulture)),
             ("width", w.ToString(CultureInfo.InvariantCulture)),
             ("height", h.ToString(CultureInfo.InvariantCulture)),
             ("fullscreen", B(Fullscreen)),
@@ -316,10 +406,12 @@ public sealed class GameSettings
             ("frame_interpolation", B(FrameInterpolation)),
             ("physics_hz", Options.PhysicsHzOf(PhysicsHz.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
-            ("render_scale", Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
+            ("render_scale", RenderScale <= 0 ? "native" : Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
             ("game_32bit", B(Game32)),
+            ("legacy_specii", B(LegacySpecII)),
+            ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
@@ -328,6 +420,7 @@ public sealed class GameSettings
             ("hdr", B(Hdr)),
             ("hdr_peak", N(Math.Clamp(HdrPeak, 0, 10000))),
             ("hdr_highlights", N(Math.Clamp(HdrHighlights, 0, 20))),
+            ("hdr_paper_white", N(Math.Clamp(HdrPaperWhite, 80, 1000))),
             ("vibrance", N(Math.Clamp(Vibrance, 0, 1))),
             ("wide_gamut", N(Math.Clamp(WideGamut, 0, 1))),
             ("ss_lighting", B(SsLighting)),
@@ -336,6 +429,7 @@ public sealed class GameSettings
             ("paint_coat", N(Math.Clamp(PaintCoat, 0, 1))),
             ("rt_shadows", B(RtShadows)),
             ("trigger_effects", B(TriggerEffects)),
+            ("controller_background", B(ControllerBackground)),
             ("showroom_rotate", B(ShowroomRotate)),
             ("stick_deadzone_left", StickDeadzoneLeft < 0 ? "auto" : N(Math.Clamp(StickDeadzoneLeft, 0, 50))),
             ("stick_deadzone_right", StickDeadzoneRight < 0 ? "auto" : N(Math.Clamp(StickDeadzoneRight, 0, 50))),
@@ -352,6 +446,7 @@ public sealed class GameSettings
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),
             ("start_type", Options.OneOf(Options.StartTypes, StartType)),
             ("skip_mission_wait", B(SkipMissionWait)),
+            ("damage_driving", B(DamageDriving)),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
@@ -365,6 +460,16 @@ public sealed class GameSettings
             ("ffb_damper", N(Math.Clamp(FfbDamper, 0, 200))),
             ("ffb_constant", N(Math.Clamp(FfbConstant, 0, 200))),
             ("ffb_invert", B(FfbInvert)),
+            ("vspec", B(Vspec)),
+            ("random_prizes", B(RandomPrizes)),
+            ("random_tracks", B(RandomTracks)),
+            ("random_seed", Options.SeedOf(RandomSeed)),
+            ("evo_off", EvoOffOf(EvoOff)),
+            ("use_specii_image", B(UseSpecIIImage)),
+            ("specii_sounds", B(SpecIISounds)),
+            ("specii_event_changes", B(SpecIIEventChanges)),
+            // the checked image, for the game (the game cuts a line at '#'; Spec II's own exe is not given it: SpecII.Launch)
+            ("specii_image", UseSpecIIImage && SpecII.Disc is { } image && !image.Contains('#') && !image.Any(char.IsControl) ? image : ""),
             // triple and vr stay off in the file: the Triple screens and VR tabs' Play buttons turn them on for their runs
             ("triple", "false"),
             ("triple_resolution", RunResolution(TripleResolution)),
@@ -413,6 +518,9 @@ public sealed class GameSettings
     }
 
     static string B(bool b) => b ? "true" : "false";
+    /// <summary>evo_off as the game reads it: lowercase keys of letters, digits and _, comma-separated, each once.</summary>
+    static string EvoOffOf(string? v) => string.Join(",", (v ?? "").Split(',').Select(k => k.Trim().ToLowerInvariant())
+        .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
     static string? TelemetryTargetOf(string? v)
@@ -466,7 +574,7 @@ public sealed class GameSettings
 }
 
 /// <summary>Choices the Graphics page offers.</summary>
-public static class Options
+public static partial class Options
 {
     public static readonly int[] Fps = [0, 60, 120, 144, 165, 240];
     /// <summary>The Triple screens tab's Simple field of view (triple_fov: each screen's vertical, degrees; 0 the camera's own).</summary>
@@ -492,7 +600,7 @@ public static class Options
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
     /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
-    public const int GridCarsMax = 16;
+    public const int GridCarsMax = 64;
     public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
     /// <summary>Career lap multipliers offered (Extended Grid): 1 is GT4's own lap counts.</summary>
     public const double LapMultiplierMax = 10;
@@ -500,6 +608,12 @@ public static class Options
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] DrivingAids = [("original", "Each car's own"), ("tcs", "TCS only"), ("off", "Off")];
+    /// <summary>A randomizer seed as gt4.ini can hold it: no '#' (the game cuts a line there) and at most 32 characters.</summary>
+    public static string SeedOf(string? v)
+    {
+        var s = string.Concat((v ?? "").Where(c => c != '#' && !char.IsControl(c))).Trim();
+        return s.Length > 32 ? s[..32].Trim() : s;
+    }
     /// <summary>The choice v names, or the first (GT4's own).</summary>
     public static string OneOf((string Value, string Name)[] choices, string v) =>
         choices.Select(c => c.Value).FirstOrDefault(c => c == v.Trim().ToLowerInvariant()) ?? choices[0].Value;
@@ -512,14 +626,17 @@ public static class Options
          ("sweep", "Sweep", "An open rev arc over a speed strip"), ("heritage", "Heritage", "A silver-rimmed dial, as the older games had")];
     public static string RaceGaugeOf(string v) =>
         RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
+    /// <summary>As the game reads render_scale: native, auto, 0 or below (or anything else it can't read) is 0, native.</summary>
+    public static double RenderScaleOf(string v) =>
+        double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) && r > 0 ? Math.Clamp(r, 0.25, 8) : 0;
     /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
     public static int PhysicsHzOf(string v) =>
         int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;
     public static readonly (string Value, string Name)[] Aspects =
         [("native", "Fill the screen (widescreen)"), ("16:9", "16:9"), ("4:3", "4:3 (as on the PS2)")];
-    // render_scale: the PS2's 640x448 picture times this, per axis.
+    // render_scale: native (0), the window's own resolution, or the PS2's 640x448 picture times this, per axis.
     public static readonly (double Value, string Name)[] RenderScale =
-        [(1, "1x (PS2, 640 × 448)"), (2, "2x (1280 × 896)"), (3, "3x (1920 × 1344)"), (4, "4x (2560 × 1792)"), (5, "5x (3200 × 2240)"), (6, "6x (3840 × 2688)")];
+        [(0, "Native (your screen's resolution)"), (1, "1x (PS2, 640 × 448)"), (2, "2x (1280 × 896)"), (3, "3x (1920 × 1344)"), (4, "4x (2560 × 1792)"), (5, "5x (3200 × 2240)"), (6, "6x (3840 × 2688)")];
 
     // ui_upscale: the display the menus' and HUD's art is redrawn for (3x and 4x the PS2's), and the internal
     // resolution that suits it
@@ -544,6 +661,19 @@ public static class Options
             "thin", "extralight", "ultralight", "extrabold", "ultrabold", "condensed", "semicondensed", "narrow", "book", "roman",
         };
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Linux: the families fontconfig knows (Wine shows the game the same fonts)
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("fc-list", ": family") { RedirectStandardOutput = true, UseShellExecute = false })!;
+                foreach (var line in p.StandardOutput.ReadToEnd().Split('\n'))
+                    if (line.Split(',')[0].Trim() is { Length: > 0 } family && !family.StartsWith('.')) names.Add(family);
+                p.WaitForExit(2000);
+            }
+            catch { }
+            return names.ToArray();
+        }
         foreach (var root in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
         {
             using var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
@@ -589,11 +719,42 @@ public static class Options
     public static List<string> Resolutions()
     {
         var set = new HashSet<(int, int)>();
-        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
-        for (int i = 0; EnumDisplaySettingsW(null, i, ref dm); i++)
-            if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720) set.Add((dm.dmPelsWidth, dm.dmPelsHeight));
+        if (Platform.Linux)
+            foreach (var (w, h) in LinuxModes())
+            {
+                if (w >= 1280 && h >= 720) set.Add((w, h));
+            }
+        else
+        {
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+            for (int i = 0; EnumDisplaySettingsW(null, i, ref dm); i++)
+                if (dm.dmPelsWidth >= 1280 && dm.dmPelsHeight >= 720) set.Add((dm.dmPelsWidth, dm.dmPelsHeight));
+        }
         if (set.Count == 0) set.Add((1280, 720));
         return set.OrderBy(m => (long)m.Item1 * m.Item2).Select(m => $"{m.Item1}x{m.Item2}").ToList();
+    }
+}
+
+public static partial class Options
+{
+    // Linux: the connected outputs' modes from xrandr (X11 and XWayland list them alike); without it, the common
+    // 16:9 sizes. Wine offers the game the same modes. (As the FM2 launcher.)
+    static IEnumerable<(int, int)> LinuxModes()
+    {
+        var modes = new List<(int, int)>();
+        try
+        {
+            var psi = new ProcessStartInfo("xrandr", "--query") { RedirectStandardOutput = true, UseShellExecute = false };
+            using var p = Process.Start(psi)!;
+            foreach (var line in p.StandardOutput.ReadToEnd().Split('\n'))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"^\s+(\d+)x(\d+)\s");
+                if (m.Success) modes.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));
+            }
+            p.WaitForExit(2000);
+        }
+        catch { }
+        return modes.Count > 0 ? modes : [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
     }
 }
 
@@ -609,11 +770,8 @@ public static class Wheels
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "wheels.json");
         File.Delete(file);
-        var psi = new ProcessStartInfo(Paths.Exe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false, CreateNoWindow = true };
-        psi.ArgumentList.Add("--wheel-probe");
-        psi.ArgumentList.Add(file);
-        psi.ArgumentList.Add(seconds.ToString(CultureInfo.InvariantCulture));
-        psi.Environment["GT4_LOG_DIR"] = dir;
+        var psi = Game.Command(Paths.Exe, ["--wheel-probe", Platform.WinePath(file), seconds.ToString(CultureInfo.InvariantCulture)],
+            new() { ["GT4_LOG_DIR"] = Platform.WinePath(dir) });
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 15));
         try { await p.WaitForExitAsync(cts.Token); }
@@ -622,6 +780,7 @@ public static class Wheels
             // a probe that never ends (0.2.0's hung on exit, after writing its answer) would leave the launcher
             // thinking the game runs: end it and its game process
             try { p.Kill(entireProcessTree: true); } catch { }
+            Game.EndStray("--wheel-probe");
         }
         try { return File.Exists(file) ? JsonNode.Parse(await File.ReadAllTextAsync(file)) : null; }
         catch (IOException) { return null; }
@@ -637,7 +796,7 @@ public static class Game
 
     /// <summary>The 32-bit game a 64-bit install keeps beside gt4pc.exe, as a fallback (Graphics, 32-bit game).</summary>
     public static string Exe32 => Path.Combine(Paths.GameDir, "gt4pc-x86.exe");
-    public static bool Has32 => File.Exists(Exe32) && Is64(Paths.Exe);
+    public static bool Has32 => !Platform.Linux && File.Exists(Exe32) && Is64(Paths.Exe); // (Linux: the 64-bit game only)
 
     /// <summary>A Windows program or DLL built for x64 (its PE header's machine), not x86.</summary>
     public static bool Is64(string file)
@@ -663,7 +822,7 @@ public static class Game
     }
 
     /// <summary>The VR tab works: with the 64-bit game's loader, or the 32-bit game's (a VR run then starts that one).</summary>
-    public static bool VrBuilt => VrFor(Paths.Exe) || Has32 && VrFor(Exe32);
+    public static bool VrBuilt => !Platform.Linux && (VrFor(Paths.Exe) || Has32 && VrFor(Exe32)); // (Linux: no OpenXR runtime under Wine)
 
     /// <summary>The game to start: gt4pc.exe, or the 32-bit gt4pc-x86.exe when the player picked it, or for VR when only
     /// it has an OpenXR loader.</summary>
@@ -675,7 +834,7 @@ public static class Game
         return Paths.Exe;
     }
 
-    static bool RunningIn(params string[] dirs) => Process.GetProcesses().Any(p =>
+    static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
     {
         try
         {
@@ -687,6 +846,138 @@ public static class Game
         catch { return true; } // can't look inside: assume it is ours
         finally { p.Dispose(); }
     });
+
+    static bool SameDir(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
+
+    // The helper runs the launcher starts (the Wheel tab's inputs, the mods' disc lists): not a game.
+    static readonly string[] HelperArgs = ["--wheel-watch", "--wheel-probe", "--list-files", "--get-files"];
+
+    /// <summary>Linux: the port's processes under Wine or Proton. Each is a wine process whose command line starts with
+    /// the exe (a Z:\ or unix path); the 64-bit game is two of them (it starts itself again with the PS2's memory).</summary>
+    static IEnumerable<(int Pid, string Dir, bool Helper, string[] Args)> WineGames()
+    {
+        IEnumerable<string> dirs;
+        try { dirs = Directory.EnumerateDirectories("/proc"); } catch { yield break; }
+        foreach (var dir in dirs)
+        {
+            if (!int.TryParse(Path.GetFileName(dir), out var pid) || pid == Environment.ProcessId) continue;
+            string[] args;
+            try { args = File.ReadAllText(Path.Combine(dir, "cmdline")).Split('\0', StringSplitOptions.RemoveEmptyEntries); } catch { continue; }
+            if (args.Length == 0) continue;
+            var exe = Platform.HostPath(args[0]).Replace('\\', '/');
+            var name = exe[(exe.LastIndexOf('/') + 1)..];
+            if (!name.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+            yield return (pid, exe.Contains('/') ? exe[..exe.LastIndexOf('/')] : "", args.Any(a => HelperArgs.Contains(a)), args);
+        }
+    }
+
+    /// <summary>Linux: ends the wine processes left by a helper run that was stopped (killing the proton or wine
+    /// process does not always take the Windows program with it).</summary>
+    public static void EndStray(string arg)
+    {
+        if (!Platform.Linux) return;
+        foreach (var g in WineGames().Where(g => g.Args.Contains(arg)).ToList())
+            try { using var p = Process.GetProcessById(g.Pid); p.Kill(); } catch { }
+    }
+
+    /// <summary>Linux: Proton as play.sh finds it: $PROTON, else Proton Experimental, 11, 10 or 9 in any of Steam's
+    /// libraries (libraryfolders.vdf: another drive, a Steam Deck's card), else the newest GE-Proton in compatibilitytools.d.</summary>
+    public static string? Proton()
+    {
+        if (Environment.GetEnvironmentVariable("PROTON") is { Length: > 0 } set) return File.Exists(set) ? set : null;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var steams = new[] { ".local/share/Steam", ".steam/steam", ".steam/root", ".var/app/com.valvesoftware.Steam/data/Steam" }.Select(s => Path.Combine(home, s)).ToList();
+        var libraries = new List<string>(steams);
+        foreach (var steam in steams)
+            try
+            {
+                var vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+                if (File.Exists(vdf))
+                    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+                        libraries.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
+            }
+            catch { }
+        foreach (var name in new[] { "Proton - Experimental", "Proton 11.0", "Proton 10.0", "Proton 9.0" })
+            foreach (var lib in libraries)
+            {
+                var proton = Path.Combine(lib, "steamapps", "common", name, "proton");
+                if (File.Exists(proton)) return proton;
+            }
+        foreach (var steam in steams)
+            try
+            {
+                var tools = Path.Combine(steam, "compatibilitytools.d");
+                if (Directory.Exists(tools))
+                    foreach (var dir in Directory.GetDirectories(tools, "GE-Proton*").OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase))
+                        if (File.Exists(Path.Combine(dir, "proton"))) return Path.Combine(dir, "proton");
+            }
+            catch { }
+        return null;
+    }
+
+    /// <summary>Linux without Proton: wine itself ($GT4_WINE, else wine on the PATH), in its own prefix ($WINEPREFIX).</summary>
+    public static string? Wine()
+    {
+        if (Environment.GetEnvironmentVariable("GT4_WINE") is { Length: > 0 } set) return File.Exists(set) ? set : null;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries))
+            if (File.Exists(Path.Combine(dir, "wine"))) return Path.Combine(dir, "wine");
+        return null;
+    }
+
+    /// <summary>What runs the Windows game here: "proton", "wine", or null (Windows itself; on Linux, none found).</summary>
+    public static string? Runner => !Platform.Linux ? null : Proton() is not null ? "proton" : Wine() is not null ? "wine" : null;
+
+    /// <summary>
+    /// A run of one of the port's exes with these arguments and variables: the exe itself on Windows; on Linux through
+    /// Proton ("proton run", the prefix in Paths.CompatData) or else Wine, with Microsoft's shader compiler beside the
+    /// exe preferred (Wine's own can't compile the renderer's shaders). File paths among the arguments must already be
+    /// in the game's form (Platform.WinePath). <paramref name="output"/>: where Proton's or Wine's own output goes
+    /// (null: to standard output, for a caller that reads it).
+    /// </summary>
+    public static ProcessStartInfo Command(string exe, IEnumerable<string> args, Dictionary<string, string>? env = null, string? output = "/dev/null")
+    {
+        ProcessStartInfo psi;
+        if (!Platform.Linux)
+        {
+            psi = new ProcessStartInfo(exe);
+            foreach (var a in args) psi.ArgumentList.Add(a);
+        }
+        else
+        {
+            var proton = Proton();
+            var wine = proton is null ? Wine() : null;
+            if (proton is null && wine is null)
+                throw new InvalidOperationException("No Proton or Wine found: install Proton Experimental in Steam (Library, search \"Proton Experimental\"), or set PROTON to its proton script.");
+            // exec "proton" run "exe" args... (or "wine" "exe" args...), Proton's own lines to a file of their own
+            psi = new ProcessStartInfo("sh");
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(output is null ? "exec \"$@\" 2>/dev/null </dev/null" : "out=$1; shift; exec \"$@\" >\"$out\" 2>&1 </dev/null");
+            psi.ArgumentList.Add("sh");
+            if (output is not null) psi.ArgumentList.Add(output);
+            if (proton is not null) { psi.ArgumentList.Add(proton); psi.ArgumentList.Add("run"); }
+            else psi.ArgumentList.Add(wine!);
+            psi.ArgumentList.Add(exe);
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            if (proton is not null)
+            {
+                Directory.CreateDirectory(Paths.CompatData);
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                psi.Environment["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = Environment.GetEnvironmentVariable("STEAM_COMPAT_CLIENT_INSTALL_PATH") is { Length: > 0 } s ? s : Path.Combine(home, ".steam", "steam");
+                psi.Environment["STEAM_COMPAT_DATA_PATH"] = Paths.CompatData;
+            }
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "d3dcompiler_47.dll")))
+            {
+                var overrides = Environment.GetEnvironmentVariable("WINEDLLOVERRIDES");
+                psi.Environment["WINEDLLOVERRIDES"] = "d3dcompiler_47=n" + (string.IsNullOrEmpty(overrides) ? "" : ";" + overrides);
+            }
+        }
+        psi.WorkingDirectory = Path.GetDirectoryName(exe)!;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true; // gt4pc is a console program: its log goes to gt4.log, so no console window
+        foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
+        return psi;
+    }
 
     /// <summary>A PS2 DVD image: an ISO 9660 volume (CD001 at sector 16) of at least 1 GB.</summary>
     /// <summary>A CHD image (MAME's compressed hunks of data): "MComprHD" at its start.</summary>
@@ -744,20 +1035,24 @@ public static class Game
     public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallbacks = false)
     {
         var name = Path.GetFileName(exe);
-        var psi = new ProcessStartInfo(exe)
+        // (Linux: without Microsoft's shader compiler the game starts and draws wrong: ShaderCompiler)
+        if (Platform.Linux && ShaderCompiler.Problem(exe) is { } compiler)
         {
-            WorkingDirectory = Path.GetDirectoryName(exe)!,
-            UseShellExecute = false,
-            CreateNoWindow = true, // gt4pc is a console program: its log goes to gt4.log, so no console window
-        };
-        psi.ArgumentList.Add("--boot");
-        psi.ArgumentList.Add(disc);
-        foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
-        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()})");
+            LauncherLog.Note($"launch: {exe} not started: {compiler}");
+            throw new InvalidOperationException(compiler);
+        }
+        var runnerLog = Path.Combine(Path.GetDirectoryName(exe)!, "proton.log");
+        var psi = Command(exe, ["--boot", Platform.WinePath(disc)], env, runnerLog);
+        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
         var started = DateTime.Now;
         Process? p;
         try { p = Process.Start(psi); }
-        catch (Exception ex)
+        catch (Exception ex) when (Platform.Linux && ex is not InvalidOperationException)
+        {
+            LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
+            throw new InvalidOperationException($"{name} didn't start: {ex.Message}");
+        }
+        catch (Exception ex) when (!Platform.Linux)
         {
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
             if (ex is System.ComponentModel.Win32Exception { NativeErrorCode: 623 }) // ERROR_ILLEGAL_DLL_RELOCATION
@@ -773,6 +1068,10 @@ public static class Game
             var code = unchecked((uint)p.ExitCode);
             var fatal = LastFatal(log, started);
             LauncherLog.Note($"launch: the game closed after {(DateTime.Now - started).TotalSeconds:0.0} s, exit code 0x{code:X8}{(fatal is null ? "" : ", " + fatal)}");
+            // Linux: the exit code is Proton's or Wine's, and what went wrong is in their output
+            if (Platform.Linux)
+                throw new InvalidOperationException(fatal is not null ? $"{game} stopped: {fatal}"
+                    : $"{game} closed straight away (exit code {p.ExitCode}). What Proton or Wine said is in proton.log beside gt4pc.exe{RunnerTail(runnerLog)}\n\nIf it keeps happening, try Older renderer on the Graphics tab.");
             var message = fatal is not null ? $"{game} stopped: {fatal}" : code switch
             {
                 0xC0000135 => $"{game} couldn't start: a Windows component it needs is missing (exit code 0xC0000135).",
@@ -784,6 +1083,17 @@ public static class Game
             if (fallbacks) message += " If it keeps happening, turn on 32-bit game (or Older renderer) on the Graphics page.";
             throw new InvalidOperationException(message);
         }
+    }
+
+    /// <summary>The last lines of Proton's or Wine's output, for an error message.</summary>
+    static string RunnerTail(string file)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(file).Where(l => l.Trim().Length > 0).TakeLast(3).ToArray();
+            return lines.Length == 0 ? "." : ":\n" + string.Join("\n", lines);
+        }
+        catch { return "."; }
     }
 
     /// <summary>The FATAL line of a gt4.log written since <paramref name="since"/>, if any.</summary>

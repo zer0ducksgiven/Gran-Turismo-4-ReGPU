@@ -1,6 +1,7 @@
 // dial_art.h: the analogue gauges' pictures. Everything is in the HUD's units (640 x 480), from the dial's centre.
 #include "hal/game_abi.h"
 #include "hal/dial_art.h"
+#include "hal/backfire.h"
 
 #include <algorithm>
 #include <atomic>
@@ -14,12 +15,13 @@
 
 #include "hal/coop.h"
 #include "host/log.h"
+#include "host/gs_renderer.h"
 #include "host/settings.h"
 
 // texels a HUD unit: the renderer's pixels, up to 4 (the widest picture, 208 units, is then 832 of its 1024 texels)
 extern "C" float GT4_GAME_ABI gt4_dial_px(void)
 {
-    static const float v = std::clamp(std::round(GetSettings().renderScale), 1.0f, 4.0f);
+    static const float v = std::clamp(GetSettings().renderScale > 0.0f ? std::round(GetSettings().renderScale) : float(GsRendererScale()), 1.0f, 4.0f);
     return v;
 }
 
@@ -548,6 +550,8 @@ namespace hal
 {
 std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0, const std::shared_ptr<const GsTexture>& before)
 {
+    if ((tex0 & 7) == kFlameWhat) // (an exhaust flame's)
+        return FlameTexture(tex0);
     const uint32_t lo = uint32_t(tex0), what = lo & 7, style = (lo >> 3) & 3, scale = (lo >> 5) & 15, red50 = uint32_t(tex0 >> 37) & 0x3FFF;
     if (what == kDialName)
         return CoopNameTexture(red50);

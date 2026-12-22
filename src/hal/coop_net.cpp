@@ -17,6 +17,7 @@
 //   GT4_COOP_ROOM=host:file           (or join:file) a session by a code, as from the panel; the file carries the code
 //   GT4_COOP_CODE=file               the lobby writes its code there, and a ~ typed at its keyboard (GT4_INPUT) types it
 //   GT4_COOP_BAD=N                    sends damaged cars (a test of coop_rules.c's check)
+//   GT4_COOP_PART=N                   ... and a part the other games do not have, at that place of the set-up
 //   GT4_COOP_LOG=1                    the link's figures every five seconds
 //
 // Nothing is ever sent again: the cars are sent whole every step and the rest (who is ready, the start time,
@@ -33,7 +34,9 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -43,27 +46,29 @@
 #include "hal/low_memory.h"
 #include "hal/coop_path.h"
 #include "hal/coop_room.h"
+#include "hal/vspec.h"
+#include "hal/vspec_features.h"
 #include "host/card_backup.h"
 #include "host/discord.h"
 #include "host/log.h"
 #include "host/settings.h"
 
 #if GT4_SPECII
-static int gt4_grid_own() { return 6; } // (co-op is for GT4 itself so far)
+static int gt4_grid_chosen() { return 6; } // (co-op is for GT4 itself so far)
 #else
-extern "C" int GT4_GAME_ABI gt4_grid_own(void); // game.cpp
+extern "C" int GT4_GAME_ABI gt4_grid_chosen(void); // game.cpp
 #endif
 
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 9; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test). 9: physics always 360 Hz in a session
+uint16_t g_version = 10; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test). 9: physics always 360 Hz in a session; 10: an event's own rows go with it, and what players' Z-tune settings make different
 constexpr int kMaxCars = 32;
 constexpr int kSeats = kPathSeats;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
 constexpr int kNone = INT32_MIN;
 
-enum Type : uint8_t { kHello = 1, kPing, kPong, kStatus, kCars, kMenu, kEntry };
+enum Type : uint8_t { kHello = 1, kPing, kPong, kStatus, kCars, kMenu, kEntry, kRow };
 
 #pragma pack(push, 1)
 struct Head
@@ -103,6 +108,23 @@ struct StatusMsg
     int32_t seed;   // what the event's field is picked with, so its page lists the same cars on both
     uint8_t rivals; // ... or the cars the Family Cup's menu picked
     struct { char car[40]; int32_t colour; } rival[5];
+    // Z-tune may be on for one and off for another, or set another way
+    uint32_t carChanges;    // the sender's car changes (hal::VspecCarChanges)
+    uint8_t damage;    // car damage acts on driving there
+    uint8_t ztune;     // Z-tune is on there
+    uint8_t rows;      // how many races the open event has (their rows: RowMsg)
+    uint8_t agreed;    // the starter's, of round `go`: kDiscCars, kFullDamage
+    uint32_t have;     // the invite of another's whose rows have all come
+};
+enum : uint8_t { kDiscCars = 1, kFullDamage = 2 }; // GT4's own cars for all; damage acts on driving for all
+constexpr int kRows = 16, kRowBytes = 0x98, kPool = 64;
+struct RowMsg // a race of the event the sender opened, as its game has it: the track, the laps, the rules, the prizes
+{
+    Head h;
+    uint32_t invite, key; // the RACE row's
+    uint8_t index, count, pool, pad;
+    uint8_t row[kRowBytes];
+    uint32_t rival[kPool]; // its opponents (ENEMY_CARS), where they are not the disc's: only `pool` of them are sent
 };
 constexpr int kSpec = 0x178; // a car's whole set-up: GT4's garage record, as every car of a race holds one
 struct EntryMsg // one car of the field of a shared race, each repeated until the race starts
@@ -145,6 +167,7 @@ struct Peer // another player, by seat
     bool have = false;   // ... has come
     int64_t lastHeard = 0;
     MenuMsg menu{};
+    std::vector<RowMsg> rows; // of the event they have open, by index
     EntryMsg own{};      // their car in the race being set up
     std::string name;    // kept after they left
     // the clock: theirs - ours, from the quickest of the recent pings
@@ -195,6 +218,10 @@ struct Link
     bool open = false, waiting = false, alone = false, leave = false, begun = false;
     uint32_t refused = 0; // the invite this player's car did not fit: no longer accepted by itself
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
+    uint8_t agreed = 0;   // the shared race's: kDiscCars, kFullDamage
+    std::vector<RowMsg> rows;  // the own event's, to be sent
+    std::vector<RowMsg> joinedRows; // the joined event's, in use until it is left
+    int64_t rowsAt = 0;
     uint32_t round = 0;
     bool series = false; // a championship with others in it has begun: each goes on alone when the rest are gone
     bool dialog = false, ask = false;   // a dialog covers the menu page; the question is to come up
@@ -384,6 +411,35 @@ bool Good(const Car& c, int id)
     return c.id == id && c.gear < 16;
 }
 
+}
+static void TellSettings();
+static void Agreed();
+static int Inviter();
+static int Standing(uint32_t invite);
+namespace
+{
+// (g.m held) the event that player has open is here whole
+bool RowsCame(int seat)
+{
+    const Peer& p = g.p[seat];
+    return !p.st.rows || (p.rows.size() == p.st.rows && p.rows[0].invite == p.st.invite && std::all_of(p.rows.begin(), p.rows.end(), [](const RowMsg& r) { return r.count != 0; }));
+}
+
+// (g.m held) what those in the race are to have in common
+uint8_t Common(unsigned on)
+{
+    uint8_t a = g.mine.damage ? kFullDamage : 0;
+    for (int i = 0; i < kSeats; i++)
+        if (i != g.seat && (on >> i & 1))
+        {
+            if (g.p[i].st.carChanges != g.mine.carChanges)
+                a |= kDiscCars;
+            if (!g.p[i].st.damage)
+                a &= uint8_t(~kFullDamage);
+        }
+    return a;
+}
+
 // (g.m held) the other player as if never heard of
 void Forget(int seat)
 {
@@ -450,7 +506,7 @@ void Receive(const uint8_t* p, int n, int link, const sockaddr_in& from)
     }
     o.lastHeard = Ticks();
     g.received++;
-    if (g.role == 1 && (h.type == kStatus || h.type == kMenu)) // passed on
+    if (g.role == 1 && (h.type == kStatus || h.type == kMenu || h.type == kRow)) // passed on
         for (int i = 1; i < kSeats; i++)
             if (i != h.seat)
                 SendTo(i, p, size_t(n));
@@ -514,6 +570,23 @@ void Receive(const uint8_t* p, int n, int link, const sockaddr_in& from)
         if (q.where > 2 || !(std::fabs(q.x) < 4.0f) || !(std::fabs(q.y) < 4.0f) || (o.menu.h.session == h.session && int32_t(q.count - o.menu.count) <= 0))
             break;
         o.menu = q;
+        break;
+    }
+    case kRow:
+    {
+        RowMsg r{};
+        const int fixed = int(offsetof(RowMsg, rival));
+        if (n < fixed || n > int(sizeof r))
+            break;
+        memcpy(&r, p, size_t(n));
+        if (!r.count || r.count > kRows || r.index >= r.count || r.pool > kPool || n != fixed + r.pool * 4)
+            break;
+        if (o.rows.size() != r.count || o.rows[0].invite != r.invite)
+            o.rows.assign(r.count, RowMsg{}), o.rows[0].invite = r.invite;
+        if (!o.rows[r.index].count)
+            g.tell = true;
+        o.rows[r.index] = r;
+        o.rows[0].invite = r.invite;
         break;
     }
     case kEntry:
@@ -807,7 +880,7 @@ void Begin(bool host, const std::string& code)
     const std::string& name = GetSettings().coopName;
     strncpy_s(g.mine.name, !name.empty() ? name.c_str() : host ? "Player 1" : "Player 2", _TRUNCATE);
     g.mine.seats = 1;
-    g.mine.grid = uint8_t(gt4_grid_own());
+    g.mine.grid = uint8_t(std::min(gt4_grid_chosen(), kMaxCars));
     g.invites = g.rng() % 100000; // (an event is never taken for an older one)
     if (const char* test = getenv("GT4_COOP_NAME"); test && *test)
         strncpy_s(g.mine.name, test, _TRUNCATE);
@@ -894,7 +967,21 @@ void Run()
             statusAt = now + (Others() < 2 || (g.shared && !g.begun) ? 300 : 750); // (more often while a race is being set up)
             StatusMsg s = g.mine;
             s.h = MakeHead(kStatus);
+            s.have = 0;
+            for (int i = 0; i < kSeats; i++) // (one open event at a time is asked about)
+                if (Alive(i) && g.p[i].st.invite && RowsCame(i) && (!s.have || g.p[i].st.invite == g.mine.joined))
+                    s.have = g.p[i].st.invite;
             Send(&s, sizeof s);
+        }
+        if (g.mine.invite && !g.rows.empty() && now - g.rowsAt >= 600)
+        {
+            g.rowsAt = now;
+            bool all = true;
+            for (int i = 0; i < kSeats; i++)
+                all &= !Alive(i) || g.p[i].st.have == g.mine.invite;
+            for (RowMsg& r : g.rows)
+                if (!all)
+                    r.h = MakeHead(kRow), r.invite = g.mine.invite, Send(&r, offsetof(RowMsg, rival) + r.pool * 4u);
         }
         if (!g.entries.empty() && now - g.entriesAt >= (g.entries.size() > 7 ? 600 : 300))
         {
@@ -1000,7 +1087,7 @@ void Start()
     g.mine.seats = 0xFF; // (nobody is told to have left: they go quiet)
     if (const char* version = getenv("GT4_COOP_VERSION"))
         g_version = uint16_t(atoi(version));
-    g.mine.grid = uint8_t(gt4_grid_own());
+    g.mine.grid = uint8_t(std::min(gt4_grid_chosen(), kMaxCars));
     g.invites = g.rng() % 100000;
     g.session = g.rng() | 1u;
     const char* name = getenv("GT4_COOP_NAME");
@@ -1042,6 +1129,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_setup(const char* course, const char* car, 
 {
     if (!Role())
         return 0;
+    TellSettings();
     {
         std::lock_guard lock(g.m);
         strncpy_s(g.mine.course, course, _TRUNCATE);
@@ -1062,6 +1150,8 @@ extern "C" int GT4_GAME_ABI gt4_coop_setup(const char* course, const char* car, 
             Log("co-op: connected with %s, round trip %.1f ms", Names(here & ~(1u << g.seat)).c_str(), g.p[std::max(First(), 0)].rtt / 3.0);
             g.shared = g.direct = true, g.raceRole = g.role, g.starter = 0;
             g.who = g.on = uint8_t(here);
+            g.agreed = Common(here);
+            Agreed();
             return 1;
         }
     }
@@ -1290,6 +1380,10 @@ static int Standing(uint32_t invite)
 }
 static void Invite()
 {
+    for (RowMsg& r : g.rows)
+        r.count = uint8_t(g.rows.size());
+    g.mine.rows = uint8_t(g.rows.size());
+    g.rowsAt = 0;
     g.mine.invite = ++g.invites * 8 + uint32_t(g.seat);
     g.mine.want = g.mine.go = g.round = 0;
     g.mine.closed = g.mine.who = g.mine.on = 0;
@@ -1320,6 +1414,8 @@ extern "C" void GT4_GAME_ABI gt4_coop_event_page(const char* label, const char* 
         Invite();
         Log("co-op: event %s%s%s open, the others are asked", label, *course ? " on " : "", course);
     }
+    if (!g.mine.joined)
+        g.joinedRows.clear();
     g.open = true;
     g.accepted = 0;
     g.tell = true;
@@ -1377,6 +1473,8 @@ extern "C" void GT4_GAME_ABI gt4_coop_event_close(void)
     if (g.mine.joined)
         g.mine.declined[g.starter] = g.mine.joined; // (leaving is a "not now": the starter need not wait)
     g.open = g.waiting = g.shared = g.begun = false;
+    g.joinedRows.clear(), g.rows.clear();
+    g.mine.rows = 0;
     g.mine.invite = g.mine.joined = g.mine.want = g.mine.go = 0;
     g.mine.closed = g.mine.who = g.mine.on = g.who = g.on = 0;
     g.mine.ready = 0;
@@ -1457,6 +1555,129 @@ static unsigned StarterWaits()
     return late;
 }
 
+// (g.m held) the shared race's common ground is known: what of this player's Z-tune is not used in it
+static void Agreed()
+{
+    Log("co-op: %s cars, damage %s", g.agreed & kDiscCars ? "GT4's own" : "everybody's", g.agreed & kFullDamage ? "acts on driving" : "is only seen");
+    if (g.agreed & kDiscCars)
+        g.result = "Your Car Settings Differ: Everyone Races With GT4's Own Cars", g.resultAt = Ticks();
+}
+extern "C" int GT4_GAME_ABI gt4_coop_disc_cars(void) { return g.shared && (g.agreed & kDiscCars); } // func_0034DB30.cpp
+extern "C" int GT4_GAME_ABI gt4_coop_full_damage(void) { return !g.shared || (g.agreed & kFullDamage); } // runtime/damage.c
+
+// The event's races as this game has them, before its page opens (runtime/coop_menu.c): i from 0, pool as the RACES file
+extern "C" void GT4_GAME_ABI gt4_coop_event_row(int i, unsigned key, const void* row, const unsigned* pool)
+{
+    std::lock_guard lock(g.m);
+    if (g.mine.invite || g.mine.joined || i < 0 || i >= kRows)
+        return;
+    if (i == 0)
+        g.rows.clear();
+    RowMsg r{};
+    r.index = uint8_t(i), r.key = key;
+    memcpy(r.row, row, kRowBytes);
+    for (unsigned k = 0; pool && k < pool[0] && k < kPool; k++)
+        r.rival[r.pool++] = pool[2 + k * 4];
+    g.rows.push_back(r);
+}
+// An invitation this game cannot take, whatever the car: the friend need not wait for an answer
+extern "C" void GT4_GAME_ABI gt4_coop_cannot(const char* why)
+{
+    std::lock_guard lock(g.m);
+    const int from = Inviter();
+    if (from < 0)
+        return;
+    const StatusMsg& t = g.p[from].st;
+    Log("co-op: %s's event %s cannot be raced here: %s", Name(from).c_str(), t.race, why);
+    g.result = "You Cannot Join " + Name(from) + ": " + (t.ztune && !g.mine.ztune ? "This Event Needs Z-tune" : why);
+    g.resultAt = Ticks();
+    g.mine.declined[from] = t.invite;
+    g.tell = true;
+}
+static bool g_asking = false; // the invitation is being looked at, not joined yet
+extern "C" void GT4_GAME_ABI gt4_coop_weigh(int on) { g_asking = on != 0; }
+static const RowMsg* RowOf(uint32_t key) // (g.m held)
+{
+    const std::vector<RowMsg>* rows = &g.joinedRows;
+    if (g_asking)
+    {
+        int from = Standing(g.accepted);
+        if (from < 0)
+            from = Inviter();
+        if (from < 0)
+            return nullptr;
+        rows = &g.p[from].rows;
+        if (rows->empty() || (*rows)[0].invite != g.p[from].st.invite)
+            return nullptr;
+    }
+    for (const RowMsg& r : *rows)
+        if (r.count && r.key == key)
+            return &r;
+    return nullptr;
+}
+// what the others need to know of this copy's settings; they are the same until the game closes
+// (from the game's own calls, not from Start: making the tables' changes asks for the grid, which asks whether co-op is on)
+static void TellSettings()
+{
+    static bool told = false;
+    if (told)
+        return;
+    told = true;
+    const char* e = getenv("GT4_DAMAGE");
+    const uint32_t cars = hal::VspecCarChanges();
+    const bool on = hal::VspecOn(), damage = e ? atoi(e) == 2 : hal::VspecFeature("car_damage") && GetSettings().damageDriving;
+    std::lock_guard lock(g.m);
+    g.mine.carChanges = cars, g.mine.ztune = on, g.mine.damage = damage;
+    g.tell = true;
+}
+void CoopRaceRow(uint32_t key, void* row)
+{
+    if (!g.role)
+        return;
+    std::lock_guard lock(g.m);
+    if (const RowMsg* r = RowOf(key))
+        memcpy(row, r->row, kRowBytes);
+}
+int CoopRacePool(uint32_t key, void* to)
+{
+    if (!g.role)
+        return 0;
+    std::lock_guard lock(g.m);
+    const RowMsg* r = RowOf(key);
+    if (!r)
+        return 0;
+    static const std::set<uint32_t> known = [] {
+        std::map<std::string, uint32_t> names;
+        hal::VspecNames("ENEMY_CARS", names);
+        std::set<uint32_t> keys;
+        for (const auto& n : names)
+            keys.insert(n.second);
+        return keys;
+    }();
+    std::vector<uint32_t> rivals;
+    for (int i = 0; i < r->pool; i++)
+        if (known.count(r->rival[i]))
+            rivals.push_back(r->rival[i]);
+    if (rivals.empty() || rivals.size() * 2 < r->pool)
+        return 0;
+    if (uint32_t* w = static_cast<uint32_t*>(to))
+    {
+        *w++ = uint32_t(rivals.size()), *w++ = 0;
+        for (const uint32_t k : rivals)
+            *w++ = k, *w++ = 38, *w++ = ~0u, *w++ = ~0u;
+    }
+    return int(8 + 16 * rivals.size());
+}
+bool CoopRaced(int& laps, int& level, int& cars)
+{
+    std::lock_guard lock(g.m);
+    if (g.joinedRows.empty())
+        return false;
+    const uint8_t* r = g.joinedRows.back().row;
+    laps = r[0x43], cars = r[0x3E], level = std::clamp((r[0x57] - 80) / 2, 1, 10);
+    return true;
+}
+
 // Start was pressed on the event's page; asked again each frame until it is not 0: 1 a shared race, 2 alone, 3 back to the menus
 extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
 {
@@ -1472,6 +1693,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
         g.entries.clear();
         g.tell = true;
         Log("co-op: race %u with %s", g.mine.serial, Names(on & ~(1u << g.seat)).c_str());
+        Agreed();
         return 1;
     };
     g.shared = false;
@@ -1493,7 +1715,10 @@ extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
         }
         const StatusMsg& t = g.p[g.starter].st;
         if (t.go > g.round && (t.on >> g.seat & 1))
+        {
+            g.agreed = t.agreed;
             return agreed(t.go, t.who, t.on);
+        }
         want(std::max(g.round, t.go) + 1); // (one that began without this player is not waited out: the next)
         return 0;
     }
@@ -1506,6 +1731,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
         g.mine.go = g.round + 1;
         g.mine.on = uint8_t(c.ready | 1u << g.seat);
         g.mine.who = g.mine.closed ? g.who : g.mine.on;
+        g.agreed = g.mine.agreed = Common(g.mine.on);
         return agreed(g.mine.go, g.mine.who, g.mine.on);
     }
     g.waiting = false;
@@ -1566,6 +1792,14 @@ extern "C" void GT4_GAME_ABI gt4_coop_entry_put(int index, int count, int laps, 
     static const char* bad = getenv("GT4_COOP_BAD"); // a test: damaged cars, N the eight bytes damaged
     if (bad)
         memset(e.spec + std::clamp(atoi(bad), 0, 46) * 8, 0x5A, 8);
+    static const char* part = getenv("GT4_COOP_PART"); // a test: a part no game has, at place N of the set-up (coop_rules.c)
+    if (part && atoi(part) > 2 && atoi(part) < 34 && index <= 0)
+    {
+        const uint32_t row = 0x7FFFFFF0;
+        memcpy(e.spec + atoi(part) * 8, &row, 4);
+        static const int tables[34] = { 0, 0x26, 0x2A, 0, 1, 2, 6, 0xC, 0xA, 0xB, 3, 0x18, 0x19, 0x1A, 9, 8, 7, 0xF, 0x10, 0x11, 0x12, 0xD, 0xE, 0x16, 0x15, 0x17, 0x14, 0x13, 4, 5, 0x1D, 0x1B, 0x1E, 0x1C };
+        memcpy(e.spec + atoi(part) * 8 + 4, &tables[atoi(part)], 4);
+    }
     g.entries.push_back(e);
     g.entriesAt = 0;
 }
@@ -1676,6 +1910,7 @@ extern "C" void GT4_GAME_ABI gt4_coop_joining(const char* whyNot, int another)
     g.starter = int(g.accepted & 7);
     Log("co-op: joining %s", Name(g.starter).c_str());
     g.mine.joined = g.accepted;
+    g.joinedRows = g.p[g.starter].rows;
     g.tell = true;
 }
 
@@ -1685,7 +1920,7 @@ static int Inviter()
     const bool menus = Ticks() - g.menuAt < 3000 && g.menu.page[0] && strcmp(g.menu.page, "title") && Ticks() - g.raceAt > 1500;
     g.mine.busy = !menus || g.open || CoopTyping();
     for (int i = 0; i < kSeats && menus && !g.open; i++)
-        if (const StatusMsg& t = g.p[i].st; Alive(i) && t.invite && !t.closed && t.invite != g.mine.declined[i] && t.invite != g.accepted)
+        if (const StatusMsg& t = g.p[i].st; Alive(i) && t.invite && !t.closed && t.invite != g.mine.declined[i] && t.invite != g.accepted && RowsCame(i))
             return i;
     return -1;
 }
@@ -1995,6 +2230,7 @@ uint16_t CoopFriendButtons()
 // ---- The menus (src/game/runtime/coop_menu.c) ----
 extern "C" void GT4_GAME_ABI gt4_coop_place(const char* page, float x, float y, int where)
 {
+    TellSettings();
     std::lock_guard lock(g.m);
     g.dialog = !strcmp(page, "Dialog");
     if (g.dialog && g.menu.page[0])

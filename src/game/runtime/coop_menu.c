@@ -85,7 +85,7 @@ extern void gt4_coop_entry_put(int index, int count, int laps, int start, int ki
 extern int gt4_coop_entry_get(int index, int *count, int *laps, int *start, int *kind, int *points, void *spec);
 
 extern void gt4_coop_entry_bad(int index);
-extern int gt4_coop_spec_good(const void *spec, int kind); /* coop_rules.c */
+extern int gt4_coop_spec_good(void *spec, int kind); /* coop_rules.c */
 
 static int came; /* the points of the last car taken */
 static int take_entry(int index, int *count, int *laps, int *start, int *kind, void *spec) {
@@ -188,6 +188,8 @@ static void open_event(const char *race, const char *course) {
     ending = 1;
 }
 
+extern void gt4_coop_weigh(int on);
+extern const char *gt4_coop_event_known(const char *label, const char *course, int rounds); /* coop_rules.c */
 /* may the car in use enter: 1, 0 not this car, -1 no car can; and why not */
 int gt4_coop_may_enter(const char *race, const char *course, char *why, int n) {
     if (*course && cm_row_id(D_006235A8, course, 0x22) == -1) { /* (a track from a mod) */
@@ -198,7 +200,15 @@ int gt4_coop_may_enter(const char *race, const char *course, char *why, int n) {
         snprintf(why, n, "you need a car");
         return -1;
     }
-    return gt4_coop_car_fits(race, course, why, n);
+    gt4_coop_weigh(1); /* (by the friend's rules for it) */
+    if (!same(race, "practice") && gt4_coop_event_known(race, course, rounds_of(race))) {
+        gt4_coop_weigh(0);
+        snprintf(why, n, "this game does not have the event");
+        return -1;
+    }
+    n = gt4_coop_car_fits(race, course, why, n);
+    gt4_coop_weigh(0);
+    return n;
 }
 
 static void join(const char *race, const char *course) {
@@ -222,6 +232,7 @@ static void join(const char *race, const char *course) {
 
 static void code_end(char **s) { while (**s && **s != '+') ++*s; }
 
+extern const char *gt4_vspec_synth(const char *what);
 /* a test's event (GT4_COOP_OPEN): the Family Cup's menu leaves a track and five rivals */
 static void test_event(char *what) {
     char *course = what, *cars, *b = D_00622F4C;
@@ -231,6 +242,11 @@ static void test_event(char *what) {
     cars = course;
     while (*cars && *cars != '@') cars++;
     if (*cars) *cars++ = 0;
+    if (same(what, "synth") || same(what, "champ")) { /* Z-tune's own, as its page starts it with its last choices */
+        const char *no = (gt4_vspec_synth(*what == 's' ? "car|ka_01|68|900" : "cb:car|ka_01|68|900"), gt4_vspec_synth(*what == 's' ? "start" : "cb:start"));
+        gt4_dbg("co-op: a test's %s: %s", what, *no ? no : "made");
+        what = *what == 's' ? "am_zzsynthx_0001" : (char *)gt4_vspec_synth("cb:code");
+    }
     open_event(what, course);
     while (*cars && i < 5) {
         char *end = cars;
@@ -271,7 +287,7 @@ int gt4_coop_event_cars(int own) {
     if (guest_count) return guest_count;
     if (own > gt4_coop_grid_limit()) own = gt4_coop_grid_limit(); /* (a friend's PC may have room for less) */
     own += gt4_coop_guests();
-    return own < GT4_GRID_MAX ? own : GT4_GRID_MAX;
+    return own < 32 ? own : 32; /* (the messages are for 32 cars: hal/coop_net.cpp) */
 }
 
 /* A championship (func_00118EF0): its information, with a driver slot a car (0x188 apart: the car's set-up at +0x180,
@@ -370,6 +386,9 @@ void gt4_coop_event_again(char *course) {
     for (i = 0; series && i < I32(series, 0x118); i++) gt4_dbg("co-op: driver %d has %d points", i, POINTS(i));
 }
 
+extern void gt4_coop_weigh(int on);
+extern void gt4_coop_cannot(const char *why);
+extern const char *gt4_coop_event_known(const char *label, const char *course, int rounds); /* coop_rules.c */
 /* The invitation's event in words, as the GT Mode script has it: by its label without the race's number */
 static void event_words(char *project) {
     static char last[40], last_course[40];
@@ -377,6 +396,13 @@ static void event_words(char *project) {
     const char *words, *track;
     int n;
     if (!gt4_coop_invited(race, course, sizeof race) || (same(race, last) && same(course, last_course))) return;
+    if (!same(race, "practice")) {
+        const char *no;
+        gt4_coop_weigh(1);
+        no = gt4_coop_event_known(race, course, rounds_of(race));
+        gt4_coop_weigh(0);
+        if (no) { gt4_coop_cannot(no); return; }
+    }
     for (n = 0; race[n]; n++) last[n] = race[n];
     last[n] = 0;
     for (n = 0; course[n]; n++) last_course[n] = course[n];
@@ -393,6 +419,34 @@ static void event_words(char *project) {
     race[n - 5] = 0;
     words = cm_words(project + 0xB0, "EventName", race);
     if (words) gt4_coop_event_name(last, words);
+}
+
+/* An event's page is about to show: its races go along with the invitation, as this game has them (Z-tune's random tracks
+   and own events, mods' events and patches make them differ from one game to another) */
+extern void gt4_coop_event_row(int i, unsigned key, const void *row, const unsigned *pool);
+extern int cm_row(void *db, int key, int table, void *to) __asm__("_SPEC_DATABASE__DatabaseStorage__getRow_2");
+extern int gt4_modevent_pool(unsigned key, void *to);
+void gt4_coop_event_rows(const char *label) {
+    static unsigned pool[2 + 256 * 4];
+    char row[0x200] __attribute__((aligned(16))), round[40];
+    int i, k, len = 0, sent = 0;
+    const int n = rounds_of(label);
+    if (same(label, "practice")) return;
+    while (label[len] && len < 39) round[len] = label[len], len++;
+    round[len] = 0;
+    for (i = 0; i <= n; i++) {
+        long long id;
+        int size;
+        if (n) round[len - 2] = (char)('0' + i / 10), round[len - 1] = (char)('0' + i % 10);
+        id = cm_row_id(D_006235A8, round, 35);
+        if (id == -1) continue;
+        for (k = 0; k < (int)sizeof row; k++) row[k] = 0;
+        if (!cm_row(D_006235A8, (int)id, 35, row)) continue;
+        size = gt4_modevent_pool((unsigned)id, 0);
+        pool[0] = 0;
+        if (size > 0 && size <= (int)sizeof pool) gt4_modevent_pool((unsigned)id, pool);
+        gt4_coop_event_row(sent++, (unsigned)id, row, pool);
+    }
 }
 
 /* each frame, with the window the pointer lives on (input_natives.c) */
@@ -468,6 +522,9 @@ void gt4_coop_menu(void *win) {
    when the game closes. */
 static int own_week = -1, other_week = -1;
 static int other[10]; /* as the save's: +4 the marks, +0x24 the week */
+
+/* what this copy's own lots are drawn by (used_lots.c): its week, or the one shown in its place */
+int gt4_coop_lot_week(int own) { return other_week >= 0 ? other_week : own; }
 
 int gt4_coop_dealer_week(int own) {
     const int shared = gt4_coop_week();

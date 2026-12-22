@@ -1,3 +1,4 @@
+#include <cstring>
 #include <algorithm>
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
@@ -23,7 +24,12 @@ HANDLE LowHeap()
         using Create = PVOID(NTAPI*)(ULONG, PVOID, SIZE_T, SIZE_T, PVOID, PVOID);
         const auto alloc = reinterpret_cast<Alloc2>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "VirtualAlloc2"));
         const auto create = reinterpret_cast<Create>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlCreateHeap"));
-        void* base = alloc ? alloc(GetCurrentProcess(), nullptr, kHeapSize, MEM_RESERVE, PAGE_READWRITE, &p, 1) : nullptr;
+        // Wine (Linux): RtlCreateHeap on a block of the caller's takes all of it as committed and writes its header
+        // straight in (a crash at the block's start + 0x10 as the game starts), where Windows commits it as it fills:
+        // committed up front there (untouched pages cost nothing)
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const bool wine = ntdll && GetProcAddress(ntdll, "wine_get_version");
+        void* base = alloc ? alloc(GetCurrentProcess(), nullptr, kHeapSize, MEM_RESERVE | (wine ? MEM_COMMIT : 0), PAGE_READWRITE, &p, 1) : nullptr;
         const HANDLE h = base && create ? create(0, base, kHeapSize, 0, nullptr, nullptr) : nullptr;
         if (!h)
             Log("low memory: no heap below 2 GB (block %p, error %lu)", base, GetLastError());
@@ -78,4 +84,34 @@ HANDLE CreateGameThread(size_t stack, LPTHREAD_START_ROUTINE entry, void* param)
     return CreateThread(nullptr, stack, entry, param, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
 }
 #endif
+}
+
+#include <map>
+#include <mutex>
+#include <string>
+namespace hal
+{
+// A text for game code to read: the 64-bit build copies it below 2 GB (kept: the game may hold on to it)
+const char* GameBytes(const char* s, size_t length)
+{
+#if defined(_M_X64)
+    static std::mutex lock;
+    static std::map<std::string, const char*> kept;
+    if (!s)
+        return nullptr;
+    std::lock_guard guard(lock);
+    const char*& p = kept[std::string(s, length)];
+    if (!p)
+        if (void* m = LowAlloc(length + 1))
+        {
+            memcpy(m, s, length);
+            static_cast<char*>(m)[length] = 0;
+            p = static_cast<const char*>(m);
+        }
+    return p ? p : "";
+#else
+    return s;
+#endif
+}
+const char* GameString(const char* s) { return s ? GameBytes(s, strlen(s)) : nullptr; }
 }

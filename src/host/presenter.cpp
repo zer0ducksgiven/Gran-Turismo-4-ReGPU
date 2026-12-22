@@ -1,6 +1,7 @@
-#include "hal/game_abi.h"
 #include "hal/coop.h"
 #include "presenter.h"
+#include "hal/debug_panel.h"
+#include "hal/game_abi.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,12 +24,17 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+#include "automation.h"
 #include "events.h"
 #include "log.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "settings.h"
 #include "hal/triple.h"
+#include "hal/gs.h"
+#include "hal/arch_opt.h"
+#include "hal/ring_queue.h"
+#include "host/take_pace.h"
 #include "xr.h"
 
 #if GT4_SPECII
@@ -335,10 +341,11 @@ void Check(HRESULT hr, const char* what)
 struct QueueOp { ID3D12CommandList* list; UINT64 signal; bool present; UINT flags; };
 std::mutex g_presentMutex;
 std::condition_variable g_presentWake, g_presentDone;
-std::deque<QueueOp> g_queueOps;  // (the one being done is still in)
+hal::RingQueue<QueueOp> g_queueOps;  // (the one being done is still in)
 unsigned g_presentsLeft = 0;
 void PresentThread()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 present");
     std::unique_lock lock(g_presentMutex);
     for (;;)
     {
@@ -471,8 +478,8 @@ void SetupHdr()
     }
     g_p.hdr = true;
     g_p.peakNits = s.hdrPeak > 0 ? s.hdrPeak : d.MaxLuminance > 100 ? d.MaxLuminance : 1000.0f;
-    Log("presenter: HDR10 on: the display's peak %.0f nits (Windows says %.0f, max full frame %.0f), highlights %.1f", g_p.peakNits, d.MaxLuminance,
-        d.MaxFullFrameLuminance, s.hdrHighlights);
+    Log("presenter: HDR10 on: the display's peak %.0f nits (Windows says %.0f, max full frame %.0f), highlights %.1f, paper white %.0f nits", g_p.peakNits, d.MaxLuminance,
+        d.MaxFullFrameLuminance, s.hdrHighlights, s.hdrPaperWhite);
 }
 
 void Resize(UINT w, UINT h)
@@ -602,6 +609,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Log("settings: sharp textures %s (F6)", GetSettings().sharpTextures ? "on" : "off");
             SaveSharpTextures();
         }
+        if (wp == VK_F8 && !(lp & (1 << 30)) && hal::DebugPanelEnabled()) // the debug panel (debug_panel = true in gt4.ini)
+        {
+            hal::DebugPanelToggle();
+            return 0;
+        }
         if (wp == VK_F9 && !(lp & (1 << 30))) // (not a repeat)
         {
             g_captures++;
@@ -626,6 +638,17 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && hal::DebugPanelOpen())
+        {
+            POINT pt{};
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            if (hal::DebugPanelHit(pt.x, pt.y, int(g_p.width), int(g_p.height)))
+            {
+                SetCursor(LoadCursorW(nullptr, IDC_ARROW)); // the debug panel takes the Windows arrow
+                return TRUE;
+            }
+        }
         if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
         {
             SetCursor(nullptr); // the game draws its own arrow
@@ -643,6 +666,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
+        if (msg == WM_LBUTTONDOWN && hal::DebugPanelClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), int(g_p.width), int(g_p.height)))
+        {
+            g_swallowLeft = true; // a click on the debug panel is not the game's
+            return 0;
+        }
         SetCapture(hwnd);
         if (msg == WM_LBUTTONDOWN && !g_mouseMode)
         {
@@ -839,10 +867,26 @@ int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exc
 void* PresenterWindow() { return g_p.window; }
 extern "C" void GT4_GAME_ABI gt4_quit_game() { PostMessageW(g_p.window, WM_CLOSE, 0, 0); } // the title menu's Quit: as the window's close button
 bool PresenterTakeCapture() { return g_captures.exchange(0) != 0; }
-unsigned PresenterMouseButtons() { return g_mouseButtons; }
+unsigned PresenterMouseButtons()
+{
+    bool a = false; float u = 0, v = 0; uint32_t seq = 0; unsigned btn = 0;
+    if (host::AutomationMouseOverride(a, u, v, seq, btn))
+        return btn;
+    return g_mouseButtons;
+}
 
 extern "C" int GT4_GAME_ABI gt4_mouse_moved(float* u, float* v)
 {
+    static uint32_t autoSeen = 0;
+    bool a = false; float au = 0, av = 0; uint32_t aseq = 0; unsigned abtn = 0;
+    if (host::AutomationMouseOverride(a, au, av, aseq, abtn))
+    {
+        if (aseq == autoSeen) return 0;
+        autoSeen = aseq;
+        *u = au;
+        *v = av;
+        return 1;
+    }
     static uint32_t seen = 0;
     const uint32_t moves = g_mouseMoves;
     if (moves == seen || !g_p.width || !g_p.height)
@@ -873,9 +917,19 @@ void PresenterKeyInput()
 }
 bool DrivingNow(); // (hal/iop_pad.cpp: a race is being driven: no menus to hand to the mouse)
 bool PresenterMouseToast() { return !g_mouseMode && GetTickCount64() < g_toastUntil && !DrivingNow(); }
-extern "C" int GT4_GAME_ABI gt4_mouse_mode() { return g_mouseMode ? 1 : 0; }
+extern "C" int GT4_GAME_ABI gt4_mouse_mode()
+{
+    bool a = false; float u = 0, v = 0; uint32_t seq = 0; unsigned btn = 0;
+    if (host::AutomationMouseOverride(a, u, v, seq, btn)) return 1;
+    return g_mouseMode ? 1 : 0;
+}
 // The pointer shows on every screen while the mouse is in use (from a confirming click until a key is pressed).
-extern "C" int GT4_GAME_ABI gt4_mouse_pointer_wanted() { return g_mouseMode ? 1 : 0; }
+extern "C" int GT4_GAME_ABI gt4_mouse_pointer_wanted()
+{
+    bool a = false; float u = 0, v = 0; uint32_t seq = 0; unsigned btn = 0;
+    if (host::AutomationMouseOverride(a, u, v, seq, btn)) return 1;
+    return g_mouseMode ? 1 : 0;
+}
 
 // A race menu draws no pointer of its own: the Windows arrow shows there even while the menu UI
 // behind the race (GT Mode) says it draws one.
@@ -897,6 +951,13 @@ bool PresenterRaceMenuUp() { return RaceMenuActive(); }
 extern "C" int GT4_GAME_ABI gt4_race_menu_mouse(float* x, float* y)
 {
     g_raceMenuAt = GetTickCount64();
+    bool a = false; float au = 0, av = 0; uint32_t aseq = 0; unsigned abtn = 0;
+    if (host::AutomationMouseOverride(a, au, av, aseq, abtn))
+    {
+        *x = au * 640.0f;
+        *y = av * 480.0f;
+        return 1;
+    }
     if (!g_mouseMode || !g_p.width || !g_p.height)
         return 0;
     const uint32_t xy = g_mouseXY;
@@ -916,6 +977,9 @@ std::atomic<bool> g_nativeClick{};
 
 extern "C" int GT4_GAME_ABI gt4_mouse_left_held()
 {
+    bool a = false; float u = 0, v = 0; uint32_t seq = 0; unsigned btn = 0;
+    if (host::AutomationMouseOverride(a, u, v, seq, btn))
+        return int(btn & 1);
     return int(g_mouseButtons & 1);
 }
 
@@ -931,7 +995,7 @@ extern "C" int GT4_GAME_ABI gt4_mouse_ui_buttons()
     if (!PresenterGamePointerShown())
         return -1;
     static bool native = false; // decided when the button goes down, kept while held (drags)
-    const bool held = g_mouseButtons & 1;
+    const bool held = (PresenterMouseButtons() & 1) != 0;
     static bool wasHeld = false;
     if (held && !wasHeld)
         native = g_nativeClick;
@@ -960,6 +1024,7 @@ static void NotePaced(std::chrono::steady_clock::time_point t0)
 static double g_gpuMsSum = 0, g_gpuMsMax = 0, g_waitMsSum = 0;
 static unsigned g_gpuN = 0;
 static double g_frameWaitMs = 0; // this frame's wait for its back buffer
+static std::atomic<double> g_liveFps{ 0.0 };
 static double g_lastGpuMs = 0;
 // every picture's GPU time and count so far (PresenterGpuBusy: the high frame rate loop's load)
 static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
@@ -996,7 +1061,8 @@ static void NotePresentGap(std::chrono::steady_clock::time_point t)
 char g_phasePicture[512]; // (GT4_HITCH: this picture's phases so far, for its hitch line)
 void PhaseMark(const char* name)
 {
-    static const bool on = getenv("GT4_PROF") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
+    // (GT4_PHASES: these sums alone, without GT4_PROF's sampler)
+    static const bool on = getenv("GT4_PROF") != nullptr || getenv("GT4_PHASES") != nullptr, hitch = getenv("GT4_HITCH") != nullptr;
     if (!on && !hitch)
         return;
     if (hitch)
@@ -1162,9 +1228,10 @@ static void FrameLogWrite(UINT index, uint64_t gpuA, uint64_t gpuB)
     const auto ms = [](int64_t ns) { return double(ns - base) * 1e-6; };
     const auto gpuMs = [&](uint64_t t) { return (double(cpuAt) * qpcNs - double(base)) * 1e-6 + double(int64_t(t - gpuAt)) * g_p.tickMs; };
     if (!used)
-        used = snprintf(buf, sizeof buf, n == 1 ? "n,first,merged,prims,start,end,world,closed,taken,present,gpustart,gpuend,wait\n" : "");
-    used += snprintf(buf + used, sizeof buf - size_t(used), "%llu,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long long)f.line.n, f.line.first, f.line.merged,
-                     f.line.prims, ms(f.line.start), ms(f.line.end), ms(f.line.world), ms(f.line.closed), ms(f.line.taken), ms(f.present), gpuMs(gpuA), gpuMs(gpuB), f.waitMs);
+        used = snprintf(buf, sizeof buf, n == 1 ? "n,first,merged,prims,start,end,world,closed,taken,present,gpustart,gpuend,wait,ready,picked\n" : "");
+    used += snprintf(buf + used, sizeof buf - size_t(used), "%llu,%u,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long long)f.line.n, f.line.first, f.line.merged,
+                     f.line.prims, ms(f.line.start), ms(f.line.end), ms(f.line.world), ms(f.line.closed), ms(f.line.taken), ms(f.present), gpuMs(gpuA), gpuMs(gpuB), f.waitMs,
+                     ms(f.line.ready), ms(f.line.picked));
     if (used > int(sizeof buf) - 512)
     {
         DWORD wrote;
@@ -1273,6 +1340,40 @@ unsigned PresenterGpuPending()
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
 {
     us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);
+}
+
+PresenterPerf PresenterGetPerf()
+{
+    PresenterPerf p{};
+    p.fps = g_liveFps.load(std::memory_order_relaxed);
+    p.lastGpuMs = g_lastGpuMs;
+    p.waitMs = g_frameWaitMs;
+    p.pictures = g_pictures;
+    p.gpuBusyUs = g_gpuBusyUs.load(std::memory_order_relaxed);
+    p.gpuTimedPictures = g_gpuShown.load(std::memory_order_relaxed);
+    p.meanGpuMs = p.gpuTimedPictures ? (double(p.gpuBusyUs) / 1000.0) / double(p.gpuTimedPictures) : 0.0;
+    p.pendingGpu = PresenterGpuPending();
+    p.gpuBound = PresenterGpuBound();
+    PresenterOutputSize(p.width, p.height);
+    if (g_p.factory && g_p.device)
+    {
+        ComPtr<IDXGIAdapter3> adapter;
+        if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+        {
+            DXGI_QUERY_VIDEO_MEMORY_INFO local{}, shared{};
+            if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)))
+            {
+                p.vramLocalUsed = local.CurrentUsage;
+                p.vramLocalBudget = local.Budget;
+            }
+            if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared)))
+            {
+                p.vramSharedUsed = shared.CurrentUsage;
+                p.vramSharedBudget = shared.Budget;
+            }
+        }
+    }
+    return p;
 }
 
 static bool g_lastHeld = false; // the last picture was held back (PresenterHoldPresent)
@@ -1643,6 +1744,7 @@ void PresenterEndFrame()
         if (now - since >= std::chrono::seconds(1))
         {
             const double secs = std::chrono::duration<double>(now - since).count();
+            g_liveFps.store(secs > 0.0 ? double(frames) / secs : 0.0, std::memory_order_relaxed);
             PostMessageW(g_p.window, WM_APP + 1, WPARAM(frames / secs + 0.5), 0);
             static const bool fpsLog = getenv("GT4_FPS_LOG") != nullptr; // test runs: the title's count in gt4.log
             if (fpsLog)
@@ -1659,6 +1761,20 @@ void PresenterEndFrame()
         const auto now = std::chrono::steady_clock::now();
         if (g_p.nextFrame < now - std::chrono::milliseconds(50))
             g_p.nextFrame = now; // fell far behind (a drag, a breakpoint): don't sprint to catch up
+        // GT4_ARCH_PACE: the cap's grid and the game's pictures run on clocks of their own (the race's
+        // picture starts on a max_fps grid of the game thread's, menus at the 59.94 Hz VBLANK), so a frame
+        // finished just after this sleep began waited for the next slot, and with the game a frame ahead
+        // it stayed so (the GS thread holding the next one back meanwhile): a race's frame age 18 ms or
+        // 40-70 ms by the run, at the same CPU time. The takes are capped instead (host::TakePace): a frame
+        // waiting is taken a little sooner each time until none waits. (A lead of one period drained one
+        // frame, and the game, as far behind its own grid as it is allowed, made it up: the frame age stayed
+        // 40-56 ms in four runs of six. Four periods: 18 ms in all.) Pictures with no frame taken keep the grid.
+        static const bool pace = hal::arch::Enabled("GT4_ARCH_PACE");
+        static host::TakePace paceTakes;
+        static auto paced = std::chrono::steady_clock::time_point{};
+        if (pace)
+            if (const auto took = hal::GsLastTake(); took != paced)
+                paced = took, g_p.nextFrame = paceTakes.Next(took, std::chrono::nanoseconds(1'000'000'000LL / s.maxFps));
         PreciseSleepUntil(g_p.nextFrame, 500);
     }
 }

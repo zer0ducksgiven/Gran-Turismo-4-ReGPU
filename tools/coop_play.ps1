@@ -24,7 +24,7 @@ function Start-Copy([string]$Name, [hashtable]$Vars) {
 }
 $mine, $theirs = if ($Guest) { "join", "host" } else { "host", "join" }
 $you = @{ GT4_COOP = "${mine}:127.0.0.1:$Port" }
-$other = @{ GT4_COOP = "${theirs}:127.0.0.1:$Port"; GT4_HIDDEN = "1"; GT4_AUTODRIVE = "1"; GT4_RENDER_SCALE = "1" }
+$other = @{ GT4_COOP = "${theirs}:127.0.0.1:$Port"; GT4_HIDDEN = "1"; GT4_DISCORD = "0"; GT4_AUTODRIVE = "1"; GT4_RENDER_SCALE = "1" }
 if ($Menus) {
     $other["GT4_COOP_JOIN"] = "play"
     if ($Open) { $you["GT4_COOP_OPEN"] = $Open; $you["GT4_INPUT"] = "40:cross*0.2" } # (a test: seconds:label)

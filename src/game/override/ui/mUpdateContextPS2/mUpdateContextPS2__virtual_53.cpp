@@ -5,6 +5,7 @@ extern char D_00697A98[], D_00697AA0[];
 extern unsigned int PDISTD__LOCALE;
 extern "C" void *func_0048F270(void *);
 extern "C" const char *func_0048EDA0(unsigned int);
+extern "C" int strcmp(const char *, const char *);
 extern "C" int func_0057DA20(char *, const char *, ...);
 extern "C" void func_0048F320(void *, const char *);
 extern "C" void func_00213C88(void *, void *, void *) throw();
@@ -25,7 +26,12 @@ extern "C" void mUpdateContextPS2__virtual_53(void *self, Str *a, Str *b) {
         page = "RaceRoot"; /* GT4 port: the ReGPU option pages (src/hal/regpu_menu.cpp) are drawn with that page's pictures */
     if (page[0] == 'C' && page[1] == 'o' && page[2] == 'o' && page[3] == 'p')
         page = "Template"; /* GT4 port: the co-op lobby's pictures (src/hal/coop_lobby.cpp) */
-    func_0057DA20(buf, D_00697AA0, c_str(a), middle, page);
+    const char *project = c_str(a);
+    if (!strcmp(page, "ChampMenu") || !strcmp(page, "SynthMenu"))
+        project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder and Event Synthesizer, whole screens in the option pages' look */
+    else if (!strcmp(page, "QuickMenu") || !strcmp(page, "ChampRules"))
+        project = "/projects/arcade", page = "SettingPopup"; /* Vspec: our pages (src/hal/vspec_script.cpp) are drawn with the Arcade settings popup's pictures */
+    func_0057DA20(buf, D_00697AA0, project, middle, page);
     func_0048F320(obj, buf);
     func_00213C88(self, b, obj);
     func_0048F2B0(obj, 2);

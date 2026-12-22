@@ -1,4 +1,5 @@
 #include "native/shape.h"
+#include "native/mesh_window.h"
 
 #include <atomic>
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include "hal/kernel.h"
 #include "host/log.h"
 #include "native/shape_decode.h"
+#include "native/geometry_cache.h"
 
 namespace hal { void GifShape(const native::ShapeDraw& s); } // src/hal/gif.cpp
 
@@ -19,74 +21,155 @@ namespace native
 {
 namespace
 {
-std::atomic<bool> g_allowed{ true };
+std::atomic<bool> g_allowed{ false };
 
 struct Mesh
 {
-    uint64_t hash = 0;
-    uint32_t at = 0;      // in 16-byte units since the start (wraps round the ring)
+    uint64_t hash[2] = {};
+    uint64_t at = 0; // absolute byte position, including wraps
+    uint32_t offset = 0, bytes = 0;
     uint32_t indices = 0;
     float lo[3], hi[3];   // its box, as the vertex shader reads the positions
     uint8_t alpha[2] = {}; // the colour slot's least and greatest w, when it is a colour's
     bool used = false;
 };
+static_assert(sizeof(Mesh) == 64);
 constexpr uint32_t kSets = 1u << 14, kWays = 4;
 Mesh* g_mesh = new Mesh[size_t(kSets) * kWays];
-uint32_t g_head = 0; // 16-byte units handed out
+MeshWindow g_window(getenv("GT4_MESH_MB") ? uint32_t(std::clamp(atoi(getenv("GT4_MESH_MB")), 1, 64)) << 20 : kMeshRing);
 
 std::mutex g_upM;
 std::vector<MeshUpload> g_up;
 std::vector<uint8_t> g_upData;
 
-// Two 64-bit lanes over 128 bits a step, the step's number in the key (the vertices' order counts)
-struct Hash
+// Three independent 128-bit SSE2 accumulators (pos, tex, col) so vertex streams hash in parallel
+// instead of serialising on one accumulator; finalised into a 128-bit hash.
+struct HashLane
 {
-    __m128i a = _mm_set_epi32(int(0x9E3779B9), int(0x7F4A7C15), int(0xC2B2AE3D), int(0x27D4EB4F)), key = _mm_set_epi32(int(0x165667B1), int(0x9E3779F9), int(0x85EBCA77), int(0xC2B2AE63));
+    __m128i a, key, step;
     __forceinline void Add(__m128i x)
     {
         const __m128i d = _mm_xor_si128(x, key);
         a = _mm_add_epi64(a, _mm_add_epi64(_mm_mul_epu32(d, _mm_shuffle_epi32(d, _MM_SHUFFLE(2, 3, 0, 1))), _mm_shuffle_epi32(x, _MM_SHUFFLE(1, 0, 3, 2))));
-        key = _mm_add_epi32(key, _mm_set_epi32(int(0x2F73B4E5), int(0x9E3779B1), int(0x7C9DCCA7), int(0x85EBCA6B)));
-    }
-    uint64_t End() const
-    {
-        uint64_t v[2];
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(v), a);
-        uint64_t h = v[0] ^ (v[1] << 23 | v[1] >> 41);
-        h = (h ^ h >> 33) * 0xFF51AFD7ED558CCDull, h = (h ^ h >> 33) * 0xC4CEB9FE1A85EC53ull;
-        return (h ^ h >> 33) | 1;
+        key = _mm_add_epi32(key, step);
     }
 };
 
+struct MeshHash
+{
+    HashLane h0{
+        _mm_set_epi32(int(0x9E3779B9), int(0x7F4A7C15), int(0xC2B2AE3D), int(0x27D4EB4F)),
+        _mm_set_epi32(int(0x165667B1), int(0x9E3779F9), int(0x85EBCA77), int(0xC2B2AE63)),
+        _mm_set_epi32(int(0x2F73B4E5), int(0x9E3779B1), int(0x7C9DCCA7), int(0x85EBCA6B)),
+    };
+    HashLane h1{
+        _mm_set_epi32(int(0x243F6A88), int(0x85A308D3), int(0x13198A2E), int(0x03707344)),
+        _mm_set_epi32(int(0xA4093822), int(0x299F31D0), int(0x082EFA98), int(0xEC4E6C89)),
+        _mm_set_epi32(int(0x452821E6), int(0x38D01377), int(0xBE5466CF), int(0x34E90C6C)),
+    };
+    HashLane h2{
+        _mm_set_epi32(int(0xC0AC29B7), int(0xC97C50DD), int(0x3F84D5B5), int(0xB5470917)),
+        _mm_set_epi32(int(0x9216D5D9), int(0x8979FB1B), int(0xD1310BA6), int(0x98DFB5AC)),
+        _mm_set_epi32(int(0x2FFD72DB), int(0xD01ADFB7), int(0xB8E1AFED), int(0x6A267E96)),
+    };
+    static uint64_t Mix64(uint64_t h)
+    {
+        h = (h ^ (h >> 33)) * 0xFF51AFD7ED558CCDull;
+        h = (h ^ (h >> 33)) * 0xC4CEB9FE1A85EC53ull;
+        return h ^ (h >> 33);
+    }
+    void End(uint64_t out[2]) const
+    {
+        uint64_t v0[2], v1[2], v2[2];
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(v0), h0.a);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(v1), h1.a);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(v2), h2.a);
+        const uint64_t a = Mix64(v0[0] ^ (v1[0] << 19 | v1[0] >> 45) ^ (v2[0] << 41 | v2[0] >> 23));
+        const uint64_t b = Mix64(v0[1] ^ (v1[1] << 29 | v1[1] >> 35) ^ (v2[1] << 13 | v2[1] >> 51) ^ 0x9E3779B97F4A7C15ull);
+        out[0] = (a ^ (b << 23 | b >> 41)) | 1;
+        out[1] = Mix64(b ^ (a << 37 | a >> 27));
+    }
+};
+
+// Culling folded into the indices: each mesh keeps its triangles three ways (as they are; turned the other way,
+// their second and third corners swapped so the first stays; and both, side by side) and every shape draws with
+// the one pipeline that keeps clockwise triangles. A shape culled the other way takes the turned list, one not
+// culled the pair, of which exactly one is kept: the same triangles, in the same order, with no pipeline change
+// between shapes that differ in culling (on the FX they were a fifth of the renderer's driver time).
+// GT4_SHAPE_CULL=0: a list each, a pipeline for each culling, as before (test)
+const bool g_foldCull = !getenv("GT4_SHAPE_CULL") || atoi(getenv("GT4_SHAPE_CULL")) != 0;
+}
+bool FoldedCull() { return g_foldCull; }
+namespace
+{
+
 // the mesh in the ring: found, or put there
-const Mesh& MeshFor(const uint8_t* mem, const ShapeCall& c)
+const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
 {
     const __m128i xyz = _mm_set_epi32(0, -1, -1, -1);
-    const auto q = [&](uint32_t a) { return _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, a))); };
-    Hash h;
-    for (uint32_t n = 0; n < c.verts; n++)
+    MeshHash h;
+    if (c.pre < 4 && c.top + 0x80 + c.verts <= 0x400)
     {
-        h.Add(_mm_and_si128(q(c.top + n), xyz));
-        h.Add(_mm_and_si128(q(c.top + 0x40 + n), xyz));
-        h.Add(q(c.top + 0x80 + n));
-        if (c.pre >= 4) // (the second set)
-            h.Add(_mm_and_si128(q(c.top + 32 + n), xyz)), h.Add(_mm_and_si128(q(c.top + 0x60 + n), xyz)), h.Add(q(c.top + 0xA0 + n));
+        const __m128i* p0 = reinterpret_cast<const __m128i*>(mem + c.top * 16);
+        const __m128i* p1 = p0 + 0x40;
+        const __m128i* p2 = p0 + 0x80;
+        for (uint32_t n = 0; n < c.verts; n++)
+        {
+            h.h0.Add(_mm_and_si128(_mm_load_si128(p0 + n), xyz));
+            h.h1.Add(_mm_and_si128(_mm_load_si128(p1 + n), xyz));
+            h.h2.Add(_mm_load_si128(p2 + n));
+        }
     }
+    else if (c.pre >= 4 && c.top + 0xA0 + c.verts <= 0x400)
+    {
+        const __m128i* p0 = reinterpret_cast<const __m128i*>(mem + c.top * 16);
+        const __m128i* p1 = p0 + 0x40;
+        const __m128i* p2 = p0 + 0x80;
+        const __m128i* q0 = p0 + 0x20;
+        const __m128i* q1 = p0 + 0x60;
+        const __m128i* q2 = p0 + 0xA0;
+        for (uint32_t n = 0; n < c.verts; n++)
+        {
+            h.h0.Add(_mm_and_si128(_mm_load_si128(p0 + n), xyz));
+            h.h1.Add(_mm_and_si128(_mm_load_si128(p1 + n), xyz));
+            h.h2.Add(_mm_load_si128(p2 + n));
+            h.h0.Add(_mm_and_si128(_mm_load_si128(q0 + n), xyz));
+            h.h1.Add(_mm_and_si128(_mm_load_si128(q1 + n), xyz));
+            h.h2.Add(_mm_load_si128(q2 + n));
+        }
+    }
+    else
+    {
+        const auto q = [&](uint32_t a) { return _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, a))); };
+        for (uint32_t n = 0; n < c.verts; n++)
+        {
+            h.h0.Add(_mm_and_si128(q(c.top + n), xyz));
+            h.h1.Add(_mm_and_si128(q(c.top + 0x40 + n), xyz));
+            h.h2.Add(q(c.top + 0x80 + n));
+            if (c.pre >= 4) // (the second set)
+            {
+                h.h0.Add(_mm_and_si128(q(c.top + 32 + n), xyz));
+                h.h1.Add(_mm_and_si128(q(c.top + 0x60 + n), xyz));
+                h.h2.Add(q(c.top + 0xA0 + n));
+            }
+        }
+    }
+    const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u);
     for (uint32_t n = 0; n < c.strips; n++)
-        h.Add(_mm_cvtsi32_si128(int(c.strip[n] | 0x100 | (c.pre ? 0x200 : 0) | (c.pre >= 4 ? 0x400 : 0))));
-    const uint64_t hash = h.End();
-    Mesh* set = g_mesh + size_t(uint32_t(hash >> 20) & (kSets - 1)) * kWays;
-    constexpr uint32_t kLive = (kMeshRing - kMeshGuard) / 16;
+        h.h0.Add(_mm_cvtsi32_si128(int(c.strip[n] | stripTag)));
+    uint64_t hash[2];
+    h.End(hash);
+    Mesh* set = g_mesh + size_t(uint32_t(hash[0] >> 20) & (kSets - 1)) * kWays;
     Mesh* old = set;
     for (uint32_t w = 0; w < kWays; w++)
     {
         Mesh& m = set[w];
-        const bool live = m.used && g_head - m.at <= kLive;
-        if (live && m.hash == hash)
-            return m;
+        const bool live = m.used && g_window.Live(m.at);
+        if (live && m.hash[0] == hash[0] && m.hash[1] == hash[1])
+            return &m;
         if (!live)
             m.used = false;
-        if (old->used && (!m.used || g_head - m.at > g_head - old->at))
+        if (old->used && (!m.used || m.at < old->at))
             old = &m;
     }
     Mesh& m = *old;
@@ -95,23 +178,17 @@ const Mesh& MeshFor(const uint8_t* mem, const ShapeCall& c)
     uint32_t tris = 0;
     for (uint32_t n = 0; n < c.strips; n++)
         tris += c.strip[n] - 2u;
-    const uint32_t bytes = (vb + tris * 6 + 15) & ~15u;
-    const uint32_t left = kMeshRing / 16 - g_head % (kMeshRing / 16);
-    if (left < bytes / 16)
-        g_head += left; // (not over the ring's end)
-    m.hash = hash, m.used = true, m.at = g_head, m.indices = tris * 3;
-    g_head += bytes / 16;
-
+    const uint32_t bytes = (vb + tris * (g_foldCull ? 24 : 6) + 15) & ~15u;
     std::lock_guard lock(g_upM);
-    if (g_upData.size() > (48u << 20)) // (nobody draws: minimised)
-    {
-        g_up.clear(), g_upData.clear();
-        for (uint32_t k = 0; k < kSets * kWays; k++)
-            g_mesh[k].used = &g_mesh[k] == &m;
-    }
+    // If drawing stalls, keep all promised uploads. The caller can still run
+    // this program on the CPU since no VU or GS state has been changed yet.
+    if (g_upData.size() + bytes > g_window.Capacity() * 3 / 4 || !g_window.Allocate(bytes, m.at))
+        return nullptr;
+    m.hash[0] = hash[0], m.hash[1] = hash[1], m.used = true, m.indices = tris * 3;
+    m.offset = uint32_t(m.at % g_window.Capacity()), m.bytes = bytes;
     const size_t from = g_upData.size();
     g_upData.resize(from + bytes);
-    const uint32_t at = m.at % (kMeshRing / 16) * 16;
+    const uint32_t at = m.offset;
     if (!g_up.empty() && g_up.back().at + g_up.back().bytes == at && g_up.back().from + g_up.back().bytes == from)
         g_up.back().bytes += bytes;
     else
@@ -146,6 +223,51 @@ const Mesh& MeshFor(const uint8_t* mem, const ShapeCall& c)
             const uint16_t v = uint16_t(a + i);
             x[0] = uint16_t(v - 2 + (i & 1)), x[1] = uint16_t(v - 1 - (i & 1)), x[2] = v;
         }
+    if (g_foldCull)
+    {
+        const uint16_t* t = reinterpret_cast<const uint16_t*>(d + vb);
+        uint16_t* r = x;           // turned
+        uint16_t* both = x + tris * 3; // each as it is, then turned
+        for (uint32_t n = 0; n < tris; n++, t += 3, r += 3, both += 6)
+        {
+            r[0] = t[0], r[1] = t[2], r[2] = t[1];
+            both[0] = t[0], both[1] = t[1], both[2] = t[2], both[3] = t[0], both[4] = t[2], both[5] = t[1];
+        }
+    }
+    return &m;
+}
+
+const Mesh* MeshFor(const uint8_t* mem, const ShapeCall& c)
+{
+    // Opt-in only: GeometrySnapshot's 3.22 MB direct-mapped byte-compare cache is slower than
+    // 128-bit SSE LookupMesh on cache-constrained CPUs.
+    static const bool cache = hal::arch::Explicit("GT4_ARCH_GEOMETRY") &&
+                              !(getenv("GT4_VU_WORKERS") && atoi(getenv("GT4_VU_WORKERS")) > 1);
+    if (!cache || !GeometrySnapshot::Fits(c))
+        return LookupMesh(mem, c);
+    // Single native VU producer, as for g_mesh. A slot can be reused
+    // before its old bytes leave the ring, so check both generations.
+    struct Slot
+    {
+        GeometrySnapshot saved;
+        const Mesh* mesh = nullptr;
+        uint64_t at = 0;
+    };
+    static auto* slots = new Slot[1024];
+    uint32_t first, last;
+    memcpy(&first, Q(mem, c.top), 4);
+    memcpy(&last, Q(mem, c.top + c.verts - 1) + 4, 4);
+    Slot& slot = slots[((first ^ (last * 31) ^ c.verts) * 0x9E3779B9u) >> 22];
+    const Mesh* m = slot.mesh;
+    if (m && m->used && m->at == slot.at && g_window.Live(m->at) && slot.saved.Matches(mem, c))
+        return m;
+    m = LookupMesh(mem, c);
+    if (m)
+    {
+        slot.saved.Capture(mem, c);
+        slot.mesh = m;
+        slot.at = m->at;
+    }
     return m;
 }
 
@@ -154,8 +276,17 @@ bool OneColour(const uint8_t* mem, const ShapeCall& c)
 {
     if ((c.light != 0 && c.light != 7 && c.light != 8) || c.pre >= 4)
         return false;
+    const __m128i first = _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, c.top + 0x80)));
+    if (c.top + 0x80 + c.verts <= 0x400)
+    {
+        const __m128i* p = reinterpret_cast<const __m128i*>(mem + (c.top + 0x80) * 16);
+        for (uint32_t n = 1; n < c.verts; n++)
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(first, _mm_load_si128(p + n))) != 0xFFFF)
+                return false;
+        return true;
+    }
     for (uint32_t n = 1; n < c.verts; n++)
-        if (memcmp(Q(mem, c.top + 0x80), Q(mem, c.top + 0x80 + n), 16))
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(first, _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, c.top + 0x80 + n))))) != 0xFFFF)
             return false;
     return true;
 }
@@ -163,21 +294,35 @@ bool OneColour(const uint8_t* mem, const ShapeCall& c)
 struct Count { uint32_t taken = 0, left = 0, unseen = 0, flat = 0; } g_n;
 
 // its box on the screen from the mesh's corners; false: wholly outside the view volume (nothing to draw)
-bool Box(const ShapeCall& c, const Mesh& m, ShapeDraw& s)
+bool Box(const ShapeCall& c, const Mesh& m, ShapeDraw& s, bool& behind)
 {
-    __m128 r[4];
-    for (int i = 0; i < 4; i++)
-        r[i] = _mm_load_ps(c.k[i]);
+    const __m128 r0 = _mm_load_ps(c.k[0]);
+    const __m128 r1 = _mm_load_ps(c.k[1]);
+    const __m128 r2 = _mm_load_ps(c.k[2]);
+    const __m128 r3 = _mm_load_ps(c.k[3]);
+    const __m128 vx[2] = { _mm_mul_ps(r0, _mm_set1_ps(m.lo[0])), _mm_mul_ps(r0, _mm_set1_ps(m.hi[0])) };
+    const __m128 vy[2] = { _mm_mul_ps(r1, _mm_set1_ps(m.lo[1])), _mm_mul_ps(r1, _mm_set1_ps(m.hi[1])) };
+    const __m128 vz[2] = { _mm_add_ps(_mm_mul_ps(r2, _mm_set1_ps(m.lo[2])), r3),
+                           _mm_add_ps(_mm_mul_ps(r2, _mm_set1_ps(m.hi[2])), r3) };
+    const __m128 xy[4] = {
+        _mm_add_ps(vx[0], vy[0]), _mm_add_ps(vx[1], vy[0]),
+        _mm_add_ps(vx[0], vy[1]), _mm_add_ps(vx[1], vy[1]),
+    };
+    alignas(16) float corners[8][4];
     uint32_t out = 0x3F;
-    bool behind = false;
+    for (int n = 0; n < 8; n++)
+    {
+        float* v = corners[n];
+        _mm_store_ps(v, _mm_add_ps(xy[n & 3], vz[n >> 2]));
+        out &= (v[0] > v[3] ? 1u : 0) | (v[0] < -v[3] ? 2u : 0) | (v[1] > v[3] ? 4u : 0) | (v[1] < -v[3] ? 8u : 0) | (v[2] > v[3] ? 16u : 0) | (v[2] < -v[3] ? 32u : 0);
+    }
+    if (c.clips && out)
+        return false;
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     s.z = s.q = 0;
     for (int n = 0; n < 8; n++)
     {
-        const float px = n & 1 ? m.hi[0] : m.lo[0], py = n & 2 ? m.hi[1] : m.lo[1], pz = n & 4 ? m.hi[2] : m.lo[2];
-        alignas(16) float v[4];
-        _mm_store_ps(v, _mm_add_ps(_mm_add_ps(_mm_mul_ps(r[0], _mm_set1_ps(px)), _mm_mul_ps(r[1], _mm_set1_ps(py))), _mm_add_ps(_mm_mul_ps(r[2], _mm_set1_ps(pz)), r[3])));
-        out &= (v[0] > v[3] ? 1u : 0) | (v[0] < -v[3] ? 2u : 0) | (v[1] > v[3] ? 4u : 0) | (v[1] < -v[3] ? 8u : 0) | (v[2] > v[3] ? 16u : 0) | (v[2] < -v[3] ? 32u : 0);
+        const float* v = corners[n];
         if (!(v[3] > 1e-4f))
         {
             behind = true;
@@ -187,8 +332,6 @@ bool Box(const ShapeCall& c, const Mesh& m, ShapeDraw& s)
         x0 = (std::min)(x0, x), x1 = (std::max)(x1, x), y0 = (std::min)(y0, y), y1 = (std::max)(y1, y);
         s.z = v[2] * q * c.k[4][2] + c.k[5][2], s.q = q;
     }
-    if (c.clips && out)
-        return false;
     if (behind || !(x0 > -1e6f && x1 < 1e6f && y0 > -1e6f && y1 < 1e6f))
         x0 = y0 = 0.0f, x1 = y1 = 4096.0f;
     s.box[0] = x0, s.box[1] = y0, s.box[2] = x1, s.box[3] = y1;
@@ -264,6 +407,31 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
             told++, Log("native: a packet left to the old way: tag %08X %08X %08X, %u vertices, program %03X", tag[0], tag[1], tag[2], c.verts, entry);
         return g_n.left++, false;
     }
+    const Mesh* mesh = c.nothing ? nullptr : MeshFor(mem, c);
+    if (!mesh && !c.nothing)
+    {
+        static unsigned pressure = 0;
+        if (pressure++ < 3)
+            Log("native: mesh ring busy, keeping queued draws and running this shape on VU1");
+        return g_n.left++, false;
+    }
+    ShapeDraw s;
+    bool behind = false;
+    const bool visible = mesh && Box(c, *mesh, s, behind);
+    // VU1 clips before calculating fog for the new vertices. A vertex at
+    // or behind the eye has no usable projected fog value for noperspective
+    // interpolation on the GPU (negative W reverses the gradient and can
+    // push fog below 0, matching the pixel shader's fog-off sentinel and
+    // flashing bright patches on the road). Fall back on every profile
+    // before emitting any registers or GIF commands.
+    if (visible && behind && c.clips && (prim & 32))
+        return g_n.left++, false;
+    // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
+    // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their
+    // neighbours by the GPU (exact), the shared edges had hairline gaps, and each pinhole became a dark speck
+    // on the road, several in a line (Motegi at dusk). In a picture that small every shape goes the one way.
+    if (visible && c.clips && std::fabs(c.k[4][0]) < 40.0f) // (half the picture's width: the screen's is 320)
+        return g_n.left++, false;
     if (c.loads)
     {
         memcpy(&vu.vf[28], c.k[0], 64);
@@ -274,19 +442,29 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     g_n.taken++;
     if (c.nothing)
         return g_n.unseen++, true;
-    ShapeDraw s;
-    const Mesh& m = MeshFor(mem, c);
-    if (Box(c, m, s))
+    const Mesh& m = *mesh;
+    if (visible)
     {
-        memcpy(s.k, c.k, 7 * 16), memcpy(s.k + 7, c.k + 8, sizeof s.k - 7 * 16);
-        s.k[6][0] = c.mix; // (the limits: only w's is used)
-        s.mesh = m.at % (kMeshRing / 16) * 16, s.indices = m.indices;
+        memcpy(s.k, c.k, 7 * 16);
+        if (const uint32_t lightRows = LightRows(c.light))
+            memcpy(s.k + 7, c.k + 8, lightRows * 16);
+        s.mix = c.mix; // retain the VU clipping limits in k[6]
+        s.mesh = m.offset, s.indices = m.indices;
+        s.ticket = g_window.Pin(m.offset, m.bytes);
         s.index = (s.mesh + (((c.pre >= 4 ? c.verts * 2 : c.verts) * kVertexBytes + 15) & ~15u)) / 2;
         s.pre = uint8_t(c.pre), s.light = uint8_t(c.light), s.cull = 0, s.clips = c.clips;
         // (the culling programs judge the facing before the viewport, whose y runs the other way; here the
         // triangles that stay: 1 clockwise on the screen, 2 the others)
         if (c.cull)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
+        if (g_foldCull)
+        {
+            if (s.cull == 2)
+                s.index += m.indices;
+            else if (s.cull == 0)
+                s.index += m.indices * 2, s.indices = m.indices * 2;
+            s.cull = 1;
+        }
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
         hal::GifShape(s);
     }
@@ -298,13 +476,15 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
         if (const double now = hal::GameSeconds(); now >= next)
         {
             next = now + 5;
-            static uint32_t head = 0;
-            Log("native: %u shapes, %u of them out of sight, %u starts left to the old way (and %u flat ones), %u KB of new meshes in 5 s", g_n.taken, g_n.unseen, g_n.left, g_n.flat, (g_head - head) / 64);
-            head = g_head, g_n = {};
+            static uint64_t head = 0;
+            Log("native: %u shapes, %u of them out of sight, %u starts left to the old way (and %u flat ones), %u KB of new meshes in 5 s", g_n.taken, g_n.unseen, g_n.left, g_n.flat, unsigned((g_window.Head() - head) / 1024));
+            head = g_window.Head(), g_n = {};
         }
     }
     return true;
 }
+
+void RetireMeshes(uint64_t ticket) { g_window.Retire(ticket); }
 
 void TakeUploads(std::vector<MeshUpload>& list, std::vector<uint8_t>& data)
 {

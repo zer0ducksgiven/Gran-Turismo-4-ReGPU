@@ -25,7 +25,9 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "chase_camera.h"
+#include "pause_menu.h"
 #include "triple.h"
+#include "host/automation.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
@@ -224,6 +226,8 @@ void ScriptedMouse()
 // key events with the character as the key id (as a USB keyboard's would be)
 extern "C" int GT4_GAME_ABI gt4_scripted_char()
 {
+    if (const int autoCh = host::AutomationTakeChar())
+        return autoCh;
     struct Typed { double at; int ch; };
     static std::vector<Typed> typed = [] {
         std::vector<Typed> v;
@@ -370,6 +374,7 @@ extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
     }
     if (mode >= 0 && mode < 2)
         g_drivenAt = hal::FrameSeconds();
+    host::AutomationNoteRaceStepMode(mode, mode >= 0 && mode < 2);
 }
 bool Driving()
 {
@@ -442,7 +447,8 @@ const Key kDrivingKeys[] = {
     { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
 };
 
-// Whether one of this process's windows has focus (the keyboard and the controller count only then)
+// Whether one of this process's windows has focus (the keyboard counts only then, and the controller too with
+// gt4.ini's controller_background off)
 bool Focused()
 {
     DWORD pid = 0;
@@ -492,7 +498,8 @@ uint16_t KeyboardButtons(int& steer)
 // clicks L3/R3, the d-pad, both sticks (analog, a round deadzone: gt4.ini's stick_deadzone_*, else XInput's
 // recommended sizes).
 // GT4's own controller options then work as on the PS2 (the right stick for throttle/brake, say).
-// The first connected controller, while the game window has focus; never in hidden runs, and
+// The first connected controller, in the background too (gt4.ini's controller_background = false: only while the
+// game window has focus); never in hidden runs, and
 // GT4_XINPUT=0 turns it off. xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
 // first needed: no import, so a PC without either still starts.
 struct XPad
@@ -505,13 +512,15 @@ struct XPad
 // A trigger's pressure: none in a small deadzone at rest (the button is released there), past it
 // the rest of the travel over 1-255, full a little before the stop. The game takes the pressures
 // linearly (func_0043CF90's override), so the trigger's travel is the throttle's or the brake's.
+// gt4.ini's trigger_response (side 0 L2, 1 R2) bends that line: travel^response.
 constexpr int kTriggerRest = 8, kTriggerFull = 250;
-uint8_t TriggerPressure(BYTE t)
+uint8_t TriggerPressure(BYTE t, int side)
 {
     if (t <= kTriggerRest)
         return 0;
-    const int span = kTriggerFull - kTriggerRest;
-    return uint8_t(std::clamp(((t - kTriggerRest) * 255 + span / 2) / span, 1, 255));
+    const double x = std::min(double(t - kTriggerRest) / (kTriggerFull - kTriggerRest), 1.0);
+    const double r = std::clamp(double(GetSettings().triggerResponse[side]), 0.5, 3.0);
+    return uint8_t(std::clamp(int(std::lround(std::pow(x, r) * 255)), 1, 255));
 }
 
 // One stick to the DualShock's bytes: inside a round deadzone centred, past it the rest of the
@@ -547,7 +556,7 @@ XPad FromXInput(const XINPUT_GAMEPAD& g)
     for (const auto& b : kButtons)
         if (g.wButtons & b.x)
             p.buttons |= uint16_t(1u << b.bit);
-    p.l2 = TriggerPressure(g.bLeftTrigger), p.r2 = TriggerPressure(g.bRightTrigger);
+    p.l2 = TriggerPressure(g.bLeftTrigger, 0), p.r2 = TriggerPressure(g.bRightTrigger, 1);
     if (p.l2)
         p.buttons |= 1u << 8; // L2
     if (p.r2)
@@ -621,7 +630,7 @@ bool PsPad(XPad& out)
         return false;
     XPad p;
     p.buttons = uint16_t(in.buttons & ~0x300);
-    p.l2 = TriggerPressure(in.l2), p.r2 = TriggerPressure(in.r2);
+    p.l2 = TriggerPressure(in.l2, 0), p.r2 = TriggerPressure(in.r2, 1);
     if (p.l2)
         p.buttons |= 1u << 8;
     if (p.r2)
@@ -635,6 +644,12 @@ bool PsPad(XPad& out)
     {
         memcpy(last, p.sticks, 4);
         Log("pad: sticks left %d,%d -> %d,%d, right %d,%d -> %d,%d", in.lx, in.ly, p.sticks[2], p.sticks[3], in.rx, in.ry, p.sticks[0], p.sticks[1]);
+    }
+    static uint8_t lastTriggers[2] = {};
+    if (logged && (lastTriggers[0] != in.l2 || lastTriggers[1] != in.r2))
+    {
+        lastTriggers[0] = in.l2, lastTriggers[1] = in.r2;
+        Log("pad: triggers L2 %d -> %d, R2 %d -> %d", in.l2, p.l2, in.r2, p.r2);
     }
     out = p;
     return true;
@@ -668,9 +683,11 @@ bool AnyPad(XPad& out)
 // the Options' Vibration is): the small one on or off, the big one 0-255. On the controller the big one
 // is the left (low) motor, the small one the right; the big one's values are mostly low (11-37 on grass,
 // a DualShock 2 motor barely turns below about 64), so they go through a square root. They stop when
-// the game stops setting them (menus that never do), the window loses focus, or the game ends.
+// the game stops setting them (menus that never do), the controller stops counting (see above), or the game ends.
 std::atomic<uint32_t> g_rumble{ 0 };   // Vibration on << 16 | small << 8 | big
 std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
+std::atomic<ULONGLONG> g_impactRumbleAt{ 0 }; // a car-damage hit's kick (gt4_impact_rumble)
+std::atomic<int> g_impactRumble{ 0 };         // its strength 0-255
 void Rumble(int user, WORD left, WORD right)
 {
     using SetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
@@ -702,7 +719,10 @@ void UpdateRumble(bool padIn)
 {
     const uint32_t m = g_rumble.load();
     const bool live = padIn && GetTickCount64() - g_rumbleAt.load() < 200;
-    const int big = live ? int(m & 0xFF) : 0, small = live ? int(m >> 8 & 0xFF) : 0;
+    const ULONGLONG kickAge = GetTickCount64() - g_impactRumbleAt.load();
+    const bool kick = padIn && kickAge < 250;
+    const int kickBig = kick ? int(g_impactRumble.load() * (1.0 - kickAge / 250.0)) : 0;
+    const int big = std::max(live ? int(m & 0xFF) : 0, kickBig), small = live ? int(m >> 8 & 0xFF) : (kick && g_impactRumble.load() > 120 ? 1 : 0);
     const double left = big ? std::sqrt(big / 255.0) : 0.0;
     const bool ps = g_source == Source::Ps;
     Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(small && !ps ? 0xC000 : 0));
@@ -753,12 +773,93 @@ void NoteLook(uint8_t rx, uint8_t ry)
     g_look.store(q(x) | (q(y) << 16), std::memory_order_relaxed);
 }
 
+// stick_shift: while driving, the right stick up or down is a shift lever, one gear a push (func_0043CF90's
+// override gives it as GT4's own shift function, whatever its buttons are set to). The vertical is taken off the
+// stick, and the sideways too while shifting, so a push does not turn the view.
+std::atomic<int> g_stickShift{ -1 };
+extern "C" int GT4_GAME_ABI gt4_stick_shift(void) // GT4's function id: 3 shift up, 2 shift down, -1 none
+{
+    return g_stickShift.load(std::memory_order_relaxed);
+}
+void StickShift(uint8_t sticks[4])
+{
+    static int held = -1;
+    if (!GetSettings().stickShift || !Driving())
+    {
+        g_stickShift = held = -1;
+        return;
+    }
+    const double x = (sticks[0] - 127.5) / 127.5, y = (sticks[1] - 127.5) / 127.5;
+    if (held >= 0 ? (held == 3 ? y > -0.4 : y < 0.4) : true)
+        held = std::fabs(y) > 0.6 && std::fabs(y) > std::fabs(x) ? (y < 0 ? 3 : 2) : -1;
+    if (g_stickShift.exchange(held) != held && held >= 0)
+        Log("pad: stick shift %s", held == 3 ? "up" : "down");
+    sticks[1] = 0x80;
+    if (held >= 0)
+        sticks[0] = 0x80;
+}
+
 // The look as NoteLook last saw it, -1..1 each (x right, y towards the player)
 extern "C" void gt4_pad_look(float* x, float* y)
 {
     const uint32_t v = g_look.load(std::memory_order_relaxed);
     *x = float(int16_t(uint16_t(v))) / 32767.0f;
     *y = float(int16_t(uint16_t(v >> 16))) / 32767.0f;
+}
+
+// The player's view number while driving (func_0033EAB8's override, once a picture), and when it came
+std::atomic<int> g_raceView{ -1 };
+std::atomic<uint64_t> g_raceViewAt{ 0 };
+extern "C" void GT4_GAME_ABI gt4_race_view(int view)
+{
+    if (g_raceView.exchange(view) != view)
+        Log("pad: race view %d", view);
+    g_raceViewAt = GetTickCount64();
+}
+
+// The view cycle's trims (gt4.ini race_view_*): while driving, a view switched off gets a Select press
+// of its own, short and spaced so the game sees each, until an allowed one is up. GT4's chase view off
+// with Ultracam on: Ultracam comes up in its place instead. Nothing when every view is off.
+void SkipViews(uint16_t& pressed)
+{
+    static int pressFor = 0;
+    static bool releasing = false; // the player's Select masked for a poll first, so the game sees a new press
+    static uint64_t nextAt = 0;
+    static int leaving = -1, lastView = -1; // the view the player's last Select press left
+    static bool selectWas = false;
+    const int view = g_raceView.load();
+    if (view != lastView)
+        leaving = -1, lastView = view;
+    if ((pressed & 1) && !selectWas)
+        leaving = view;
+    selectWas = pressed & 1;
+    if (releasing)
+    {
+        pressed &= uint16_t(~1u), releasing = false, pressFor = 2;
+        return;
+    }
+    if (pressFor > 0)
+    {
+        pressed |= 1, pressFor--;
+        return;
+    }
+    const auto& s = GetSettings();
+    const uint64_t now = GetTickCount64();
+    if (!Driving() || ChaseActive() || view < 0 || view > 2 || s.raceViews[view] || now - g_raceViewAt.load() > 300 || view == leaving)
+        return;
+    if (!s.raceViews[0] && !s.raceViews[1] && !s.raceViews[2] && !(s.chase.inCycle))
+        return;
+    if (view == 2 && s.chase.inCycle)
+    {
+        if (ChaseSelectPressed())
+            Log("pad: the chase view is off: Ultracam in its place");
+        return;
+    }
+    if (now < nextAt)
+        return;
+    nextAt = now + 250;
+    Log("pad: race view %d is off: on to the next", view);
+    pressed &= uint16_t(~1u), releasing = true;
 }
 
 // The chase camera (chase_camera.cpp): Select while driving with GT4's chase view up turns it on (the
@@ -788,7 +889,7 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
         {
             if (Driving())
                 swallowSelect = ChaseSelectPressed();
-            else if (PresenterRaceMenuUp())
+            else if (PresenterRaceMenuUp() && !hal::PauseCameraMenuReady()) // (the pause menu has its own page then)
                 ChasePageShow(), swallowAll = true, empty = true;
         }
         if (swallowSelect)
@@ -863,10 +964,10 @@ void WriteReport(uint32_t socket)
     int steer = 0;
     uint16_t pressed = KeyboardButtons(steer);
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
-    // the controller (read while focused, as the keyboard): its buttons with the keyboard's, its
+    // the controller (in the background too, unless controller_background is off): its buttons with the keyboard's, its
     // sticks unless a key or a scripted push says otherwise
     XPad pad;
-    const bool padIn = (Focused() || PsPadTest()) && AnyPad(pad);
+    const bool padIn = (GetSettings().controllerBackground || Focused() || PsPadTest()) && AnyPad(pad);
     if (socket == 0)
         UpdateRumble(padIn);
     if (padIn)
@@ -886,6 +987,31 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+    // Live automation pad override (host/automation.h): works unfocused, hidden, or headless.
+    uint16_t autoButtons = 0;
+    uint8_t autoSticks[4] = { 0x80, 0x80, 0x80, 0x80 };
+    uint8_t autoL2 = 0, autoR2 = 0;
+    bool autoReplace = false;
+    const bool hasAutoPad = (socket == 0) && host::AutomationPadOverride(autoButtons, autoSticks, autoL2, autoR2, autoReplace);
+    if (hasAutoPad)
+    {
+        if (autoReplace)
+        {
+            pressed = autoButtons;
+            memcpy(sticks, autoSticks, 4);
+            pad.l2 = autoL2;
+            pad.r2 = autoR2;
+        }
+        else
+        {
+            pressed |= autoButtons;
+            for (int axis = 0; axis < 4; axis++)
+                if (autoSticks[axis] != 0x80)
+                    sticks[axis] = autoSticks[axis];
+            if (autoL2) pad.l2 = autoL2;
+            if (autoR2) pad.r2 = autoR2;
+        }
+    }
     if (socket == 0)
         pressed |= CoopFriendButtons();
     if (socket == 0 && CoopInput(pressed))
@@ -894,6 +1020,8 @@ void WriteReport(uint32_t socket)
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
+    if (socket == 0)
+        SkipViews(pressed);
     if (socket == 0)
     {
         g_lastPressed = pressed, g_lastRightY = sticks[1];
@@ -909,6 +1037,7 @@ void WriteReport(uint32_t socket)
         if (r3Now && !r3)
             g_lookClicks.fetch_add(1, std::memory_order_relaxed);
         r3 = r3Now;
+        StickShift(sticks);
         NoteLook(sticks[0], sticks[1]);
         if (gt4_look_camera() && Driving())
             sticks[0] = sticks[1] = 0x80; // the look's alone (not GT4's right-stick throttle as well)
@@ -923,7 +1052,9 @@ void WriteReport(uint32_t socket)
     {
         const int bit = kPressureBits[k];
         uint8_t v = (pressed >> bit) & 1 ? 0xFF : 0x00;
-        if (padIn && !((others >> bit) & 1) && (bit == 8 || bit == 9))
+        if (hasAutoPad && (bit == 8 || bit == 9) && (bit == 8 ? autoL2 : autoR2))
+            v = bit == 8 ? autoL2 : autoR2;
+        else if (padIn && !((others >> bit) & 1) && (bit == 8 || bit == 9))
             v = bit == 8 ? pad.l2 : pad.r2;
         payload[6 + k] = v;
     }
@@ -1068,6 +1199,12 @@ extern "C" void GT4_GAME_ABI gt4_pad_rumble(int on, int small, int big)
         Log("pad: rumble small %d big %d", small ? 1 : 0, big & 0xFF);
     g_rumble = m;
     g_rumbleAt = GetTickCount64();
+}
+
+extern "C" void gt4_impact_rumble(float amount)
+{
+    g_impactRumble = int(std::clamp(amount * 255.0f, 80.0f, 255.0f));
+    g_impactRumbleAt = GetTickCount64();
 }
 
 extern "C" void GT4_GAME_ABI gt4_pad_tap_cross()

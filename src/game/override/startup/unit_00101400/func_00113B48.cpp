@@ -106,6 +106,7 @@ extern "C" int gt4_coop_who(void); /* whose cars are in the shared race, 0 it is
 extern "C" void gt4_coop_event_begin(void);
 extern "C" void gt4_coop_event_field(void *course);
 extern "C" void gt4_coop_event_page(const char *label, const char *course, int cars);
+extern "C" void gt4_coop_event_rows(const char *label); /* its races, for those it is shared with */
 extern "C" void gt4_coop_event_over(void);
 extern "C" void gt4_coop_event_close(void);
 
@@ -170,7 +171,7 @@ static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) 
             hud->f0 = start; /* (1 Start, 14 B-spec's Start) */
             start = 0;
         } else {
-            if (gt4_coop_role()) gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), (const char *)D_00622F4C + 4, *(s32 *)course->p60);
+            if (gt4_coop_role()) gt4_coop_event_rows(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)), gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), (const char *)D_00622F4C + 4, *(s32 *)course->p60);
             func_001141C8(run);
         }
         switch (mode->f0) {

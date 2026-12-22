@@ -34,15 +34,37 @@ extern int cr_length(void *spec) __asm__("_func_00445D90");
 extern const char *cr_country(int which) __asm__("_func_00448E50");
 #include "coop_fmt.h"
 
+/* The event of an invitation (course: the track picked for it, "" its own): 0 when this game has it and its tracks, else why not. n rounds of a championship */
+const char *gt4_coop_event_known(const char *label, const char *course, int n) {
+    char race[0x100] __attribute__((aligned(16))), row[0x40] __attribute__((aligned(16))), round[40];
+    int i, k, len = 0;
+    while (label[len] && len < 39) round[len] = label[len], len++;
+    round[len] = 0;
+    for (i = n ? 1 : 0; i <= n; i++) {
+        if (n) round[len - 2] = (char)('0' + i / 10), round[len - 1] = (char)('0' + i % 10);
+        for (k = 0; k < (int)sizeof race; k++) race[k] = 0;
+        for (k = 0; k < (int)sizeof row; k++) row[k] = 0;
+        cr_race_init(race);
+        cr_race_load(race, round);
+        if (*(s64 *)(race + 0x98) == -1) return "This Game Does Not Have the Event";
+        if (*course) cr_race_course(race, course);
+        if (!cr_course_row(cr_race_course_id(race), row)) return "This Game Does Not Have the Track";
+    }
+    return 0;
+}
+
 /* A car's set-up that came from the other copy, before the game takes it: 34 rows of the car tables, each number's high
    word its table, then the settings. Every row must be one this game has, in the table its place is for. */
 extern int cr_exists(void *db, s64 id) __asm__("_SPEC_DATABASE__DatabaseStorage__IsExistID");
 extern int cr_colours(void *spec) __asm__("_func_00445808");
-int gt4_coop_spec_good(const void *spec, int kind) {
+extern void cr_stock(void *spec, s64 car) __asm__("_func_00444440"); /* the car as it leaves the factory */
+extern void gt4_dbg(const char *, ...);
+int gt4_coop_spec_good(void *spec, int kind) {
     /* the table each place's part is from (func_004468F8) */
     static const signed char table[34] = {0, 0x26, 0x2A, 0, 1, 2, 6, 0xC, 0xA, 0xB, 3, 0x18, 0x19, 0x1A, 9, 8, 7,
                                           0xF, 0x10, 0x11, 0x12, 0xD, 0xE, 0x16, 0x15, 0x17, 0x14, 0x13, 4, 5, 0x1D, 0x1B, 0x1E, 0x1C};
-    int i;
+    long long stock[0x180 / 8] __attribute__((aligned(16)));
+    int i, made = 0;
     if (kind & ~0xFFFF) return 0;
     for (i = 0; i < 34; i++) {
         const s64 id = ((const s64 *)spec)[i];
@@ -53,7 +75,20 @@ int gt4_coop_spec_good(const void *spec, int kind) {
         }
         if (i == 3) continue; /* the paint's number and flags, below */
         if (t != table[i]) return 0;
-        if (!cr_exists(D_006235A8, id)) return 0;
+        if (!cr_exists(D_006235A8, id)) {
+            /* a part from Z-tune, in a game without it: its owner's copy drives the car, so here it may be the stock one */
+            if (i == 0 || i == 2 || !cr_exists(D_006235A8, *(const s64 *)spec)) return 0;
+            if (!made) {
+                int k;
+                for (k = 0; k < (int)(sizeof stock / 8); k++) stock[k] = -1;
+                cr_stock(stock, *(const s64 *)spec);
+                made = 1;
+            }
+            if (stock[i] != -1 && ((int)(stock[i] >> 32) != t || !cr_exists(D_006235A8, stock[i]))) return 0;
+            if (stock[i] == -1 && (i == 4 || i == 5)) return 0;
+            gt4_dbg("co-op: a part this game does not have (place %d): the car's own instead", i);
+            ((s64 *)spec)[i] = stock[i];
+        }
     }
     return ((const unsigned char *)spec)[0x18] < cr_colours((void *)spec);
 }
@@ -106,7 +141,7 @@ static int race_fits(const char *label, const char *course, char *why, int n) {
     for (i = 0; i < (int)sizeof race; i++) race[i] = 0;
     cr_race_init(race);
     cr_race_load(race, label); /* (its answer is about the course as well) */
-    if (*(s64 *)(race + 0x98) == -1) return 1; /* no such race */
+    if (*(s64 *)(race + 0x98) == -1) NO("this game does not have the event");
     for (i = 0; i < (int)sizeof row; i++) row[i] = 0;
     spec = cr_car_spec(record);
     id = cr_car_id(spec);

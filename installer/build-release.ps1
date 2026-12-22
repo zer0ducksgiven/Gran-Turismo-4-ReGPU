@@ -2,6 +2,7 @@
 #   GT4-ReGPU-Setup-<name>.exe  the installer (first installs)
 #   GT4-<version>-patch.zip     the update the launcher's Updates tab downloads and unpacks over an install
 #   GT4-SpecII-<version>.zip   gt4pc-specii.exe, which the launcher's Spec II tab downloads
+#   GT4-ReGPU-Linux-<version>.tar.gz  the same game for Linux (Proton), with the launcher built for Linux (tools/make_linux.py)
 #   SHA256SUMS.txt
 # Usage: installer\build-release.ps1 [-Name 0.1.0-beta] [-Exe32 <32-bit gt4pc.exe>]
 # gt4pc.exe is the 64-bit game (build64.cmd); the 32-bit build of the same commit goes beside it as gt4pc-x86.exe, the
@@ -39,8 +40,8 @@ Copy-Item "$root\third_party\openxr\bin\openxr_loader.dll" "$payload\openxr_load
 if (Test-Path $xr64) { Copy-Item $xr64 "$payload\openxr_loader.dll" } # the 64-bit game's (src/host/xr.cpp)
 else { Write-Warning "No 64-bit OpenXR loader (third_party\openxr\bin64): VR runs will start the 32-bit game." }
 Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
-Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\cameras.ini.example", "$root\docs\MODS.md" "$payload\docs"
-Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 camera (MIT: the notice goes along)
+Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\cameras.ini.example", "$root\docs\MODS.md", "$root\event.ini.example", "$root\patch.ini.example", "$root\paint.ini.example" "$payload\docs"
+Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 style camera (MIT: the notice goes along)
 Copy-Item "$root\src\hal\gt4r\LICENSE" "$payload\docs\LICENSE-gt4-revisited.txt" # mods that add cars (MIT: the notice goes along)
 Copy-Item "$root\third_party\libchdr\NOTICE.txt" "$payload\docs\LICENSE-libchdr.txt" # CHD images (BSD: the notice goes along)
 Copy-Item "$root\third_party\openxr\LICENSE" "$payload\docs\LICENSE-openxr.txt" # the OpenXR loader (Apache 2.0: the licence goes along)
@@ -97,7 +98,12 @@ $zip = [System.IO.Compression.ZipFile]::Open($spec, "Create")
 try { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $specExe, "gt4pc-specii.exe", "Optimal") }
 finally { $zip.Dispose() }
 
-$sums = foreach ($f in $setup, $patch, $spec) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+# Linux: the 64-bit game from the payload, the launcher published for linux-x64, play.sh (tools/make_linux.py)
+$linux = Join-Path $dist "GT4-ReGPU-Linux-$Version.tar.gz"
+& py -3 (Join-Path $root "tools\make_linux.py") $Version
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $linux)) { throw "The Linux package failed (tools\make_linux.py)." }
+
+$sums = foreach ($f in $setup, $patch, $spec, $linux) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
 Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $sums -Encoding ascii
 Write-Host "Built $Name (version $Version):"
-Get-ChildItem $setup, $patch, $spec | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+Get-ChildItem $setup, $patch, $spec, $linux | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
