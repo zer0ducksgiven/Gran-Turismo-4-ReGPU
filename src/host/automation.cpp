@@ -3,6 +3,7 @@
 // the bound port to GT4_CONTROL_PORT_FILE). Protocol: newline-delimited JSON on 127.0.0.1.
 #include "host/automation.h"
 #include "host/automation_core.h"
+#include "envlight.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -35,6 +36,9 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
+extern "C" int GT4_GAME_ABI gt4_rygar_state(int what); // src/game/runtime/rygar_race.c
+extern "C" int GT4_GAME_ABI gt4_rygar_weather_state(int what); // src/game/runtime/rygar_weather.c
+
 namespace
 {
 
@@ -64,6 +68,19 @@ struct PadState
     std::deque<int> chars;
 };
 PadState g_pad;
+// At 12 times real time a tap of 0.08 s is over in 7 ms, and in a race, whose loop then stands still for 40 ms now and
+// again until the renderer has caught up, one in ten was never seen. Held for longer it repeats, by the game's time. So
+// the game runs no faster than this while a tap goes down and up, and in a race it has a moment to catch up first.
+constexpr double kTapSpeed = 1.6;
+constexpr DWORD kTapCatchUpMs = 60;
+
+// How fast the game runs: as last asked for, or as it was started.
+double SpeedNow()
+{
+    static const double started = getenv("GT4_SPEED") ? std::max(atof(getenv("GT4_SPEED")), 0.0) : 0.0;
+    const double asked = g_speedOverride.load();
+    return asked > 0.0 ? asked : started > 0.0 ? started : 1.0;
+}
 
 struct MouseState
 {
@@ -225,6 +242,18 @@ struct PendingCmd
 };
 PendingCmd g_cmd;
 
+// A command is queued: a paused race's gate wakes and carries it out, without advancing the physics. The gate looks for commands
+// while it holds the race's lock: passing through that lock here means it is either asleep by now, and woken, or has yet to
+// look. (Else a command queued between its look and its sleep was not seen: "teleport_car timed out".) lk: g_cmd's, given up
+// meanwhile, as the gate takes the two in the other order.
+void WakeGate(std::unique_lock<std::mutex>& lk)
+{
+    lk.unlock();
+    { std::lock_guard race(g_race.m); }
+    g_race.cvGate.notify_all();
+    lk.lock();
+}
+
 // --- Screenshot sync slot ---
 struct ShotMgr
 {
@@ -249,6 +278,11 @@ struct UiWidgetInfo
     bool visible, enabled, focused;
     std::string text;
 };
+struct UiWordsInfo
+{
+    uint32_t addr, parent;
+    std::string name, words;
+};
 struct RaceMenuNodeInfo
 {
     uint32_t addr;
@@ -264,6 +298,7 @@ struct UiMgr
     ULONGLONG uiAtMs = 0;
     std::vector<UiWidgetInfo> building;
     std::vector<UiWidgetInfo> widgets;
+    std::vector<UiWordsInfo> wordsBuilding, words; // the text faces drawn: their name, their parent's address, what they say
 
     uint32_t raceMenuItem = 0;
     ULONGLONG raceMenuAtMs = 0;
@@ -574,6 +609,20 @@ Value BuildRaceStateJson()
     res.Set("course_length", Value::Num(metaCopy.course_length));
     res.Set("total_laps", Value::Int(metaCopy.total_laps));
     res.Set("start_type_used", Value::Int(metaCopy.start_type_used));
+    {
+        static const char* const names[] = { "reason", "penalties", "out", "peak_cg", "last_reason", "penalty_s", "dq_tenths", "road_triangles" };
+        Value r = Value::Object(); // Rygar Edition's race (src/game/runtime/rygar_race.c)
+        for (int i = 0; i < 8; i++)
+            r.Set(names[i], Value::Int(gt4_rygar_state(i)));
+        res.Set("rygar", r);
+        static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise" };
+        Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths
+        for (int i = 0; i < int(std::size(weather)); i++)
+            w.Set(weather[i], Value::Int(gt4_rygar_weather_state(i)));
+        const envlight::Count seen = envlight::Counted(); // the pictures that got it, those that didn't, the cars with their lamps in the last
+        w.Set("pictures", Value::Int(int(seen.lit))), w.Set("unlit", Value::Int(int(seen.unlit))), w.Set("cars", Value::Int(int(seen.cars)));
+        res.Set("weather", w);
+    }
     res.Set("phys_div", Value::Int(metaCopy.phys_div));
     res.Set("phys_ai_div", Value::Int(metaCopy.phys_ai_div));
     res.Set("race_base_addr", Value::Int(metaCopy.race_base_addr));
@@ -712,6 +761,14 @@ Value HandleCommand(const Value& req)
         const int frames = int(req.GetInt("frames", -1));
         const bool replace = req.GetBool("replace", false);
         const bool clear = req.GetBool("clear", false);
+        const double speed = SpeedNow();
+        const bool fast = isTap && req.GetBool("wait", false) && dur > 0.0 && speed > kTapSpeed;
+        if (fast)
+        {
+            g_speedOverride.store(kTapSpeed);
+            if (g_driving.load())
+                Sleep(kTapCatchUpMs);
+        }
         {
             std::lock_guard lk(g_pad.m);
             if (clear)
@@ -742,10 +799,12 @@ Value HandleCommand(const Value& req)
         }
         if (isTap && req.GetBool("wait", false) && dur > 0.0)
         {
-            const double until = hal::GameSeconds() + dur + 0.05;
+            const double until = hal::GameSeconds() + dur + (fast ? dur : 0.05);
             const ULONGLONG limit = GetTickCount64() + 10000;
             while (hal::GameSeconds() < until && GetTickCount64() < limit)
-                Sleep(10);
+                Sleep(fast ? 2 : 10);
+            if (fast)
+                g_speedOverride.store(speed);
         }
         return Ok();
     }
@@ -885,6 +944,17 @@ Value HandleCommand(const Value& req)
             warr.Push(std::move(wo));
         }
         r.Set("widgets", std::move(warr));
+        Value texts = Value::Array();
+        for (const auto& t : g_ui.words)
+        {
+            Value to = Value::Object();
+            to.Set("addr", Value::Int(t.addr));
+            to.Set("parent", Value::Int(t.parent));
+            to.Set("name", Value::Str(t.name));
+            to.Set("words", Value::Str(t.words));
+            texts.Push(std::move(to));
+        }
+        r.Set("words", std::move(texts));
         r.Set("race_menu_active", Value::Bool(now - g_ui.raceMenuAtMs < 500));
         Value rm = Value::Array();
         for (const auto& n : g_ui.raceMenu)
@@ -946,10 +1016,19 @@ Value HandleCommand(const Value& req)
         const int timeoutMs = int(std::clamp<int64_t>(req.GetInt("timeout_ms", 10000), 100, 60000));
         const bool includeData = req.GetBool("include_data", true);
         uint64_t id = 0;
+        bool stands = false;
+        {
+            std::lock_guard lk(g_race.m);
+            stands = g_race.inRace && g_race.paused;
+        }
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         {
             std::unique_lock lk(g_shot.m);
             id = g_shot.nextId++;
             g_shot.req.id = id;
+            // (two VBLANKs on: what the DMA side still held is in it)
+            g_shot.req.from = stands ? now + int64_t(2e9 / 59.94 / std::max(1.0, SpeedNow())) : 0;
+            g_shot.req.latest = now + 1000000000;
             g_shot.req.window = (req.GetStr("source") == "window");
             g_shot.req.alpha = req.GetBool("alpha", false);
             g_shot.req.path = req.GetStr("path");
@@ -1125,8 +1204,7 @@ Value HandleCommand(const Value& req)
         g_cmd.teleportOk = false;
         g_cmd.teleportMsg.clear();
         g_cmd.hasTeleport = true;
-        // If paused inside race gate, wake the gate to process queued commands without advancing physics.
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.teleportDone; }))
         {
             g_cmd.hasTeleport = false;
@@ -1170,7 +1248,7 @@ Value HandleCommand(const Value& req)
         g_cmd.aiOk = false;
         g_cmd.aiMsg.clear();
         g_cmd.hasAi = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.aiDone; }))
         {
             g_cmd.hasAi = false;
@@ -1193,7 +1271,7 @@ Value HandleCommand(const Value& req)
         g_cmd.sampleOk = false;
         g_cmd.samplePts.clear();
         g_cmd.hasSample = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] { return g_cmd.sampleDone && g_cmd.sample.id == id; }))
         {
             g_cmd.hasSample = false;
@@ -1233,7 +1311,7 @@ Value HandleCommand(const Value& req)
         g_cmd.snapOk = false;
         g_cmd.snapMsg.clear();
         g_cmd.hasSnap = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&] { return g_cmd.snapDone && g_cmd.snap.id == id; }))
         {
             g_cmd.hasSnap = false;
@@ -1253,7 +1331,7 @@ Value HandleCommand(const Value& req)
         g_cmd.skipCountdownDone = false;
         g_cmd.skipCountdownOk = false;
         g_cmd.hasSkipCountdown = true;
-        g_race.cvGate.notify_all();
+        WakeGate(lk);
         if (!g_cmd.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return g_cmd.skipCountdownDone; }))
         {
             g_cmd.hasSkipCountdown = false;
@@ -1940,11 +2018,13 @@ double AutomationSpeedOverride(double fallback)
     return sp > 0.0 ? sp : fallback;
 }
 
-bool AutomationTakeShotReq(AutoShotReq& out)
+bool AutomationTakeShotReq(AutoShotReq& out, int64_t vblankAt)
 {
     if (!AutomationActive()) return false;
     std::lock_guard lk(g_shot.m);
     if (!g_shot.pending) return false;
+    if (vblankAt < g_shot.req.from && std::chrono::steady_clock::now().time_since_epoch() < std::chrono::nanoseconds(g_shot.req.latest))
+        return false;
     out = g_shot.req;
     g_shot.pending = false;
     return true;
@@ -2502,6 +2582,8 @@ extern "C" void GT4_GAME_ABI gt4_auto_ui_begin_frame(uint32_t root_win, uint32_t
     std::lock_guard lk(g_ui.m);
     g_ui.widgets.swap(g_ui.building);
     g_ui.building.clear();
+    g_ui.words.swap(g_ui.wordsBuilding);
+    g_ui.wordsBuilding.clear();
     g_ui.rootWin = root_win;
     g_ui.focusWidget = focus_widget;
     g_ui.hoverWidget = hover_widget;
@@ -2539,6 +2621,12 @@ extern "C" void GT4_GAME_ABI gt4_auto_race_menu_node(uint32_t node, float x, flo
     g_ui.raceMenuBuilding.push_back({ node, x, y, current != 0 });
 }
 
+extern "C" void GT4_GAME_ABI gt4_auto_ui_words(uint32_t face, uint32_t parent, const char* name, const char* words)
+{
+    std::lock_guard lk(g_ui.m);
+    if (g_ui.wordsBuilding.size() < 1024 && words && *words)
+        g_ui.wordsBuilding.push_back({ face, parent, name ? name : "", words });
+}
 extern "C" int GT4_GAME_ABI gt4_auto_ui_take_focus(uint32_t* out_widget)
 {
     if (!host::AutomationActive() || !out_widget) return 0;

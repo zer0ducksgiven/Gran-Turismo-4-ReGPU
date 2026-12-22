@@ -1,5 +1,8 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+/* The run-up's speed limit of a rolling start: *out km/h for a car on autopilot before the line, until three seconds before it.
+ * GT4 port: Rygar Edition's start in two files has its own (src/game/runtime/rygar_start.c). */
 #include "grid_ext.h"
+#include "rygar.h"
 struct VE { short delta; short pad; int (*fn)(void *); };
 struct Q {
     char p0[0x440];
@@ -17,6 +20,11 @@ extern "C" float DynamicsConductor__GetCourseLength(char *);
 extern "C" int func_003F7880(Obj *o, int *out)
 {
     Q *q = &o->q;
+    const int pace = gt4_rygar_roll_pace((char *)o); /* GT4 port */
+    if (pace >= 0) {
+        if (out != 0) *out = pace;
+        return pace ? 1 : 2;
+    }
     if (q->f4AC > 0) return 0;
     if (q->f467 != 1) return 0;
     char *b = o->f4;

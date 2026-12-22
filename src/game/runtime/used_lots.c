@@ -66,7 +66,7 @@ typedef struct
     s32 kg0, kg1;      /* weight before and after */
     s32 logged;        /* its price is in the log */
 } UsedNote;
-enum { kNotes = 128 };
+enum { kNotes = 256 }; /* (Rygar Edition's page makes all three lots' cars at once: 80 each at the most) */
 static UsedNote g_notes[kNotes];
 static s32 g_next, g_newest = -1;
 static const void *g_priced; /* the note of the car whose price was asked last: the car page asks before its description */

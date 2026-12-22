@@ -11,6 +11,7 @@
  * speed (speed * 0x1.1c71c6p-2, i.e. km/h to m/s) is applied through 00363868 and the result of 00361908 is returned. The meaning of mode
  * values and of most state fields (named by offset) is inferred from this use only; the mode numbers are not named anywhere. */
 #include "grid_ext.h"
+#include "rygar.h"
 typedef unsigned char u8;
 typedef signed char s8;
 typedef int I128 __attribute__((mode(TI)));
@@ -412,10 +413,14 @@ extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int ar
        line comes as mode 1, the rest as mode 2. GT4's six never pass it. A big field does (Tsukuba at 64: the first 44),
        and those kept the single file while the rest were set in two columns from the front, on top of them. Every car
        of such a start is a rolling one here. */
-    if (gt4_grid_on() && *(int *)((char *)con + 0xF8A0) > GT4_GRID_GAME && mode == 1 && con->mCBDE != 1 &&
+    float beside = 0.0f; /* GT4 port: metres beside the course line (Rygar Edition's start in two files) */
+    const int files = (mode == 1 || mode == 2) && gt4_rygar_roll_place(con, index, race->m60->e[index]->m3444, &distance, &beside);
+    if (files)
+        mode = 2;
+    else if (gt4_grid_on() && *(int *)((char *)con + 0xF8A0) > GT4_GRID_GAME && mode == 1 && con->mCBDE != 1 &&
         *(short *)((char *)con + 0xF884) < 0 && *(u8 *)((char *)con + 0xF886) > 0)
         mode = 2;
-    if (gt4_grid_on() && *(int *)((char *)con + 0xF8A0) > GT4_GRID_GAME && (unsigned)(mode - 2) < 4 && con->mCBDE != 1) {
+    if (!files && gt4_grid_on() && *(int *)((char *)con + 0xF8A0) > GT4_GRID_GAME && (unsigned)(mode - 2) < 4 && con->mCBDE != 1) {
         int slot = race->m60->e[index]->m3444;
         distance = gt4_roll_distance(con, race, slot, distance);
         rollLane = 1 + (slot & 1);
@@ -454,6 +459,10 @@ extern "C" int func_00363B10(Self *self, Data *data, int id, int control, int ar
             if (r == 0) rollLane = -1;
         }
         if (rollLane < 0) r = func_0034C5E0(con, &point, &px, &py, &pz, &pa, distance, con->mCBDE == 1 ? lane : -1);
+        if (r != 0 && beside != 0.0f) { /* GT4 port */
+            px += beside * func_0057D1F0(pa);
+            py += beside * func_0057D2B8(pa);
+        }
         if (r == 0) mode = 0;
         else if (r < 0) invalid = 1;
     } else if ((unsigned)(mode - 6) < 2) {

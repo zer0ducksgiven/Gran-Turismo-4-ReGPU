@@ -43,6 +43,7 @@
 #include "host/log.h"
 
 extern "C" int GT4_GAME_ABI gt4_grid_cars(void);
+extern "C" int GT4_GAME_ABI gt4_rygar_bonus(const char* race, int credits);
 
 extern "C" const char* GT4_GAME_ABI gt4_vspec_label_name(const char* label); // src/game/runtime/vspec_car.c
 extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label);
@@ -1121,6 +1122,7 @@ std::string Prize() // the page's line under the rows: the season's prizes, esti
     long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
     if (!g_format)
         cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
+    cr = gt4_rygar_bonus((std::string(kPrefix) + "02x_0000").c_str(), int(std::min(cr, 200000000L)));
     if (drawn)
         cr = std::max(1000L, std::lround(cr / 1000.0) * 1000); // (a rough figure: round it)
     return "Reward: " + Credits(cr) + (drawn ? " (est.)" : "");

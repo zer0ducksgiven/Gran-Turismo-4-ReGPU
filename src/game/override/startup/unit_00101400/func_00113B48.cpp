@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "grid_ext.h"
+#include "rygar.h"
 typedef int s32;
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -91,6 +92,7 @@ extern "C" void func_003C0008(Course *);
 extern "C" void RaceGTmodeInformation__structor_0(Info *);
 extern "C" void RaceGTmodeInformation__structor_1(Info *, s32);
 extern "C" void RaceGTmode__structor_0(Run *);
+extern "C" void RaceFreePractice__structor_0(Run *);
 extern "C" void func_0042FC98(char *, const char *);
 extern "C" char *func_004472A0(void *);
 extern "C" char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *);
@@ -119,6 +121,29 @@ struct InfoObj {
 #define VCALL(r, off) { VEntry *e = (VEntry *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta); }
 #define VCALLI(r, off, arg) { VEntryI *e = (VEntryI *)((r)->vtbl + (off)); e->fn((char *)(r) + e->delta, (arg)); }
 
+/* GT4 port: Rygar Edition's qualifying before a single event, as the championship's Free Qualify (func_00118EF0, case 20):
+   the session takes the race object's place and gives it back, then the cars go on the grid by their laps */
+static void qualifying(Hud *hud, Run *run, Course *course, Guard &guard) {
+    VCALLI(run, 8, 2)
+    RaceFreePractice__structor_0(run);
+    run->u6C = course;
+    func_0010F948(course);
+    func_0010F770(course);
+    func_0010F848(course);
+    gt4_rygar_qualify_begin(course);
+    VCALLI(run, 0x328, 0)
+    func_0010FA58(course, &guard.a, &guard.b);
+    if (gt4_rygar_qualify_end(course))
+        gt4_rygar_qualify_grid(course);
+    VCALLI(run, 8, 2)
+    RaceGTmode__structor_0(run);
+    run->u6C = course;
+    run->fCF44 = 0.5f;
+    func_00387EF0(run, 0, 1);
+    VCALL(run, 0x2C0)
+    func_00114250(hud, run);
+}
+
 extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     func_0010AF40(0);
     struct { Guard v; char pad[880]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
@@ -133,7 +158,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     Course *course = func_003B7850(&info.i);
     course->laps = gt4_career_laps(course->laps, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
     CAR(course)->f345C = D_00622F4C->f3D0;
-    Run *run = (Run *)exception__structor_0(0x24100);
+    Run *run = (Run *)exception__structor_0(0x24140); /* GT4 port: 0x24100 in the game; the qualifying session is built in the same block, as a championship's */
     RaceGTmode__structor_0(run);
     run->u6C = course;
     run->fCF44 = 0.5f;
@@ -143,6 +168,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     func_00387EF0(run, 0, 1);
     VCALL(run, 0x2C0)
     func_00114250(hud, run);
+    gt4_rygar_qualify_reset(course); /* GT4 port */
     char *view = func_004472A0(course->p70);
     f32 dt = func_00110A80(D_00622F4C->f13938);
     func_00110D18(course);
@@ -158,6 +184,11 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             if (hud->f480 == 1) {
                 func_00114250(hud, run);
                 hud->f480 = 0;
+                gt4_rygar_qualify_reset(course); /* GT4 port: Retry is a new attempt */
+                break;
+            }
+            if (gt4_rygar_qualify_due()) { /* GT4 port */
+                qualifying(hud, run, course, guard);
                 break;
             }
             func_0010F948(course);
@@ -180,6 +211,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             hud->f480 = 1;
             break;
         case 14:
+            gt4_rygar_qualify_bspec(course); /* GT4 port */
             func_0010F948(course);
             func_0010F770(course);
             func_0010F848(course);
@@ -239,6 +271,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     if (run) {
         VCALLI(run, 8, 3)
     }
+    gt4_rygar_qualify_reset(0); /* GT4 port */
     func_001242B8(0);
     if (hud) {
         func_00127F70(hud, 3);

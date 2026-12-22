@@ -30,6 +30,7 @@ Copy-Item $exe $payload
 Copy-Item $xr "$payload\openxr_loader.dll"
 Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\cameras.ini.example", "$root\docs\MODS.md", "$root\event.ini.example", "$root\patch.ini.example", "$root\paint.ini.example" "$payload\docs"
+Copy-Item "$root\docs\sample-mod" "$payload\docs" -Recurse # docs/MODS.md, "Switches and options"
 Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 style camera (MIT: the notice goes along)
 Copy-Item "$root\src\hal\gt4r\LICENSE" "$payload\docs\LICENSE-gt4-revisited.txt" # mods that add cars (MIT: the notice goes along)
 Copy-Item "$root\third_party\libchdr\NOTICE.txt" "$payload\docs\LICENSE-libchdr.txt" # CHD images (BSD: the notice goes along)

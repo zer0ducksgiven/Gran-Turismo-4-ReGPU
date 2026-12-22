@@ -72,6 +72,30 @@ vspec = false
 random_prizes = false
 random_tracks = false
 random_seed =
+# Rygar Edition: time of day and weather that change as you race, qualifying, penalties, payouts, a used car dealer and the
+# Circuit Experience (README.md). Off unless it is turned on here, on the launcher's Mods tab or on the game's Options screen.
+# rygar_off lists the features that are off, with commas between: weather, qualifying, start_types, penalties,
+# disqualification, payouts, beginner_wear, dealer, circuit
+rygar = false
+rygar_off =
+# its numbers, on the launcher's Mods tab too. Without a line each is as shown here:
+# seconds a penalty lasts (1-10), the impact in g that disqualifies (4-12), and what the top three are paid (1-3 times GT4's)
+#rygar_penalty_s = 5
+#rygar_dq_g = 6
+#rygar_payout = 1.5
+# how often it rains, snows or is foggy (0-2 times as often), how much of it is drawn (low, medium, high), and how bright
+# the night is (1-3)
+#rygar_weather_odds = 1
+#rygar_weather_quality = medium
+#rygar_night_light = 1
+# the hour (random, dawn, morning, noon, dusk, night) and weather (random, clear, clouds, rain, storm, snow, fog) of Arcade
+# mode's single races
+#rygar_arcade_time = random
+#rygar_arcade_sky = random
+# held for half a second, a trial of the Circuit Experience starts again: l3, r3, d-pad down or select, and
+# backspace, t, g, x, f or z on the keyboard
+#rygar_restart_button = l3
+#rygar_restart_key = backspace
 # ASM and TCS in GT Mode: original (each car's own settings), tcs (TCS only) or off
 driving_aids = original
 # GT4's own chase view follows the car's heading as loosely as GT3's did: the car turns further in front of the camera

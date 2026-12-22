@@ -167,5 +167,21 @@ class TestGT4AutoClient(unittest.TestCase):
         self.assertEqual(shifted[1]["speed"], 25.0)
 
 
+class TestNoConsole(unittest.TestCase):
+    """No console window opens with the game: Windows and Wine open one, over whatever the player is doing, for a console
+    program that nothing with a terminal started (the launcher, a test, a script)."""
+
+    def test_windowed_program(self):
+        try:
+            exe = gt4_auto.find_default_exe()
+        except Exception as e:
+            self.skipTest(f"no gt4pc.exe: {e}")
+        with open(exe, "rb") as f:
+            head = f.read(4096)
+        pe = int.from_bytes(head[0x3C:0x40], "little")
+        self.assertEqual(head[pe:pe + 4], b"PE\0\0")
+        self.assertEqual(int.from_bytes(head[pe + 24 + 68:pe + 24 + 70], "little"), 2, "2: a windowed program, 3: a console one")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

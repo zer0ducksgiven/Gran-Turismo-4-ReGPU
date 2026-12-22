@@ -1,6 +1,7 @@
 /* compiler: ee-gcc2.96-stl */
 extern "C" void gt4_dtor_func_00127F70(void *, int) __asm__("_func_00127F70");
 #include "grid_ext.h"
+#include "rygar.h"
 typedef int s32;
 typedef unsigned int u32;
 typedef long long s64;
@@ -130,6 +131,7 @@ extern "C" void func_00118EF0() {
  Hud *mode=hud;
  Course *course=func_003B7850(info);
  course->f0=gt4_career_laps(course->f0,SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
+ gt4_rygar_championship(resumed ? 2 : 1, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Rygar Edition's rules stay what they are for the whole series */
  CAR(course)->f345C=D_00622F4C->f3D0;
  void *mem=func_00575DC8(0x24140);
  Championship *initial=new(mem) Championship;
@@ -141,13 +143,14 @@ extern "C" void func_00118EF0() {
  VCALL(initial,0x2c0)
  func_00119918(hud,info,initial);
  func_00110D18(course);
+ gt4_rygar_qualify_reset(course); /* GT4 port */
  struct { Mat4 v; char pad[192]; } m__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
  Mat4 &m = m__gt4buf.v;
  int running=1;
  int flag=0;
  do {
  func_00119890(run);
- switch(mode->f0) {
+ switch(mode->f0==1&&gt4_rygar_qualify_due()?20:mode->f0) { /* GT4 port: Start runs Free Qualify first where Rygar Edition asks for it */
  case 1: {
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
@@ -164,6 +167,7 @@ extern "C" void func_00118EF0() {
  hud->f46C=1;hud->f480=1;break;
  }
  case 14: {
+ gt4_rygar_qualify_bspec(course); /* GT4 port */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);
@@ -185,14 +189,15 @@ extern "C" void func_00118EF0() {
  if(practice)RaceFreePractice__structor_0(practice);
  practice->u6C=course;
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
+ gt4_rygar_qualify_begin(course); /* GT4 port */
  VCALLI(practice,0x328,0)
  func_0010FA58(course,&guard.a,&guard.b);
- u32 value=func_0035E3F0(CAR(course)->f18);
+ int regrid=gt4_rygar_qualify_end(course); /* GT4 port: the player's lap isn't 0x157529ff, unless Rygar Edition asks */
  VCALLI(practice,8,2)
  Championship *next=new(run) Championship;
  next->u6C=course;
  run=next;
- if(value!=0x157529ff) {
+ if(regrid) {
  func_003EE808(info,course);
  func_00387EF0(run,0,1);VCALL(run,0x2c0)
  func_00119918(hud,info,run);
@@ -216,6 +221,7 @@ extern "C" void func_00118EF0() {
  func_003EE9F8(info,course);
  func_00387EF0(run,0,1);VCALL(run,0x2c0)
  func_00119918(hud,info,run);
+ gt4_rygar_qualify_reset(course); /* GT4 port */
  }
  hud->f46C=0;hud->f480=0;break;
  case 3:
@@ -247,6 +253,7 @@ extern "C" void func_00118EF0() {
  func_0044CB10();
  if(info) {VCALLI(info,8,3)}
  gt4_champ_slots = 6;
+ gt4_rygar_championship(0, 0); gt4_rygar_qualify_reset(0); /* GT4 port */
  {Stats *s=&D_00622F4C->f348;s->f70+=guard.a;}
  {Stats *s=&D_00622F4C->f348;s->f78+=guard.b;}
 }

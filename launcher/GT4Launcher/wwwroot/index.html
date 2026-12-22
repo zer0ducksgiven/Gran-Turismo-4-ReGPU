@@ -537,6 +537,9 @@
     <section class="panel">
       <div class="panel-head"><h2>Mods</h2><button class="ghost small" id="mods-guide" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md" data-tip="Opens the mod guide on GitHub: installing mods, making one, and packing it for others.">Mod guide</button><button class="primary small" id="mods-make" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md#making-a-mod" data-tip="Opens the guide on GitHub at making your own: getting the game's files, changing them, and packing a mod for others.">How to make mods</button></div>
       <p class="hint lead">Mods add cars, makers and rims (GT4 Revisited's mods work here), or change GT4's own files: cars, courses, sounds, menus. Your disc image is never touched. They work in GT4, not in Spec II.</p>
+      <div class="list-head">Built in</div>
+      <div class="list" id="built-in-list"></div>
+      <div class="list-head">Installed</div>
       <div class="list" id="mod-list"></div>
       <div class="warn-note" id="mods-loose" hidden></div>
       <div class="buttons-row">
@@ -820,6 +823,15 @@
     </div>
   </div>
 
+  <div class="modal" id="module-modal" hidden>
+    <div class="dialog module-dialog" role="dialog" aria-labelledby="module-name">
+      <div class="panel-head"><h2 id="module-name"></h2><button class="switch" id="module-on" role="switch" aria-label="On"></button><button class="ghost small close" id="module-close" aria-label="Close">✕</button></div>
+      <div class="module-top"><label class="field"><span>Preset</span><select id="module-preset"></select></label><button class="ghost small" id="module-tips" data-tip="The one-time tips in the game&#39;s menus come once more.">Reset tips</button><button class="ghost small" id="module-defaults">Restore defaults</button></div>
+      <p class="hint" id="module-off">Switch it on to choose its features.</p>
+      <div class="module-rows" id="module-rows"></div>
+    </div>
+  </div>
+
   <div class="modal" id="card-modal" hidden>
     <div class="dialog card-dialog">
       <div class="panel-head"><h2 id="card-modal-title">Card</h2><span class="badge-on" id="card-modal-active" hidden>Playing</span>
@@ -899,7 +911,9 @@
   <script src="mark.js"></script>
   <script src="host.js"></script>
   <script src="evo_features.js"></script>
+  <script src="module_features.js"></script>
   <script src="app.js"></script>
+  <script src="modules.js"></script>
   <script src="triple.js"></script>
   <script src="wheelmap.js"></script>
 </body>

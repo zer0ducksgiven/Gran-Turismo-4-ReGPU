@@ -12,6 +12,7 @@ extern "C" u8 *func_00359510(int);
 extern "C" float func_00369640(int,float,float,float) throw() __attribute__((const));
 extern "C" int func_003F4E40(char *);
 extern "C" int func_003F4EA0(char *);
+extern "C" int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* port: Rygar Edition's wet and white road (runtime/rygar_weather.c) */
 extern "C" int gt4port_phys_last; /* func_0034DB30 */
 extern "C" void func_00369888(char *p) {
  int i;
@@ -40,7 +41,7 @@ extern "C" void func_00369888(char *p) {
   if(((u8 *)part)[0x30]) *(float *)(w+0x90)=0.0f;
   else {
    *(float *)(w+0x8C)=*(float *)(part+0x10);
-   w[0x89]=func_003F4E40(part);
+   w[0x89]=gt4_rygar_weather_surface(p,i,func_003F4E40(part)); /* port */
    Table *t=&D_00620938;
    TableSub *sub=&t->sub;
    w[0x8A]=((u8 *)part)[0x32];

@@ -45,6 +45,10 @@ void func_004A7890(float,float,float);
 void func_004AA168(int);
 void func_004AB040(int);
 void gt4_wide_squeeze(float *); /* port: src/hal/ultrawide.cpp */
+void gt4_rygar_mirror_projection(void); /* port: Rygar Edition's night (runtime/rygar_scene.c) */
+void gt4_rygar_mirror_begin(void *,const float *);
+void gt4_rygar_scene_sky(int); void gt4_rygar_scene_course(int);
+void gt4_rygar_mirror_end(void);
 }
 extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  Buf b,aux;
@@ -77,11 +81,13 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
     does on a 16:9 one, in the same shape */
  gt4_wide_squeeze(&ratio);
  func_004A7890(ratio*scale,scale,1.0f);
+ gt4_rygar_mirror_projection(); /* port */
  func_00456918(1.0f);
  RaceEntryCar__update(0); func_004A7454(self, out, flag);
  func_004A7890(1.0f,1.0f,-1.0f);
  V *e18=(V *)(P(cam,0)+0x18);
  ((Act)e18->fn)(cam+e18->d,0.0f);
+ gt4_rygar_mirror_begin(self,(float *)(self+0xE2E0)); /* port */
  func_00397CE0(scene);
  func_00397DA0(scene+0xA90,1.0f);
  func_00397DF8(scene);
@@ -89,15 +95,18 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  func_004A3230(3);
  func_00396B80(course,P(course,0x60),-1,1.0f,1000.0f);
  func_004A3230(2);
+ gt4_rygar_scene_sky(1); /* port */
  ModelSet2__texLOD(1); ModelSet2__texLevel(1);
  if(flag && P(course,0x1C)) CourseData__render_course(course,P(course,0x1C),cam,I(P(course,0x80),0xF38));
  else CourseData__render_course(course,P(course,0xC),cam,I(P(course,0x80),0xF38));
  ModelSet2__texLOD(0);
+ gt4_rygar_scene_course(1); /* port */
  func_00397D48(scene);
  func_00342580(&b,F(scene,0x3C),1.0f);
  func_004A1638(5);
  V *er=(V *)(P(self,0x64)+0x380);
  ((Render)er->fn)(self+er->d,&aux,2,0,0.0f,-1);
+ gt4_rygar_mirror_end(); /* port */
  func_004AB040(5);func_004AB040(4);func_004AB040(6);
  int width=b.v[6];
  int height=func_001058A0(&b)-1;
