@@ -121,6 +121,7 @@ int game_4A0F68(int ch)
 
 /* 0x004AB930: start a GS -> EE readback over VIF1 from the descriptor at VIF1 TADR
  * { qwc, madr, last, ... } (BUSDIR, VIF1 STAT.FDR, CHCR direction to memory) */
+static unsigned g_readback[4]; /* the descriptor as it was at the start: the game may write its next picture over it before the end */
 static void Readback(unsigned char *st)
 {
     volatile unsigned *vif1 = (volatile unsigned *)0x10009000;
@@ -129,6 +130,7 @@ static void Readback(unsigned char *st)
     unsigned *d = (unsigned *)((tadr & 0x0FFFFFFF) | 0x20000000);
     tadr += 0x10;
     *(unsigned **)(st + 0x44) = d;
+    g_readback[0] = (unsigned)d, g_readback[1] = d[1], g_readback[2] = d[2], g_readback[3] = d[3];
     *(volatile unsigned *)0x10003C00 = 0x800000;
     *(volatile unsigned long long *)0x12001040 = 1;
     vif1[0x10 / 4] = d[1];
@@ -144,6 +146,8 @@ static void Readback(unsigned char *st)
 static void ReadbackDone(unsigned char *st)
 {
     unsigned *d = *(unsigned **)(st + 0x44);
+    if (g_readback[0] == (unsigned)d)
+        d = g_readback;
     volatile unsigned *vif1 = (volatile unsigned *)0x10009000, *gif = (volatile unsigned *)0x1000A000;
     if (d[2])
         ((void (*)(unsigned, unsigned))d[2])(d[1], d[3]);
