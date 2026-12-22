@@ -236,6 +236,18 @@ int gt4_auction_premium(const char *label, int retail)
     return (int)used_premium(n, retail, &gain);
 }
 
+/* the day a garage car came in, as its record keeps it (func_00435148: days since the game's first); idx < 0: the car you
+ * are in; -1 if there is none. The scripts' getDate is 0 for the car you are in */
+int gt4_garage_day(int idx)
+{
+    const char *garage = g_ul_game ? g_ul_game + 0x348 + 0xB8E8 : 0;
+    if (garage && idx < 0)
+        idx = *(const s32 *)(garage + 0x81C8);
+    if (!garage || idx < 0 || idx >= 1000 || !(*(const u32 *)(garage + 8 + idx * 0x20 + 8) & 1))
+        return -1;
+    return (int)(*(const u32 *)(garage + 8 + idx * 0x20 + 0x10) & 0xFFFFFF);
+}
+
 int gt4_credits_now(void)
 {
     int credits = g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;

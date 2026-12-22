@@ -65,6 +65,7 @@ const char *gt4_used_badge(const char *label, int rare);
 /* Z-tune's Auction (src/hal/auction.cpp): the newest made car's parts' worth on its price new, and your credits */
 int gt4_auction_premium(const char *label, int retail);
 int gt4_credits_now(void);
+int gt4_garage_day(int idx);
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);
 /* this week's sale in the showrooms: a car's price with it (src/game/runtime/vspec_car.c); for a script " (was 14,500)" or

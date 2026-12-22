@@ -5,6 +5,8 @@
 // give up sooner the nearer the price is to that, and at higher driver levels. Walk away after bidding and a rival has the
 // car for the week. The pages are in vspec_script.cpp (AuctionLayout, Auction); they ask here through "@synth" "au:...".
 //
+// You can sell the car you are in here too, once a week: the rivals bid against each other, up to a reserve you set or not.
+//
 // What the week's cars are, and which are sold or won, is kept in auction.ini beside the memory card's saves.
 #include "hal/auction.h"
 #include "hal/auction_sound.h"
@@ -37,6 +39,7 @@ int GT4_GAME_ABI gt4_vspec_car_for_sale(const char* label);       // a showroom 
 const char* GT4_GAME_ABI gt4_vspec_label_name(const char* label); // its name as the game prints it
 int GT4_GAME_ABI gt4_auction_premium(const char* label, int retail); // src/game/runtime/used_lots.c: the newest made car's parts
 int GT4_GAME_ABI gt4_credits_now(void);
+int GT4_GAME_ABI gt4_garage_day(int idx); // the day a garage car came in (below 0: the car you are in)
 }
 
 namespace
@@ -82,6 +85,15 @@ int g_rivalTick = -1, g_rivalBid = 0, g_rivalWho = 0;
 int g_tick = 0; // the closing bar's last tick
 std::mt19937 g_rng{ std::random_device{}() };
 
+// Your own car's sale: once a week, 5 % to the house, never a car won here (it goes for less here than a dealer pays for
+// it second-hand, but it was won for less still at a high driver level)
+Lot g_sale;               // start: the opening bid; ceiling: the most any rival can pay; price: the bid so far
+bool g_selling = false;   // the bid page is showing it
+int g_saleStage = 0;      // 0 not begun, 1 the rivals bid, 2 over
+int g_saleWeek = -1;      // the week of the card's last sale
+int g_saleReserve = 1, g_saleDealer = 0, g_saleDay = 0; // 0 none, 1 what a dealer pays, 2 half as much again
+std::vector<std::string> g_won; // "label day" of each car won here, the day the garage has it from
+
 std::vector<std::string> g_racePool, g_newPool;
 bool g_pools = false;
 
@@ -117,6 +129,10 @@ void Save()
             snprintf(b, sizeof b, "lot%d=%d %d ", i, g_lots[i].state == kWon ? int(kWon) : int(kSold), g_lots[i].price);
             t += b + g_lots[i].buyer + "\r\n";
         }
+    if (g_saleWeek >= 0)
+        t += "sale=" + std::to_string(g_saleWeek) + "\r\n";
+    for (const std::string& car : g_won)
+        t += "car=" + car + "\r\n";
     if (g_past.week >= 0) // the week before this one's, for the list of last week's sales
     {
         t += "past=" + std::to_string(g_past.week) + "\r\n";
@@ -252,6 +268,12 @@ void Load(int week)
     g_salt = salt ? salt : Fresh();
     g_week = week;
     g_current = -1;
+    g_saleWeek = -1;
+    if (const size_t at = text.find("\nsale="); at != std::string::npos)
+        g_saleWeek = atoi(text.c_str() + at + 6);
+    g_won.clear();
+    for (size_t at = text.find("\ncar="); at != std::string::npos; at = text.find("\ncar=", at + 1))
+        g_won.push_back(text.substr(at + 5, text.find_first_of("\r\n", at + 1) - at - 5));
     Stock(g_lots, week);
     g_past = Past();
     if (saved == week)
@@ -325,7 +347,7 @@ void Seat(Lot& l, int lot)
 bool Out(const Lot& l, int i)
 {
     const int price = g_busy && g_tick < 3 + 6 * i ? l.before : l.price;
-    return i > 0 && i != l.leader && price >= l.bidders[size_t(i)].limit;
+    return (i > 0 || &l == &g_sale) && i != l.leader && price >= l.bidders[size_t(i)].limit;
 }
 
 // whether a rival answers the bid just made, when, and with how much
@@ -358,6 +380,152 @@ void PlanRival(Lot& l)
     g_rivalTick = 8 + int(u(g_rng) * 34);
 }
 
+int Reserve() { return g_saleReserve == 0 ? 0 : g_saleReserve == 1 ? g_saleDealer : Round100(g_saleDealer * 1.5); }
+int SalePays() { return Round100(g_sale.price * 0.95); }
+
+// your car comes up: what GT4 pays for it is a quarter of its used value
+void SaleOpen(const std::string& label, int dealer, int day)
+{
+    g_sale = Lot();
+    g_sale.label = label;
+    g_sale.value = dealer * 4;
+    g_sale.start = g_sale.price = Round100(g_sale.value * 0.12);
+    g_sale.ceiling = Round100(g_sale.value * 0.5);
+    g_saleDealer = dealer, g_saleDay = day;
+    g_saleReserve = 1, g_saleStage = 0;
+    g_selling = true;
+    g_busy = false;
+}
+// Who bids: each to a limit of 15-50 % of the used value, most of them low. Your name draws a keener room, and a sixth from
+// level 15. Simulated, after the house's 5 %: 33 % of the value on average at level 1, 38 % at 30 (a dealer pays 25 %)
+void SaleSeat()
+{
+    g_sale.bidders.clear();
+    g_sale.leader = -1, g_sale.before = 0;
+    if (g_rivals == 0)
+        return;
+    const int level = Level();
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    const double skew = g_rivals == 2 ? 0.5 : 1.7 - 0.5 * (level - 1) / 29.0;
+    for (int i = 1; i <= (level >= 15 ? 6 : 5); i++)
+        g_sale.bidders.push_back({ Name(g_week, kCars, i), std::max(g_sale.start, Round100(g_sale.value * (0.15 + 0.35 * std::pow(u(g_rng), skew)))) });
+}
+// the next rival to bid, how much and when; none: the bar runs out
+void SalePlan()
+{
+    Lot& l = g_sale;
+    g_rivalTick = -1, g_rivalBid = 0;
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    int want = l.leader < 0 ? l.start : std::max(l.price + 100, Round100(l.price * (1.05 + 0.07 * u(g_rng))));
+    int most = 0;
+    for (int i = 0; i < int(l.bidders.size()); i++)
+        if (i != l.leader)
+            most = std::max(most, l.bidders[size_t(i)].limit);
+    if (most < want) // no one goes that far: the keenest one's last word, if it is more than the price
+        want = most;
+    if (want <= (l.leader < 0 ? 0 : l.price))
+        return;
+    std::vector<int> can;
+    for (int i = 0; i < int(l.bidders.size()); i++)
+        if (i != l.leader && l.bidders[size_t(i)].limit >= want)
+            can.push_back(i);
+    if (can.empty())
+        return;
+    g_rivalWho = can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(g_rng)];
+    g_rivalBid = want;
+    g_rivalTick = 4 + int(u(g_rng) * (8 + 26 * std::clamp(double(l.price) / l.ceiling, 0.0, 1.0)));
+}
+const char* SaleCommand(const std::string& verb, const std::string& arg, std::string& text)
+{
+    Lot& l = g_sale;
+    if (verb == "reserve") // the next of the three, before it begins
+    {
+        if (g_saleStage == 0)
+            g_saleReserve = (g_saleReserve + 1) % 3;
+    }
+    else if (verb == "stage")
+        text = std::to_string(g_saleStage);
+    else if (verb == "begin") // the week's sale is spent from here on, whatever happens: the car only goes once it is sold
+    {
+        if (g_saleStage != 0)
+            return "";
+        g_saleStage = 1;
+        g_saleWeek = g_week;
+        g_busy = true;
+        g_tick = 0;
+        SaleSeat();
+        SalePlan();
+        Save();
+        hal::AuctionSoundPlay(hal::kAuctionMurmur);
+        Log("auction: your %s is up from %s, reserve %s, a dealer pays %s, driver level %d", l.label.c_str(), Money(l.start).c_str(), Money(Reserve()).c_str(), Money(g_saleDealer).c_str(), Level());
+        text = "1";
+    }
+    else if (verb == "tick") // "1": a rival has bid, and the bar starts over
+    {
+        g_tick = atoi(arg.c_str());
+        if (g_saleStage == 1 && g_rivalBid && g_tick >= g_rivalTick)
+        {
+            l.before = l.price;
+            l.price = g_rivalBid;
+            l.leader = g_rivalWho;
+            l.bidders[size_t(l.leader)].bid = l.price;
+            l.bids++;
+            l.jumped = l.price >= Reserve() && (l.bids == 1 || l.before < Reserve()); // the reserve is met just now
+            g_tick = 0;
+            SalePlan();
+            if (l.bids % 3 == 1 || l.jumped)
+                hal::AuctionSoundPlay(l.jumped && Reserve() ? hal::kAuctionStir : hal::kAuctionMurmur);
+            text = "1";
+        }
+    }
+    else if (verb == "ended") // the bar has run out: what you receive, "" if it stays yours
+    {
+        if (g_saleStage != 1)
+            return "";
+        g_saleStage = 2;
+        g_busy = false;
+        if (l.leader >= 0 && l.price >= Reserve())
+        {
+            l.state = kSold;
+            l.buyer = l.bidders[size_t(l.leader)].name;
+            hal::AuctionSoundPlay(hal::kAuctionSold);
+            text = std::to_string(SalePays());
+        }
+        Log("auction: your %s %s at %s after %d bids%s", l.label.c_str(), text.empty() ? "stays yours" : "sold", Money(l.price).c_str(), l.bids, text.empty() ? "" : (", you receive " + Money(SalePays())).c_str());
+    }
+    else if (verb == "gone") // the garage has let it go
+        g_won.erase(std::remove(g_won.begin(), g_won.end(), l.label + " " + std::to_string(g_saleDay)), g_won.end()), Save();
+    else if (verb == "close")
+        g_selling = false, g_busy = false;
+    else if (verb == "retail")
+        text = g_saleStage == 0 || !Reserve() ? "Value " + Money(l.value) : "Reserve " + Money(Reserve()) + (l.leader >= 0 && l.price >= Reserve() ? ", met" : "");
+    else if (verb == "now")
+        text = Money(g_saleStage == 0 ? g_saleDealer : l.price);
+    else if (verb == "lead")
+        text = g_saleStage == 0 ? "A dealer pays" : l.state == kSold ? "Sold to " + l.buyer : g_saleStage == 2 ? std::string("Not sold") : l.leader < 0 ? "Opening bid" : l.bidders[size_t(l.leader)].name + "'s bid";
+    else if (verb == "nextbid")
+        text = "Start the sale";
+    else if (verb == "nextjump")
+        text = Reserve() ? "Reserve " + Money(Reserve()) : "No reserve";
+    else if (verb == "bar")
+    {
+        const int n = atoi(arg.c_str());
+        text = l.jumped && Reserve() && n < 25 ? "The reserve is met!" : l.leader < 0 ? "Who will start the bidding?" : n < kTicks * 2 / 5 ? "Any more bids?" : n < kTicks * 3 / 4 ? "Going once..." : "Going twice...";
+    }
+    else if (verb == "result")
+        text = l.state == kSold ? "You receive " + Money(SalePays()) + "." : l.leader < 0 ? "No bids. The car stays yours." : "Reserve not met. It stays yours.";
+    else if (verb == "bidder" || verb == "amount" || verb == "stands")
+    {
+        const int n = atoi(arg.c_str());
+        if (n >= 0 && n < int(l.bidders.size()))
+        {
+            const Lot::Bidder& b = l.bidders[size_t(n)];
+            text = verb == "bidder" ? b.name : verb == "stands" ? (n == l.leader ? "lead" : Out(l, n) ? "out" : "in") : b.bid ? Money(b.bid).substr(4) : "";
+        }
+    }
+    return text.c_str();
+}
+
 bool g_afterWin = false; // a car won, GetCarRoot showing it
 }
 
@@ -384,6 +552,7 @@ const char* hal::AuctionCommand(const char* what)
     if (verb == "week") // the page's first question: the week, getElapsedWeek(100000)
     {
         g_view = false;
+        g_selling = false;
         Load(atoi(arg.c_str()));
         hal::AuctionSoundPrepare();
         return "";
@@ -404,6 +573,37 @@ const char* hal::AuctionCommand(const char* what)
     }
     if (verb == "reputation")
         return (text = Reputation()).c_str();
+    if (verb == "selling")
+        return g_selling ? "1" : "";
+    if (verb == "bought") // "label place": a car won here is in the garage
+    {
+        const size_t a = arg.find(' ');
+        if (a == std::string::npos)
+            return "";
+        g_won.push_back(arg.substr(0, a + 1) + std::to_string(gt4_garage_day(atoi(arg.c_str() + a))));
+        if (g_won.size() > 1000)
+            g_won.erase(g_won.begin());
+        Save();
+        return "";
+    }
+    if (verb == "sell") // "label dealer's price": your car for sale, or why not
+    {
+        const size_t a = arg.find(' ');
+        if (a == std::string::npos)
+            return "You have no car to sell.";
+        const int dealer = atoi(arg.c_str() + a), day = gt4_garage_day(-1);
+        const std::string label = arg.substr(0, a);
+        if (dealer <= 0)
+            return "No one buys this car.";
+        if (std::find(g_won.begin(), g_won.end(), label + " " + std::to_string(day)) != g_won.end())
+            return "Cars won here can't be sold here.";
+        if (g_saleWeek == g_week)
+            return "One sale a week. Come back next week.";
+        SaleOpen(label, dealer, day);
+        return "";
+    }
+    if (g_selling && verb != "open" && verb != "label" && verb != "seed" && verb != "made" && verb != "race" && verb != "state" && verb != "name" && verb != "listprice" && verb != "buyer" && verb != "worth")
+        return SaleCommand(verb, arg, text);
     Lot* l = verb == "open" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
         ? At(arg)
         : g_current >= 0 ? &g_lots[g_current] : nullptr;
