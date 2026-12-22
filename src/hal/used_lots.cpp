@@ -163,6 +163,65 @@ extern "C" int GT4_GAME_ABI gt4_used_rare(const char* label)
     return label && g_rare.count(label);
 }
 extern "C" unsigned GT4_GAME_ABI gt4_used_salt(void) { return hal::UsedLotsSalt(); }
+// The clipboard's lines in their order (tools/parts_sheet.py prints their names), and a part's grade as GT4's shop calls it
+static std::map<std::string, std::string> g_sheet;
+static int SheetLine(int kind)
+{
+    static const int kLines[16][3] = { { 13, 14, 28 }, { 15 }, { 16 }, { 18 }, { 19 }, { 20 }, { 21 }, { 22 }, { 3 }, { 1 }, { 2 }, { 24 }, { 11 }, { 23 }, { 8 }, { 6 } };
+    for (int i = 0; i < 16; i++)
+        if (std::find(kLines[i], kLines[i] + 3, kind) != kLines[i] + 3)
+            return i;
+    return -1;
+}
+static std::string SheetGrade(int kind, int grade)
+{
+    const auto of = [&](std::initializer_list<const char*> names) { return std::string(grade >= 1 && size_t(grade) <= names.size() ? names.begin()[grade - 1] : "Fitted"); };
+    switch (kind)
+    {
+    case 13: return "Stage " + std::to_string(grade);
+    case 14: return "Turbo stage " + std::to_string(grade);
+    case 28: return "Supercharger";
+    case 19: return of({ "Sports", "Racing" });
+    case 20: case 22: return of({ "Sports", "Semi-racing", "Racing" });
+    case 21: return of({ "Sports", "Twin-plate", "Triple-plate" });
+    case 3: return of({ "Sports", "Semi-racing", "Full custom", "Original" });
+    case 1: return "Racing";
+    case 24: return of({ "1-way", "1.5-way", "2-way", "Full custom", "AYC" });
+    case 11: return of({ "Close", "Super-close", "Full custom" });
+    case 23: return "Carbon";
+    case 8: return "Stage " + std::to_string(grade);
+    case 6: return "Reinforced";
+    case 15: case 16: return "Done";
+    default: return "Fitted";
+    }
+}
+static void FillSheet(const int* kinds, int count, const std::string& unit, int power0, int power1, int kg0, int kg1)
+{
+    std::lock_guard guard(g_lock);
+    g_sheet.clear();
+    for (int i = 0; kinds && i < count && i < 20; i++)
+        if (const int line = SheetLine(kinds[i] >> 8); line >= 0)
+            g_sheet[std::to_string(line)] = SheetGrade(kinds[i] >> 8, kinds[i] & 0xFF);
+    static const bool full = getenv("GT4_PARTS_TEST") != nullptr; // every line written, with its longest words
+    if (full)
+        for (const int k : { 14 << 8 | 3, 15 << 8 | 1, 16 << 8 | 1, 18 << 8 | 1, 19 << 8 | 2, 20 << 8 | 2, 21 << 8 | 3, 22 << 8 | 2, 3 << 8 | 3, 1 << 8 | 1, 2 << 8 | 1, 24 << 8 | 4, 11 << 8 | 2, 23 << 8 | 1, 8 << 8 | 3, 6 << 8 | 1 })
+            g_sheet[std::to_string(SheetLine(k >> 8))] = SheetGrade(k >> 8, k & 0xFF);
+    const auto row = [](const std::string& key, int was, int now, const std::string& u) {
+        if (was <= 0)
+            return;
+        g_sheet[key + "0"] = std::to_string(was) + " " + u, g_sheet[key + "1"] = std::to_string(now) + " " + u;
+        g_sheet[key + "d"] = now == was ? "None" : (now > was ? "+" : "") + std::to_string(now - was) + " " + u;
+    };
+    row("p", power0, power1, unit), row("w", kg0, kg1, "kg");
+}
+const char* hal::UsedLotsSheet(const std::string& what)
+{
+    static std::string text;
+    std::lock_guard guard(g_lock);
+    const auto it = g_sheet.find(what);
+    return (text = it == g_sheet.end() ? "" : it->second).c_str();
+}
+
 // A lot's car's Parts window: its power and weight as it left the factory and now, then its parts, by kind and grade,
 // one a line ("Stock: 53 HP, 740 kg\nTuned: 61 HP, 740 kg (+8 HP)\n\nRacing Exhaust\nSports Suspension")
 extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int count, const char* unit, int power0, int power1, int kg0, int kg1)
@@ -170,6 +229,7 @@ extern "C" const char* GT4_GAME_ABI gt4_used_parts_text(const int* kinds, int co
     static const char* const kGrade[] = { "", "Sports", "Semi-racing", "Racing" };
     static const char* const kClutch[] = { "", "Single-plate", "Twin-plate", "Triple-plate" };
     static const char* const kStage[] = { "", "Stage 1", "Stage 2", "Stage 3", "Stage 4" };
+    FillSheet(kinds, count, unit ? unit : "", power0, power1, kg0, kg1);
     std::string t;
     for (int i = 0; kinds && i < count && i < 20; i++)
     {

@@ -383,8 +383,10 @@ class TestRandomLots(Page):
         s.press("cross", settle=1.0)
         s.look(0.4)
         s.screenshot("parts")
-        self.assertIn("Tuned:", " ".join(t["words"] for t in s.ui()["words"]))
-        s.press("triangle", settle=0.8)
+        ticked = [n for n in range(16) if " ".join(s.words(f"line{n}")).strip()]  # the clipboard with its parts
+        self.assertTrue(ticked)
+        s.press("triangle", settle=0.8)  # puts it away, and stays on the car's page
+        s.wait_page("BuyCarRoot")
         s.move_focus_to("Buy")
         self.buy()
         s.wait_page("UsedCarRoot", timeout=30)
@@ -394,7 +396,7 @@ class TestRandomLots(Page):
         kept = int(re.search(r"with (\d+) parts", s.logged("used lots: bought into")[-1])[1])
         built = int(re.search(r"with its (\d+) parts", s.logged("used lots: garage slot")[-1])[1])
         self.assertEqual(kept, built)
-        self.assertGreater(kept, 0)
+        self.assertEqual(kept, len(ticked))
 
 
 class TestRandomLots2(TestRandomLots):
