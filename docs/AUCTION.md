@@ -32,8 +32,10 @@ ModelFace it turns under the cursor as the others do.
 - Opening bid: 30-50 % of the value (fixed per car and week).
 - Your bid: the opening bid first, then 5 % over the price (rounded to hundreds), never above 90 % of the value.
 - A rival's bid: 5-10 % over yours, never above 97 % of that 90 % ceiling, so you can always top it.
-- How likely a rival answers: 80 % at the opening, falling to none at the ceiling ((1 - q)^1.3, q how far the price
-  is from opening bid to ceiling), and 1.5 % less a driver level (level 30: about 56 % of that).
+- How likely a rival answers: 92 % at the opening, falling to none at the ceiling (1 - q^2, q how far the price is from
+  opening bid to ceiling), times your driver level's weight, like a reputation: all of it at level 1, down evenly to
+  45 % of it at level 30. Simulated (you always bid again): a car goes for 64 % of its value on average at level 1,
+  54 % at level 10, 47 % at 20, 44 % at 30; the first bid wins 8, 24, 42 and 58 times in 100.
 
 ## Pages
 

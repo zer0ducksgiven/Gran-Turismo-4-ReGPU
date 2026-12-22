@@ -254,8 +254,11 @@ void PlanRival(Lot& l)
     if (g_rivals == 0 || l.price >= most)
         return;
     const double q = std::clamp(double(l.price - l.start) / std::max(1, l.ceiling - l.start), 0.0, 1.0);
+    // your driver level is your name in the room: nobody at level 1, and the more it counts for the fewer dare to answer
     const int level = std::clamp(atoi(hal::XpCommand("level")), 1, 30);
-    const double p = g_rivals == 2 ? 0.95 * (1.0 - q * q * q) : 0.80 * std::pow(1.0 - q, 1.3) * (1.0 - 0.015 * (level - 1));
+    const double name = (level - 1) / 29.0;
+    const double p = g_rivals == 2 ? 0.95 * (1.0 - q * q * q) : 0.92 * (1.0 - q * q) * (1.0 - 0.55 * name);
+    Log("auction: driver level %d, a rival answers %.0f times in 100 at this price", level, p * 100);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     if (u(g_rng) >= p)
         return;
