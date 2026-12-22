@@ -24,6 +24,7 @@ std::mutex g_mutex;
 void (*g_music)(int16_t*, uint32_t);
 void (*g_movieAudio)(int16_t*, uint32_t);
 void (*g_shotsPull)(int16_t*, uint32_t);
+void (*g_pagePull)(int16_t*, uint32_t);
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -813,9 +814,11 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
-    static std::vector<int16_t> music, movie, shots;
+    static std::vector<int16_t> music, movie, shots, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
+    if (g_pagePull)
+        page.resize(size_t(frames) * 2), g_pagePull(page.data(), frames);
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
@@ -834,6 +837,9 @@ void Mix(int16_t* out, uint32_t frames)
                 const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
                 dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
             }
+        if (g_pagePull) // (with their own room in them)
+            for (uint32_t f = 0; f < n; f++)
+                dryL[1][f] += page[(base + f) * 2], dryR[1][f] += page[(base + f) * 2 + 1];
         for (uint32_t f = 0; f < n; f++)
         {
             const uint32_t idx = base + f;
@@ -896,6 +902,11 @@ void hal::spu2::SetShots(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
     g_shotsPull = pull;
+}
+void hal::spu2::SetPageSounds(void (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_pagePull = pull;
 }
 void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
 {

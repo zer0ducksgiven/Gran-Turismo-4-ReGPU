@@ -31,6 +31,9 @@ ModelFace it turns under the cursor as the others do.
 - Value: the car's price new, plus what its parts add as a tuned used car's premium does (on the price new).
 - Opening bid: 30-50 % of the value (fixed per car and week).
 - Your bid: the opening bid first, then 5 % over the price (rounded to hundreds), never above 90 % of the value.
+- A jump bid: 15 % over the price (or over the opening bid), up to the same 90 %. A rival is then a quarter less likely to
+  answer. Simulated: about the same price in the end as plain bids (62 for 64 % at level 1, dearer at high levels: 51 for
+  44 % at 30), in half the bids. Not offered when it would be no more than the plain bid.
 - A rival's bid: 5-10 % over yours, never above 97 % of that 90 % ceiling, so you can always top it.
 - How likely a rival answers: 92 % at the opening, falling to none at the ceiling (1 - q^2, q how far the price is from
   opening bid to ceiling), times your driver level's weight, like a reputation: all of it at level 1, down evenly to
@@ -43,17 +46,20 @@ The list is drawn as the used car lots' list (UsedCarRoot.gpb), the bid page as 
 
 **The list (AuctionMenu).** One title line, as the lots have, and six rows: paint chip, name, mileage and power, price,
 "Race car" / "Tuned" under the price in the orange the lots write a low mileage in, and a stamp once the week's sale is
-over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so in the title line. Behind them a gavel in
+over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so in the title line. The button at the top right
+(GT4's own) changes to last week's sales and back: the same rows with each car's value, what it went for and to whom. The
+ones you took part in are as they went; the others went to one of their bidders for 45-80 % of the value (fixed per car). Behind them a gavel in
 inlaid lines, where the lots have their decade.
 
 **The bid page (AuctionBid).** The car on the turntable, its logo at the top right; at the top left the price, whose it
 is (opening, yours, a rival's by name), the value and the mileage; one line of words and GT4's own progress
-bar under the car, the bar only while a bid is closing; Bid (a bidder's paddle, with the amount) and Walk away (an open
+bar under the car, the bar only while a bid is closing; Bid (a bidder's paddle, with the amount), Jump (piles of coins, likewise) and Walk away (an open
 door). The pictures are rendered by tools/auction_icons.py to sit beside the showroom's key and clipboard.
 
 **The bidders.** With your first bid a clipboard slides in from the left (GT4's own MMoveActor): you and five made-up
 names, the same for a car all week. Tick: still in; highlighter: has the highest bid; red cross and struck out: the
-price has passed their limit. Limits are drawn when the car is opened; one bidder always lasts as long as any rival
+price has passed their limit. Under them your reputation, from your driver
+level: Newcomer, Regular (5), Respected (10), Renowned (15), Formidable (20), Legend (30). Limits are drawn when the car is opened; one bidder always lasts as long as any rival
 would, so the names show how the bidding stands and don't change the odds. With the rivals off (debug) only you are on it.
 
 - Bid: refused with a reason if you can't pay, already lead, or your garage is full. Then the bar runs five seconds
@@ -66,9 +72,17 @@ would, so the names show how the bidding stands and don't change the odds. With 
 - Walk away (or Back) after bidding asks first, then the car is a rival's for the week. Before any bid, leaving costs
   nothing.
 
+## Sounds
+
+`src/hal/auction_sound.cpp`, made at the first visit (0.3 s, on a thread of its own), none recorded: a murmur of twenty
+voices that say nothing, swelling with each bid (more for a jump) and dying away over some seconds; and the gavel, two
+knocks in a hall, when a car is won or you leave it to a rival. At the game's effects volume. `GT4_AUCTION_WAV=file`
+writes both (48 kHz stereo, no header).
+
 ## The card's file
 
-`auction.ini` beside the saves: the card's number, the week, and each car sold or bought this week with its price. A
+`auction.ini` beside the saves: the card's number, the week, and each car sold or bought this week with its price
+and its buyer, and the same of the week before (`past`, `was0`...). A
 bid still running when the game stops counts as walked away. Delete it for another mix.
 
 ## Debug panel (F8)

@@ -200,6 +200,29 @@ def door():
     return finish(render(scene, turn(9, -14, 0), colour, 1.58, np.array([-0.22, -0.03])))
 
 
+def coins():
+    """three piles of gold coins, one taller than the next: more money on the table (the jump bid)"""
+    r, h = 0.47, 0.135
+    rng = np.random.default_rng(3)
+    piles = [((-0.42, -0.28), 9), ((0.50, -0.16), 6), ((0.12, 0.62), 3)]
+    at = [(x + rng.uniform(-0.035, 0.035), -0.80 + h * (k + 0.5), z + rng.uniform(-0.035, 0.035)) for (x, z), n in piles for k in range(n)]
+
+    def scene(p):
+        best = np.full(len(p), 9.0)
+        for x, y, z in at:
+            q = p - np.array([x, y, z])
+            d = np.hypot(q[:, 0], q[:, 2])
+            coin = plate(d - r, q[:, 1], h / 2, 0.028)
+            best = np.minimum(best, np.maximum(coin, -plate(d - r * 0.80, q[:, 1] - h / 2, 0.016, 0.008)))  # (its raised rim)
+        return best, np.zeros(len(p), int)
+
+    def colour(p, m):
+        base = np.empty((len(p), 3))
+        base[:] = (0.96, 0.74, 0.30)
+        return base, np.full(len(p), 0.52), np.full(len(p), 60.0)
+    return finish(render(scene, turn(27, 0, 0), colour, 1.22, np.array([0.02, -0.10])))
+
+
 def emblem():
     """a gavel over its block, inlaid with even lines from its outline inwards"""
     S = 1024
@@ -276,9 +299,10 @@ def sheet():
     d.text(u(86, 35.5), "BIDDERS", font=head, fill=(38, 38, 44, 255), anchor="mm")
     d.line(u(17, 44, 155, 44), fill=(38, 38, 44, 255), width=round(0.9 * K))
     for i in range(6):
-        y = 48 + 20 * i
-        d.line(u(17, y + 19, 155, y + 19), fill=(150, 172, 200, 255), width=round(0.6 * K))
-        d.rectangle(u(18, y + 4.5, 28, y + 14.5), outline=(60, 60, 68, 255), width=round(0.9 * K))
+        y = 46 + 18 * i
+        d.line(u(17, y + 17.6, 155, y + 17.6), fill=(150, 172, 200, 255), width=round(0.6 * K))
+        d.rectangle(u(18, y + 3.5, 28, y + 13.5), outline=(60, 60, 68, 255), width=round(0.9 * K))
+    d.text(u(17, 164), "Your reputation", font=ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", round(7.6 * K)), fill=(38, 38, 44, 255), anchor="lm")
     # the clip: a sprung steel plate over the paper's top, its rolled edge and rivets
     clip = layer(lambda d: (d.rounded_rectangle(u(56, 11, 116, 25), 3 * K, fill=255), d.rounded_rectangle(u(68, 3, 104, 18), 6 * K, fill=255)))
     clip = ImageChops.subtract(clip, layer(lambda d: d.rounded_rectangle(u(79, 6, 93, 11), 2.5 * K, fill=255)))
@@ -324,7 +348,7 @@ def cross():
 def main():
     text = "#pragma once\n// The Auction's pictures (assets/auction_*.png, by tools/auction_icons.py): PNG bytes\n"
     with ProcessPoolExecutor(6) as pool:
-        pictures = [(name, pool.submit(draw)) for name, draw in (("auction_bid", paddle), ("auction_leave", door), ("auction_emblem", emblem), ("auction_sheet", sheet), ("auction_tick", tick), ("auction_cross", cross))]
+        pictures = [(name, pool.submit(draw)) for name, draw in (("auction_bid", paddle), ("auction_leave", door), ("auction_jump", coins), ("auction_emblem", emblem), ("auction_sheet", sheet), ("auction_tick", tick), ("auction_cross", cross))]
         pictures = [(name, made.result()) for name, made in pictures]
     for name, img in pictures:
         path = ROOT / "assets" / (name + ".png")

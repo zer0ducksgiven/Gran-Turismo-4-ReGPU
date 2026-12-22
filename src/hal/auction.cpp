@@ -7,6 +7,7 @@
 //
 // What the week's cars are, and which are sold or won, is kept in auction.ini beside the memory card's saves.
 #include "hal/auction.h"
+#include "hal/auction_sound.h"
 
 #include <windows.h>
 
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <random>
@@ -60,13 +62,17 @@ struct Lot
     struct Bidder { std::string name; int limit = 0, bid = 0; }; // the most they pay, their last bid
     std::vector<Bidder> bidders; // the sheet's rows, you first
     int leader = -1, before = 0; // whose bid it is; the price before the bid now running
+    bool jumped = false;         // your bid now running is a jump
+    std::string buyer;           // the rival who has it, once sold to one
 };
 
 std::mutex g_lock;
 std::filesystem::path g_path;
 uint32_t g_salt = 0;
 int g_week = -1;
-Lot g_lots[kCars];
+Lot g_lots[kCars], g_last[kCars]; // this week's cars, and last week's with what became of them
+bool g_view = false;             // the list shows last week's
+struct Past { int week = -1, state[kCars]{}, price[kCars]{}; std::string buyer[kCars]; } g_past; // the week before in the card's file
 int g_current = -1;
 int g_rivals = 1;
 int g_focus = 0;     // the list's row to come back to
@@ -108,9 +114,19 @@ void Save()
         if (g_lots[i].state != kOpen)
         {
             // a bid still running when the game stops counts as walked away
-            snprintf(b, sizeof b, "lot%d=%d %d\r\n", i, g_lots[i].state == kWon ? int(kWon) : int(kSold), g_lots[i].price);
-            t += b;
+            snprintf(b, sizeof b, "lot%d=%d %d ", i, g_lots[i].state == kWon ? int(kWon) : int(kSold), g_lots[i].price);
+            t += b + g_lots[i].buyer + "\r\n";
         }
+    if (g_past.week >= 0) // the week before this one's, for the list of last week's sales
+    {
+        t += "past=" + std::to_string(g_past.week) + "\r\n";
+        for (int i = 0; i < kCars; i++)
+            if (g_past.state[i] == kWon || g_past.state[i] == kSold)
+            {
+                snprintf(b, sizeof b, "was%d=%d %d ", i, g_past.state[i], g_past.price[i]);
+                t += b + g_past.buyer[i] + "\r\n";
+            }
+    }
     if (!hal::IniWrite(g_path, t.c_str(), CREATE_ALWAYS))
         Log("auction: %s not written (error %lu)", g_path.string().c_str(), GetLastError());
 }
@@ -152,8 +168,15 @@ void Pools()
     Log("auction: %zu race cars and %zu newer road cars may come up (%zu prize cars left out)", g_racePool.size(), g_newPool.size(), prizes.size());
 }
 
-// the week's cars, the same for this card and week each time
-void Stock()
+// the i'th rival (1 to kOthers) for a car: the same ones all week, all different (every seventh name from a place of the car's own)
+std::string Name(int week, int lot, int i)
+{
+    const int names = int(std::size(kNames));
+    return kNames[(int(hal::UsedLotsHash(g_salt ^ 0x51D3u, uint32_t(week), uint32_t(lot)) % uint32_t(names)) + 7 * i) % names];
+}
+
+// a week's cars, the same for this card and week each time
+void Stock(Lot* lots, int week)
 {
     Pools();
     std::set<std::string> taken;
@@ -165,16 +188,51 @@ void Stock()
         l.race = race;
         for (uint32_t k = 0; !pool.empty() && k < 64; k++)
         {
-            const std::string& c = pool[hal::UsedLotsHash(g_salt, uint32_t(g_week) * 8 + uint32_t(i), k) % pool.size()];
+            const std::string& c = pool[hal::UsedLotsHash(g_salt, uint32_t(week) * 8 + uint32_t(i), k) % pool.size()];
             if (taken.insert(c).second)
             {
                 l.label = c;
                 break;
             }
         }
-        l.seed = int(hal::UsedLotsHash(g_salt ^ 0xA5C7u, uint32_t(g_week), uint32_t(i)) & 0x3FFFFFFF) | 1;
-        g_lots[i] = l;
+        l.seed = int(hal::UsedLotsHash(g_salt ^ 0xA5C7u, uint32_t(week), uint32_t(i)) & 0x3FFFFFFF) | 1;
+        lots[i] = l;
     }
+}
+
+// last week's: those you left alone went to a rival (for how much, once the page has made the car: "made")
+void StockLast()
+{
+    for (Lot& l : g_last)
+        l = Lot();
+    if (g_week < 1)
+        return;
+    Stock(g_last, g_week - 1);
+    for (int i = 0; i < kCars; i++)
+    {
+        const bool known = g_past.week == g_week - 1 && (g_past.state[i] == kWon || g_past.state[i] == kSold);
+        g_last[i].state = known ? g_past.state[i] : int(kSold);
+        g_last[i].price = known ? g_past.price[i] : 0;
+        g_last[i].buyer = known ? g_past.buyer[i] : std::string();
+        if (g_last[i].buyer.empty())
+            g_last[i].buyer = Name(g_week - 1, i, 1 + int(hal::UsedLotsHash(g_salt ^ 0x77E1u, uint32_t(g_week - 1), uint32_t(i)) % kOthers));
+    }
+}
+// "\nlot3=2 45000 R. Falk" of the card's file
+bool Line(const std::string& text, const std::string& key, int& state, int& price, std::string& buyer)
+{
+    const size_t at = text.find("\n" + key + "=");
+    if (at == std::string::npos)
+        return false;
+    const std::string line = text.substr(at + key.size() + 2, text.find_first_of("\r\n", at + 1) - at - key.size() - 2);
+    char* p = nullptr;
+    state = int(strtol(line.c_str(), &p, 10)) == kWon ? kWon : kSold;
+    price = int(strtol(p, &p, 10));
+    buyer.clear();
+    for (const char* name : kNames) // (only a name of ours)
+        if (*p && !strcmp(p + 1, name))
+            buyer = name;
+    return true;
 }
 
 // the card's auction for this week (under g_lock)
@@ -194,15 +252,26 @@ void Load(int week)
     g_salt = salt ? salt : Fresh();
     g_week = week;
     g_current = -1;
-    Stock();
+    Stock(g_lots, week);
+    g_past = Past();
     if (saved == week)
+    {
         for (int i = 0; i < kCars; i++)
-            if (const size_t at = text.find("\nlot" + std::to_string(i) + "="); at != std::string::npos)
-            {
-                char* p = nullptr;
-                g_lots[i].state = int(strtol(text.c_str() + at + 6, &p, 10)) == kWon ? kWon : kSold;
-                g_lots[i].price = p ? atoi(p) : 0;
-            }
+            Line(text, "lot" + std::to_string(i), g_lots[i].state, g_lots[i].price, g_lots[i].buyer);
+        if (const size_t at = text.find("\npast="); at != std::string::npos)
+        {
+            g_past.week = atoi(text.c_str() + at + 6);
+            for (int i = 0; i < kCars; i++)
+                Line(text, "was" + std::to_string(i), g_past.state[i], g_past.price[i], g_past.buyer[i]);
+        }
+    }
+    else if (saved >= 0) // a new week: what was this week's is the past
+    {
+        g_past.week = saved;
+        for (int i = 0; i < kCars; i++)
+            Line(text, "lot" + std::to_string(i), g_past.state[i], g_past.price[i], g_past.buyer[i]);
+    }
+    StockLast();
     if (!salt || saved != week)
         Save();
     std::string list;
@@ -214,12 +283,26 @@ void Load(int week)
 Lot* At(const std::string& i)
 {
     const int n = atoi(i.c_str());
-    return n >= 0 && n < kCars && g_week >= 0 ? &g_lots[n] : nullptr;
+    return n >= 0 && n < kCars && g_week >= 0 ? (g_view ? &g_last[n] : &g_lots[n]) : nullptr;
 }
 
 int Step(int price) { return std::max(100, Round100(price * 0.05)); }
 int RivalMost(const Lot& l) { return std::max(l.start, int(l.ceiling * 0.97 / 100) * 100); }
 int NextBid(const Lot& l) { return l.bids ? std::min(l.price + Step(l.price), l.ceiling) : l.start; }
+// a jump: 15 % over the price (or over the opening bid); fewer rivals dare to answer it. 0: no room left for one
+int JumpBid(const Lot& l)
+{
+    const int price = l.bids ? l.price : l.start, bid = std::min(price + std::max(100, Round100(price * 0.15)), l.ceiling);
+    return bid > NextBid(l) ? bid : 0;
+}
+constexpr double kJumpScare = 0.75;
+
+int Level() { return std::clamp(atoi(hal::XpCommand("level")), 1, 30); }
+const char* Reputation() // your driver level as the room sees it
+{
+    const int level = Level();
+    return level >= 30 ? "Legend" : level >= 20 ? "Formidable" : level >= 15 ? "Renowned" : level >= 10 ? "Respected" : level >= 5 ? "Regular" : "Newcomer";
+}
 
 // who bids on this car: the same names each time it is opened, each with a limit of their own; the last one goes on for as
 // long as any rival would, so the names only show how the bidding stands and don't change its odds
@@ -230,13 +313,12 @@ void Seat(Lot& l, int lot)
     if (g_rivals == 0)
         return;
     std::uniform_real_distribution<double> u(0.2, 0.95); // (squared below: most give up early)
-    const int most = RivalMost(l), names = int(std::size(kNames));
-    const int first = int(hal::UsedLotsHash(g_salt ^ 0x51D3u, uint32_t(g_week), uint32_t(lot)) % uint32_t(names)); // every seventh name from there: all different
+    const int most = RivalMost(l);
     const int last = std::uniform_int_distribution<int>(1, kOthers)(g_rng);
     for (int i = 1; i <= kOthers; i++)
     {
         const double q = u(g_rng);
-        l.bidders.push_back({ kNames[(first + 7 * i) % names], i == last ? most : l.start + int((most - l.start) * q * q) });
+        l.bidders.push_back({ Name(g_week, lot, i), i == last ? most : l.start + int((most - l.start) * q * q) });
     }
 }
 // those who are past their limit cross themselves off one after another while the bar runs
@@ -255,9 +337,9 @@ void PlanRival(Lot& l)
         return;
     const double q = std::clamp(double(l.price - l.start) / std::max(1, l.ceiling - l.start), 0.0, 1.0);
     // your driver level is your name in the room: nobody at level 1, and the more it counts for the fewer dare to answer
-    const int level = std::clamp(atoi(hal::XpCommand("level")), 1, 30);
+    const int level = Level();
     const double name = (level - 1) / 29.0;
-    const double p = g_rivals == 2 ? 0.95 * (1.0 - q * q * q) : 0.92 * (1.0 - q * q) * (1.0 - 0.55 * name);
+    const double p = (g_rivals == 2 ? 0.95 * (1.0 - q * q * q) : 0.92 * (1.0 - q * q) * (1.0 - 0.55 * name)) * (l.jumped ? kJumpScare : 1.0);
     Log("auction: driver level %d, a rival answers %.0f times in 100 at this price", level, p * 100);
     std::uniform_real_distribution<double> u(0.0, 1.0);
     if (u(g_rng) >= p)
@@ -277,7 +359,6 @@ void PlanRival(Lot& l)
 }
 
 bool g_afterWin = false; // a car won, GetCarRoot showing it
-int Percent(const Lot& l) { return l.value > 0 ? std::clamp(int(100 - (long long)l.price * 100 / l.value), 0, 99) : 0; }
 }
 
 const char* hal::AuctionCommand(const char* what)
@@ -302,7 +383,9 @@ const char* hal::AuctionCommand(const char* what)
     }
     if (verb == "week") // the page's first question: the week, getElapsedWeek(100000)
     {
+        g_view = false;
         Load(atoi(arg.c_str()));
+        hal::AuctionSoundPrepare();
         return "";
     }
     if (g_week < 0)
@@ -313,7 +396,15 @@ const char* hal::AuctionCommand(const char* what)
         return (text = std::to_string(std::max(0, g_current))).c_str();
     if (verb == "busy")
         return g_busy ? "1" : "";
-    Lot* l = verb == "open" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice"
+    if (verb == "view") // the list: "last" or "this" week's; answers "1" while it is last week's
+    {
+        if (!arg.empty())
+            g_view = arg == "last";
+        return g_view ? "1" : "";
+    }
+    if (verb == "reputation")
+        return (text = Reputation()).c_str();
+    Lot* l = verb == "open" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
         ? At(arg)
         : g_current >= 0 ? &g_lots[g_current] : nullptr;
     if (!l || l->label.empty())
@@ -337,6 +428,8 @@ const char* hal::AuctionCommand(const char* what)
             l->ceiling = Round100(l->value * 0.9);
             if (l->state == kOpen)
                 l->price = l->start;
+            if (g_view && l->state == kSold && l->price <= 0) // no one saw it go: 45-80 % of the value
+                l->price = std::clamp(Round100(double(l->value) * (450 + int(h / 201 % 351)) / 1000.0), l->start, l->ceiling);
             Log("auction: %s worth %s (retail %s), bids from %s, rivals stop by %s", l->label.c_str(), Money(l->value).c_str(), Money(retail).c_str(),
                 Money(l->start).c_str(), Money(l->ceiling).c_str());
         }
@@ -345,6 +438,10 @@ const char* hal::AuctionCommand(const char* what)
         text = l->state == kBidding ? "1" : "";
     else if (verb == "state")
         text = l->state == kSold ? "sold" : l->state == kWon ? "won" : "";
+    else if (verb == "buyer")
+        text = l->state == kWon ? "Sold to you" : "Sold to " + l->buyer;
+    else if (verb == "worth")
+        text = "Value " + Money(l->value);
     else if (verb == "listprice")
         text = Money(l->state == kSold || l->state == kWon ? l->price : l->start); // the opening bid, or what it went for (a stamp says which)
     else if (verb == "open") // the bid page opens on this car
@@ -361,32 +458,28 @@ const char* hal::AuctionCommand(const char* what)
         text = Money(l->price);
     else if (verb == "lead")
         text = l->state == kWon ? "Sold to you" : l->state == kSold ? "Sold to a rival" : !l->bids ? "Opening bid" : l->youLead ? std::string("Your bid") : l->bidders[size_t(l->leader)].name + "'s bid";
-    else if (verb == "save")
-        text = l->value ? "You save " + std::to_string(Percent(*l)) + " per cent" : ""; // (no % sign: the game reads its texts as formats)
-    else if (verb == "next")
-        text = l->state == kOpen || l->state == kBidding ? std::to_string(NextBid(*l)) : "";
     else if (verb == "nextbid")
         text = (l->state == kOpen || l->state == kBidding) && !l->youLead ? "Bid " + Money(NextBid(*l)) : "";
-    else if (verb == "credits")
-        text = "Your credits " + Money(gt4_credits_now());
-    else if (verb == "after") // what you would have left after your next bid
-        text = (l->state == kOpen || l->state == kBidding) && !l->youLead && (long long)gt4_credits_now() >= NextBid(*l)
-            ? "After this bid " + Money((long long)gt4_credits_now() - NextBid(*l)) : "";
-    else if (verb == "can") // "" when you may bid, else why not
+    else if (verb == "nextjump")
+        text = (l->state == kOpen || l->state == kBidding) && !l->youLead && JumpBid(*l) ? "Jump " + Money(JumpBid(*l)) : "";
+    else if (verb == "can") // "" when you may bid ("can|jump": jump), else why not
     {
         if (l->state == kSold || l->state == kWon)
             text = l->state == kSold ? "A rival has bought this car." : "You have bought this car.";
         else if (l->youLead)
             text = "You have the highest bid.";
-        else if (gt4_credits_now() < NextBid(*l))
-            text = "You need " + Money(NextBid(*l)) + " to bid.";
+        else if (const int bid = arg == "jump" ? JumpBid(*l) : NextBid(*l); !bid)
+            text = "The price is too near the top for a jump.";
+        else if (gt4_credits_now() < bid)
+            text = "You need " + Money(bid) + " to bid.";
     }
-    else if (verb == "bid") // you bid; the closing bar starts
+    else if (verb == "bid") // you bid ("bid|jump": jump); the closing bar starts
     {
         if (l->state == kSold || l->state == kWon || l->youLead)
             return "";
+        l->jumped = arg == "jump" && JumpBid(*l);
         l->before = l->price;
-        l->price = NextBid(*l);
+        l->price = l->jumped ? JumpBid(*l) : NextBid(*l);
         l->bids++;
         l->youLead = true;
         l->state = kBidding;
@@ -396,7 +489,8 @@ const char* hal::AuctionCommand(const char* what)
         g_busy = true;
         g_tick = 0;
         Save();
-        Log("auction: you bid %s on %s%s", Money(l->price).c_str(), l->label.c_str(),
+        hal::AuctionSoundPlay(l->jumped ? hal::kAuctionStir : hal::kAuctionMurmur);
+        Log("auction: you %s %s on %s%s", l->jumped ? "jump to" : "bid", Money(l->price).c_str(), l->label.c_str(),
             g_rivalBid ? (", " + l->bidders[size_t(g_rivalWho)].name + " will answer " + Money(g_rivalBid)).c_str() : ", no rival answers");
         text = std::to_string(l->price);
     }
@@ -412,6 +506,9 @@ const char* hal::AuctionCommand(const char* what)
             l->bidders[size_t(g_rivalWho)].bid = l->price;
             g_rivalTick = -1, g_rivalBid = 0;
             g_busy = false;
+            l->buyer = l->bidders[size_t(g_rivalWho)].name; // (it is theirs if the game stops here)
+            Save();
+            hal::AuctionSoundPlay(hal::kAuctionMurmur);
             text = Money(l->price);
         }
     }
@@ -423,6 +520,7 @@ const char* hal::AuctionCommand(const char* what)
             l->state = kWon;
             g_afterWin = true;
             Save();
+            hal::AuctionSoundPlay(hal::kAuctionSold);
             Log("auction: %s won for %s", l->label.c_str(), Money(l->price).c_str());
             text = std::to_string(l->price);
         }
@@ -433,7 +531,9 @@ const char* hal::AuctionCommand(const char* what)
         {
             l->state = kSold;
             l->youLead = false;
+            l->buyer = l->leader > 0 ? l->bidders[size_t(l->leader)].name : Name(g_week, g_current, 1);
             Save();
+            hal::AuctionSoundPlay(hal::kAuctionSold);
             Log("auction: walked away from %s, a rival has it for %s", l->label.c_str(), Money(l->price).c_str());
         }
         g_busy = false;
@@ -466,7 +566,9 @@ void hal::AuctionReroll()
     }
     g_salt = Fresh();
     g_current = -1;
-    Stock();
+    g_past = Past();
+    Stock(g_lots, g_week);
+    StockLast();
     Save();
     Log("auction: another mix for week %d (debug panel), the card's number is now %08X", g_week, g_salt);
 }

@@ -4261,7 +4261,7 @@ const char kAuctionCarFace[] = "image_path string {\"image/gtmode/car/env_akasak
     "l2_enable digit {1}\nl2_pos [4] {\ndigit {-1}\ndigit {0}\ndigit {0}\ndigit {0}\n}\nl2_amb RGBA {0 0 0 255}\nl2_dif RGBA {216 216 216 255}\nl2_spe RGBA {198 198 198 255}\n";
 // its own pictures (tools/auction_icons.py): the Bid and Walk away buttons in the showroom's pack, the list's gavel in
 // the used car lots' (AuctionMenu is drawn with UsedCarRoot's pack))
-const char kAuctionBidPicture[] = "image/gtmode/dealer/auction_bid.png", kAuctionLeavePicture[] = "image/gtmode/dealer/auction_leave.png",
+const char kAuctionBidPicture[] = "image/gtmode/dealer/auction_bid.png", kAuctionLeavePicture[] = "image/gtmode/dealer/auction_leave.png", kAuctionJumpPicture[] = "image/gtmode/dealer/auction_jump.png",
     kAuctionSheet[] = "image/gtmode/dealer/auction_sheet.png", kAuctionTick[] = "image/gtmode/dealer/auction_tick.png", kAuctionCross[] = "image/gtmode/dealer/auction_cross.png",
     kAuctionEmblem[] = "image/gtmode/usedcar/auction.png", kUsedLotPack[] = "projects/gtmode/US/UsedCarRoot.gpb";
 const char* const kAuctionBarPictures[2] = { "image/memcard/save_top_bar_1.png", "image/memcard/save_top_bar_2.png" };
@@ -4285,7 +4285,8 @@ bool AuctionLayout(std::string& t)
     list.push_back(m::ColorFace("ColorFace", m::Rect(0, 0, 640, 47), { "72 123 160 255", "72 123 160 12", "72 123 160 0", "72 123 160 101" }));
     list.push_back(m::ColorFace("ColorFace2", m::Rect(0, 47, 320, 40), { "121 121 127 25", "20 20 20 127", "20 20 20 127", "121 121 127 25" }));
     list.push_back(m::ColorFace("ColorFace1", m::Rect(320, 47, 320, 40), { "20 20 20 127", "121 121 127 25", "121 121 127 25", "20 20 20 127" }));
-    list.push_back(Node("TextFace", Box("Title", "22 47 596 40", "font string {\"hb_24\"}\nalign digit {3}\nscale_x digit {1.2}\nscale_y digit {1.2}\nshadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n")));
+    list.push_back(Node("TextFace", Box("Title", "22 47 440 40", "font string {\"hb_24\"}\nalign digit {3}\nscale_x digit {1.2}\nscale_y digit {1.2}\nshadow digit {1.2}\nshadow_color RGBA {0 0 0 178}\n")));
+    list.push_back(m::Button("Week", "Last week", "Change between this week's cars and last week's sales.", 478, 51, 124));
     for (int i = 0; i < 6; i++)
     {
         const auto grey = [&](const char* name, int x, int w) {
@@ -4298,7 +4299,7 @@ bool AuctionLayout(std::string& t)
             grey("Spec", 64, 170), grey("Spec2", 236, 170),
             Node("TextFace", Box("Price", "366 4 161 24", "text_color RGBA {0 0 0 255}\nfont string {\"hb_24\"}\nalign digit {5}\nscale_x digit {0.9}\nscale_y digit {0.9}\n")),
             // what is special about it, in the orange the lots write a low mileage in
-            Node("TextFace", Box("Tag", "406 30 121 16", "text_color RGBA {182 82 0 255}\nfont string {\"hm_16\"}\nalign digit {5}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")),
+            Node("TextFace", Box("Tag", "346 30 181 16", "text_color RGBA {182 82 0 255}\nfont string {\"hm_16\"}\nalign digit {5}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")),
             stamp("Sold", "SOLD", "230 134 0"), stamp("Won", "YOURS", "60 170 60") };
         list.push_back(Node("Composite", Box(("Car" + std::to_string(i + 1)).c_str(), "46 " + std::to_string(100 + 56 * i) + " 536 52",
             "can_focus digit {1}\ncursor_align digit {4}\ntooltip digit {1}\ntooltip_key string {\"Bid on this car.\"}\n" + Children(row))));
@@ -4343,14 +4344,16 @@ bool AuctionLayout(std::string& t)
             return Node("TextFace", Box(name, box, "skew vector {-6 0}\ntext_color RGBA {28 40 104 255}\nfont string {\"hm_16\"}\nalign digit {" + std::to_string(align) + "}\nscale_x digit {0.68}\nscale_y digit {0.78}\n"));
         };
         const auto mark = [](const char* name, const char* picture, const char* colour) {
-            return g_auctionIcons ? Node("ImageFace", Box(name, "1 1 16 16", std::string("visible digit {0}\nimage_path string {\"") + picture + "\"}\n"))
-                                  : Node("ColorFace", Box(name, "3 5 9 9", std::string("visible digit {0}\ncolor [1] {\nRGBA {") + colour + " 255}\n}\n"));
+            return g_auctionIcons ? Node("ImageFace", Box(name, "1 0 16 16", std::string("visible digit {0}\nimage_path string {\"") + picture + "\"}\n"))
+                                  : Node("ColorFace", Box(name, "3 4 9 9", std::string("visible digit {0}\ncolor [1] {\nRGBA {") + colour + " 255}\n}\n"));
         };
-        Lines row{ Node("ColorFace", Box("lead", "14 2 126 16", "visible digit {0}\ncolor [1] {\nRGBA {255 226 60 150}\n}\n")),
-            mark("tick", kAuctionTick, "24 52 150"), mark("cross", kAuctionCross, "190 30 28"), ink("name", "18 1 72 18", 3), ink("bid", "88 1 50 18", 5),
-            Node("ColorFace", Box("strike", "16 9.5 70 1.4", "visible digit {0}\ncolor [1] {\nRGBA {190 30 28 220}\n}\n")) };
-        sheet.push_back(Node("Composite", Box(("row" + std::to_string(i)).c_str(), "16 " + std::to_string(48 + 20 * i) + " 140 20", "visible digit {0}\n" + Children(row))));
+        Lines row{ Node("ColorFace", Box("lead", "14 1 126 15", "visible digit {0}\ncolor [1] {\nRGBA {255 226 60 150}\n}\n")),
+            mark("tick", kAuctionTick, "24 52 150"), mark("cross", kAuctionCross, "190 30 28"), ink("name", "18 0 72 18", 3), ink("bid", "88 0 50 18", 5),
+            Node("ColorFace", Box("strike", "16 8.5 70 1.4", "visible digit {0}\ncolor [1] {\nRGBA {190 30 28 220}\n}\n")) };
+        sheet.push_back(Node("Composite", Box(("row" + std::to_string(i)).c_str(), "16 " + std::to_string(46 + 18 * i) + " 140 18", "visible digit {0}\n" + Children(row))));
     }
+    // your driver level, as the room sees it ("Your reputation" is printed on the sheet)
+    sheet.push_back(Node("TextFace", Box("rep", "84 155 70 18", "skew vector {-6 0}\ntext_color RGBA {28 40 104 255}\nfont string {\"hm_16\"}\nalign digit {5}\nscale_x digit {0.72}\nscale_y digit {0.8}\n")));
     bid.push_back(Node("Composite", Box("Sheet", "8 136 176 188", "visible digit {0}\n" + Children(sheet))));
     const auto round = [&](const char* name, const char* word, const char* picture, int x, const char* tip) {
         Lines parts{ plain("label", -40, 54, 140, 28, 4, "200 200 200 255", 1.0) };
@@ -4359,8 +4362,9 @@ bool AuctionLayout(std::string& t)
             parts.insert(parts.begin(), Node("ImageFace", Box("bg", "-4 -8 68 64", std::string("cursor_align digit {3}\nimage_path string {\"") + picture + "\"}\n")));
         return Node("Composite", Box(name, std::to_string(x) + " 354 60 52", std::string("can_focus digit {1}\ntooltip digit {1}\ntooltip_key string {\"") + tip + "\"}\n" + Children(parts)));
     };
-    bid.push_back(round("Bid", "Bid", g_auctionIcons ? kAuctionBidPicture : nullptr, 210, "Bid on the car. A rival may answer before the bar runs out."));
-    bid.push_back(round("Leave", "Walk away", g_auctionIcons ? kAuctionLeavePicture : nullptr, 370, "Back to the cars. If you have bid, a rival has this car for the week."));
+    bid.push_back(round("Bid", "Bid", g_auctionIcons ? kAuctionBidPicture : nullptr, 130, "Bid on the car. A rival may answer before the bar runs out."));
+    bid.push_back(round("Jump", "Jump bid", g_auctionIcons ? kAuctionJumpPicture : nullptr, 290, "Bid well over the price. Fewer rivals will dare to answer."));
+    bid.push_back(round("Leave", "Walk away", g_auctionIcons ? kAuctionLeavePicture : nullptr, 450, "Back to the cars. If you have bid, a rival has this car for the week."));
     const std::string bidPage = "RootWindow {\nname string {\"AuctionBid\"}\nhas_script digit {1}\n" +
         Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(bid)) }) + "bgm string {\"MAP\"}\n}\n";
 
@@ -4386,10 +4390,9 @@ bool Auction(std::string& d)
 {
     const Lines list{
         FunctionText("onInitialize", { "context" }, R"(
-            main::menu::MUtility::GetFormatString("@synth", "au:week|" + main::game.calendar.getElapsedWeek(100000).toString());
             enterPage(context, AuctionMenu, "Auction", 1);
-            Pane::Title.text = "Race cars and late models go to the highest bidder.";
-            Pane::Title.adjustScale();
+            main::menu::MUtility::GetFormatString("@synth", "au:week|" + main::game.calendar.getElapsedWeek(100000).toString());
+            main::menu::MUtility::GetFormatString("@synth", "au:view|this");
             vspecRows(context);
             n = main::menu::MUtility::GetFormatString("@synth", "au:focus");
             AuctionMenu.setFocus(Pane["Car" + n]);
@@ -4399,11 +4402,28 @@ bool Auction(std::string& d)
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
+            if (main::menu::MUtility::GetFormatString("@synth", "au:view") != "") {
+                main::menu::MUtility::GetFormatString("@synth", "au:view|this");
+                vspecRows(context);
+                return 2;
+            }
             TopRoot["onStart"](context);
             start_page(context, TopRoot);
             return 2;
         )"),
         FunctionText("vspecRows", { "context" }, R"(
+            past = main::menu::MUtility::GetFormatString("@synth", "au:view");
+            if (past != "") {
+                Pane::Title.text = "Last week's sales";
+                Pane::Week["label"].text = "This week";
+                tip = "Sold last week.";
+            } else {
+                Pane::Title.text = "This week's race cars and late models";
+                Pane::Week["label"].text = "Last week";
+                tip = "Bid on this car.";
+            }
+            Pane::Title.adjustScale();
+            shown = 0;
             i = 0;
             while (i < 6) {
                 n = i + 1;
@@ -4414,6 +4434,8 @@ bool Auction(std::string& d)
                     row.visible = 0;
                 } else {
                     row.visible = 1;
+                    row.tooltip_key = tip;
+                    shown = 1;
                     cg = main::menu::MCarGarage(label);
                     cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, -1);
                     cg.updateCurrentStatus();
@@ -4433,19 +4455,40 @@ bool Auction(std::string& d)
                     if (tuned != "") {
                         if (tag == "") { tag = "Tuned"; } else { tag = tag + ", tuned"; }
                     }
+                    if (past != "") {
+                        tag = main::menu::MUtility::GetFormatString("@synth", "au:buyer|" + s);
+                        row["Spec"].text = main::menu::MUtility::GetFormatString("@synth", "au:worth|" + s);
+                        row["Spec"].adjustScale();
+                        row["Spec2"].text = "";
+                    }
                     row["Tag"].text = tag;
                     st = main::menu::MUtility::GetFormatString("@synth", "au:state|" + s);
                     row["Sold"].visible = 0;
                     row["Won"].visible = 0;
-                    if (st == "sold") { row["Sold"].visible = 1; }
-                    if (st == "won") { row["Won"].visible = 1; }
+                    if (past == "") {
+                        if (st == "sold") { row["Sold"].visible = 1; }
+                        if (st == "won") { row["Won"].visible = 1; }
+                    }
                 }
                 i = i + 1;
             }
+            if (shown == 0) { Pane::Title.text = "No cars were sold last week."; }
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
+            past = main::menu::MUtility::GetFormatString("@synth", "au:view");
+            if (name == "Week") {
+                main::sound.play("ok");
+                if (past == "") { to = "last"; } else { to = "this"; }
+                main::menu::MUtility::GetFormatString("@synth", "au:view|" + to);
+                vspecRows(context);
+                return 2;
+            }
             if (name.substr(0, 3) != "Car") { return 0; }
+            if (past != "") {
+                main::sound.play("disable");
+                return 2;
+            }
             n = name.substr(3).toInt() - 1;
             st = main::menu::MUtility::GetFormatString("@synth", "au:state|" + n.toString());
             if (st == "sold") {
@@ -4490,6 +4533,7 @@ bool Auction(std::string& d)
             Pane::Right::closing.visible = 0;
             Pane::Right::barword.text = "";
             Pane::Sheet.visible = 0;
+            Pane::Sheet::rep.text = main::menu::MUtility::GetFormatString("@synth", "au:reputation");
             Pane::Sheet.x = 8.0;
             Pane::Sheet.actor = main::menu::MMoveActor(Pane::Sheet, 0.0 - 220.0, Pane::Sheet.y);
             Pane::Sheet.actor.ratio = 0.12;
@@ -4549,6 +4593,10 @@ bool Auction(std::string& d)
             if (b == "") { b = "Bid"; }
             Pane::Bid["label"].text = b;
             Pane::Bid["label"].adjustScale();
+            b = main::menu::MUtility::GetFormatString("@synth", "au:nextjump");
+            if (b == "") { b = "Jump bid"; }
+            Pane::Jump["label"].text = b;
+            Pane::Jump["label"].adjustScale();
         )"),
         // (a press while the bar runs comes in after it: once the car is won, the new car page is on its way and takes the
         // money, so nothing may open another page over it)
@@ -4616,9 +4664,12 @@ bool Auction(std::string& d)
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
             if (name == "Leave") { return vspecLeave(context); }
-            if (name != "Bid") { return 0; }
+            how = "none";
+            if (name == "Bid") { how = ""; }
+            if (name == "Jump") { how = "|jump"; }
+            if (how == "none") { return 0; }
             if (main::menu::MUtility::GetFormatString("@synth", "au:busy") != "") { return 2; }
-            why = main::menu::MUtility::GetFormatString("@synth", "au:can");
+            why = main::menu::MUtility::GetFormatString("@synth", "au:can" + how);
             if (why == "") {
                 if (main::game.garage.isFull()) { why = "Your garage is full."; }
             }
@@ -4628,7 +4679,7 @@ bool Auction(std::string& d)
                 return 2;
             }
             main::sound.play("ok");
-            main::menu::MUtility::GetFormatString("@synth", "au:bid");
+            main::menu::MUtility::GetFormatString("@synth", "au:bid" + how);
             vspecShow(context);
             Pane::Sheet.visible = 1;
             Pane::Sheet.actor.out = 0;
@@ -5330,13 +5381,15 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
                 const mods::Image image = mods::ReadImage(png, size);
                 put(showroom, { name, mods::MakePicture(image, image.w, image.h, 256) });
             };
+            more(kAuctionJumpPicture, kAuctionJumpPng, sizeof kAuctionJumpPng);
             more(kAuctionSheet, kAuctionSheetPng, sizeof kAuctionSheetPng);
             more(kAuctionTick, kAuctionTickPng, sizeof kAuctionTickPng);
             more(kAuctionCross, kAuctionCrossPng, sizeof kAuctionCrossPng);
             g_auctionIcons = true;
         }
         size_t bars = 0;
-        for (const Picture& p : Unpack(read(kGetCarPack)))
+        const std::vector<Picture> got = Unpack(read(kGetCarPack));
+        for (const Picture& p : got)
             if (p.name == kAuctionBarPictures[0] || p.name == kAuctionBarPictures[1])
                 put(showroom, p), bars++;
         g_auctionBar = g_auctionIcons && bars == 2;
@@ -5344,6 +5397,9 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         const mods::Image emblem = mods::ReadImage(kAuctionEmblemPng, sizeof kAuctionEmblemPng);
         if (!lot.empty() && !emblem.empty())
         {
+            for (const Picture& p : got) // the list's button (GT4's own)
+                if (p.name.compare(0, 20, "image/DesignWork/bt_") == 0)
+                    put(lot, p);
             put(lot, { kAuctionEmblem, mods::MakePicture(emblem, emblem.w, emblem.h, 256) });
             files.push_back({ kUsedLotPack, Pack(lot) });
             g_auctionEmblem = true;

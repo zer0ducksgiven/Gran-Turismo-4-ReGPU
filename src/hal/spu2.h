@@ -53,6 +53,7 @@ void SetMusic(void (*pull)(int16_t* out, uint32_t frames));
 void SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames));
 // Sound effects of the port's own: in with the game's, at its volume and through its reverb
 void SetShots(void (*pull)(int16_t* out, uint32_t frames));
+void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
 inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)
