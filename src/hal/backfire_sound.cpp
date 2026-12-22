@@ -6,6 +6,11 @@
 // five bands, each with its level and its own time to die, the high ones first. The levels and times go by measurements of real
 // ones (rotary and turbo six: even from 300 Hz to 12 kHz as it starts, 10 dB down after about 0.13 s). Then a thump for the
 // big engines, the pipe's ring, and the ground's echo.
+#define NOMINMAX
+#include <windows.h>
+#undef near
+#undef far
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -288,14 +293,18 @@ void hal::BackfireSoundPrepare()
             g_ready = true;
             spu2::SetShots(Pull);
             Log("backfire: sounds made, %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-            if (const char* path = getenv("GT4_BACKFIRE_WAV")) // a test: every sound, one after another
-                if (FILE* f = fopen(path, "wb"))
-                {
-                    for (const auto& kind : g_takes)
-                        for (const auto& t : kind)
-                            fwrite(t.dry.data(), 2, t.dry.size(), f), fwrite(t.echo.data(), 2, t.echo.size(), f);
-                    fclose(f);
-                }
+            char path[MAX_PATH]; // a test: every sound, one after another
+            const DWORD len = GetEnvironmentVariableA("GT4_BACKFIRE_WAV", path, sizeof path);
+            const HANDLE f = len && len < sizeof path ? CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr) : INVALID_HANDLE_VALUE;
+            if (f != INVALID_HANDLE_VALUE)
+            {
+                DWORD done;
+                for (const auto& kind : g_takes)
+                    for (const auto& t : kind)
+                        for (const auto* part : { &t.dry, &t.echo })
+                            WriteFile(f, part->data(), DWORD(part->size() * 2), &done, nullptr);
+                CloseHandle(f);
+            }
         }).detach();
     });
 }
@@ -306,7 +315,9 @@ int hal::BackfireSoundMode()
     int m = g_mode;
     if (m < 0)
     {
-        const char* e = getenv("GT4_BACKFIRE_SOUND");
+        char text[8];
+        const DWORD n = GetEnvironmentVariableA("GT4_BACKFIRE_SOUND", text, sizeof text);
+        const char* e = n && n < sizeof text ? text : nullptr;
         g_mode = m = e ? std::clamp(atoi(e), 0, 2) : hal::VspecFeature("backfire_sounds") ? 2 : 0;
     }
     return m;
