@@ -3735,6 +3735,19 @@ bool Champ(std::string& d)
                 CourseEntryRoot::VspecR2.visible = 0;
             }
         )") ||
+        // the course the page opens on (a round's own, or the last one picked) gets the focus, but the row of courses still had its
+        // place at the first: right went to the second course, and left off the row, onto Normal/Reverse, where the game crashed
+        !InsertText(now, "openCB", "hasRidingCar", 0, { { "context", 0 } }, R"(
+            it = CourseEntryRoot.getFocusedWidget();
+            row = CourseEntryRoot::CourseList::SelectBox;
+            if (it != nil) {
+                i = 0;
+                while (i < row.countChild()) {
+                    if (row.getChild(i).name == it.name) { if (row.index != i) { row.index = i; } }
+                    i = i + 1;
+                }
+            }
+        )") ||
         !InsertText(now, "onCancel", "set_last_focus|init_mode", 0, { { "context", 0 } }, R"(
             if (main::game.menuRef(1) == "ChampRound") {
                 if (menu_mode == 0) {

@@ -27,7 +27,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
   - Body: weight reduction, body rigidity. (No wings: GT4 has no wing part to fit.)
 - Never tyres (event rules), and no maintenance-only "upgrades".
 - Only parts the car can really take: GT4's own parts tables decide what each car can have.
-- **Premium:** the car's price plus about 20% of each fitted part's shop price.
+- **Premium:** a share of the car's own price by what the parts do for it: half its power gain in percent plus 3% a part, at most 90% (30% until a user balance pass the same day), and never more than a fifth of the parts' shop price, so a tuned car is always a better deal than fitting the parts yourself. (Until 2026-12-21 it was a fifth of the parts' price, which made cheap cars with a big turbo cost more than they were worth.)
 - **Shown before buying:** an orange **TUNED** badge in the car's row of the list (a red **RARE** one for rare cars), and a **Parts** button by Purchase and Description on the car's page, which opens GT4's own message window with the car's power and weight, stock and tuned, then its parts, one a line.
 
 ## How it works
@@ -35,7 +35,7 @@ Agreed with the user 2026-12-21. Z-tune only (feature `random_lots`): plain GT4 
 - **The card's number:** `usedcars.ini` beside the card's saves (`hal::CardRoot()`, hidden from the game), made on the first visit (`src/hal/used_lots.cpp`). Delete it for another mix.
 - **Stock:** the week's list file (`usedcar/US_used%04d.adc`) is rewritten as it loads (`RandomUsedCars` in `src/hal/vspec_script.cpp`). Each lot's pool is every car its 100 disc lists name (plus Z-tune's extra older cars); a weighted draw by the card's number and the true week (past the 100th, `gt4_used_week`) favours cheaper cars. The dearest tenth of each pool are Rare. The car count and the colour lists stay, so the save's "sold" marks still line up.
 - **Each car:** `MCarGarage::makeUsed` is overridden (`src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp`): a paint and mileage from the card's number, 1 in 7 a hard life (high mileage and wear), then the parts, then a price swing of up to 6 %. What it did is noted by model and odometer (`src/game/runtime/used_lots.c`).
-- **Price:** `func_00441128` (getUsedPrice, used by the list, the page and the purchase) adds the swing and 20 % of the parts, rounded to hundreds.
+- **Price:** `func_00441128` (getUsedPrice, used by the list, the page and the purchase) adds the swing and the premium (`used_premium` in `src/game/runtime/used_lots.c`), rounded to hundreds; the log has a line for each tuned car's price.
 - **Buying:** the garage keeps a record of model, paint and mileage only, and builds the car from it when you first get in. `MGarage::addUsedCar` hands the parts to the card's `usedcars.ini` (`[bought]`, by garage slot and model), and `func_00435568` (the build) fits them and clears the line. So "No" to "Get in this car now?" and a restart still keep them. From then on the car is kept whole, like one tuned at a shop.
 - **Tags and parts list:** script patches show each row's RARE and TUNED badges (`UsedTagsLayout`, `UsedLotTags`, by `"@usedrare"` and `"@usedtuned"`) and a Parts button to the showroom (`UsedPartsLayout`, `UsedLotParts`): set_car_desc shows it for a tuned car, with `"@usedparts"` as its text, and moves Purchase and Description over so the three stay centred; it opens the same window as Description. Its picture, a chrome spanner on a cog, is drawn by `tools/parts_icon.py` (`assets/parts_icon.png`, `src/hal/parts_icon.h`) and put in the showrooms' pack. Stock power is the list's (the catalogue's, which parts don't change); tuned power is that times the gain the parts give the car as it is (`updateCurrentStatus` before and after fitting, worn engine and all); weight is the car's before and after.
 - **Old saves:** sold marks are kept by place, so in the week a save switches over, a mark may sit on a different car than the one bought. Only that week.
@@ -70,7 +70,7 @@ takes them the next time a page reads the credits or a lot its week (`gt4_debug_
 - Two saves show different stock in the same week. One save shows the same stock after a reload.
 - Week roll-over changes the stock.
 - Rare and Tuned tags show. The parts list matches what the garage shows after buying.
-- Price = base +/- swing, minus mileage, plus 20% of parts.
+- Price = base +/- swing, minus mileage, plus the premium.
 - A bought tuned car races with its parts. A tyre rule event still refuses or accepts it on its tyres alone.
 - Z-tune off: GT4's own lots.
 - Race check.

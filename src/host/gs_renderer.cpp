@@ -2324,7 +2324,7 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
         bt.SrcBlend = src;
         bt.DestBlend = dst;
         bt.BlendOp = op;
-        bt.SrcBlendAlpha = D3D12_BLEND_ONE;
+        bt.SrcBlendAlpha = blend & 0x800 ? D3D12_BLEND_ZERO : D3D12_BLEND_ONE; // (0x800: 0 written, the reflections' first pass)
         bt.DestBlendAlpha = D3D12_BLEND_ZERO;
         bt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
     }
@@ -6123,6 +6123,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.Operation() != operation || (darkens && p.composite != p0.composite))
                     break;
+                // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
+                // height, and again. Each step reads what the one before drew.
+                if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
+                    break;
                 if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
                                   p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
                     p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
@@ -6479,8 +6483,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
-                for (int failing = 0; failing < 2; failing++)
+                // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
+                // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
+                // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
+                // whole square and the edges of mirrors shone twice.
+                static const bool onceOn = !getenv("GT4_REFLECT_ONCE") || atoi(getenv("GT4_REFLECT_ONCE"));
+                const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
+                                  uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
+                for (int step = 0; step < 3; step++)
                 {
+                    const bool alphaPass = step == 2;
+                    const int failing = step == 1;
+                    if (alphaPass && !once)
+                        continue;
                     bool zw = zwrite, colour = true;
                     if (!failing && atst == 0)
                         continue;
@@ -6501,6 +6516,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     for (int c = 0; colour && c < 4; c++)
                         if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && noAlpha))
                             mask |= 1u << c;
+                    if (alphaPass)
+                        mask = 8;
                     // a flat rectangle over everything: a clear (below)
                     if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7)))
                     {
@@ -6547,7 +6564,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             continue;
                         zw = false; // (its depths are written)
                     }
-                    const unsigned eq = blend && colour ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) : 0;
+                    const unsigned eq = blend && colour && !alphaPass ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) | (once ? 0x800 : 0) : 0;
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
@@ -6555,6 +6572,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
+                    const unsigned scanMask = (p0.regBits >> 4) & 3;
+                    if (scanMask >= 2)
+                        psoKinds = 0;
                     // (LEAN: a target over the screen, one sample a pixel; GT4_LEAN=0: not, 2: every other second)
                     static const int leanMode = getenv("GT4_LEAN") ? atoi(getenv("GT4_LEAN")) : 1;
                     if (leanMode && (leanMode != 2 || (int(hal::GameSeconds()) & 1)) && fb && !selfTex && !date && !mem && !failing && atst == 1 && p0.type == 6 && tfx == 0 && !((p0.prim >> 5) & 1) && GetSettings().clarity &&
@@ -6594,6 +6614,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         consts[40] = paintCoat, consts[41] = ssl.f.depthK, consts[42] = paintCam[0], consts[43] = paintCam[2], consts[44] = paintCam[1],
                         consts[45] = paintCam[3], consts[46] = float(ssl.f.gsW), consts[47] = float(ssl.f.gsH),
                         consts[51] = SsLightSunGet(g_drawView, consts + 48) ? 1.0f : 0.0f;
+                    else if (scanMask >= 2)
+                        consts[51] = -float(scanMask);
                     g_bound.Constants(list, consts);
                     const bool solid = depthFirst && shapes && !failing && plain && atst == 1 && !eq && !blend && zw && ztst == 2 && mask == 15 && writesAlpha && t.sx == zb.sx && t.sy == zb.sy;
                     if (solid && fbp != uint32_t(f.displayFb & 0x1FF) * 32 && needW >= 512)

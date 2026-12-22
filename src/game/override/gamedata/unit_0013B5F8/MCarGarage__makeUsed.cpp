@@ -20,7 +20,7 @@ struct MCarGarage__makeUsed_arg3 {
 
 /* GT4 port: Z-tune's random used car lots (src/hal/used_lots.cpp, docs/USED-CARS.md). With the card's own number mixed
  * into the lot's seed, each card gets its own paints and mileages; a car in seven has run far more than its years say, and
- * about one in eight comes with parts fitted, which add a fifth of their price to the car's. The parts are fitted as the
+ * about one in eight comes with parts fitted, which add to its price by what they do for it (gt4_used_price). The parts are fitted as the
  * tune shop fits them (MCarGarage::setParts), and kept as the shop's are once bought (func_0043FA10). Never tyres: they are
  * what events ask for. */
 extern "C" void func_00147D08(s32 garage);                   /* MCarGarage::loadPartsInfo: the car's parts at +0x18 */
