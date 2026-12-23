@@ -53,3 +53,7 @@ int WheelProbe(const wchar_t* file, double seconds);
 // ({"state":{...}}: every device's axes, buttons and hats) and the device list every couple of seconds
 // ({"devices":[...]}), until stdout is closed. Returns 0.
 int WheelWatch();
+
+// gt4pc --wheel-pull [device id]: one gentle push of half a second to the left, as the game's own forces push (the
+// launcher's wheel setup asks which way it went). Returns 0; 2: no such device with force feedback; 3: it wouldn't.
+int WheelPull(const wchar_t* device);

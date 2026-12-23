@@ -15,6 +15,12 @@ public static class Web
     /// <summary>Sizes are in page pixels. The launcher is per-monitor DPI aware, so Photino takes screen pixels:
     /// at 125% a 1440-wide window left the page 1150 wide and cropped the tabs. Scaled by the primary
     /// monitor's DPI and kept inside its work area.</summary>
+    /// <summary>Started from Steam's Big Picture or on a Steam Deck's own screen: the launcher takes the whole screen there.</summary>
+    public static bool BigPicture => new[] { "SteamDeck", "SteamTenfoot", "SteamGamepadUI" }.Any(v => Environment.GetEnvironmentVariable(v) == "1")
+        || Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") == "gamescope" || Environment.GetEnvironmentVariable("GAMESCOPE_WAYLAND_DISPLAY") is { Length: > 0 };
+
+    static bool Full => GameSettings.Load().LauncherWindow switch { "full" => true, "window" => false, _ => BigPicture };
+
     public static PhotinoWindow Create(string title, string page, int width, int height, int minWidth, int minHeight)
     {
         var (scale, workW, workH) = Screen();
@@ -34,6 +40,9 @@ public static class Web
             .SetTemporaryFilesPath(Path.Combine(Path.GetTempPath(), "GT4Launcher-webview"))
             .RegisterCustomSchemeHandler(Platform.Linux ? "gt4" : "https", Serve);
         if (File.Exists(icon)) w.SetIconFile(icon);
+        if (Full) w.SetFullScreen(true);
+        // the menus' music starts with the window (WebView2 keeps sound back until the first click otherwise)
+        if (OperatingSystem.IsWindows()) w.SetBrowserControlInitParameters("--autoplay-policy=no-user-gesture-required");
         w.Load(new Uri(Base + page));
         return w;
     }
@@ -60,6 +69,9 @@ public static class Web
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MonitorInfo info);
     [System.Runtime.InteropServices.DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
 
+    /// <summary>The menu song made last (MenuMusic): kept in memory only, for the page to fetch.</summary>
+    public static byte[]? Song;
+
     // Only the launcher's host: anything else gets nothing.
     static Stream? Serve(object sender, string scheme, string url, out string contentType)
     {
@@ -74,11 +86,15 @@ public static class Web
             ".css" => "text/css",
             ".png" => "image/png",
             ".jpg" or ".jpeg" => "image/jpeg",
+            ".webp" => "image/webp",
             ".ico" => "image/x-icon",
             ".svg" => "image/svg+xml",
             ".woff2" => "font/woff2",
+            ".wav" => "audio/wav",
             _ => "application/octet-stream",
         };
+        if (rel == "song.wav") return Song is { } song ? new MemoryStream(song) : null;
+        if (rel.StartsWith("disc/", StringComparison.Ordinal)) (root, rel) = (Garage.Cache, rel[5..]); // what was made from the player's disc
         var full = Path.GetFullPath(Path.Combine(root, rel));
         if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
         try { return contentType == "text/html" ? Stamped(full, root) : File.OpenRead(full); } catch { return null; }
@@ -88,7 +104,7 @@ public static class Web
     // can't send headers, so an updated launcher would otherwise keep running the old app.js.
     static Stream Stamped(string page, string root)
     {
-        var html = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(page), @"(src|href)=""([\w.-]+\.(?:js|css))""", m =>
+        var html = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(page), @"(src|href)=""([\w./-]+\.(?:js|css))""", m =>
         {
             var file = Path.Combine(root, m.Groups[2].Value);
             return File.Exists(file) ? $"{m.Groups[1].Value}=\"{m.Groups[2].Value}?v={File.GetLastWriteTimeUtc(file).Ticks}\"" : m.Value;

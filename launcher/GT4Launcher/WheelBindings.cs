@@ -70,7 +70,7 @@ public static class WheelBindings
     public static void Save(Dictionary<string, List<string>> map, Dictionary<string, string> names)
     {
         var sb = new StringBuilder();
-        sb.Append("# Gran Turismo 4 wheel bindings: the launcher's Wheel tab writes this file (Spec II uses it too).\n");
+        sb.Append("# Gran Turismo 4 wheel bindings: the launcher's Controls page writes this file (Spec II uses it too).\n");
         sb.Append("# <control> = <device>/<input>, ... (a5 axis, a0- reversed, b12 button, h0u hat up, keyboard/k72 a key). Missing: the default.\n");
         var used = map.Values.SelectMany(l => l).Where(Valid).Select(s => s[..s.IndexOf('/')]).Where(d => d != "keyboard").Distinct();
         foreach (var d in used)
@@ -84,7 +84,7 @@ public static class WheelBindings
 }
 
 /// <summary>
-/// The Wheel tab's live inputs: gt4pc.exe --wheel-watch writes every device's axes, buttons and hats as JSON lines
+/// The wheel's live inputs: gt4pc.exe --wheel-watch writes every device's axes, buttons and hats as JSON lines
 /// (and the device list every couple of seconds), read with the game's own DirectInput code, so the devices carry
 /// the names the bindings use. Runs while the tab is shown; stopped when the game starts.
 /// </summary>

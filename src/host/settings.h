@@ -127,6 +127,9 @@ struct Settings
     bool crashBlur = true;
     // stick_shift: while driving, the right stick up and down changes gear, and only turns the view left and right
     bool stickShift = false;
+    // What the buttons do in a race, the same as in the save (src/hal/pad_layout.cpp). pad_layout = forza | shoulder | original |
+    // custom, the last with pad_buttons; wheel_buttons = original, or a list like pad_buttons'. Empty: the save's own
+    std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
@@ -145,7 +148,8 @@ struct Settings
     uint32_t startType = 0;
     // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
     bool skipMissionWait = false;
-    // driving_aids = original | tcs | off: ASM and TCS in GT Mode, whatever each car is set to
+    // driving_aids = original | tcs | off: ASM and TCS. The garage's cars are set to it once each (src/game/runtime/car_aids.c), and Arcade,
+    // licences and missions start with it
     uint32_t drivingAids = 0;
     // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
     // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it

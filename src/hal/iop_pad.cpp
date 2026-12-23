@@ -24,6 +24,7 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "chase_camera.h"
+#include "pad_layout.h"
 #include "pause_menu.h"
 #include "triple.h"
 #include "host/automation.h"
@@ -425,10 +426,10 @@ uint16_t BootRaceButtons()
 //   pointer the mouse moves it and left click is its own click), Esc/Backspace/right click go back
 //   (Triangle: GT4's menus take Circle as a second confirm), X Circle, F Square, Q/E L1/R1, 1/2
 //   L2/R2, P/Pause/middle click Start, Tab Select; the wheel steps through lists.
-// - Driving (a race running, not paused): W/Up accelerate (Cross), S/Down brake (Square), A/D and
-//   Left/Right steer (the left stick, full lock), Space handbrake (Circle), E/Shift shift up (R2),
-//   Q/Ctrl shift down (L2), R reverse (Triangle), C look back (L1), V/Tab change view (Select),
-//   Esc/P/Pause pause (Start).
+// - Driving (a race running, not paused): W/Up accelerate, S/Down brake, A/D and Left/Right steer (the
+//   left stick, full lock), Space handbrake, E/Shift shift up, Q/Ctrl shift down, R reverse, C look back,
+//   V/Tab change view, Esc/P/Pause pause: each presses the controller button that has that function in the
+//   player's layout (pad_layout.cpp), or gives the function itself where no button has it.
 // The mouse comes from the window's own messages (Windows scrolls the window under the cursor even
 // when it is not focused).
 struct Key { int vk; int bit; }; // bit 16: steer left, 17: steer right
@@ -438,12 +439,17 @@ const Key kMenuKeys[] = {
     { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'E', 11 }, { VK_ESCAPE, 12 }, { VK_BACK, 12 },
     { 'X', 13 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'F', 15 },
 };
-const Key kDrivingKeys[] = {
-    { 'V', 0 }, { VK_TAB, 0 }, { VK_ESCAPE, 3 }, { 'P', 3 }, { VK_PAUSE, 3 },
-    { 'Q', 8 }, { VK_CONTROL, 8 }, { 'E', 9 }, { VK_SHIFT, 9 }, { 'C', 10 }, { 'R', 12 },
-    { VK_SPACE, 13 }, { 'W', 14 }, { VK_UP, 14 }, { 'S', 15 }, { VK_DOWN, 15 },
-    { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
+// The driving keys' functions, by GT4's numbers (pad_layout.cpp)
+enum { kSteerLeft, kSteerRight, kShiftDown, kShiftUp, kAccelerate, kBrake, kHandbrake, kReverse, kChangeView = 9, kLookBack, kPause = 17 };
+struct DrivingKey { int vk; int function; };
+const DrivingKey kDrivingKeys[] = {
+    { 'V', kChangeView }, { VK_TAB, kChangeView }, { VK_ESCAPE, kPause }, { 'P', kPause }, { VK_PAUSE, kPause },
+    { 'Q', kShiftDown }, { VK_CONTROL, kShiftDown }, { 'E', kShiftUp }, { VK_SHIFT, kShiftUp }, { 'C', kLookBack }, { 'R', kReverse },
+    { VK_SPACE, kHandbrake }, { 'W', kAccelerate }, { VK_UP, kAccelerate }, { 'S', kBrake }, { VK_DOWN, kBrake },
+    { 'A', kSteerLeft }, { VK_LEFT, kSteerLeft }, { 'D', kSteerRight }, { VK_RIGHT, kSteerRight },
 };
+std::atomic<uint32_t> g_keyFunctions{ 0 }; // the pressed ones no button has, a bit each
+extern "C" uint32_t GT4_GAME_ABI gt4_key_functions(void) { return g_keyFunctions.load(std::memory_order_relaxed); }
 
 // Whether one of this process's windows has focus (the keyboard counts only then, and the controller too with
 // gt4.ini's controller_background off)
@@ -460,13 +466,27 @@ uint16_t KeyboardButtons(int& steer)
     ScriptedMouse();
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     const bool driving = Driving();
-    const Key* map = driving ? kDrivingKeys : kMenuKeys;
-    const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
-    uint32_t keys = 0;
+    uint32_t keys = 0, functions = 0;
     const bool focused = Focused();
-    for (size_t k = 0; k < count; k++)
-        if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
-            keys |= 1u << map[k].bit;
+    const auto down = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+    if (!driving)
+    {
+        for (const Key& k : kMenuKeys)
+            if (down(k.vk))
+                keys |= 1u << k.bit;
+    }
+    else
+        for (const DrivingKey& k : kDrivingKeys)
+            if (down(k.vk))
+            {
+                if (k.function <= kSteerRight)
+                    keys |= 1u << (16 + k.function);
+                else if (const int bit = PadBitOf(k.function); bit >= 0)
+                    keys |= 1u << bit;
+                else
+                    functions |= 1u << k.function;
+            }
+    g_keyFunctions = functions;
     static uint32_t lastKeys = 0;
     if (keys & ~lastKeys)
         PresenterKeyInput(); // keyboard navigation: the menu pointer follows the focus again

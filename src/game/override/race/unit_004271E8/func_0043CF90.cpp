@@ -60,6 +60,14 @@ static void stick_shift(void *out) {
     const int id = gt4_stick_shift();
     if (id >= 0) func_00438870(out, id, 1);
 }
+/* port: the driving keys that no controller button of the player's layout stands for (src/hal/iop_pad.cpp) */
+extern "C" unsigned gt4_key_functions(void);
+extern "C" void gt4_layout_poll(void); /* src/game/runtime/pad_layout.c */
+static void key_functions(void *out) {
+    const unsigned keys = gt4_key_functions();
+    for (int id = 0; id < 18; id++)
+        if (keys >> id & 1) func_00438870(out, id, 1);
+}
 static inline int word(char *p) { return M2C_FIELD(p,u16 *,2); }
 static inline int has(int v, int mask) { return (v & mask) == mask; }
 static inline int modeIs(int v, int k) { return v == k; }
@@ -119,6 +127,7 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
                 func_0043BBC0(arg0 + 0x18, arg1, arg2, arg3);
                 if (temp_v0 == 5) linear_pressures(arg0 + 0x18, arg1, temp_s0, arg3); /* port */
                 stick_shift(arg1); /* port */
+                key_functions(arg1); /* port */
             }
         }
         var_v1 = word(arg2) & 0xF;
@@ -153,4 +162,4 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
     return arg1;
 }
 
-extern "C" void *func_0043CF90(char *a, void *b, char *c, int d) { return run(a,b,c,d,2); }
+extern "C" void *func_0043CF90(char *a, void *b, char *c, int d) { gt4_layout_poll(); return run(a,b,c,d,2); }

@@ -34,6 +34,7 @@
 #include "host/log.h"
 #include "host/png.h"
 #include "host/presenter.h"
+#include "host/settings.h"
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -1413,6 +1414,34 @@ Value HandleCommand(const Value& req)
         g_cam.fov = req.GetNum("fov", 0.0);
         g_cam.active = true;
         return Ok();
+    }
+
+    // A graphics setting that takes effect at once, by its gt4.ini name; nothing is kept. (render_scale, msaa and tonemap are read once, at start.)
+    if (cmd == "set_setting")
+    {
+        Settings& s = GetSettings();
+        const std::string key = req.GetStr("key", "");
+        const float v = float(req.GetNum("value", 0.0));
+        const struct { const char* key; bool* on; } switches[] = {
+            { "ss_lighting", &s.ssLighting }, { "ss_shadows", &s.ssShadows }, { "rt_shadows", &s.rtShadows }, { "sharp_textures", &s.sharpTextures },
+            { "clarity", &s.clarity }, { "deflicker", &s.deflicker }, { "sharp_ui", &s.sharpHud }, { "gt3_camera", &s.gt3Camera } };
+        const struct { const char* key; float* f; } sizes[] = {
+            { "ss_lighting_strength", &s.ssLightingStrength }, { "paint_coat", &s.paintCoat }, { "scene_lines", &s.sceneLines } };
+        const struct { const char* key; uint32_t* n; } kinds[] = { { "car_detail", &s.carDetail }, { "race_gauge", &s.raceGauge } };
+        bool known = key == "hud";
+        if (known) // the whole race display
+            for (bool& shown : s.hud)
+                shown = v != 0;
+        for (const auto& e : switches)
+            if (key == e.key)
+                *e.on = v != 0, known = true;
+        for (const auto& e : sizes)
+            if (key == e.key)
+                *e.f = v, known = true;
+        for (const auto& e : kinds)
+            if (key == e.key)
+                *e.n = uint32_t(v), known = true;
+        return known ? Ok() : Error("no such setting to change while the game runs: " + key);
     }
 
     if (cmd == "clear_camera")

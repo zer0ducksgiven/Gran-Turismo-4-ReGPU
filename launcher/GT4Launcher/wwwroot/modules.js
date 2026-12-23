@@ -1,6 +1,6 @@
 "use strict"
-// Mods with switches and options: the game's own (module_features.js) as cards in the Mods tab, and the options page they
-// share with the installed mods that have some (docs/MODS.md, "Switches and options").
+// Mods with switches and options: the game's own (module_features.js), each a group of the Mods page, and the options
+// they share with the installed mods that have some (docs/MODS.md, "Switches and options").
 
 // What the page shows and changes: { id, name, author, version, about, features, options, on, off (a Set of keys),
 // normalOff (a Set too: the features that are off as shipped), values { option: text }, note(feature) → [line, bad] or null, change({ on?, off?, values? }) }
@@ -46,23 +46,6 @@ function builtIn(def) {
 // "Reset tips": the game shows its one-time tips again when this number is another one (src/hal/rygar/tips.cpp)
 const TIPS = "tips_reset"
 const tipsKept = (m) => m.values[TIPS] ? { [TIPS]: m.values[TIPS] } : {}
-function moduleCard(m) {
-  const it = el("div", "item" + (m.on ? "" : " off"))
-  const main = el("div", "main")
-  const title = el("div", "title", m.name)
-  title.append(el("span", "built-in", "built in"))
-  main.append(title, el("div", "meta", `by ${m.author} · version ${m.version}`), el("div", "meta", m.about))
-  const options = el("button", "ghost small", "Options")
-  options.onclick = () => moduleOpen(() => builtIn(MODULES.find((d) => d.id === m.id)))
-  const sw = el("button", "switch" + (m.on ? " on" : ""))
-  sw.setAttribute("role", "switch")
-  sw.setAttribute("aria-checked", m.on)
-  sw.setAttribute("aria-label", m.name)
-  sw.dataset.tip = m.on ? "On. Your save works without it too: switch it off whenever you like." : "Off: the game plays as it does without it."
-  sw.onclick = () => m.change({ on: !m.on })
-  it.append(main, options, sw)
-  return it
-}
 // ---- the installed mods with switches (Mods.cs, ModSwitches.cs), by their folder
 
 const modOf = (name) => mods && mods.mods.find((m) => m.name === name)
@@ -72,7 +55,7 @@ function installedMod(name) {
   const s = m.switches, said = ((state.moduleStatus || {})["mod:" + name] || {}).notApplied || {}
   const choose = (what) => guarded(async () => { mods = await call("mods.choose", { name, ...what }); renderMods() })
   return {
-    id: name, name: m.title, full: "As its author made it", on: m.on, stop: modsBusy || mods.running,
+    id: name, name: m.title, full: "As its author made it", on: m.on, stop: modsWait(),
     features: s.features.map((f) => ({ ...f, group: "", when: "start" })), options: s.options,
     off: new Set(s.features.filter((f) => !f.on).map((f) => f.key)), normalOff: new Set(s.features.filter((f) => !f.normal).map((f) => f.key)),
     values: Object.fromEntries(s.options.filter((o) => o.value !== o.choices[o.normal]).map((o) => [o.key, o.value])),
@@ -85,22 +68,36 @@ function installedMod(name) {
 }
 
 function renderModules() {
-  $("built-in-list").replaceChildren(...MODULES.map((d) => moduleCard(builtIn(d))))
+  const m = builtIn(MODULES[0])
+  $("rygar").classList.toggle("on", m.on)
+  $("rygar").setAttribute("aria-checked", m.on)
+  $("rygar-sub").textContent = `By ${m.author}, version ${m.version}. Your save works without it too.`
   moduleRefresh()
 }
 
-// ---- the options page
+// ---- the options: on Rygar Edition's own page, or in a box over the list of installed mods
 
-function moduleOpen(source) {
+function moduleShow(source, where) {
   modulePage = source
-  $("module-modal").hidden = false
+  where.append($("module-body"))
   $("module-rows").replaceChildren()
   $("module-tips").textContent = "Reset tips"
   moduleRender()
   $("module-rows").scrollTop = 0
 }
+function moduleOpen(source) {
+  moduleShow(source, $("module-modal").firstElementChild)
+  openLayer($("module-modal"))
+}
+let rygarOpen = false
+function rygarPage(on) {
+  const was = rygarOpen
+  rygarOpen = on
+  if (on) moduleShow(() => builtIn(MODULES[0]), $("rygar-page")); else if (was) modulePage = null
+}
+$("rygar").onclick = () => change({ rygar: !state.settings.rygar })
 const moduleRefresh = () => { if (modulePage) moduleRender() }
-function moduleClose() { modulePage = null; $("module-modal").hidden = true }
+const moduleClosed = () => { modulePage = null }
 
 const modulePresets = (m) => {
   const groups = m.presets || {}
@@ -168,35 +165,38 @@ function moduleRows(m, box) {
 }
 function moduleRender() {
   const m = modulePage(), box = $("module-rows")
-  if (!m) return moduleClose()
+  if (!m) return closeLayer($("module-modal"))
   if (!box.childElementCount) {
     moduleRows(m, box)
     $("module-preset").replaceChildren(...[...modulePresets(m), ["custom", "Custom"]].map(([key, name]) => { const e = el("option", "", name); e.value = key; return e }))
   }
   $("module-name").textContent = m.name
   $("module-on").classList.toggle("on", m.on)
-  $("module-on").disabled = !!m.stop
+  block($("module-on"), m.stop)
   $("module-on").setAttribute("aria-checked", m.on)
   const preset = modulePreset(m)
   $("module-preset").value = preset
-  $("module-preset").disabled = !m.on
+  const off = !m.on && `${m.name} is off. Turn it on first.`
+  block($("module-preset"), off)
   $("module-preset").querySelector("[value=custom]").hidden = preset !== "custom"
   $("module-tips").hidden = !m.tips
-  $("module-defaults").disabled = !m.on || preset === "full"
+  block($("module-defaults"), off || preset === "full" && "Everything is as it comes already.")
+  $("module-body").hidden = !m.on && rygarOpen // (a mod's features are there while it is on)
   $("module-off").hidden = m.on
+  box.hidden = !m.on
   for (const f of m.features) {
     const on = m.on && !m.off.has(f.key)
     const sw = box.querySelector(`[data-feature="${f.key}"]`)
     sw.classList.toggle("on", on)
     sw.setAttribute("aria-checked", on)
-    sw.disabled = !m.on
+    block(sw, off)
     const note = on && m.note ? m.note(f) : null, line = box.querySelector(`[data-note="${f.key}"]`)
     line.hidden = !note
     line.textContent = note ? note[0] : ""
     line.classList.toggle("bad", !!(note && note[1]))
     for (const o of m.options.filter((o) => o.feature === f.key)) {
       const input = box.querySelector(`[data-option="${o.key}"]`), v = moduleValue(m, o)
-      input.disabled = !on
+      block(input, off || !on && `This is part of ${f.name}. Turn ${f.name} on first.`)
       input.closest("label").classList.toggle("dim", !on)
       if (document.activeElement !== input || o.choices) input.value = v
       if (!o.choices) input.closest("label").querySelector("b").textContent = moduleWords(o, v)
@@ -214,5 +214,4 @@ $("module-tips").onclick = () => {
   m.change({ values: { ...m.values, [TIPS]: String((+m.values[TIPS] || 0) + 1) } })
   $("module-tips").textContent = "Tips will show again"
 }
-$("module-close").onclick = moduleClose
-$("module-modal").onclick = (e) => { if (e.target === $("module-modal")) moduleClose() }
+$("module-close").onclick = () => closeLayer()

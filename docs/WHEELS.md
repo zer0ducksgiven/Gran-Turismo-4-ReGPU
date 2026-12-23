@@ -1,7 +1,7 @@
 # Steering wheels and force feedback: how GT4 does it, and the port's plan
 
 Status: implemented. The virtual DFP is `src/hal/iop_lgdev.cpp`, the PC wheel is `src/host/wheel.cpp`
-(DirectInput 8), and the launcher's Wheel tab sets it up.
+(DirectInput 8), and the launcher's Controls page sets it up.
 
 - Verified with a scripted wheel (`GT4_WHEEL_FAKE`): GT4 drives a race from it, and steering, accelerator
   and brake all go the right way.
@@ -140,19 +140,23 @@ than raw HID packets.
 
 ### Settings
 
-`gt4.ini`, plus a new Wheel page in the launcher's Controls tab:
+`gt4.ini`, and the launcher's Controls page:
 
 - `wheel = auto | off | <device GUID or name>`
 - `wheel_range = 900`
 - `ffb_gain`, plus separate `ffb_spring`, `ffb_damper` and `ffb_constant` gains
 - `wheel_deadzone`
 - the pedal axes, with `pedals_combined` and per-axis invert
-- `wheel_buttons` mapping
+- `wheel_buttons`: what the DFP's buttons do in a race, the same as in the save (below)
 
-The launcher's Wheel tab has three panels:
-- **Steering wheel:** the wheel picker, rotation and deadzone sliders, and the four force strengths.
+The launcher's **Controls** has:
+- **The setup** (`wwwroot/controls.js`), six steps: which wheel (press a button on it), steering, pedals, shifter, force
+  feedback and a test. What is done with the wheel moves each step on, and is stored as a binding. Feedback pulls
+  the wheel once to the left (`gt4pc --wheel-pull <device>`, `WheelPull` in `wheel.cpp`: under half the player's own strength,
+  half a second) and asks which way it went, which sets `ffb_invert`.
+- **Steering wheel**, under Advanced: the wheel picker, rotation and deadzone sliders, and the four force strengths.
 - **Inputs:** live axes, buttons and hats of any connected device. They come from `gt4pc --wheel-watch`,
-  which the launcher runs while the tab is shown (`WheelWatch` in `WheelBindings.cs`) and stops when
+  which the launcher runs while a page of the wheel is shown (`WheelWatch` in `WheelBindings.cs`) and stops when
   the game starts. It writes JSON lines to stdout: `{"devices":[{id,name,vid,pid,wheel,forceFeedback,
   axes:[present axis indices],buttons,hats}]}` every 2 s, and `{"state":{"<id>":{"a":[8 axes],
   "r":[where each rests], "b":"0101…","h":[POV in hundredths of a degree, or -1]}}}` about 30 times a second. It reads with
@@ -235,6 +239,12 @@ and hat 0 is the d-pad.
 - Select change view, Start pause;
 - L2 back view, R2 special, R3 best line (licences);
 - d-pad left and right look left and right; up is the ghost, down the rear view.
+
+The set-up is kept in each save, and in `gt4.ini` as `wheel_buttons` (`original`, or a list such as
+`l1:shift_down r1:shift_up`; the controller's are `pad_layout` and `pad_buttons`). `gt4.ini`'s goes into
+a new career and into every save that loads. A change on GT4's own page goes into `gt4.ini` when OK is
+pressed. Without a line there, the save's own is kept and written there (`src/hal/pad_layout.cpp`,
+`src/game/runtime/pad_layout.c`).
 
 The player can change this set-up in GT4's own options, so the port's handbrake and H-shifter don't
 use buttons. Instead, the race input override (`func_0043CF90`, the DFP case, after `func_0043CA78`)
