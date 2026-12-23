@@ -1,9 +1,11 @@
 // What the controller's and the wheel's buttons do in a race. GT4 keeps it in each save (its own Controller page); the port
 // keeps it in gt4.ini as well, where the launcher sets it, and the two are held the same:
-//   pad_layout = forza | shoulder | original | custom, with pad_buttons = "cross:handbrake square:shift_down ..." for custom
+//   pad_layout = forza | shoulder | modern | original | custom | auto, with pad_buttons = "cross:handbrake square:shift_down ..." for custom
 //   wheel_buttons = original, or the same kind of list for a wheel (GT4's Driving Force Pro)
 // A new career starts with gt4.ini's, a save that loads is given it, and a change on GT4's page goes into gt4.ini
-// (src/game/runtime/pad_layout.c calls here). Without a line in gt4.ini the save's own is kept, and written there.
+// (src/game/runtime/pad_layout.c calls here). Without a line in gt4.ini the save's own is kept, and written there: as auto
+// where the player never chose one, which is Z-tune's modern layout with its feature modern_pad on and GT4's own with it off
+// (func_0043B808, func_0043C200). A layout chosen in gt4.ini goes before that feature.
 #include "pad_layout.h"
 #include "game_abi.h"
 #include "../host/log.h"
@@ -48,6 +50,8 @@ constexpr Preset kPresets[] = {
     { "forza", { { { "r2", "accelerate" }, { "l2", "brake" }, { "square", "shift_down" }, { "circle", "shift_up" }, { "cross", "handbrake" } } } },
     // The triggers are the pedals and the shoulder buttons above them shift
     { "shoulder", { { { "r2", "accelerate" }, { "l2", "brake" }, { "l1", "shift_down" }, { "r1", "shift_up" }, { "cross", "handbrake" }, { "circle", "look_back" }, { "square", "nitrous" } } } },
+    // Z-tune's modern_pad: the triggers are the pedals, Cross shifts up and Square down
+    { "modern", { { { "r2", "accelerate" }, { "l2", "brake" }, { "cross", "shift_up" }, { "square", "shift_down" } } } },
     { "original", {} },
 };
 
@@ -125,7 +129,7 @@ bool Chosen(int device, Block& b)
     const Device& d = kDevices[device];
     const Settings& s = GetSettings();
     const std::string& layout = device ? s.wheelButtons : s.padLayout;
-    if (layout.empty())
+    if (layout.empty() || (!device && layout == "auto"))
         return false;
     if (!device)
         for (const Preset& p : kPresets)
@@ -181,8 +185,8 @@ extern "C" int GT4_GAME_ABI gt4_layout_take(int device, signed char* block)
     return 1;
 }
 
-// A save's block into gt4.ini, unless it is there already
-extern "C" void GT4_GAME_ABI gt4_layout_keep(int device, const signed char* block)
+// A save's block into gt4.ini, unless it is there already. own: what the game gives a player who never chose
+extern "C" void GT4_GAME_ABI gt4_layout_keep(int device, const signed char* block, int own)
 {
     const Device& d = kDevices[device];
     Block now{}, was{};
@@ -198,6 +202,10 @@ extern "C" void GT4_GAME_ABI gt4_layout_keep(int device, const signed char* bloc
             if (Of(d, p) == now)
                 name = p.name;
     Settings& s = GetSettings();
+    if (!device && own)
+        name = "auto";
+    if (name == (device ? s.wheelButtons : s.padLayout) && name != "custom")
+        return;
     (device ? s.wheelButtons : s.padLayout) = name;
     std::vector<std::pair<std::string, std::string>> want{ { device ? "wheel_buttons" : "pad_layout", name } };
     if (!device && name == "custom")

@@ -53,7 +53,7 @@ ui_upscale = off
 # with ui_upscale on: the game's text from this font (TeX Gyre Adventor comes with the port; an installed
 # family, or a .ttf/.otf file); empty: the PS2's lettering, upscaled
 ui_font = TeX Gyre Adventor
-# the chase view's revs, gear and speed: original (GT4's digital readout), console, sweep or heritage (analogue gauges)
+# the chase view's revs, gear and speed: original (GT4's digital readout), arc, sweep, heritage or ring
 race_gauge = original
 # Extended Grid: the cars in every race (6 is GT4's own), and how many times their laps GT Mode events and
 # championships run, to the nearest lap (1 to 10; 1 is GT4's own)
@@ -97,8 +97,9 @@ rygar_off =
 #rygar_restart_button = l3
 #rygar_restart_key = backspace
 # What the controller's buttons do in a race, in every save: forza (RT and LT are the pedals, X shifts down and B up), shoulder
-# (RT and LT are the pedals, LB shifts down and RB up), original (GT4's), or custom with a list of its own. Without a line the
-# save's own is kept, and written here. A change on the game's own Controller page goes here too. wheel_buttons: the same for
+# (RT and LT are the pedals, LB shifts down and RB up), modern (RT and LT are the pedals, A shifts up and X down), original
+# (GT4's), or custom with a list of its own. auto: modern while Z-tune's feature modern_pad is on, else original. Without a line
+# the save's own is kept, and written here. A change on the game's own Controller page goes here too. wheel_buttons: the same for
 # a wheel, original or a list
 #pad_layout = forza
 #pad_buttons = cross:handbrake square:shift_down circle:shift_up r2:accelerate l2:brake

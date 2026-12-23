@@ -43,10 +43,14 @@ const GT4S = { left: "steer_left", right: "steer_right", up: "ghost", down: "non
 const LAYOUTS = {
   forza: { r2: "accelerate", l2: "brake", square: "shift_down", circle: "shift_up", cross: "handbrake" },
   shoulder: { r2: "accelerate", l2: "brake", l1: "shift_down", r1: "shift_up", cross: "handbrake", circle: "look_back", square: "nitrous" },
+  modern: { r2: "accelerate", l2: "brake", cross: "shift_up", square: "shift_down" },
   original: {},
 }
-// (nothing chosen: a new player gets Forza's, a career already begun keeps the buttons in its save, which only the game knows)
-const layoutName = () => state.settings.padLayout || (firstTime() && !known() ? "forza" : "original")
+// (nothing chosen: a new player gets Forza's; a career already begun keeps the buttons in its save, which only the game knows,
+// and which are Z-tune's modern ones in place of GT4's own while its feature is on; auto: the game has looked, and it is those)
+const nobodys = (s = state.settings) => s.vspec && !evoOffSet(s).has("modern_pad") ? "modern" : "original"
+const layoutSet = () => { const l = state.settings.padLayout; return l === "auto" ? nobodys() : l || (firstTime() && !known() ? "forza" : "") }
+const layoutName = () => layoutSet() || nobodys()
 function jobs() {
   const s = state.settings
   if (s.padLayout !== "custom") return { ...GT4S, ...LAYOUTS[layoutName()] }
@@ -64,7 +68,7 @@ const SPOTS = {
   xb: { l2: [330, 52, "LT", 6], l1: [262, 92, "LB", 4], select: [554, 265, "View", 8], dpad: [483, 468, "D-pad"], ls: [328, 258, "L"], r2: [956, 52, "RT", 7], r1: [1024, 92, "RB", 5], start: [732, 265, "Menu", 9], triangle: [998, 188, "Y", 3], circle: [1081, 269, "B", 1], cross: [993, 368, "A", 0], square: [905, 301, "X", 2], rs: [812, 434, "R"] },
 }
 const SIDES = { ps: [["select", "l2", "l1", "dpad", "ls"], ["start", "r2", "r1", "triangle", "circle", "square", "cross", "rs"]], xb: [["select", "l2", "l1", "ls", "dpad"], ["start", "r2", "r1", "triangle", "circle", "square", "cross", "rs"]] }
-const SHOWN = { forza: ["circle", "square"], shoulder: ["r1", "l1"], original: ["cross", "square"] } // what sets each layout apart
+const SHOWN = { forza: ["circle", "square"], shoulder: ["r1", "l1"], modern: ["cross", "square"], original: ["cross", "square"] } // what sets each layout apart
 let padShown = "ps"
 
 const stage = (inner) => { const s = $("s-drive"); s.className = "s"; s.innerHTML = `<div class="stage">${inner}</div>`; artIn(s); return s.firstChild }
@@ -74,8 +78,8 @@ function padScreen() {
   const p = pad0(), kind = padShown = p ? p.kind : padKind === "ps" ? "ps" : "xb"
   $("title").textContent = p ? padName(p) : kind === "ps" ? "PlayStation controller" : "Xbox controller"
   const box = stage(`<div class="lay" id="pad-lay"></div><canvas data-art="drive/${kind}.svg" class="padpic"></canvas><svg viewBox="0 0 1920 888" class="lines" id="pad-lines"></svg><div id="pad-jobs"></div><div class="strip" id="pad-strip"></div>`)
-  for (const [key, name] of [["forza", "Forza"], ["shoulder", "Bumpers"], ["original", "Original"], ["custom", "My own…"]]) {
-    const b = button("", name, { forza: "Forza: The triggers are the pedals, the face buttons shift", shoulder: "Bumpers: The triggers are the pedals, the bumpers shift", original: "Original: Gran Turismo 4's own buttons", custom: "My own: Choose a button, then what it does" }[key],
+  for (const [key, name] of [["forza", "Forza"], ["shoulder", "Bumpers"], ["modern", "Modern"], ["original", "Original"], ["custom", "My own…"]]) {
+    const b = button("", name, { forza: "Forza: The triggers are the pedals, the face buttons shift", shoulder: "Bumpers: The triggers are the pedals, the bumpers shift", modern: "Modern: The triggers are the pedals, the lower face button shifts up", original: "Original: Gran Turismo 4's own buttons", custom: "My own: Choose a button, then what it does" }[key],
       () => { change(key === "custom" ? { padLayout: "custom", padButtons: jobsText(jobs()) } : { padLayout: key }); if (key === "custom") toast("Choose a button to change what it does.", true) })
     b.dataset.layout = key
     box.querySelector("#pad-lay").append(b)
@@ -92,7 +96,7 @@ function padScreen() {
 }
 function padRender() {
   if (!$("pad-jobs")) return
-  const s = state.settings, j = jobs(), layout = s.padLayout || (firstTime() && !known() ? "forza" : ""), k = 780 / 1280
+  const s = state.settings, j = jobs(), layout = layoutSet(), k = 780 / 1280
   for (const b of $("pad-lay").children) b.classList.toggle("on", b.dataset.layout === layout)
   let lines = ""
   for (const b of $("pad-jobs").children) {

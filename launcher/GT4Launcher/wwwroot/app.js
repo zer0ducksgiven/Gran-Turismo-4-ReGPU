@@ -156,7 +156,7 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   // (custom: what was set on the game's own Controller page; nothing yet: whatever the save has)
-  const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : set.padLayout ? [] : [{ value: "", name: "As in the save" }]
+  const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
@@ -368,9 +368,10 @@ const EVO_MORE = {
 }
 const GAUGE_TIPS = {
   original: "Gran Turismo 4's own digital readout: the speed, the gear and a bar for the revs.",
-  sweep: "A half-round analogue dial for the revs, with the gear and the speed below it.",
-  heritage: "A round dial with a chrome rim, as in classic sports cars, with the speed inside it.",
-  console: "A round, flat dial with the speed inside it and the gear beside it.",
+  sweep: "A digital dash of the nineties: the revs are a bar, without a needle.",
+  arc: "GT4's own blue blocks for the revs, bent round the gear.",
+  heritage: "A painted dial, as in classic sports cars, with the speed on a drum counter.",
+  ring: "The gear, large, with a thin line for the revs round it.",
 }
 const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
 // a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
@@ -444,6 +445,10 @@ function renderEvo(set) {
   for (const sw of document.querySelectorAll("[data-evo]")) {
     sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
     block(sw, !set.vspec && NEED_ZTUNE)
+    if (sw.dataset.evo === "modern_pad" && set.vspec && set.padLayout && set.padLayout !== "auto") { // (a layout chosen goes before it)
+      sw.classList.toggle("on", set.padLayout === "modern")
+      block(sw, "Your buttons are set in Controls, which goes before this. Choose Modern or another layout there.")
+    }
   }
   for (const sw of document.querySelectorAll("[data-damage-driving]")) {
     const damage = set.vspec && !off.has("car_damage")

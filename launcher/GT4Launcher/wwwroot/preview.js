@@ -29,7 +29,7 @@ async function pictureAt(name, n) {
 
 // what of the settings the picture can show, in its own terms
 const GROUND = ["texturePacks", "oldRenderer"] // (seen best on the ground beside the road)
-const DIALS = ["original", "console", "sweep", "heritage"]
+const DIALS = ["original", "arc", "sweep", "heritage", "ring"]
 function previewOf(s, row, dial) {
   const old = s.oldRenderer, lit = s.ssLighting && !old, [rw, rh] = String(s.resolution).split("x").map(Number)
   const height = s.fullscreen ? screen.height * devicePixelRatio : rh || 1080, k = s.renderScale
@@ -146,7 +146,7 @@ async function compose(kind, p) {
 async function display(x, kind, p) {
   const [w, h] = SHEET[kind], row = p.drawn ? 1 : 0
   if (kind === "near") {
-    const [name, n] = p.close === "h" ? ["corner", row] : p.close === "d" ? ["dials", row * 4 + p.gauge] : [], i = name && await pictureOf(`preview/${name}.webp`)
+    const [name, n] = p.close === "h" ? ["corner", row] : p.close === "d" ? ["dials", row * DIALS.length + p.gauge] : [], i = name && await pictureOf(`preview/${name}.webp`)
     if (i) x.drawImage(i, 0, n * h, w, h, 0, 0, w, h)
     return
   }

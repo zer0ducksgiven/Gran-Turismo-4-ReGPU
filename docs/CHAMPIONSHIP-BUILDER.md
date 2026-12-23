@@ -67,7 +67,8 @@ once; any round can change its own laps or start type.
   round), Entry Rules (Event type, Years, Maker, Country, Power, Drivetrain, Aspiration), Races (Format, Laps,
   Difficulty, Start type). Continue and New Season sit in the heading's bar with the prize line under them.
 - **Format:** Championship (GT4's points, the season's bonus of half a win per round) or Single events (each race on its
-  own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus).
+  own, as the career's halls lay them out, at 70% of a championship race's prize, no bonus; every one
+  of them won gives the season's prize car).
 - **Layout (after GT4's event pages):** a dark strip under the heading with the season's summary and prize; the
   Calendar on the left, a 30-high row a round with its number, its course's logo and its course; on the right the
   class's own GT4 event flyer (piece/event_flyer, Flyer() in vspec_champ.cpp) with its rules over the foot, an Entry
@@ -100,6 +101,11 @@ once; any round can change its own laps or start type.
   new one's back. Continue goes on with the saved season; New Season picks new rivals and clears its results.
 - **Rows:** a championship (2 to 10 rounds) and a series of single events for each count: 117 RACE rows. RACE is
   written back packed (PackTable in vspec.cpp), 26 KB with all of them, so the game's heap is not crowded.
+- **Custom Events page:** behind a series of single events' page is a photo of the course pointed at, fading to the
+  next as the cursor moves (GT4's grey flag before). The photos are ours, taken in the game (`assets/courses`, one PNG a
+  course, 640x438: bigger ones crashed the menus). `src/hal/course_photos.cpp` makes them into the game's pictures at
+  the start and serves them as `piece/course_photo/<course>.img`; reversed and 24 hours' courses use the forward one's,
+  and a course without one keeps what is up. The map top left is the disc's own (piece/crs_map). `tools/course_photos.py` makes the PNGs from screenshots.
 
 Not done yet: per-round laps and start overrides, the rival tuning option, the season's prize car, names of your own for
 saved seasons, tyre rules, our own rules (maker, power, body, Lemons) checked when you change car between rounds, and a
@@ -114,7 +120,8 @@ In the order to build them:
    level 10; three from 20). The Season box's Prize row picks one. Back from the season's last race with the title won,
    GT4's own prize page (PresentRoot) gives it: the GT Mode project's onLoad adds -1 to the prizes won, PresentRoot::play
    shows -1 itself through CarPane's get_car (kind "vspec", so no event of GT4's is looked up), and the season marks it
-   given. Won = the championship's record word holds 1st. GT4_CB_PRIZE_WON=1 forces it, for tests.
+   given. Won = the championship's record word holds 1st, or every single event's does (its
+   place is at bit 12 of the word, a round's at bit 8: `PlaceOf`). The Seasons page then says Won. (That page: the eight slots as a list, the chosen one beside it with its tracks, prize car, progress and its Continue and Delete buttons; right goes to the buttons, left or Back to the list; R2 on the list deletes too.) GT4_CB_PRIZE_WON=1 forces it, for tests; GT4_CB_WIN_PLACE=3 has 3rd count as a win.
 2. **Ready-made series.** Shipped seasons to start from on the Seasons page: maker cups (one-make series, e.g. an MX-5
    cup, a Type R cup, a Porsche cup) and era tours (60s classics, 80s turbo era, 90s JDM, 2000s supercars), each on
    fitting courses.

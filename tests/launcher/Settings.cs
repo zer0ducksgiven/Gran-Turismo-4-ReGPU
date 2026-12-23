@@ -49,6 +49,14 @@ static class Tests
         page["padLayout"] = "shoulder";
         GameSettings.FromPage(new System.Text.Json.Nodes.JsonObject { ["settings"] = page, ["shown"] = shown }, web, file).Save(file);
         Same("pad_layout = shoulder", Line(file, "pad_layout"), "the layout chosen on the page");
+        foreach (var layout in new[] { "auto", "modern" })
+        {
+            File.WriteAllText(file, $"pad_layout = {layout}\n");
+            GameSettings.Load(file).Save(file);
+            Same("pad_layout = " + layout, Line(file, "pad_layout"), "the layout as the game wrote it");
+        }
+        File.WriteAllText(file, "race_gauge = console\n");
+        Same("arc", GameSettings.Load(file).RaceGauge, "the gauge of up to 0.9.11");
         File.WriteAllText(file, "disc = x\n");
         GameSettings.Load(file).Save(file);
         Same("", Line(file, "pad_layout"), "no layout chosen: the save's own is kept");

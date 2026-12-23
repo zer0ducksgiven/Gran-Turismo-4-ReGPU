@@ -243,7 +243,8 @@ and hat 0 is the d-pad.
 The set-up is kept in each save, and in `gt4.ini` as `wheel_buttons` (`original`, or a list such as
 `l1:shift_down r1:shift_up`; the controller's are `pad_layout` and `pad_buttons`). `gt4.ini`'s goes into
 a new career and into every save that loads. A change on GT4's own page goes into `gt4.ini` when OK is
-pressed. Without a line there, the save's own is kept and written there (`src/hal/pad_layout.cpp`,
+pressed. Without a line there, the save's own is kept and written there; a controller layout nobody chose as `auto`:
+Z-tune's modern layout with its feature `modern_pad` on, GT4's own with it off (`src/hal/pad_layout.cpp`,
 `src/game/runtime/pad_layout.c`).
 
 The player can change this set-up in GT4's own options, so the port's handbrake and H-shifter don't

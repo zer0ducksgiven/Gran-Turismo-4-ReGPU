@@ -2023,3 +2023,24 @@ bool hal::HudArtHas(int some, float u0, float v0, float u1, float v1)
             return true;
     return false;
 }
+
+std::vector<float> hal::HudArtLetter(int font, char c, int& w, int& h)
+{
+    auto moved = [](std::vector<Stroke> s, float dx, float dy) {
+        for (Stroke& k : s)
+        {
+            for (Point& p : k.p)
+                p.x += dx, p.y += dy;
+            k.clip = { k.clip.x0 + dx, k.clip.y0 + dy, k.clip.x1 + dx, k.clip.y1 + dy };
+        }
+        return s;
+    };
+    if (font == kLetterDial)
+        return w = 9, h = 8, Draw(moved(kDialDigits[c - '0'].strokes, 1, 1), kDialPen, kDialPenX, w, h);
+    if (font == kLetterUnit)
+        return w = 28, h = 8, Draw(c == 'm' ? moved(kMph, -51.31f, -4.55f) : moved(kKmh, -51.57f, -4.57f), 1.08f, 1.08f, w, h);
+    for (const Glyph& g : kNumeralGlyphs)
+        if (g.c == c)
+            return w = kCellW, h = kCellH, Draw(g.strokes, kPen, g.pen, w, h);
+    return {};
+}

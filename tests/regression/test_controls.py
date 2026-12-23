@@ -162,11 +162,33 @@ class ControlsRegression(unittest.TestCase):
         failed = True
         try:
             s.boot_to_map()
-            self.assertEqual(ini_value(s, "pad_layout"), "original")
+            self.has(controls(s.c), cross=ACCELERATE, square=BRAKE, l2=SHIFT_DOWN, r2=SHIFT_UP)
+            self.assertEqual(ini_value(s, "pad_layout"), "auto")  # (nobody chose it)
             self.assertEqual(ini_value(s, "wheel_buttons"), "original")
             failed = False
         finally:
             s.close(failed)
+
+    def modern_pad(self, name: str, ini: List[str], layout: str, **want: int) -> None:
+        """The career under way with Z-tune, whose feature modern_pad is on unless it is turned off"""
+        s = launch(name, ["vspec = true", *ini], gtmode.existing_save_card())
+        failed = True
+        try:
+            s.boot_to_map()
+            self.has(controls(s.c), **want)
+            self.assertEqual(ini_value(s, "pad_layout"), layout)
+            failed = False
+        finally:
+            s.close(failed)
+
+    def test_ztunes_modern_layout(self) -> None:
+        self.modern_pad("controls_modern", [], "auto", r2=ACCELERATE, l2=BRAKE, cross=SHIFT_UP, square=SHIFT_DOWN)
+
+    def test_ztunes_modern_layout_off(self) -> None:
+        self.modern_pad("controls_modern_off", ["evo_off = modern_pad", "pad_layout = auto"], "auto", cross=ACCELERATE, square=BRAKE, l2=SHIFT_DOWN, r2=SHIFT_UP)
+
+    def test_a_layout_chosen_goes_before_ztunes(self) -> None:
+        self.modern_pad("controls_chosen", ["pad_layout = original"], "original", cross=ACCELERATE, square=BRAKE, l2=SHIFT_DOWN, r2=SHIFT_UP)
 
     def drive_with_w(self, ini: List[str]) -> float:
         """How fast (m/s) the car gets with W held"""
@@ -186,6 +208,9 @@ class ControlsRegression(unittest.TestCase):
 
     def test_keyboard_forza(self) -> None:
         self.assertGreater(self.drive_with_w(["pad_layout = forza"]), 12)
+
+    def test_keyboard_modern(self) -> None:
+        self.assertGreater(self.drive_with_w(["pad_layout = modern"]), 12)
 
     def test_keyboard_without_a_button(self) -> None:
         self.assertGreater(self.drive_with_w(["pad_layout = custom", "pad_buttons = cross:none r2:none l1:none"]), 12)

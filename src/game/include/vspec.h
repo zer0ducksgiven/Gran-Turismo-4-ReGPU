@@ -62,6 +62,10 @@ void gt4_used_keep(int slot, const unsigned *words, int count);
 int gt4_used_take(int slot, unsigned id_lo, unsigned id_hi, unsigned *words, int max);
 int gt4_used_price(void *car, int price);
 const char *gt4_used_badge(const char *label, int rare);
+/* Z-tune's Auction (src/hal/auction.cpp): the newest made car's parts' worth on its price new, and your credits */
+int gt4_auction_premium(const char *label, int retail);
+int gt4_credits_now(void);
+int gt4_garage_day(int idx);
 const char *gt4_used_spec(const char *label, int torque); /* the newest car's power or torque with its parts, as the lots write it; "" for one without parts */
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);

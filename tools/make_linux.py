@@ -127,13 +127,14 @@ def launcher_files(launcher):
     return files
 
 
-def game_files(exe, dll, fonts, docs, launcher):
+def game_files(exe, dll, fonts, docs, launcher, courses):
     """(source, name in the folder, mode) of everything the Linux game folder holds but version.txt, or a problem."""
     problem = compiler_problem(dll)
     if problem:
         return None, problem
     files = [(exe, 'gt4pc.exe', 0o644), (dll, DLL, 0o644)]
     files += [(p, 'fonts/' + os.path.basename(p), 0o644) for p in sorted(glob.glob(os.path.join(fonts, '*'))) if os.path.isfile(p)]
+    files += [(p, 'courses/' + os.path.basename(p), 0o644) for p in sorted(glob.glob(os.path.join(courses, '*.png')))]
     files += [(src, name, 0o644) for src, name in docs if name != 'LICENSE-openxr.txt']  # (no OpenXR loader on Linux)
     files.append((os.path.join(ROOT, 'linux', 'play.sh'), 'play.sh', 0o755))
     files.append((os.path.join(ROOT, 'linux', 'README-LINUX.md'), 'README-LINUX.md', 0o644))
@@ -222,7 +223,7 @@ def main(argv):
         return 1
     if not a.launcher and not publish_launcher(launcher, reuse=bool(a.into)):
         return 1
-    files, problem = game_files(exe, compiler(), fonts, docs, launcher)
+    files, problem = game_files(exe, compiler(), fonts, docs, launcher, os.path.join(ROOT, 'assets', 'courses'))
     if problem:
         print(problem)
         return 1

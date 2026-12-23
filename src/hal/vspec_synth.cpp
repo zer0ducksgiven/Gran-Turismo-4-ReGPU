@@ -32,6 +32,7 @@
 
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
+#include "hal/auction.h"
 #include "hal/vspec.h"
 #include "hal/disc_volume.h"
 #include "hal/vspec_synth_cars.h"
@@ -272,11 +273,14 @@ int ChosenCourse()
     return g_draw;
 }
 
-Prizes RacePrizes(const SynthCourse& c)
+double RaceKm(const SynthCourse& c, int laps)
 {
     const uint32_t metres = Drag(c.course) ? 402 : hal::VspecLapMetres(c.course);
-    const double km = (metres ? metres : 4000) / 1000.0 * (Drag(c.course) ? 1 : g_laps);
-    const double first = std::clamp(km * (600.0 + 160.0 * g_level), 1000.0, 500000.0) * hal::XpPrizeFactor();
+    return (metres ? metres : 4000) / 1000.0 * (Drag(c.course) ? 1 : laps);
+}
+Prizes RacePrizes(const SynthCourse& c) // (src/hal/vspec_pay.cpp)
+{
+    const double first = hal::PayWin(hal::PayRate(g_power, g_weight), RaceKm(c, g_laps), g_level, c.grid >= 6 ? g_cars : 2);
     constexpr double share[] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
     Prizes prizes{};
     for (int i = 0; i < (c.grid >= 6 ? g_cars : 2); i++)
@@ -342,12 +346,12 @@ void hal::SynthStart()
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 
-bool hal::SynthRaced(int& laps, int& level, int& cars, std::string& car)
+bool hal::SynthRaced(double& km, int& level, int& cars, std::string& car)
 {
     std::lock_guard guard(g_lock);
     if (g_raced < 0)
         return false;
-    laps = g_racedLaps, level = g_racedLevel, cars = g_racedCars, car = g_car;
+    km = RaceKm(kSynthCourses[g_raced], g_racedLaps), level = g_racedLevel, cars = g_racedCars, car = g_car;
     return true;
 }
 
@@ -408,6 +412,8 @@ static const char* impl_gt4_vspec_synth(const char* what)
     std::string w = what ? what : "";
     if (!w.compare(0, 3, "cb:")) // the Championship Builder's page (src/hal/vspec_champ.cpp)
         return hal::ChampCommand(w.c_str() + 3);
+    if (!w.compare(0, 3, "au:")) // the Auction (src/hal/auction.cpp)
+        return hal::AuctionCommand(w.c_str() + 3);
     if (!w.compare(0, 3, "xp:")) // driver levels (src/hal/vspec_xp.cpp)
         return hal::XpCommand(w.c_str() + 3);
     if (!w.compare(0, 6, "parts:")) // a tuned used car's Parts clipboard (src/hal/used_lots.cpp)

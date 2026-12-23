@@ -5,6 +5,9 @@
 // The page loader (src/game/override/engine/unit_00457510/GTSOUNDINSTRUMENTJAM__structor_0.cpp)
 // asks here; the two banks are never in sound RAM together, so each can be as big as the page allows.
 //
+// The Auction's pages (docs/AUCTION.md) ask for "auction": the World Map's place in the game's table with a MIDI song that comes
+// with the port (auction_song.h).
+//
 // MIDI files in the "midi" folder play too, on every other opening of the World Map and no other page.
 // They are made into the game's own form, on its own instruments (src/hal/midi_song.cpp), by a thread, one ahead: the folder is
 // looked at again for each, so files can come and go while the game runs.
@@ -27,6 +30,7 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include "hal/auction_song.h"
 #include "hal/disc_volume.h"
 #include "hal/iop.h"
 #include "hal/midi_song.h"
@@ -96,6 +100,7 @@ const char* Problem(const std::vector<uint8_t>& sqt, const std::vector<uint8_t>&
 
 // ---- MIDI files
 
+constexpr float kMidiRoom = 2.5f; // their echo: they are drier than the game's own songs, whose sounds were recorded in rooms
 constexpr const char* kMidiPage = "map"; // the World Map
 
 std::mutex g_midiLock; // the four below
@@ -105,6 +110,11 @@ bool g_midiReady = false; // the next song, and the file it is from
 std::string g_midiName;
 hal::GameSong g_midiNext;
 hal::GameSong g_midiPlaying;
+
+hal::GameSong g_auction;                    // the Auction's song, empty until it is made (under g_midiLock)
+int g_mapIndex = -1;                        // the World Map's place, and whether the Auction asked for it last
+bool g_auctionAsked = false;
+bool g_auctionLoaded = false;
 
 std::string Utf8(const std::filesystem::path& p)
 {
@@ -142,6 +152,18 @@ void MidiThread(std::filesystem::path dir)
     uint64_t at, size;
     while (!hal::DiscLocate("GT4.VOL", 0, 0, at, size)) // the game may still be starting
         Sleep(250);
+    {
+        hal::GameBanks instruments;
+        hal::GameSong song;
+        std::string note = "the game's instruments could not be read from the disc";
+        if (!Instruments(instruments) || !hal::MakeMidiSong({ std::begin(kAuctionSong), std::end(kAuctionSong) }, instruments, kMaxSqt, song, note) || Problem(song.sqt, song.ins))
+            Log("music: no Auction song: %s", note.c_str());
+        else
+        {
+            std::lock_guard lock(g_midiLock);
+            g_auction = std::move(song);
+        }
+    }
     std::minstd_rand rng{ uint32_t(GetTickCount64()) };
     std::set<std::filesystem::path> bad;
     std::vector<std::filesystem::path> left; // still to play, the last first, before any plays again
@@ -247,13 +269,44 @@ void hal::MusicPackStart(const std::filesystem::path& dir)
 #endif
 }
 
+// A page asks for its song by name, in small letters: the place in the game's table, -1 for none
+extern "C" int GT4_GAME_ABI gt4_music_page(const char* name, int index)
+{
+    if (!strcmp(name, kMidiPage))
+        g_mapIndex = index, g_auctionAsked = false;
+    else if (!strcmp(name, "auction"))
+        index = g_mapIndex >= 0 ? g_mapIndex : 0, g_auctionAsked = true;
+    return index;
+}
+
+// The place is the one that plays, but with the other of the map's and the Auction's songs
+extern "C" int GT4_GAME_ABI gt4_music_stale(int index)
+{
+    return index == g_mapIndex && g_auctionAsked != g_auctionLoaded;
+}
+
 // The page is opening: 1 when the extra songs take this opening, 2 when a MIDI file does, with the
-// song file copied to sqt.
+// song file copied to sqt; 3 for the Auction's.
 extern "C" int GT4_GAME_ABI gt4_music_extra(const char* page, void* sqt)
 {
     g_midiPlaying = {};
+    hal::spu2::SetRoom(1);
+    if (!strcmp(page, kMidiPage))
+    {
+        g_auctionLoaded = g_auctionAsked;
+        std::lock_guard lock(g_midiLock);
+        if (g_auctionAsked && !g_auction.sqt.empty())
+        {
+            Log("music: the Auction's song");
+            hal::spu2::SetRoom(kMidiRoom);
+            g_midiPlaying = g_auction;
+            memcpy(sqt, g_midiPlaying.sqt.data(), g_midiPlaying.sqt.size());
+            return 3;
+        }
+    }
     if (TakeMidi(page))
     {
+        hal::spu2::SetRoom(kMidiRoom);
         memcpy(sqt, g_midiPlaying.sqt.data(), g_midiPlaying.sqt.size());
         return 2;
     }

@@ -17,7 +17,7 @@ Into wwwroot/preview/, for each view (c the chase view, g with the GT3 style cam
   near_d.webp        and of its bottom right corner, where the gauge is (a larger part, made as small)
   near_t.webp        and of the ground beside the road, enlarged: for texture packs and the older renderer
   corner.webp        the race display in the top left corner, transparent: the PS2's, then the sharp one
-  dials.webp         the gauges in the bottom right corner, transparent: the four with the PS2's lettering, then the sharp ones
+  dials.webp         the gauges in the bottom right corner, transparent: all five with the PS2's lettering, then the sharp ones
   whole_<view>.webp  the whole picture at 720 x 397: without and with sharper textures, the older renderer's, then LAYERS
   hud.webp           the race display at 720 x 397, transparent: the PS2's and the sharp one, without the gauge; then under
                      them the gauges (180 x 150), the PS2's lettering in the first row and the sharp one in the second
@@ -37,7 +37,7 @@ LIT = dict(ss_lighting=1)
 LAYERS = {"open": (dict(LIT, ss_shadows=0), "plain"), "lit": (LIT, "plain"), "coat": (dict(LIT, paint_coat=1), "lit"), "rays": (dict(LIT, rt_shadows=1), "lit"),
           "pack": (dict(sharp_textures=1), "sharp")} # (with the pack: its own launch)
 MODELS = {"original": (dict(car_detail=0), "plain"), "ultra": (dict(car_detail=2), "plain")}
-VIEWS, GAUGES, GAUGE = "cgu", 4, (540, 247, 720, 397) # (the gauge's corner of the whole picture)
+VIEWS, GAUGES, GAUGE = "cgu", 5, (540, 247, 720, 397) # (the gauge's corner of the whole picture)
 
 
 def finer(job):
@@ -153,7 +153,7 @@ def pack(raw, out):
             near = lambda i: i.crop(box) if box[2] - box[0] == 540 else i.crop(box).resize((540, 304), Image.LANCZOS)
             sheet([near(at(v + n, m)) for m in (0, 4) for n in ("plain", "sharp")] + [near(at(v + "old"))] + layers(near, {**LAYERS, **MODELS}), f"near_{name}.webp", quality=84)
         sheet([whole(at(v + n)) for n in ("plain", "sharp", "old")] + layers(whole, LAYERS), f"whole_{v}.webp", quality=84)
-    plain, corner, dials, hud = at("cplain"), [], [], Image.new("RGBA", (WHOLE[0], WHOLE[1] * 2 + (GAUGE[3] - GAUGE[1]) * 2))
+    plain, corner, dials, hud = at("cplain"), [], [], Image.new("RGBA", (max(WHOLE[0], GAUGES * (GAUGE[2] - GAUGE[0])), WHOLE[1] * 2 + (GAUGE[3] - GAUGE[1]) * 2))
     for sharp in (0, 1):
         for gauge in range(GAUGES):
             full = at(f"hud{sharp}{gauge}")

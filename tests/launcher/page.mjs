@@ -145,9 +145,9 @@ try {
   ]) same(await js(`return await draws(${JSON.stringify({ ...base, ...under })}, ${JSON.stringify(patch)}, ${JSON.stringify(row || "")})`), want, `the picture: ${what}`)
   // a gauge is shown in the race as soon as it is pointed at, close up as well; its name and what is said of it are two things
   await js(`change({ raceGauge: "original" }); go("options/graphics/hud"); document.querySelector(".gauge[data-value=original]").focus()`); const gauge0 = await js(`return await drawn()`)
-  await js(`document.querySelector(".gauge[data-value=console]").focus()`)
+  await js(`document.querySelector(".gauge[data-value=arc]").focus()`)
   const gauge1 = await js(`return await drawn()`)
-  same([gauge0[0] !== gauge1[0], gauge0[1] !== gauge1[1], await js(`return [test.settings.raceGauge, $("side-title").textContent, $("help").textContent, seen($("pv-near"))]`)], [true, true, ["original", "Console", "Console: Flat and clear", true]], "a gauge that is pointed at")
+  same([gauge0[0] !== gauge1[0], gauge0[1] !== gauge1[1], await js(`return [test.settings.raceGauge, $("side-title").textContent, $("help").textContent, seen($("pv-near"))]`)], [true, true, ["original", "Open arc", "Open arc: Bent round the gear", true]], "a gauge that is pointed at")
   // the second picture is there only beside what it shows
   await js(`go("options/graphics/speed"); $("vsync").focus()`); same(await js(`return [seen($("pv-whole")), seen($("pv-near"))]`), [true, false], "one picture beside the frame rate")
   await js(`$("head-xp").focus()`); await wait(50)
@@ -276,7 +276,7 @@ try {
 
   // the controller's buttons: the save's until a layout is chosen; what the game wrote (its own page) shows; a save tells what the page was shown
   await js(`go("drive/pad")`); await wait(60)
-  same(await js(`return [[...$("pad-lay").children].map((b) => b.textContent), $("pad-lay").querySelector(".on")]`), [["Forza", "Bumpers", "Original", "My own…"], null], "the layouts, none chosen yet")
+  same(await js(`return [[...$("pad-lay").children].map((b) => b.textContent), $("pad-lay").querySelector(".on")]`), [["Forza", "Bumpers", "Modern", "Original", "My own…"], null], "the layouts, none chosen yet")
   const job = (b) => `document.querySelector('[data-button=${b}] span').textContent`
   await js(`$("pad-lay").children[0].click()`); await wait(400)
   same(await js(`return [test.settings.padLayout, test.shown.padLayout, ${job("circle")}, ${job("square")}, ${job("r2")}]`), ["forza", "", "Shift up", "Shift down", "Accelerate"], "Forza's")
@@ -287,6 +287,18 @@ try {
   same(await js(`return [test.settings.padLayout, test.settings.padButtons.includes("circle:ghost"), test.settings.padButtons.includes("r1:shift_up"), $("pad-lay").querySelector(".on").textContent]`), ["custom", true, true, "My own…"], "a button of one's own")
   await js(`test.settings.padButtons = "circle:nitrous"; await refresh()`); await wait(100)
   same(await js(`return ${job("circle")}`), "Nitrous", "changed in the game")
+  // nobody chose one: Z-tune's modern layout while its feature is on, else GT4's own; one that is chosen goes before the feature
+  const now = `[$("pad-lay").querySelector(".on").textContent, ${job("cross")}, ${job("r2")}]`, modern = `document.querySelector("[data-evo=modern_pad]")`
+  await js(`test.settings.padLayout = "auto"; test.settings.vspec = true; test.settings.evoOff = ""; await refresh()`); await wait(100)
+  same(await js(`return ${now}`), ["Modern", "Shift up", "Accelerate"], "nobody's, with Z-tune's modern layout")
+  same(await js(`go("mods/ztune"); return [${modern}.classList.contains("on"), "why" in ${modern}.dataset]`), [true, false], "its switch is free")
+  await js(`change({ evoOff: "modern_pad" }); go("drive/pad")`); await wait(400)
+  same(await js(`return ${now}`), ["Original", "Accelerate", "Shift up"], "and GT4's own without it")
+  await js(`$("pad-lay").children[2].click()`); await wait(400)
+  same(await js(`return [test.settings.padLayout, ${now}[0], (go("mods/ztune"), ${modern}.classList.contains("on")), ${modern}.dataset.why.startsWith("Your buttons are set in Controls")]`), ["modern", "Modern", true, true], "chosen: the switch says where")
+  await js(`change({ evoOff: "", padLayout: "forza" })`); await wait(400)
+  same(await js(`return ${modern}.classList.contains("on")`), false, "another layout: it has no part in it")
+  await js(`go("drive/pad")`); await wait(60)
   // the controller that is held is the one drawn
   await js(`tell("pads", [{ id: "a", name: "DualSense Wireless Controller", vendor: 0x054c, product: 0x0ce6, axes: [0, 0, 0, 0], buttons: Array(17).fill(0) }])`); await wait(100)
   same(await js(`return document.querySelector(".padpic").dataset.src`), "drive/ps.svg", "a PlayStation controller")

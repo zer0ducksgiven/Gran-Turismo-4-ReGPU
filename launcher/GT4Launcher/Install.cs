@@ -165,7 +165,7 @@ public sealed class GameSettings
     public string DrivingAids { get; set; } = "original";
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
-    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
+    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or another (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
     /// (src/host/settings.h, WheelSettings).</summary>
@@ -678,8 +678,8 @@ public static partial class Options
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] PadLayouts =
-        [("forza", "Forza"), ("shoulder", "Bumpers"), ("original", "Original")];
-    public static string LayoutOf(string v) => v.Trim().ToLowerInvariant() is var l && (l == "custom" || PadLayouts.Any(p => p.Value == l)) ? l : "";
+        [("forza", "Forza"), ("shoulder", "Bumpers"), ("modern", "Modern"), ("original", "Original")];
+    public static string LayoutOf(string v) => v.Trim().ToLowerInvariant() is var l && (l is "custom" or "auto" || PadLayouts.Any(p => p.Value == l)) ? l : "";
     /// <summary>A list of "button:function" as gt4.ini takes it; anything else in it is left out.</summary>
     public static string ButtonsOf(string v) => v.Trim() == "original" ? "original"
         : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => System.Text.RegularExpressions.Regex.IsMatch(w, "^[a-z0-9_]+:[a-z0-9_,-]+$")));
@@ -698,9 +698,11 @@ public static partial class Options
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>
     public static readonly (string Value, string Name, string About)[] RaceGauges =
-        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A smoked dial with a gear console"),
-         ("sweep", "Sweep", "An open rev arc over a speed strip"), ("heritage", "Heritage", "A silver-rimmed dial, as the older games had")];
+        [("original", "Original", "GT4's own digital readout"), ("arc", "Open arc", "GT4's blue blocks, bent round the gear"),
+         ("sweep", "Sweep", "A 90s digital dash: a bar, no needle"), ("heritage", "Heritage", "A painted clock with a drum counter"),
+         ("ring", "Gear ring", "The gear with a thin rev line round it")];
     public static string RaceGaugeOf(string v) =>
+        v.Trim().ToLowerInvariant() == "console" ? "arc" : // (up to 0.9.11, the one it replaced)
         RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
     /// <summary>As the game reads render_scale: native, auto, 0 or below (or anything else it can't read) is 0, native.</summary>
     public static double RenderScaleOf(string v) =>
