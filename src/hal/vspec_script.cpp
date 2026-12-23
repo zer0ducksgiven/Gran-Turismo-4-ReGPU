@@ -127,6 +127,16 @@ bool SavedCourses(std::string& d)
     });
 }
 
+// The controller set-up's Default button gives the modern layout (func_0043B808 gives it to a new game): the places in
+// the list of buttons (1 Cross, 3 Square, 5 R2, 7 L2) in the DUALSHOCK 2 page's setDefault, which alone has the steering
+bool ModernPadDefault(std::string& d)
+{
+    const auto swap = [&](uint32_t was, uint32_t now) {
+        return SetCode(d, "setDefault", "Pane::Steering::OptionMenu", kIntConst, was, [now](uint32_t) { return Lines{ Line(kIntConst, Word(now)) }; });
+    };
+    return swap(1, 101) && swap(3, 103) && swap(5, 1) && swap(7, 3) && swap(101, 5) && swap(103, 7);
+}
+
 // a car more in a maker's new car showroom, after another one or (after null) at its end
 bool Sell(std::string& d, const std::string& maker, const char* label, const char* after = nullptr, bool classic = false)
 {
@@ -5099,6 +5109,7 @@ constexpr Patch kPatches[] = {
     { "projects/quick-championship/quick-championship.adc", "Driver XP on a round's Result page", XpResultChamp, "champ" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
+    { "projects/option/option.adc", "The modern controller layout on the Default button", ModernPadDefault, "modern_pad" },
     { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },
     { "projects/arcade/US_carlist.adc", "Hidden cars in Arcade", ArcadeHidden, "hidden_cars" },
     { "projects/arcade/US_carlist.adc", "Vauxhall's cars in Arcade", ArcadeVauxhall, "vauxhall" },
