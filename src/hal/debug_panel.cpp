@@ -114,6 +114,10 @@ void Press(int button)
         break;
     }
     case 9:
+        hal::AuctionSetDealAlways(!hal::AuctionDealAlways());
+        Note(hal::AuctionDealAlways() ? "A good deal every week: leave and re-enter the Auction" : "Good deals as normal: leave and re-enter the Auction");
+        break;
+    case 10:
         g_open = false;
         g_version++;
         break;
@@ -167,7 +171,7 @@ void hal::DebugPanelGet(DebugPanelView& v)
     }
     snprintf(v.note, sizeof v.note, "%s", g_note);
     const int odds = UsedLotsTunedOdds();
-    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "New Auction mix", nullptr, nullptr, "Close (F8)" };
+    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "New Auction mix", nullptr, nullptr, nullptr, "Close (F8)" };
     for (int i = 0; i < kDebugButtons; i++)
         if (labels[i])
             snprintf(v.labels[i], sizeof v.labels[i], "%s", labels[i]);
@@ -179,6 +183,7 @@ void hal::DebugPanelGet(DebugPanelView& v)
     snprintf(v.labels[7], sizeof v.labels[7], "Auction rivals: %s", rivals[AuctionRivals()]);
     static const char* const sounds[] = { "Backfire sound: GT4", "Backfire sound: GT4 synced", "Backfire sound: new" };
     snprintf(v.labels[8], sizeof v.labels[8], "%s", sounds[BackfireSoundMode()]);
+    snprintf(v.labels[9], sizeof v.labels[9], "Auction deal: %s", AuctionDealAlways() ? "every week" : "1 week in 10");
     if (g_flash >= 0 && GetTickCount64() > g_flashUntil)
         g_flash = -1, g_version++;
     v.flash = g_flash;

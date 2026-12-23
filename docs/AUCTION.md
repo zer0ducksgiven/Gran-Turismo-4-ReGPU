@@ -30,6 +30,10 @@ ModelFace it turns under the cursor as the others do.
 
 - Value: the car's price new, plus what its parts add as a tuned used car's premium does (on the price new).
 - Opening bid: 30-50 % of the value (fixed per car and week).
+- A good deal: one week in ten, one of the six cars (any of them) opens at 10-25 % instead, tagged "Good deal" in green on
+  the list and its page. The rivals bid as on any other car. Simulated: it goes for 40 % of its value on average at level 1,
+  26 % at 10, 21 % at 20, 19 % at 30. A dealer pays about a quarter of the value, so one can be resold at a profit (5 % of
+  the value on average at level 30, if you stop bidding at the dealer's price). Debug panel: "Auction deal: every week"; GT4_AUCTION_DEAL=1 for tests.
 - Your bid: the opening bid first, then 5 % over the price (rounded to hundreds), never above 90 % of the value.
 - A jump bid: 15 % over the price (or over the opening bid), up to the same 90 %. A rival is then a quarter less likely to
   answer. Simulated: about the same price in the end as plain bids (62 for 64 % at level 1, dearer at high levels: 51 for

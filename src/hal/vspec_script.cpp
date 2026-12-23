@@ -4628,6 +4628,7 @@ bool AuctionLayout(std::string& t)
             Node("TextFace", Box("Price", "366 4 161 24", "text_color RGBA {0 0 0 255}\nfont string {\"hb_24\"}\nalign digit {5}\nscale_x digit {0.9}\nscale_y digit {0.9}\n")),
             // what is special about it, in the orange the lots write a low mileage in
             Node("TextFace", Box("Tag", "346 30 181 16", "text_color RGBA {182 82 0 255}\nfont string {\"hm_16\"}\nalign digit {5}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")),
+            Node("TextFace", Box("Deal", "446 30 81 16", "text_color RGBA {0 112 24 255}\nfont string {\"hm_16\"}\nalign digit {5}\nscale_x digit {0.85}\nscale_y digit {0.85}\n")),
             stamp("Sold", "SOLD", "230 134 0"), stamp("Won", "YOURS", "60 170 60") };
         list.push_back(Node("Composite", Box(("Car" + std::to_string(i + 1)).c_str(), "46 " + std::to_string(100 + 56 * i) + " 536 52",
             "can_focus digit {1}\ncursor_align digit {4}\ntooltip digit {1}\ntooltip_key string {\"Bid on this car.\"}\n" + Children(row))));
@@ -4649,7 +4650,8 @@ bool AuctionLayout(std::string& t)
     };
     // (price and mileage where the showroom has them; whose bid it is and the value between)
     Lines right{ plain("now", 30, 54, 260, 30, 6, "255 255 255 255", 1.3, "hb_24"), plain("lead", 30, 84, 260, 16, 3, "255 220 140 255", 0.85),
-        plain("retail", 30, 100, 260, 16, 3, "220 220 220 255", 0.85), plain("mileage", 30, 116, 260, 16, 3, "220 220 220 255", 0.85) };
+        plain("retail", 30, 100, 260, 16, 3, "220 220 220 255", 0.85), plain("mileage", 30, 116, 260, 16, 3, "220 220 220 255", 0.85),
+        plain("deal", 176, 84, 120, 16, 3, "110 235 120 255", 0.85) };
     // one line of words, and the closing bar under it while it runs: the game's own (GetCarRoot's progress bar, the memory
     // card save's pictures, put in the pack too)
     right.push_back(plain("barword", 190, 290, 260, 20, 4, "255 255 255 255", 0.85));
@@ -4793,6 +4795,15 @@ bool Auction(std::string& d)
                         row["Spec2"].text = "";
                     }
                     row["Tag"].text = tag;
+                    deal = "";
+                    if (past == "") { deal = main::menu::MUtility::GetFormatString("@synth", "au:deal|" + s); }
+                    row["Deal"].text = deal;
+                    row["Tag"].x = 346.0;
+                    if (deal != "") {
+                        row["Tag"].x = 270.0;
+                        row["Tag"].text = "";
+                        if (tuned != "") { row["Tag"].text = "Tuned"; }
+                    }
                     st = main::menu::MUtility::GetFormatString("@synth", "au:state|" + s);
                     row["Sold"].visible = 0;
                     row["Won"].visible = 0;
@@ -4974,6 +4985,7 @@ bool Auction(std::string& d)
             R = Pane::Right;
             R["retail"].text = main::menu::MUtility::GetFormatString("@synth", "au:retail");
             R["lead"].text = main::menu::MUtility::GetFormatString("@synth", "au:lead");
+            R["deal"].text = main::menu::MUtility::GetFormatString("@synth", "au:dealnow");
             R["now"].text = main::menu::MUtility::GetFormatString("@synth", "au:now");
             R["now"].adjustScale();
             vspecSheet(context);

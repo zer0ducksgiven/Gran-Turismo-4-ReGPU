@@ -2,7 +2,8 @@
 // race cars GT4 sells that no event gives as a prize and three dearer road cars from 2000 on, made as the used car lots make
 // theirs (MCarGarage.makeUsed: mileage, paint, and parts one time in eight). Each starts at 30-50 % of its value; the
 // player bids, and computer rivals may answer while the closing bar runs. No rival goes past 90 % of the value, and they
-// give up sooner the nearer the price is to that, and at higher driver levels. Walk away after bidding and a rival has the
+// give up sooner the nearer the price is to that, and at higher driver levels. One week in ten one of the cars is a good
+// deal: it starts at 10-25 %, by the same rules otherwise. Walk away after bidding and a rival has the
 // car for the week. The pages are in vspec_script.cpp (AuctionLayout, Auction); they ask here through "@synth" "au:...".
 //
 // You can sell a car of yours here too, once a week: the rivals bid against each other, and the last bid takes it.
@@ -58,7 +59,7 @@ struct Lot
 {
     std::string label;
     int seed = 0;
-    bool race = false;
+    bool race = false, deal = false; // deal: starts at 10-25 % of its value, tagged "Good deal"
     int value = 0, start = 0, ceiling = 0, price = 0; // value: the car new, with what its parts add (0 until made)
     int state = kOpen, bids = 0;
     bool youLead = false;
@@ -78,6 +79,8 @@ bool g_view = false;             // the list shows last week's
 struct Past { int week = -1, state[kCars]{}, price[kCars]{}; std::string buyer[kCars]; } g_past; // the week before in the card's file
 int g_current = -1;
 int g_rivals = 1;
+bool g_dealAlways = false; // tests and the debug panel: a good deal every week
+constexpr uint32_t kDealWeeks = 10;
 int g_focus = 0;     // the list's row to come back to
 bool g_busy = false; // the closing bar is running
 // the rival's answer to the bid now running: at which tick, how much (0: none)
@@ -215,6 +218,9 @@ void Stock(Lot* lots, int week)
         l.seed = int(hal::UsedLotsHash(g_salt ^ 0xA5C7u, uint32_t(week), uint32_t(i)) & 0x3FFFFFFF) | 1;
         lots[i] = l;
     }
+    const uint32_t h = hal::UsedLotsHash(g_salt ^ 0xDEA1u, uint32_t(week), 0x60D);
+    if (g_dealAlways || h % kDealWeeks == 0)
+        lots[h / kDealWeeks % kCars].deal = true;
 }
 
 // last week's: those you left alone went to a rival (for how much, once the page has made the car: "made")
@@ -534,6 +540,8 @@ const char* hal::AuctionCommand(const char* what)
     static const bool env = [] { // tests: GT4_AUCTION_RIVALS=0 none, 1 normal, 2 keen
         if (const char* e = getenv("GT4_AUCTION_RIVALS"))
             g_rivals = std::clamp(atoi(e), 0, 2);
+        if (const char* e = getenv("GT4_AUCTION_DEAL")) // 1: a good deal every week
+            g_dealAlways = atoi(e) != 0;
         return true;
     }();
     (void)env;
@@ -607,9 +615,13 @@ const char* hal::AuctionCommand(const char* what)
             SaleOpen(label, dealer, day);
         return "1";
     }
-    if (g_selling && verb != "open" && verb != "label" && verb != "seed" && verb != "made" && verb != "race" && verb != "state" && verb != "name" && verb != "listprice" && verb != "buyer" && verb != "worth")
+    if (g_selling && verb == "dealnow")
+        return "";
+    if (g_selling && verb != "open" && verb != "deal" && verb != "label" && verb != "seed" && verb != "made" && verb != "race" && verb != "state" && verb != "name" && verb != "listprice" && verb != "buyer" && verb != "worth")
         return SaleCommand(verb, arg, text);
-    Lot* l = verb == "open" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
+    if (verb == "dealnow") // the bid page's car
+        return g_current >= 0 && g_lots[g_current].deal ? "Good deal" : "";
+    Lot* l = verb == "open" || verb == "deal" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
         ? At(arg)
         : g_current >= 0 ? &g_lots[g_current] : nullptr;
     if (!l || l->label.empty())
@@ -620,6 +632,8 @@ const char* hal::AuctionCommand(const char* what)
         text = std::to_string(l->seed);
     else if (verb == "race")
         text = l->race ? "1" : "";
+    else if (verb == "deal")
+        text = l->deal ? "Good deal" : "";
     else if (verb == "name")
         text = gt4_vspec_label_name(G(l->label));
     else if (verb == "made") // the page has just made the car (makeUsed): its value, with what its parts add
@@ -629,13 +643,13 @@ const char* hal::AuctionCommand(const char* what)
             const int retail = std::max(100, gt4_vspec_car_price(G(l->label)));
             l->value = retail + std::max(0, gt4_auction_premium(G(l->label), retail));
             const uint32_t h = hal::UsedLotsHash(g_salt, uint32_t(g_week), uint32_t(l->seed));
-            l->start = Round100(double(l->value) * (300 + int(h % 201)) / 1000.0);
+            l->start = Round100(double(l->value) * (l->deal ? 100 + int(h % 151) : 300 + int(h % 201)) / 1000.0);
             l->ceiling = Round100(l->value * 0.9);
             if (l->state == kOpen)
                 l->price = l->start;
             if (g_view && l->state == kSold && l->price <= 0) // no one saw it go: 45-80 % of the value
                 l->price = std::clamp(Round100(double(l->value) * (450 + int(h / 201 % 351)) / 1000.0), l->start, l->ceiling);
-            Log("auction: %s worth %s (retail %s), bids from %s, rivals stop by %s", l->label.c_str(), Money(l->value).c_str(), Money(retail).c_str(),
+            Log("auction: %s%s worth %s (retail %s), bids from %s, rivals stop by %s", l->deal ? "a good deal: " : "", l->label.c_str(), Money(l->value).c_str(), Money(retail).c_str(),
                 Money(l->start).c_str(), Money(l->ceiling).c_str());
         }
     }
@@ -776,6 +790,19 @@ void hal::AuctionReroll()
     StockLast();
     Save();
     Log("auction: another mix for week %d (debug panel), the card's number is now %08X", g_week, g_salt);
+}
+bool hal::AuctionDealAlways() { return g_dealAlways; }
+void hal::AuctionSetDealAlways(bool on) // this week's cars stay; which of them is a deal, and its price, change
+{
+    std::lock_guard guard(g_lock);
+    g_dealAlways = on;
+    if (g_week < 0)
+        return;
+    Lot fresh[kCars];
+    Stock(fresh, g_week);
+    for (int i = 0; i < kCars; i++)
+        if (g_lots[i].state == kOpen && !(g_current == i))
+            g_lots[i] = fresh[i];
 }
 int hal::AuctionRivals() { return g_rivals; }
 void hal::AuctionSetRivals(int mode) { g_rivals = std::clamp(mode, 0, 2); }
