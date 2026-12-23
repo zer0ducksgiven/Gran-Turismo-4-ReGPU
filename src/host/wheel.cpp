@@ -45,6 +45,8 @@
 
 bool gt4_scripted_key(int vk); // src/hal/iop_pad.cpp: GT4_INPUT's #KEY presses
 
+extern "C" float gt4_pad_loose(); // hal/iop_pad.cpp
+
 namespace
 {
 using Clock = std::chrono::steady_clock;
@@ -799,7 +801,8 @@ bool Params(const Effect& e, GUID& guid, DICONSTANTFORCE& cf, DICONDITION& cond,
         guid = GUID_ConstantForce;
         // ffb_invert: some wheels' drivers take DirectInput's direction the other way (a Thrustmaster T300 RS
         // was reported the wrong way round); the springs and dampers centre on the position either way
-        cf.lMagnitude = -Scale(p[0], 255, ws.constant) * steerSign * (ws.invert ? -1 : 1);
+        // On a wet or white road (Rygar Edition) the wheel goes light in the hands, more than the tyres' lost grip alone makes it
+        cf.lMagnitude = LONG(-Scale(p[0], 255, ws.constant) * steerSign * (ws.invert ? -1 : 1) * (1 - 0.35f * gt4_pad_loose()));
         de.cbTypeSpecificParams = sizeof cf, de.lpvTypeSpecificParams = &cf;
         return true;
     }
@@ -936,6 +939,7 @@ void Poll()
 
 void Thread()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 wheel");
     for (;;)
     {
         Poll();

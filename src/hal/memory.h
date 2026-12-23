@@ -29,8 +29,11 @@ constexpr uint32_t kVuMemory = 0x11000000;     // VU0/VU1 micro and data memory
 constexpr uint32_t kGsPrivileged = 0x12000000; // PMODE ... CSR, IMR, SIGLBLID
 constexpr uint32_t kScratchpadSize = 16u << 10;
 
-// Guest main RAM's size: kRamSize, more with the bigger grid option (memory.cpp)
-uint32_t GuestRamSize();
+// Guest main RAM's size: kRamSize, more with the bigger grid option (memory.cpp).
+// Fast path stays inline so callers (DMAC tag/address checks) avoid the slow path's stack frame.
+extern uint32_t g_ramSize;
+uint32_t GuestRamSizeInit();
+inline uint32_t GuestRamSize() { return g_ramSize ? g_ramSize : GuestRamSizeInit(); }
 // A main RAM address as the DMAC (and IPU) reach it: the mirror bits off and, as on the PS2, wrapped
 // at 32 MB, except where the guest RAM is bigger: the heap then runs past 32 MB, and textures and
 // packets placed there are read where they are.
@@ -55,9 +58,12 @@ namespace hal
 inline uint8_t* Ptr(uint32_t address) { return static_cast<uint8_t*>(gt4_guest_base) + address; }
 // a game function's address as game code stores it: in the image's mirror (base + 0x60000000 + offset)
 inline uint32_t GameCode(const void* f) { return uint32_t(uintptr_t(f) + uintptr_t(gt4_mirror_delta) - uintptr_t(gt4_guest_base)); }
+// what Ptr undoes: the 4-byte address game code has for memory in the window (guest RAM, LowAlloc's blocks)
+inline uint32_t GuestAddr(const void* p) { return p ? uint32_t(uintptr_t(p) - uintptr_t(gt4_guest_base)) : 0; }
 bool MacMapGuestMemory();
 #else
 inline uint8_t* Ptr(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(address)); }
 inline uint32_t GameCode(const void* f) { return uint32_t(uintptr_t(f)); }
+inline uint32_t GuestAddr(const void* p) { return uint32_t(uintptr_t(p)); }
 #endif
 }

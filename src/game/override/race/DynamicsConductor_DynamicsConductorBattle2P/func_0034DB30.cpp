@@ -10,6 +10,7 @@
    exactly. Network races and the solitary step keep n = 1, and playback runs at the rate the
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
+#include "rygar.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -88,6 +89,14 @@ unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its histor
    note theirs here; the replay loaders below set it from the replay's tag
    (no tag: a PS2 replay, 60 Hz). */
 int gt4port_replay_div = 1;
+/* Vspec changes cars' weight, grip, engines (src/hal/vspec_cars.h). A replay needs the cars it was recorded with, so one
+   without our tag (GT4's licence and title demos, older saves) has the disc's numbers while its cars are made:
+   the replay loaders note the tag, RaceBase__setRunMode starts the race or its replay, the rows are read
+   (SPEC_DATABASE__DatabaseStorage__getRow_2), and the first frame here ends it. */
+int gt4port_disc_cars = 0;          /* row reads give the disc's numbers */
+static int replay_has_disc_cars = 0; /* the replay last loaded has no tag */
+static int race_has_disc_cars = 0;   /* this race or replay was started so */
+int gt4_vspec_cars(void) throw();
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
@@ -138,6 +147,21 @@ void func_003F4638(Conductor *);
 void func_003F71C8(Entrant *);
 void func_003F79A0(Entrant *);
 void func_003F7EA8(Entrant *);
+extern "C" float gt4_damage_steer_bias(int car);
+/* damaged: a pull towards the hit side, around the steering pass only (func_003F7EA8 turns the angle into the wheels' steer) */
+static void steer_damaged(Entrant *e, int i)
+{
+    char *cr = (char *)e;
+    const float s0 = *(float *)(cr + 0x56C);
+    const float bias = gt4_damage_steer_bias(i);
+    if (bias == 0.0f) {
+        func_003F7EA8(e);
+        return;
+    }
+    *(float *)(cr + 0x56C) = s0 + bias;
+    func_003F7EA8(e);
+    *(float *)(cr + 0x56C) = s0;
+}
 void func_004146E8(char *);
 }
 
@@ -219,6 +243,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     f32 throttle[GT4_GRID_MAX]; /* GT4 port: grid > 6 cars: was [8] */
     f32 wheel[GT4_GRID_MAX][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
 
+    gt4port_disc_cars = 0; /* the cars are made */
     if (div < 1 || func_003C0E78(self->race))
         div = 1;
     /* run mode 2 and up is playback (RaceBase+0xCC8) */
@@ -322,7 +347,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 if (div > 1)
                     set_dt_cars(self, first, div);
             }
-            CARS(func_003F7EA8(func_0034C190(self, i)));
+            CARS(steer_damaged(func_0034C190(self, i), i));
+
             CARS(func_00351778(func_0034C190(self, i)));
             /* the aids (func_003F79A0: func_003F9D00, func_003F94C0, func_003F9870) scale the throttle
                and each wheel's +0x64 in place, from values set once a frame: each tick starts them
@@ -387,6 +413,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             for (i = first; i < n; i++)
                 func_0035A678(func_0034C190(self, i));
             if (!solitary) {
+                gt4_rygar_frame(self); /* port */
                 func_00366588(self);
                 vcall(self, 0x70);
             }
@@ -501,9 +528,24 @@ struct ReplayStartTag { /* after the rate's: only for a start the player chose *
 };
 static const char replay_start_magic[8] = {'G', 'T', '4', 'P', 'C', 'S', 'T', 0};
 
+struct ReplayCarsTag { /* after the start's: only for a race with Vspec's cars */
+    char magic[8];
+    int version; /* of the numbers in vspec_cars.h */
+    int check;
+};
+struct ReplayDamageTag { /* after the cars': only for a race whose damage acted on driving */
+    char magic[8];
+    int full;
+    int check;
+};
+static const char replay_damage_magic[8] = {'G', 'T', '4', 'P', 'C', 'D', 'M', 0};
+extern "C" int gt4port_damage_full; /* runtime/damage.c */
+extern "C" void gt4_dbg(const char *, ...);
+static const char replay_cars_magic[8] = {'G', 'T', '4', 'P', 'C', 'V', 'C', 0};
 static const char replay_rate_magic[8] = {'G', 'T', '4', 'P', 'C', 'H', 'Z', 0};
 
 extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
+    gt4_rygar_replay_load(replay);
     const ReplayRateTag *t = (const ReplayRateTag *)(replay + 0xC8);
     int div = 1;
     int same = 1;
@@ -517,16 +559,49 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     same = 1;
     for (int i = 0; i < 8; i++)
         same &= s->magic[i] == replay_start_magic[i];
+    const ReplayCarsTag *c = (const ReplayCarsTag *)(replay + 0xE8);
+    int cars = 1;
+    for (int i = 0; i < 8; i++)
+        cars &= c->magic[i] == replay_cars_magic[i];
+    replay_has_disc_cars = !(cars && c->check == (c->version ^ 0x5A17C0DE));
     gt4port_start_used = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start == 1 || s->start == 2) ? s->start : 0;
+    const ReplayDamageTag *d = (const ReplayDamageTag *)(replay + 0xF8);
+    same = d->full == 1 && d->check == (1 ^ 0x5A17C0DE);
+    for (int i = 0; i < 8; i++)
+        same &= d->magic[i] == replay_damage_magic[i];
+    gt4port_damage_full = same;
+}
+
+/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with */
+extern "C" void gt4port_cars_begin(unsigned mode) throw() {
+    race_has_disc_cars = mode >= 2 && replay_has_disc_cars;
+    gt4port_disc_cars = race_has_disc_cars && gt4_vspec_cars();
+    if (gt4port_disc_cars)
+        gt4_dbg("replay: from before Vspec's car changes, its cars have the disc's numbers");
 }
 
 extern "C" void gt4port_replay_rate_save(char *replay) throw() {
+    gt4_rygar_replay_save(replay);
+    if (gt4_vspec_cars() && !race_has_disc_cars) {
+        ReplayCarsTag *c = (ReplayCarsTag *)(replay + 0xE8);
+        for (int i = 0; i < 8; i++)
+            c->magic[i] = replay_cars_magic[i];
+        c->version = 1;
+        c->check = 1 ^ 0x5A17C0DE;
+    }
     if (gt4port_start_used != 0) {
         ReplayStartTag *s = (ReplayStartTag *)(replay + 0xD8);
         for (int i = 0; i < 8; i++)
             s->magic[i] = replay_start_magic[i];
         s->start = gt4port_start_used;
         s->check = gt4port_start_used ^ 0x5A17C0DE;
+    }
+    if (gt4port_damage_full) {
+        ReplayDamageTag *d = (ReplayDamageTag *)(replay + 0xF8);
+        for (int i = 0; i < 8; i++)
+            d->magic[i] = replay_damage_magic[i];
+        d->full = 1;
+        d->check = 1 ^ 0x5A17C0DE;
     }
     if (gt4port_replay_div <= 1)
         return;
@@ -542,7 +617,11 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
    from the state its race started from. RaceBase__setRunMode (RaceBase::initialize) calls it. */
 extern "C" void gt4port_wheel_history_reset(void) throw();
 extern "C" void gt4port_carry_reset(void) throw();
+extern "C" void gt4_damage_reset(void);
+extern "C" float gt4_damage_steer_bias(int car);
+extern "C" void gt4_damage_set_particles(void *mgr);
 extern "C" void gt4port_phys_reset(void) throw() {
+    gt4_damage_reset();
     gt4port_wheel_history_reset();
     gt4port_carry_reset();
 }

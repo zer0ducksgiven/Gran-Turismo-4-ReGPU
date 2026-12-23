@@ -51,6 +51,10 @@ uint32_t InputQueued(int core);
 void SetMusic(void (*pull)(int16_t* out, uint32_t frames));
 // The movie player's soundtrack (src/hal/iop_cdvd.cpp), mixed the same way as the music.
 void SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames));
+// and one more, by its name: false while there is nothing to hear (Rygar Edition's storm, src/hal/rygar/weather.cpp)
+void SetAmbience(bool (*pull)(int16_t* out, uint32_t frames));
+// Sound effects of the port's own: in with the game's, at its volume and through its reverb
+void SetShots(void (*pull)(int16_t* out, uint32_t frames));
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
 inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)

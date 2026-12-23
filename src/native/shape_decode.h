@@ -47,6 +47,21 @@ inline bool DecodeItop(uint32_t itop, uint32_t& pre, uint32_t& light)
     return false;
 }
 
+// Number of lighting constant rows (TOP+0xC9.., mapped to c.k[8..]) read by shape_math.inl / AlphaMin.
+inline uint32_t LightRows(uint32_t light)
+{
+    switch (light)
+    {
+    case 0: return 0;
+    case 7: return 3;
+    case 10: return 1; // rows 1..2 overwritten below when DecodeCall converts 10 -> 7
+    case 5: case 8: case 14: return 5;
+    case 6: case 9: return 6;
+    case 1: case 2: case 3: case 4: return 9;
+    default: return 16; // 11..13
+    }
+}
+
 // vf: the VU's registers as they are at the start (the programs that don't load use vf24..vf31)
 inline bool DecodeCall(const uint8_t* mem, uint32_t top, uint32_t itop, uint32_t entry, const float* vf, ShapeCall& c)
 {
@@ -84,15 +99,30 @@ inline bool DecodeCall(const uint8_t* mem, uint32_t top, uint32_t itop, uint32_t
     if (c.verts > 64)
         return false;
     if (c.loads)
-        for (int i = 0; i < 4; i++)
-            memcpy(c.k[i], Q(mem, c.top + 0xC1 + i), 16);
+    {
+        if (c.top + 0xC1 + 8 <= 0x400)
+            memcpy(c.k[0], mem + (c.top + 0xC1) * 16, 8 * 16);
+        else
+            for (int i = 0; i < 8; i++)
+                memcpy(c.k[i], Q(mem, c.top + 0xC1 + i), 16);
+    }
     else
+    {
         memcpy(c.k[0], vf + 28 * 4, 64);
-    const int regs[4] = { 25, 26, 24, 23 };
-    for (int i = 0; i < 4; i++)
-        memcpy(c.k[4 + i], c.loads ? Q(mem, c.top + 0xC5 + i) : reinterpret_cast<const uint8_t*>(vf + regs[i] * 4), 16);
-    for (int i = 0; i < 16; i++)
-        memcpy(c.k[8 + i], Q(mem, c.top + 0xC9 + i), 16);
+        memcpy(c.k[4], vf + 25 * 4, 16);
+        memcpy(c.k[5], vf + 26 * 4, 16);
+        memcpy(c.k[6], vf + 24 * 4, 16);
+        memcpy(c.k[7], vf + 23 * 4, 16);
+    }
+    const uint32_t lightRows = LightRows(c.light);
+    if (lightRows)
+    {
+        if (c.top + 0xC9 + lightRows <= 0x400)
+            memcpy(c.k[8], mem + (c.top + 0xC9) * 16, lightRows * 16);
+        else
+            for (uint32_t i = 0; i < lightRows; i++)
+                memcpy(c.k[8 + i], Q(mem, c.top + 0xC9 + i), 16);
+    }
     c.mix = 0, c.nothing = false;
     if (c.pre >= 4)
     {

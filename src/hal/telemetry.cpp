@@ -129,6 +129,7 @@ ULONGLONG g_stepAt = 0;          // when the last step came (GetTickCount64)
 
 void IdleLoop()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 telemetry");
     for (;;)
     {
         Sleep(200);

@@ -18,12 +18,19 @@ void UltrawideHud(hal::GsFrame& f)
     if (w < 64 || w > 1024)
         w = 640;
     const float x0 = float((f.displayFb >> 32) & 0x7FF), c = x0 + w * 0.5f;
+    // The game's screen buffers: those shown in the last second's frames. Now and then it starts drawing the next
+    // picture into the other one before this frame closes (one frame in ten at the pre-race page's flyby), and that
+    // picture, drawn while this one was shown, came up unsqueezed: what goes into either is the screen's.
+    static uint32_t shownAt[512]{};
+    static uint32_t frames = 0;
+    shownAt[(fbp / 32) & 0x1FF] = ++frames;
+    const auto screen = [&](uint32_t into) { return into * 32 == fbp || (shownAt[into & 0x1FF] && frames - shownAt[into & 0x1FF] < 60); };
     // a VU1 batch's extent as a whole: an overlay over the whole screen made of many pieces (the menus'
     // and replays' vignette, a ring of triangles reaching past every edge) stays as wide as the window
     static std::unordered_map<uint64_t, std::pair<float, float>> extent;
     extent.clear();
     for (const hal::GsPrim& p : f.prims)
-        if (p.batch && uint32_t(p.frame & 0x1FF) * 32 == fbp)
+        if (p.batch && screen(uint32_t(p.frame & 0x1FF)))
         {
             auto [it, fresh] = extent.try_emplace(p.batch, p.v[0].x, p.v[0].x);
             for (int n = 0; n < p.count; n++)
@@ -38,7 +45,7 @@ void UltrawideHud(hal::GsFrame& f)
     static uint8_t drawn[512]{};
     bool seen[512]{}; // (drawn into this frame: its kind starts again)
     const auto fill = [&](const hal::GsPrim& p) {
-        return p.type == 6 && p.count == 2 && !((p.prim >> 4) & 1) && uint32_t(p.frame & 0x1FF) * 32 == fbp;
+        return p.type == 6 && p.count == 2 && !((p.prim >> 4) & 1) && screen(uint32_t(p.frame & 0x1FF));
     };
     for (size_t i = 0; i < f.prims.size(); i++)
     {
@@ -46,7 +53,7 @@ void UltrawideHud(hal::GsFrame& f)
         if (p.type == kDeadPrim)
             continue;
         const uint32_t into = uint32_t(p.frame & 0x1FF);
-        if (into * 32 != fbp)
+        if (!screen(into))
         {
             if (!seen[into])
                 seen[into] = true, drawn[into] = 0;

@@ -19,6 +19,8 @@ extern "C" void gt4_fpe_thread_init();
 #include "hal/game_abi.h"
 #include "hal/cpu_context.h"
 #include "hal/kernel.h"
+#include "hal/arch_opt.h"
+#include "hal/wake_gate.h"
 
 #include <windows.h>
 
@@ -236,6 +238,7 @@ void Reschedule(int self)
     if (g_inHandler && self && g_threads[self].status == kRun)
     {
         g_needResched = true;
+        hal::EeWake();
         return;
     }
     for (;;)
@@ -433,6 +436,7 @@ std::atomic<int64_t> g_clockWaitSince{ 0 };
 // The interrupt source: NTSC timing, 15734 hsyncs and 59.94 vsyncs a second.
 DWORD WINAPI TimerThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 timer");
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
@@ -479,10 +483,11 @@ DWORD WINAPI TimerThread(void*)
         // at a time. The clock ran on meanwhile, and the game's own DMA wait (120 VBLANK and DMA
         // wake-ups, src/game/runtime/gfx_dma.c) timed out mid-chain, again and again: the race load
         // stalled. On a PS2 the GS keeps up, so past GT4_CLOCK_HOLD_MS (250; 0: never) of such a
-        // wait the clock stands still. Shorter waits keep real time.
+        // wait the clock stands still. Shorter waits keep real time. (Of the clock's time: sped up 20 times,
+        // 250 real ms are 300 VBLANKs, past the game's timeout before the clock ever stood still.)
         if (holdMs > 0)
         {
-            const int64_t since = g_clockWaitSince.load(std::memory_order_acquire) + holdAfter;
+            const int64_t since = g_clockWaitSince.load(std::memory_order_acquire) + (speed > 1 ? int64_t(double(holdAfter) / speed) : holdAfter);
             const bool hold = g_clockWaits.load(std::memory_order_acquire) > 0 && now.QuadPart > since;
             if (hold)
                 held += now.QuadPart - std::max(lastNow, since);
@@ -512,6 +517,7 @@ DWORD WINAPI TimerThread(void*)
         {
             lastV = v;
             g_vsyncs++;
+            hal::EeWake();
             // when this VBLANK was due (the clock's own time, not this thread's wake-up)
             g_vblankAt = std::chrono::steady_clock::now() -
                          std::chrono::nanoseconds(int64_t((secs - double(v) / 59.94) / speed * 1e9));
@@ -555,6 +561,8 @@ DWORD WINAPI TimerThread(void*)
                 alarmDue |= a.due <= g_hsync;
             if (alarmDue)
                 g_pendingIntc |= 0x80000000u; // marker: alarms due
+            if (g_pendingIntc)
+                hal::EeWake();
         }
     }
 }
@@ -631,6 +639,11 @@ DWORD WINAPI ThreadMain(void* param)
         KLock lock;
         t = &g_threads[id];
     }
+    {
+        wchar_t name[32];
+        swprintf(name, 32, L"gt4 ee %d", id);
+        SetThreadDescription(GetCurrentThread(), name);
+    }
     WaitForSingleObject(t->event, INFINITE);
 #if GT4_SPECII
     gt4s_thread_entry(t->func, t->arg, t->stack + uint32_t(t->stackSize), t->gp);
@@ -688,6 +701,7 @@ void Wake(Thread& t)
     else
         MakeReady(t);
     g_needResched = true;
+    hal::EeWake();
 }
 
 
@@ -1352,6 +1366,7 @@ void RaiseDmac(int channel)
     }
 #endif
     g_pendingDmac |= 1u << channel;
+    hal::EeWake();
     if (g_current == 0 && g_irqPoll && !g_inHandler && (kGfxDmac >> channel & 1))
     {
         // idle CPU: here and now, as RaiseIntc does VIF1's
@@ -1385,6 +1400,41 @@ uint32_t ThreadFuncOfHost(unsigned long tid)
 // running thread's next kernel call. A thread that polls a device for a long time without one
 // (the movie decoder issues an IPU command per macroblock and spins on IPU_CTRL: a whole picture,
 // some 20 ms) would hold every interrupt off, VBLANK included, so the device read polls here.
+namespace
+{
+const bool g_eeWaitOn = hal::arch::Enabled("GT4_ARCH_EEWAIT");
+hal::WakeGate g_eeGate;
+const HANDLE g_eeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+}
+bool EeWaitOn() { return g_eeWaitOn; }
+void EeWake()
+{
+    if (g_eeWaitOn && g_eeGate.Nudge())
+        SetEvent(g_eeEvent);
+}
+void EeWait(int64_t untilNs, int64_t mostNs)
+{
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t wait = untilNs ? std::min(mostNs, untilNs - now) : mostNs;
+    if (wait <= 0)
+        return;
+    thread_local HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (g_eeGate.Arm())
+    {
+        LARGE_INTEGER due;
+        due.QuadPart = -std::max<int64_t>(wait / 100, 1); // relative, 100 ns units
+        if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0))
+        {
+            const HANDLE both[2] = { g_eeEvent, timer };
+            WaitForMultipleObjects(2, both, FALSE, INFINITE);
+            CancelWaitableTimer(timer);
+        }
+        else
+            SwitchToThread();
+    }
+    g_eeGate.Disarm();
+}
+
 void KernelPoll()
 {
     if (!(g_pendingIntc | g_pendingDmac) && !g_needResched)
@@ -1429,6 +1479,7 @@ void RaiseIntc(int cause)
     g_pendingIntc |= 1u << cause;
     if (g_current != 0)
     {
+        hal::EeWake();
         if (g_irqPoll && (kGfxIntc >> cause & 1))
             gt4_irq_gfx = 1;
         return;
@@ -1455,6 +1506,48 @@ std::chrono::steady_clock::time_point LastVblankTime()
     return g_vblankAt;
 }
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
+
+#if GT4_MACOS
+unsigned arch::AvailableCores() { return 0; } // (no affinity to read: the scheduling policy keeps its defaults)
+#else
+unsigned arch::AvailableCores()
+{
+    static const unsigned available = [] {
+        DWORD_PTR mask, system;
+        if (!GetProcessAffinityMask(GetCurrentProcess(), &mask, &system))
+            return 0u;
+        ULONG len = 0;
+        GetSystemCpuSetInformation(nullptr, 0, &len, GetCurrentProcess(), 0);
+        std::vector<uint8_t> buf(len);
+        if (!len || !GetSystemCpuSetInformation(reinterpret_cast<SYSTEM_CPU_SET_INFORMATION*>(buf.data()), len, &len, GetCurrentProcess(), 0))
+            return 0u;
+        bool seen[256] = {};
+        unsigned cores = 0;
+        for (ULONG at = 0; at < len;)
+        {
+            const auto* i = reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buf.data() + at);
+            at += i->Size;
+            if (i->Type != CpuSetInformation)
+                continue;
+            const auto& c = i->CpuSet;
+            if (c.Group || c.LogicalProcessorIndex >= sizeof(mask) * 8)
+                return 0u; // ambiguous affinity on multi-group systems
+            if ((mask & (DWORD_PTR(1) << c.LogicalProcessorIndex)) && (!c.Allocated || c.AllocatedToTargetProcess) && !seen[c.CoreIndex])
+                seen[c.CoreIndex] = true, cores++;
+        }
+        if (const char* e = getenv("GT4_SPREAD"); e && atoi(e) > 1)
+            cores = std::min(cores, unsigned(atoi(e)));
+        return cores;
+    }();
+    return available;
+}
+#endif
+
+const arch::Policy& arch::Scheduling()
+{
+    static const Policy policy = ForCores(Enabled("GT4_ARCH_SCHED") ? AvailableCores() : 0);
+    return policy;
+}
 
 #if GT4_MACOS
 // macOS: no CPU sets; the busy threads ask for the fast cores through their QoS class

@@ -309,8 +309,35 @@ static char *look_car(char *cam) { /* the player's own camera's car (its Automob
     }
     return 0;
 }
+/* port: the player's view number, as RaceDisplay__setCameraViewMode reads it (the camera's virtual at
+   +0x108; 0 and 1 in-car, 2 up the chase views), for the view cycle's trims (iop_pad.cpp) */
+extern "C" void gt4_race_view(s32 view);
+typedef struct { s16 d; s16 pad; s32 (*fn)(void *); } ViewEntry;
+static s32 view_number(char *cam) {
+    ViewEntry *e = (ViewEntry *)(*(char **)cam + 0x108);
+    return e->fn(cam + e->d);
+}
+/* port: bumper_lean off: the bumper view (0) rolls with the car's body (func_00344888) in GT4; here only with
+   the road under it (func_003449A8, the roll func_0034A788 takes the body's springs against), so corners do
+   not tip it and a banked road still does. The difference is turned back about the eye. */
+extern "C" int gt4_bumper_lean(void);
+extern "C" f32 func_003449A8(char *, f32);
+extern "C" void func_004A79D8(f32);
+static void unlean(f32 *m, char *a, f32 t) {
+    f32 r[16], v[16];
+    for (int i = 0; i < 16; i++) v[i] = m[i], r[i] = i % 5 == 0 ? 1.0f : 0.0f;
+    func_004A74B4(r);
+    func_004A79D8((func_003449A8(a, t) - func_00344888(a, t)) * 57.29578f);
+    func_004A7550(r);
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            m[i * 4 + j] = v[i * 4] * r[j] + v[i * 4 + 1] * r[4 + j] + v[i * 4 + 2] * r[8 + j] + v[i * 4 + 3] * r[12 + j];
+    func_004A74B4(m);
+}
 static void look_view(char *cam, f32 t) {
     char *a = look_car(cam);
+    if (a)
+        gt4_race_view(view_number(cam));
     s32 kind = a ? 1 : 0;
     f32 pivot[3], pivot0[3], ang[3], ang0[3];
     const f32 t0 = t - gt4port_hfr_t;
@@ -322,6 +349,8 @@ static void look_view(char *cam, f32 t) {
     }
     f32 m[16];
     func_004A7550(m);
+    if (a && !gt4_bumper_lean() && view_number(cam) == 0)
+        unlean(m, a, t);
     gt4_chase_view(m, kind, kind ? pivot0 : 0, kind ? pivot : 0, ang0, ang, gt4port_hfr_serial, gt4port_hfr_t);
     gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
     gt4_fov_distance(m, kind, kind ? pivot : 0);
@@ -342,6 +371,12 @@ extern "C" void gt4_triple_projection(f32 *p, int view, int gameWide);
    the scene has one: flag 0x800) and the view it is seen with */
 extern "C" void gt4_sun_view(int view, const f32 *viewMatrix, const f32 *sun, int on);
 extern "C" void gt4_triple_screen(const f32 *screen, const f32 *composite);
+/* port: Rygar Edition's night and weather (runtime/rygar_scene.c) */
+extern "C" void gt4_rygar_scene_begin(void *race, int screen, const f32 *view, f32 t);
+extern "C" void gt4_rygar_scene_sky(int mirror);
+extern "C" void gt4_rygar_scene_course(int mirror);
+extern "C" void gt4_rygar_scene_end(void);
+extern "C" int gt4_rygar_weather_sunless(void);
 static void wide_projection(void) {
     f32 p[16];
     func_004A7550(p);
@@ -395,7 +430,8 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     func_004A7454(self, buf, cur, aux);
     hfr_view(cam, t, t - gt4port_hfr_t);
     look_view(cam, t);
-    { f32 vm[16]; func_004A7550(vm); gt4_sun_view(gt4port_view, vm, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800)); }
+    { f32 vm[16]; func_004A7550(vm); gt4_sun_view(gt4port_view, vm, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800) && !gt4_rygar_weather_sunless());
+      gt4_rygar_scene_begin(self, gt4port_view, vm, t); }
     func_00397CE0(scene);
     if (I(self, 0xE340)) {
         func_00396B80(course, P(course, 0x54), -1, one, 1000.0f);
@@ -406,16 +442,18 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
         func_00396D40(course);
         func_004A3230(2);
         func_00342470(buf);
+        gt4_rygar_scene_sky(0); /* port */
         { V *e = method(self, 0x370); ((FnPI)e->fn)(self + e->d, cam, I(self, 0xE334)); }
         if (I(self, 0xE34C)) func_001079C8(0, 0);
         { V *e = method(self, 0x378); ((FnPPIF)e->fn)(self + e->d, buf, aux, I(self, 0xE334), t); }
+        gt4_rygar_scene_course(0); /* port */
     }
     func_00397D48(scene);
     func_00342580(buf, F(scene, 0x3C), 1.0f);
     if (I(self, 0xE33C)) {
         func_004A53F8(self, buf, cur, aux);
         if (I(P(self, 0x6C), 0xE0) == 0) {
-            if (hasFlag(scene, 0x800)) {
+            if (hasFlag(scene, 0x800) && !gt4_rygar_weather_sunless() /* port */) {
                 setFlare(1);
                 func_003E50E0(scene + 0xAD0);
             } else {
@@ -447,6 +485,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     func_004A5400(self, buf, cur, aux);
     { V *e = method(self, 0x498); ((FnPF)e->fn)(self + e->d, aux, 0.0f); }
     if (I(self, 0xE33C)) { V *e = method(self, 0x3A8); ((FnP)e->fn)(self + e->d, cam); }
+    gt4_rygar_scene_end(); /* port */
     { V *e = method(self, 0x3B8); F(self, 0xE328) = ((FGet)e->fn)(self + e->d); }
     V *e3 = method(self, 0x3B0);
     s32 on = ((Test)e3->fn)(self + e3->d);

@@ -54,8 +54,9 @@ The vertex shader applies the VU limits and viewport after computing the homogen
 It truncates projected X and Y to sixteenths of a pixel and uses integer depth. Colour and fog
 interpolate linearly on screen. Texture coordinates retain perspective correction. Alpha values
 above 0x80 survive until blending. When a clipped, fogged shape's bounds cross the eye plane,
-the Original presets let VU1 calculate fog at the new vertices. This decision happens before
-the shape changes GS state. These presets also avoid the darkening approximation, delayed
+VU1 clips it and calculates fog at the new vertices on every preset. Shapes drawn into a picture about 64
+pixels wide (the low sun's shine, stretched over the screen afterwards) all go to VU1, so that shared edges have no gaps. This decision happens before
+the shape changes GS state. The Original presets also avoid the darkening approximation, delayed
 lamp readbacks and extra depth bias used by Enhanced.
 
 CMake embeds `src/host/renderer/gs.hlsl`. The adjacent `.inl` files share private D3D12 state
@@ -67,6 +68,8 @@ The normal trim budget is 4,096 views with room for bursts up to 8,192. Exhausti
 slots stops with a diagnostic. Lower `GT4_SRV_TRIM`, `GT4_SRV_LIMIT` or `GT4_MESH_MB` for stress tests.
 
 ## Reproducing the checks
+
+For the optional CPU paths and exact main-to-branch comparisons, see [CPU optimizations](ARCH-OPT.md).
 
 Use a fresh output directory and a build with automation enabled. The Python image tools
 require NumPy and Pillow. Supply the path to your own disc image and optionally `--exe PATH`.

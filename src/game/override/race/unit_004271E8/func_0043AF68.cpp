@@ -4,7 +4,9 @@
 extern "C" long long func_004359E0(s32 arg0);
 
 /* GT4 port: the credits; with infinite money they never read as less than GT4_CHEAT_CREDITS. */
+extern "C" void gt4_debug_game_tick(void);
 extern "C" s32 func_0043AF68(s32 arg0) {
+    gt4_debug_game_tick(); /* port: the debug panel's credits and days, as a page reads the credits (src/hal/debug_panel.cpp) */
     s32 credits = func_004359E0(arg0 + 0xB8E8);
     if (credits < GT4_CHEAT_CREDITS && gt4_cheat_money_host())
         return GT4_CHEAT_CREDITS;

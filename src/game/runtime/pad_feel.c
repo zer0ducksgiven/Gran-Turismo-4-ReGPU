@@ -1,14 +1,16 @@
 /* What a PlayStation controller's triggers play of the player's car (src/hal/iop_pad.cpp): read from the
    car's record once a simulation step, nothing of it written. The levels follow GT4 Revisited's
    (third_party/gt3-revisited, MIT); the fields are those of the brakes' and the traction control's own
-   routines (func_003F9870, func_003F9D00). */
+   routines (func_003F9870, func_003F9D00). On Rygar Edition's wet and white roads both levels begin sooner:
+   the limit is felt coming, where a dry road tells it as it is reached. */
 typedef unsigned char u8;
 #define F(p, o) (*(float *)((u8 *)(p) + (o)))
 
 extern void *gt4_grid_slot(void *base, unsigned off, unsigned stride, int i);
 extern u8 *func_00359510(void *);          /* the wheel layout */
 extern u8 *func_00360F80(void *, int, int); /* wheel i's tyre record on surface j */
-extern void gt4_pad_feel(float speed, float abs, float traction); /* hal/iop_pad.cpp */
+extern void gt4_pad_feel(float speed, float abs, float traction, float loose, float snow); /* hal/iop_pad.cpp */
+extern float gt4_rygar_weather_loose(void *car, int wheels, float *snow);
 
 static float clamp01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 static float root(float x) { return x > 0.0f ? __builtin_sqrtf(x) : 0.0f; }
@@ -34,7 +36,7 @@ void gt4_pad_feel_step(char *conductor)
     const int count = *(int *)(conductor + 0xF8A0);
     int i, w, wheels;
     u8 *car = 0, *s = 0, *data, *info;
-    float throttle, brake, abs = 0.0f, traction = 0.0f;
+    float throttle, brake, abs = 0.0f, traction = 0.0f, loose, snow;
     for (i = 0; i < count && i < 32; i++) {
         car = (u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
         s = car + 0x104;
@@ -46,6 +48,7 @@ void gt4_pad_feel_step(char *conductor)
         return;
     info = func_00359510(data);
     wheels = info[1] < 4 ? info[1] : 4;
+    loose = gt4_rygar_weather_loose(car, wheels, &snow);
     throttle = F(s, 0x488);
     brake = F(s, 0x48C);
     for (w = 0; w < wheels; w++) {
@@ -61,14 +64,14 @@ void gt4_pad_feel_step(char *conductor)
                 const float along = slip < 0.0f ? -slip / best : 0.0f;
                 const float a = F(wheel, 0x68), b = F(wheel, 0x6C);
                 const float across = circle > 0.0f ? root(a * a + b * b) / circle : 0.0f;
-                const float level = slip_level(root(along * along + across * across) - 1.0f);
+                const float level = slip_level(root(along * along + across * across) - (1.0f - 0.4f * loose));
                 if (level > traction)
                     traction = level;
             }
         }
         if (brake > 0.05f && slip > 0.0f && F(tyre, 0x168) > 0.0f) {
             const float target = F(tyre, 0x168), over = slip - target;
-            float level = 0.4f * clamp01((slip / target - 0.85f) / 0.15f);
+            float level = 0.4f * clamp01((slip / target - 0.85f + 0.35f * loose) / 0.15f);
             if (over > 0.0f) { /* the ABS lets the brake go by over * gain; without it the wheel locks */
                 const float gain = F(data, 0x1024 + axle * 4) * F(wheel, 0x3C);
                 level = 0.4f + 0.6f * clamp01(gain > 0.0f ? over * gain : over * 2.0f);
@@ -86,6 +89,6 @@ void gt4_pad_feel_step(char *conductor)
     traction *= clamp01(throttle * 2.0f);
     {
         const float v = F(s, 0x53C);
-        gt4_pad_feel(v < 0.0f ? -v : v, abs, traction);
+        gt4_pad_feel(v < 0.0f ? -v : v, abs, traction, loose, snow);
     }
 }

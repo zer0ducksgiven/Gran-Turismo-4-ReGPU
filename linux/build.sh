@@ -117,7 +117,8 @@ setup_dotnet() {
 setup_decomp() {
     local want dir=$ROOT/third_party/gt4-decomp
     want=$(sed -n 's/^commit = //p' "$ROOT/src/game/decomp.lock")
-    [ -d "$dir/.git" ] || git clone -q --no-checkout https://github.com/gustavocanepa/gt4-decomp "$dir" || die "could not clone gt4-decomp"
+    # (-e: in a git worktree .git is a file, not a directory)
+    [ -e "$dir/.git" ] || git clone -q --no-checkout https://github.com/gustavocanepa/gt4-decomp "$dir" || die "could not clone gt4-decomp"
     if [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" != "$want" ]; then
         git -C "$dir" cat-file -e "$want^{commit}" 2>/dev/null || git -C "$dir" fetch -q origin || die "could not fetch gt4-decomp"
         git -C "$dir" checkout -q "$want" || die "could not check out gt4-decomp $want (src/game/decomp.lock)"

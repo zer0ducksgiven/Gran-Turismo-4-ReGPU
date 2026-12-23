@@ -67,10 +67,12 @@ void ChaseChipCompose(float, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgb
 void ChasePageCompose(float, const ChasePageRow*, int, int, bool, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void VrHudPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void TriplePageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void DebugPanelCompose(float, const char*, const char*, const char (*)[32], int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 bool LoadPackImage(const std::filesystem::path&, uint32_t, PackImage&, const char*& why) { why = "no image decoder on the Mac yet"; return false; }
 std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t, uint64_t& id) { id = 0; return {}; }
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
 D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*) { return {}; }
+ID3D12Resource* SsLightDepthCopyTexture() { return nullptr; }
 void SsLightDraw(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const SsLightFrame&, bool, const float*, UINT, UINT) {}
 extern "C" void GT4_GAME_ABI gt4_sun_view(int, const float*, const float*, int) {}
 extern "C" void GT4_GAME_ABI gt4_ui_font_seen(const void*, uint64_t) {}

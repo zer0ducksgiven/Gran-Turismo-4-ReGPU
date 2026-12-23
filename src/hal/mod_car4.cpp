@@ -1,5 +1,6 @@
 // The file layouts are described in mod_car4.h's notes and were read from the game's own files and loaders:
 // func_00454410 (a model set's pointers), func_0057A680 (its relocation list), func_00458400 (a car file's parts).
+#include "hal/model_program.h"
 #include "hal/mod_car4.h"
 
 #include <algorithm>
@@ -262,78 +263,6 @@ Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool who
 }
 
 // ---- a model set ("MDLS") taken apart
-int Operands(uint8_t op)
-{
-    switch (op)
-    {
-    case 2: case 4: case 0x0E: case 0x19: case 0x1F: case 0x29: case 0x2A: case 0x2F: case 0x2B: case 0x50: case 0x59: case 8: return 1;
-    case 3: case 5: case 9: case 0x1C: case 0x20: case 0x2C: case 0x44: case 0x45: case 0x46: case 0x48: case 0x49: case 0x4A: case 0x4B: case 0x4C: case 0x51: case 0x5A: return 2;
-    case 0x41: case 0x42: return 3;
-    case 0x14: case 0x15: case 0x16: case 0x21: case 0x24: case 0x27: case 0x32: case 0x34: case 0x35: case 0x36: return 4;
-    case 0x54: case 0x55: return 8;
-    case 0x11: case 0x12: case 0x31: return 12;
-    case 0x13: case 0x28: case 0x33: case 0x37: case 0x52: case 0x53: return 16;
-    case 0x0F: case 0x10: return 64;
-    case 0: case 1: case 0x0B: case 0x0C: case 0x0D: case 0x17: case 0x18: case 0x1A: case 0x1B: case 0x1D: case 0x1E: case 0x22: case 0x23: case 0x25: case 0x26:
-    case 0x2D: case 0x2E: case 0x30: case 0x43: case 0x47: case 0x4E: case 0x4F: case 0x56: case 0x57: case 0x58: return 0;
-    default: return op >= 0x38 && op <= 0x40 ? 0 : -1;
-    }
-}
-struct Step
-{
-    uint8_t op;
-    size_t at, end;
-    std::vector<size_t> to; // where a switch or a jump goes
-    uint32_t value = 0;     // a shape, a texture set, a callback
-};
-// a draw program's steps, by place; empty when one is not known
-std::map<size_t, Step> ReadProgram(const Bytes& d, size_t start)
-{
-    std::map<size_t, Step> steps;
-    std::vector<size_t> todo{ start };
-    while (!todo.empty())
-    {
-        size_t p = todo.back();
-        todo.pop_back();
-        while (!steps.count(p))
-        {
-            if (p >= d.size())
-                return {};
-            Step s{ d[p], p, p + 1, {} };
-            const auto jump = [&](size_t at, bool wide) { return at + (wide ? int16_t(U16(d, at)) : int8_t(d[at])); };
-            if (s.op == 6 || s.op == 0x4D || s.op == 7)
-            {
-                s.value = U16(d, p + 1);
-                size_t q = p + 1 + (s.op == 7 ? 16 : 2);
-                if (q >= d.size()) return {};
-                for (int n = d[q++]; n-- > 0; q += 2) s.to.push_back(jump(q, true));
-                s.end = q;
-                todo.insert(todo.end(), s.to.begin(), s.to.end());
-            }
-            else if (s.op == 0x0A)
-            {
-                if (p + 1 >= d.size()) return {};
-                const size_t q = p + 2 + 12 * d[p + 1];
-                s.to.push_back(jump(q, true)), s.end = q + 2;
-                todo.push_back(s.to[0]);
-            }
-            else
-            {
-                const int n = Operands(s.op);
-                if (n < 0) return {};
-                s.end = p + 1 + size_t(n);
-                if (s.end > d.size()) return {};
-                s.value = n == 1 ? d[p + 1] : n == 2 ? U16(d, p + 1) : 0;
-                if (s.op == 8 || s.op == 9) s.to.push_back(jump(p + 1, s.op == 9));
-            }
-            const Step& kept = steps[p] = s;
-            if (kept.op == 0) break;
-            p = kept.op == 8 || kept.op == 9 ? kept.to[0] : kept.end;
-        }
-    }
-    return steps;
-}
-
 uint32_t ReadPacked(const Bytes& d, size_t& p)
 {
     const auto at = [&](size_t i) { return p + i < d.size() ? uint32_t(d[p + i]) : 0; };
@@ -556,7 +485,7 @@ struct Build
         {
             Align(b, 16);
             const uint32_t record = modelsAt + i * 0x28, boxAt = U32(d, from.modelsAt + i * 0x28 + 4), to = uint32_t(b.size());
-            for (uint32_t k = 0; k < 24; k++)
+            for (uint32_t k = 0; k < 24 && boxAt; k++) // (the map's icons have none)
             {
                 float f = F32(d, boxAt + k * 4);
                 if (const auto box = boxes.find(i); box != boxes.end())
@@ -578,7 +507,7 @@ struct Build
                 }
                 Set(b, record + 8, std::sqrt(size));
             }
-            point(record + 4, to);
+            if (boxAt) point(record + 4, to);
             point(record + 0x18, uint32_t(b.size()));
             b.insert(b.end(), program[i].begin(), program[i].end());
         }
@@ -1211,6 +1140,46 @@ Bytes WithWheel(const Bytes& car, const Bytes& wheel)
     Set<uint32_t>(out, 0x24, 0);
     Set<uint32_t>(out, 8, uint32_t(out.size()));
     return out;
+}
+
+Bytes MakeIcon(const Bytes& donor, const Model& model, const std::array<float, 4>& shadow)
+{
+    // the donor: its first shape is the shadow, a flat square of one unit
+    Set_ set;
+    if (!ReadSet(donor, 0, set) || set.models != 1 || set.shapes < 2 || set.sets != 1 || (U16(set.d, set.Shape(0) + 8) & 0xF) != 0 || U16(set.d, set.Shape(0) + 12) != 4)
+        return {};
+    float low[3] = { shadow[0] - shadow[2] / 2, 0, shadow[1] - shadow[3] / 2 }, high[3] = { shadow[0] + shadow[2] / 2, 0, shadow[1] + shadow[3] / 2 }, reach = 0;
+    std::vector<Part> parts;
+    const Palette palette = MakePalette(model, 120, 256);
+    for (const Mesh& m : model.meshes)
+    {
+        parts.push_back({ palette.of[size_t(m.material)], int(set.materials) + m.material, &m });
+        for (const Vertex& v : m.vertices)
+            for (int k = 0; k < 3; k++) low[k] = std::min(low[k], v.p[k]), high[k] = std::max(high[k], v.p[k]), reach = std::max(reach, std::fabs(v.p[k]));
+    }
+    if (reach <= 0)
+        return {};
+    Build build{ set };
+    build.sets.push_back(MakeTextures(palette.textures));
+    for (const Material& m : model.materials) // (0.7: as the map's own)
+        build.materials.push_back({ m.color[0] * 0.7f, m.color[1] * 0.7f, m.color[2] * 0.7f, 1, m.color[0] * 0.7f, m.color[1] * 0.7f, m.color[2] * 0.7f, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    build.shapes.push_back(MakeShape(parts, Pass::Lit, reach / 32700));
+    // as the map's own: nothing when its box is out of sight; the shadow, blended and stretched to size; the model
+    Bytes p{ 0x0A, 8 };
+    for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 3; k++) Add(p, i >> k & 1 ? high[k] : low[k]);
+    const size_t jump = p.size();
+    Add(p, { 0, 0, 0x0C, 0x11 });
+    Add(p, shadow[0]), Add(p, 0.0f), Add(p, shadow[1]);
+    p.push_back(0x12);
+    Add(p, shadow[2]), Add(p, 1.0f), Add(p, shadow[3]);
+    Add(p, { 0x1C, 6, 0x7F, 0x2F, 3, 0x2B, 0, 4, 0, 0x1C, 6, 0x20, 0x2F, 0, 0x0D, 0x2C, uint8_t(set.sets), uint8_t(set.sets >> 8) });
+    Draw(p, set.shapes);
+    p.push_back(0x0B);
+    Set<int16_t>(p, jump, int16_t(p.size() - jump));
+    p.push_back(0);
+    build.programs[0] = p;
+    return build.Write();
 }
 
 Bytes MakeWheel(const Bytes& donor, const Model& source, std::string& error)

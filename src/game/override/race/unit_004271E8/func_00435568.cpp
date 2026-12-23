@@ -3,6 +3,7 @@ struct F0 { unsigned a : 1; };
 struct F1 { long long pad : 1; long long x : 32; };
 struct F2 { long long pad : 2; long long y : 32; };
 struct Ent { s64 f0; s64 w; int f10; int f14; int pad[2]; };
+#include "vspec.h"
 extern "C" void func_003434A8(void *, int);
 extern "C" void func_00440EC8(void *, long long);
 extern "C" void func_00440F78(void *);
@@ -14,9 +15,11 @@ extern "C" int func_00435568(char *o, int idx, char *b) {
         int fx = ((F1 *)&e->w)->x;
         if ((fx & 1) == 0) {
             func_00440EC8(b, e->f0);
+            gt4_vspec_new_car(b, e->f0); /* GT4 port */
             func_00441298(b, ((F2 *)&e->w)->y & 0x7F);
             func_003434A8(b + 0x4A0, e->f14);
             func_00440F78(b);
+            gt4_used_fit(o, idx, e->f0, b); /* GT4 port: a used car's parts from Z-tune's random lots */
             *(int *)(o - 0x7E0C + 0x10000) = 1;
             return 1;
         }

@@ -11,11 +11,12 @@ for k in list(opt):
 print('%-26s %6s %7s %7s %7s %7s %7s %6s %6s | %7s %7s | %6s %6s %6s' % ('', 'fps', 'med', 'p95', 'p99', 'p99.9', 'max', '>2xmed', 'sd', 'judder', 'jud p99', 'gpu', 'ee', 'lag'))
 for f in args:
     r = [{k: float(v) for k, v in x.items() if v} for x in csv.DictReader(open(f))]
-    r = [x for x in r if len(x) == 13]
+    r = [x for x in r if len(x) in (13, 15)]
     if r and r[0]['gpuend'] > 1e6: # (Spec II's clock is the PC's: count from the first picture)
         z = r[0]['gpuend']
         for x in r:
-            for k in ('start', 'end', 'world', 'closed', 'taken', 'present', 'gpustart', 'gpuend'): x[k] -= z
+            for k in ('start', 'end', 'world', 'closed', 'taken', 'present', 'gpustart', 'gpuend', 'ready', 'picked'):
+                if k in x: x[k] -= z
     r = [x for x in r if opt['--from'] * 1000 <= x['gpuend'] < opt['--to'] * 1000]
     dt, dw = [], []
     for a, b in zip(r, r[1:]):
@@ -26,6 +27,9 @@ for f in args:
     print('%-26s %6.0f %7.2f %7.2f %7.2f %7.2f %7.1f %5.1f%% %6.2f | %7.2f %7.2f | %6.2f %6.2f %6.1f' % (f.replace('\\', '/').split('/')[-2][:26] if '/' in f.replace('\\', '/') else f, 1000 / m, med, q(dt, .95), q(dt, .99), q(dt, .999), max(dt),
         100 * sum(g > 2 * med for g in dt) / len(dt), math.sqrt(sum((g - m) ** 2 for g in dt) / len(dt)), math.sqrt(sum(x * x for x in dw) / len(dw)), q([abs(x) for x in dw], .99),
         q([x['gpuend'] - x['gpustart'] for x in r], .5), q([x['end'] - x['start'] for x in r if not x['first']], .5), q([x['gpuend'] - x['world'] for x in r], .5)))
+    if all('picked' in x for x in r):
+        stages = [('closed', 'ready'), ('ready', 'picked'), ('picked', 'taken')]
+        print('  median ms   ' + '   '.join(f'{a} to {b} {q([x[b]-x[a] for x in r], .5):.3f}' for a, b in stages))
     if opt['--dump']:
         p = None
         print('    n 1st mrg prims   start  ee   world close taken present gpu0  gpuend | gap  moved')

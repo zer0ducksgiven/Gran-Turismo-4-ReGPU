@@ -1,0 +1,65 @@
+; A race event of your own for GT Mode. Copy this to a folder named events beside gt4pc.exe, as my_event.ini (any name:
+; one file is one event, and its results are kept under its file's name), and start the game.
+; The first start writes names.txt there: what the disc calls its courses, cars and races.
+; Leave out any line but the first race's course. The log says what it could not use.
+
+[event]
+title = Hot Hatch Sprint
+description = Three quick races for front-wheel drive cars.
+; where it is: beginner, professional, extreme, japanese, american, european, endurance, rally, or a maker's own
+; races, dealer:honda. It goes to the end of the list
+league = beginner
+; yes: the races are one championship, with points (six cars, so not the dirt, snow and other two-car courses)
+championship = no
+; credits for 1st to 6th, in each race
+prizes = 5000, 3000, 2000, 1000, 500, 250
+; credits for winning the championship
+;bonus = 20000
+; a race of the disc that fills in what is not said here, and lends its picture (names.txt, RACES)
+;base = am_sunday_0001
+
+[entry]
+; none, b, a, ib, ia or s
+license = none
+; any, fr, ff, 4wd, mr or rr
+drivetrain = ff
+; any, na or turbo
+aspiration = any
+; any, stock or race
+cars = any
+; only these cars, up to 60 (names.txt, CARS)
+;allowed = civic_r_97, civic_r_98
+; any, standard, sports, dirt or snow
+;tires = any
+;years = 1985-1999
+;min_power = 100
+;max_weight = 1200
+;max_length = 4200
+; any, japan, usa, uk, italy, france, germany or europe
+;country = japan
+
+[field]
+; the cars to race against, up to 60: the game picks from them (names.txt, CARS)
+opponents = civic_r_97, civic_sir2_95, _206cc_20_01, megane_20_ide_00, _106_s16_03
+
+; up to [race10]
+[race1]
+course = tsukuba
+laps = 3
+; how many opponents, 1 to 5 (not in a championship)
+cars = 5
+; easy, normal, hard or professional
+skill = normal
+
+[race2]
+course = autumn
+laps = 2
+
+[race3]
+course = r_trialmt
+laps = 2
+skill = hard
+; instead of laps: minutes
+;time_limit = 10
+; this race's own opponents (not in a championship)
+;opponents = civic_r_97

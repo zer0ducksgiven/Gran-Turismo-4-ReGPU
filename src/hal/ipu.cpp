@@ -106,6 +106,7 @@ void FlushDeferred() // with g_mutex released
 }
 DWORD WINAPI SignalThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 ipu signal");
     for (;;)
     {
         WaitForSingleObject(g_signalEvent, INFINITE);
@@ -390,6 +391,7 @@ void Refresh()
 
 DWORD WINAPI IpuThread(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 ipu");
     for (;;)
     {
         uint32_t cmd;
@@ -402,7 +404,9 @@ DWORD WINAPI IpuThread(void*)
             while (g_run && !g_hasCmd)
             {
                 PumpOut(); // channel 3 started after output was produced
-                g_cmdCv.wait_for(lock, std::chrono::microseconds(500));
+                // (with no output left nothing is polled for: the next command wakes it. Idle, as in a
+                // race, the 500 us polls were 870 wake-ups a second for nothing)
+                g_cmdCv.wait_for(lock, g_out.empty() ? std::chrono::microseconds(50000) : std::chrono::microseconds(500));
             }
             if (!g_run)
                 return 0;

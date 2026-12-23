@@ -25,7 +25,9 @@
 #include <memory>
 #include <mutex>
 #include <condition_variable>
+#include <deque>
 #include <thread>
+#include <tuple>
 #include <cmath>
 #include <chrono>
 #include <regex>
@@ -479,6 +481,7 @@ struct View
     Resource* res = nullptr; // (not held: D3D12's views do not keep their resource either)
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     UINT mip = 0;
+    uint64_t at = 0, bytes = 0; // a buffer's: the part of it the view shows
 };
 
 struct DescriptorHeap final : Com<ID3D12DescriptorHeap>
@@ -492,6 +495,20 @@ struct DescriptorHeap final : Com<ID3D12DescriptorHeap>
     HRESULT SetPrivateDataInterface(REFGUID id, const IUnknown* value) override { return Com::SetPrivateDataInterface(id, value); }
 };
 View* ViewAt(SIZE_T ptr) { return reinterpret_cast<View*>(ptr); }
+// A target's view as it is now, for a list's command: D3D12 reads these descriptors as the command is recorded, and the
+// renderer makes a target that grows anew in the same slot at once. Read at the replay, what was drawn before the target
+// grew went into the grown one, then under the copy of the old one, empty (the camera cut at a race's start: the old
+// picture's green lost in its top lines, a pink picture). The same view is the same address, so the replay can compare them.
+SIZE_T ViewNow(SIZE_T ptr)
+{
+    if (!ptr)
+        return 0;
+    const View v = *ViewAt(ptr);
+    static std::mutex m;
+    static std::map<std::tuple<Resource*, int, UINT, uint64_t, uint64_t>, View> kept; // (a map's nodes stay where they are)
+    std::lock_guard lock(m);
+    return SIZE_T(&kept.try_emplace({ v.res, int(v.format), v.mip, v.at, v.bytes }, v).first->second);
+}
 
 // ---- root signatures (the blob D3D12SerializeRootSignature makes is the description itself) ----
 
@@ -500,6 +517,8 @@ struct RootParam
     D3D12_ROOT_PARAMETER_TYPE type;
     UINT reg;        // b or t register (a table: its first range's)
     D3D12_SHADER_VISIBILITY vis;
+    struct Range { UINT reg, count, at; } ranges[4]; // a table's shader resource views: t registers, and where in the table they are
+    UINT nRanges;
 };
 struct RootSig final : Com<ID3D12RootSignature>
 {
@@ -515,7 +534,7 @@ struct RootSig final : Com<ID3D12RootSignature>
     HRESULT SetPrivateDataInterface(REFGUID id, const IUnknown* value) override { return Com::SetPrivateDataInterface(id, value); }
 };
 
-struct SerialParam { uint32_t type, reg, vis; };
+struct SerialParam { uint32_t type, reg, vis; RootParam::Range ranges[4]; uint32_t nRanges; };
 struct SerialSampler { D3D12_STATIC_SAMPLER_DESC d; };
 
 SDL_GPUSampler* MakeSampler(const D3D12_STATIC_SAMPLER_DESC& d)
@@ -548,7 +567,9 @@ struct ShaderHeader
     uint32_t stage;           // 0 vertex, 1 fragment
     uint32_t samplers;        // sampler slots (texture and sampler n in slot n)
     uint32_t nUniform, uniformReg[4], uniformSize[4]; // uniform slots: their b registers, their sizes
-    uint32_t nStorage, storageReg[4];                 // storage buffer slots: their t registers
+    uint32_t nStorage, storageReg[8];                 // storage buffer slots: their t registers
+    uint32_t texReg[16];      // the sampler slots' t registers (n in slot n, unless a register is past the 16th)
+    uint64_t what;            // the source's name, the entry, the target and the macros: the same shader after an edit too (ahead)
     uint32_t entryLen, srcLen;
     uint32_t fetchLen[2]; // after the source: the same shader reading render target 0 / 1 where it draws for dstc (DSTC_FETCH), or none
 };
@@ -560,8 +581,28 @@ struct Shader
     std::string entry, fetchSrc[2]; // (the DSTC_FETCH variants' Metal source, built when first wanted)
     SDL_GPUShader* fetch[2]{};
     bool fetchTried[2]{};
+    std::mutex fetchMutex;
     SDL_GPUShader* Fetch(int k);
 };
+
+// GT4_SDL_COLD=word (tests): every Metal entry point gets the word on its name, so macOS's own shader cache has none of
+// them, as on a Mac that never ran the game (a new word each run)
+void Cold(std::string& src, std::string& entry)
+{
+    static const char* word = getenv("GT4_SDL_COLD");
+    if (!word || !*word)
+        return;
+    const auto part = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (size_t at = 0; (at = src.find(entry, at)) != std::string::npos;)
+    {
+        const size_t end = at + entry.size();
+        if ((at && part(src[at - 1])) || (end < src.size() && part(src[end])))
+            at = end;
+        else
+            src.insert(end, word), at = end + strlen(word);
+    }
+    entry += word;
+}
 
 std::mutex g_shaderMutex;
 std::unordered_map<uint64_t, std::shared_ptr<Shader>> g_shaders; // by the blob's hash
@@ -586,19 +627,20 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     }
     auto s = std::make_shared<Shader>();
     memcpy(&s->h, code.pShaderBytecode, sizeof s->h);
-    if (memcmp(s->h.magic, "GMS2", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen + s->h.fetchLen[0] + s->h.fetchLen[1] > code.BytecodeLength)
+    if (memcmp(s->h.magic, "GMS4", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen + s->h.fetchLen[0] + s->h.fetchLen[1] > code.BytecodeLength)
         return Warn("a shader that is not one of D3DCompile's"), nullptr;
     const char* entry = static_cast<const char*>(code.pShaderBytecode) + sizeof s->h;
-    const std::string name(entry, s->h.entryLen);
+    std::string name(entry, s->h.entryLen), text(entry + s->h.entryLen, s->h.srcLen);
     s->entry = name;
     {
         const char* f = entry + s->h.entryLen + s->h.srcLen;
         for (int k = 0; k < 2; f += s->h.fetchLen[k], k++)
             s->fetchSrc[k].assign(f, s->h.fetchLen[k]);
     }
+    Cold(text, name);
     SDL_GPUShaderCreateInfo ci{};
-    ci.code = reinterpret_cast<const Uint8*>(entry + s->h.entryLen);
-    ci.code_size = s->h.srcLen;
+    ci.code = reinterpret_cast<const Uint8*>(text.data());
+    ci.code_size = text.size();
     ci.entrypoint = name.c_str();
     ci.format = SDL_GPU_SHADERFORMAT_MSL;
     ci.stage = s->h.stage ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
@@ -625,16 +667,18 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
 
 SDL_GPUShader* Shader::Fetch(int k)
 {
-    std::lock_guard lock(g_shaderMutex);
+    std::lock_guard lock(fetchMutex); // (its own: one being built held up every other shader's lookup)
     if (fetchTried[k])
         return fetch[k];
     fetchTried[k] = true;
     if (fetchSrc[k].empty())
         return nullptr;
+    std::string name = entry;
+    Cold(fetchSrc[k], name);
     SDL_GPUShaderCreateInfo ci{};
     ci.code = reinterpret_cast<const Uint8*>(fetchSrc[k].data());
     ci.code_size = fetchSrc[k].size();
-    ci.entrypoint = entry.c_str();
+    ci.entrypoint = name.c_str();
     ci.format = SDL_GPU_SHADERFORMAT_MSL;
     ci.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
     ci.num_samplers = h.samplers, ci.num_storage_buffers = h.nStorage, ci.num_uniform_buffers = h.nUniform;
@@ -657,38 +701,145 @@ struct PipelineKey
     bool operator==(const PipelineKey& o) const { return !memcmp(this, &o, sizeof *this); }
 };
 
+// Pipelines ahead of the draws that want them. D3D12 makes a pipeline whole when the renderer asks; Metal's also depends on
+// the targets' formats and more (PipelineKey), known only at the draw, so each was compiled there: tens of ms on a Mac that
+// has not run the game (macOS keeps its own cache of them, but not for ever). So each one drawn with is written down, by
+// what its shaders and states are, in gt4_pipelines.cache beside the game, and the next start makes them all behind the
+// precompile screen; pipeline_seed.inl has those of our test runs, for the first start (tools/macos/pipeline_seed.py).
+// GT4_SDL_AHEAD=0: none ahead (A/B).
+struct Pso;
+namespace ahead
+{
+struct Record { uint64_t id; PipelineKey key; };
+static_assert(sizeof(PipelineKey) == 40 && sizeof(Record) == 48);
+constexpr uint64_t kClear = 1, kLayoutClear = 2; // (ids of the clears' pipelines; else a Pso's)
+constexpr uint32_t kMagic = 0x31504C47, kEnums = SDL_MAJOR_VERSION; // 'GLP1'
+const Record kSeed[] = {
+#include "pipeline_seed.inl"
+    {} };
+std::mutex m;
+std::condition_variable wake;
+std::unordered_map<uint64_t, std::vector<PipelineKey>> known;
+bool dirty = false;
+uint64_t newAt = 0;                               // SDL_GetTicksNS of the last one written down
+std::deque<std::pair<Pso*, Record>> jobs;         // to make (the Pso held for it)
+std::atomic<int> left{ 0 };
+std::atomic<unsigned> made{ 0 }, late{ 0 };       // ahead; and by a draw
+std::atomic<uint64_t> lateNs{ 0 };
+
+bool On()
+{
+    static const bool on = !getenv("GT4_SDL_AHEAD") || atoi(getenv("GT4_SDL_AHEAD")) != 0;
+    return on;
+}
+std::string Path()
+{
+    if (const char* e = getenv("GT4_PIPELINE_CACHE_FILE"))
+        return e;
+    const char* base = SDL_GetBasePath();
+    return std::string(base ? base : "./") + "gt4_pipelines.cache";
+}
+bool Add(const Record& r) // (m held)
+{
+    auto& v = known[r.id];
+    for (const PipelineKey& k : v)
+        if (k == r.key)
+            return false;
+    v.push_back(r.key);
+    return true;
+}
+// one a draw had to make (ns: how long it waited)
+void Drawn(const Record& r, uint64_t ns)
+{
+    late++, lateNs += ns;
+    std::lock_guard lock(m);
+    if (Add(r))
+        dirty = true, newAt = SDL_GetTicksNS();
+}
+void Start(); // the list, the threads, the clears
+void Queue(Pso* p);
+void Save(bool now);
+}
+
 struct Pso final : Com<ID3D12PipelineState>
 {
+    uint64_t id = 0; // what it is: its shaders and states, the same in the next run (ahead)
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
     std::vector<D3D12_INPUT_ELEMENT_DESC> layout;
     std::shared_ptr<Shader> vs, ps;
     std::mutex m;
-    std::vector<std::pair<PipelineKey, SDL_GPUGraphicsPipeline*>> made;
+    std::condition_variable built;
+    struct Made { PipelineKey first; SDL_GPUGraphicsPipeline* second; bool building; };
+    std::deque<Made> made;
+    void Name()
+    {
+        const auto add = [&](uint64_t v) { id = (id ^ v) * 0x100000001B3ull, id ^= id >> 29; };
+        const auto addF = [&](float f) { uint32_t u; memcpy(&u, &f, 4), add(u); };
+        id = 0xCBF29CE484222325ull;
+        add(vs ? vs->h.what : 0), add(ps ? ps->h.what : 0), add(desc.NumRenderTargets), add(desc.BlendState.IndependentBlendEnable != 0);
+        for (UINT i = 0; i < (desc.BlendState.IndependentBlendEnable ? std::min<UINT>(desc.NumRenderTargets, 8) : 1u); i++)
+        {
+            const D3D12_RENDER_TARGET_BLEND_DESC& b = desc.BlendState.RenderTarget[i];
+            add(b.BlendEnable != 0), add(b.SrcBlend), add(b.DestBlend), add(b.BlendOp), add(b.SrcBlendAlpha), add(b.DestBlendAlpha), add(b.BlendOpAlpha), add(b.RenderTargetWriteMask);
+        }
+        const D3D12_RASTERIZER_DESC& r = desc.RasterizerState;
+        add(r.FillMode), add(r.CullMode), add(r.FrontCounterClockwise != 0), add(r.DepthClipEnable != 0), add(uint32_t(r.DepthBias)), addF(r.SlopeScaledDepthBias), addF(r.DepthBiasClamp);
+        const D3D12_DEPTH_STENCIL_DESC& d = desc.DepthStencilState;
+        add(d.DepthEnable != 0), add(d.DepthWriteMask), add(d.DepthFunc);
+        for (const D3D12_INPUT_ELEMENT_DESC& e : layout)
+            add(e.Format), add(e.InputSlot), add(e.AlignedByteOffset);
+        id |= 1ull << 63; // (never a clear's)
+    }
     ~Pso() override
     {
-        for (auto& [k, p] : made)
-            if (p)
-                SDL_ReleaseGPUGraphicsPipeline(g_dev, p);
+        for (const Made& x : made)
+            if (x.second)
+                SDL_ReleaseGPUGraphicsPipeline(g_dev, x.second);
     }
     HRESULT GetPrivateData(REFGUID id, UINT* size, void* data) override { return Com::GetPrivateData(id, size, data); }
     HRESULT SetPrivateDataInterface(REFGUID id, const IUnknown* value) override { return Com::SetPrivateDataInterface(id, value); }
 
-    SDL_GPUGraphicsPipeline* For(const PipelineKey& k)
+    // (the lock is not held while one is built: a draw with another variant does not wait for it)
+    SDL_GPUGraphicsPipeline* For(const PipelineKey& k, bool early = false)
+    {
+        Made* slot = nullptr; // (a deque: it stays where it is)
+        {
+            std::unique_lock lock(m);
+            for (Made& x : made)
+                if (x.first == k)
+                {
+                    if (early || !x.building)
+                        return x.second;
+                    const uint64_t t0 = SDL_GetTicksNS();
+                    built.wait(lock, [&] { return !x.building; });
+                    ahead::Drawn({ id, k }, SDL_GetTicksNS() - t0);
+                    return x.second;
+                }
+            made.push_back({ k, nullptr, true });
+            slot = &made.back();
+        }
+        const uint64_t t0 = SDL_GetTicksNS();
+        SDL_GPUGraphicsPipeline* p = Build(k);
+        {
+            std::lock_guard lock(m);
+            slot->second = p, slot->building = false;
+        }
+        built.notify_all();
+        if (early)
+            ahead::made++;
+        else
+            ahead::Drawn({ id, k }, SDL_GetTicksNS() - t0);
+        return p;
+    }
+    SDL_GPUGraphicsPipeline* Build(const PipelineKey& k)
     {
         SDL_GPUShader* NothingPs();
-        std::lock_guard lock(m);
-        for (auto& [mk, p] : made)
-            if (mk == k)
-                return p;
         SDL_GPUGraphicsPipelineCreateInfo ci{};
         ci.vertex_shader = vs ? vs->gpu : nullptr;
         // (no pixel shader, a depths-only pass: SDL wants one, so one that writes nothing)
         ci.fragment_shader = ps ? (k.fetch ? ps->Fetch(int(k.fetch) - 1) : ps->gpu) : NothingPs();
         if (!ci.vertex_shader || !ci.fragment_shader)
-        {
-            made.push_back({ k, nullptr });
             return nullptr;
-        }
         SDL_GPUVertexBufferDescription vb[2]{};
         SDL_GPUVertexAttribute at[16]{};
         UINT nAt = 0, slots = 0, next[2]{};
@@ -763,7 +914,6 @@ struct Pso final : Com<ID3D12PipelineState>
         }
         if (!p)
             Log("d3d12 on sdl: a pipeline did not build: %s", SDL_GetError());
-        made.push_back({ k, p });
         return p;
     }
 };
@@ -989,21 +1139,21 @@ struct CommandList final : Com<ID3D12GraphicsCommandList>
         Cmd& c = Add(Op::Targets);
         c.targets.n = std::min<UINT>(n, 4);
         for (UINT i = 0; i < c.targets.n; i++)
-            c.targets.rtv[i] = single ? rtvs[0].ptr + i * sizeof(View) : rtvs[i].ptr;
-        c.targets.dsv = dsv ? dsv->ptr : 0;
+            c.targets.rtv[i] = ViewNow(single ? rtvs[0].ptr + i * sizeof(View) : rtvs[i].ptr);
+        c.targets.dsv = dsv ? ViewNow(dsv->ptr) : 0;
     }
     void ClearDepthStencilView(D3D12_CPU_DESCRIPTOR_HANDLE dsv, D3D12_CLEAR_FLAGS flags, FLOAT depth, UINT8, UINT n, const D3D12_RECT* r) override
     {
         if (!(flags & D3D12_CLEAR_FLAG_DEPTH))
             return;
         Cmd& c = Add(Op::ClearDepth);
-        c.clear.view = dsv.ptr, c.clear.depth = depth, c.clear.rects = n, c.clear.at = UINT(rects.size());
+        c.clear.view = ViewNow(dsv.ptr), c.clear.depth = depth, c.clear.rects = n, c.clear.at = UINT(rects.size());
         rects.insert(rects.end(), r, r + n);
     }
     void ClearRenderTargetView(D3D12_CPU_DESCRIPTOR_HANDLE rtv, const FLOAT color[4], UINT n, const D3D12_RECT* r) override
     {
         Cmd& c = Add(Op::ClearColor);
-        c.clear.view = rtv.ptr, c.clear.rects = n, c.clear.at = UINT(rects.size());
+        c.clear.view = ViewNow(rtv.ptr), c.clear.rects = n, c.clear.at = UINT(rects.size());
         memcpy(c.clear.color, color, 16);
         rects.insert(rects.end(), r, r + n);
     }
@@ -1040,10 +1190,12 @@ fragment void nothingps() {}
 
 SDL_GPUShader* MakeMsl(const char* entry, bool fragment, UINT uniforms)
 {
+    std::string text = kClearMsl, name = entry;
+    Cold(text, name);
     SDL_GPUShaderCreateInfo ci{};
-    ci.code = reinterpret_cast<const Uint8*>(kClearMsl);
-    ci.code_size = strlen(kClearMsl);
-    ci.entrypoint = entry;
+    ci.code = reinterpret_cast<const Uint8*>(text.data());
+    ci.code_size = text.size();
+    ci.entrypoint = name.c_str();
     ci.format = SDL_GPU_SHADERFORMAT_MSL;
     ci.stage = fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
     ci.num_uniform_buffers = uniforms;
@@ -1056,11 +1208,23 @@ SDL_GPUShader* NothingPs()
     return s;
 }
 
-SDL_GPUGraphicsPipeline* ClearPipe(SDL_GPUTextureFormat f, bool depth)
+std::recursive_mutex g_clearMutex; // (made ahead on threads, and by the draws)
+struct ClearTimer
 {
+    ahead::Record r;
+    bool early;
+    uint64_t t0 = SDL_GetTicksNS();
+    ~ClearTimer() { early ? void(ahead::made++) : ahead::Drawn(r, SDL_GetTicksNS() - t0); }
+};
+SDL_GPUGraphicsPipeline* ClearPipe(SDL_GPUTextureFormat f, bool depth, bool early = false)
+{
+    std::lock_guard lock(g_clearMutex);
     SDL_GPUGraphicsPipeline*& p = g_clearPipes[depth][unsigned(f) & 63];
     if (p)
         return p;
+    ahead::Record r{ ahead::kClear, {} };
+    (depth ? r.key.depth : r.key.color[0]) = f;
+    ClearTimer timer{ r, early };
     if (!g_clearVs)
         g_clearVs = MakeMsl("clearvs", false, 0), g_clearPs = MakeMsl("clearps", true, 1), g_clearDepthPs = MakeMsl("cleardepthps", true, 1);
     SDL_GPUGraphicsPipelineCreateInfo ci{};
@@ -1103,8 +1267,9 @@ bool ClearFoldable(SDL_GPUTextureFormat f)
         return false;
     }
 }
-SDL_GPUGraphicsPipeline* LayoutClearPipe(const SDL_GPUTextureFormat* fmts, UINT n, SDL_GPUTextureFormat depthFmt, int slot)
+SDL_GPUGraphicsPipeline* LayoutClearPipe(const SDL_GPUTextureFormat* fmts, UINT n, SDL_GPUTextureFormat depthFmt, int slot, bool early = false)
 {
+    std::lock_guard lock(g_clearMutex);
     static std::map<std::vector<int>, SDL_GPUGraphicsPipeline*> pipes;
     std::vector<int> key{ int(n), int(depthFmt), slot };
     for (UINT i = 0; i < n; i++)
@@ -1112,6 +1277,11 @@ SDL_GPUGraphicsPipeline* LayoutClearPipe(const SDL_GPUTextureFormat* fmts, UINT 
     auto it = pipes.find(key);
     if (it != pipes.end())
         return it->second;
+    ahead::Record r{ ahead::kLayoutClear, {} };
+    r.key.colors = n, r.key.depth = depthFmt, r.key.fetch = uint32_t(slot + 1);
+    for (UINT i = 0; i < n && i < 4; i++)
+        r.key.color[i] = fmts[i];
+    ClearTimer timer{ r, early };
     static SDL_GPUShader* ps4 = MakeMsl("clearps4", true, 1);
     if (!g_clearVs)
         g_clearVs = MakeMsl("clearvs", false, 0), g_clearPs = MakeMsl("clearps", true, 1), g_clearDepthPs = MakeMsl("cleardepthps", true, 1);
@@ -1142,6 +1312,101 @@ SDL_GPUGraphicsPipeline* LayoutClearPipe(const SDL_GPUTextureFormat* fmts, UINT 
         Log("d3d12 on sdl: rect clear pipeline: %s", SDL_GetError());
     pipes[key] = p;
     return p;
+}
+
+namespace ahead
+{
+void Work()
+{
+    for (;;)
+    {
+        std::pair<Pso*, Record> job;
+        {
+            std::unique_lock lock(m);
+            wake.wait(lock, [] { return !jobs.empty(); });
+            job = jobs.front(), jobs.pop_front();
+        }
+        const PipelineKey& k = job.second.key;
+        if (job.first)
+            job.first->For(k, true), job.first->Release();
+        else if (job.second.id == kClear)
+            ClearPipe(k.depth ? k.depth : k.color[0], k.depth != SDL_GPU_TEXTUREFORMAT_INVALID, true);
+        else if (k.colors <= 4)
+            LayoutClearPipe(k.color, k.colors, k.depth, int(k.fetch) - 1, true);
+        left--;
+    }
+}
+void Start()
+{
+    if (!On())
+        return;
+    std::lock_guard lock(m);
+    for (const Record& r : kSeed)
+        if (r.id)
+            Add(r);
+    size_t seeds = 0, all = 0;
+    for (const auto& [id, v] : known)
+        seeds += v.size();
+    if (FILE* f = fopen(Path().c_str(), "rb"))
+    {
+        uint32_t head[4]{};
+        std::vector<Record> r;
+        if (fread(head, 4, 4, f) == 4 && head[0] == kMagic && head[1] == kEnums && head[2] < 65536)
+        {
+            r.resize(head[2]);
+            if (fread(r.data(), sizeof(Record), r.size(), f) != r.size() || uint32_t(Hash(r.data(), r.size() * sizeof(Record))) != head[3])
+                r.clear(), Log("d3d12 on sdl: the pipeline list is damaged; starting it again");
+        }
+        fclose(f);
+        for (const Record& x : r)
+            Add(x);
+    }
+    for (const auto& [id, v] : known)
+        all += v.size();
+    Log("d3d12 on sdl: %zu pipelines to make ahead (%zu of them the build's own list)", all, seeds);
+    for (const uint64_t id : { kClear, kLayoutClear })
+        for (const PipelineKey& k : known[id])
+            jobs.push_back({ nullptr, { id, k } }), left++;
+    for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u); t++)
+        std::thread(Work).detach();
+    wake.notify_all();
+}
+// a pipeline state just made: the pipelines it was drawn with before, on the threads
+void Queue(Pso* p)
+{
+    if (!On())
+        return;
+    std::lock_guard lock(m);
+    const auto it = known.find(p->id);
+    if (it == known.end())
+        return;
+    for (const PipelineKey& k : it->second)
+        p->AddRef(), jobs.push_back({ p, { p->id, k } }), left++;
+    wake.notify_all();
+}
+// (once none have come for 3 s; now: at the end)
+void Save(bool now)
+{
+    std::vector<Record> r;
+    {
+        std::lock_guard lock(m);
+        if (!dirty || (!now && SDL_GetTicksNS() - newAt < 3'000'000'000ull))
+            return;
+        dirty = false;
+        for (const auto& [id, v] : known)
+            for (const PipelineKey& k : v)
+                r.push_back({ id, k });
+    }
+    const uint32_t head[4] = { kMagic, kEnums, uint32_t(r.size()), uint32_t(Hash(r.data(), r.size() * sizeof(Record))) };
+    const std::string path = Path(), part = path + ".part";
+    bool ok = false;
+    if (FILE* f = fopen(part.c_str(), "wb"))
+    {
+        ok = fwrite(head, 4, 4, f) == 4 && fwrite(r.data(), sizeof(Record), r.size(), f) == r.size();
+        ok = !fclose(f) && ok && !rename(part.c_str(), path.c_str());
+    }
+    Log("d3d12 on sdl: pipeline list %s (%zu; this run %u made ahead, %u by draws in %.0f ms)", ok ? "written" : "NOT written", r.size(), made.load(), late.load(), lateNs / 1e6);
+}
 }
 
 struct Replayer
@@ -1176,7 +1441,7 @@ struct Replayer
     {
         SDL_GPUTextureSamplerBinding tb[2][16];
         UINT nTb[2];
-        SDL_GPUBuffer* sb[2][4];
+        SDL_GPUBuffer* sb[2][8];
         UINT nSb[2];
         SDL_GPUBufferBinding vb[2];
         UINT nVb;
@@ -1222,16 +1487,83 @@ struct Replayer
                 if (Resource* r = AtVa(c.bind.at, off))
                     furthest[r] = std::max(furthest[r], off + 1024);
             }
+        // The renderer binds the picture's whole vertex buffer once (52 MB) and draws from places in it: of a big view only
+        // what the draws read (an indexed one: from its least index to its greatest), a small one whole. Indirect draws, and
+        // indices the CPU cannot see, can be anywhere: all of it.
+        constexpr uint64_t kBigView = 256 << 10;
+        D3D12_VERTEX_BUFFER_VIEW big[2]{};
+        D3D12_INDEX_BUFFER_VIEW ibv{};
+        const Pso* drawn = nullptr;
+        const RootSig* rs = nullptr;
+        const auto reads = [&](int64_t first, uint64_t count) { // of the big views the pipeline has inputs from
+            uint32_t slots = 0;
+            if (drawn)
+                for (const auto& e : drawn->layout)
+                    slots |= 1u << (e.InputSlot & 31);
+            uint64_t off;
+            for (UINT i = 0; i < 2; i++)
+            {
+                const auto& v = big[i];
+                const uint64_t at = uint64_t(std::max<int64_t>(first, 0)) * v.StrideInBytes;
+                if ((slots >> i & 1) && at < v.SizeInBytes)
+                    if (Resource* r = AtVa(v.BufferLocation, off))
+                        need(r, off + at, std::min<uint64_t>(count * v.StrideInBytes, v.SizeInBytes - at));
+            }
+        };
         for (const Cmd& c : l.cmds)
         {
             uint64_t off;
             switch (c.op)
             {
             case Op::Vb:
-                if (Resource* r = AtVa(c.vb.view.BufferLocation, off))
+                if (c.vb.slot < 2)
+                    big[c.vb.slot] = {};
+                if (c.vb.slot < 2 && c.vb.view.SizeInBytes > kBigView && c.vb.view.StrideInBytes)
+                    big[c.vb.slot] = c.vb.view;
+                else if (Resource* r = AtVa(c.vb.view.BufferLocation, off))
                     need(r, off, c.vb.view.SizeInBytes);
                 break;
+            case Op::Pso:
+                drawn = c.pso;
+                break;
+            case Op::Root:
+                rs = c.root;
+                break;
+            case Op::Table: // (its buffer views)
+                if (rs && c.bind.param < rs->params.size() && c.bind.at)
+                    for (UINT k = 0; k < rs->params[c.bind.param].nRanges; k++)
+                        for (UINT i = 0; i < rs->params[c.bind.param].ranges[k].count; i++)
+                            if (const View* v = ViewAt(SIZE_T(c.bind.at)) + rs->params[c.bind.param].ranges[k].at + i; v->bytes && v->res)
+                                need(v->res, v->at, v->bytes);
+                break;
+            case Op::Draw:
+                reads(c.draw.first, c.draw.count);
+                break;
+            case Op::DrawIndexed:
+                if (big[0].SizeInBytes || big[1].SizeInBytes)
+                {
+                    const UINT size = ibv.Format == DXGI_FORMAT_R16_UINT ? 2 : 4;
+                    Resource* const r = AtVa(ibv.BufferLocation, off);
+                    if (!r || !r->cpu || !c.draw.count || (uint64_t(c.draw.first) + c.draw.count) * size > ibv.SizeInBytes)
+                        reads(0, 0xFFFFFFFFu);
+                    else
+                    {
+                        const uint8_t* const at = r->cpu + off + uint64_t(c.draw.first) * size;
+                        uint32_t lo = ~0u, hi = 0;
+                        for (UINT i = 0; i < c.draw.count; i++)
+                        {
+                            const uint32_t x = size == 2 ? reinterpret_cast<const uint16_t*>(at)[i] : reinterpret_cast<const uint32_t*>(at)[i];
+                            lo = std::min(lo, x), hi = std::max(hi, x);
+                        }
+                        reads(int64_t(lo) + c.draw.base, uint64_t(hi) - lo + 1);
+                    }
+                }
+                break;
+            case Op::Indirect:
+                reads(0, 0xFFFFFFFFu);
+                break;
             case Op::Ib:
+                ibv = c.ib;
                 if (Resource* r = AtVa(c.ib.BufferLocation, off))
                     need(r, off, c.ib.SizeInBytes);
                 break;
@@ -1589,6 +1921,92 @@ struct Replayer
         return -1;
     }
 
+    // the view a table has for a t register, or null
+    const View* ViewFor(UINT reg)
+    {
+        if (root)
+            for (size_t i = 0; i < root->params.size() && i < 16; i++)
+            {
+                const RootParam& rp = root->params[i];
+                if (rp.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+                    continue;
+                for (UINT k = 0; k < rp.nRanges; k++)
+                    if (const auto& g = rp.ranges[k]; reg >= g.reg && reg - g.reg < g.count)
+                        return tables[i] ? ViewAt(SIZE_T(tables[i])) + g.at + (reg - g.reg) : nullptr;
+            }
+        return nullptr;
+    }
+    // A storage buffer a shader reads as t<reg>: a root view's or a table's. off: where in it the view starts, bytes: its size
+    Resource* StorageFor(UINT reg, uint64_t& off, uint64_t& bytes)
+    {
+        off = bytes = 0;
+        if (const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_SRV, reg); p >= 0)
+        {
+            Resource* r = srv[p] ? AtVa(srv[p], off) : nullptr;
+            if (r)
+                bytes = r->desc.Width - off;
+            for (const Span& s : spans) // (an upload buffer's: no more than was staged is there)
+                if (r && s.r == r && off >= s.from && off < s.to)
+                    bytes = s.to - off;
+            return r;
+        }
+        const View* v = ViewFor(reg);
+        if (!v || !v->res || !v->res->buf || v->at >= v->res->desc.Width)
+            return nullptr;
+        return off = v->at, bytes = std::min<uint64_t>(v->bytes, v->res->desc.Width - v->at), v->res;
+    }
+    // SDL binds a storage buffer from its start only: a view that starts further in is copied to a buffer of its own, before
+    // the pass the draw is in. Once a list for each (upload memory is staged at a list's start and stays), again when the
+    // buffer was written since (CopyBuffer).
+    struct Side { Resource* r; uint64_t off, bytes; UINT slot; };
+    std::vector<Side> sides;
+    static constexpr UINT kSides = 64;
+    static inline SDL_GPUBuffer* sideBuf[kSides]{};
+    static inline uint64_t sideCap[kSides]{};
+    UINT sidesUsed = 0;
+    SDL_GPUBuffer* SideFor(Resource* r, uint64_t off)
+    {
+        for (const Side& s : sides)
+            if (s.r == r && s.off == off)
+                return sideBuf[s.slot];
+        return nullptr;
+    }
+    void MakeSides()
+    {
+        for (const Shader* sh : { pso->vs.get(), pso->ps.get() })
+            for (UINT i = 0; sh && i < sh->h.nStorage; i++)
+            {
+                uint64_t off, bytes;
+                Resource* r = StorageFor(sh->h.storageReg[i], off, bytes);
+                if (!r || !r->buf || !off || SideFor(r, off))
+                    continue;
+                bytes = std::min<uint64_t>((bytes + 3) & ~3ull, r->desc.Width - off);
+                if (!bytes || sidesUsed >= kSides)
+                {
+                    Warn("a buffer shader resource view not at its buffer's start (nothing read)");
+                    continue;
+                }
+                const UINT k = sidesUsed++;
+                if (sideCap[k] < bytes)
+                {
+                    if (sideBuf[k])
+                        SDL_ReleaseGPUBuffer(g_dev, sideBuf[k]);
+                    SDL_GPUBufferCreateInfo bi{};
+                    bi.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+                    bi.size = Uint32(sideCap[k] = std::max<uint64_t>(bytes + bytes / 2, 16384) & ~3ull);
+                    sideBuf[k] = SDL_CreateGPUBuffer(g_dev, &bi);
+                    if (!sideBuf[k])
+                    {
+                        sideCap[k] = 0;
+                        continue;
+                    }
+                }
+                const SDL_GPUBufferLocation from{ r->buf, Uint32(off) }, to{ sideBuf[k], 0 };
+                SDL_CopyGPUBufferToBuffer(Copy("side"), &from, &to, Uint32(bytes), true);
+                sides.push_back({ r, off, bytes, k });
+            }
+    }
+
     SDL_GPUBuffer* GpuBuffer(UINT64 va, uint64_t& off)
     {
         Resource* r = AtVa(va, off);
@@ -1648,14 +2066,12 @@ struct Replayer
         // storage buffers: shader resource views of buffers
         if (s.h.nStorage)
         {
-            SDL_GPUBuffer* bufs[4]{};
+            SDL_GPUBuffer* bufs[8]{};
             for (UINT i = 0; i < s.h.nStorage; i++)
             {
-                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_SRV, s.h.storageReg[i]);
-                uint64_t off = 0;
-                bufs[i] = p >= 0 && srv[p] ? GpuBuffer(srv[p], off) : nullptr;
-                if (off)
-                    Warn("a buffer shader resource view not at its buffer's start (read from the start)");
+                uint64_t off, bytes;
+                Resource* const r = StorageFor(s.h.storageReg[i], off, bytes);
+                bufs[i] = !r ? nullptr : off ? SideFor(r, off) : r->buf;
                 if (!bufs[i])
                     bufs[i] = Blank();
             }
@@ -1672,8 +2088,7 @@ struct Replayer
             const UINT n = std::min<UINT>(s.h.samplers, 16);
             for (UINT i = 0; i < n; i++)
             {
-                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, i);
-                const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+                const View* v = ViewFor(s.h.texReg[i]);
                 tb[i].texture = v && v->res && v->res->tex ? v->res->tex : g_blank;
                 tb[i].sampler = root && root->samplers[i] ? root->samplers[i] : g_pointSampler;
             }
@@ -1792,8 +2207,7 @@ struct Replayer
     {
         if (!pso || !pso->ps || pso->ps->h.samplers <= 4)
             return nullptr;
-        const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, 4);
-        const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+        const View* v = ViewFor(4);
         return v && v->res ? v->res->tex : nullptr;
     }
     // the draw's DSTC_FETCH variant (1 + the target it reads), or 0: held copies it does not read so are made first
@@ -1969,8 +2383,7 @@ struct Replayer
                 continue;
             for (UINT i = 0; i < std::min<UINT>(sh->h.samplers, 16); i++)
             {
-                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, i);
-                const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+                const View* v = ViewFor(sh->h.texReg[i]);
                 if (v && v->res && v->res->tex)
                     FlushClears(v->res->tex);
             }
@@ -2035,6 +2448,7 @@ struct Replayer
         StatsTick();
         if (!pso) { st.noPso++; return; }
         FlushSampledClears();
+        MakeSides();
         SDL_GPUTexture* const d4 = heldCopies.empty() && fetched.empty() ? nullptr : DstcTexture();
         if (!heldCopies.empty())
             MakeHeld(d4, true); // (the held copies this draw does not read as dstc: made before it, as the renderer had them)
@@ -2261,6 +2675,7 @@ struct Replayer
         }
         if (!dst->buf)
             return;
+        std::erase_if(sides, [&](const Side& s) { return s.r == dst; });
         if (src->cpu)
         {
             const uint64_t at = StagedAt(src, srcOff);
@@ -2615,6 +3030,8 @@ struct Device final : Com<ID3D12Device>
                 *out = nullptr;
             return E_FAIL;
         }
+        p->Name();
+        ahead::Queue(p);
         return Give<Pso, ID3D12PipelineState>(p, id, out);
     }
     HRESULT CheckFeatureSupport(D3D12_FEATURE feature, void* data, UINT) override
@@ -2643,7 +3060,11 @@ struct Device final : Com<ID3D12Device>
         RootSig* r = new RootSig;
         const SerialParam* sp = reinterpret_cast<const SerialParam*>(p + 8);
         for (uint32_t i = 0; i < np; i++)
-            r->params.push_back({ D3D12_ROOT_PARAMETER_TYPE(sp[i].type), sp[i].reg, D3D12_SHADER_VISIBILITY(sp[i].vis) });
+        {
+            RootParam rp{ D3D12_ROOT_PARAMETER_TYPE(sp[i].type), sp[i].reg, D3D12_SHADER_VISIBILITY(sp[i].vis) };
+            memcpy(rp.ranges, sp[i].ranges, sizeof rp.ranges), rp.nRanges = std::min(sp[i].nRanges, 4u);
+            r->params.push_back(rp);
+        }
         const SerialSampler* ss = reinterpret_cast<const SerialSampler*>(p + 8 + np * sizeof(SerialParam));
         for (uint32_t i = 0; i < ns; i++)
             if (ss[i].d.ShaderRegister < 16)
@@ -2654,6 +3075,11 @@ struct Device final : Com<ID3D12Device>
     {
         View* v = ViewAt(at.ptr);
         *v = { static_cast<Resource*>(r), desc ? desc->Format : DXGI_FORMAT_UNKNOWN, desc && desc->ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D ? desc->Texture2D.MostDetailedMip : 0 };
+        if (r && desc && desc->ViewDimension == D3D12_SRV_DIMENSION_BUFFER)
+        {
+            const UINT one = desc->Buffer.StructureByteStride ? desc->Buffer.StructureByteStride : std::max<UINT>(FormatBytes(desc->Format), 1);
+            v->at = desc->Buffer.FirstElement * one, v->bytes = uint64_t(desc->Buffer.NumElements) * one;
+        }
         // (SDL has no views of another format: the texture is read as made)
         if (Resource* res = static_cast<Resource*>(r); res && res->tex && desc && desc->Format != DXGI_FORMAT_UNKNOWN && desc->Format != res->desc.Format)
         {
@@ -2755,6 +3181,8 @@ struct Device final : Com<ID3D12Device>
         r->desc = d, r->heap = heap;
         if (d.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
         {
+            if (!d.Width) // (Direct3D refuses an empty buffer, and the renderer counts on it)
+                return delete r, nullptr;
             if (heap == D3D12_HEAP_TYPE_READBACK)
             {
                 SDL_GPUTransferBufferCreateInfo ti{};
@@ -2912,7 +3340,7 @@ std::string BoundedReads(const std::string& msl)
 std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defines, const char* entry, bool fragment, ShaderHeader& h, std::string& err)
 {
     std::call_once(g_glslangOnce, [] { glslang_initialize_process(); });
-    std::string preamble;
+    std::string preamble = "#define GT4_SDL_BUFFERS 1\n"; // (no typed buffers, and structs as Metal packs them: envlight_hlsl.h)
     for (const D3D_SHADER_MACRO* d = defines; d && d->Name; d++)
         preamble += std::string("#define ") + d->Name + " " + (d->Definition ? d->Definition : "1") + "\n";
     const std::string code(src, len);
@@ -2999,11 +3427,22 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
             spvc_compiler_set_decoration(comp, ubs[i].second.id, SpvDecorationBinding, kUbo + ubs[i].first);
             add(kUbo + ubs[i].first, i, 0, 0);
         }
-        h.nStorage = uint32_t(std::min<size_t>(sbs.size(), 4));
+        h.nStorage = uint32_t(std::min<size_t>(sbs.size(), 8));
         for (uint32_t i = 0; i < h.nStorage; i++)
             h.storageReg[i] = sbs[i].first, add(sbs[i].first, h.nUniform + i, 0, 0);
-        // textures and samplers keep their register numbers (slot n: t<n> with s<n>)
+        // textures and samplers keep their register numbers (slot n: t<n> with s<n>); of a shader with registers past the
+        // 16 slots there are, the textures it has take the slots in order (its samplers' registers would not match: it has none)
         uint32_t slots = 0;
+        for (uint32_t i = 0; i < 16; i++)
+            h.texReg[i] = i;
+        std::vector<uint32_t> regs;
+        spvc_resources_get_resource_list_for_type(res, SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, &list, &n);
+        for (size_t i = 0; i < n; i++)
+            regs.push_back(spvc_compiler_get_decoration(comp, list[i].id, SpvDecorationBinding));
+        std::sort(regs.begin(), regs.end());
+        const bool packed = !regs.empty() && regs.back() >= 16;
+        for (size_t i = 0; packed && i < regs.size() && i < 16; i++)
+            h.texReg[i] = regs[i];
         for (spvc_resource_type t : { SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, SPVC_RESOURCE_TYPE_SEPARATE_SAMPLERS, SPVC_RESOURCE_TYPE_SAMPLED_IMAGE })
         {
             spvc_resources_get_resource_list_for_type(res, t, &list, &n);
@@ -3013,7 +3452,12 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
                 if (t == SPVC_RESOURCE_TYPE_SEPARATE_SAMPLERS)
                     spvc_compiler_set_decoration(comp, list[i].id, SpvDecorationBinding, kSampler + b), add(kSampler + b, 0, b, b);
                 else
-                    add(b, 0, b, b);
+                {
+                    const uint32_t at = packed ? uint32_t(std::find(regs.begin(), regs.end(), b) - regs.begin()) : b;
+                    add(b, 0, at, at);
+                    slots = std::max(slots, at + 1);
+                    continue;
+                }
                 slots = std::max(slots, b + 1);
             }
         }
@@ -3057,7 +3501,18 @@ HRESULT D3D12SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC* desc, D3D_R
         const D3D12_ROOT_PARAMETER& p = desc->pParameters[i];
         SerialParam s{ uint32_t(p.ParameterType), 0, uint32_t(p.ShaderVisibility) };
         if (p.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
+        {
             s.reg = p.DescriptorTable.NumDescriptorRanges ? p.DescriptorTable.pDescriptorRanges[0].BaseShaderRegister : 0;
+            UINT next = 0;
+            for (UINT k = 0; k < p.DescriptorTable.NumDescriptorRanges; k++)
+            {
+                const D3D12_DESCRIPTOR_RANGE& g = p.DescriptorTable.pDescriptorRanges[k];
+                const UINT at = g.OffsetInDescriptorsFromTableStart == 0xFFFFFFFFu ? next : g.OffsetInDescriptorsFromTableStart;
+                next = at + g.NumDescriptors;
+                if (g.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV && s.nRanges < 4)
+                    s.ranges[s.nRanges++] = { g.BaseShaderRegister, g.NumDescriptors, at };
+            }
+        }
         else if (p.ParameterType == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS)
             s.reg = p.Constants.ShaderRegister;
         else
@@ -3081,14 +3536,19 @@ HRESULT D3DCreateBlob(SIZE_T size, ID3DBlob** blob)
     return S_OK;
 }
 
-HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR, const D3D_SHADER_MACRO* defines, ID3DInclude*, LPCSTR entry, LPCSTR target, UINT, UINT, ID3DBlob** code, ID3DBlob** errors)
+HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR srcName, const D3D_SHADER_MACRO* defines, ID3DInclude*, LPCSTR entry, LPCSTR target, UINT, UINT, ID3DBlob** code, ID3DBlob** errors)
 {
     *code = nullptr;
     if (errors)
         *errors = nullptr;
     const bool fragment = target && target[0] == 'p';
     ShaderHeader h{};
-    memcpy(h.magic, "GMS2", 4);
+    memcpy(h.magic, "GMS4", 4);
+    h.what = Hash(srcName ? srcName : "", srcName ? strlen(srcName) : 0);
+    const auto what = [&](const char* s) { h.what = (h.what ^ Hash(s ? s : "", s ? strlen(s) + 1 : 1)) * 0x100000001B3ull; };
+    what(entry), what(target);
+    for (const D3D_SHADER_MACRO* d = defines; d && d->Name; d++)
+        what(d->Name), what(d->Definition);
     h.stage = fragment;
     std::string err;
     const std::string msl = CompileMsl(static_cast<const char*>(src), size, defines, entry, fragment, h, err);
@@ -3170,6 +3630,7 @@ bool Start(SDL_Window* window, bool debug)
     g_dev = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_MSL, debug, "metal");
     if (!g_dev)
         return Log("d3d12 on sdl: no GPU device: %s", SDL_GetError()), false;
+    ahead::Start();
     if (window && !SDL_ClaimWindowForGPUDevice(g_dev, window))
         return Log("d3d12 on sdl: the window is not the GPU's: %s", SDL_GetError()), false;
     // vsync off (the settings' vsync = 0): pictures shown as they come, tearing allowed
@@ -3373,8 +3834,11 @@ void Drain()
 // the picture to the window: a command buffer of its own after the frame's, the swapchain texture filled
 // by a blit (scaled to fit), then sent. Races go through the present thread; menus (paced at 60 by the
 // game, nothing to gain) present here as before, once the thread has finished.
+int PipelinesLeft() { return ahead::left; }
 bool Present(SDL_Window* window, ID3D12Resource* picture)
 {
+    if (g_presentsMade % 60 == 0)
+        ahead::Save(false);
     const bool threaded = pt::On() && (RaceRunning() || getenv("GT4_SDL_PRESENT_THREAD"));
     if (pt::On() && !threaded)
         pt::Drain();

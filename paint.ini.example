@@ -1,0 +1,20 @@
+; Paint colours of your own for GT4's cars. Copy this to a folder named paints beside gt4pc.exe, as my_paints.ini (any
+; name), and start the game. They come after a car's own paints wherever you choose one: the dealers and Arcade's cars.
+;
+; The first start writes cars.txt there: the names of the cars that can have more paints. Cars with a single paint, most
+; of them race cars, can't.
+
+[paint]
+name = Sunday Blue
+; one car, or several: civic_r_97, civic_r_98 or civic_* or *
+cars = civic_*
+; as a web page has it, #RRGGBB. Like GT4's own colours it looks lighter on a car in the light than here
+color = #1E3A8A
+
+; as many as you like, in one file or several; up to 32 for one car
+[paint]
+name = Hot Pink
+cars = ka_01, mini_cooper_02
+color = #FF40A0
+; whose gloss it has: 1 is the car's first paint. Left out, it is the paint nearest in colour
+finish = 1

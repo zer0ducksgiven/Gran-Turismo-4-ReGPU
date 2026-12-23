@@ -14,6 +14,8 @@ struct Model { char pad[0x7c]; Render *render; };
 extern char D_006885B8[];
 extern float D_008465C8[4],D_008465D8,D_008465DC;
 extern "C" {
+int gt4_backfire_draw(char *data,char *emitter,int ground,float t);
+int gt4_rygar_scene_later(void *model,void *emitter,void *flame,float t);
 Data *func_00450FB0(void *) throw();
 void func_00452418(float,float) throw(); // MIPS: no a0, only f12/f13
 void func_00452480(void *) throw();
@@ -43,6 +45,8 @@ inline Vec3 vcall(Obj *o,int off,float t,int i=0) {
 inline Vec3 vcalli(Obj *o,float t,int i) { return vcall(o,0xd8,t,i); }
 extern "C" void func_00452AC8(void *self,Obj *obj,int flag,Model *model,float t) {
  Data *data=func_00450FB0(self);
+ if(data && obj && !flag && gt4_rygar_scene_later(self,obj,model,t)) return; /* GT4 port: after Rygar Edition's night (runtime/rygar_scene.c) */
+ if(data && obj && gt4_backfire_draw((char *)data,(char *)obj,flag!=0,t)) return; /* GT4 port: Z-tune's flames (src/game/runtime/backfire.c) */
  if(data && obj) {
   int any;
   if(model) {

@@ -87,10 +87,12 @@ typedef struct _SECURITY_ATTRIBUTES { DWORD nLength; LPVOID lpSecurityDescriptor
 #define ERROR_PATH_NOT_FOUND 3
 #define ERROR_ACCESS_DENIED 5
 #define ERROR_ALREADY_EXISTS 183
+#define ERROR_ENVVAR_NOT_FOUND 203
 #define ERROR_IO_PENDING 997
 #define S_OK 0
-#define SUCCEEDED(hr) ((HRESULT)(hr) >= 0)
-#define FAILED(hr) ((HRESULT)(hr) < 0)
+// (long is 64 bits here: by its low 32, or 0x80004005 and all the others would count as successes)
+#define SUCCEEDED(hr) ((int)(hr) >= 0)
+#define FAILED(hr) ((int)(hr) < 0)
 #define GENERIC_READ 0x80000000u
 #define GENERIC_WRITE 0x40000000u
 #define FILE_SHARE_READ 1u
@@ -535,6 +537,12 @@ HANDLE gt4_file_from_fd(int fd);
 // macOS only: a thread on a stack the caller placed (game threads' stacks lie inside the guest window)
 HANDLE gt4_create_thread_on_stack(void* stack, SIZE_T size, LPTHREAD_START_ROUTINE fn, LPVOID arg);
 
+static inline char* lstrcpynA(char* d, const char* s, int n)
+{
+    if (n > 0) { const size_t l = strnlen(s, size_t(n) - 1); memcpy(d, s, l); d[l] = 0; }
+    return d;
+}
+#define wsprintfA sprintf
 static inline int _wcsicmp(const wchar_t* a, const wchar_t* b) { return wcscasecmp(a, b); }
 static inline int _wcsnicmp(const wchar_t* a, const wchar_t* b, size_t n) { return wcsncasecmp(a, b, n); }
 #ifdef __cplusplus

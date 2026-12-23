@@ -525,3 +525,30 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
   (the lock rests meanwhile, or it pulls straight back). Laguna: pad to screen 85 -> 65 ms median, repeats 0.2%.
   A drain shows one picture twice. Floor: the render thread waits a refresh for the drawable shown before.
 - Showroom unchanged (lock on/off the same). The sweep of vsync-on set points was cut short by the screen locking.
+
+## Up to date with 0.9.10 and Rygar Edition (2026-12-22)
+- `origin/main` 8e2e63f merged into the Mac line (branch macos-update). Physics is identical to Windows over 1,460 frames.
+- Vertex uploads: main binds the whole vertex buffer (52 MB) once and draws from offsets. Views over 256 KB now upload
+  only what the draws read (`kBigView`, d3d12_sdl.cpp): 52 MB to 0.8 MB a picture.
+- Rygar's weather: SDL3 GPU binds storage buffers from their start only and has no typed buffers. Views that start
+  partway in are copied to side buffers before the draw's pass (`MakeSides`), and envlight_hlsl.h reads its small numbers
+  packed under `GT4_SDL_BUFFERS`. Texture registers of 16 and up are packed into the 16 slots.
+- The Mac's shader cache has a magic of its own (gs_renderer.cpp `kCacheMagic`): change it with `ShaderHeader`.
+- `SUCCEEDED`/`FAILED` test the low 32 bits: `long` is 64 bits here, so `D3DCompile`'s error passed as a success.
+- Speed, uncapped at native scale: Tsukuba about 59 fps (76 before the merge); about 2 ms a picture of it is the wheel
+  blur (report 93), whose 20 small passes a car split the scene's pass. The night race's full pictures are level; the
+  showroom's about 4 ms slower (the car reflections' second pass is 1 ms of it).
+- Comparing builds: 5 s averages mix in cheap loading frames. Take GT4_FRAMELOG and compare full pictures only.
+
+## Pipelines ahead of the draws, and the pink camera cut (2026-12-23)
+- **Precompile.** The renderer's precompile made only its pipeline states; Metal's pipelines also need the targets' formats,
+  so each was compiled at its first draw. `ahead` (d3d12_sdl.cpp) writes down each one drawn with in `gt4_pipelines.cache`
+  and makes them behind the precompile screen, on threads. `pipeline_seed.inl` and `pso_seed.inl` hold the ones our test
+  runs drew with, for the first start: after renderer changes that add pipelines, play a few races and run
+  `tools/macos/pipeline_seed.py FOLDER` on the caches they leave.
+- Measured cold (`GT4_SDL_COLD=word`: macOS's own shader cache has none of them), Tsukuba, native scale: 61 draws waited
+  over 5 ms, 3.4 s in all, before; none after. The precompile screen: 1.9 s before, 5.3 s at a first start, 2.8 s at the next.
+- `GT4_SDL_AHEAD=0`: off (A/B). `GT4_PIPELINE_CACHE_FILE`: another place. The shader cache's magic is GMS4.
+- **Pink picture at the camera cut.** The fade reads the old picture's R, G and B from the alpha bytes of three buffers. The
+  green one is new then, and grows as it is filled; targets' views were read at the replay, not as the command was recorded,
+  so what was drawn before it grew was lost (`ViewNow`). Any target that grew mid-picture had this.

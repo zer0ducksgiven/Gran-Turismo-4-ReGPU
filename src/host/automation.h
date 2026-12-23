@@ -42,8 +42,11 @@ struct AutoShotReq
     bool window = false;
     bool alpha = false;
     std::string path;
+    // a race that stands (pause, step): the picture of where it stands, not one that was still on its way to the renderer.
+    // Of a frame closed by a VBLANK from `from` on; any after `latest` (steady_clock ns)
+    int64_t from = 0, latest = 0;
 };
-bool AutomationTakeShotReq(AutoShotReq& out);
+bool AutomationTakeShotReq(AutoShotReq& out, int64_t vblankAt); // vblankAt: GsFrame's, of the picture there is
 void AutomationFinishShot(uint64_t id, bool ok, uint32_t width, uint32_t height,
                           const std::vector<uint8_t>& rgba, const std::string& path);
 

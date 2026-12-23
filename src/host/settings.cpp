@@ -41,8 +41,8 @@ const ChaseKey kChaseKeys[] = {
     { "chase_distance", &ChaseCamSettings::distance, 3.0f, 14.0f },
     { "chase_height", &ChaseCamSettings::height, 0.5f, 6.0f },
     { "chase_tilt", &ChaseCamSettings::tilt, -10.0f, 25.0f },
-    { "chase_swing", &ChaseCamSettings::swing, 0.0f, 100.0f },
-    { "chase_smoothing", &ChaseCamSettings::smoothing, 0.0f, 100.0f },
+    { "chase_orbit_swing", &ChaseCamSettings::swing, 0.0f, 100.0f },
+    { "chase_orbit_lag", &ChaseCamSettings::smoothing, 0.0f, 100.0f },
     { "chase_look_ahead", &ChaseCamSettings::lookAhead, 0.0f, 10.0f },
     { "chase_speed_fov", &ChaseCamSettings::speedFov, 0.0f, 25.0f },
     { "chase_speed_distance", &ChaseCamSettings::speedDistance, -2.0f, 4.0f },
@@ -164,6 +164,35 @@ static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entr
     return profile;
 }
 
+const std::filesystem::path& SettingsPath() { return g_iniPath; }
+
+// The parent maps guest RAM before the game process loads settings. Keep its
+// sizing options in sync with the normal parser, including profiles and repeated keys.
+static bool MemorySetting(Settings& s, const std::string& key, const std::string& value)
+{
+    if (key == "grid_cars")
+        s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
+    else if (key == "vspec")
+        s.vspec = ParseBool(value);
+    else if (key == "rygar")
+        s.rygar = ParseBool(value);
+    else if (key == "rygar_off")
+        s.rygarOff = value;
+    else
+        return false;
+    return true;
+}
+
+Settings ReadMemorySettings(const std::filesystem::path& ini)
+{
+    std::ifstream in(ini);
+    SettingsProfile::Keys entries;
+    Settings s = ReadProfile(in, &entries).Defaults();
+    for (const auto& [key, value] : entries)
+        MemorySetting(s, key, value);
+    return s;
+}
+
 void LoadSettings(const std::filesystem::path& ini)
 {
     g_iniPath = ini;
@@ -185,12 +214,29 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "settings_version" || key == "profile") {} // already applied
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
-        else if (key == "grid_cars") s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
+        else if (MemorySetting(s, key, value)) {}
+        else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
+        else if (key == "crash_blur") s.crashBlur = ParseBool(value);
+        else if (key == "stick_shift") s.stickShift = ParseBool(value);
+        else if (key == "race_view_bumper") s.raceViews[0] = ParseBool(value);
+        else if (key == "race_view_bonnet") s.raceViews[1] = ParseBool(value);
+        else if (key == "race_view_chase") s.raceViews[2] = ParseBool(value);
+        else if (key == "trigger_response_left") s.triggerResponse[0] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
+        else if (key == "trigger_response_right") s.triggerResponse[1] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
+        else if (key == "evo_off") s.evoOff = value;
+        else if (key == "rygar") s.rygar = ParseBool(value);
+        else if (key == "rygar_off") s.rygarOff = value;
+        else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;
+        else if (key == "random_prizes") s.randomPrizes = ParseBool(value);
+        else if (key == "random_tracks") s.randomTracks = ParseBool(value);
+        else if (key == "random_seed") s.randomSeed = value;
         else if (key == "start_type") s.startType = value == "rolling" ? 1 : value == "standing" ? 2 : 0;
         else if (key == "skip_mission_wait") s.skipMissionWait = ParseBool(value);
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
+        else if (key == "debug_panel") s.debugPanel = ParseBool(value);
+        else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);
         else if (key == "render_scale") s.renderScale = value == "native" || value == "auto" || std::atof(value.c_str()) <= 0.0 ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
         else if (key == "car_detail") s.carDetail = ParseCarDetail(value);
@@ -202,19 +248,23 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "stick_deadzone_left") s.stickDeadzoneLeft = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "stick_deadzone_right") s.stickDeadzoneRight = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "trigger_effects") s.triggerEffects = ParseBool(value);
+        else if (key == "controller_background") s.controllerBackground = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
-        else if (key == "game_32bit") {} // the launcher's: which build it starts (gt4pc-x86.exe, the 32-bit fallback)
+        else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
         else if (key == "telemetry_target") s.telemetryTarget = value;
         else if (key == "discord_status") s.discordStatus = ParseBool(value);
         else if (key == "discord_app_id") s.discordAppId = value;
         else if (key == "telemetry_format") s.telemetryHorizon = value == "horizon" || value == "fh" || value == "fh4" || value == "fh5";
         else if (key == "memory_card") s.memoryCard = value;
+        else if (key == "specii_image") s.specIIImage = value;
+        else if (key == "specii_sounds") s.specIISounds = ParseBool(value);
+        else if (key == "specii_event_changes") s.specIIEventChanges = ParseBool(value);
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")
@@ -294,6 +344,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "triple_angle_left") s.triple.angleLeft = ParseFloat(value, 0.0f, 89.0f, s.triple.angleLeft);
         else if (key == "triple_angle_right") s.triple.angleRight = ParseFloat(value, 0.0f, 89.0f, s.triple.angleRight);
         else if (key == "triple_resolution" || key == "triple_fullscreen" || key == "vr_resolution" || key == "vr_mode") {} // the launcher's (a Triple screens / VR run's window: GT4_RESOLUTION, GT4_FULLSCREEN)
+        else if (key == "legacy_specii" || key == "use_specii_image") {} // the launcher's: its Spec II tab (legacy), its Spec II content switch (it writes specii_image)
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else
@@ -320,7 +371,7 @@ void LoadSettings(const std::filesystem::path& ini)
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
         Log("settings: the old renderer (old_renderer = true): the native renderer and its effects are off");
     }
-    Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, swing %.0f %%, smoothing %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
+    Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, orbit swing %.0f %%, orbit lag %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
         s.chase.inCycle ? "in the view cycle" : "off", s.chase.orbit, s.chase.fov, s.chase.distance, s.chase.height, s.chase.tilt, s.chase.swing, s.chase.smoothing, s.chase.lookAhead, s.chase.speedFov,
         s.chase.speedDistance, s.chase.shake);
     if (s.vr.mode)
@@ -346,6 +397,14 @@ extern "C" int GT4_GAME_ABI gt4_hud_show(int id)
 }
 
 // the race camera override asks (game code cannot include the host headers)
+extern "C" int GT4_GAME_ABI gt4_bumper_lean(void)
+{
+    return GetSettings().bumperLean ? 1 : 0;
+}
+extern "C" int GT4_GAME_ABI gt4_crash_blur(void)
+{
+    return GetSettings().crashBlur ? 1 : 0;
+}
 extern "C" int gt4_look_camera(void)
 {
     return GetSettings().lookCamera ? 1 : 0;

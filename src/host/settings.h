@@ -3,6 +3,7 @@
 // Unknown keys are logged and ignored; a missing file means defaults.
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,18 +21,18 @@ enum class AspectMode
 struct ChaseCamSettings
 {
     bool inCycle = true;        // chase_camera: offered by change view
-    float fov = 54.0f;          // chase_fov: vertical field of view (degrees)
-    int orbit = 0;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle, 2 front axle
-    float distance = 3.3f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
+    float fov = 44.0f;          // chase_fov: vertical field of view (degrees)
+    int orbit = 1;              // chase_orbit: what the camera swings round: 0 rear axle, 1 middle (GT3's), 2 front axle
+    float distance = 5.8f;      // chase_distance: behind the car (m; GT4's chase view: about 5.9)
     float height = 1.9f;        // chase_height: above it (m; GT4's chase view: about 1.6)
-    float tilt = -6.0f;         // chase_tilt: extra downward pitch on top of looking at the car (degrees)
-    float swing = 75.0f;        // chase_swing: how far the camera swings out as the car turns (%)
-    float smoothing = 10.0f;    // chase_smoothing: how slowly it follows the car's heading (%)
-    float lookAhead = 3.25f;    // chase_look_ahead: aim this far in front of the orbit point (m)
-    float speedFov = 12.0f;     // chase_speed_fov: wider by this at 250 km/h (degrees)
-    float speedDistance = 0.9f; // chase_speed_distance: further back by this at 250 km/h (m)
-    float shake = 65.0f;        // chase_shake: high-speed camera shake (%)
-    float fovDistance = 100.0f; // chase_fov_distance: the camera moved along its view as fov is changed, so the car keeps
+    float tilt = -3.0f;         // chase_tilt: extra downward pitch on top of looking at the car (degrees)
+    float swing = 100.0f;       // chase_orbit_swing: how much of the orbit's lag is shown (%; 100: all, as GT3's chase view)
+    float smoothing = 40.0f;    // chase_orbit_lag: how slowly the orbit follows the car's heading (%; 50: GT3's spring)
+    float lookAhead = 6.25f;    // chase_look_ahead: aim this far in front of the orbit point (m)
+    float speedFov = 5.0f;      // chase_speed_fov: wider by this at 250 km/h (degrees)
+    float speedDistance = 0.3f; // chase_speed_distance: further back by this at 250 km/h (m)
+    float shake = 50.0f;        // chase_shake: high-speed camera shake (%)
+    float fovDistance = 40.0f;  // chase_fov_distance: the camera moved along its view as fov is changed, so the car keeps
                                 // the size it has at the standard 54 degrees (%; 0: it stays where distance puts it)
 };
 
@@ -114,6 +115,31 @@ struct Settings
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
     // nearest lap (gt4_career_laps, src/game/include/grid_ext.h); GT4_LAP_MULTIPLIER overrides it. 1 is GT4's own.
     float lapMultiplier = 1.0f;
+    // trigger_response_left / _right = 0.5..3: how a controller trigger's travel becomes its pressure, travel^this
+    // (1 linear; above 1 gentler at first, finer throttle or brake control; below 1 quicker)
+    float triggerResponse[2] = { 1.0f, 1.0f }; // L2, R2
+    // race_view_bumper / _bonnet / _chase: GT4's race views (its numbers 0, 1, 2) in the change-view cycle.
+    // One switched off is passed over; with the chase view off, Ultracam (if on) takes its place.
+    bool raceViews[3] = { true, true, true };
+    // bumper_lean: the bumper view leans with the body on its springs, as GT4's does; off, it keeps to the road's own slope
+    bool bumperLean = true;
+    // crash_blur: GT4's smear of the last picture over the bumper view after a knock
+    bool crashBlur = true;
+    // stick_shift: while driving, the right stick up and down changes gear, and only turns the view left and right
+    bool stickShift = false;
+    // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
+    bool vspec = false;
+    bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
+    std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
+    // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
+    // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
+    bool rygar = false;
+    std::string rygarOff;
+    std::map<std::string, std::string> moduleValues;
+    // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
+    // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
+    bool randomPrizes = false, randomTracks = false;
+    std::string randomSeed;
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;
@@ -128,6 +154,9 @@ struct Settings
     // render scale (src/hal/hud_art.h), not upscaled; GT4_SHARP_HUD overrides it. (0.4.7's sharp_hud and 0.4.8's
     // sharp_hud_preview, from before it was finished, are no longer read.)
     bool sharpHud = true;
+    // debug_panel = true: F8 opens a testing panel over the game (money, days, used car lots; src/hal/debug_panel.cpp);
+    // GT4_DEBUG_PANEL=1 does the same
+    bool debugPanel = false;
     AspectMode aspect = AspectMode::Native;
     // ultrawide: on a window wider than 16:9 (aspect native), races widen the 3D view to the window and keep
     // the HUD in the middle 16:9 (src/hal/ultrawide.cpp); off: pillarboxed to 16:9 like the other screens
@@ -155,6 +184,8 @@ struct Settings
     // a DualSense's adaptive triggers in races: the brake's resistance and ABS, the throttle's wheelspin
     // (src/hal/iop_pad.cpp); GT4's own Vibration option turns them off too
     bool triggerEffects = true;
+    // controller_background: the controller works while another window has focus (never the keyboard and mouse)
+    bool controllerBackground = true;
     // stick_deadzone_left / _right = auto | 0..50: a controller stick's round deadzone, % of its travel. auto (-1):
     // the controller's usual one (src/hal/iop_pad.cpp, StickDeadzone)
     float stickDeadzoneLeft = -1.0f, stickDeadzoneRight = -1.0f;
@@ -235,6 +266,9 @@ struct Settings
     // The memory card in port 1: a folder in memcard beside the exe (memory_card = its name, picked on
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
     std::string memoryCard;
+    std::string specIIImage; // specii_image: the user's own Spec II v1.10 image, for its sounds, course, events and cars (docs/SPECII-ASSETS.md)
+    bool specIIEventChanges = true; // specii_event_changes: with that image, GT4's own events as Spec II changed them
+    bool specIISounds = true; // specii_sounds: with that image, the disc's cars take Spec II's engine sounds (off: the disc's own)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
     // aspect, centred (x, y, w, h).
@@ -245,7 +279,9 @@ struct Settings
 
 Settings& GetSettings();
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
+Settings ReadMemorySettings(const std::filesystem::path& ini);
 void LoadSettings(const std::filesystem::path& ini);
+const std::filesystem::path& SettingsPath(); // that gt4.ini
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
 bool SaveTripleSettings(); // the triple screen layout keys (its in-game page)

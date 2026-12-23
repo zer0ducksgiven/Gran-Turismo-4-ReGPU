@@ -1,0 +1,926 @@
+// Rygar Edition's rules without the game: src/game/include/rygar_rules.h, src/hal/event_info.h, src/hal/rygar/scope.h,
+// src/hal/rygar/road_map.h. tests/rygar/run_unit.sh builds and runs it; with a file of RACE's names (tools/specdb.py) as its
+// argument it also checks what every event of the disc is.
+#include "game/include/rygar_rules.h"
+#include "hal/rygar/road_map.h"
+#include "hal/rygar/road_place.h"
+#include "hal/rygar/roofs.h"
+#include "hal/rygar/dealer_list.h"
+#include "hal/rygar/forecast.h"
+#include "hal/rygar/icons.h"
+#include "hal/rygar/storm_sound.h"
+#include "hal/rygar/circuit_data.h"
+#include "hal/rygar/circuit_gates.h"
+#include "hal/rygar/circuit_hall.h"
+#include "hal/rygar/circuit_record.h"
+#include "hal/rygar/cup_model.h"
+#include "hal/rygar/gadgets.h"
+#include "hal/mod_switches.h"
+#include "hal/rygar/scope.h"
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+
+static int g_bad = 0, g_done = 0;
+#define CHECK(x) (g_done++, (x) ? void() : (void)(g_bad++, printf("%s:%d: %s\n", __FILE__, __LINE__, #x)))
+#define SAME(a, b) (g_done++, (a) == (b) ? void() : (void)(g_bad++, printf("%s:%d: %s is %lld, not %lld\n", __FILE__, __LINE__, #a, (long long)(a), (long long)(b))))
+using namespace hal;
+
+static void Payouts()
+{
+    SAME(rygar_prize(500, 0, 15), 800); // half up to 100 Cr, as 1.3.3
+    SAME(rygar_prize(1000, 1, 15), 1500);
+    SAME(rygar_prize(300, 2, 15), 500);
+    SAME(rygar_prize(5000, 3, 15), 0);
+    SAME(rygar_prize(5000, 5, 10), 0); // past third nothing, whatever the multiplier
+    SAME(rygar_prize(5000, 0, 10), 5000);
+    SAME(rygar_prize(0, 0, 30), 0);
+    SAME(rygar_times(3000000, 15), 4500000); // Formula GT's bonus, too large for the race table's 16 bits
+    SAME(rygar_times(6553500, 30), 19660500);
+    for (int t = 10; t <= 30; t++)
+        for (long long c = 0; c <= 20000; c += 100)
+        {
+            const long long p = rygar_times(c, t);
+            CHECK(p % 100 == 0 && std::llabs(p * 10 - c * t) <= 500 && p >= c);
+        }
+}
+
+static void Wheels()
+{
+    const auto run = [](const char* steps) { // four wheels a frame: In, Out, Air
+        RygarWheelRule r{};
+        int n = 0, side[4], k = 0;
+        for (const char* c = steps; *c; c++)
+            if (*c != ' ' && (side[k++] = *c == 'I' ? RYGAR_WHEEL_IN : *c == 'O' ? RYGAR_WHEEL_OUT : RYGAR_WHEEL_AIR, k == 4))
+                n += rygar_wheels(&r, side), k = 0;
+        return n;
+    };
+    SAME(run("IIII"), 0);
+    SAME(run("OOOI"), 0);
+    SAME(run("OOOO"), 1);
+    SAME(run("OOOO OOOO OOOO"), 1); // once
+    SAME(run("OOOO OOOI OOOO"), 2); // again after a wheel came back
+    SAME(run("OOOO AAAA OOOO"), 1); // a jump out there does not arm it (1.3.3 did)
+    SAME(run("IIII AAAA AAAA IIOO"), 0); // a jump from inside, landing half in
+    SAME(run("IIII AAAA OOOO"), 1);                 // judged where it lands
+    SAME(run("OOOI OOOA"), 0);                                 // the wheel in the air was inside
+    SAME(run("OOOI OOAO"), 1);                                 // the one in the air was outside
+    SAME(run("OOII AAOO"), 1);
+    SAME(run("OOOO AAAI OOOO"), 2);
+}
+
+static double Drive(const std::vector<std::array<double, 3>>& velocities) // the hardest impact of a drive, a velocity a frame
+{
+    RygarImpact w{};
+    double p[3] = { 100, 5, -200 }, most = 0;
+    for (const auto& v : velocities)
+    {
+        float at[3];
+        for (int i = 0; i < 3; i++)
+            p[i] += v[i] / 60, at[i] = float(p[i]);
+        most = std::max(most, rygar_impact(&w, at));
+    }
+    return most;
+}
+static std::vector<std::array<double, 3>> Stop(double from, double to, int frames) // slowing evenly along z
+{
+    std::vector<std::array<double, 3>> v(20, { 0, 0, from });
+    for (int i = 1; i <= frames; i++)
+        v.push_back({ 0, 0, from + (to - from) * i / frames });
+    v.insert(v.end(), 20, { 0, 0, to });
+    return v;
+}
+static void Impacts()
+{
+    const auto near_ = [](double a, double b) { return std::abs(a - b) < 0.05; };
+    CHECK(near_(Drive(Stop(40, 40, 1)), 0));
+    CHECK(near_(Drive(Stop(40, 0, 1)), 40 / 9.80665 / 0.1)); // a wall: all of 40 m/s in a tenth of a second
+    CHECK(near_(Drive(Stop(40, 40 - 6 * 9.80665 * 0.1, 1)), 6));
+    CHECK(Drive(Stop(60, 0, 300)) < 1.5); // hard braking, 5 s
+    CHECK(Drive(Stop(4, 0, 1)) == 0);     // below 18 km/h
+    CHECK(Drive(Stop(20, 60, 1)) <= 0);   // hit from behind
+    std::vector<std::array<double, 3>> v(20, { 0, 0, 40 }); // hit from the side: 30 m/s across
+    v.insert(v.end(), 20, { 30, 0, 40 });
+    CHECK(near_(Drive(v), 0));
+    v.assign(20, { 0, 0, 40 }); // put elsewhere: 900 m in a frame, then standing
+    v.push_back({ 0, 0, 54000 });
+    v.insert(v.end(), 20, { 0, 0, 0 });
+    CHECK(near_(Drive(v), 0));
+}
+
+static void Events()
+{
+    const auto is = [](const char* code, Hall h, EventOrigin o, const char* series, int round) {
+        const EventInfo e = EventOf(code);
+        g_done++;
+        if (e.hall != h || e.origin != o || e.series != series || e.round != round)
+            g_bad++, printf("%s: hall %d, origin %d, %s round %d\n", code, int(e.hall), int(e.origin), e.series.c_str(), e.round);
+    };
+    is("am_sunday_0003", Hall::Beginner, EventOrigin::GT4, "am_sunday", 3);
+    is("am_sunday_0000", Hall::Beginner, EventOrigin::GT4, "am_sunday", 0);
+    is("jprjgtc_0011", Hall::Japanese, EventOrigin::GT4, "jprjgtc", 11);
+    is("usrmuscle_old_0002", Hall::American, EventOrigin::GT4, "usrmuscle_old", 2);
+    is("eur1000mile_0001", Hall::European, EventOrigin::GT4, "eur1000mile", 1);
+    is("jp_toyota_vitz_0001", Hall::OneMake, EventOrigin::GT4, "jp_toyota_vitz", 1);
+    is("rh_tahiti_maze_e_0001", Hall::Rally, EventOrigin::GT4, "rh_tahiti_maze_e", 1);
+    is("am_zzs2fourcylx_0001", Hall::Beginner, EventOrigin::SpecII, "am_fourcyl", 1);
+    is("jp_zzs2jgtc300x_0001", Hall::Japanese, EventOrigin::SpecII, "jp_jgtc300", 1);
+    is("jp_zzs2honda_beatx_0001", Hall::OneMake, EventOrigin::SpecII, "jp_honda_beat", 1);
+    is("am_zzmy_cupx_0001", Hall::Beginner, EventOrigin::ModEvent, "am_zzmy_cupx", 1);
+    is("am_zzsynthx_0001", Hall::Beginner, EventOrigin::Synthesizer, "am_zzsynthx", 1);
+    is("am_zzcb05x_0002", Hall::Beginner, EventOrigin::Builder, "am_zzcb05x", 2);
+    is("sample_entry_6", Hall::None, EventOrigin::Arcade, "sample_entry_6", 0);
+    for (const char* none : { "usl0a0001", "uslib0016", "usl0m0034", "sample_entry_1", "sample_timetrial", "photo_drive", "freerun", "s_sunday_b_0001", "mt400_testcourse", "", "_", "am__", "0001", "_0001", "a_0001" })
+        CHECK(EventOf(none).origin == EventOrigin::None || printf("%s\n", none) < 0);
+
+    const auto of = [](const char* c) { return EventOf(c); };
+    CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && rygar::PayoutFor(of("am_zzcb05x_0002")) && rygar::PayoutFor(of("am_zzsynthx_0001")) && !rygar::PayoutFor(of("am_zzmy_cupx_0001")) && !rygar::PayoutFor(of("sample_entry_6")));
+    CHECK(rygar::PenaltiesFor(of("de_audi_tt_0001")) && rygar::PenaltiesFor(of("sample_entry_6")) && rygar::PenaltiesFor(of("am_zzsynthx_0001")) && !rygar::PenaltiesFor(of("rh_icerace_e_0001")) && !rygar::PenaltiesFor(of("usl0m0034")));
+    CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")) && rygar::QualifyingFor(of("am_zzsynthx_0001")) && rygar::QualifyingFor(of("am_zzcb05x_0002")) && rygar::QualifyingFor(of("am_zzcbe03x_0001")));
+    CHECK(rygar::TwoFilesFor(of("am_zzsynthx_0001"), false) && rygar::TwoFilesFor(of("am_zzcb05x_0002"), false) && !rygar::TwoFilesFor(of("pr_na_0001"), false) && rygar::TwoFilesFor(of("pr_na_0001"), true));
+    CHECK(!rygar::TwoFilesFor(of("rh_icerace_e_0001"), true) && !rygar::TwoFilesFor(of("usl0a0001"), true));
+    CHECK(rygar::WearOffFor(of("am_zzs2wagonx_0001")) && !rygar::WearOffFor(of("pr_na_0001")) && !rygar::WearOffFor(of("am_zzmy_cupx_0001")));
+    SAME(rygar::StartFor(of("am_sunday_0001")), 2);
+    SAME(rygar::StartFor(of("am_zzs2fourcylx_0001")), 2);
+    SAME(rygar::StartFor(of("am_spider_0001")), 1);
+    SAME(rygar::StartFor(of("am_zzs2sixcylx_0001")), 1);
+    SAME(rygar::StartFor(of("pr_na_0001")), 0);
+    SAME(rygar::StartFor(of("am_zzcb05x_0002")), 0);
+}
+
+static void Disc(const char* file) // every event of the disc's RACE table
+{
+    std::ifstream in(file);
+    std::set<std::string> none;
+    int halls[16] = {}, n = 0;
+    for (std::string code; std::getline(in, code); n++)
+    {
+        const EventInfo e = EventOf(code);
+        halls[int(e.hall)]++;
+        if (e.origin == EventOrigin::None)
+            none.insert(code.substr(0, 4));
+    }
+    SAME(n, 709);
+    SAME(halls[int(Hall::Beginner)], 34); // 4WD, FF, FR, MR, Sunday 5 each, K-Car, Pickup, Spider 3 each
+    SAME(halls[int(Hall::Endurance)], 16);
+    for (const std::string& f : none)
+        if (!std::set<std::string>{ "usl0", "usli", "samp", "prev", "prac", "form", "fami", "free", "phot", "gt4m", "gt4s", "mt10", "mt40", "mtma", "s_ja", "s_su", "jpl0" }.count(f))
+            g_bad++, printf("%s...: an event of no kind\n", f.c_str());
+    printf("the disc's %d races: %d Beginner, %d Professional, %d Extreme, %d Endurance, %d Japanese, %d American, %d European, %d one-make, %d rally\n", n,
+        halls[1], halls[2], halls[3], halls[4], halls[5], halls[6], halls[7], halls[8], halls[9]);
+}
+
+static void Roads() // a small course: a straight road of two triangles a square, a pit lane, a cut, a loose piece
+{
+    std::vector<float> v;
+    std::vector<uint8_t> t, c;
+    const auto strip = [&](float x, float z0, float z1, int squares, uint8_t type) {
+        for (int i = 0; i < squares; i++)
+        {
+            const uint16_t base = uint16_t(v.size() / 4);
+            const float a = z0 + (z1 - z0) * i / squares, b = z0 + (z1 - z0) * (i + 1) / squares;
+            for (const auto& [px, pz] : { std::pair{ x, a }, { x + 8, a }, { x, b }, { x + 8, b } })
+                for (const float f : { px, 0.0f, pz, 1.0f })
+                    v.push_back(f);
+            const uint16_t tri[2][3] = { { base, uint16_t(base + 1), uint16_t(base + 2) }, { uint16_t(base + 1), uint16_t(base + 3), uint16_t(base + 2) } };
+            for (const auto& s : tri)
+            {
+                const uint8_t* p = reinterpret_cast<const uint8_t*>(s);
+                t.insert(t.end(), p, p + 6);
+                t.insert(t.end(), { type, 0, 0, 0, 0, 0 });
+            }
+        }
+    };
+    strip(0, 0, 400, 1, 0);      // 0, 1: the road
+    strip(20, 100, 200, 1, 0);   // 2, 3: beside the boxes
+    strip(-300, 0, 300, 20, 0);  // 4 to 43: another road, a cut
+    strip(-10, 50, 60, 1, 3);    // 44, 45: grass
+    strip(10, 380, 385, 1, 0);   // 46, 47: a small piece beside the road
+    for (int i = 0; i < 10; i++)
+    {
+        float r[10] = {};
+        r[3] = 4, r[5] = float(i * 40 + 5), r[9] = float(i * 40);
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(r);
+        c.insert(c.end(), p, p + 40);
+    }
+    float boxes[24];
+    for (int i = 0; i < 6; i++)
+        boxes[i * 4] = 25, boxes[i * 4 + 1] = 0, boxes[i * 4 + 2] = float(110 + i * 8), boxes[i * 4 + 3] = 0;
+    rygar::RoadMesh m{ c.data(), 10, v.data(), int(v.size() / 4), t.data(), int(t.size() / 12), boxes };
+    const rygar::RoadMap r = rygar::MakeRoadMap(m);
+    SAME(r.legal.size(), 48u);
+    if (r.legal.size() == 48)
+        CHECK(r.legal[0] && r.legal[1] && r.legal[2] && r.legal[3] && !r.legal[4] && !r.legal[43] && !r.legal[44] && r.legal[46] && r.legal[47]);
+    boxes[0] = 90000;
+    CHECK(rygar::MakeRoadMap(m).legal.empty());
+}
+
+static uint32_t Fnv(uint32_t h, const void* p, size_t n)
+{
+    for (const uint8_t* b = static_cast<const uint8_t*>(p); n--; b++)
+        h = (h ^ *b) * 16777619u;
+    return h;
+}
+// The plans of 1.3.3 themselves: check values made with the mod's own code (rygar_weather_plan.c) from the same numbers, 3000
+// plans a kind, each looked at four times
+static void Plans()
+{
+    static_assert(sizeof(RygarWeatherRow) == 64);
+    static const uint32_t theirs[] = { 0x7A2EE247u, 0x730BB07Fu, 0xEADC7DE6u, 0x468582E7u, 0x6065B60Fu, 0x29512F58u, 0x5FB6F390u };
+    static RygarWeatherPlan a;
+    for (int kind = 1; kind < 8; kind++)
+    {
+        uint32_t h = 2166136261u, s = 1000u + uint32_t(kind);
+        for (int k = 0; k < 3000; k++)
+        {
+            const uint32_t seed = rw_word(&s);
+            const int month = int(rw_word(&s) % 12) + 1, day = int(rw_word(&s) % 28) + 1;
+            const uint32_t ms = kind == RW_ENDURANCE ? (rw_word(&s) % 24 + 1) * 3600000u : rw_word(&s) % 5600000u;
+            char label[] = "am_sunday_0001";
+            label[13] = "1234"[k % 4];
+            rygar_weather_plan(&a, label, kind, seed, 2005, month, day, ms, 1);
+            h = Fnv(h, a.rows, 64 * size_t(a.count));
+            for (int j = 0; j < 4; j++)
+            {
+                rygar_weather_at(&a, rw_word(&s) % (ms + 60000));
+                const float along = rw_random(&s), v[3] = { rygar_weather_heavy(&a, along), rygar_weather_shower(&a.now, along), rygar_weather_wet_at(&a.now, along) };
+                h = Fnv(Fnv(Fnv(h, &a.now, 64), v, 12), &a.lamps, 4);
+            }
+        }
+        SAME(h, theirs[kind - 1]);
+    }
+}
+// The odds, what a plan never does, the seasons, Arcade's choices
+static void Weathers()
+{
+    static RygarWeatherPlan a, b;
+    const auto wetShare = [&](int kind, float odds, int month, int* snowed = nullptr) {
+        uint32_t s = 77;
+        int falls = 0;
+        const int n = 4000;
+        for (int k = 0; k < n; k++)
+        {
+            rygar_weather_plan(&a, "pr_x_0001", kind, rw_word(&s), 2005, month, 10, 1200000, odds);
+            bool fell = false;
+            for (int i = 0; i < a.count; i++)
+            {
+                const RygarWeatherRow& r = a.rows[i];
+                fell |= r.rain > 0 || r.snow > 0;
+                if (snowed)
+                    *snowed += r.snow > 0;
+                if (!(r.rain >= 0 && r.rain <= 1 && r.snow >= 0 && r.snow <= 1 && r.wet >= 0 && r.wet <= 1 && r.cover >= 0 && r.cover <= 1 && r.fog >= 0 && r.fog <= 1 && r.clouds >= 0 && r.clouds <= 2) || (r.rain > 0 && r.snow > 0) || (r.wet > 0 && r.cover > 0))
+                    return -1.0;
+                if (i && (r.at_ms <= a.rows[i - 1].at_ms || r.minute < a.rows[i - 1].minute))
+                    return -2.0;
+            }
+            falls += fell;
+        }
+        return double(falls) / n;
+    };
+    for (const int kind : { RW_LIGHT, RW_LIGHT_A, RW_LIGHT_IB, RW_LIGHT_IA, RW_EXTREME, RW_ENDURANCE })
+    {
+        const double never = wetShare(kind, 0, 5), half = wetShare(kind, .5f, 5), normal = wetShare(kind, 1, 5), twice = wetShare(kind, 2, 5);
+        CHECK(never == 0 && half > .05 && half < normal && normal < twice || printf("kind %d: %.2f %.2f %.2f %.2f\n", kind, never, half, normal, twice) < 0);
+    }
+    CHECK(wetShare(RW_BEGINNER, 2, 5) == 0); // Beginner's races are dry, whatever the odds
+    int summer = 0, winter = 0;
+    wetShare(RW_LIGHT_A, 1, 7, &summer), wetShare(RW_LIGHT_A, 1, 1, &winter);
+    CHECK(summer == 0 && winter > 1000);
+    rygar_weather_plan(&a, "am_sunday_0003", RW_BEGINNER, 5, 2005, 5, 5, 0, 1);
+    CHECK(a.now.rain > .17f && a.heavy_rain > .8f && a.sheltered && rygar_weather_heavy(&a, .25f) == 0 && rygar_weather_heavy(&a, .75f) == 1);
+    rygar_weather_plan(&a, "am_sunday_0003", RW_BEGINNER, 5, 2005, 5, 5, 0, 0);
+    CHECK(a.now.rain == 0 && a.now.wet == 0 && a.heavy_rain == 0);
+    // Arcade's choices: the hour stands still, the sky is what was asked for; without any the seed's own
+    for (int time = 0; time < RW_TIMES; time++)
+        for (int sky = 0; sky < RW_SKIES; sky++)
+        {
+            rygar_weather_plan(&a, "sample_entry_6", RW_EXTREME, 99, 2005, 5, 5, 1320000, 1);
+            b = a;
+            rygar_weather_choose(&a, time, sky);
+            if (!time && !sky)
+                CHECK(!memcmp(&a, &b, sizeof a));
+            const float at0 = a.now.minute;
+            rygar_weather_at(&a, 700000);
+            CHECK(!time || a.now.minute == at0);
+            CHECK(!sky || ((a.now.rain > 0) == (sky == RW_SKY_RAIN || sky == RW_SKY_STORM) && (a.now.snow > 0) == (sky == RW_SKY_SNOW) && (a.now.fog > .5f) == (sky == RW_SKY_FOG)));
+            if (time == RW_TIME_NIGHT)
+                CHECK(a.lamps && rygar_weather_night(a.now.minute) == 1);
+            if (time == RW_TIME_NOON && sky != RW_SKY_FOG && sky)
+                CHECK(!a.lamps && rygar_weather_night(a.now.minute) == 0);
+        }
+    // The sun: seen by day, gone from dusk to dawn and behind weather, and never at once
+    const auto sun = [](float minute, float clouds, float fog, float rain, float snow) {
+        RygarWeatherRow r = {};
+        r.minute = minute, r.clouds = clouds, r.fog = fog, r.rain = rain, r.snow = snow;
+        return rygar_weather_sun(&r);
+    };
+    for (int m = 0; m < 2880; m++)
+    {
+        const float s = sun(float(m), .3f, 0, 0, 0), next = sun(float(m + 1), .3f, 0, 0, 0);
+        const int day = m % 1440;
+        CHECK(s >= 0 && s <= 1 && std::abs(next - s) < .03f);
+        CHECK(day >= 1110 || day < 360 ? s == 0 : day < 440 || day > 1050 || s == 1); // (none from 18:30 to 06:00, all of it from 07:20 to 17:30)
+        CHECK(sun(float(m), 2, 0, 0, 0) == 0 && sun(float(m), 0, 1, 0, 0) == 0 && sun(float(m), 0, 0, .3f, 0) == 0 && sun(float(m), 0, 0, 0, .3f) == 0);
+    }
+    // Grip: 1.3.3's table, from full at the start to the worst after many minutes
+    RygarGrip g;
+    a = {};
+    a.month = 1, a.day = 10, a.now.rain = 1, a.now.snow = 1;
+    rygar_weather_grip(&a, 0, &g);
+    CHECK(g.wet == 1 && g.snow == 1 && g.ice == .70f);
+    rygar_weather_grip(&a, 120000, &g);
+    CHECK(std::abs(g.wet - .86f) < 1e-5f);
+    rygar_weather_grip(&a, 180000, &g);
+    CHECK(std::abs(g.snow - .90f) < 1e-5f && std::abs(g.ice - .575f) < 1e-5f && std::abs(g.ice_cover - .29f) < 1e-5f);
+    // The ground: snow before water, ice in the innermost of the snow, a roof only where the plan asks for it
+    a.now.cover = .5f, a.now.wet = 0, a.now.rain = 0;
+    CHECK(rygar_weather_ground(&a, &g, 0, .9f, .10f, 0) == RYGAR_ICE && rygar_weather_ground(&a, &g, 0, .9f, .4f, 0) == RYGAR_SNOW && rygar_weather_ground(&a, &g, 0, .1f, .6f, 0) == RYGAR_DRY);
+    a.now.cover = 0, a.now.wet = .5f;
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 1) == RYGAR_WET && rygar_weather_ground(&a, &g, 0, .6f, 0, 0) == RYGAR_DRY);
+    a.sheltered = 1;
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 1) == RYGAR_DRY);
+    // The way of the game now (2): GT4's own wet road and snow carry the loss, these numbers go round it, all from the start
+    a = {};
+    a.way = 2, a.month = 7, a.now.rain = .2f, a.now.wet = 1, a.now.cover = 0;
+    rygar_weather_grip(&a, 0, &g);
+    const float light = g.wet;
+    a.now.rain = 1, a.now.snow = 1;
+    rygar_weather_grip(&a, 0, &g);
+    CHECK(light > g.wet && std::abs(g.wet - .92f) < 1e-5f && std::abs(g.snow - .64f) < 1e-5f && g.ice < g.snow);
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, 0) == RYGAR_WET && rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF_LISTED) == RYGAR_WET);
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF) == RYGAR_DRY); // under a roof of the course: dry
+    a.now.cover = 1;
+    CHECK(rygar_weather_ground(&a, &g, 0, .4f, .5f, 0) == RYGAR_SNOW && rygar_weather_ground(&a, &g, 0, .4f, .5f, RYGAR_ROOF) == RYGAR_DRY);
+    // the game's surfaces for it: asphalt, kerbs, paint; grass and gravel stay what they are, a wet course's road too
+    CHECK(rygar_weather_surface(0, RYGAR_WET) == 20 && rygar_weather_surface(1, RYGAR_WET) == 21 && rygar_weather_surface(9, RYGAR_WET) == 22);
+    for (const int ground : { RYGAR_DRY, RYGAR_WET, RYGAR_SNOW, RYGAR_ICE })
+        for (const int own : { 2, 3, 4, 20, 21, 22 })
+            SAME(rygar_weather_surface(own, ground), own);
+    CHECK(rygar_weather_surface(0, RYGAR_DRY) == 0 && rygar_weather_surface(0, RYGAR_SNOW) == 5 && rygar_weather_surface(1, RYGAR_ICE) == 5);
+    // A field of patches or of the 64 m kind covers about its share of the ground, and is seamless over 0
+    for (const int mode : { RW_ALL, RW_PATCHES })
+    {
+        int below = 0, n = 0;
+        for (float x = -3000; x < 3000; x += 37)
+            for (float z = -3000; z < 3000; z += 41)
+                below += rygar_weather_region(x, z, 0, mode, 1234) < .5f, n++;
+        CHECK(std::abs(double(below) / n - .5) < .05);
+        for (float x = -20; x < 20; x += .25f)
+            CHECK(std::abs(rygar_weather_region(x, 3, 0, mode, 9) - rygar_weather_region(x + .001f, 3, 0, mode, 9)) < .01f);
+    }
+    // Which race has which weather
+    const auto of = [](const char* c) { return rygar::WeatherFor(EventOf(c)); };
+    SAME(of("am_sunday_0001").category, RW_BEGINNER);
+    SAME(of("ex_dream_0001").category, RW_EXTREME);
+    SAME(of("en_nur24h_0001").category, RW_ENDURANCE);
+    SAME(of("en_nur24h_0001").minutes, 1440);
+    SAME(of("en_fuji1000_0001").laps, 228);
+    SAME(of("jp_honda_typer_0001").category, RW_LIGHT_IB);
+    SAME(of("am_zzs2fourcylx_0001").category, RW_BEGINNER);
+    SAME(of("rh_icerace_e_0001").category, RW_NONE);
+    SAME(of("usl0a0001").category, RW_NONE);
+    CHECK(of("sample_entry_6").anyDay && of("am_zzsynthx_0001").anyDay && !of("am_zzcb05x_0002").anyDay && of("am_zzcb05x_0002").category != RW_NONE);
+}
+// How far round the lap the triangles of a ring are: 1000 m in 20 posts, the line at angle 0
+static void Places()
+{
+    std::vector<float> v;
+    std::vector<uint8_t> t, c;
+    const double radius = 1000 / (2 * 3.14159265358979);
+    const auto put = [](std::vector<uint8_t>& to, const void* p, size_t n) { to.insert(to.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
+    for (int i = 0; i < 200; i++)
+        for (const double r : { radius - 5, radius + 5 })
+            for (const double f : { r * std::cos(i * 6.283185307 / 200), 3.0, r * std::sin(i * 6.283185307 / 200), 1.0 })
+                v.push_back(float(f));
+    for (int i = 0; i < 200; i++)
+        for (int half = 0; half < 2; half++)
+        {
+            const uint16_t a = uint16_t(i * 2), b = uint16_t((i * 2 + 2) % 400), k[3] = { uint16_t(a + half), uint16_t(half ? b + 1 : a + 1), b };
+            const uint8_t rest[6] = { uint8_t(i % 2 ? 0 : 3), 0, 0, 0, 0, 0 };
+            put(t, k, 6), put(t, rest, 6);
+        }
+    for (int i = 0; i <= 20; i++)
+    {
+        const float r[10] = { 0, 0, 0, float(radius * std::cos(i * 6.283185307 / 20)), 0, float(radius * std::sin(i * 6.283185307 / 20)), 0, 0, 0, float(i * 50) };
+        put(c, r, 40);
+    }
+    rygar::RoadMesh m{ c.data(), 21, v.data(), 400, t.data(), 400, nullptr };
+    const rygar::RoadPlaces p = rygar::MakeRoadPlaces(m);
+    SAME(p.places.size(), 400u);
+    SAME(int(p.lap), 1000);
+    int far = 0, road = 0;
+    for (size_t i = 0; i < p.places.size(); i++)
+    {
+        double at = std::atan2(p.places[i].z, p.places[i].x) / 6.283185307;
+        at -= std::floor(at);
+        const double d = std::abs(at - p.places[i].along);
+        far += std::min(d, 1 - d) > .004;
+        road += p.places[i].road;
+    }
+    SAME(far, 0);
+    SAME(road, 200);
+}
+
+// The storm's sound: silent when it should be, as loud as it should be, thunder when its sound is here
+static void Storm()
+{
+    using hal::rygar::StormSound;
+    const auto level = [](StormSound& s, const StormSound::Wanted& w, float seconds) {
+        std::vector<float> b(size_t(48000 * seconds) * 2);
+        s.Render(b.data(), uint32_t(b.size() / 2), w);
+        double sum = 0;
+        float peak = 0;
+        for (const float v : b)
+            sum += double(v) * v, peak = std::max(peak, std::abs(v));
+        CHECK(peak < 1.6f && std::isfinite(sum)); // the storm never clips badly
+        return float(std::sqrt(sum / double(b.size())));
+    };
+    StormSound s;
+    CHECK(s.Silent() && level(s, { 1, 1, 0, 0 }, .5f) == 0); // no volume, no sound
+    StormSound rain;
+    level(rain, { 1, 0, 0, 1 }, 1);
+    const float heavy = level(rain, { 1, 0, 0, 1 }, 2), light = (level(rain, { .15f, 0, 0, 1 }, 1), level(rain, { .15f, 0, 0, 1 }, 2)), under = (level(rain, { 1, 0, 1, 1 }, 1), level(rain, { 1, 0, 1, 1 }, 2));
+    StormSound wind;
+    level(wind, { 0, 1, 0, 1 }, 4);
+    const float gale = level(wind, { 0, 1, 0, 1 }, 6);
+    StormSound bolt;
+    level(bolt, { 0, 0, 0, 1 }, .2f);
+    bolt.Thunder(1020); // three seconds away
+    const float before = level(bolt, { 0, 0, 0, 1 }, 2.9f), after = level(bolt, { 0, 0, 0, 1 }, 2), later = (level(bolt, { 0, 0, 0, 1 }, 8), level(bolt, { 0, 0, 0, 1 }, 1));
+    printf("storm: heavy rain %.3f, light %.3f, under a roof %.3f, wind %.3f, thunder %.3f\n", heavy, light, under, gale, after);
+    CHECK(heavy > .07f && heavy < .2f); // heavy rain's level
+    CHECK(light > .005f && light < heavy * .6f); // light rain's level
+    CHECK(under > .003f && under < heavy * .5f); // rain under a roof
+    CHECK(gale > .02f && gale < .15f); // the wind's level
+    CHECK(before == 0 && after > .03f && after < .35f && later == 0); // thunder comes with its sound, and goes
+    CHECK(bolt.Silent()); // and it is quiet again
+}
+
+// The icons in the menu before a race
+static void Forecasts()
+{
+    const auto say = [](std::initializer_list<RygarWeatherRow> rows, int month = 7) {
+        RygarWeatherPlan p{};
+        p.month = month, p.day = 1;
+        for (RygarWeatherRow r : rows)
+            r.at_ms = unsigned(p.count) * 60000, p.rows[p.count++] = r;
+        const hal::rygar::ForecastShown f = hal::rygar::Forecast(p);
+        for (const std::string& name : { f.sky, f.road, f.later }) // each has its drawing
+            CHECK(name.empty() || std::any_of(std::begin(hal::rygar::kIcons), std::end(hal::rygar::kIcons), [&](const auto& i) { return i.name == name; }));
+        return f.hour + " " + f.sky + " " + f.road + " " + f.later;
+    };
+    const auto row = [](float minute, float clouds, float rain = 0, float snow = 0, float wet = 0, float cover = 0, float fog = 0) {
+        RygarWeatherRow r{};
+        r.minute = minute, r.clouds = clouds, r.rain = rain, r.snow = snow, r.wet = wet, r.cover = cover, r.fog = fog;
+        return r;
+    };
+    const RygarWeatherRow fair = row(720, .2f), wet = row(600, 1.8f, .3f, 0, 1);
+    CHECK(say({}) == "   ");
+    CHECK(say({ fair }) == "12:00 clear road_dry ");
+    CHECK(say({ row(1380, .2f) }) == "23:00 night road_dry ");
+    CHECK(say({ row(720, 1) }) == "12:00 sun_clouds road_dry ");
+    CHECK(say({ row(120, 1) }) == "02:00 night_clouds road_dry ");
+    CHECK(say({ row(720, 1.7f, 0, 0, 1) }) == "12:00 clouds road_wet ");
+    CHECK(say({ wet }) == "10:00 rain road_wet ");
+    CHECK(say({ row(0, 2, .9f, 0, 1) }) == "00:00 storm road_wet ");
+    CHECK(say({ row(1439, 1, 0, 0, 0, 0, .5f) }) == "23:59 fog road_dry ");
+    CHECK(say({ row(1500, 1, 0, .4f, 0, .6f) }) == "01:00 snow road_snow ");
+    CHECK(say({ fair, fair, fair }) == "12:00 clear road_dry ");
+    CHECK(say({ fair, row(600, 1.5f), fair }) == "12:00 clear road_dry rain_maybe");
+    CHECK(say({ fair, row(600, 1.5f), fair }, 1) == "12:00 clear road_dry snow_maybe");
+    CHECK(say({ fair, wet, fair, fair }) == "12:00 clear road_dry rain");
+    CHECK(say({ fair, wet, fair, fair, fair, fair }) == "12:00 clear road_dry rain_maybe");
+    CHECK(say({ fair, fair, row(0, 2, 0, .5f), row(0, 2, 0, .5f) }) == "12:00 clear road_dry snow");
+    CHECK(say({ wet, wet, fair }) == "10:00 rain road_wet clouds_maybe");
+    CHECK(say({ wet, wet }) == "10:00 rain road_wet ");
+}
+
+// The used car dealer's list
+static void Dealer()
+{
+    using List = hal::rygar::DealerList;
+    List l;
+    const auto id = [&](int card) { const List::Car* c = l.At(l.CarOf(card)); return c ? c->id : std::string("-"); };
+    const auto at = [&] { return l.CardAt() < 0 ? std::string("-") : id(l.CardAt()); };
+    const auto shown = [&] { // the page as it is read, row by row
+        std::string s;
+        for (int row = 0; row < List::kRows; row++)
+            for (int side = 0; side < 2; side++)
+                for (int c = 0; c < List::kCards; c++)
+                    if (l.PlaceOf(c) == row && c % 2 == side)
+                        s += id(c) + " ";
+        return s;
+    };
+    l.Refresh(); // no cars at all
+    CHECK(l.Shown() == 0 && l.CardAt() == -1 && l.CarOf(0) == -1 && l.Rows() == 0);
+    for (int k = 0; k < 6; k++)
+        CHECK(l.Press(List::Key(k)) == List::kToFilters);
+    const auto fill = [&](std::string sold = {}) {
+        l.Clear();
+        // id, price, power, weight, year, train, country, maker
+        const List::Car cars[] = { { "a", "a", 900, 90, 900, 1990, "FF", "JP", "honda" }, { "b", "b", 300, 60, 700, 1985, "FF", "JP", "honda" },
+            { "c", "c", 500, 200, 1000, 1995, "FR", "JP", "nissan" }, { "d", "d", 700, 300, 1500, 1970, "FR", "US", "ford" },
+            { "e", "e", 100, 0, 800, 1960, "RR", "DE", "vw" }, { "f", "f", 800, 150, 1200, 2000, "4WD", "JP", "subaru" },
+            { "g", "g", 600, 100, 1000, 1988, "MR", "JP", "toyota" }, { "h", "h", 400, 80, 800, 1988, "FF", "FR", "renault" }, { "i", "i", 200, 40, 600, 1975, "FF", "FR", "renault" } };
+        for (List::Car c : cars)
+            c.sold = c.id == sold, l.Add(c);
+        l.Refresh();
+    };
+    l.Reset(), fill();
+    CHECK(l.All() == 9 && l.Shown() == 9 && l.Rows() == 5 && !l.Filtered());
+    CHECK(shown() == "e i b h c g " && at() == "e"); // by price
+    CHECK(l.At(l.CarOf(4)) && l.Best(l.CarOf(4))); // c: 2500 Cr. x kg/PS, against i's 3000; e has no power to judge by
+    // the cursor
+    CHECK(l.Press(List::kLeft) == List::kStay && l.Press(List::kUp) == List::kToFilters);
+    CHECK(l.Press(List::kRight) == List::kMoved && at() == "i" && l.Press(List::kRight) == List::kStay);
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "h" && l.Press(List::kDown) == List::kMoved && at() == "g" && l.Top() == 0);
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "f" && l.Top() == 1 && shown() == "b h c g d f ");
+    CHECK(id(0) == "d" && id(2) == "b"); // the row that left is the one that came in, the others keep their cars
+    CHECK(l.Press(List::kDown) == List::kMoved && at() == "a" && l.Top() == 2 && shown() == "c g d f a - "); // the last row has one
+    CHECK(l.Press(List::kDown) == List::kStay && l.Press(List::kRight) == List::kStay && l.Press(List::kPageDown) == List::kStay);
+    CHECK(l.Press(List::kPageUp) == List::kMoved && at() == "b" && l.Top() == 0 && l.Press(List::kPageUp) == List::kMoved && at() == "e" && l.Press(List::kPageUp) == List::kStay);
+    CHECK(l.Press(List::kPageDown) == List::kMoved && at() == "d");
+    l.Focus(1); // (a card with a car)
+    CHECK(at() == id(1));
+    // choices
+    CHECK(l.Options(List::kCountry) == std::vector<std::string>({ "DE", "FR", "JP", "US" }) && l.Options(List::kTrain).size() == 5);
+    l.Choose(List::kCountry, "JP"), l.Refresh();
+    CHECK(l.Filtered() && l.Shown() == 5 && shown() == "b c g f a - " && at() == "b");
+    CHECK(l.Options(List::kMaker) == std::vector<std::string>({ "honda", "nissan", "subaru", "toyota" })); // those of Japan
+    CHECK(l.Options(List::kCountry).size() == 4); // but any other country can still be chosen
+    l.Choose(List::kMaker, "honda"), l.Refresh();
+    CHECK(shown() == "b a - - - - " && l.Options(List::kTrain) == std::vector<std::string>({ "FF" }));
+    l.Choose(List::kCountry, "FR"), l.Refresh(); // no Honda is French: that choice goes, not the new one
+    CHECK(l.Chosen(List::kCountry) == "FR" && l.Chosen(List::kMaker).empty() && l.Shown() == 2);
+    l.Choose(List::kCountry, ""), l.SortBy(List::kPowerful), l.Refresh();
+    CHECK(shown() == "d c f g a h ");
+    l.SortBy(List::kNewest), l.Refresh();
+    CHECK(shown() == "f c a h g b "); // (h and g are of one year: the cheaper first)
+    l.SortBy(List::kOldest), l.Refresh();
+    CHECK(shown() == "e d i b h g ");
+    l.SortBy(List::kDear), l.Refresh();
+    CHECK(shown() == "a f d g c h ");
+    l.SortBy(99);
+    CHECK(l.Sorting() == List::kOldest);
+    // the prices, both of them in it
+    l.Reset(), fill(), l.SetPrice(List::kLeast, 300), l.Refresh();
+    CHECK(l.Filtered() && l.Shown() == 7 && at() == "b" && l.Options(List::kCountry) == std::vector<std::string>({ "FR", "JP", "US" }));
+    l.SetPrice(List::kMost, 600), l.Refresh();
+    CHECK(shown() == "b h c g - - " && l.Price(List::kLeast) == 300 && l.Price(List::kMost) == 600);
+    l.Choose(List::kMaker, "nissan"), l.SetPrice(List::kMost, 400), l.Refresh(); // no Nissan is that cheap: any maker again
+    CHECK(shown() == "b h - - - - " && l.Chosen(List::kMaker).empty());
+    l.SetPrice(List::kMost, 200), l.Refresh(); // under the least one: that one goes
+    CHECK(shown() == "e i - - - - " && l.Price(List::kLeast) == 0 && l.Price(List::kMost) == 200);
+    l.SetPrice(List::kLeast, 900), l.Refresh();
+    CHECK(shown() == "a - - - - - " && l.Price(List::kMost) == 0);
+    l.SetPrice(List::kLeast, 0), l.Choose(List::kMaker, "ford"), l.SetPrice(List::kLeast, 9000), l.Refresh(); // dearer than any: the choice waits
+    CHECK(l.Shown() == 0 && l.Chosen(List::kMaker) == "ford" && l.Options(List::kMaker) == std::vector<std::string>({ "ford" }) && l.CardAt() == -1);
+    l.SetPrice(List::kLeast, 0), l.Refresh();
+    CHECK(shown() == "d - - - - - ");
+    l.Reset(), l.SetPrice(List::kMost, 100), l.Reset(), l.Refresh();
+    CHECK(l.Shown() == 9 && !l.Filtered());
+    // back from a car's page: the list and the cursor as they were, also where it is sold now
+    l.Reset(), fill(), l.Choose(List::kTrain, "FF"), l.Refresh();
+    CHECK(shown() == "i b h a - - ");
+    l.Press(List::kDown);
+    CHECK(at() == "h");
+    fill("h");
+    l.Select("h"), l.Refresh();
+    CHECK(at() == "h" && l.At(l.CarOf(l.CardAt()))->sold && l.Chosen(List::kTrain) == "FF");
+    l.Reset(), fill("c");
+    CHECK(!l.Best(2) && l.Best(8)); // sold: the next best
+    // for an event: only its cars, in the filters too
+    l.Clear();
+    for (int i = 0; i < 3; i++)
+        l.Add({ std::string(1, char('p' + i)), "", 100, 100, 100, 1990, "FF", i ? "JP" : "US", "m", false, i == 1, false });
+    l.Reset(), l.Refresh();
+    CHECK(l.Shown() == 1 && l.All() == 3 && at() == "q" && l.Options(List::kCountry) == std::vector<std::string>({ "JP" }));
+    // any order of keys on any number of cars: the cursor is on a card with a car, and every card's car is its own
+    for (int cars = 1; cars < 20; cars++)
+    {
+        l.Clear(), l.Reset();
+        for (int i = 0; i < cars; i++)
+            l.Add({ std::to_string(i), "", i / 2 * 100, 100, 100, 1990, "FF", "JP", "m" });
+        l.Refresh();
+        unsigned seed = unsigned(cars);
+        bool good = true;
+        for (int step = 0; step < 300; step++)
+        {
+            seed = seed * 1103515245 + 12345;
+            l.Press(List::Key(seed / 65536 % 6));
+            std::set<int> seen;
+            int with = 0;
+            for (int c = 0; c < List::kCards; c++)
+                if (l.CarOf(c) >= 0)
+                    with++, seen.insert(l.CarOf(c));
+            good &= l.CarOf(l.CardAt()) >= 0 && int(seen.size()) == with && with >= std::min(cars, 5) && l.Top() >= 0 && l.Top() <= std::max(l.Rows() - 3, 0);
+        }
+        CHECK(good);
+    }
+}
+
+// ---- the Circuit Experience
+static void Circuits() // the table made from the author's data and the disc
+{
+    using namespace hal::rygar;
+    SAME(std::size(kCircuits), 49);
+    std::set<int> codes, ids;
+    int open = 0;
+    size_t next = 0;
+    for (const Circuit& c : kCircuits)
+    {
+        CHECK(ids.insert(c.id).second && c.id < 100 && c.licence <= 4 && c.sectors >= 2 && c.sectors <= 12 && c.own < 60);
+        SAME(c.first, next);
+        float at = 0;
+        for (size_t i = c.first; i <= size_t(c.first) + c.sectors; i++, next++)
+        {
+            const Trial& t = kTrials[i];
+            CHECK(codes.insert(t.code).second && t.code == c.id * 100 + int(i - c.first) + 1 && &kCircuits[t.circuit] == &c);
+            CHECK(t.full == (i == size_t(c.first) + c.sectors) && t.goal - t.start > 100);
+            if (t.full)
+                CHECK(t.start == 0 && t.goal == c.length);
+            else // a sector starts where the one before it ended
+                CHECK(t.start == at), at = t.goal;
+            if (c.open)
+                CHECK(t.times[1] > 5000 && t.times[1] < t.times[2] && t.times[2] < t.times[3] && (t.full ? t.times[0] && t.times[0] < t.times[1] : !t.times[0]));
+            else
+                CHECK(!t.times[0] && !t.times[1] && !t.times[2] && !t.times[3]);
+            const float speed = t.times[1] ? (t.goal - t.start) / float(t.times[1]) * 3600 : 100;
+            CHECK(speed > 50 && speed < 320); // km/h
+        }
+        CHECK(at == c.length);
+        open += c.open;
+    }
+    SAME(next, std::size(kTrials));
+    SAME(open, 25);
+    for (int k = 1; k < 5; k++)
+        CHECK(kSectorPrize[k] > kSectorPrize[k - 1] && kLapPrize[k] > kLapPrize[k - 1] && kLapPrize[k] > kSectorPrize[k]);
+    // every sector has its START and FINISH, of pieces the course has or is given
+    SAME(std::size(kGateSets), std::size(kTrials) - std::size(kCircuits));
+    size_t pieces = 0;
+    for (const GateSet& g : kGateSets)
+    {
+        const auto t = std::find_if(std::begin(kTrials), std::end(kTrials), [&](const Trial& x) { return x.code == g.code; });
+        CHECK(t != std::end(kTrials) && !t->full && g.first == pieces && g.count >= 6 && g.count <= 8);
+        const auto c = std::find_if(std::begin(kGateCourses), std::end(kGateCourses), [&](const GateCourse& x) { return !strcmp(x.course, kCircuits[t->circuit].course); });
+        CHECK(c != std::end(kGateCourses));
+        for (size_t i = g.first; i < size_t(g.first) + g.count; i++)
+            CHECK(kGates[i].object < c->own + c->more && std::isfinite(kGates[i].x + kGates[i].y + kGates[i].z) && std::abs(kGates[i].heading) < 3.15f);
+        pieces += g.count;
+    }
+    SAME(pieces, std::size(kGates));
+}
+static void CircuitCursor()
+{
+    using hal::rygar::CircuitHall;
+    CircuitHall h;
+    CHECK(!h.Key("down") && h.At() == 0);
+    const std::vector<int> groups = { 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2 }; // rows: 0 1 2 / 3 / 4 5 / 6 7 8 / 9 10 11 / 12
+    h.Fill(groups);
+    SAME(h.Rows(), 6);
+    CHECK(h.Card(0) == 0 && h.Card(2) == 2 && h.Card(3) == 3 && h.Card(4) == -1 && h.Card(6) == 4 && h.Card(8) == -1);
+    CHECK(h.Head(0) == 0 && h.Head(1) == 1 && h.Head(2) == -1);
+    CHECK(h.Key("right") && h.Key("right") && !h.Key("right") && h.At() == 2);
+    CHECK(h.Key("down") && h.At() == 3 && h.Key("down") && h.At() == 4 && h.Top() == 0); // a short row takes the nearest
+    CHECK(h.Key("down") && h.At() == 6 && h.Top() == 1);
+    CHECK(h.Card(0) == 6 && h.Card(3) == 3 && h.Slot(6) == 0); // the row's cards take the place of the one that left
+    CHECK(h.Key("pageup") && h.At() == 4 && h.Key("pageup") && h.At() == 0 && !h.Key("pageup") && h.At() == 0);
+    CHECK(h.Key("pagedown") && h.At() == 4 && h.Key("pagedown") && h.At() == 6 && !h.Key("pagedown") && h.At() == 6);
+    h.Go(99);
+    SAME(h.At(), 12);
+    SAME(h.Top(), 3);
+    static const char* const kKeys[] = { "up", "down", "left", "right", "pageup", "pagedown" };
+    for (int n = 1; n < 40; n += 3)
+    {
+        std::vector<int> g;
+        for (int i = 0; i < n; i++)
+            g.push_back(i * i / 60);
+        CircuitHall any;
+        any.Fill(g);
+        unsigned seed = unsigned(n);
+        bool good = true;
+        const CircuitHall::Layout l{ 22, 86, 14 };
+        for (int step = 0; step < 400; step++)
+        {
+            seed = seed * 1103515245 + 12345;
+            const int before = any.At();
+            good &= any.Key(kKeys[seed / 65536 % 6]) == (any.At() != before);
+            good &= any.At() >= 0 && any.At() < n && any.Slot(any.At()) >= 0 && any.Slot(any.At()) < CircuitHall::kCards && any.Card(any.Slot(any.At())) == any.At();
+            good &= any.Head(0) == g[size_t(any.Card(any.Top() % 3 * 3))]; // the first row shown always has its licence's name
+            std::set<int> places;
+            for (int c = 0; c < CircuitHall::kCards; c++)
+                if (any.Card(c) >= 0)
+                    good &= places.insert(any.CardY(c, l) * 10 + c % 3).second;
+        }
+        CHECK(good);
+    }
+}
+static void Records()
+{
+    using namespace hal::rygar::record;
+    Record k;
+    Clear(k);
+    CHECK(Written(k).empty() && CupOf(k) == 0);
+    // written, read again, and the same bytes come back
+    k.record = 0xFF90, k.paid = 3;
+    for (int i = 0; i < 3; i++)
+    {
+        k.unit.runs[i].time = 61234 + uint32_t(i) * 500, k.unit.runs[i].year = 2005, k.unit.runs[i].month = 4, k.unit.runs[i].day = 3, k.unit.runs[i].cup = uint8_t(kCupGold + i);
+        for (size_t b = 0; b < sizeof k.unit.runs[i].rest; b++)
+            k.unit.runs[i].rest[b] = uint8_t(i * 77 + b * 13);
+    }
+    k.unit.splits[0] = 20000, k.unit.splits[1] = 41000;
+    SAME(CupOf(k), 3);
+    const std::string text = Written(k);
+    Record back;
+    Clear(back);
+    CHECK(Understood(text, true, back) && !memcmp(&back, &k, sizeof k) && Written(back) == text);
+    k.record = 0xFFA0;
+    SAME(CupOf(k), 2);
+    k.record = 0xFFB0;
+    SAME(CupOf(k), 1);
+    k.record = 0xFFF0;
+    SAME(CupOf(k), 0);
+    // the platinum's car is a lap's only; damaged text is refused, whatever the damage
+    Clear(back);
+    CHECK(Understood("4,FF90,", true, back) && back.paid == 4);
+    Clear(back);
+    CHECK(!Understood("4,FF90,", false, back));
+    for (const char* bad : { "", "3", "3,FF90", "9,FF90,", "-1,FF90,", "3,FF90,123", "3,FF90,1234567G", "3,FF90,,00", "3,FF90,,,,,,,,,,,,," })
+        Clear(back), CHECK(!Understood(bad, true, back));
+    for (size_t cut = 1; cut < text.size(); cut += 7)
+    {
+        Clear(back);
+        if (Understood(text.substr(0, cut), true, back)) // (cut between two runs it is a shorter record)
+            CHECK(text[cut] == ',' || text[cut - 1] == ',' || cut < 24);
+    }
+    std::swap(k.unit.runs[0], k.unit.runs[2]); // the best run is first
+    Clear(back);
+    CHECK(!Understood(Written(k), true, back));
+}
+static std::vector<uint8_t> File(const std::string& name)
+{
+    std::ifstream f(name, std::ios::binary);
+    std::vector<uint8_t> d;
+    char b[65536];
+    while (f.read(b, sizeof b), f.gcount())
+        d.insert(d.end(), b, b + f.gcount());
+    return d;
+}
+// The gates' models and the cup's fourth colour, made from the disc's own files (tests/rygar/unit_files.py)
+static void Models(const std::string& folder)
+{
+    using namespace hal::rygar;
+    std::map<std::string, std::vector<uint8_t>> files;
+    const auto file = [&](const std::string& name) -> const std::vector<uint8_t>& { return files.try_emplace(name, File(folder + "/crs_" + name)).first->second; };
+    unsigned seed = 1;
+    for (const GateCourse& c : kGateCourses)
+    {
+        const Gadgets own(file(c.course));
+        CHECK(own.Good());
+        SAME(own.Count(), c.own);
+        std::vector<std::unique_ptr<Gadgets>> from;
+        std::vector<GadgetMerge::More> more;
+        for (int i = 0; i < c.more; i++)
+            from.push_back(std::make_unique<Gadgets>(file(c.from[i].course))), more.push_back({ from.back().get(), c.from[i].object });
+        GadgetMerge merge;
+        const std::vector<uint8_t> made = merge.Make(own, more, c.night);
+        CHECK(!made.empty() && !*merge.what());
+        // it reads as a course's objects do, all of them, and is within the room there is
+        std::vector<uint8_t> course(0xC0);
+        const uint32_t at = 0xC0;
+        memcpy(&course[0xBC], &at, 4);
+        course.insert(course.end(), made.begin(), made.end());
+        const Gadgets all(course);
+        CHECK(all.Good() && made.size() < 512u << 10);
+        SAME(all.Count(), c.own + c.more);
+        // and can be added to once more
+        CHECK(!GadgetMerge().Make(all, { { &all, uint32_t(c.own + c.more) - 1 } }, false).empty());
+        // damaged files are refused or read, never read past their end (the test runs with bounds checked)
+        for (int i = 0; i < 40 && c.more; i++)
+        {
+            std::vector<uint8_t> bad = file(c.from[0].course);
+            for (int k = 0; k < 4; k++)
+                seed = seed * 1103515245 + 12345, bad[0xC0 + seed / 65536 % 0x400] = uint8_t(seed >> 8);
+            const Gadgets broken(bad);
+            GadgetMerge().Make(own, { { &broken, c.from[0].object } }, i % 2);
+        }
+    }
+    const std::vector<uint8_t> cup = File(folder + "/trophy.mdl");
+    CupModel four(cup);
+    CHECK(!*four.AddAzure() && four.f().size() > cup.size() && four.f()[0x2C] == 4);
+    CHECK(*four.AddAzure()); // only once
+    CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
+}
+
+// A mod's mod.ini with switches and options, and what the player chose of them
+static void ModFiles()
+{
+    const std::string text = "# a mod\nname = Longer Sundays ; a note\nformat = 2\n"
+                             "[feature:laps]\nname = Longer races\nabout = Twice\npatches = laps.ini\n"
+                             "[option:Bonus]\nname = Prize money\nfeature = Laps\nchoices = 100%, 150%, 200%\ndefault = 150%\n"
+                             "[feature:cups]\ndefault = off\nevents = my\\events/\n"
+                             "[conflicts]\nmods = Shorter Sundays, Other\n";
+    const ModDescription m = ModRead(text);
+    CHECK(m.name == "Longer Sundays" && m.format == 2 && m.odd.empty());
+    SAME(m.features.size(), 2u), SAME(m.options.size(), 1u), SAME(m.conflicts.size(), 2u);
+    CHECK(m.features[0].key == "laps" && m.features[0].on && m.features[0].patches == "laps.ini" && m.features[0].events.empty());
+    CHECK(m.features[1].name == "cups" && !m.features[1].on && m.features[1].events == "my/events");
+    CHECK(m.options[0].key == "bonus" && m.options[0].feature == "laps" && m.options[0].normal == 1);
+    const std::string file = "prizes = {bonus}\nbonus = {bonus}\nlaps = {other}\n";
+    CHECK(ModFill(file, m, m.features[0], {}) == "prizes = 150%\nbonus = 150%\nlaps = {other}\n");
+    CHECK(ModFill(file, m, m.features[1], {}) == file); // another feature's option
+
+    // the player's
+    const std::string all = "# what\n[longer sundays]\non = cups\noff = laps, gone\noption.bonus = 200%\n[a_b]\noff = cups\noption.bonus = 175%\n";
+    const ModChoices mine = ModChosen(all, "Longer Sundays"), other = ModChosen(all, "A]B"), none = ModChosen(all, "Longer");
+    CHECK(!ModFeatureOn(m.features[0], mine) && ModFeatureOn(m.features[1], mine) && ModOptionWord(m.options[0], mine) == "200%");
+    CHECK(ModFeatureOn(m.features[0], other) && !ModFeatureOn(m.features[1], other) && ModOptionWord(m.options[0], other) == "150%"); // (a choice it no longer has)
+    CHECK(ModFeatureOn(m.features[0], none) && ModOptionWord(m.options[0], none) == "150%");
+
+    // without format = 2 nothing of it counts, nor with a newer one
+    CHECK(ModRead(text.substr(0, 20) + text.substr(text.find("[feature"))).features.empty());
+    const ModDescription newer = ModRead("format = 3\n[feature:a]\npatches = a.ini\n");
+    CHECK(newer.features.empty() && newer.odd.size() == 1);
+    CHECK(ModRead("").features.empty() && ModRead("[feature:").features.empty() && ModRead("format = 2\n[feature:]\n[option:]\n[]\n=\n").odd.size() == 2);
+
+    // what can't be used is said, and the rest stays
+    const ModDescription odd = ModRead("format = 2\n[feature:a]\npatches = ../../secret.ini\n[feature:b]\npatches = /abs.ini\n[feature:c]\nevents = c:/x\n"
+                                       "[feature:d]\npatches = d.ini\n[feature:d]\npatches = e.ini\n[feature:b d]\npatches = d.ini\n"
+                                       "[option:x]\nfeature = z\nchoices = 1\n[option:y]\nfeature = d\n[option:w]\nfeature = d\nchoices = 1, 2\ndefault = 3\n");
+    SAME(odd.features.size(), 1u), SAME(odd.options.size(), 1u), SAME(odd.odd.size(), 11u);
+    CHECK(odd.features[0].patches == "d.ini" && odd.options[0].key == "w" && odd.options[0].normal == 0);
+    for (const char* bad : { "", "..", "a/..", "a//b", "./a", "a/ /b", "C:\\a", "a\\..\\b", "a?b" })
+        CHECK(ModPath(bad).empty());
+    CHECK(ModPath("a\\b.ini") == "a/b.ini" && ModPath("..a/b") == "..a/b");
+
+    // conflicts: the later mod is used, but a mod without switches has nothing to leave out
+    std::vector<ModName> mods = { { "a", "A mod", {} }, { "b", "", { "a MOD" } }, { "c", "C", {} } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 } }));
+    mods[1].switches = false, mods[2].conflicts = { "B" };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 }, { 2, 1 } })); // b has none: the other two go
+    mods = { { "a", "", { "b" } }, { "b", "", {}, false } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 0, 1 } }));
+    mods = { { "a", "", {}, false }, { "b", "", { "a" } } };
+    CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 1, 0 } }));
+}
+
+// What a course has overhead, from its file: High Speed Ring's tunnel from wall to wall, and nothing over the rest of its road
+static void Roofs(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(!RoofMap().Any() && !RoofMap().Under(0, 0, 0));
+    RoofMap one; // a tile with one cell covered, 5 m up
+    one.nx = one.nz = 1, one.tiles = { 1 }, one.tops.assign(256, 0), one.tops[16 * 3 + 2] = 100;
+    CHECK(one.Under(2.5f, 0, 3.5f) && !one.Under(2.5f, 3.5f, 3.5f) && !one.Under(3.5f, 0, 3.5f) && !one.Under(-1, 0, 3) && !one.Under(2.5f, 0, 1e6f));
+    CHECK(!MakeRoofMap({}, {}).Any());
+    for (const std::string name : { "highspeedring", "tsukuba" })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + name);
+        const size_t at = std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
+        CHECK(at != std::string_view::npos);
+        const uint8_t* p = d.data() + at;
+        const auto u16 = [&](int o) { uint16_t v; memcpy(&v, p + o, 2); return int(v); };
+        const auto u32 = [&](int o) { uint32_t v; memcpy(&v, p + o, 4); return v; };
+        std::vector<float> v(size_t(u16(0x46)) * 4);
+        memcpy(v.data(), p + u32(0x74), v.size() * 4);
+        const RoadMesh m{ p + u32(0x60), u16(0x3C), v.data(), u16(0x46), p + u32(0x78), u16(0x48), nullptr };
+        std::vector<roofs::Triangle> ground;
+        for (int i = 0; i < m.triangleCount; i++)
+        {
+            uint16_t k[3];
+            memcpy(k, m.triangles + i * 12, 6);
+            const auto corner = [&](int c) { const float* q = &v[size_t(k[c]) * 4]; return roofs::Point{ q[0], q[1], q[2] }; };
+            ground.push_back({ { corner(0), corner(1), corner(2) } });
+        }
+        const RoofMap map = MakeRoofMap(d, ground);
+        const RoadPlaces places = MakeRoadPlaces(m);
+        int inside = 0, covered = 0, outside = 0;
+        for (const RoadPlace& t : places.places)
+            if (t.road)
+            {
+                const float metres = t.along * places.lap;
+                const bool tunnel = name == "highspeedring" && metres > 2580 && metres < 2780, under = map.Under(t.x, t.y, t.z);
+                inside += tunnel, covered += tunnel && under, outside += !(name == "highspeedring" && metres > 2540 && metres < 2820) && under;
+            }
+        CHECK(name == "tsukuba" || (inside > 20 && covered == inside) || printf("%s: %d of %d\n", name.c_str(), covered, inside) < 0);
+        CHECK(outside < int(places.places.size()) / 50 || printf("%s: %d outside\n", name.c_str(), outside) < 0);
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 40 + 1) // a file that ends early is no crash
+            MakeRoofMap(std::span(d).first(cut), ground);
+    }
+}
+
+int main(int argc, char** argv)
+{
+    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles();
+    if (argc > 1)
+        Disc(argv[1]);
+    if (argc > 2)
+        Models(argv[2]), Roofs(argv[2]);
+    printf("%d checks, %d failed\n", g_done, g_bad);
+    return g_bad != 0;
+}

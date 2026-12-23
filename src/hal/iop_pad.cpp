@@ -24,11 +24,13 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "chase_camera.h"
+#include "pause_menu.h"
 #include "triple.h"
 #include "host/automation.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
+#include "hal/modules.h"
 #include "host/settings.h"
 
 namespace
@@ -452,7 +454,8 @@ const Key kDrivingKeys[] = {
     { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
 };
 
-// Whether one of this process's windows has focus (the keyboard and the controller count only then)
+// Whether one of this process's windows has focus (the keyboard counts only then, and the controller too with
+// gt4.ini's controller_background off)
 bool Focused()
 {
     DWORD pid = 0;
@@ -498,7 +501,8 @@ uint16_t KeyboardButtons(int& steer)
 // clicks L3/R3, the d-pad, both sticks (analog, a round deadzone: gt4.ini's stick_deadzone_*, else XInput's
 // recommended sizes).
 // GT4's own controller options then work as on the PS2 (the right stick for throttle/brake, say).
-// The first connected controller, while the game window has focus; never in hidden runs, and
+// The first connected controller, in the background too (gt4.ini's controller_background = false: only while the
+// game window has focus); never in hidden runs, and
 // GT4_XINPUT=0 turns it off. xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
 // first needed: no import, so a PC without either still starts.
 struct XPad
@@ -511,13 +515,15 @@ struct XPad
 // A trigger's pressure: none in a small deadzone at rest (the button is released there), past it
 // the rest of the travel over 1-255, full a little before the stop. The game takes the pressures
 // linearly (func_0043CF90's override), so the trigger's travel is the throttle's or the brake's.
+// gt4.ini's trigger_response (side 0 L2, 1 R2) bends that line: travel^response.
 constexpr int kTriggerRest = 8, kTriggerFull = 250;
-uint8_t TriggerPressure(BYTE t)
+uint8_t TriggerPressure(BYTE t, int side)
 {
     if (t <= kTriggerRest)
         return 0;
-    const int span = kTriggerFull - kTriggerRest;
-    return uint8_t(std::clamp(((t - kTriggerRest) * 255 + span / 2) / span, 1, 255));
+    const double x = std::min(double(t - kTriggerRest) / (kTriggerFull - kTriggerRest), 1.0);
+    const double r = std::clamp(double(GetSettings().triggerResponse[side]), 0.5, 3.0);
+    return uint8_t(std::clamp(int(std::lround(std::pow(x, r) * 255)), 1, 255));
 }
 
 // One stick to the DualShock's bytes: inside a round deadzone centred, past it the rest of the
@@ -553,7 +559,7 @@ XPad FromXInput(const XINPUT_GAMEPAD& g)
     for (const auto& b : kButtons)
         if (g.wButtons & b.x)
             p.buttons |= uint16_t(1u << b.bit);
-    p.l2 = TriggerPressure(g.bLeftTrigger), p.r2 = TriggerPressure(g.bRightTrigger);
+    p.l2 = TriggerPressure(g.bLeftTrigger, 0), p.r2 = TriggerPressure(g.bRightTrigger, 1);
     if (p.l2)
         p.buttons |= 1u << 8; // L2
     if (p.r2)
@@ -627,7 +633,7 @@ bool PsPad(XPad& out)
         return false;
     XPad p;
     p.buttons = uint16_t(in.buttons & ~0x300);
-    p.l2 = TriggerPressure(in.l2), p.r2 = TriggerPressure(in.r2);
+    p.l2 = TriggerPressure(in.l2, 0), p.r2 = TriggerPressure(in.r2, 1);
     if (p.l2)
         p.buttons |= 1u << 8;
     if (p.r2)
@@ -641,6 +647,12 @@ bool PsPad(XPad& out)
     {
         memcpy(last, p.sticks, 4);
         Log("pad: sticks left %d,%d -> %d,%d, right %d,%d -> %d,%d", in.lx, in.ly, p.sticks[2], p.sticks[3], in.rx, in.ry, p.sticks[0], p.sticks[1]);
+    }
+    static uint8_t lastTriggers[2] = {};
+    if (logged && (lastTriggers[0] != in.l2 || lastTriggers[1] != in.r2))
+    {
+        lastTriggers[0] = in.l2, lastTriggers[1] = in.r2;
+        Log("pad: triggers L2 %d -> %d, R2 %d -> %d", in.l2, p.l2, in.r2, p.r2);
     }
     out = p;
     return true;
@@ -674,9 +686,11 @@ bool AnyPad(XPad& out)
 // the Options' Vibration is): the small one on or off, the big one 0-255. On the controller the big one
 // is the left (low) motor, the small one the right; the big one's values are mostly low (11-37 on grass,
 // a DualShock 2 motor barely turns below about 64), so they go through a square root. They stop when
-// the game stops setting them (menus that never do), the window loses focus, or the game ends.
+// the game stops setting them (menus that never do), the controller stops counting (see above), or the game ends.
 std::atomic<uint32_t> g_rumble{ 0 };   // Vibration on << 16 | small << 8 | big
 std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
+std::atomic<ULONGLONG> g_impactRumbleAt{ 0 }; // a car-damage hit's kick (gt4_impact_rumble)
+std::atomic<int> g_impactRumble{ 0 };         // its strength 0-255
 void Rumble(int user, WORD left, WORD right)
 {
     using SetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
@@ -693,7 +707,7 @@ void Rumble(int user, WORD left, WORD right)
 // A DualSense's triggers in a race (gt4_pad_feel): on the triggers GT4's controller set-up gives the brake
 // and the throttle, while the car is driven, with GT4's Vibration on and trigger_effects not off.
 std::atomic<uint32_t> g_triggerUse{ 0 };                                   // what L2 and R2 do (GT4's function ids): L2 << 8 | R2
-std::atomic<float> g_feelSpeed{ 0 }, g_feelAbs{ 0 }, g_feelTraction{ 0 };
+std::atomic<float> g_feelSpeed{ 0 }, g_feelAbs{ 0 }, g_feelTraction{ 0 }, g_feelLoose{ 0 }, g_feelSnow{ 0 };
 std::atomic<ULONGLONG> g_feelAt{ 0 };
 void UpdateTriggers(bool on)
 {
@@ -702,17 +716,27 @@ void UpdateTriggers(bool on)
     const uint32_t use = g_triggerUse;
     const int l2 = int(use >> 8 & 0xFF), r2 = int(use & 0xFF);
     const auto side = [&](int id) { return l2 == id ? 0 : r2 == id ? 1 : -1; };
-    PsPadDrive({ g_feelSpeed, g_feelAbs, g_feelTraction }, side(5), side(4)); // (ids: func_0043CF90's override)
+    PsPadDrive({ g_feelSpeed, g_feelAbs, g_feelTraction, g_feelLoose, g_feelSnow }, side(5), side(4)); // (ids: func_0043CF90's override)
 }
 void UpdateRumble(bool padIn)
 {
     const uint32_t m = g_rumble.load();
     const bool live = padIn && GetTickCount64() - g_rumbleAt.load() < 200;
-    const int big = live ? int(m & 0xFF) : 0, small = live ? int(m >> 8 & 0xFF) : 0;
-    const double left = big ? std::sqrt(big / 255.0) : 0.0;
+    const ULONGLONG kickAge = GetTickCount64() - g_impactRumbleAt.load();
+    const bool kick = padIn && kickAge < 250;
+    const int kickBig = kick ? int(g_impactRumble.load() * (1.0 - kickAge / 250.0)) : 0;
+    const int big = std::max(live ? int(m & 0xFF) : 0, kickBig), small = live ? int(m >> 8 & 0xFF) : (kick && g_impactRumble.load() > 120 ? 1 : 0);
+    // a wet or white road under the car (gt4_pad_feel): water hums in the small motor, snow rolls in the big one
+    double hum = 0, roll = 0;
+    if (live && (m >> 16 & 1) && GetTickCount64() - g_feelAt.load() < 200)
+    {
+        const double speed = std::clamp(g_feelSpeed * 3.6 / 120.0, 0.0, 1.0), snow = g_feelSnow, wet = std::max(g_feelLoose - snow, 0.0);
+        hum = std::round(wet * speed * 0.35 * 32) / 32, roll = std::round(snow * std::sqrt(speed) * 0.35 * 32) / 32; // (in steps: each is a report)
+    }
+    const double left = std::max(big ? std::sqrt(big / 255.0) : 0.0, roll), right = small ? 0.75 : hum;
     const bool ps = g_source == Source::Ps;
-    Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(small && !ps ? 0xC000 : 0));
-    PsPadRumble(uint8_t(ps ? std::lround(255.0 * left) : 0), small && ps ? 0xC0 : 0);
+    Rumble(g_xuser, WORD(ps ? 0 : std::lround(65535.0 * left)), WORD(ps ? 0 : std::lround(65535.0 * right)));
+    PsPadRumble(uint8_t(ps ? std::lround(255.0 * left) : 0), uint8_t(ps ? std::lround(255.0 * right) : 0));
     UpdateTriggers(live && ps && (m >> 16 & 1));
 }
 struct RumbleOff
@@ -759,12 +783,93 @@ void NoteLook(uint8_t rx, uint8_t ry)
     g_look.store(q(x) | (q(y) << 16), std::memory_order_relaxed);
 }
 
+// stick_shift: while driving, the right stick up or down is a shift lever, one gear a push (func_0043CF90's
+// override gives it as GT4's own shift function, whatever its buttons are set to). The vertical is taken off the
+// stick, and the sideways too while shifting, so a push does not turn the view.
+std::atomic<int> g_stickShift{ -1 };
+extern "C" int GT4_GAME_ABI gt4_stick_shift(void) // GT4's function id: 3 shift up, 2 shift down, -1 none
+{
+    return g_stickShift.load(std::memory_order_relaxed);
+}
+void StickShift(uint8_t sticks[4])
+{
+    static int held = -1;
+    if (!GetSettings().stickShift || !Driving())
+    {
+        g_stickShift = held = -1;
+        return;
+    }
+    const double x = (sticks[0] - 127.5) / 127.5, y = (sticks[1] - 127.5) / 127.5;
+    if (held >= 0 ? (held == 3 ? y > -0.4 : y < 0.4) : true)
+        held = std::fabs(y) > 0.6 && std::fabs(y) > std::fabs(x) ? (y < 0 ? 3 : 2) : -1;
+    if (g_stickShift.exchange(held) != held && held >= 0)
+        Log("pad: stick shift %s", held == 3 ? "up" : "down");
+    sticks[1] = 0x80;
+    if (held >= 0)
+        sticks[0] = 0x80;
+}
+
 // The look as NoteLook last saw it, -1..1 each (x right, y towards the player)
 extern "C" void gt4_pad_look(float* x, float* y)
 {
     const uint32_t v = g_look.load(std::memory_order_relaxed);
     *x = float(int16_t(uint16_t(v))) / 32767.0f;
     *y = float(int16_t(uint16_t(v >> 16))) / 32767.0f;
+}
+
+// The player's view number while driving (func_0033EAB8's override, once a picture), and when it came
+std::atomic<int> g_raceView{ -1 };
+std::atomic<uint64_t> g_raceViewAt{ 0 };
+extern "C" void GT4_GAME_ABI gt4_race_view(int view)
+{
+    if (g_raceView.exchange(view) != view)
+        Log("pad: race view %d", view);
+    g_raceViewAt = GetTickCount64();
+}
+
+// The view cycle's trims (gt4.ini race_view_*): while driving, a view switched off gets a Select press
+// of its own, short and spaced so the game sees each, until an allowed one is up. GT4's chase view off
+// with Ultracam on: Ultracam comes up in its place instead. Nothing when every view is off.
+void SkipViews(uint16_t& pressed)
+{
+    static int pressFor = 0;
+    static bool releasing = false; // the player's Select masked for a poll first, so the game sees a new press
+    static uint64_t nextAt = 0;
+    static int leaving = -1, lastView = -1; // the view the player's last Select press left
+    static bool selectWas = false;
+    const int view = g_raceView.load();
+    if (view != lastView)
+        leaving = -1, lastView = view;
+    if ((pressed & 1) && !selectWas)
+        leaving = view;
+    selectWas = pressed & 1;
+    if (releasing)
+    {
+        pressed &= uint16_t(~1u), releasing = false, pressFor = 2;
+        return;
+    }
+    if (pressFor > 0)
+    {
+        pressed |= 1, pressFor--;
+        return;
+    }
+    const auto& s = GetSettings();
+    const uint64_t now = GetTickCount64();
+    if (!Driving() || ChaseActive() || view < 0 || view > 2 || s.raceViews[view] || now - g_raceViewAt.load() > 300 || view == leaving)
+        return;
+    if (!s.raceViews[0] && !s.raceViews[1] && !s.raceViews[2] && !(s.chase.inCycle))
+        return;
+    if (view == 2 && s.chase.inCycle)
+    {
+        if (ChaseSelectPressed())
+            Log("pad: the chase view is off: Ultracam in its place");
+        return;
+    }
+    if (now < nextAt)
+        return;
+    nextAt = now + 250;
+    Log("pad: race view %d is off: on to the next", view);
+    pressed &= uint16_t(~1u), releasing = true;
 }
 
 // The chase camera (chase_camera.cpp): Select while driving with GT4's chase view up turns it on (the
@@ -794,7 +899,7 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
         {
             if (Driving())
                 swallowSelect = ChaseSelectPressed();
-            else if (PresenterRaceMenuUp())
+            else if (PresenterRaceMenuUp() && !hal::PauseCameraMenuReady()) // (the pause menu has its own page then)
                 ChasePageShow(), swallowAll = true, empty = true;
         }
         if (swallowSelect)
@@ -859,6 +964,29 @@ bool TripleInput(uint16_t& pressed, uint8_t sticks[4], uint16_t padButtons)
     return empty;
 }
 
+// Rygar Edition: a circuit's trial starts again as a button is held (src/game/runtime/rygar_circuit.c), which the game does
+// not see then. rygar_restart_button, rygar_restart_key
+std::atomic<bool> g_restartHeld{ false };
+std::atomic<double> g_restartAsked{ -1 }; // a trial runs: asked each step of it
+extern "C" int GT4_GAME_ABI gt4_rygar_ce_restart(void)
+{
+    g_restartAsked = hal::FrameSeconds();
+    return g_restartHeld.load(std::memory_order_relaxed);
+}
+void RestartInput(uint16_t& pressed)
+{
+    static const uint16_t kButtons[] = { 1u << 1, 1u << 2, 1u << 6, 1u << 0 };
+    static const int kKeys[] = { VK_BACK, 'T', 'G', 'X', 'F', 'Z' };
+    const int button = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_button")), 0, 3), key = std::clamp(int(hal::ModuleOptionValue("rygar", "restart_key")), 0, 5);
+    if (const double asked = g_restartAsked; asked < 0 || hal::FrameSeconds() > asked + 8 / 59.94)
+    {
+        g_restartHeld = false;
+        return;
+    }
+    g_restartHeld = (pressed & kButtons[button]) || (Focused() && (GetAsyncKeyState(kKeys[key]) & 0x8000)) || ScriptedKey(kKeys[key]);
+    pressed &= uint16_t(~kButtons[button]);
+}
+
 // Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
 // the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
 void WriteReport(uint32_t socket)
@@ -869,10 +997,10 @@ void WriteReport(uint32_t socket)
     int steer = 0;
     uint16_t pressed = KeyboardButtons(steer);
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
-    // the controller (read while focused, as the keyboard): its buttons with the keyboard's, its
+    // the controller (in the background too, unless controller_background is off): its buttons with the keyboard's, its
     // sticks unless a key or a scripted push says otherwise
     XPad pad;
-    const bool padIn = (Focused() || PsPadTest()) && AnyPad(pad);
+    const bool padIn = (GetSettings().controllerBackground || Focused() || PsPadTest()) && AnyPad(pad);
     if (socket == 0)
         UpdateRumble(padIn);
     if (padIn)
@@ -917,10 +1045,14 @@ void WriteReport(uint32_t socket)
             if (autoR2) pad.r2 = autoR2;
         }
     }
+    if (socket == 0)
+        RestartInput(pressed);
     if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;
+    if (socket == 0)
+        SkipViews(pressed);
     if (socket == 0)
     {
         g_lastPressed = pressed, g_lastRightY = sticks[1];
@@ -936,6 +1068,7 @@ void WriteReport(uint32_t socket)
         if (r3Now && !r3)
             g_lookClicks.fetch_add(1, std::memory_order_relaxed);
         r3 = r3Now;
+        StickShift(sticks);
         NoteLook(sticks[0], sticks[1]);
         if (gt4_look_camera() && Driving())
             sticks[0] = sticks[1] = 0x80; // the look's alone (not GT4's right-stick throttle as well)
@@ -1076,25 +1209,32 @@ extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse 
 // The player's car this simulation step (src/game/runtime/pad_feel.c): m/s, and 0..1 the ABS at work and
 // the driven wheels' slip. Both flicker from step to step at the limit, and every start of an effect moves
 // the trigger, so the finger gets them eased: the ABS at once, gone in 0.15 s; the slip in over 0.1 s, out
-// over 0.25 s, held for 0.3 s once begun.
-extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction)
+// over 0.25 s, held for 0.3 s once begun. loose, snow: the road (gt4_rygar_weather_loose).
+// The road's looseness while a car is driven: a wheel's forces ease with it (host/wheel.cpp)
+extern "C" float gt4_pad_loose() { return GetTickCount64() - g_feelAt.load() < 200 ? g_feelLoose.load() : 0.0f; }
+extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction, float loose, float snow)
 {
     constexpr float dt = 1 / 60.0f, kFloor = 0.125f;
     static float a = 0, t = 0, hold = 0;
     if (GetTickCount64() - g_feelAt.load() > 500)
-        a = t = hold = 0; // another race, or back from the pause
+        a = t = hold = 0, g_feelLoose = loose, g_feelSnow = snow; // another race, or back from the pause
     a = std::max(std::clamp(abs, 0.0f, 1.0f), a - dt / 0.15f);
     traction = std::clamp(traction, 0.0f, 1.0f);
     t = traction > t ? std::min(traction, t + dt / 0.1f) : std::max(traction, t - dt / 0.25f);
     hold = traction > 0 ? 0.3f : std::max(hold - dt, 0.0f);
+    g_feelLoose = g_feelLoose + (loose - g_feelLoose) * 0.1f, g_feelSnow = g_feelSnow + (snow - g_feelSnow) * 0.1f;
     g_feelSpeed = speed, g_feelAbs = std::max(a, 0.0f);
     g_feelTraction = hold > 0 && t >= kFloor / 2 ? std::max(t, kFloor) : t < kFloor ? 0.0f : t;
     g_feelAt = GetTickCount64();
     static const bool logged = getenv("GT4_PSPAD_LOG") != nullptr; // test runs: four times a second
     static unsigned n = 0;
     if (logged && ++n % 15 == 0)
-        Log("pad: feel %.0f km/h, abs %.2f (%.2f), slip %.2f (%.2f), L2 %d R2 %d", speed * 3.6f, abs, g_feelAbs.load(), traction, g_feelTraction.load(),
-            int(g_triggerUse >> 8 & 0xFF), int(g_triggerUse & 0xFF));
+    {
+        const PsPadFeel feel{ g_feelSpeed, g_feelAbs, g_feelTraction, g_feelLoose, g_feelSnow };
+        const pspad::Effect b = pspad::BrakeEffect(feel), g = pspad::ThrottleEffect(feel);
+        Log("pad: feel %.0f km/h, abs %.2f (%.2f), slip %.2f (%.2f), road %.2f snow %.2f, L2 %d R2 %d: brake %d %d %d, throttle %d %d %d", speed * 3.6f, abs, g_feelAbs.load(), traction, g_feelTraction.load(),
+            loose, snow, int(g_triggerUse >> 8 & 0xFF), int(g_triggerUse & 0xFF), b[0], b[1], b[2], g[0], g[1], g[2]);
+    }
 }
 
 // GT4's DualShock 2 motors (func_0043D520): on: the Options' Vibration; small on/off, big 0-255
@@ -1106,6 +1246,12 @@ extern "C" void GT4_GAME_ABI gt4_pad_rumble(int on, int small, int big)
         Log("pad: rumble small %d big %d", small ? 1 : 0, big & 0xFF);
     g_rumble = m;
     g_rumbleAt = GetTickCount64();
+}
+
+extern "C" void gt4_impact_rumble(float amount)
+{
+    g_impactRumble = int(std::clamp(amount * 255.0f, 80.0f, 255.0f));
+    g_impactRumbleAt = GetTickCount64();
 }
 
 extern "C" void GT4_GAME_ABI gt4_pad_tap_cross()

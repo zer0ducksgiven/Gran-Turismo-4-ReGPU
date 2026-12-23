@@ -138,17 +138,28 @@ Effect Vibration(int hz, float amplitude) // past a tenth of the travel
 }
 }
 
-// The brake: firm past a fifth of its travel, lighter at low speed; the ABS throbs under the finger
+// The brake: firm past a fifth of its travel, lighter at low speed; the ABS throbs under the finger. The looser the road, the longer
+// and softer the pedal and the slower the throb
 Effect BrakeEffect(const PsPadFeel& f)
 {
+    const float loose = Step(f.loose, 0.125f), snow = Step(f.snow, 0.25f);
     if (const float a = Step(f.abs, 0.125f); a > 0)
-        return Vibration(18, a);
+        return Vibration(int(18 - 8 * snow), std::min(a * (1 + 0.5f * loose), 1.0f));
     const float speed = std::clamp(f.speed * 3.6f / 60.0f, 0.3f, 1.0f);
-    return { 0x01, 51, uint8_t(std::lround(Step(0.6f * speed, 1 / 16.0f) * 255.0f)) };
+    return { 0x01, uint8_t(51 + 70 * loose), uint8_t(std::lround(Step(0.6f * speed * (1 - 0.75f * loose), 1 / 16.0f) * 255.0f)) };
 }
 
-// The throttle: a buzz as the driven wheels go past their best grip
-Effect ThrottleEffect(const PsPadFeel& f) { return Vibration(60, 0.5f * Step(f.traction, 0.125f)); }
+// The throttle: a buzz as the driven wheels go past their best grip. On a loose road they do for much of its travel, so it is lighter
+// there: the finger must be able to hold any point of it. Before it comes a faint grain: snow crunches, standing water flutters at
+// speed, with the buzz's own beat (a change of beat jolts the trigger)
+Effect ThrottleEffect(const PsPadFeel& f)
+{
+    const float loose = Step(f.loose, 0.125f), snow = Step(f.snow, 0.25f), kmh = f.speed * 3.6f;
+    if (const float t = Step(f.traction, 0.125f); t > 0)
+        return Vibration(int(60 - 15 * snow), t * (0.5f - 0.35f * loose));
+    const float grain = snow > 0 ? 0.12f * snow * Step(kmh / 40, 0.25f) : 0.1f * loose * Step((kmh - 50) / 70, 0.25f);
+    return Vibration(int(snow > 0 ? 15 + 15 * Step(kmh / 120, 0.25f) : 60), grain);
+}
 }
 
 #if !GT4_MACOS
@@ -318,6 +329,7 @@ bool Find(Device& d)
 
 void Loop()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 pad");
     Device d;
     Output sent;
     bool fresh = false;                // just opened: what it was left doing is not known

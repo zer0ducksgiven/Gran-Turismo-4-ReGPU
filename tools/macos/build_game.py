@@ -94,6 +94,7 @@ def for_arm(text, obj=None):
     and weak_odr definitions still merge by name at the link)"""
     text = re.sub(r' ?"target-(?:cpu|features)"="[^"]*"', "", text)
     text = re.sub(r' ?"tune-cpu"="[^"]*"', "", text)
+    text = re.sub(r'^\s*(?:tail )?call void asm sideeffect "", "[^"]*"\(\)[^\n]*\n', "", text, flags=re.M)  # (an empty compiler barrier)
     x86 = re.search(r"@llvm\.x86\.[\w.]+|x86_\w+cc |asm (?:sideeffect )?\"[^\"]*\"", text)
     if x86:
         raise ValueError("x86-only IR left: " + x86.group(0)[:80])

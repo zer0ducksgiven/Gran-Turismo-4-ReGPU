@@ -180,13 +180,29 @@ static inline VEntry *ventry(Conductor *self, int off) {
    has no run-up). A replay starts as its race did: gt4port_start_used is what the race ran with, kept in the
    replay's header beside its physics rate (func_0034DB30.cpp). */
 #include "race_options.h"
+#include "rygar.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
-static void gt4_choose_start(Conductor *self) {
+extern "C" int gt4_course_cannot_roll(void);
+/* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
+   and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
+   that branch comes in, add !gt4_coop_shared() here.) */
+extern char DynamicsConductorBattle2P__vtable[];
+extern char DynamicsConductorMission__vtable[];
+extern "C" void gt4_damage_begin(int replay, int mayFull);
+static void gt4_choose_damage(Conductor *self) {
+    char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
+    gt4_damage_begin(base && *(unsigned *)(base + 0xCC8) >= 2,
+                     self->vtbl == DynamicsConductorSinglePlayer__vtable || self->vtbl == DynamicsConductorBattle2P__vtable
+                         || self->vtbl == DynamicsConductorMission__vtable);
+}
+static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     const int replay = base && *(unsigned *)(base + 0xCC8) >= 2;
     const char *info = *(const char **)((char *)self->owner + 0x70);
-    const int want = replay ? gt4port_start_used : gt4_start_type();
+    int want = replay ? gt4port_start_used : gt4_start_type();
+    if (!replay && want == GT4_START_GAME) /* the player's own choice comes first, then the cup's rule */
+        want = gt4_rygar_start(self);
     const int rolls = self->code[0] != 0 && self->xF886 != 0;
     int i;
     if (!replay)
@@ -194,13 +210,19 @@ static void gt4_choose_start(Conductor *self) {
     gt4_dbg("race start: %s, wanted %d, the course %s, start type %d, %d cars, course kind %d, replay %d",
             self->vtbl == DynamicsConductorSinglePlayer__vtable ? "single player" : "other", want, rolls ? "rolls" : "stands",
             info[0x40], self->count, ((u8 *)self)[0xCBDE], replay);
+    if (rolls && gt4_course_cannot_roll()) { /* its run-up never hands the car over: it stands */
+        self->xF886 = 0;
+        if (!replay)
+            gt4port_start_used = GT4_START_STANDING;
+        return 0;
+    }
     if (want == GT4_START_GAME || (want == GT4_START_ROLLING) == rolls)
-        return;
+        return rolls;
     if (self->vtbl != DynamicsConductorSinglePlayer__vtable || info[0x40] != 2 || self->count < 2 || ((u8 *)self)[0xCBDE] == 1)
-        return;
+        return rolls;
     for (i = 0; i < self->xF858 + 1; i++)
         if (GRID_DELAY(self, i) || GRID_F86C(self, i) || GRID_F866(self, i))
-            return;
+            return rolls;
     if (want == GT4_START_STANDING) {
         self->xF886 = 0;
     } else {
@@ -214,6 +236,7 @@ static void gt4_choose_start(Conductor *self) {
         self->xF887 = src->x25 ? src->x25 : 20;
     }
     gt4port_start_used = want;
+    return want == GT4_START_ROLLING;
 }
 
 extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
@@ -252,7 +275,8 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
                 self->xF886 = 0;
         }
     }
-    gt4_choose_start(self); /* GT4 port */
+    gt4_rygar_start_chosen(self, gt4_choose_start(self)); /* GT4 port */
+    gt4_choose_damage(self);
     self->xCBE4 = 0;
     self->xCBE3 = 0;
     self->xCBF4 = 0;
@@ -338,4 +362,5 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     }
     for (i = 0; i < self->count; i++)
         func_003F71A0(func_0034C190(self, i), 0);
+    gt4_rygar_race_begin(self); /* GT4 port */
 }

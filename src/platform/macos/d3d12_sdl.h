@@ -22,5 +22,6 @@ void WaitIdle();
 // the last Present's GPU work (GT4_FRAMELOG): a token to ask about, freed by PresentDone once done (true)
 void* LastPresentToken();
 bool PresentDone(void* token);
+int PipelinesLeft(); // Metal pipelines still being made ahead of the draws
 uint64_t PresentsMade(); // pictures handed to the swapchain so far
 }

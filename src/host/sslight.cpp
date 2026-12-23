@@ -709,6 +709,8 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
     return dsv;
 }
 
+ID3D12Resource* SsLightDepthCopyTexture() { return g.zcopy.Get(); }
+
 void SsLightDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, ID3D12Resource* depth,
                  const SsLightFrame& f, bool useCopy, const float* rtTris, UINT rtTriCount, UINT frameSlot)
 {

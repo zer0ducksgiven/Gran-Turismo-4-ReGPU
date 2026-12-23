@@ -31,7 +31,7 @@ def _headers_mtime():
     return newest
 
 
-SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/host", "src/host/renderer", "src/native", "src/disc", "src/platform/macos"]
+SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/hal/rygar", "src/host", "src/host/renderer", "src/native", "src/disc", "src/platform/macos"]
 # Windows-only by nature: replaced by src/platform/macos versions (or not on the Mac yet)
 MAC_EXCLUDE = {
     "src/host/presenter.cpp",
@@ -42,7 +42,7 @@ MAC_EXCLUDE = {
 CXX = ["/opt/homebrew/opt/llvm/bin/clang++", "-std=c++20"]  # the CLT SDK on this Mac has no usable libc++ headers
 CC = ["/opt/homebrew/opt/llvm/bin/clang", "-std=c17"]
 FLAGS = ["-arch", "arm64", "-mmacosx-version-min=14.0", "-O2", "-g", "-fno-strict-aliasing", "-w", "-ferror-limit=200",
-         "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", '-DGT4PC_VERSION="0.8.2"',
+         "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", '-DGT4PC_VERSION="0.9.10"',
          f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/platform/macos/include'}", f"-I{ROOT / 'build/gen'}",
          "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}"]
 

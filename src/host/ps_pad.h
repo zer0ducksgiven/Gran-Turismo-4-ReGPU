@@ -28,6 +28,8 @@ struct PsPadFeel
     float speed = 0;    // m/s
     float abs = 0;      // 0..1: the ABS at work (or a wheel locking, without it)
     float traction = 0; // 0..1: the driven wheels past their best grip, or the TCS cutting
+    float loose = 0;    // 0..1: how slippery the road is under it (rain, snow, ice)
+    float snow = 0;     // how much of that is snow or ice
 };
 void PsPadDrive(const PsPadFeel& feel, int brakeTrigger, int throttleTrigger); // 0 left, 1 right, -1 neither
 void PsPadDriveStop(); // the triggers free again

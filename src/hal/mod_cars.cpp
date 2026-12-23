@@ -100,8 +100,8 @@ void LongerLists()
         std::vector<Entry>& list = g_lists[l];
         list.clear();
         for (int i = 0; i < 0x100 && Named(e[i]); i++) list.push_back(e[i]);
-        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), uint32_t(uintptr_t(ForGame(m.key))) });
-        list.push_back({ 0, uint32_t(uintptr_t("")) });
+        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), hal::GuestAddr(ForGame(m.key)) });
+        list.push_back({ 0, hal::GuestAddr(ForGame(std::string())) });
         list.push_back({ 0, 0 });
         g_given[l] = ForGame(list.data(), list.size() * sizeof(Entry));
     }
@@ -817,7 +817,7 @@ ModInfo mods::ReadModInfo(const std::filesystem::path& folder)
     for (const auto& s : ini.sections())
         for (const auto& [key, raw] : s.entries)
         {
-            if (s.name != "mod") continue;
+            if (s.name != "mod" && !s.name.empty()) continue; // (the [mod] line can be left out: docs/MODS.md)
             const std::string v(gt3r::trim(raw.substr(0, raw.find(';'))));
             if (key == "priority") info.priority = atoi(v.c_str());
             if (key != "discs" || v.empty()) continue;

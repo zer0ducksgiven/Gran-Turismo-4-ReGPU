@@ -136,6 +136,7 @@ void AudioStart()
     // Without a device the mix still runs on the clock: the game reads the voices' envelopes back
     // (SDDRV frees a voice when its ENVX falls to 0), so silent runs must play the same way.
     g_thread = std::thread([device, wavPath] {
+        SetThreadDescription(GetCurrentThread(), L"gt4 audio");
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         Wav wav;

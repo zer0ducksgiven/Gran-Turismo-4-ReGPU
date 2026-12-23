@@ -51,6 +51,7 @@ void WriteLines(const std::deque<std::string>& lines)
 // renderer or the game.
 void WriterLoop()
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 log");
     std::deque<std::string> batch;
     for (;;)
     {

@@ -181,7 +181,7 @@ public static class Updater
         return h.ComputeHash(sa).AsSpan().SequenceEqual(h.ComputeHash(sb));
     }
 
-    /// <summary>Leftovers of an update (files renamed while in use).</summary>
+    /// <summary>Leftovers of an update (files renamed while in use, and what releases no longer have).</summary>
     public static void CleanUp()
     {
         try
@@ -190,6 +190,10 @@ public static class Updater
                 if (Directory.Exists(dir))
                     foreach (var f in Directory.EnumerateFiles(dir, "*.old", SearchOption.AllDirectories))
                         try { File.Delete(f); } catch { }
+            // releases up to 0.9.9 had a 32-bit game beside the 64-bit one: an update only adds and replaces files
+            if (!Platform.Linux && Game.Is64(Paths.Exe))
+                foreach (var f in new[] { "gt4pc-x86.exe", "openxr_loader32.dll" })
+                    try { File.Delete(Path.Combine(Paths.GameDir, f)); } catch { }
         }
         catch { }
     }

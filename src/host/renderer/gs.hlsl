@@ -2,7 +2,7 @@
 cbuffer C : register(b0) { float2 scale; float2 pad; float4 mode; float4 m0; float4 m1; float4 m2; float4 m3; float4 m4; float4 m5; float4 m6; float4 m7; float4 m8; float4 m9; float4 m10; };
 // m8, m9: a car paint reflection drawn as a clear coat (PaintCoat): m8 x its strength (0: GT4's), y depthK (the view
 // distance w = y / depth), zw the camera's fx, fy; m9 xy its ox, oy, zw the world's picture in GS pixels (sslight.h);
-// m10 xyz the sun's direction in the view, w 1 when there is one (its glint on the coat)
+// m10 xyz the sun's direction in the view, w 1 when there is one (its glint on the coat); else w -2, -3: SCANMSK
 Texture2D tex : register(t0);
 Texture2D pal : register(t1);
 Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target, or of a target read as a texture (m6.z 2)
@@ -381,7 +381,7 @@ NV vsn(uint vid : SV_VertexID) {
         gs.z = floor(gs.z) + sk[24].w;
         h = gs * W;
     } else {
-        h = h * sk[23].xyz + W * sk[24].xyz;
+        h = h * sk[23].xyz + W * float3(sk[24].xy, sk[24].z + sk[24].w);
     }
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
@@ -416,6 +416,38 @@ PO ps(P i) {
 #ifdef GLARE
     const float4 ld = DST_AT(i.p.xy);
     const uint lcode = uint(m7.w) - 1u;
+    if (lcode & (1u << 18)) {
+        // The shine is a few levels at most over much of the road, and it follows the eye: rounded to whole levels (its own
+        // target, the halving, the scene's alpha, each colour at another place) its fall-off became faint tinted
+        // patches with edges that slid over the road as the view turned. Here it is kept in fractions to the end, its
+        // target's own steps softened, and what an 8 bit picture cannot hold spread as a fine grain. A pixel with no
+        // shine comes out as below, to the bit.
+        const float2 lt1 = lper * 1.5;
+        const float2 lat = i.t.xy / i.t.z * ldim;
+        float3 shine = lt.rgb * 2.0;
+        [unroll] for (uint n = 0; n < 4; n++)
+            shine += tex.SampleLevel(sampL, clamp(lat + lt1 * float2(n & 1 ? 1.0 : -1.0, n & 2 ? 1.0 : -1.0), lmin, lmax) / ldim, 0).rgb;
+        shine *= 255.0 / 6.0 * lc / 128.0 * ld.a;
+        const float3 was = floor(ld.rgb * 255.0 + 0.5);
+        float3 by = float((lcode >> 9) & 255u) / 128.0;
+        float3 v = floor(was * by);
+#ifdef CURVED
+        const uint sby = uint(m2.z);
+        const float3 sc = float3(sby & 255u, (sby >> 8) & 255u, sby >> 16) / 128.0;
+        v = floor(v * sc), by *= sc;
+#endif
+        v = min(v + shine * by, 255.0);
+#ifdef CURVED
+        const uint3 k0 = uint3(v), k1 = min(k0 + 1u, 255u);
+        v = lerp(float3(pal.Load(int3(k0.r, 0, 0)).r, pal.Load(int3(k0.g, 0, 0)).g, pal.Load(int3(k0.b, 0, 0)).b),
+                 float3(pal.Load(int3(k1.r, 0, 0)).r, pal.Load(int3(k1.g, 0, 0)).g, pal.Load(int3(k1.b, 0, 0)).b), v - float3(k0)) * 255.0;
+#endif
+        const float grain = frac(52.9829189 * frac(dot(floor(i.p.xy), float2(0.06711056, 0.00583715))));
+        lo.c.rgb = min(floor(v + 1.0 / 128.0 + grain * (126.0 / 128.0)), 255.0) / 255.0;
+        lo.c.a = min(m2.x / 128.0, 1.0);
+        lo.a = clamp(floor(m2.x + 0.5), 0.0, 255.0) / 255.0;
+        return lo;
+    }
     lo.c.rgb = min(floor(lo.c.rgb * ld.a + floor(ld.rgb * 255.0 + 0.5) + 0.5), 255.0);
     lo.c.rgb = floor(lo.c.rgb * float((lcode >> 9) & 255u) / 128.0);
 #ifdef CURVED
@@ -506,7 +538,7 @@ PO ps(P i) {
     if (i.f >= 0.0) {
         const uint fc = uint(m7.z);
         const float3 fog = float3(fc & 255u, (fc >> 8) & 255u, (fc >> 16) & 255u);
-        const float F = floor(i.f * 255.0 + 0.5);
+        const float F = floor(saturate(i.f) * 255.0 + 0.5);
         c.rgb = (floor((floor(c.rgb * 255.0 + 0.5) - fog) * F / 256.0) + fog) / 255.0;
     }
     // Clear-coat paint (PaintCoat; m8.x its strength): GT4 adds a car's reflection (its environment map times the
@@ -534,6 +566,11 @@ PO ps(P i) {
         }
         c.rgb = lerp(c.rgb, coat, saturate(abs(m8.x)));
     }
+#ifndef PLAIN
+    // SCANMSK (m10.w -2: even lines not drawn, -3: odd): by lines of the target, not of the GS, so that the shrinking to
+    // half the height that follows (the wheel blur) takes one of each at any scale
+    if (m10.w < -1.5 && (uint(i.p.y) & 1u) == (m10.w < -2.5 ? 1u : 0u)) discard;
+#endif
     // alpha test: pad.x = TEST.ATST, pad.y = TEST.AREF; mode.z = 1 draws the failing pixels instead
     float a8 = floor(min(ga, 255.0) + 0.5);
     bool ok = true;

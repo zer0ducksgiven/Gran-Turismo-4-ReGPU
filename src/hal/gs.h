@@ -4,6 +4,7 @@
 #include <memory>
 #include "hal/gs_tex.h"
 #include "native/shape.h"
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
@@ -20,7 +21,8 @@ bool GsReadbackDrawnOnly(const uint64_t regs[3], uint8_t* dst, uint32_t qwc);
 bool GsLampFinish();
 void GsLampRecord();
 double FrameSeconds();                              // game frames shown / 59.94 (see gs.cpp) transfer data (VIF1, FDR)
-void GsImage(const uint8_t* data, uint32_t qwc);   // IMAGE-mode data (HWREG)
+struct GsSource;
+void GsImage(const uint8_t* data, uint32_t qwc, GsSource* source);   // IMAGE-mode data (HWREG)
 
 // Local -> host readbacks of rectangles the renderer draws: the renderer copies what it drew in
 // each rectangle the game has read back, and later readbacks see that instead of local memory.
@@ -56,6 +58,7 @@ struct GsPrim
     GsVertex v[3];
     int count;         // vertices used: 1 point, 2 line/sprite, 3 triangle
     // for GT4_PRIMLOG, bit 0 of each: COLCLAMP (0x46) in bit 0, PABE (0x49) bit 1, FBA (0x4A+ctx) bit 2,
+    // SCANMSK (0x22) bits 4 and 5 (drawn with: gs.cpp, ScanMask),
     // DTHE (0x45) bit 3 (whole registers made every primitive 32 bytes bigger, and it is copied twice)
     uint8_t regBits = 0;
     bool darken = false;
@@ -89,6 +92,14 @@ struct GsPrim
     enum : int { kLocalCopy = 8, kLocalCopyMark = 0x7F, kCurvePass = -3, kDeadPrim = -1 };
     enum class Op { Draw, Shape, Copy, Curves, Composite, Discard };
     bool IsLocalCopy() const { return type == kLocalCopy; }
+    // A mark the game put into its display list (the GS register LABEL: src/game/runtime/rygar_scene.c), as a local copy of
+    // nothing: what it says and the picture's number, or 0
+    // the race's world begins, is drawn (but for the mirror), the mirror's is; the course is, in either: what follows stands on it;
+    // the sky and what is painted on it are, and nothing of the course yet
+    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5 };
+    static constexpr uint64_t kMark = 0x5259ull << 48;
+    uint32_t Mark() const { return type == kLocalCopy && test >> 48 == 0x5259 ? uint32_t(test >> 32) & 0xFFFF : 0; }
+    uint32_t MarkId() const { return uint32_t(test); }
     Op Operation() const
     {
         switch (type)
@@ -154,6 +165,7 @@ struct GsFrame
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
+    int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
 };
 
@@ -163,8 +175,9 @@ void GsTilesQuiet(bool on);                              // (registers only, no 
 void TilesLearned(uint64_t hash);                        // the renderer: a set it can do with the first tile alone
 bool GsTakeFrame(GsFrame& out);
 void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
-void GsRecycle(GsFrame& done); // its primitive array goes back for a later frame (capacity kept)
+void GsRecycle(GsFrame& done); // its empty arrays go back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
+std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last took a frame
 // Why a frame closes: the VBLANK (src/hal/kernel.cpp), or the high frame rate loop showing a
 // picture (func_001016E8 override): Tick right after the VBLANK flip, Mid ones later in the frame
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
@@ -182,8 +195,9 @@ void GsBusyResume();
 void GsBusyThread(int which); // the calling thread's busy clock: 2 the GS back thread
 void GsFlushFront(); // the GS thread's records so far go to the back thread (src/hal/gs.cpp)
 void GsBackDrain();  // waits until the back thread has processed everything flushed
-void GsShape(const uint8_t* shape); // GS thread: a native::ShapeDraw, drawn with the registers as they are
+void GsShape(const uint8_t* shape, GsSource* source); // GS thread: a native::ShapeDraw, drawn with the registers as they are
 void GsBatch(uint64_t key); // GS thread: the packets that follow come from this VU1 batch (0: none)
+bool GsNeedsBatchIds(); // whether unique per-batch IDs are needed (interpolation, ultrawide, VR, diagnostics)
 uint8_t* GsLocalMemory(); // 4 MB, in the GS's own (swizzled) layout
 uint64_t GsStats(uint64_t* prims, uint64_t* uploads);
 }

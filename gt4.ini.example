@@ -35,6 +35,8 @@ deflicker = false
 clarity = true
 # a DualSense's triggers in races: brake resistance, ABS and wheelspin
 trigger_effects = true
+# the controller keeps working while another window is in front (the keyboard and mouse never do)
+controller_background = true
 # Turn off to leave the right stick available for GT4 throttle and brake controls.
 look_camera = true
 # the right stick turns the car on show in the dealerships, the garage and Arcade's car selection (it turns by
@@ -57,10 +59,43 @@ race_gauge = original
 # championships run, to the nearest lap (1 to 10; 1 is GT4's own)
 grid_cars = 6
 lap_multiplier = 1
+# Z-tune's car damage only shows (the driving stays GT4's own). true: it also acts on driving, except in licences,
+# time trials and LAN races. To turn damage off: evo_off = car_damage
+damage_driving = false
 # how ordinary races start: original (as the course has it), rolling or standing
 start_type = original
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
 skip_mission_wait = false
+# Vspec: new rules, cars and events for GT Mode. Its randomizer deals the events' prize cars and tracks out again by
+# random_seed: any text; the same seed always gives the same cars and tracks
+vspec = false
+random_prizes = false
+random_tracks = false
+random_seed =
+# Rygar Edition: time of day and weather that change as you race, qualifying, penalties, payouts, a used car dealer and the
+# Circuit Experience (README.md). Off unless it is turned on here, on the launcher's Mods tab or on the game's Options screen.
+# rygar_off lists the features that are off, with commas between: weather, qualifying, start_types, penalties,
+# disqualification, payouts, beginner_wear, dealer, circuit
+rygar = false
+rygar_off =
+# its numbers, on the launcher's Mods tab too. Without a line each is as shown here:
+# seconds a penalty lasts (1-10), the impact in g that disqualifies (4-12), and what the top three are paid (1-3 times GT4's)
+#rygar_penalty_s = 5
+#rygar_dq_g = 6
+#rygar_payout = 1.5
+# how often it rains, snows or is foggy (0-2 times as often), how much of it is drawn (low, medium, high), and how bright
+# the night is (1-3)
+#rygar_weather_odds = 1
+#rygar_weather_quality = medium
+#rygar_night_light = 1
+# the hour (random, dawn, morning, noon, dusk, night) and weather (random, clear, clouds, rain, storm, snow, fog) of Arcade
+# mode's single races
+#rygar_arcade_time = random
+#rygar_arcade_sky = random
+# held for half a second, a trial of the Circuit Experience starts again: l3, r3, d-pad down or select, and
+# backspace, t, g, x, f or z on the keyboard
+#rygar_restart_button = l3
+#rygar_restart_key = backspace
 # ASM and TCS in GT Mode: original (each car's own settings), tcs (TCS only) or off
 driving_aids = original
 # GT4's own chase view follows the car's heading as loosely as GT3's did: the car turns further in front of the camera
@@ -120,9 +155,6 @@ wide_gamut = 0.6
 # flicker, wrong pictures). Usually slower; ss_lighting, rt_shadows, paint_coat, sharp_textures, msaa and native_lines are
 # off with it, and scene_lines is 2.
 old_renderer = false
-# The launcher starts the 32-bit build (gt4pc-x86.exe, beside gt4pc.exe) instead of the 64-bit one: another fallback,
-# for a PC the 64-bit game won't run on. The game itself ignores this line.
-game_32bit = false
 # Screen-space lighting (src/host/sslight.h): a path-traced look without ray tracing. In races, from the world's
 # depth each frame: ambient occlusion (soft shading where surfaces meet: around and under the cars, the foot of
 # walls, barriers and trees; ss_lighting_strength 0..2, ss_lighting_radius in metres) and contact shadows under

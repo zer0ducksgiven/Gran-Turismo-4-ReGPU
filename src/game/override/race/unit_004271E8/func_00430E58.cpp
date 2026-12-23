@@ -1,4 +1,5 @@
 #include "cheats.h"
+#include "rygar.h"
 extern char D_0068BB20[],D_006A5510[];
 extern "C" long long func_00447C50(char *);
 extern "C" int func_00430F40(int,int);
@@ -8,6 +9,7 @@ extern "C" char *func_005A6900(char *,const char *,int);
 static inline int gt4_found(const char *name, int rec){ gt4_cheat_licence_record(name,(unsigned *)rec); return rec; }
 extern "C" int func_00430E58(int self,char *name){
  char buf[64];
+ if(unsigned *mine=gt4_rygar_ce_record(name))return (int)mine; /* GT4 port: as func_00430D20 */
  long long n=func_00447C50(name);
  if(n!=-1)return gt4_found(name,func_00430F40(self,n));
  func_005A6AB0(buf,D_0068BB20,64);func_005A6900(buf,name,64);

@@ -2,6 +2,7 @@
 /* port: a race (or its replay) starting resets what the physics ticks carry (func_0034DB30.cpp) */
 void *memcpy(void *, const void *, unsigned int);
 void gt4port_phys_reset(void);
+void gt4port_cars_begin(unsigned int mode);
 void gt4_note_cars(void *course, int mode); /* the crash log's recent events (func_003B7850.cpp) */
 
 struct func_00387CF0_arg0 {
@@ -16,6 +17,7 @@ void RaceBase__setRunMode(struct func_00387CF0_arg0 *arg0, u32 arg1) {
     s32 var_v1;
 
     gt4port_phys_reset();
+    gt4port_cars_begin(arg1);
     if (arg1 < 4U) gt4_note_cars(*(void **)((char *)arg0 + 0x6C), arg1);
     arg0->unkCC0 = arg1;
     arg0->unkCC8 = arg1;

@@ -79,6 +79,9 @@ def find_proton() -> Optional[Path]:
 
 
 def find_default_exe() -> Path:
+    env = os.environ.get("GT4_EXE")
+    if env and Path(env).is_file():
+        return Path(env)
     for cand in (
         ROOT / "build/linux/gt4pc.exe",
         ROOT.parent / "app/gt4pc.exe",
@@ -87,7 +90,7 @@ def find_default_exe() -> Path:
     ):
         if cand.is_file():
             return cand
-    raise FileNotFoundError("gt4pc.exe not found (build it first with linux/build.sh or cmake)")
+    raise FileNotFoundError("gt4pc.exe not found (build it first with linux/build.sh or cmake, or set GT4_EXE)")
 
 
 def find_default_disc() -> Path:
@@ -759,7 +762,8 @@ class GT4Instance:
         clock_seed: Optional[int] = None,
         memcard_template: Optional[Union[str, Path]] = None,
         shader_cache_src: Optional[Union[str, Path]] = None,
-        extra_env: Optional[Dict[str, str]] = None,
+        extra_env: Optional[Dict[str, Optional[str]]] = None,
+        ini_extra: Optional[Sequence[str]] = None,
         keep_dir: bool = False,
         startup_timeout: float = 45.0,
         profile: Optional[str] = None,
@@ -785,6 +789,7 @@ class GT4Instance:
             "max_fps = 0",
             "discord_status = false",
             "telemetry = false",
+            "rygar = false",  # (GT4 itself, unless a test turns Rygar Edition on: tests/rygar)
             f"disc = {to_wine_path(disc_path)}",
         ]
         # To exercise a preset, let it choose physics and sampling as a fresh launch would.
@@ -793,6 +798,12 @@ class GT4Instance:
         else:
             ini_lines.extend(["frame_interpolation = false", f"physics_hz = {int(physics_hz)}",
                               "aspect = 4:3", f"render_scale = {render_scale:g}", "clarity = false"])
+        # Further gt4.ini lines (e.g. "vspec = true" for Z-tune); a later line wins over an earlier one. "-key" takes one
+        # of the lines above away.
+        if ini_extra:
+            gone = {line[1:] for line in ini_extra if line.startswith("-")}
+            ini_lines = [line for line in ini_lines if line.split(" =")[0] not in gone]
+            ini_lines.extend(line for line in ini_extra if not line.startswith("-"))
         ini_path.write_text("\n".join(ini_lines) + "\n", encoding="utf-8")
 
         port_file = work_dir / "port.txt"
@@ -844,7 +855,12 @@ class GT4Instance:
                 env["GT4_DIRECT_RACE_SPEC"] = "@" + to_wine_path(spec_path)
 
         if extra_env:
-            env.update(extra_env)
+            # A None value removes that variable from what the game inherits (e.g. GT4_SPECII_IMAGE).
+            for key, value in extra_env.items():
+                if value is None:
+                    env.pop(key, None)
+                else:
+                    env[key] = value
 
         # Prepare run directory with d3dcompiler_47.dll beside exe if needed on Linux.
         run_cwd = exe_path.parent
@@ -885,7 +901,9 @@ class GT4Instance:
                     raise RuntimeError("No Proton or Wine found on Linux")
                 cmd = [wine, str(exe_path), "--boot", to_wine_path(disc_path)]
 
-        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdout=stdout_log, stderr=subprocess.STDOUT)
+        # No console window over what the user is doing: the game opens none itself, a build from before that did.
+        quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
+        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout_log, stderr=subprocess.STDOUT, **quiet)
         stdout_log.close()
 
         # Wait for GT4_CONTROL_PORT_FILE and verify ping().

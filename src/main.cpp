@@ -2,6 +2,7 @@
 //   gt4pc                     window + calibration frame (until the GS back end draws the game)
 //   gt4pc --check-disc <iso>  verifies the disc image and unpacks CORE.GT4
 #if GT4_PGO_GEN
+#include <intrin.h>
 #include <pgobootrun.h> // (GT4_PGO=gen)
 #endif
 #include <algorithm>
@@ -52,7 +53,10 @@
 #include "hal/dmac.h"
 #include "hal/gs.h"
 #include "hal/mp3_music.h"
+#include "hal/data_patches.h"
+#include "hal/mod_events.h"
 #include "hal/music_pack.h"
+#include "hal/paints.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
 #include "hal/kernel.h"
@@ -278,6 +282,7 @@ void ExecWatchHit(CONTEXT* c, int slot)
 }
 DWORD WINAPI ExecWatchThread(LPVOID)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 exec watch");
     std::set<DWORD> armed, dataArmed;
     DWORD dataAddr = 0;
     // GT4_WATCH_VPTR=<vptr>:<delta>:<offset> (hex): once an object whose vtable pointer is <vptr>
@@ -575,6 +580,7 @@ void X87Step(CONTEXT* c)
 }
 DWORD WINAPI FpeFlusher(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 fpe");
     int done = 0, x87Done = 0;
     long lastTotal = 0;
     for (;;)
@@ -817,13 +823,27 @@ DWORD ProfCaller(const CONTEXT& c, DWORD eip)
     static const bool on = getenv("GT4_PROF_CALLER") != nullptr;
     // (GT4_PROF_CALLER=2: a sample in the EE's divide, root or out-of-line add and multiply, ee_float.c)
     static const bool ee = on && atoi(getenv("GT4_PROF_CALLER")) == 2;
+    // (GT4_PROF_RANGE=lo,hi or lo-hi in hex: that code instead, e.g. all of the runtime's memcpy objects, from the map: the 64-bit
+    // one copies in blocks placed apart from memcpy itself)
+    static DWORD lo = 0, hi = 0;
+    static const bool ranged = [] {
+        if (const char* e = getenv("GT4_PROF_RANGE"); e && strpbrk(e, ",-"))
+            lo = DWORD(strtoul(e, nullptr, 16)), hi = DWORD(strtoul(strpbrk(e, ",-") + 1, nullptr, 16));
+        return hi > lo;
+    }();
     const DWORD mc = ee ? DWORD(uintptr_t(&gt4_ee_add)) : DWORD(uintptr_t(&memcpy));
-    if (!on || eip < mc || eip >= mc + (ee ? 0x1000 : 0x400))
+    if (!on || (ranged ? eip < lo || eip >= hi : eip < mc || eip >= mc + (ee ? 0x1000 : 0x400)))
         return eip;
+#ifdef _WIN64
+    const uint64_t* sp = reinterpret_cast<const uint64_t*>(uintptr_t(c.Rsp));
+#else
     const DWORD* sp = reinterpret_cast<const DWORD*>(uintptr_t(c.Esp));
-    for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, 4); j++)
+#endif
+    for (int j = 0; j < 24 && !IsBadReadPtr(sp + j, sizeof *sp); j++)
     {
-        const DWORD r = sp[j];
+        if (uint64_t(sp[j]) >> 32 != 0)
+            continue;
+        const DWORD r = DWORD(sp[j]);
         if (r < 0x60001005 || r >= 0x64000000 || IsBadReadPtr(reinterpret_cast<const void*>(uintptr_t(r - 6)), 6))
             continue;
         const uint8_t* b = reinterpret_cast<const uint8_t*>(uintptr_t(r));
@@ -922,8 +942,49 @@ void ProfDump()
         Log("prof: %6lu %s%08lX t%lu", g_prof[b].n, (g_prof[b].eip & 0x80000000u) ? "w " : "  ", g_prof[b].eip & 0x7FFFFFFFu, g_prof[b].tid);
     }
 }
+// GT4_THREAD_LIST=t (diagnostics): at t seconds, every thread of the process with its name, where it
+// started (module and offset) and the CPU time it used, in gt4.log. Finds threads that the system or
+// a library made, which carry no name of ours.
+void ThreadListLater(double at)
+{
+    std::thread([at] {
+        Sleep(DWORD(at * 1000));
+        using Query = LONG(WINAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+        static const auto query = reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+        const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        THREADENTRY32 te{ sizeof te };
+        for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+        {
+            if (te.th32OwnerProcessID != GetCurrentProcessId())
+                continue;
+            const HANDLE h = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+            if (!h)
+                continue;
+            void* start = nullptr;
+            if (query)
+                query(h, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof start, nullptr);
+            HMODULE mod = nullptr;
+            wchar_t path[MAX_PATH] = L"?";
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(start), &mod))
+                GetModuleFileNameW(mod, path, MAX_PATH);
+            PWSTR name = nullptr;
+            GetThreadDescription(h, &name);
+            FILETIME c, e, k, u;
+            GetThreadTimes(h, &c, &e, &k, &u);
+            const auto ms = [](FILETIME f) { return double(uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 1e4; };
+            const wchar_t* file = wcsrchr(path, L'\\');
+            Log("threads: %lu \"%ls\" start %ls+0x%llX, user %.0f ms, kernel %.0f ms", te.th32ThreadID, name ? name : L"", file ? file + 1 : path,
+                (unsigned long long)(uintptr_t(start) - uintptr_t(mod)), ms(u), ms(k));
+            if (name)
+                LocalFree(name);
+            CloseHandle(h);
+        }
+        CloseHandle(snap);
+    }).detach();
+}
 DWORD WINAPI X87Sampler(void*)
 {
+    SetThreadDescription(GetCurrentThread(), L"gt4 x87");
     int best[256] = {};
     const char* profEnv = getenv("GT4_PROF");
     const double profAt = profEnv ? atof(profEnv) : -1;
@@ -1468,8 +1529,48 @@ void AbortHandler(int)
 }
 
 extern "C" int gt4_vuf_selftest();
+// The C runtime's memcpy copies with 256-bit AVX moves once the processor has AVX (its __isa_available). AMD's
+// family 15h (FX, Bulldozer to Excavator) splits those stores in two and runs them far slower than 128-bit ones: in
+// races there they were a quarter to two fifths of the DMA, GS and GS back threads. Those processors are told SSE
+// 4.2, which takes memcpy's 128-bit path. GT4_MEMCPY=avx keeps the runtime's choice, =sse takes SSE on any processor.
+#if GT4_MACOS
+static void MemcpyForProcessor() {} // (the system's memcpy chooses for itself)
+#else
+extern "C" int __isa_available;
+static void MemcpyForProcessor()
+{
+    int r[4];
+    __cpuid(r, 0);
+    const bool amd = r[1] == 0x68747541 && r[3] == 0x69746E65 && r[2] == 0x444D4163; // AuthenticAMD
+    __cpuid(r, 1);
+    const unsigned base = unsigned(r[0]) >> 8 & 15, family = base == 15 ? base + (unsigned(r[0]) >> 20 & 255) : base;
+    wchar_t e[8] = {};
+    GetEnvironmentVariableW(L"GT4_MEMCPY", e, 8);
+    const bool sse = wcscmp(e, L"sse") == 0 || (wcscmp(e, L"avx") != 0 && amd && family == 0x15);
+    if (sse && __isa_available > 2) // (2: __ISA_AVAILABLE_SSE42)
+    {
+        Log("memcpy: 128-bit copies (%s)", e[0] ? "GT4_MEMCPY" : "AMD family 15h: its 256-bit stores are slow");
+        __isa_available = 2;
+    }
+}
+#endif
+
+// The game is a windowed program (CMakeLists.txt), so that no console window opens with it. Started from a terminal, with
+// its output not sent anywhere, it has to ask for that terminal itself.
+static void PrintToTerminal()
+{
+#if !GT4_MACOS
+    if (GetStdHandle(STD_OUTPUT_HANDLE) || GetStdHandle(STD_ERROR_HANDLE) || !AttachConsole(ATTACH_PARENT_PROCESS))
+        return;
+    FILE* f = nullptr;
+    freopen_s(&f, "CONOUT$", "w", stdout);
+    freopen_s(&f, "CONOUT$", "w", stderr);
+#endif
+}
+
 int wmain(int argc, wchar_t** argv)
 {
+    PrintToTerminal();
     signal(SIGABRT, AbortHandler);
     // The game's threads, the device threads and the renderer hand work to one another many times a
     // frame; on a busy machine each hand-over would wait behind other programs for a time slice (the
@@ -1492,6 +1593,7 @@ int wmain(int argc, wchar_t** argv)
         LogFlush(); // why it couldn't start, if it couldn't
         return rc;
     }
+    MemcpyForProcessor();
     if (!hal::GuestMemoryMapped())
     {
         Log("FATAL: the game's memory was changed while it started. Antivirus or overlay programs can cause this. Send a report from the Report tab.");
@@ -1500,6 +1602,10 @@ int wmain(int argc, wchar_t** argv)
     }
     WatchStart();
     ExecWatchStart();
+#if !GT4_MACOS
+    if (const char* t = getenv("GT4_THREAD_LIST"))
+        ThreadListLater(atof(t));
+#endif
 #ifdef GT4PC_VERSION
     Log("gt4pc %s", GT4PC_VERSION);
 #endif
@@ -1525,6 +1631,23 @@ int wmain(int argc, wchar_t** argv)
         const char* e = getenv("GT4_MODS_DIR"); // test runs: another folder of mods
         hal::DiscModsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "mods");
     }
+    { // Spec II's own image, the user's (docs/SPECII-ASSETS.md); test runs: GT4_SPECII_IMAGE
+        const char* e = getenv("GT4_SPECII_IMAGE");
+        const std::string& set = GetSettings().specIIImage;
+        if (!GetSettings().specIISounds && !getenv("GT4_SPECII_SOUNDS"))
+            SetEnvironmentVariableA("GT4_SPECII_SOUNDS", "0"); // read by vspec.cpp
+        if (!GetSettings().specIIEventChanges && !getenv("GT4_SPECII_EVENT_CHANGES"))
+            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0");
+        if (e && *e)
+            hal::SpecIIImage(std::filesystem::path(e));
+        else if (!set.empty())
+        {
+            const int n = MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), nullptr, 0);
+            std::wstring wide(size_t(n), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, set.c_str(), int(set.size()), wide.data(), n);
+            hal::SpecIIImage(std::filesystem::path(wide));
+        }
+    }
 #endif
     {
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs
@@ -1534,6 +1657,16 @@ int wmain(int argc, wchar_t** argv)
     {
         const char* e = getenv("GT4_MP3_DIR"); // test runs: another folder of your own songs
         hal::Mp3Start(e && *e ? std::filesystem::path(e) : ExeDir() / "mp3");
+    }
+#endif
+#ifndef GT4_SPECII // GT4's own tables and scripts
+    {
+        const char* e = getenv("GT4_EVENTS_DIR"); // test runs: another folder of mod events
+        hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
+        e = getenv("GT4_PATCHES_DIR"); // and of data patches
+        hal::DataPatchesFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "patches");
+        e = getenv("GT4_PAINTS_DIR"); // and of paint colours
+        hal::PaintsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "paints");
     }
 #endif
     if (const char* e = getenv("GT4_RENDER_SCALE")) // test runs: a scale without editing gt4.ini
