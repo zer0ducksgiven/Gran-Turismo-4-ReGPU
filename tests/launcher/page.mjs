@@ -32,13 +32,17 @@ await mkdir(base, { recursive: true })
 const home = await mkdtemp(path.join(base, "gt4-page-"))
 const port = 20000 + process.pid % 20000
 const [cmd, ...first] = chrome.split(" ")
-const browser = spawn(cmd, [...first, "--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${home}`, `--remote-debugging-port=${port}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore", detached: true })
+const browser = spawn(cmd, [...first, "--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${home}`, `--remote-debugging-port=${port}`, "--window-size=1280,900", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true })
+let said = ""
+browser.stderr.on("data", (d) => { said = (said + d).slice(-3000) })
 
 let bad = 0, checks = 0
 const same = (got, want, what) => { checks++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`${what}: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`) } }
 try {
   let target
-  for (let i = 0; !target && i < 100; i++) { await new Promise((ok) => setTimeout(ok, 100)); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page") } catch { } }
+  for (let i = 0; !target && i < 600; i++) // (its first start on a computer can take long)
+  { await new Promise((ok) => setTimeout(ok, 100)); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page") } catch { } }
+  if (!target) throw new Error("Chrome did not start:\n" + said)
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((ok) => ws.onopen = ok)
   let id = 0; const waits = new Map(), errors = []
