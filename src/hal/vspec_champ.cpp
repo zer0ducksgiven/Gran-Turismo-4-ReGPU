@@ -35,6 +35,7 @@
 #include <windows.h>
 
 #include "hal/cheats.h"
+#include "hal/course_photos.h"
 #include "hal/memory.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
@@ -346,6 +347,8 @@ constexpr int kLapChoices[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 3
 int g_theme = 1, g_rounds = 5;
 int g_round[kMostRounds] = {}; // 0: drawn at the start, else 1 + the course's place in Courses()
 int g_era = 0, g_maker = -1, g_country = 0, g_power = 0, g_drive = 0, g_asp = 0, g_laps = 3, g_level = 5, g_grid = 0;
+std::string g_mapUp; // the Custom Events page: the map it shows
+int g_photoSide = 0; // the Custom Events page: which of its two pictures has the photo up
 int g_type = 0, g_format = 0, g_slot = 0; // g_format: 0 a championship, 1 a series of single events
 std::string g_car;
 int g_carPower = 0, g_carWeight = 0;
@@ -1383,6 +1386,25 @@ const char* hal::ChampCommand(const char* what)
         }
         text.clear();
     }
+    else if (w == "photo" || !w.compare(0, 6, "photo|")) // the Custom Events page's photo: new page; the course's, "" when it is up
+    {
+        static std::string up;
+        if (w == "photo")
+            up.clear(), g_mapUp.clear(), g_photoSide = 0, text.clear();
+        else if (text = hal::CoursePhotoPath(w.substr(6)); text == up)
+            text.clear();
+        else if (!text.empty())
+            up = text, g_photoSide ^= 1;
+    }
+    else if (!w.compare(0, 4, "map|")) // and the course's map, "" when it is up
+    {
+        if (text = hal::CourseMapPath(w.substr(4)); text == g_mapUp)
+            text.clear();
+        else if (!text.empty())
+            g_mapUp = text;
+    }
+    else if (w == "photoside") // which of its two pictures that one goes in
+        text = std::to_string(g_photoSide);
     else if (w == "slotsync") // the Seasons page opens: the season in use written out, so its card is up to date
         SaveChoices(), text = std::to_string(g_slot + 1);
     else if (!w.compare(0, 5, "slot|")) // slot|N|field: a line of a card on the Seasons page

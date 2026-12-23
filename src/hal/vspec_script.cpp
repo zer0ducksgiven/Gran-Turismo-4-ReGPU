@@ -15,6 +15,7 @@
 #include <tuple>
 #include <vector>
 
+#include "hal/course_photos.h"
 #include "hal/disc_volume.h"
 #include "hal/menu_text.h"
 #include "hal/mod_car4.h"
@@ -1764,7 +1765,75 @@ bool ChampEventsTitle(std::string& d)
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
         return false;
     return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
-        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") { FG1::flyer.visible = 0; })");
+        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
+            FG1::flyer.visible = 0;
+            main::menu::MUtility::GetFormatString("@synth", "cb:photo");
+        })") && Find(d, "onFocusEnter", "event_spec|stage", f) && InsertText(d, "onFocusEnter", "event_spec|stage", 0, { { "context", 0 }, { "event", 1 } }, R"(
+        if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
+            if (event.widget != nil) {
+                if (event.widget.defined("racecode")) {
+                    course = main::menu::MRaceData(event.widget["racecode"]).course_code;
+                    path = main::menu::MUtility::GetFormatString("@synth", "cb:map|" + course);
+                    if (path != "") {
+                        face = EventCourseRoot::FG1::map;
+                        face.from_disk = 1;
+                        face.setImagePath(path);
+                        face.doInitialize(context);
+                        face.x = 16.0;
+                        face.y = 84.0;
+                        face.w = 138.0;
+                        face.h = 135.0;
+                        face.visible = 1;
+                        EventCourseRoot::FG1::mapshade.visible = 1;
+                    }
+                    path = main::menu::MUtility::GetFormatString("@synth", "cb:photo|" + course);
+                    if (path != "") {
+                        top = EventCourseRoot::BG::photo1;
+                        under = EventCourseRoot::BG::photo0;
+                        EventCourseRoot::BG::headshade.visible = 1;
+                        out = 0;
+                        face = top;
+                        if (main::menu::MUtility::GetFormatString("@synth", "cb:photoside") == "0") { out = 1; face = under; }
+                        face.from_disk = 1;
+                        face.setImagePath(path);
+                        face.doInitialize(context);
+                        face.x = 0.0;
+                        face.y = 0.0;
+                        face.w = 640.0;
+                        face.h = 448.0;
+                        face.visible = 1;
+                        top.actor = main::menu::MFadeActor(top, 1.0);
+                        top.actor.repeat = 0;
+                        top.actor.period = 0.35;
+                        top.actor.over = 0.0;
+                        top.actor.out = out;
+                    }
+                }
+            }
+        })");
+}
+// its photos of the courses: two, one over the other, between GT4's flag and the shade at the foot
+bool ChampPhotosLayout(std::string& t)
+{
+    namespace m = menu_text;
+    size_t at = t.find("name string {\"EventCourseRoot\"}");
+    if (at == std::string::npos || (at = t.find("name string {\"BG\"}", at)) == std::string::npos)
+        return false;
+    const size_t count = t.find("children [3]", at), shade = t.find("name string {\"shadow\"}", at);
+    if (count == std::string::npos || shade == std::string::npos || count > shade)
+        return false;
+    const size_t node = t.rfind("ColorFace", shade);
+    if (node == std::string::npos || node < count)
+        return false;
+    std::string two;
+    for (const char* name : { "photo0", "photo1" })
+        two += m::Node("ImageFace", m::Name(name) + m::Rect(0, 0, 640, 448) + " visible digit {0}\n cache digit {0}\n");
+    two += m::ColorFace("headshade", m::Rect(0, 0, 640, 78) + " visible digit {0}\n", { "0 0 0 130", "0 0 0 130", "0 0 0 40", "0 0 0 40" }); // (the page's title is white)
+    t.insert(node, two);
+    t.replace(count, 12, "children [6]");
+    // the course's map (the disc's own, piece/crs_map), top left
+    return AddChild(t, { "EventCourseRoot", "FG1" }, m::ColorFace("mapshade", m::Rect(0, 78, 230, 150) + " visible digit {0}\n", { "0 0 0 180", "0 0 0 0", "0 0 0 0", "0 0 0 180" })) &&
+        AddChild(t, { "EventCourseRoot", "FG1" }, m::Node("ImageFace", m::Name("map") + m::Rect(16, 84, 138, 135) + " visible digit {0}\n cache digit {0}\n"));
 }
 // The Championship Builder's prize car, given on GT4's own prize page (PresentRoot). Back from the season's last race, the GT
 // Mode project's onLoad lists the prizes won (present_list); a won season adds -1. PresentRoot::play shows -1 itself through
@@ -5651,6 +5720,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Parts fit at once: no timer bar", InstantParts, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "Parts fitted when bought, without asking", InstantFit, "instant_parts" },
     { "projects/gtmode/gtmode.adc", "The AWD conversion's name when it is bought", AwdTitle, "awd" },
+    { "projects/gtmode/gtmode.mproject", "Championship Builder, the courses' photos", ChampPhotosLayout, "champ" },
     { "projects/gtmode/gtmode.adc", "Championship Builder, single events page", ChampEventsTitle, "champ" },
     { "projects/quick-event/quick-event.mproject", "Driver XP on the Result page, its card", XpResultLayout, "synth" },
     { "projects/quick-event/quick-event.adc", "Driver XP on the Result page", XpResultEvent, "synth" },
@@ -5682,6 +5752,9 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     if (!VspecOn())
         return {};
     std::vector<VspecVolumeFile> files;
+    if (VspecFeature("champ"))
+        for (const CoursePhoto& p : CoursePhotos())
+            files.push_back({ p.path.c_str(), p.bytes });
     std::vector<Picture> showroom = Unpack(read(kShowroomPack));
     const auto put = [](std::vector<Picture>& pack, const Picture& p) {
         const auto at = std::lower_bound(pack.begin(), pack.end(), p.name, [](const Picture& a, const std::string& b) { return a.name < b; });

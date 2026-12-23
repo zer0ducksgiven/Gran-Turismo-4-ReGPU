@@ -60,6 +60,7 @@ Source: "{#Payload}\gt4pc-x86.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\openxr_loader32.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\openxr_loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#Payload}\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion recursesubdirs
+Source: "{#Payload}\courses\*"; DestDir: "{app}\courses"; Flags: ignoreversion
 Source: "{#Payload}\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion recursesubdirs
 Source: "{#Payload}\docs\*"; DestDir: "{app}"; Flags: ignoreversion
 

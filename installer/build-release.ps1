@@ -32,7 +32,7 @@ $xr64 = Join-Path $root "third_party\openxr\bin64\openxr_loader.dll"
 $payload = Join-Path $PSScriptRoot "payload"
 $dist = Join-Path $PSScriptRoot "dist"
 Remove-Item -Recurse -Force $payload -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$payload\fonts", "$payload\docs", $dist | Out-Null
+New-Item -ItemType Directory -Force "$payload\fonts", "$payload\courses", "$payload\docs", $dist | Out-Null
 
 Copy-Item $exe $payload
 Copy-Item $Exe32 "$payload\gt4pc-x86.exe"
@@ -40,6 +40,7 @@ Copy-Item "$root\third_party\openxr\bin\openxr_loader.dll" "$payload\openxr_load
 if (Test-Path $xr64) { Copy-Item $xr64 "$payload\openxr_loader.dll" } # the 64-bit game's (src/host/xr.cpp)
 else { Write-Warning "No 64-bit OpenXR loader (third_party\openxr\bin64): VR runs will start the 32-bit game." }
 Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
+Copy-Item "$root\assets\courses\*.png" "$payload\courses" # the Championship Builder's photos of the courses
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\cameras.ini.example", "$root\docs\MODS.md", "$root\event.ini.example", "$root\patch.ini.example", "$root\paint.ini.example" "$payload\docs"
 Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 style camera (MIT: the notice goes along)
 Copy-Item "$root\src\hal\gt4r\LICENSE" "$payload\docs\LICENSE-gt4-revisited.txt" # mods that add cars (MIT: the notice goes along)
@@ -77,6 +78,7 @@ try {
     & $add "$payload\openxr_loader32.dll" "openxr_loader32.dll"
     if (Test-Path "$payload\openxr_loader.dll") { & $add "$payload\openxr_loader.dll" "openxr_loader.dll" }
     Get-ChildItem "$payload\fonts" -File | ForEach-Object { & $add $_.FullName "fonts/$($_.Name)" }
+    Get-ChildItem "$payload\courses" -File | ForEach-Object { & $add $_.FullName "courses/$($_.Name)" }
     Get-ChildItem "$payload\docs" -File | ForEach-Object { & $add $_.FullName $_.Name }
     foreach ($rel in $own) {
         $file = Join-Path "$payload\launcher" $rel
