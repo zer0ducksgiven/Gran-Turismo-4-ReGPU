@@ -108,7 +108,7 @@ std::atomic<bool> g_raceMenuOver{};   // ...and the pointer is over one of its b
 std::atomic<bool> g_mouseMode{}; // the mouse drives the menus (from a confirming click until a key or pad button)
 // Switching to the mouse takes a click: a move while the controller or keyboard drives the menus only
 // shows a toast asking for one (PresenterMouseToast), and that click presses nothing itself. The toast waits
-// for half a second of steady movement (ToastMove), so a bump or a trip to a second screen asks nothing.
+// for 0.4 s of steady movement (ToastMove), so a bump or a trip to a second screen asks nothing.
 std::atomic<bool> g_swallowLeft{};      // the confirming click's left button, kept from the game until released
 std::atomic<uint64_t> g_toastUntil{};   // the toast shows until then (GetTickCount64)
 std::atomic<bool> g_toastRestart{};     // the controller took over: the movement counts from nothing again
@@ -116,7 +116,7 @@ struct { bool on, leaveAsked; uint32_t xy; uint64_t since, last; int path; } g_s
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
 
 // The mouse moved to xy while the controller or keyboard drives the menus: the toast shows once it has kept
-// moving for half a second (pauses under 0.2 s allowed) over 60 pixels or more.
+// moving for 0.4 s (pauses under 0.2 s allowed) over 60 pixels or more.
 void ToastMove(HWND hwnd, uint32_t xy)
 {
     static const bool hiddenRun = getenv("GT4_HIDDEN") != nullptr; // never in front, never under the real mouse
@@ -143,7 +143,7 @@ void ToastMove(HWND hwnd, uint32_t xy)
         TRACKMOUSEEVENT t{ sizeof t, TME_LEAVE, hwnd, 0 };
         s.leaveAsked = TrackMouseEvent(&t) != 0;
     }
-    if (now - s.since >= 500 && s.path >= 60)
+    if (now - s.since >= 400 && s.path >= 60)
         g_toastUntil = now + 2500;
 }
 
