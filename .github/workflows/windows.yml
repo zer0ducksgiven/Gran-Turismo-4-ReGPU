@@ -1,0 +1,26 @@
+name: Windows
+# What of the daily tools can be tested on Windows without the disc and the pinned LLVM: tools/dev itself (test games'
+# lifetimes and places, the build's steps, cmd's wrapper) and the unit tests, with the clang this machine has.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Packages
+        run: python -m pip install -q -r tools/requirements.txt
+      - name: tools\dev and the unit tests (tools\dev test)
+        shell: cmd
+        run: tools\dev test

@@ -1,0 +1,19 @@
+# What ripgrep, fd and the editors' and agents' searches leave out: files a tool writes and nobody edits, whose lines
+# drown every other result. git has them all the same, `git grep` finds them, and so does rg -u (or --no-ignore).
+# tools/dev fn NAME says where a function is used, these files included.
+
+# the game's MIPS code as C (tools/gen_recomp.py) and the VU1 programs as C++ (tools/vu1_translate.py)
+/src/game/runtime/recomp_gen*.c
+/src/hal/vu1_gen.cpp
+/src/hal/vu1_fast.cpp
+/src/hal/vu0_gen.cpp
+# pictures and tables as C arrays
+/src/hal/parts_sheet.h
+/src/hal/ztune_logo.h
+/src/hal/map_models.h
+/src/hal/rygar/icons.h
+/src/hal/rygar/light_data.h
+/src/hal/rygar/circuit_gates.h
+# reports
+/docs/reports/*.html
+/docs/audit/*.json
