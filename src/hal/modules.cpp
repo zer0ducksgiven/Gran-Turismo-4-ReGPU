@@ -124,6 +124,14 @@ Live& Rygar()
                     text = at->second;
             live.options[i] = Number(o, text);
         }
+        if (live.on) // the reports server labels a report by this line (server/reports)
+        {
+            std::string without;
+            for (size_t i = 0; i < std::size(hal::rygar::kFeatures); i++)
+                if (!live.atStart[i])
+                    without += (without.empty() ? ", without " : ", ") + std::string(hal::rygar::kFeatures[i].key);
+            Log("rygar: Rygar Edition is on%s", without.c_str());
+        }
         return true;
     }();
     (void)read;
