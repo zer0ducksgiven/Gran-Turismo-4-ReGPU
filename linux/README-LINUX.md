@@ -42,8 +42,7 @@ stays off and the race HUD's numbers are missing: `d3dcompiler_47.dll` isn't bes
 
 `launcher/GT4Launcher` is the Windows launcher built for Linux: the same pages and code. It runs natively
 and starts the game through Proton, as `play.sh` does (`PROTON`, `GT4_COMPATDATA` and `GT4_LINUX_HOME` work
-the same). Not on Linux: HDR output, ray-traced car shadows, VR, triple screens, Spec II and the 32-bit
-game. Updating from the launcher isn't there yet: unpack the new release over this folder (your `gt4.ini`,
+the same). Not on Linux: HDR output, ray-traced car shadows, VR and triple screens. Updating from the launcher isn't there yet: unpack the new release over this folder (your `gt4.ini`,
 cards and mods are kept).
 
 The launcher starts the game it finds as `../gt4pc.exe` (or the first `gt4pc.exe` going up from its folder), and

@@ -4,6 +4,7 @@
  * sentinel 0x157529FF. The index of the first entry whose flag is zero goes to +0x4A0. The list comes from *(other + 0x6C)->list, sorted
  * first by RaceEntryBase::sortByRank. What the tables are used for is unknown (probably a results display). */
 #include "grid_ext.h"
+#include "rygar.h"
 struct N{char pad[0x10];N*next;int flag;char*data;char pad1c[4];char object[1];};
 struct L{int count;char pad[0x10];N*head;};
 struct O{char pad[0x60];L*list;};
@@ -11,6 +12,8 @@ extern "C" void RaceEntryBase__sortByRank(L*);
 extern "C" char *func_00445450(char*);
 extern "C" void func_005A609C(char*,char*);
 extern "C" void func_00445AE8(char*,char*);
+/* GT4 port: Rygar Edition: a car disqualified is over without a time of its own (0): it shows none, like the cars still driving */
+static inline int over(char*entrant){return *(unsigned char*)(entrant+0x5b6)&&!(*(int*)(entrant+0x718)==0&&gt4_rygar_out(*(void**)(entrant+4))>=0);}
 extern "C" void func_00114390(char*self,char*other){
  O*owner=*(O**)(other+0x6c);
  RaceEntryBase__sortByRank(owner->list);
@@ -24,7 +27,7 @@ extern "C" void func_00114390(char*self,char*other){
  int sentinel=0x157529ff;
  do{
   gt4_grid_note(index,(char*)node+0x20); /* GT4 port: every car, for the entry list (src/game/runtime/grid_list.c) */
-  {char*ed=node->data;gt4_grid_note_time(index,*(unsigned char*)(ed+0x5b6)?*(int*)(ed+0x718):0x157529ff);}
+  {char*ed=node->data;gt4_grid_note_time(index,over(ed)?*(int*)(ed+0x718):0x157529ff);}
   int row=gt4_grid_row(index,player);
   if(row>=0){
   int*valueSlot=(int*)(self+0x454)+row;char*recordSlot=self+0x304+row*0x10;char*nameSlot=self+4+row*0x80;
@@ -32,7 +35,7 @@ extern "C" void func_00114390(char*self,char*other){
   func_005A609C(nameSlot,func_00445450(entryObject));
   func_00445AE8(entryObject,recordSlot);
   char*entryData=node->data;
-  if(*(unsigned char*)(entryData+0x5b6))*valueSlot=*(int*)(entryData+0x718);else *valueSlot=sentinel;
+  if(over(entryData))*valueSlot=*(int*)(entryData+0x718);else *valueSlot=sentinel;
   }
   if(!node->flag)*(int*)(self+0x4a0)=index;
   ++index;node=node->next;

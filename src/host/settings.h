@@ -3,6 +3,7 @@
 // Unknown keys are logged and ignored; a missing file means defaults.
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -130,6 +131,11 @@ struct Settings
     bool vspec = false;
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
+    // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
+    // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
+    bool rygar = false;
+    std::string rygarOff;
+    std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
     bool randomPrizes = false, randomTracks = false;
@@ -176,6 +182,8 @@ struct Settings
     // a DualSense's adaptive triggers in races: the brake's resistance and ABS, the throttle's wheelspin
     // (src/hal/iop_pad.cpp); GT4's own Vibration option turns them off too
     bool triggerEffects = true;
+    // controller_background: the controller works while another window has focus (never the keyboard and mouse)
+    bool controllerBackground = true;
     // stick_deadzone_left / _right = auto | 0..50: a controller stick's round deadzone, % of its travel. auto (-1):
     // the controller's usual one (src/hal/iop_pad.cpp, StickDeadzone)
     float stickDeadzoneLeft = -1.0f, stickDeadzoneRight = -1.0f;
@@ -271,6 +279,7 @@ Settings& GetSettings();
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
 Settings ReadMemorySettings(const std::filesystem::path& ini);
 void LoadSettings(const std::filesystem::path& ini);
+const std::filesystem::path& SettingsPath(); // that gt4.ini
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
 bool SaveTripleSettings(); // the triple screen layout keys (its in-game page)

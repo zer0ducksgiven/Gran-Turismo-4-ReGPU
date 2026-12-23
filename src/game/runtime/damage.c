@@ -5,7 +5,8 @@ extern int gt4_damage_host(void); /* src/hal/game.cpp: GT4_DAMAGE / GT4_DAMAGE_L
 extern void gt4_dbg(const char *, ...);
 extern int gt4_damage_param_host(int which);
 extern void gt4_impact_fx(float amount); /* src/hal/chase_camera.cpp + iop_pad.cpp */
-extern void func_003C24A8(void *mgr, float *pos, float *vel, float *color, int count); /* ParticleManager: SparkParticle */
+extern void func_003C24A8(void *mgr, float *pos, float *vel, float *ground, int count); /* ParticleManager: SparkParticle; ground = the plane they bounce on, a b c d */
+extern void func_00395930(void *course, float *pos, int *id, int *kind, float *plane); /* the road under a point; id < 0 = none */
 extern float func_0057D1F0(float);
 extern float func_0057D2B8(float);
 static void *g_particles;
@@ -253,10 +254,9 @@ void gt4_damage_set_particles(void *mgr)
 void gt4_damage_emit_fx(int car, char *item)
 {
     gt4_damage_car *c;
-    float a, s, co, h, lx, ly, wx, wy, wz, dx, dy, pos[3], vel[3];
-    static float color[4] = {1.0f, 0.85f, 0.4f, 1.0f};
-    char *obj;
-    int count;
+    float a, s, co, h, lx, ly, wx, wy, wz, dx, dy, pos[3], vel[3], ground[4];
+    char *obj, *course;
+    int count, id, kind;
     if (!gt4_damage_on() || car < 0 || car >= GT4_GRID_MAX)
         return;
     c = &g_car[car];
@@ -302,7 +302,18 @@ void gt4_damage_emit_fx(int car, char *item)
     count = a >= 0.15f ? 4 + (int)(a * 20.0f) : 3;
     if (count > 24)
         count = 24;
-    func_003C24A8(g_particles, pos, vel, color, count);
+    /* the road under the hit; off it, level ground at the car's height */
+    course = *(char **)(obj + 8);
+    id = *(int *)(obj + 0x5AC);
+    if (course)
+        func_00395930(course, pos, &id, &kind, ground);
+    if (!course || id < 0 || !(ground[1] > 0.3f)) {
+        ground[0] = 0.0f;
+        ground[1] = 1.0f;
+        ground[2] = 0.0f;
+        ground[3] = -(wz - 0.35f);
+    }
+    func_003C24A8(g_particles, pos, vel, ground, count);
 }
 
 float gt4_damage_friction(void)

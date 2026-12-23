@@ -73,13 +73,21 @@ def variant_ini(variant: str) -> List[str]:
 
 # --------------------------------------------------------------------------------------------- session
 
+# How many times real time the menus and the races run. The waits below are the game's time, not the clock's on the
+# wall: a slower computer, or another speed, only makes them longer or shorter to sit through.
+SPEED = float(os.environ.get("GT4_TEST_SPEED", "12"))
+
+
 class GTModeSession:
     """One running game, driven through GT Mode's menus."""
+
+    PACE = 3.0  # game seconds in a second of `settle`, `look` and `wait` (the speed they were written at)
 
     def __init__(self, inst: gt4_auto.GT4Instance, name: str, dwell: float = 2.5):
         self.inst = inst
         self.c = inst.client
         self.name = name
+        self.speed = SPEED
         # How long to look at a screen before acting on it, as a player would. Some crashes only come after
         # a screen has been up a moment (an event's info dialog crashed the automated game ~2 s in).
         self.dwell = dwell
@@ -93,7 +101,7 @@ class GTModeSession:
     def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, **kw: Any) -> "GTModeSession":
         inst = gt4_auto.GT4Instance.launch(
             hidden=True,
-            speed=3.0,            # menus and loading at 3x: a scenario takes minutes, not tens of them
+            speed=SPEED,          # a scenario takes a minute, not ten
             movie_cut=1.0,
             autodrive=True,       # GT4_AUTODRIVE: the B-spec driver drives the player's car in races
             clock_seed=4,
@@ -166,26 +174,36 @@ class GTModeSession:
             ui = self.ui()
             if pred(ui):
                 return ui
-            time.sleep(0.2)
+            time.sleep(0.05)
         raise AssertionError(f"timed out after {timeout:.0f}s waiting for {desc}; on page {self.page(ui)!r}, "
                              f"focus {self.focus(ui)!r}; steps: {self.steps[-5:]}")
 
     def wait_page(self, page: str, timeout: float = 30.0, focus: Optional[str] = None) -> Dict[str, Any]:
         desc = page + (f" with {focus} focused" if focus else "")
-        return self.wait_for(lambda ui: self.page(ui) == page and (focus is None or self.focus(ui) == focus),
-                             desc, timeout)
+        self.wait_for(lambda ui: self.page(ui) == page and (focus is None or self.focus(ui) == focus), desc, timeout)
+        self.wait(0.3)  # (a page takes no keys while it opens, and it may have opened only now)
+        return self.ui()
 
     # ----------------------------------------------------------------------------------------- acting
+
+    def wait(self, seconds: float) -> None:
+        """Lets the game's own clock run on by this much (times PACE; a test that has slowed the game down waits by the
+        speed it set)."""
+        now = self.c.status()
+        seconds *= min(self.PACE, now["speed"] or self.speed)
+        until, limit = now["game_seconds"] + seconds, time.monotonic() + max(10.0, seconds * 2)
+        while (left := until - self.c.status()["game_seconds"]) > 0 and time.monotonic() < limit:
+            time.sleep(min(max(left / self.speed, 0.005), 0.25))
 
     def press(self, button: str, settle: float = 0.5) -> None:
         self.alive()
         self.log(f"press {button}")
         self.c.tap(button, duration=0.08, wait=True)
-        time.sleep(settle)
+        self.wait(settle)
 
     def look(self, seconds: Optional[float] = None) -> None:
         """Stay on the screen a moment, as a player reading it would."""
-        time.sleep(self.dwell if seconds is None else seconds)
+        self.wait(self.dwell if seconds is None else seconds)
         self.alive()
 
     def move_focus_to(self, name: str, max_steps: int = 30) -> None:
@@ -256,7 +274,7 @@ class GTModeSession:
             elif f in CONFIRM_BUTTONS:
                 self.press("cross", settle=1.2)
             else:
-                time.sleep(0.4)
+                self.wait(0.4)
         ui = self.ui()
         raise AssertionError(f"never reached the GT Mode map (page {self.page(ui)}, focus {self.focus(ui)})")
 
@@ -394,7 +412,7 @@ class GTModeSession:
         self.wait_page("RaceEventRoot", focus="Start", timeout=60.0)
         self.look(1.0)
 
-    def run_race(self, fast: float = 8.0, timeout: float = 240.0, win: bool = False) -> Dict[str, Any]:
+    def run_race(self, fast: float = 16.0, timeout: float = 240.0, win: bool = False) -> Dict[str, Any]:
         """Start on the race menu, let the B-spec driver finish it (fast-forwarded), on to the prize screen.
         Returns the player's car's last telemetry, with `total_laps` and `pages` (the screens after the race).
 
@@ -422,14 +440,14 @@ class GTModeSession:
                 pages.append(page)
             if page == "PrizeRoot":
                 break
-            time.sleep(0.5)
+            time.sleep(0.1)
         else:
             self.screenshot("stuck_after_race")
             raise AssertionError(f"the race never reached the prize screen in {timeout:.0f}s: stuck on page "
                                  f"{pages[-1] if pages else '?'} (pages {pages}; player car {last_car})")
         if win:
             self.c.clear_inputs()
-        self.c.set_speed(3.0)
+        self.c.set_speed(self.speed)
         last_car["total_laps"] = total_laps
         last_car["pages"] = pages
         return last_car
@@ -463,7 +481,7 @@ class GTModeSession:
                 self.screenshot("after_prize_" + self.page(ui))
                 self.press("cross", settle=1.5)
             else:
-                time.sleep(0.4)
+                self.wait(0.4)
         self.look(1.0)
         self.move_focus_to("Exit")
         self.press("cross", settle=2.0)

@@ -200,10 +200,6 @@
         <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
         <button class="switch" id="oldRenderer" role="switch"></button>
       </div>
-      <div class="toggle-row" id="game32-row" hidden data-tip="A fallback: starts the 32-bit build of the game, the one releases up to 0.7.3 had, instead of the 64-bit one. Turn it on if the game won't start, crashes or freezes where it didn't before. Same settings, saves and mods; races a little slower. Takes effect the next time the game starts.">
-        <div><div class="toggle-title">32-bit game</div><div class="toggle-sub">Only if the 64-bit game has problems</div></div>
-        <button class="switch" id="game32" role="switch"></button>
-      </div>
       <div class="toggle-row" data-tip="Gran Turismo 7's tone mapping (Polyphony Digital, SIGGRAPH 2025) as the picture's last step: GT7's contrast curve, and highlights that roll off towards white instead of clipping or shifting in colour. GT4's picture is SDR, so on an SDR screen this is a subtle grade.">
         <div><div class="toggle-title">GT7 tone mapping</div><div class="toggle-sub">GT7's contrast and highlight roll-off</div></div>
         <button class="switch" id="tonemap" role="switch"></button>
@@ -508,6 +504,10 @@
           <div><div class="toggle-title">Trigger effects</div><div class="toggle-sub">A DualSense's brake and throttle, in races</div></div>
           <button class="switch" id="triggerEffects" role="switch"></button>
         </div>
+        <div class="toggle-row" data-tip="The controller keeps working while you use another window, and it keeps rumbling. The keyboard and mouse only work while the game's window is in front. Off: the controller does too.">
+          <div><div class="toggle-title">Controller in the background</div><div class="toggle-sub">Works while another window is in front</div></div>
+          <button class="switch" id="controllerBackground" role="switch"></button>
+        </div>
         <div class="toggle-row" data-tip="Switch off to use GT4's right-stick throttle and brake controls.">
           <div><div class="toggle-title">Look around</div><div class="toggle-sub">Use the right stick for the race camera</div></div>
           <button class="switch" id="lookCamera" role="switch"></button>
@@ -537,6 +537,9 @@
     <section class="panel">
       <div class="panel-head"><h2>Mods</h2><button class="ghost small" id="mods-guide" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md" data-tip="Opens the mod guide on GitHub: installing mods, making one, and packing it for others.">Mod guide</button><button class="primary small" id="mods-make" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md#making-a-mod" data-tip="Opens the guide on GitHub at making your own: getting the game's files, changing them, and packing a mod for others.">How to make mods</button></div>
       <p class="hint lead">Mods add cars, makers and rims (GT4 Revisited's mods work here), or change GT4's own files: cars, courses, sounds, menus. Your disc image is never touched. They work in GT4, not in Spec II.</p>
+      <div class="list-head">Built in</div>
+      <div class="list" id="built-in-list"></div>
+      <div class="list-head">Installed</div>
       <div class="list" id="mod-list"></div>
       <div class="warn-note" id="mods-loose" hidden></div>
       <div class="buttons-row">
@@ -668,7 +671,7 @@
       </label>
     </section>
 
-    <section class="panel win-only"><!-- the old Spec II build is Windows only -->
+    <section class="panel win-only" id="legacy-panel" hidden><!-- the old Spec II build (Windows only), where it is installed already -->
       <div class="panel-head"><h2>Legacy</h2></div>
       <div class="toggle-row" data-tip="Shows the Spec II tab again, for the old Spec II build (the fan mod of the GT4 Online beta, its own exe). It is no longer supported: Z-tune, on its own tab, replaces it.">
         <div><div class="toggle-title">Spec II tab</div><div class="toggle-sub">Legacy, no longer supported</div></div>
@@ -820,6 +823,15 @@
     </div>
   </div>
 
+  <div class="modal" id="module-modal" hidden>
+    <div class="dialog module-dialog" role="dialog" aria-labelledby="module-name">
+      <div class="panel-head"><h2 id="module-name"></h2><button class="switch" id="module-on" role="switch" aria-label="On"></button><button class="ghost small close" id="module-close" aria-label="Close">✕</button></div>
+      <div class="module-top"><label class="field"><span>Preset</span><select id="module-preset"></select></label><button class="ghost small" id="module-tips" data-tip="The one-time tips in the game&#39;s menus come once more.">Reset tips</button><button class="ghost small" id="module-defaults">Restore defaults</button></div>
+      <p class="hint" id="module-off">Switch it on to choose its features.</p>
+      <div class="module-rows" id="module-rows"></div>
+    </div>
+  </div>
+
   <div class="modal" id="card-modal" hidden>
     <div class="dialog card-dialog">
       <div class="panel-head"><h2 id="card-modal-title">Card</h2><span class="badge-on" id="card-modal-active" hidden>Playing</span>
@@ -899,7 +911,9 @@
   <script src="mark.js"></script>
   <script src="host.js"></script>
   <script src="evo_features.js"></script>
+  <script src="module_features.js"></script>
   <script src="app.js"></script>
+  <script src="modules.js"></script>
   <script src="triple.js"></script>
   <script src="wheelmap.js"></script>
 </body>

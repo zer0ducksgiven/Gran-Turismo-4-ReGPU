@@ -44,6 +44,7 @@
 #include "host/log.h"
 
 extern "C" int GT4_GAME_ABI gt4_grid_cars(void);
+extern "C" int GT4_GAME_ABI gt4_rygar_bonus(const char* race, int credits);
 
 extern "C" const char* GT4_GAME_ABI gt4_vspec_label_name(const char* label); // src/game/runtime/vspec_car.c
 extern "C" int GT4_GAME_ABI gt4_vspec_car_price(const char* label);
@@ -1207,6 +1208,7 @@ std::string Prize() // the page's line under the rows: the season's prizes, esti
         else
             km += typical * g_laps, drawn++;
     long cr = std::lround(SeasonPays(hal::PayRate(g_carPower, g_carWeight), km, g_rounds, g_level, g_format == 1) / 100.0) * 100;
+    cr = gt4_rygar_bonus((std::string(kPrefix) + "02x_0000").c_str(), int(std::min(cr, 200000000L)));
     if (drawn)
         cr = std::max(500L, std::lround(cr / 500.0) * 500); // (a rough figure: round it)
     return "Reward: " + Credits(cr) + (drawn ? " (est.)" : "");

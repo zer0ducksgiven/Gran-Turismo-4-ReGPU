@@ -455,10 +455,11 @@ DWORD WINAPI TimerThread(void*)
         // at a time. The clock ran on meanwhile, and the game's own DMA wait (120 VBLANK and DMA
         // wake-ups, src/game/runtime/gfx_dma.c) timed out mid-chain, again and again: the race load
         // stalled. On a PS2 the GS keeps up, so past GT4_CLOCK_HOLD_MS (250; 0: never) of such a
-        // wait the clock stands still. Shorter waits keep real time.
+        // wait the clock stands still. Shorter waits keep real time. (Of the clock's time: sped up 20 times,
+        // 250 real ms are 300 VBLANKs, past the game's timeout before the clock ever stood still.)
         if (holdMs > 0)
         {
-            const int64_t since = g_clockWaitSince.load(std::memory_order_acquire) + holdAfter;
+            const int64_t since = g_clockWaitSince.load(std::memory_order_acquire) + (speed > 1 ? int64_t(double(holdAfter) / speed) : holdAfter);
             const bool hold = g_clockWaits.load(std::memory_order_acquire) > 0 && now.QuadPart > since;
             if (hold)
                 held += now.QuadPart - std::max(lastNow, since);

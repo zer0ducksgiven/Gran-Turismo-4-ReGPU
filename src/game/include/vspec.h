@@ -51,7 +51,7 @@ void gt4_debug_game_tick(void);             /* src/game/runtime/used_lots.c, as 
 int gt4_used_rare(const char *label);
 void gt4_used_fitted(int kind, int stage, unsigned row, int price); /* for the log */
 int gt4_used_week(void);
-void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1);
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, float tq0, float tq1, int cat_tq, int kg0, int kg1);
 /* "used:" and a label: the parts of the lot's car whose price was asked last, if it is that model, for its page */
 const char *gt4_used_parts(const char *label);
 const char *gt4_used_parts_text(const int *kinds, int count, const char *unit, int power0, int power1, int kg0, int kg1);
@@ -66,6 +66,7 @@ const char *gt4_used_badge(const char *label, int rare);
 int gt4_auction_premium(const char *label, int retail);
 int gt4_credits_now(void);
 int gt4_garage_day(int idx);
+const char *gt4_used_spec(const char *label, int torque); /* the newest car's power or torque with its parts, as the lots write it; "" for one without parts */
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);
 /* this week's sale in the showrooms: a car's price with it (src/game/runtime/vspec_car.c); for a script " (was 14,500)" or

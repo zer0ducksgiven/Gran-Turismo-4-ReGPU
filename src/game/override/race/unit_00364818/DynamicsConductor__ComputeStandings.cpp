@@ -1,4 +1,5 @@
 #include "grid_ext.h"
+#include "rygar.h"
 /* GT4 port: grid > 6 cars: order[] past the game's six slots is overflow storage */
 #define ORDER(c, i) (*(s32 *)gt4_grid_slot((c), 0xF8A4, 4, (i)))
 typedef int s32; typedef float f32; typedef signed char s8;
@@ -31,6 +32,13 @@ extern "C" void DynamicsConductor__ComputeStandings(Cond *self) {
             ORDER(self, j + 1) = ORDER(self, j);
         }
         ORDER(self, j + 1) = key;
+    }
+    if (const int out = gt4_rygar_out(self); out >= 0) { /* GT4 port: Rygar Edition: disqualified: behind everybody */
+        for (i = j = 0; i < self->count; i++)
+            if (ORDER(self, i) != out)
+                ORDER(self, j++) = ORDER(self, i);
+        if (j == self->count - 1)
+            ORDER(self, j) = out;
     }
     for (i = 0; i < self->count; i++) {
         Car *car = (Car *)func_0034C190(self, ORDER(self, i));

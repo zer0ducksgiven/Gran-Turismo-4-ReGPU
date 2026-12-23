@@ -13,6 +13,7 @@
 // A field is a name from kFields or @offset:type (u8 s8 u16 s16 u32 s32). '#' starts a comment.
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
+#include "hal/rygar/circuit.h"
 #include "hal/vspec.h"
 
 #include <windows.h>
@@ -633,6 +634,7 @@ std::vector<std::string> ReadTexts(const Bytes& d)
     return out;
 }
 std::vector<Edit> g_specIIFiles; // (the files' list: table "file", name the path, rows[0] Spec II's path)
+std::set<std::string> g_specIIReplaces; // those that take the place of the disc's
 // A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
 // garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
 // beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
@@ -873,7 +875,7 @@ void SpecIICars(std::vector<Edit>& edits)
         for (const auto& r : discTable.list)
             if (r.second.size() >= 8)
                 discNumbers[r.first].insert(U32(&r.second[4]));
-    std::set<std::string> models, newModels;
+    std::set<std::string> models, newModels, moreModels;
     unsigned morePaints = 0, moreCars = 0;
     if (table("VARIATIONamerican", names, t, true) && ReadNames(discNames.data(), discNames.size(), disc))
         for (const auto& [n, key] : names)
@@ -905,8 +907,7 @@ void SpecIICars(std::vector<Edit>& edits)
                     Bytes b = row;
                     const uint32_t model = text(strs, U32(&b[0])), paint = text(strs, U32(&b[12]));
                     models.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
-                    if (!more)
-                        newModels.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
+                    (more ? moreModels : newModels).insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
                     memcpy(&b[0], &model, 4), memcpy(&b[8], &model, 4), memcpy(&b[12], &paint, 4);
                     e.rows.push_back(std::move(b));
                 }
@@ -926,6 +927,8 @@ void SpecIICars(std::vector<Edit>& edits)
         for (const char* f : { "car/lod/", "car/menu/", "car/open/", "wheel/lod/", "wheel/menu/" })
         {
             file(f + m, f + m);
+            if (moreModels.count(m))
+                g_specIIReplaces.insert(f + m), g_specIIReplaces.insert(f + m + ".pat");
             if (!strcmp(f, "car/lod/") || !strcmp(f, "car/open/"))
                 file(f + m + ".pat", f + m + ".pat");
         }
@@ -1504,6 +1507,7 @@ const State& Get()
         hal::ModEventsStart(); // (its rows must be in: without the Spec II image nothing has started it before the tables are made)
         Parse(hal::DataPatchesEdits(), "the data patches", s.edits); // (before the mod events, which copy rows)
         Parse(hal::ModEventsEdits(), "the mod events", s.edits);
+        Parse(hal::rygar::CircuitEdits(), "the Circuit Experience", s.edits);
         for (const Edit& e : s.edits)
         {
             Names& names = s.names[e.table];
@@ -1573,6 +1577,11 @@ std::map<uint64_t, std::vector<Set>> g_discCars;
 uint32_t CarTable(const std::string& t) { return t == "CHASSIS" ? 6 : t == "RACINGMODIFY" ? 7 : t == "DRIVETRAIN" ? 10 : t == "ENGINE" ? 12 : 0; }
 }
 
+bool hal::VspecSpecIIReplaces(const std::string& path)
+{
+    std::lock_guard guard(g_lock);
+    return g_specIIReplaces.count(path) > 0;
+}
 std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
 {
     std::lock_guard guard(g_lock);

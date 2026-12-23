@@ -91,10 +91,7 @@ public sealed class GameSettings
     public bool Clarity { get; set; } = true;
     /// <summary>Graphics, Older renderer: races drawn as up to 0.7.3 (old_renderer; src/host/old_renderer.cpp).</summary>
     public bool OldRenderer { get; set; }
-    /// <summary>Graphics, 32-bit game: start gt4pc-x86.exe, the 32-bit build beside the 64-bit one, instead (game_32bit;
-    /// a fallback, Game.ExeFor).</summary>
-    public bool Game32 { get; set; }
-    /// <summary>Settings, Legacy: shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
+    /// <summary>Settings, Legacy (only where it is installed): shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
     public bool LegacySpecII { get; set; }
     /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
     public string LauncherTheme { get; set; } = "system";
@@ -123,6 +120,8 @@ public sealed class GameSettings
     public bool RtShadows { get; set; }
     /// <summary>Enhancements, Trigger effects: a DualSense's triggers in races (trigger_effects; src/host/settings.h).</summary>
     public bool TriggerEffects { get; set; } = true;
+    /// <summary>Enhancements, Controller: it works while another window is in front (controller_background).</summary>
+    public bool ControllerBackground { get; set; } = true;
     /// <summary>Enhancements, Turn showroom cars: the right stick turns the car on show in the dealerships, the garage and Arcade (showroom_rotate).</summary>
     public bool ShowroomRotate { get; set; } = true;
     /// <summary>Enhancements, Controller: the sticks' deadzones, % of their travel; -1 is each controller's usual one
@@ -175,6 +174,11 @@ public sealed class GameSettings
     public bool Vspec { get; set; }
     /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
     public string EvoOff { get; set; } = "";
+    /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
+    /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
+    public bool Rygar { get; set; }
+    public string RygarOff { get; set; } = "";
+    public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
     /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
@@ -281,7 +285,6 @@ public sealed class GameSettings
                     break;
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
-                case "game_32bit": s.Game32 = Bool(v); break;
                 case "legacy_specii": s.LegacySpecII = Bool(v); break;
                 case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
@@ -301,6 +304,7 @@ public sealed class GameSettings
                 case "paint_coat": s.PaintCoat = Num(v, 0, 1, 0); break;
                 case "rt_shadows": s.RtShadows = Bool(v); break;
                 case "trigger_effects": s.TriggerEffects = Bool(v); break;
+                case "controller_background": s.ControllerBackground = Bool(v); break;
                 case "showroom_rotate": s.ShowroomRotate = Bool(v); break;
                 case "stick_deadzone_left": s.StickDeadzoneLeft = Num(v, 0, 50, -1); break;
                 case "stick_deadzone_right": s.StickDeadzoneRight = Num(v, 0, 50, -1); break;
@@ -331,6 +335,9 @@ public sealed class GameSettings
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "vspec": s.Vspec = Bool(v); break;
                 case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "rygar": s.Rygar = Bool(v); break;
+                case "rygar_off": s.RygarOff = EvoOffOf(v); break;
+                case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
                 case "specii_sounds": s.SpecIISounds = Bool(v); break;
                 case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
@@ -403,7 +410,6 @@ public sealed class GameSettings
             ("render_scale", RenderScale <= 0 ? "native" : Math.Clamp(RenderScale, 0.25, 8).ToString(CultureInfo.InvariantCulture)),
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
-            ("game_32bit", B(Game32)),
             ("legacy_specii", B(LegacySpecII)),
             ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
             ("texture_packs", B(TexturePacks)),
@@ -423,6 +429,7 @@ public sealed class GameSettings
             ("paint_coat", N(Math.Clamp(PaintCoat, 0, 1))),
             ("rt_shadows", B(RtShadows)),
             ("trigger_effects", B(TriggerEffects)),
+            ("controller_background", B(ControllerBackground)),
             ("showroom_rotate", B(ShowroomRotate)),
             ("stick_deadzone_left", StickDeadzoneLeft < 0 ? "auto" : N(Math.Clamp(StickDeadzoneLeft, 0, 50))),
             ("stick_deadzone_right", StickDeadzoneRight < 0 ? "auto" : N(Math.Clamp(StickDeadzoneRight, 0, 50))),
@@ -457,6 +464,8 @@ public sealed class GameSettings
             ("random_tracks", B(RandomTracks)),
             ("random_seed", Options.SeedOf(RandomSeed)),
             ("evo_off", EvoOffOf(EvoOff)),
+            ("rygar", B(Rygar)),
+            ("rygar_off", EvoOffOf(RygarOff)),
             ("use_specii_image", B(UseSpecIIImage)),
             ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
@@ -491,6 +500,8 @@ public sealed class GameSettings
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
+        foreach (var (k, v) in RygarValues)
+            if (ModuleValue("rygar_" + k, v)) values.Add(("rygar_" + k, v));
 
         var lines = File.Exists(file) ? File.ReadAllLines(file).ToList()
             : ["# Gran Turismo 4 (gt4pc) settings; the launcher edits this file.", ""];
@@ -500,6 +511,7 @@ public sealed class GameSettings
             var key = KeyOf(lines[i]);
             if (key is null) continue;
             int at = values.FindIndex(v => v.Key == key);
+            if (at < 0 && key.StartsWith("rygar_")) { lines.RemoveAt(i--); continue; } // (an option back at its normal value)
             if (at < 0) continue;
             if (!written.Add(key)) { lines.RemoveAt(i--); continue; } // a key twice: the first one stays
             lines[i] = $"{key} = {values[at].Value}";
@@ -513,6 +525,10 @@ public sealed class GameSettings
     /// <summary>evo_off as the game reads it: lowercase keys of letters, digits and _, comma-separated, each once.</summary>
     static string EvoOffOf(string? v) => string.Join(",", (v ?? "").Split(',').Select(k => k.Trim().ToLowerInvariant())
         .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
+
+    /// <summary>A built-in mod's option as the game reads it: a number or a word.</summary>
+    static bool ModuleValue(string k, string v) => k.Length <= 40 && k != "rygar_off" && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
+        && v.Length is > 0 and <= 20 && v.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-');
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
     static string? TelemetryTargetOf(string? v)
@@ -786,10 +802,6 @@ public static class Game
     /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
     public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
 
-    /// <summary>The 32-bit game a 64-bit install keeps beside gt4pc.exe, as a fallback (Graphics, 32-bit game).</summary>
-    public static string Exe32 => Path.Combine(Paths.GameDir, "gt4pc-x86.exe");
-    public static bool Has32 => !Platform.Linux && File.Exists(Exe32) && Is64(Paths.Exe); // (Linux: the 64-bit game only)
-
     /// <summary>A Windows program or DLL built for x64 (its PE header's machine), not x86.</summary>
     public static bool Is64(string file)
     {
@@ -805,26 +817,8 @@ public static class Game
         catch { return false; }
     }
 
-    /// <summary>An OpenXR loader beside <paramref name="exe"/> of its own width (src/host/xr.cpp looks for the same names).</summary>
-    public static bool VrFor(string exe)
-    {
-        var dir = Path.GetDirectoryName(exe)!;
-        var names = Is64(exe) ? new[] { "openxr_loader.dll" } : ["openxr_loader32.dll", "openxr_loader.dll"];
-        return names.Select(n => Path.Combine(dir, n)).Any(f => File.Exists(f) && Is64(f) == Is64(exe));
-    }
-
-    /// <summary>The VR tab works: with the 64-bit game's loader, or the 32-bit game's (a VR run then starts that one).</summary>
-    public static bool VrBuilt => !Platform.Linux && (VrFor(Paths.Exe) || Has32 && VrFor(Exe32)); // (Linux: no OpenXR runtime under Wine)
-
-    /// <summary>The game to start: gt4pc.exe, or the 32-bit gt4pc-x86.exe when the player picked it, or for VR when only
-    /// it has an OpenXR loader.</summary>
-    public static string ExeFor(GameSettings s, string mode)
-    {
-        if (!Has32) return Paths.Exe;
-        if (s.Game32) return Exe32;
-        if (mode == "vr" && !VrFor(Paths.Exe) && VrFor(Exe32)) return Exe32;
-        return Paths.Exe;
-    }
+    /// <summary>The VR tab works: the 64-bit OpenXR loader is beside gt4pc.exe (src/host/xr.cpp).</summary>
+    public static bool VrBuilt => !Platform.Linux && Is64(Path.Combine(Paths.GameDir, "openxr_loader.dll")); // (Linux: no OpenXR runtime under Wine)
 
     static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
     {
@@ -966,7 +960,7 @@ public static class Game
         }
         psi.WorkingDirectory = Path.GetDirectoryName(exe)!;
         psi.UseShellExecute = false;
-        psi.CreateNoWindow = true; // gt4pc is a console program: its log goes to gt4.log, so no console window
+        psi.CreateNoWindow = true; // (an older gt4pc.exe is a console program)
         foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
         return psi;
     }
@@ -1017,14 +1011,12 @@ public static class Game
             env["GT4_RESOLUTION"] = s.ResolutionFor(mode);
             LauncherLog.Note($"launch: {mode} run, {env["GT4_RESOLUTION"]}");
         }
-        var exe = ExeFor(GameSettings.Load(), mode);
-        if (exe != Paths.Exe) LauncherLog.Note($"launch: the 32-bit game ({(GameSettings.Load().Game32 ? "picked on the Graphics page" : "VR: only it has an OpenXR loader")})");
-        await Start(exe, disc, Paths.Log, env: env, fallbacks: exe == Paths.Exe && Has32);
+        await Start(Paths.Exe, disc, Paths.Log, env: env, fallback: true);
     }
 
     /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card
     /// are beside it): gt4pc.exe, or Spec II's gt4pc-specii.exe (SpecII.Launch).</summary>
-    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallbacks = false)
+    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallback = false)
     {
         var name = Path.GetFileName(exe);
         // (Linux: without Microsoft's shader compiler the game starts and draws wrong: ShaderCompiler)
@@ -1071,8 +1063,7 @@ public static class Game
                 0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
                 _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
             };
-            // the 64-bit game is new: point at the fallbacks (Graphics page)
-            if (fallbacks) message += " If it keeps happening, turn on 32-bit game (or Older renderer) on the Graphics page.";
+            if (fallback) message += " If it keeps happening, turn on Older renderer on the Graphics page.";
             throw new InvalidOperationException(message);
         }
     }

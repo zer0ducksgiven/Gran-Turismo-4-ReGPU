@@ -229,17 +229,19 @@ function render() {
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
+  renderModules()
   $("launcherTheme").value = set.launcherTheme || "system"; applyTheme(set.launcherTheme)
-  $("tab-specii").hidden = !set.legacySpecII // Spec II: legacy, no longer supported; Z-tune replaces it
-  if (!set.legacySpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
+  const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
+  $("legacy-panel").hidden = !state.checks.specii
+  $("tab-specii").hidden = !oldSpecII
+  if (!oldSpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
   if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
   for (const id of ["telemetryFormat-field", "telemetryTarget-field"]) $(id).classList.toggle("off", !set.telemetry)
   for (const e of document.querySelectorAll(".sslight-only")) e.classList.toggle("off", !set.ssLighting || set.oldRenderer)
   for (const e of document.querySelectorAll(".new-renderer-only")) e.classList.toggle("off", set.oldRenderer)
-  $("game32-row").hidden = !state.checks.has32 // only an install with both builds
   document.body.classList.toggle("linux", state.platform === "linux")
   if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
   $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
@@ -395,7 +397,7 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "game32", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 $("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
@@ -691,18 +693,21 @@ function renderMods() {
     const it = el("div", "item" + (m.on ? "" : " off"))
     const main = el("div", "main")
     const title = el("div", "title", m.title)
-    const facts = [m.author && "by " + m.author, m.version && "version " + m.version, (m.files || !m.adds.length) && `${m.files} file${m.files === 1 ? "" : "s"}`, size(m.bytes)].filter(Boolean).join(" · ")
+    const facts = [m.author && "by " + m.author, m.version && "version " + m.version, (m.files || !(m.adds.length || m.switches)) && `${m.files} file${m.files === 1 ? "" : "s"}`, size(m.bytes)].filter(Boolean).join(" · ")
     main.append(title, el("div", "meta", facts))
     if (m.about) main.append(el("div", "meta", m.about))
     if (m.adds.length) main.append(el("div", "meta", "Adds " + m.adds.map((a) => ({ car: "the car ", maker: "the maker ", rim: "the rim " })[a.kind] + a.name).join(", ") + "."))
     if (m.beaten) main.append(el("div", "meta", `${m.beaten === m.files ? "Not used" : `${m.beaten} of its files not used`}: ${m.by} changes the same ${m.beaten === 1 ? "file" : "files"}.`))
+    if (m.on && m.clashes && m.clashes.length) main.append(el("div", "meta bad", `Can't be used together with ${m.clashes.map((c) => c.title).join(", ")}: switch one of them off.`))
+    const options = el("button", "ghost small", "Options")
+    options.onclick = () => moduleOpen(() => installedMod(m.name))
     const sw = el("button", "switch" + (m.on ? " on" : ""))
     sw.setAttribute("role", "switch")
     sw.setAttribute("aria-checked", m.on)
     sw.setAttribute("aria-label", m.title)
     sw.dataset.tip = m.on ? "On. Switch it off to play without it; its files are kept." : "Off. Switch it on to use it from the next start."
     sw.disabled = stop
-    sw.onclick = () => guarded(async () => { mods = await call("mods.set", { name: m.name, on: !m.on }); renderMods() })
+    sw.onclick = () => modSwitch(m, !m.on)
     const del = el("button", "ghost small danger", "Remove")
     del.disabled = stop
     del.onclick = () => guarded(async () => {
@@ -711,14 +716,23 @@ function renderMods() {
       renderMods()
       toast(`${m.title} removed.`, true)
     })
-    it.append(main, sw, del)
+    it.append(main, ...(m.switches ? [options] : []), sw, del)
     list.append(it)
   }
   $("mods-loose").hidden = !mods.loose
   $("mods-loose").textContent = mods.loose ? `${mods.loose} file${mods.loose === 1 ? " was" : "s were"} put straight into the mods folder by hand. GT4 uses ${mods.loose === 1 ? "it" : "them"} before any mod's; Open folder to take ${mods.loose === 1 ? "it" : "them"} out.` : ""
   for (const id of ["mods-files", "mods-folder"]) $(id).disabled = stop || !mods.disc
   modsStatus()
+  moduleRefresh()
 }
+// (one that can't be used with a mod that is on: that one goes off for it)
+const modSwitch = (m, on) => guarded(async () => {
+  const against = on ? m.clashes || [] : []
+  if (against.length && !await confirmBox(`Use ${m.title} instead of ${against.map((c) => c.title).join(" and ")}?`, `They can't be used together. ${m.title} is switched on, and ${against.map((c) => c.title).join(" and ")} off.`, "Switch")) return
+  for (const c of against) mods = await call("mods.set", { name: c.name, on: false })
+  mods = await call("mods.set", { name: m.name, on })
+  renderMods()
+})
 async function addMod(folder) {
   if (modsBusy || !mods) return
   modsBusy = true
@@ -1074,8 +1088,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about
 document.addEventListener("DOMContentLoaded", () => {
   const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
   if (startTab) startTab.click()
+  refresh().then(() => { loadChime(true); checkUpdates(true) }) // (its answer draws the Mods page too: modules.js)
 })
-refresh().then(() => { loadChime(true); checkUpdates(true) })
 setInterval(() => {
   if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
   if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden || !$("page-evo").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }

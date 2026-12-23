@@ -20,6 +20,7 @@
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
+#include "hal/rygar/storage.h"
 #include "hal/iop.h"
 #include "hal/memory.h"
 #include "host/log.h"
@@ -66,6 +67,9 @@ fs::path Root()
     return root;
 }
 
+// What the port and its mods keep beside the saves, which the game is not shown
+bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini"; }
+
 // The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file
 // takes its size in whole clusters, each directory a cluster per two entries ("." and ".." too);
 // the root's first cluster is part of the empty card. (The game shows this as "KB free".)
@@ -77,7 +81,7 @@ int32_t FreeClusters()
     int64_t rootEntries = 0;
     for (const auto& e : fs::directory_iterator(Root(), ec))
     {
-        if (e.path().filename() == hal::kCheatsFile || e.path().filename() == hal::kModEventsFile || e.path().filename() == hal::kUsedLotsFile)
+        if (Ours(e.path().filename().string()))
             continue;
         rootEntries++;
         if (e.is_directory(ec))
@@ -308,7 +312,7 @@ int32_t GetDir(const PathCall& c)
     for (const auto& e : fs::directory_iterator(hdir, ec))
     {
         const std::string name = e.path().filename().string();
-        if (dir == "/" && (name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile))
+        if (dir == "/" && Ours(name))
             continue;
         if (Match(pat.c_str(), name.c_str()))
             found.push_back({ name, e.path() });
@@ -431,7 +435,16 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     }
     case 4: result = Seek(s); break;
     case 5: result = Read(s); break;
-    case 6: result = Write(s); hal::ModEventsSave(), hal::ChampSave(); break;
+    case 6:
+    {
+        result = Write(s);
+        hal::ModEventsSave(), hal::ChampSave();
+        int32_t fd;
+        memcpy(&fd, s, 4);
+        if (const auto f = g_files.find(fd); f != g_files.end() && f->second.path.parent_path().filename().string().ends_with("GAMEDATA")) // (not a replay's)
+            hal::rygar::SaveKept();
+        break;
+    }
     case 10: result = 0; break; // Flush: host writes are already through
     case 16: case 17: result = 0; break; // Format / Unformat: the folder is always formatted
     case 21: result = 1; break; // GetSlotMax: one slot per port (no multitap)

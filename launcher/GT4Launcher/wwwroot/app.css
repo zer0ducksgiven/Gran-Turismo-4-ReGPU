@@ -264,6 +264,7 @@ body.linux .linux-only { display: block; }
 #page-mods .panel-head h2 { margin-right: auto; }
 #mod-list .meta { white-space: normal; }
 #mod-list .item.off .title, #mod-list .item.off .meta { opacity: .6; }
+#mod-list .meta.bad { color: #c0392b; }
 #mods-loose { margin: 10px 0 0; }
 #mods-status:not(:empty) { margin-top: 8px; }
 .item { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; transition: border-color .12s; }
@@ -290,6 +291,25 @@ body.linux .linux-only { display: block; }
 .log-preview { flex: 1; min-height: 0; margin: 0; padding: 10px; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; font: 11.5px/1.45 Consolas, monospace; color: #3b4350; white-space: pre-wrap; word-break: break-all; user-select: text; }
 
 /* wheel page */
+/* the built-in mods and the options page (modules.js) */
+.list-head { margin: 10px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.built-in { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 99px; font-size: 11px; font-weight: 500; color: var(--muted); }
+#built-in-list .item.off .title, #built-in-list .item.off .meta { opacity: .6; }
+.module-dialog { width: min(620px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.module-dialog .panel-head { gap: 12px; }
+.module-dialog .panel-head h2 { margin-right: auto; }
+.module-top { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 6px; }
+.module-top .field { flex: 1; margin-bottom: 0; }
+.module-rows { overflow-y: auto; padding-right: 6px; }
+.module-feature { background: var(--panel-2); border-radius: 8px; padding: 2px 12px 8px; margin-bottom: 8px; }
+.module-feature .toggle-row { background: none; padding: 6px 0 2px; margin: 0; }
+.module-note { margin-top: 2px; font-size: 12px; color: var(--muted); }
+.module-note.bad { color: #c0392b; }
+.module-when { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.module-option { display: flex; align-items: center; gap: 14px; padding: 4px 0; font-size: 13px; }
+.module-option > span { flex: 0 0 45%; color: var(--muted); }
+.module-option > input, .module-option > select { flex: 1; width: auto; margin: 0; }
+.module-option.dim { opacity: .5; }
 .range-field span { display: flex; justify-content: space-between; }
 .range-field b { color: var(--text); font-weight: 600; }
 input[type=range] { width: 100%; accent-color: var(--accent); }
@@ -484,3 +504,4 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .zt-arrow i { position: relative; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-2); color: #fff; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 17px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 4px var(--panel); }
 .zt-arrow span { position: absolute; top: calc(50% + 22px); left: 4px; right: 4px; text-align: center; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; line-height: 1.25; color: var(--accent-2); }
 .zt-arrow i::before { content: ""; width: 8px; height: 8px; border: solid #fff; border-width: 2.5px 2.5px 0 0; transform: translateX(-2px) rotate(45deg); }
+:root[data-theme="dark"] .module-note.bad, :root[data-theme="dark"] #mod-list .meta.bad { color: #ff8a7a; }

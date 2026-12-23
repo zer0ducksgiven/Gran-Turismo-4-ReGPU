@@ -23,6 +23,7 @@ namespace
 constexpr uint32_t kRamBytes = 2u << 20;
 std::mutex g_mutex;
 void (*g_music)(int16_t*, uint32_t);
+bool (*g_ambience)(int16_t* out, uint32_t frames) = nullptr;
 void (*g_movieAudio)(int16_t*, uint32_t);
 void (*g_shotsPull)(int16_t*, uint32_t);
 void (*g_pagePull)(int16_t*, uint32_t);
@@ -821,7 +822,7 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
-    static std::vector<int16_t> music, movie, shots, page;
+    static std::vector<int16_t> music, movie, ambience, shots, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
     if (g_pagePull)
@@ -830,6 +831,9 @@ void Mix(int16_t* out, uint32_t frames)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
         movie.resize(size_t(frames) * 2), g_movieAudio(movie.data(), frames);
+    if (g_ambience)
+        ambience.resize(size_t(frames) * 2);
+    const bool around = g_ambience && g_ambience(ambience.data(), frames);
     const bool clear = GetSettings().clearSound;
     const SincTable& sinc = SincWeights();
     int32_t dryL[2][kMixChunk], dryR[2][kMixChunk], wetL[2][kMixChunk], wetR[2][kMixChunk];
@@ -853,6 +857,8 @@ void Mix(int16_t* out, uint32_t frames)
             int32_t L = g_music ? music[idx * 2] : 0, R = g_music ? music[idx * 2 + 1] : 0;
             if (g_movieAudio)
                 L += movie[idx * 2], R += movie[idx * 2 + 1];
+            if (around)
+                L += ambience[idx * 2], R += ambience[idx * 2 + 1];
             for (uint32_t ci = 0; ci < 2; ci++)
             {
                 Core& c = g_cores[ci];
@@ -905,6 +911,11 @@ void hal::spu2::SetMusic(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
     g_music = pull;
+}
+void hal::spu2::SetAmbience(bool (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_ambience = pull;
 }
 void hal::spu2::SetShots(void (*pull)(int16_t* out, uint32_t frames))
 {

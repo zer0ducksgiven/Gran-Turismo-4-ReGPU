@@ -164,7 +164,9 @@ static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entr
     return profile;
 }
 
-// The parent maps guest RAM before the game process loads settings. Keep its two
+const std::filesystem::path& SettingsPath() { return g_iniPath; }
+
+// The parent maps guest RAM before the game process loads settings. Keep its
 // sizing options in sync with the normal parser, including profiles and repeated keys.
 static bool MemorySetting(Settings& s, const std::string& key, const std::string& value)
 {
@@ -172,6 +174,10 @@ static bool MemorySetting(Settings& s, const std::string& key, const std::string
         s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
     else if (key == "vspec")
         s.vspec = ParseBool(value);
+    else if (key == "rygar")
+        s.rygar = ParseBool(value);
+    else if (key == "rygar_off")
+        s.rygarOff = value;
     else
         return false;
     return true;
@@ -219,6 +225,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "trigger_response_right") s.triggerResponse[1] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
         else if (key == "evo_off") s.evoOff = value;
+        else if (key == "rygar") s.rygar = ParseBool(value);
+        else if (key == "rygar_off") s.rygarOff = value;
+        else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;
         else if (key == "random_prizes") s.randomPrizes = ParseBool(value);
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
         else if (key == "random_seed") s.randomSeed = value;
@@ -238,13 +247,14 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "stick_deadzone_left") s.stickDeadzoneLeft = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "stick_deadzone_right") s.stickDeadzoneRight = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "trigger_effects") s.triggerEffects = ParseBool(value);
+        else if (key == "controller_background") s.controllerBackground = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc") s.disc = value;
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
-        else if (key == "game_32bit") {} // the launcher's: which build it starts (gt4pc-x86.exe, the 32-bit fallback)
+        else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
         else if (key == "telemetry_target") s.telemetryTarget = value;
         else if (key == "discord_status") s.discordStatus = ParseBool(value);

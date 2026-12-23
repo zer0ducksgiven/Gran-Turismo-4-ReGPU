@@ -1,0 +1,227 @@
+// Rygar Edition's weather, the host's side for the game's code (src/game/include/rygar.h): which weather an event has, by its
+// series, and the course's mesh told where each of its triangles lies on the lap.
+#include "hal/rygar/tips.h"
+#include "hal/rygar/weather.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <random>
+#include <string>
+
+#include "game/include/rygar_rules.h"
+#include "hal/disc_volume.h"
+#include "hal/event_info.h"
+#include "hal/game_abi.h"
+#include "hal/low_memory.h"
+#include "hal/modules.h"
+#include "hal/rygar/features.h"
+#include "hal/rygar/scope.h"
+#include "hal/rygar/storm_sound.h"
+#include "hal/spu2.h"
+#include "hal/vspec.h"
+#include "host/log.h"
+#include "host/settings.h"
+
+extern "C" int GT4_GAME_ABI gt4_lap_percent_host(void);
+
+namespace
+{
+using namespace hal;
+std::mutex g_lock;
+rygar::WeatherShown g_shown;
+std::shared_ptr<const rygar::CourseGround> g_ground;
+
+int Env(const char* name, int normal)
+{
+    char v[32];
+    const DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
+    return n && n < sizeof v ? int(strtol(v, nullptr, 0)) : normal;
+}
+// The picture of it needs the native renderer: without rain to see, a slippery road would be unfair
+bool Possible()
+{
+#if GT4_X64
+    static const bool possible = [] {
+        const bool old = OldRenderer();
+        if (old)
+            ModuleNotApplied(rygar::kId, "weather", "the old renderer cannot draw it");
+        return !old;
+    }();
+    return possible;
+#else
+    ModuleNotApplied(rygar::kId, "weather", "the 32-bit build cannot draw it");
+    return false;
+#endif
+}
+}
+
+// The storm's sound, pulled by the mix's thread
+namespace
+{
+std::mutex g_stormLock;
+rygar::StormSound g_storm;
+rygar::StormSound::Wanted g_stormWanted;
+uint64_t g_stormAt = 0;
+bool PullStorm(int16_t* out, uint32_t frames)
+{
+    std::lock_guard guard(g_stormLock);
+    if (GetTickCount64() - g_stormAt > 250) // (paused, or the race is over)
+        g_stormWanted.volume = 0;
+    if (g_storm.Silent() && g_stormWanted.volume <= 0)
+        return false;
+    static std::vector<float> made;
+    made.resize(size_t(frames) * 2);
+    g_storm.Render(made.data(), frames, g_stormWanted);
+    for (size_t i = 0; i < made.size(); i++)
+        out[i] = int16_t(std::clamp(made[i] * 26000.0f, -32000.0f, 32000.0f));
+    return true;
+}
+}
+void hal::rygar::Storm(float rain, float wind, float roofed, float volume)
+{
+    static std::once_flag once;
+    std::call_once(once, [] { hal::spu2::SetAmbience(PullStorm); });
+    std::lock_guard guard(g_stormLock);
+    g_stormWanted = { rain, wind, roofed, volume };
+    g_stormAt = GetTickCount64();
+}
+void hal::rygar::Thunder(float metres)
+{
+    std::lock_guard guard(g_stormLock);
+    g_storm.Thunder(metres);
+}
+
+hal::rygar::WeatherShown hal::rygar::Weather()
+{
+    std::lock_guard guard(g_lock);
+    return g_shown;
+}
+std::shared_ptr<const hal::rygar::CourseGround> hal::rygar::Ground()
+{
+    std::lock_guard guard(g_lock);
+    return g_ground;
+}
+
+bool hal::rygar::WeatherPossible() { return Possible(); }
+
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_seed(const char* label, int year, int month, int day, RygarWeatherSeed* to)
+{
+    const EventInfo e = EventOf(std::string_view(label, strnlen(label, 64)));
+    const rygar::WeatherOf w = rygar::WeatherFor(e);
+    to->category = RW_NONE;
+    if (w.category == RW_NONE || rygar::WeatherOdds() < 0 || !Possible())
+        return;
+    static std::mt19937 random{ std::random_device{}() };
+    to->seed = random();
+    to->year = int16_t(year), to->month = uint8_t(month), to->day = uint8_t(day);
+    if (w.anyDay) // (not the career's date: rain or snow anywhere)
+        to->month = uint8_t(random() % 12 + 1), to->day = uint8_t(random() % 28 + 1);
+    to->odds = uint8_t(rygar::WeatherOdds());
+    to->sunday = uint8_t(rygar_weather_sunday(label));
+    // The clock's own laps stay as long; the option that makes the races longer makes the plan longer
+    const uint32_t percent = uint32_t(std::max(gt4_lap_percent_host(), 100));
+    to->duration_ms = uint32_t(w.minutes) * 600u * percent;
+    to->lap_ms = w.laps ? uint32_t(w.minutes) * 60000u / w.laps : 0;
+    if (e.origin == EventOrigin::Arcade)
+    {
+        to->time = uint8_t(ModuleOptionValue(rygar::kId, "arcade_time"));
+        to->sky = uint8_t(ModuleOptionValue(rygar::kId, "arcade_sky"));
+    }
+    // test runs
+    to->seed = uint32_t(Env("GT4_RYGAR_SEED", int(to->seed)));
+    to->time = uint8_t(Env("GT4_RYGAR_TIME", to->time)), to->sky = uint8_t(Env("GT4_RYGAR_SKY", to->sky));
+    to->month = uint8_t(Env("GT4_RYGAR_MONTH", to->month)), to->day = uint8_t(Env("GT4_RYGAR_DAY", to->day));
+    if (to->time || to->sky)
+        to->sunday = 0;
+    to->way = uint8_t(Env("GT4_RYGAR_WAY", RYGAR_WEATHER_VERSION));
+    to->category = uint8_t(w.category);
+}
+
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_log(const char* label, const RygarWeatherSeed* s, const RygarWeatherPlan* p)
+{
+    static const char* const places[] = { "whole lap", "a sector", "patches" };
+    Log("rygar: weather of %s: kind %d, seed %08x, %d/%d, %d rows; at the start %02d:%02d, clouds %.2f, fog %.2f, rain %.2f, snow %.2f, wet %.2f, white %.2f (%s)", label,
+        s->category, s->seed, s->day, s->month, p->count, int(p->now.minute) % 1440 / 60, int(p->now.minute) % 60, p->now.clouds, p->now.fog, p->now.rain, p->now.snow,
+        p->now.wet, p->now.cover, places[p->now.ground_mode % 3]);
+}
+
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan* plan)
+{
+    std::lock_guard guard(g_lock);
+    g_shown.on = on && plan;
+    g_shown.racing = racing;
+    g_shown.ms = ms;
+    if (g_shown.on)
+        g_shown.plan = *plan;
+    if (g_shown.on && racing && plan->lamps)
+        rygar::TipDue("night");
+}
+
+extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const char* course, const void* runway, int mode, unsigned seed, int* triangles)
+{
+    *triangles = 0;
+    rygar::RoadMesh m;
+    if (!rygar::MeshOf(runway, m))
+        return nullptr;
+    uint32_t mesh = rygar::RoadMeshHash(m.triangles, m.triangleCount);
+    mesh = rygar::RoadMeshHash(m.checkpoints, m.checkpointCount * 10 / 3) ^ mesh * 31;
+    static uint32_t held = 0;
+    static std::shared_ptr<rygar::CourseGround> ground;
+    if (!ground || held != mesh)
+    {
+        ground = std::make_shared<rygar::CourseGround>();
+        ground->serial = held + mesh + 1;
+        held = mesh;
+        ground->places = rygar::MakeRoadPlaces(m);
+        for (int i = 0; i < m.vertexCount; i++)
+            ground->vertices.insert(ground->vertices.end(), m.vertices + i * 4, m.vertices + i * 4 + 3);
+        for (int i = 0; i < m.triangleCount; i++)
+        {
+            uint16_t v[3];
+            memcpy(v, m.triangles + i * 12, 6);
+            for (const uint16_t k : v)
+                ground->indices.push_back(k < m.vertexCount ? k : 0u);
+        }
+        // what it has overhead: from the course as it is drawn
+        std::vector<rygar::roofs::Triangle> low;
+        for (size_t i = 0; i + 2 < ground->indices.size(); i += 3)
+        {
+            rygar::roofs::Triangle t;
+            for (int k = 0; k < 3; k++)
+                memcpy(&t.p[k], &ground->vertices[ground->indices[i + k] * 3], sizeof t.p[k]);
+            low.push_back(t);
+        }
+        const auto from = std::chrono::steady_clock::now();
+        ground->roofs = rygar::MakeRoofMap(hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str()), low);
+        int covered = 0;
+        for (rygar::RoadPlace& p : ground->places.places)
+            if (ground->roofs.Under(p.x, p.y, p.z))
+                p.roofed |= RYGAR_ROOF, covered += p.road;
+        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered,
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+    }
+    {
+        std::lock_guard guard(g_lock);
+        g_ground = ground;
+    }
+    const std::vector<rygar::RoadPlace>& places = ground->places.places;
+    static_assert(sizeof(RygarRoadTriangle) == 8);
+    static RygarRoadTriangle* low = nullptr; // (a mesh has 65535 triangles at most: 512 KB, which the heap below 2 GB can give)
+    if (!low)
+        low = static_cast<RygarRoadTriangle*>(LowAlloc(65536 * sizeof(RygarRoadTriangle)));
+    if (!low || places.empty())
+        return Log("rygar: weather: no map of this course's ground: its road keeps its grip"), nullptr;
+    for (size_t i = 0; i < places.size(); i++)
+    {
+        const rygar::RoadPlace& p = places[i];
+        const auto part = [](float v) { return uint16_t(std::clamp(v * 65536.0f, 0.0f, 65535.0f)); };
+        low[i] = { part(p.along), part(rygar_weather_region(p.x, p.z, p.along, mode, seed)), part(rygar_weather_region(p.x, p.z, p.along, mode & RW_SECTOR, seed)), p.road, p.roofed };
+    }
+    *triangles = int(places.size());
+    return low;
+}

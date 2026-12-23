@@ -22,6 +22,7 @@ internal static class ModsCli
         "check <zip, folder or files>: where each file would go, and what is wrong. Changes nothing",
         "install <zip, folder or files> [--replace]: install it",
         "on <mod>, off <mod>, remove <mod>: by the folder name that list gives",
+        "switches <mod> [<key>=<on, off or a choice> ...] [--defaults]: its own switches and options (docs/MODS.md), and setting them",
         "log: what the game said about mods the last time it ran",
         "options: --name <name> for loose files, --place <file>=<path in GT4.VOL> for a file whose name GT4 uses more than once, --out <file> to write the answer to a file too",
     ];
@@ -38,7 +39,7 @@ internal static class ModsCli
             var words = new List<string>();
             var place = new List<(string File, string To)>();
             string? name = null;
-            bool replace = false;
+            bool replace = false, defaults = false;
             for (int i = 0; i < args.Length; i++)
             {
                 string Value() => ++i < args.Length ? args[i] : throw new UsageError($"{args[i - 1]} needs a value.");
@@ -47,6 +48,7 @@ internal static class ModsCli
                     case "--out": file = Path.GetFullPath(Value()); break;
                     case "--name": name = Value(); break;
                     case "--replace": replace = true; break;
+                    case "--defaults": defaults = true; break;
                     case "--place":
                         var v = Value();
                         int eq = v.LastIndexOf('=');
@@ -59,7 +61,7 @@ internal static class ModsCli
                         break;
                 }
             }
-            (code, answer) = Do(words, place, name, replace).GetAwaiter().GetResult();
+            (code, answer) = Do(words, place, name, replace, defaults).GetAwaiter().GetResult();
         }
         catch (UsageError x) { (code, answer) = (Usage, new { ok = false, error = x.Message, commands = Commands }); }
         catch (Exception x) { (code, answer) = (Failed, new { ok = false, error = x.Message }); }
@@ -70,7 +72,7 @@ internal static class ModsCli
         return code;
     }
 
-    static async Task<(int, object)> Do(List<string> words, List<(string File, string To)> place, string? name, bool replace)
+    static async Task<(int, object)> Do(List<string> words, List<(string File, string To)> place, string? name, bool replace, bool defaults)
     {
         string One() => words.Count == 2 ? words[1] : throw new UsageError($"{words[0]} takes one name.");
         switch (words.FirstOrDefault())
@@ -94,6 +96,16 @@ internal static class ModsCli
             case "remove":
                 Mods.Remove(One());
                 return (Ok, new { ok = true, state = Mods.State() });
+            case "switches":
+                {
+                    if (words.Count < 2) throw new UsageError("switches takes a mod's name.");
+                    var set = words.Skip(2).Select(w => w.Split('=', 2)).ToArray();
+                    if (set.Any(w => w.Length < 2)) throw new UsageError("switches takes <key>=<on, off or a choice>.");
+                    if (defaults) Mods.Defaults(words[1]);
+                    if (set.Length > 0) // (a feature is on or off; anything else is an option's choice)
+                        Mods.Choose(words[1], set.Where(w => w[1] is "on" or "off").ToDictionary(w => w[0], w => w[1] == "on"), set.Where(w => w[1] is not ("on" or "off")).ToDictionary(w => w[0], w => w[1]));
+                    return (Ok, new { ok = true, mod = words[1], switches = Mods.Switches(words[1]), note = "Used from the game's next start." });
+                }
             case "log":
                 {
                     var log = Path.Combine(Paths.GameDir, "gt4.log");

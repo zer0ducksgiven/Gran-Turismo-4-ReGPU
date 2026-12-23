@@ -97,6 +97,7 @@ uint32_t g_u = 0, g_v = 0;
 hal::GsVertex g_queue[3];
 int g_queued = 0;
 hal::GsFrame g_building, g_done;
+size_t g_openScene = SIZE_MAX; // where in it a race's world begins that isn't finished (TakeBegun)
 hal::FrameWrites g_frameWrites;
 const bool g_dependencies = hal::arch::Enabled("GT4_ARCH_DEPS");
 bool g_haveDone = false;
@@ -499,7 +500,7 @@ bool MemTexture(hal::GsPrim& p)
 // carry. The back thread takes what reads or writes local memory and the frame being built, in the
 // front's order: each primitive's texture (the lookups, decodes and page bookkeeping), CLUT loads,
 // uploads, and the frames' close. They go over as records in chunks (GsFlushFront).
-enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp };
+enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp, kBkMark };
 bool g_quiet = false; // the front: kicks draw nothing (GsTilesQuiet)
 struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
 struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, pad2; };
@@ -1443,6 +1444,10 @@ void GsWrite(int address, uint64_t value)
     case 0x53: // TRXDIR: start of a transfer (the back thread's): BITBLTBUF, TRXPOS, TRXREG, TRXDIR
         memcpy(OutRecord(kBkTrx, 32), &g_regs[0x50], 32);
         break;
+    case 0x62: // LABEL: a mark of the port's own (GsPrim::Mark)
+        if (value >> 48 == hal::GsPrim::kMark >> 48)
+            memcpy(OutRecord(kBkMark, 8), &value, 8);
+        break;
     default: break;
     }
     if (raise)
@@ -2199,6 +2204,21 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 LocalCopy(r[0], r[1], r[2]);
             break;
         }
+        case kBkMark:
+        {
+            hal::GsPrim& p = g_building.prims.emplace_back();
+            p = {};
+            p.type = hal::GsPrim::kLocalCopy;
+            p.frame = 0x1FF | uint64_t(hal::GsPrim::kLocalCopyMark) << 9 | 0xFFFFFFFFull << 32; // (of nothing, onto nothing)
+            p.tex0 = 0x3FFF;
+            memcpy(&p.test, d, 8);
+            if (p.Mark() == hal::GsPrim::kMarkScene)
+                g_openScene = g_building.prims.size() - 1;
+            else if (p.Mark() == hal::GsPrim::kMarkWorldDrawn)
+                g_openScene = SIZE_MAX;
+            g_primCount++;
+            break;
+        }
         case kBkLamp:
         {
             uint64_t r[4];
@@ -2375,10 +2395,63 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view,
     FinishBuilding(lock);
 }
 
+// The race's world that has begun (GsPrim::Mark) while the frame before it closes goes to the next one whole: the lighting pass
+// at its end (src/host/envlight.h) needs all of its drawing at hand. Half of it was drawn a frame early otherwise, whenever the
+// GS was ahead of the closing: the pass then knew neither the road's depths nor, at times, which of the targets the world is.
+// Nothing is shown later for it: it isn't shown before it is finished. Once only (a world that never ends isn't kept).
+struct Begun
+{
+    std::vector<hal::GsPrim> prims;
+    std::vector<std::shared_ptr<const hal::GsTexture>> textures;
+    std::vector<native::ShapeDraw> shapes;
+    std::vector<hal::GsTileSet> tileSets;
+};
+void TakeBegun(Begun& out)
+{
+    const size_t from = g_openScene;
+    std::vector<hal::GsPrim>& prims = g_building.prims;
+    if (from == SIZE_MAX || from == 0 || from >= prims.size() || g_building.sync)
+        return;
+    out.prims.assign(prims.begin() + ptrdiff_t(from), prims.end());
+    prims.resize(from);
+    std::unordered_map<int, int> moved;
+    const auto texture = [&](int& at) {
+        if (at < 0)
+            return;
+        const auto [it, fresh] = moved.try_emplace(at, int(out.textures.size()));
+        if (fresh)
+            out.textures.push_back(g_building.textures[size_t(at)]);
+        at = it->second;
+    };
+    for (hal::GsPrim& p : out.prims)
+    {
+        texture(p.tex), texture(p.memIdx), texture(p.memPal);
+        if (p.type == native::kPrimShape)
+            out.shapes.push_back(g_building.shapes[p.shapeIndex]), p.shapeIndex = uint32_t(out.shapes.size() - 1);
+    }
+    std::erase_if(g_building.tileSets, [&](hal::GsTileSet t) {
+        if (t.end <= from)
+            return false;
+        if (t.begin >= from)
+            t.begin -= uint32_t(from), t.end -= uint32_t(from), out.tileSets.push_back(t);
+        return true;
+    });
+}
+void PutBegun(Begun&& begun)
+{
+    g_openScene = begun.prims.empty() ? SIZE_MAX : 0;
+    g_building.prims.insert(g_building.prims.end(), begun.prims.begin(), begun.prims.end());
+    g_building.textures.insert(g_building.textures.end(), begun.textures.begin(), begun.textures.end());
+    g_building.shapes.insert(g_building.shapes.end(), begun.shapes.begin(), begun.shapes.end());
+    g_building.tileSets.insert(g_building.tileSets.end(), begun.tileSets.begin(), begun.tileSets.end());
+}
+
 // The frame being built goes to the renderer (g_mutex held)
 void FinishBuilding(std::unique_lock<std::mutex>& lock)
 {
     g_decode.Finish(); // (done already but for a readback's early close: BackClose)
+    Begun begun;
+    TakeBegun(begun);
     FlareKeep(g_building.prims);
     // The renderer runs at its own pace: a finished frame it has not taken yet keeps its
     // primitives (they were drawn into GS memory; dropping them loses the draw), ahead of these.
@@ -2513,6 +2586,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
         g_building.textures.reserve(textures + textures / 4);
     if (g_building.shapes.capacity() < shapes + shapes / 4)
         g_building.shapes.reserve(shapes + shapes / 4);
+    PutBegun(std::move(begun));
     g_buildSerial++;
     // Over their limits the caches lose what has gone unused longest, not everything: clearing
     // them made the next frame decode and hash every texture in use again. In a race some ~2 MB

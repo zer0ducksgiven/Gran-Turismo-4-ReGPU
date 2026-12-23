@@ -5458,7 +5458,7 @@ L_0011A070:;
     v0 = v0 + v1; h_v0 = v0 >> 31;
     v0 = (int)((unsigned)v0 << 3); h_v0 = v0 >> 31;
     v0 = v0 + v1; h_v0 = v0 >> 31;
-    s0 = (int)((unsigned)v0 << 2); h_s0 = s0 >> 31;
+    { extern int gt4_rygar_bonus(const char *, int); s0 = gt4_rygar_bonus((const char *)*(int *)(sp + 0), (int)((unsigned)v0 << 2)); h_s0 = s0 >> 31; }
     v0 = cf_00430A58(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
 L_0011A0C8:;
     v1 = *(int *)(sp + 16);
@@ -12387,7 +12387,7 @@ L_00232120:;
     f23 = *(int *)(sp + 48);
     s1 = *(int *)(sp + 8);
     a2 = v0;
-    v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3);
+    { extern void gt4_keyboard_opened(void *, int); const int kb = a0; v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3); gt4_keyboard_opened((void *)kb, v0); }
     return v0;
 L_002321A8:;
     s0 = *(int *)(sp + 0);

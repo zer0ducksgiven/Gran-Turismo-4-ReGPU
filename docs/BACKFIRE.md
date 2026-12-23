@@ -26,6 +26,8 @@ pipe on a road car and 0.9 m on a race car, at any speed. The flames light the r
 - `src/hal/backfire.cpp`: which kind a car gets, and the pictures, made at the first race.
 - `src/game/override/race/unit_003D5FC0/func_003D6D30.cpp` (when) and
   `src/game/override/engine/unit_00450248/func_00452AC8.cpp` (where) call them.
+- With Rygar Edition's night or weather over the picture the flames are drawn after it, and light the road as its lamps do
+  (`gt4_backfire_light`, `src/game/runtime/rygar_scene.c`).
 - Quads on the ground must face up: GT4's drawing culls the other side.
 
 Tests: `GT4_BACKFIRE_EVERY=ms` makes every car backfire that often (GT4's own flame too, with the feature off), `GT4_BACKFIRE_KIND=1..9` forces a
@@ -41,6 +43,9 @@ goes by the engine's power, 0 at 90 PS to 1 at 500 (a little more for a turbo or
 fitted does so 0.7 times as often as a tuned one (`GT4_BACKFIRE_TUNED=1`: all as tuned). Weaker engines make more of the small faint
 licks (90% of theirs, 30% of the strongest's). Blue is the rarer colour on every car: `fire()` picks it hit by hit at the end. `GT4_BACKFIRE_LOG=1` logs each with its reason (why: 1 down, 2 lift, 3 slowing,
 4 standing blip, 5 standing held, 6 light change up).
+
+Only some of these happen, GT4's own among them, by size (`let()`): six in ten of the small licks, four in ten of the pops,
+crackles, spears and blue jets, a quarter of the big loud kinds. One left out has no flame and no sound.
 
 ## The sound (feature `backfire_sounds`)
 

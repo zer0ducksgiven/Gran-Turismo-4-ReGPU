@@ -789,6 +789,7 @@ class GT4Instance:
             "max_fps = 0",
             "discord_status = false",
             "telemetry = false",
+            "rygar = false",  # (GT4 itself, unless a test turns Rygar Edition on: tests/rygar)
             f"disc = {to_wine_path(disc_path)}",
         ]
         # To exercise a preset, let it choose physics and sampling as a fresh launch would.
@@ -797,9 +798,12 @@ class GT4Instance:
         else:
             ini_lines.extend(["frame_interpolation = false", f"physics_hz = {int(physics_hz)}",
                               "aspect = 4:3", f"render_scale = {render_scale:g}", "clarity = false"])
-        # Further gt4.ini lines (e.g. "vspec = true" for Z-tune); a later line wins over an earlier one.
+        # Further gt4.ini lines (e.g. "vspec = true" for Z-tune); a later line wins over an earlier one. "-key" takes one
+        # of the lines above away.
         if ini_extra:
-            ini_lines.extend(ini_extra)
+            gone = {line[1:] for line in ini_extra if line.startswith("-")}
+            ini_lines = [line for line in ini_lines if line.split(" =")[0] not in gone]
+            ini_lines.extend(line for line in ini_extra if not line.startswith("-"))
         ini_path.write_text("\n".join(ini_lines) + "\n", encoding="utf-8")
 
         port_file = work_dir / "port.txt"
@@ -897,7 +901,9 @@ class GT4Instance:
                     raise RuntimeError("No Proton or Wine found on Linux")
                 cmd = [wine, str(exe_path), "--boot", to_wine_path(disc_path)]
 
-        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdout=stdout_log, stderr=subprocess.STDOUT)
+        # No console window over what the user is doing: the game opens none itself, a build from before that did.
+        quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
+        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout_log, stderr=subprocess.STDOUT, **quiet)
         stdout_log.close()
 
         # Wait for GT4_CONTROL_PORT_FILE and verify ping().

@@ -1423,8 +1423,20 @@ static void MemcpyForProcessor()
     }
 }
 
+// The game is a windowed program (CMakeLists.txt), so that no console window opens with it. Started from a terminal, with
+// its output not sent anywhere, it has to ask for that terminal itself.
+static void PrintToTerminal()
+{
+    if (GetStdHandle(STD_OUTPUT_HANDLE) || GetStdHandle(STD_ERROR_HANDLE) || !AttachConsole(ATTACH_PARENT_PROCESS))
+        return;
+    FILE* f = nullptr;
+    freopen_s(&f, "CONOUT$", "w", stdout);
+    freopen_s(&f, "CONOUT$", "w", stderr);
+}
+
 int wmain(int argc, wchar_t** argv)
 {
+    PrintToTerminal();
     signal(SIGABRT, AbortHandler);
     // The game's threads, the device threads and the renderer hand work to one another many times a
     // frame; on a busy machine each hand-over would wait behind other programs for a time slice (the

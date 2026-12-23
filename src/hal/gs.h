@@ -92,6 +92,14 @@ struct GsPrim
     enum : int { kLocalCopy = 8, kLocalCopyMark = 0x7F, kCurvePass = -3, kDeadPrim = -1 };
     enum class Op { Draw, Shape, Copy, Curves, Composite, Discard };
     bool IsLocalCopy() const { return type == kLocalCopy; }
+    // A mark the game put into its display list (the GS register LABEL: src/game/runtime/rygar_scene.c), as a local copy of
+    // nothing: what it says and the picture's number, or 0
+    // the race's world begins, is drawn (but for the mirror), the mirror's is; the course is, in either: what follows stands on it;
+    // the sky and what is painted on it are, and nothing of the course yet
+    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5 };
+    static constexpr uint64_t kMark = 0x5259ull << 48;
+    uint32_t Mark() const { return type == kLocalCopy && test >> 48 == 0x5259 ? uint32_t(test >> 32) & 0xFFFF : 0; }
+    uint32_t MarkId() const { return uint32_t(test); }
     Op Operation() const
     {
         switch (type)

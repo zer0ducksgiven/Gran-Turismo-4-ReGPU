@@ -139,6 +139,15 @@ public sealed class Bridge
             case "mods.set":
                 await Task.Run(() => Mods.Set(Str(a, "name"), a?["on"]?.GetValue<bool>() == true));
                 return await Task.Run(Mods.State);
+            case "mods.choose": // { name, features: { key: bool }, options: { key: word } }, or { name, defaults: true }
+                await Task.Run(() =>
+                {
+                    if (a?["defaults"]?.GetValue<bool>() == true) Mods.Defaults(Str(a, "name"));
+                    if (a?["features"] is null && a?["options"] is null) return;
+                    Mods.Choose(Str(a, "name"), a?["features"]?.AsObject().ToDictionary(f => f.Key, f => f.Value?.GetValue<bool>() == true) ?? [],
+                        a?["options"]?.AsObject().ToDictionary(o => o.Key, o => o.Value?.GetValue<string>() ?? "") ?? []);
+                });
+                return await Task.Run(Mods.State);
             case "mods.remove":
                 await Task.Run(() => Mods.Remove(Str(a, "name")));
                 return await Task.Run(Mods.State);
@@ -342,6 +351,13 @@ public sealed class Bridge
         };
     }
 
+    /// <summary>What the game said last of its built-in mods (mods_status.json, src/hal/modules.cpp): the features it could not apply, and why.</summary>
+    static JsonNode? ModuleStatus()
+    {
+        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Paths.SettingsFile)!, "mods_status.json"))); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
     static object State()
     {
         var settings = GameSettings.Load();
@@ -354,6 +370,7 @@ public sealed class Bridge
         return new
         {
             settings,
+            moduleStatus = ModuleStatus(),
             platform = Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
             version = Updater.InstalledVersion(),
@@ -367,7 +384,7 @@ public sealed class Bridge
                 card = Saves.ActiveName,
                 running = Game.Running,
                 openxr = Game.VrBuilt,
-                has32 = Game.Has32,
+                specii = SpecII.Installed,
             },
             options = new
             {

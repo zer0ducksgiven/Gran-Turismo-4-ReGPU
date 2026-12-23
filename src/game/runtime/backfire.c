@@ -136,10 +136,19 @@ static int choose(Car *c)
     }
 }
 
-static void fire(Car *c, int light)
+/* How many of all the backfires there could be are let through, GT4's own among them, by size (the user's wish: the small
+ * ones often, the big loud ones rarely). */
+static int let(Car *c, int kind)
+{
+    static const float share[kKinds + 1] = { /* pop */ 0.4f, /* crackle */ 0.4f, /* fireball */ 0.25f, /* spear */ 0.4f,
+        /* anti-lag */ 0.25f, /* rotary */ 0.25f, /* flash */ 0.25f, /* blue */ 0.4f, /* six */ 0.25f, /* lick */ 0.6f };
+    return gt4_envint("GT4_BACKFIRE_EVERY") > 0 || chance(c, share[kind]);
+}
+
+static void fire(Car *c, int kind)
 {
     const float own = 0.85f + 0.3f * (float)(c->trait & 255) / 255; /* this car's size */
-    const int hue = c->trait >> 8 & 3, kind = light ? kLick : choose(c);              /* and its leaning to a colour */
+    const int hue = c->trait >> 8 & 3;                                    /* and its leaning to a colour */
     float t = 0;
     int i, n, p;
     c->count = 0, c->age = 0, c->hits = c->heard = 0;
@@ -344,10 +353,11 @@ static int react(Car *c, char *source, char *engine, float dt)
 
     if (!c->pending || (c->wait -= dt) > 0 || c->rest > 0) return 0;
     {
-        const int loud = c->pending == 1;
+        const int loud = c->pending == 1, kind = c->light ? kLick : choose(c);
+        if (!let(c, kind)) return c->pending = 0;
         if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: own car %d, light %d sound %d why %d gear %d revs %d%% speed %d strength %d%%", *(u8 *)(source + 0x544), c->light, loud, c->why, gear, (int)(revs * 100), (int)(speed * 3.6f), (int)(s * 100));
         c->pending = 0, c->rest = 0.22f;
-        fire(c, c->light);
+        fire(c, kind);
         return loud;
     }
 }
@@ -363,7 +373,8 @@ int gt4_backfire_due(char *emitter, float dt)
     return 1;
 }
 
-/* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp) */
+/* after GT4's own step of an emitter (src/game/override/race/unit_003D5FC0/func_003D6D30.cpp): 1 one GT4 has no sound for,
+ * -1 GT4's own start is left out, flame and sound */
 int gt4_backfire_step(char *emitter, float dt, int started, float level)
 {
     char *car = emitter - 0x2890, *source = *(char **)(emitter + 4);
@@ -402,8 +413,10 @@ int gt4_backfire_step(char *emitter, float dt, int started, float level)
         }
         c->strength = strength_of(engine, c->race);
         if (started) { /* GT4's own time, a gear change at full throttle: its flame, now and then a light one */
+            const int kind = chance(c, light_share(c) * 0.6f) ? kLick : choose(c);
+            if (!let(c, kind)) return -1;
             if (gt4_envint("GT4_BACKFIRE_LOG") > 0) gt4_dbg("backfire: GT4's car %d, strength %d%%", *(u8 *)(source + 0x544), (int)(c->strength * 100));
-            fire(c, chance(c, light_share(c) * 0.6f)), c->rest = 0.25f, c->pending = 0;
+            fire(c, kind), c->rest = 0.25f, c->pending = 0;
             return 0;
         }
         return react(c, source, engine, dt);
@@ -524,11 +537,31 @@ static float light_of(const Burst *b, float k)
 }
 
 /* func_00452AC8's place: 1 if this car's flames are drawn here. ground: the pass for their light on the road */
+/* How much light its flames give at t, and how much of it is orange (Rygar Edition's night: rygar_scene.c); -1: GT4's are shown */
+float gt4_backfire_light(char *emitter, float t, float *warm)
+{
+    float light = 0, orange = 0;
+    Car *c;
+    int i;
+    if (!on() || *(char **)emitter != g_bf_state) return -1;
+    if (!(c = find(emitter, 0))) return 0;
+    for (i = 0; i < c->count; i++) {
+        const Burst *b = &c->b[i];
+        const float l = light_of(b, (c->age + t * c->dt - b->start) / b->life);
+        light += l;
+        if (b->palette == WARM) orange += l;
+    }
+    *warm = light > 0 ? orange / light : 1;
+    return light > 1.4f ? 1.4f : light;
+}
+float gt4_rygar_scene_day(void); /* rygar_scene.c: the smoke is no brighter than the hour is */
+
 int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
 {
     const int count = *(s32 *)(data + 0x38);
     const Pipe *pipes = *(const Pipe **)(data + 0x3C);
     float age, light = 0, lr = 0, lb = 0, crowd;
+    const float day = gt4_rygar_scene_day();
     Car *c;
     int i, j, n, pass, any = 0;
     if (!on() || *(char **)emitter != g_bf_state) return 0;
@@ -661,7 +694,7 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                         near = dist > 1 ? 1 - r * 0.5f / dist : 1; /* a little nearer the eye, so that the bumper does not cut it */
                         for (q = 0; q < 3; q++) m[q] *= near;
                         if (b->type == SMOKE)
-                            sprite(m, r, b->roll + j, 6 + (b->cell & 1), tint(0.8f, 0.8f, 0.82f, b->bright * clear * (k < 0.2f ? k * 5 : (1 - k) / 0.8f)));
+                            sprite(m, r, b->roll + j, 6 + (b->cell & 1), tint(0.8f * day, 0.8f * day, 0.82f * day, b->bright * clear * (k < 0.2f ? k * 5 : (1 - k) / 0.8f)));
                         else if (b->type == FLASH)
                             sprite(m, r, b->roll + j, 5, tint(b->bright, b->bright, b->bright, 1 - k * k));
                         else { /* a ball cools as it goes */
