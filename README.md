@@ -6,8 +6,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.9.11 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.11-beta)**
-(22 December 2026), a small update after 0.9.9's car damage and trade-ins. [Install it](#installing), see
+**Latest release: [0.10.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.0-beta)**
+(23 December 2026), with the car Auction, a new look for the Championship Builder and Event Synthesizer, four race
+gauges and a modern controller layout. [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
