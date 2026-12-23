@@ -45,6 +45,7 @@ function go(to, quiet) {
   $("bar").hidden = start || drive || !!plainOf(to) || ROOMY.includes(area(to))
   $("head-back").hidden = home || start || drive || !$("bar").hidden
   $("steps").hidden = !(start || (drive && firstTime())) || discOnly
+  stepNames()
   $("head-car").hidden = !home; $("head-xp").hidden = home || start || !$("steps").hidden
   if (!start && !drive && !home) {
     const p = panelAt(to), groups = groupsOf(to), tile = TILES.find(([k]) => k === area(to))
@@ -683,7 +684,7 @@ function xpList() {
 }
 $("gfx-reset").onclick = async () => { const x = experience(); if (await confirmBox(`Back to ${x.name}?`, "Everything this experience sets goes back to its own.", "Reset")) change(x.patch) }
 $("launcherWindow").onchange = (e) => { change({ launcherWindow: e.target.value }); call("window.full", { on: e.target.value === "full" || (e.target.value === "auto" && !!state.bigPicture) }).catch(() => { }) }
-$("setup-again").onclick = () => { discOnly = false; go("start/disc") }
+$("setup-again").onclick = () => { discOnly = discGiven = false; go("start/disc") }
 
 // ---- the bar
 
@@ -711,7 +712,7 @@ async function begin() {
   const wanted = location.hash.slice(1)
   if (state.platform === "linux") call("pads.watch").catch(() => { })
   await garageLook()
-  if (wanted) go(wanted, true); else if (needsStart()) { discOnly = known(); go(state.checks.disc ? "start/prep" : "start/disc", true) } else go("home", true)
+  if (wanted) go(wanted, true); else if (needsStart()) { discOnly = known(); discGiven = state.checks.disc; go(state.checks.disc ? "start/prep" : "start/disc", true) } else go("home", true)
   if (known() && !state.settings.launcherSetup) change({ launcherSetup: true }) // (a save is there: not a new player, whichever card is played next)
   if (!using) use("board") // (the arrow is there from the start, until the mouse is moved)
   loadSounds()

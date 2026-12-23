@@ -512,6 +512,17 @@ try {
     for (let i = 0; i < 100 && !await js(`return typeof place === "string" && place !== "" && !!state`).catch(() => false); i++) await wait(50)
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
   }
+  // a new player whose disc the installer asked for: only the other two questions, and no way back to a page never seen
+  const fresh = `test.save = false; test.settings.launcherSetup = false; test.settings.padLayout = ""`, until = async (p) => { for (let i = 0; i < 60 && await js(`return place`) !== p; i++) await wait(100) }
+  await comeBack(fresh); await until("start/xp"); await wait(60)
+  const stepsNow = `[...$("steps").children].filter(seen).map((e) => e.textContent + (e.className === "now" ? " *" : ""))`
+  same(await js(`return [place, ${stepsNow}, $("keys").textContent.includes("Back")]`), ["start/xp", ["1 Experience *", "2 Controls"], false], "the installer's disc: not asked for again, and no step")
+  await key("Escape"); await wait(60); same(await js(`return place`), "start/xp", "nothing before it to go back to")
+  await key("Enter"); await wait(400); same(await js(`return [place, ${stepsNow}]`), ["start/drive", ["1 Experience", "2 Controls *"]], "on to the controls")
+  await key("Escape"); await wait(60); same(await js(`return place`), "start/xp", "and back to the experience")
+  await comeBack(`${fresh}; test.badDisc = true`); await until("start/disc")
+  same(await js(`return [place, ${stepsNow}.length]`), ["start/disc", 3], "an image the game can't use: asked for after all")
+
   const theirs = `test.settings.msaa = 4; test.settings.padLayout = ""`, kept = `test.settings.msaa, test.settings.padLayout, test.settings.launcherSetup`
   await comeBack(`${theirs}; test.save = false`)
   same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "a card with no save: not a new player")

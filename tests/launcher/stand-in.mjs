@@ -39,7 +39,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "save") { test.saves++; test.shown = a.shown; a = a.settings; Object.assign(settings, copy(a)); settings.rygarValues = a.rygarValues }
     if (cmd === "state" || cmd === "save") return told()
     if (cmd === "disc.find") return [{ path: "/games/Gran Turismo 4.iso", name: "Gran Turismo 4.iso", folder: "Games/PS2", bytes: 5314478080, good: true, note: "USA 1.01" }, { path: "/games/eu.iso", name: "Gran Turismo 4 (Europe).iso", folder: "Downloads", bytes: 5600000000, good: false, note: "European version" }]
-    if (cmd === "disc.look") return { path: settings.disc, name: "gt4.iso", folder: "Games", bytes: 5314478080, good: true, note: "USA 1.01" }
+    if (cmd === "disc.look") return { path: settings.disc, name: "gt4.iso", folder: "Games", bytes: 5314478080, good: !test.badDisc, note: test.badDisc ? "Not a disc image" : "USA 1.01" }
     if (cmd === "disc.use") { settings.disc = a.path; test.disc = true; return told() }
     if (cmd === "garage.state" || cmd === "garage.make") return { card: "ztune", save: test.save, lastSaved: test.save ? "2026-12-20T08:55:00" : null, picture: null, empty: null, words: test.save ? ${JSON.stringify(words)} : null, current: true, art: null, making: false }
     if (cmd === "sound.menu") return {}

@@ -5,7 +5,9 @@
 // Someone who has played before is only asked for the disc, when it isn't where it was; nothing they chose is asked again.
 const known = () => !!state.settings.launcherSetup || !!state.checks.save
 let discOnly = false
-function askDisc() { discOnly = known(); go("start/disc") }
+let discGiven = false // the installer asked for the disc already: no step of its own, and nothing to go back to
+function askDisc() { discOnly = known(); discGiven = false; go("start/disc") }
+function stepNames() { [...$("steps").children].forEach((e, i) => { e.hidden = discGiven && !i; e.textContent = `${i + (discGiven ? 0 : 1)} ${["Disc", "Experience", "Controls"][i]}` }) }
 const needsStart = () => !state.checks.disc || (!state.settings.launcherSetup && !state.checks.save)
 const startPage = (inner, cls) => { const s = $("s-start"); s.className = "s " + (cls || ""); s.innerHTML = inner; return s }
 let found = null, xpNow = "ztune"
@@ -62,7 +64,11 @@ async function prepPage() {
   const bar = (p) => { if ($("prep-bar")) $("prep-bar").style.width = p * 100 + "%" }
   const here = () => at("start/prep")
   bar(.05)
-  try { const d = await call("disc.look"); say(0, d.note === "Not checked" ? "Ready" : d.note + ", correct", true) } catch { say(0, "Ready", true) }
+  try {
+    const d = await call("disc.look")
+    if (!d.good && !known() && here()) { discGiven = false; return go("start/disc", true) } // (not an image the game can use: ask after all)
+    say(0, d.note === "Not checked" ? "Ready" : d.note + ", correct", true)
+  } catch { say(0, "Ready", true) }
   bar(.2)
   audio.disc = null
   await loadSounds()
@@ -116,12 +122,13 @@ function startXp(d) {
 function startBack() {
   blip("cancel")
   if (at("start/drive")) return go("start/xp", true)
+  if (at("start/xp") && discGiven) return
   if (at("start/xp")) return go("start/disc", true)
   if (known()) { asking = discOnly = false; go("home", true) } // (without a disc too: Play asks for it)
 }
 function startKeys(n) {
   if (at("start/prep")) return []
-  return [...(at("start/xp") ? [[n.side, "Browse"]] : []), [n.ok, at("start/xp") ? "Choose" : "Select"], ...(at("start/disc") && !known() ? [] : [[n.back, "Back"]])]
+  return [...(at("start/xp") ? [[n.side, "Browse"]] : []), [n.ok, at("start/xp") ? "Choose" : "Select"], ...((at("start/disc") && !known()) || (at("start/xp") && discGiven) ? [] : [[n.back, "Back"]])]
 }
 function startDone() {
   // (the modern layout, unless the save's or another was chosen)
@@ -129,7 +136,7 @@ function startDone() {
   startEnd()
 }
 function startEnd() {
-  asking = discOnly = false
+  asking = discOnly = discGiven = false
   go("home")
   garageLook().then(garageMake)
 }
