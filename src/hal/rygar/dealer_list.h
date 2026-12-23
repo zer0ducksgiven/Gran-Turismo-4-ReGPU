@@ -18,6 +18,7 @@ public:
         int price = 0, power = 0, weight = 0, year = 0;
         std::string train, country, maker;
         bool sold = false, fits = true, owned = false, rare = false, tuned = false; // (the last two: Z-tune's random lots)
+        std::string powerNow, torqueNow; // a tuned car's with its parts, as its card has them; "": the model's, from GT4
     };
     static constexpr int kCards = 6, kRows = kCards / 2, kFilters = 3;
     enum Filter { kCountry, kMaker, kTrain };

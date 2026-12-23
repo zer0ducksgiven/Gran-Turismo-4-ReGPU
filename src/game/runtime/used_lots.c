@@ -13,6 +13,8 @@ s64 func_00443E00(void *database, const char *label, s32 table);
 void *func_00441248(void *car);                      /* the car's setup */
 s64 func_004454C0(void *setup);                      /* its row's id */
 const char *func_004726B8(char *units);              /* the options' power unit's name */
+void func_00145FE8(void *spec, const char *format, char *to, s32 power);  /* a power as getCatPs and getCurrentPs write it: with the list's rpm */
+void func_00146198(void *spec, const char *format, char *to, s32 torque); /* and a torque, in hundredths */
 extern char PDISTD__UNIT_MANAGER[];
 extern char g_ul_database[] __asm__("_D_006235A8");
 extern char *g_ul_game __asm__("_D_00622F4C");
@@ -63,6 +65,8 @@ typedef struct
     s32 kinds[kParts]; /* kind << 8 | grade */
     float ps0, ps1;    /* power before and after the parts, worn as the car is (PS) */
     s32 cat;           /* the list's power (the catalogue's, in the options' unit) */
+    float tq0, tq1;    /* the same of its torque; the list's is in hundredths */
+    s32 cat_tq;
     s32 kg0, kg1;      /* weight before and after */
     s32 logged;        /* its price is in the log */
 } UsedNote;
@@ -74,7 +78,7 @@ static const void *g_priced; /* the note of the car whose price was asked last: 
 static s64 used_id(void *car) { return func_004454C0(func_00441248(car)); }
 static u32 used_odometer(void *car) { return *(u32 *)((char *)car + 0x4A0); }
 
-void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1)
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, float tq0, float tq1, int cat_tq, int kg0, int kg1)
 {
     UsedNote *n = &g_notes[g_next];
     s32 i;
@@ -84,7 +88,7 @@ void gt4_used_note(void *car, int add, int permille, int count, const long long 
     n->add = add;
     n->permille = permille;
     n->tuned = count < kParts ? count : kParts;
-    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->kg0 = kg0, n->kg1 = kg1;
+    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->tq0 = tq0, n->tq1 = tq1, n->cat_tq = cat_tq, n->kg0 = kg0, n->kg1 = kg1;
     n->logged = 0;
     for (i = 0; i < n->tuned; i++)
     {
@@ -169,6 +173,25 @@ const char *gt4_used_badge(const char *label, int rare)
     return n && n->tuned && func_00443E00(g_ul_database, label, 0) == n->id ? "1" : "";
 }
 
+/* the list's number with the parts' gain on it: what a tuned car is sold with */
+static s32 used_tuned(s32 cat, float was, float now) { return was > 0 ? (s32)(cat * now / was + 0.5f) : cat; }
+
+/* for a script: the newest car's power or torque as sold, in the lots' own words ("268HP/7800rpm"); "" if it has no parts */
+const char *gt4_used_spec(const char *label, int torque)
+{
+    static struct { char pad[0x14]; s32 car; } spec; /* what the two writers read of an MCarGarage's own */
+    static char text[0x80];
+    const UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    if (!*gt4_used_badge(label, 0))
+        return "";
+    spec.car = (s32)n->car;
+    if (torque)
+        func_00146198(&spec, "%.2t%s/%s%s", text, used_tuned(n->cat_tq, n->tq0, n->tq1));
+    else
+        func_00145FE8(&spec, "%d%s/%s%s", text, used_tuned(n->cat, n->ps0, n->ps1));
+    return text;
+}
+
 const char *gt4_used_parts(const char *label)
 {
     const UsedNote *n = (const UsedNote *)g_priced;
@@ -178,7 +201,7 @@ const char *gt4_used_parts(const char *label)
         return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
     /* the list's power, and that with the parts' gain on it */
     return gt4_used_parts_text(n->kinds, n->tuned, func_004726B8(PDISTD__UNIT_MANAGER), n->cat,
-                               n->ps0 > 0 ? (int)(n->cat * n->ps1 / n->ps0 + 0.5f) : n->cat, n->kg0, n->kg1);
+                               used_tuned(n->cat, n->ps0, n->ps1), n->kg0, n->kg1);
 }
 
 /* Bought: the garage keeps the car as a record (model, paint, mileage) and builds it again from that when you first get in
