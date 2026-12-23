@@ -8,7 +8,7 @@ let discOnly = false
 function askDisc() { discOnly = known(); go("start/disc") }
 const needsStart = () => !state.checks.disc || (!state.settings.launcherSetup && !state.checks.save)
 const startPage = (inner, cls) => { const s = $("s-start"); s.className = "s " + (cls || ""); s.innerHTML = inner; return s }
-let found = null, xpNow = "enhanced"
+let found = null, xpNow = "ztune"
 
 function startEnter() {
   asking = true
@@ -83,8 +83,10 @@ async function prepPage() {
 function xpPage() {
   $("title").textContent = "Choose your experience"
   if (known()) xpNow = experience().key
-  const s = startPage(`${Object.keys(XP).map((key) => `<canvas class="xp-bg" data-xp="${key}"></canvas>`).join("")}<div class="xp-panel"><h2 id="xp-name"></h2><p id="xp-about"></p><div class="facts" id="xp-facts"></div><div class="seg" id="xp-seg"></div></div>`, "xp")
-  for (const [key, x] of Object.entries(XP)) {
+  const offered = Object.keys(XP).filter((key) => key !== "original" || xpNow === key) // (the PS2's own picture is chosen in Options; here only by who has it already)
+  const s = startPage(`${offered.map((key) => `<canvas class="xp-bg" data-xp="${key}"></canvas>`).join("")}<div class="xp-panel"><h2 id="xp-name"></h2><p id="xp-about"></p><div class="facts" id="xp-facts"></div><div class="seg" id="xp-seg"></div></div>`, "xp")
+  for (const key of offered) {
+    const x = XP[key]
     const b = button("", x.name, "You can change this at any time", () => { xpNow = key; xpDraw(); if (!known() || key !== experience().key) chooseXp(key); go("start/drive") })
     b.dataset.xp = key
     b.onfocus = b.onmouseenter = () => { if (xpNow !== key) { xpNow = key; xpDraw() } }
@@ -99,7 +101,7 @@ function xpDraw() {
   for (const c of document.querySelectorAll("#s-start .xp-bg")) c.classList.toggle("on", c.dataset.xp === xpNow)
   const logo = { ztune: "ztune_title.svg" }[xpNow]
   if (logo) { const i = el("img"); i.src = logo; i.alt = x.name; $("xp-name").replaceChildren(i) } else $("xp-name").textContent = x.name
-  if (xpNow === "enhanced") $("xp-name").append(el("span", "rec", "Recommended"))
+  if (xpNow === "ztune") $("xp-name").append(el("span", "rec", "Recommended"))
   $("xp-about").textContent = x.about
   $("xp-facts").replaceChildren(...x.facts.map(([a, b]) => { const e = el("span", "", a); e.append(el("b", "", b)); return e }))
   for (const b of $("xp-seg").children) b.classList.toggle("on", b.dataset.xp === xpNow)

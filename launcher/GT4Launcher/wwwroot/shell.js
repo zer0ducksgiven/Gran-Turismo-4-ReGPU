@@ -5,11 +5,12 @@
 
 const TILES = [
   ["home", "Play", "Your garage, your car and your career, and the start of the game"], ["controls", "Controls", "Your controller, wheel or keyboard"], ["saves", "Saves", "Memory cards, backups and cheats"],
-  ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content and the randomizer"], ["mods", "Mods", "The mods you install, and Rygar Edition"], ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"], ["update", "Update", ""], ["exit", "Exit", "Close the launcher"],
+  ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content, the randomizer and Rygar Edition"], ["mods", "Mods", "The mods you install"], ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"], ["update", "Update", ""], ["exit", "Exit", "Close the launcher"],
 ]
 const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
 const BARE = ["options/graphics", "controls"] // a few choices on the page itself, and all the rest after its "Advanced…"
 const plainOf = (p) => BARE.find((b) => p.startsWith(b + "/")) // an advanced page's simple one
+const ROOMY = ["ztune", "mods", "saves", "options"] // (what has much to show gets the whole screen, without the bar)
 let place = ""
 const at = (p) => place === p
 const area = (p) => p.split("/")[0]
@@ -36,7 +37,8 @@ function go(to, quiet) {
   place = to
   const start = /^start/.test(to), drive = /^drive/.test(to), home = to === "home"
   $("s-home").hidden = !home; $("s-start").hidden = !start; $("s-drive").hidden = !drive; $("s-set").hidden = home || start || drive
-  $("bar").hidden = start || drive || !!plainOf(to)
+  $("bar").hidden = start || drive || !!plainOf(to) || ROOMY.includes(area(to))
+  $("head-back").hidden = home || start || drive || !$("bar").hidden
   $("steps").hidden = !(start || (drive && firstTime())) || discOnly
   $("head-car").hidden = !home; $("head-xp").hidden = home || start || !$("steps").hidden
   if (!start && !drive && !home) {
@@ -44,8 +46,8 @@ function go(to, quiet) {
     for (const e of document.querySelectorAll("#panels > .panel")) e.hidden = e !== p
     $("title").textContent = plainOf(to) ? (area(to) === "options" ? "Graphics" : tile[1]) + ", advanced" : tile[1]
     $("body-title").textContent = p.dataset.title
-    const full = p.classList.contains("full") || p.classList.contains("wide")
-    $("s-set").className = "s" + (full ? " full" : "") + (p.classList.contains("plain") ? " plain" : "") + (groups.length < 2 ? " nogroups" : " withgroups")
+    const full = p.classList.contains("full") || p.classList.contains("wide"), way = p.dataset.way || "" // (cols2, cols3: in columns; under: the help below the page; noside: none)
+    $("s-set").className = "s" + (full ? " full" : "") + (p.classList.contains("plain") ? " plain" : "") + (groups.length < 2 ? " nogroups" : " withgroups") + ($("bar").hidden && !full ? " roomy" : "") + (way ? " " + way : "")
     $("group-list").replaceChildren(...groups.map((g) => { const b = el("button", "cat" + (g === p ? " now" : ""), g.dataset.title); b.dataset.go = g.dataset.at; return b }))
     let side = null
     for (const e of document.querySelectorAll("[data-side]")) { const on = e.dataset.side.split(" ").includes(to); e.hidden = !on; if (on) side = e }
@@ -55,7 +57,7 @@ function go(to, quiet) {
     $("info-count").hidden = !graphicsPage()
     $("info-count").textContent = ""
     $("side-title").textContent = side ? side.dataset.title || "" : p.dataset.title
-    $("side").hidden = full
+    $("side").hidden = full || way.includes("noside")
     $("panels").scrollTop = 0
     info(null)
   } else if (home) $("title").textContent = garageName()
@@ -66,7 +68,7 @@ function go(to, quiet) {
   if (state) { shellRender(); homeRender() }
   // The pointer stays where the player put it: on the tile, or on the group. Only when what it was on has gone does it
   // go elsewhere: to where it was on this page the last time, or to the page's first thing in sight.
-  const stay = kind === "cat" ? $("group-list").querySelector(".now") : kind === "t" ? $("bar").querySelector(".now") : from
+  const stay = kind === "cat" ? $("group-list").querySelector(".now") : kind === "t" ? ($("bar").hidden ? $("group-list") : $("bar")).querySelector(".now") : from
   if (!start && !drive && stay && stay !== document.body && stay.isConnected && !stay.disabled && seen(stay)) focusOn(stay, true)
   else land(start || drive ? null : wasOn[to])
 }
@@ -74,7 +76,7 @@ function go(to, quiet) {
 function entered(to, before) {
   const wheel = ["controls", "controls/wheel", "controls/bindings"].includes(to) || /^drive\/(wheel|device)/.test(to) || to === "start/drive"
   wheelTab(wheel)
-  rygarPage(to === "mods/rygar")
+  rygarPage(to === "ztune/rygar")
   if (to === "saves" || to === "saves/backups") loadSaves()
   else if (to === "options/legacy" || to === "ztune" || to === "ztune/specii") loadSpecII()
   else if (to === "options/report") guarded(loadReport)
@@ -90,6 +92,7 @@ function back() {
   blip("cancel")
   go(plainOf(place) || "home", true)
 }
+$("head-back").onclick = back
 async function leave() {
   if (!await confirmBox("Are you sure?", "Any unsaved changes will be lost.", "Exit")) return
   stopSong()
@@ -300,6 +303,7 @@ document.addEventListener("click", (e) => {
   if (!b || b.disabled) return
   if (using !== "mouse" && b.matches(".cat.now, .t.now") && !at("home")) return intoPage() // (chosen again)
   if (b.dataset.go) return go(b.dataset.go)
+  if (b.id === "head-back") return // (back has a sound of its own)
   blip("ok")
 })
 
@@ -515,6 +519,7 @@ function fits() {
   }
 }
 function infoXp(key) {
+  if ($("info").hidden) return // (a page with a panel of its own)
   const x = XP[key], line = $("info-xp")
   $("side-title").textContent = x.name
   $("info-text").textContent = ""
@@ -633,7 +638,7 @@ function shellRender() {
 }
 function zebra() {
   const p = panelAt(place), side = $("side-body").querySelector("[data-side]:not([hidden])")
-  for (const box of [p, side, $("module-rows")]) if (box) [...box.querySelectorAll(".toggle-row, .field, .item, .wm-row")].filter(seen).forEach((r, i) => r.classList.toggle("alt", i % 2 === 1))
+  for (const box of [p, side, $("module-rows")]) if (box) [...box.querySelectorAll(".toggle-row, .field, .item, .wm-row")].filter(seen).forEach((r, i) => { const n = +r.parentNode.dataset.cols; r.classList.toggle("alt", (n ? Math.floor([...r.parentNode.children].indexOf(r) / n) : i) % 2 === 1) })
 }
 new MutationObserver(() => { zebra(); cursor() }).observe($("side"), { childList: true, subtree: true })
 document.addEventListener("input", (e) => { if (e.target.type === "range") e.target.style.setProperty("--p", (e.target.value - e.target.min) / (e.target.max - e.target.min) * 100 + "%") })
@@ -641,7 +646,7 @@ function xpList() {
   const list = $("xp-list"), now = experience().key
   if (!list.childElementCount) for (const [key, x] of Object.entries(XP)) {
     const b = el("button", "xp-row"), img = newArt(`x_${key}.jpg`, "", { cover: [.5, .5] }), text = el("div")
-    text.append(el("b", "", x.name), key === "enhanced" ? el("span", "badge-on", "Recommended") : "", el("p", "", x.about))
+    text.append(el("b", "", x.name), key === "ztune" ? el("span", "badge-on", "Recommended") : "", el("p", "", x.about))
     b.append(img, text)
     b.dataset.xp = key
     b.dataset.help = `Change to ${x.name}`

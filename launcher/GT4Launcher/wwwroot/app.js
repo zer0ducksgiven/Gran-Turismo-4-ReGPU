@@ -374,7 +374,15 @@ const GAUGE_TIPS = {
   ring: "The gear, large, with a thin line for the revs round it.",
 }
 const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
-// a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
+// Z-tune's pages: which groups each has, in how many columns, and whether what a feature does is on its row (else in the help below)
+const EVO_PAGES = [
+  { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
+  { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
+  { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
+  { at: "races", name: "Races", about: "Races of your own, damage and backfires", groups: null, cols: 2, full: true }, // (and any other group)
+]
+const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
+// a feature's row: its name alone, or full, with what it does
 function evoRow(f, full) {
   const row = el("div", "toggle-row evo-row")
   row.dataset.tip = EVO_MORE[f.key] || f.about
@@ -408,26 +416,38 @@ function damageDrivingRow(full) {
   return row
 }
 // the groups, each saying how many of its features are on, with one button for all of them
-function evoGroups(box, full) {
-  if (box.childElementCount) return
-  for (const group of [...new Set(EVO_FEATURES.map((f) => f.group))]) {
-    const keys = EVO_FEATURES.filter((f) => f.group === group)
-    const sec = el("div", "evo-group")
-    const head = el("div", "evo-group-head")
-    const b = el("button", "ghost small")
-    b.dataset.evoGroup = group
-    b.dataset.tip = `Turns all of ${group} on or off with one press. You can still change each one after.`
-    b.onclick = () => evoAll(keys)
-    const count = el("b", "evo-count")
-    count.dataset.evoCount = group
-    head.append(el("span", "", group), count, b)
-    const rows = el("div", full ? "evo-rows" : "evo-rows two")
-    for (const f of keys) {
-      rows.append(evoRow(f, full))
-      if (f.key === "car_damage") rows.append(damageDrivingRow(full))
+function evoRows() {
+  if ($("evo-cards").childElementCount) return
+  for (const page of EVO_PAGES) {
+    const box = document.querySelector(`[data-evo-page="${page.at}"]`), all = evoOf(page)
+    const card = el("button", "cardrow"), text = el("span", "", page.name), sum = el("b", "evo-count")
+    card.dataset.go = "ztune/" + page.at
+    card.dataset.tip = `${page.name}: ${page.about}.`
+    text.append(el("small", "", page.about))
+    sum.dataset.evoSum = page.at
+    card.append(text, sum)
+    $("evo-cards").append(card)
+    for (const group of [...new Set(all.map((f) => f.group))]) {
+      const keys = all.filter((f) => f.group === group)
+      const sec = el("div", "evo-group")
+      const head = el("div", "evo-group-head")
+      const b = el("button", "ghost small")
+      b.dataset.evoGroup = group
+      b.dataset.tip = `Turns all of ${group} on or off with one press. You can still change each one after.`
+      b.onclick = () => evoAll(keys)
+      const count = el("b", "evo-count")
+      count.dataset.evoCount = group
+      head.append(el("span", "", group), count, b)
+      const rows = el("div", "evo-rows c" + page.cols)
+      rows.dataset.cols = page.cols
+      for (const f of keys) {
+        rows.append(evoRow(f, page.full))
+        if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
+      }
+      while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
+      sec.append(head, rows)
+      box.append(sec)
     }
-    sec.append(head, rows)
-    box.append(sec)
   }
 }
 // everything on, or off if it is on already
@@ -435,9 +455,6 @@ function evoAll(features) {
   const off = evoOffSet(state.settings), on = features.some((f) => off.has(f.key))
   for (const f of features) if (on) off.delete(f.key); else off.add(f.key)
   change({ evoOff: [...off].join(",") })
-}
-function evoRows() {
-  evoGroups($("evo-features"), false)
 }
 function renderEvo(set) {
   evoRows()
@@ -466,6 +483,10 @@ function renderEvo(set) {
   }
   for (const b of document.querySelectorAll("[data-evo-group]")) say(b.previousElementSibling, b, EVO_FEATURES.filter((f) => f.group === b.dataset.evoGroup), b.dataset.evoGroup)
   say($("evo-count"), $("evo-all"), EVO_FEATURES, "Every feature")
+  for (const page of EVO_PAGES) {
+    const all = evoOf(page), on = all.filter((f) => !off.has(f.key)).length
+    document.querySelector(`[data-evo-sum="${page.at}"]`).textContent = on === all.length ? `All ${on} on` : on ? `${on} of ${all.length} on` : "All off"
+  }
   const image = !!(spec && spec.disc)
   $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
   const noImage = !set.vspec ? NEED_ZTUNE : !image && "This reads your own Spec II 1.10 disc image. Choose it first, on this page."

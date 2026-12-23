@@ -98,8 +98,7 @@ try {
   same(await js(`const g = $("group-list"); return g.scrollHeight <= g.clientHeight + 1`), true, "all its groups at once")
   await heard()
   // the pointer stays where the player put it, until the player moves it
-  same(await js(`return [${focus}, !!${act}.closest("#bar")]`), ["options", true], "the page has opened, and the pointer is still on its tile")
-  await key("ArrowUp"); same(await js(`return [${focus}, ${act}.className]`), ["options", "cat now"], "up: the list of groups")
+  same(await js(`return [${focus}, ${act}.className, seen($("bar"))]`), ["options", "cat now", false], "the page has opened with the whole screen, and the pointer is on its list of groups")
   await key("ArrowDown", "Enter")
   same(await js(`return [place, ${focus}, ${act}.className]`), ["options/graphics", "options/graphics", "cat now"], "Graphics opens, and the pointer is still on its group")
   same(await heard(), ["ok"], "going there makes one sound")
@@ -296,11 +295,11 @@ try {
   const now = `[$("pad-lay").querySelector(".on").textContent, ${job("cross")}, ${job("r2")}]`, modern = `document.querySelector("[data-evo=modern_pad]")`
   await js(`test.settings.padLayout = "auto"; test.settings.vspec = true; test.settings.evoOff = ""; await refresh()`); await wait(100)
   same(await js(`return ${now}`), ["Modern", "Shift up", "Accelerate"], "nobody's, with Z-tune's modern layout")
-  same(await js(`go("ztune"); return [${modern}.classList.contains("on"), "why" in ${modern}.dataset]`), [true, false], "its switch is free")
+  same(await js(`go("ztune/races"); return [${modern}.classList.contains("on"), "why" in ${modern}.dataset]`), [true, false], "its switch is free")
   await js(`change({ evoOff: "modern_pad" }); go("drive/pad")`); await wait(400)
   same(await js(`return ${now}`), ["Original", "Accelerate", "Shift up"], "and GT4's own without it")
   await js(`$("pad-lay").querySelector("[data-layout=modern]").click()`); await wait(400)
-  same(await js(`return [test.settings.padLayout, ${now}[0], (go("ztune"), ${modern}.classList.contains("on")), ${modern}.dataset.why.startsWith("Your buttons are set in Controls")]`), ["modern", "Modern", true, true], "chosen: the switch says where")
+  same(await js(`return [test.settings.padLayout, ${now}[0], (go("ztune/races"), ${modern}.classList.contains("on")), ${modern}.dataset.why.startsWith("Your buttons are set in Controls")]`), ["modern", "Modern", true, true], "chosen: the switch says where")
   await js(`change({ evoOff: "", padLayout: "forza" })`); await wait(400)
   same(await js(`return ${modern}.classList.contains("on")`), false, "another layout: it has no part in it")
   await js(`go("drive/pad")`); await wait(60)
@@ -340,9 +339,15 @@ try {
 
   // Mods: Z-tune first, then what belongs to it, the first party mod, and the player's own
   await js(`change({ rygar: false, vspec: true, evoOff: "" }); go("mods")`); await wait(400)
-  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["mods/installed", ["Your mods", "Rygar Edition"]], "the groups of Mods")
+  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["mods/installed", ["Your mods"]], "Mods: what the player installed")
   await js(`go("ztune")`); await wait(100)
-  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["ztune", ["Z-tune", "Spec II content", "Randomizer"]], "Z-tune's own page and its groups")
+  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["ztune", ["Z-tune", "GT Mode rules", "Cars and parts", "Menus", "Races", "Spec II content", "Randomizer", "Rygar Edition"]], "Z-tune's own page and its groups")
+  same(await js(`return [seen($("bar")), seen($("head-back")), document.querySelectorAll("[data-evo]").length === EVO_FEATURES.length]`), [false, true, true], "the whole screen for it, a way back, and every feature on one of its pages")
+  // nobody has to scroll
+  await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+  same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "controls/bindings" || !groupsOf(p).includes(e) && p !== "controls") continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")
+  await send("Emulation.clearDeviceMetricsOverride")
+  await js(`$("head-back").click()`); await wait(60); same(await js(`return [place, seen($("bar"))]`), ["home", true], "back: Play and the bar"); await js(`go("ztune")`); await wait(60)
   const first = `document.querySelector("[data-evo-group]")`, says = `[$("evo-count").textContent, $("evo-all").textContent, ${first}.previousElementSibling.textContent, ${first}.textContent, [...${first}.closest(".evo-group").querySelectorAll("[data-evo]")].every((s) => s.classList.contains("on"))]`
   const all = await js(`return EVO_FEATURES.length`), some = await js(`return EVO_FEATURES.filter((f) => f.group === ${first}.dataset.evoGroup).length`)
   same(await js(`return ${says}`), [`All ${all} on`, "Turn all off", `All ${some} on`, "Turn all off", true], "each group says what is on")
@@ -354,12 +359,13 @@ try {
   await js(`$("evo-all").click()`); await wait(400)
   same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
-  await js(`document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
-  same(await js(`return ${focus}`), "ztune", "left: the groups")
+  await js(`go("ztune/rules"); document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
+  same(await js(`return document.activeElement === document.querySelectorAll("[data-evo]")[0]`), true, "left: the other column"); await key("ArrowLeft")
+  same(await js(`return ${focus}`), "ztune/rules", "then the groups"); await js(`go("ztune")`); await wait(60)
   await js(`$("evo-all").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "evo-story-open", "left: the button beside it"); await key("ArrowLeft"); same(await js(`return ${focus}`), "ztune", "then the groups")
 
   // Rygar Edition's own page
-  await js(`go("mods/rygar"); test.saves = 0`); await wait(60)
+  await js(`go("ztune/rygar"); test.saves = 0`); await wait(60)
   same(await js(`return [$("rygar").classList.contains("on"), [...document.querySelectorAll("#panels > .panel:not([hidden]) *")].filter((e) => seen(e) && e.matches("button, select, input, p")).map((e) => e.id), layer()]`), [false, ["rygar"], null], "off at first, and only its switch is there")
   await js(`$("rygar").click()`); await wait(400)
   same(await js(`return [test.settings.rygar, test.saves]`), [true, 1], "switched on and saved")
@@ -448,11 +454,10 @@ try {
   same(await js(`return place`), "start/disc", "another region's disc isn't taken")
   await js(`document.querySelector("#disc-rows .cardrow").click()`)
   for (let i = 0; i < 40 && await js(`return place`) !== "start/xp"; i++) await wait(100)
-  same(await js(`return [place, $("xp-name").firstChild.data, !!$("xp-name").querySelector(".rec")]`), ["start/xp", "Enhanced", true], "the experiences, the recommended one first")
+  same(await js(`return [place, $("xp-name").textContent.replace("Recommended", ""), !!$("xp-name").querySelector(".rec")]`), ["start/xp", "", true], "the experiences, the recommended one first")
   await shot("first-experience")
-  await key("ArrowRight")
-  same(await js(`return [$("xp-name").textContent, $("xp-name").firstChild.alt, $("xp-name").firstChild.getAttribute("src")]`), ["", "Z-Tune", "ztune_title.svg"], "the next one, its logo for a title")
-  same(await js(`return [...$("xp-seg").children].map((b) => b.dataset.xp)`), ["original", "original_hd", "enhanced", "ztune"], "no mods among the experiences")
+  same(await js(`return [$("xp-name").textContent, $("xp-name").firstChild.alt, $("xp-name").firstChild.getAttribute("src")]`), ["Recommended", "Z-Tune", "ztune_title.svg"], "Z-Tune, its logo for a title")
+  same(await js(`return [...$("xp-seg").children].map((b) => b.dataset.xp)`), ["original_hd", "enhanced", "ztune"], "no mods among the experiences, and Original only in Options")
   await key("Enter"); await wait(400)
   same(await js(`return [place, test.settings.vspec, test.settings.rygar]`), ["start/drive", true, false], "chosen")
   await js(`document.querySelector("#start-cards").children[0].click()`); await wait(60)

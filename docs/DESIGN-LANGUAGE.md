@@ -28,12 +28,15 @@ layout. It has to be read at 960 × 540 and from the sofa: no text under 1.7 rem
 | --- | --- | --- |
 | Head | 9.8 | The page's name in Tinos, on the red of GT Mode fading to black. At its right: on Home the car, credits and date; elsewhere the experience |
 | Page | the rest | On Home the garage; elsewhere grey checkers with dialogs on them |
-| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Not in Advanced, the first start or the wheel's setup |
+| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Only on Play, Controls and Update: a page with much to show has the whole screen instead, with a round back button before its name |
 | Help | 9.4 | Black. What the pointed thing is in one line, the music at its left, the buttons that work here at its right |
 
 A page of settings has three columns: its groups (34), the settings, and at the right the help on the one pointed at (54).
 With one group only the first is left out. All the groups are to be seen at once: ten at most. Z-tune has a tile of its
-own, with Spec II content and the randomizer in it. Mods has what the player installed, then Rygar Edition.
+own, with a page for each kind of feature, Spec II content, the randomizer and Rygar Edition. Mods has what the player installed.
+
+Nobody should have to scroll. A page too long for one column has two or three (`data-way` in `index.html`: `cols2`, `cols3`), and then its
+help is a strip below it (`under`) or on the rows themselves (`noside`). Only the list of a wheel's buttons is longer than the screen.
 
 The picture in the help gives way to a long text by getting smaller. It never goes away, and nothing moves because
 something was changed: the line that counts the changes is always there.
@@ -143,7 +146,7 @@ Short and plain, for someone who has never opened a settings page.
 
 ## An experience
 
-Original, Original HD, Enhanced (recommended) and Z-Tune. Mods, Rygar Edition among them, are no part of an experience. Each has a picture that fills the screen (a
+Original, Original HD, Enhanced and Z-Tune (recommended). The first start leaves Original out: it is in Options. Mods, Rygar Edition among them, are no part of an experience. Each has a picture that fills the screen (a
 track and a car of its own, the car whole and above the words, soft or sharp as the experience is, never blocky), two
 sentences and three facts. Z-tune has its logo for a title (`tools/ztune_logo_svg.py`). An experience sets only what makes it what it is (`GameSettings.ExperiencePatch`). The
 player's screen, language, controls, driving aids, race rules, saves and sound are theirs, and stay as they are.

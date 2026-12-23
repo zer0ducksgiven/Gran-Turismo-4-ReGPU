@@ -7,7 +7,7 @@
 </head>
 <body class="mouse">
 <canvas id="ground"></canvas>
-<header class="head"><h1 id="title"></h1><div class="steps" id="steps" hidden><span>1 Disc</span><span>2 Experience</span><span>3 Controls</span></div>
+<header class="head"><button class="head-back" id="head-back" tabindex="-1" aria-label="Back" hidden></button><h1 id="title"></h1><div class="steps" id="steps" hidden><span>1 Disc</span><span>2 Experience</span><span>3 Controls</span></div>
 <div class="r" id="head-car"></div>
 <button class="head-xp" id="head-xp" data-go="options" data-help="Experience: What the game looks and feels like"><span>Experience</span> <b id="head-xp-name"></b></button></header>
 <!-- the garage (home.js) -->
@@ -36,7 +36,7 @@
 <section class="panel " data-at="options/graphics" data-title="Graphics" hidden>
 <label class="field" data-tip="How finely the game is drawn. High suits most graphics cards. Advanced sets each part on its own."><span>Quality</span><select id="quality"></select></label><label class="field" data-tip="A window, or the whole screen without changing its resolution."><span>Display</span><select data-same="display"></select></label><label class="field" data-tip="The window's size. Fullscreen always uses the display's own size."><span>Resolution</span><select data-same="resolution"></select></label><label class="field" data-tip="The most pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks."><span>Frame rate</span><select data-same="maxFps"></select></label><label class="field" data-tip="Soft shadows where surfaces meet, contact shadows under cars, and, with ray tracing, real shadows from the sun. Original keeps the PlayStation 2's."><span>Lighting and shadows</span><select id="lights"></select></label><div class="win-only"><label class="field" data-tip="Real highlights on an HDR display: sky, sun, lights and paint. Turn on Use HDR in Windows first."><span>HDR</span><select data-same="hdr"></select></label></div><div class="bt"><button class="pill" id="gfx-reset" data-tip="Puts every graphics option back to what your experience uses. Display and resolution stay.">Reset</button><button class="pill" data-go="options/graphics/picture" data-tip="Every graphics option on its own: the picture, lighting, colour and HDR, frame rate, the race display, cameras, textures, three screens and VR.">Advanced…</button></div>
 </section>
-<section class="panel " data-at="options/sound" data-title="Sound" hidden>
+<section class="panel " data-at="options/sound" data-way="cols2 under" data-title="Sound" hidden>
 <div class="sub-head">This launcher</div><label class="field range-field" data-tip="The songs of GT4's own menus, played from your disc while this launcher is open. 0 turns them off."><span>Menu music <b id="launcherMusic-v"></b></span><input type="range" id="launcherMusic" min="0" max="100" step="5"></label><label class="field range-field" data-tip="The sounds of GT4's own menus, read from your disc. 0 turns them off."><span>Menu sounds <b id="launcherSounds-v"></b></span><input type="range" id="launcherSounds" min="0" max="100" step="5"></label><label class="field" data-tip="The song that plays now. When it ends, the next one starts."><span>Song</span><select id="song"></select></label>
 <div class="sub-head">The game</div><div class="toggle-row" data-tip="How engines and sound effects are smoothed. Off: the PS2 sound chip's own filter, which is a little soft. On: a sharper filter that keeps more of the high notes. Takes effect the next time the game starts; in GT4 you can also switch it at any time on the game's own Options screen (ReGPU, Enhancements, Sound filter).">
 <div><div class="toggle-title">Clear sound</div><div class="toggle-sub">Sharper engines and effects than the PS2's own filter</div></div>
@@ -129,7 +129,7 @@
 <p class="hint" id="bug-system"></p>
 <pre class="log-preview" id="log-preview">Loading…</pre>
 </section>
-<section class="panel text" data-at="options/about" data-title="About" hidden>
+<section class="panel text" data-at="options/about" data-way="cols3 noside" data-title="About" hidden>
 <div class="about-head"><img src="icon.png" alt=""><div><b>Gran Turismo 4 ReGPU</b><div class="about-ver" id="about-version"></div></div></div><p>Gran Turismo 4 (NTSC-U, SCUS-97328) as a native PC game. The game's own code, rebuilt from the gt4-decomp
 project's decompiled C and C++, runs as PC code, with the PS2's hardware replaced rather than emulated.</p>
 <p>On top of the original it adds any resolution and ultrawide, high frame rate races with 360 Hz physics,
@@ -137,7 +137,7 @@ HDR, triple screens and VR, wheels with force feedback, texture packs and file m
 Mode overhaul. It runs on Windows, and on Linux through Proton.</p>
 <h3>How it was made</h3>
 <ul>
-<li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl (with a 32-bit build kept as a fallback). Every place the PS2 and the PC disagree (calling conventions,
+<li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl. Every place the PS2 and the PC disagree (calling conventions,
 float maths, 64-bit values) was found and fixed one function at a time.</li>
 <li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 renderer builds the game's shapes on the GPU
 and draws them in place of the PS2's vector units and Graphics Synthesizer, and the sound chip and the disc,
@@ -463,7 +463,7 @@ Digital.</p>
 <input type="range" id="stickDeadzoneRight" min="0" max="50" step="1">
 </label><div class="bt"><button class="pill" id="open-sticks" data-tip="Shows both sticks live, with their dead zones round the centre, so that you can see when the game starts to notice them.">Try the sticks</button><button class="pill" id="open-pad" data-tip="Shows a drawing of your controller with what each button does, and the ready-made layouts to choose from.">See the buttons</button></div>
 </section>
-<section class="panel " data-at="controls/wheel" data-title="Steering wheel" hidden>
+<section class="panel " data-at="controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
 <div class="bt"><button class="pill" id="open-wizard" data-tip="A short guide through your wheel: its rotation, its pedals, its shifter and how strong its forces are.">Set up step by step</button></div>
 <label class="field" data-tip="The wheel the game drives with and sends force feedback to. Auto picks the first steering wheel with force feedback. Any wheel with a Windows (or, on Linux, a kernel) driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
 <span>Wheel</span>
@@ -519,7 +519,7 @@ time the game starts.</p>
 <div class="wm-buttons" id="wm-buttons"></div>
 <div class="wm-hats" id="wm-hats"></div>
 </section>
-<section class="panel " data-at="controls/keys" data-title="Keyboard" hidden>
+<section class="panel " data-at="controls/keys" data-way="cols2 noside" data-title="Keyboard" hidden>
 <div class="keylist" id="key-list"></div><p class="hint">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p>
 </section>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>
@@ -557,13 +557,17 @@ time the game starts.</p>
 </section>
 <section class="panel " data-at="ztune" data-title="Z-tune" hidden>
 <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
-<div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Our GT Mode overhaul: new rules, cars, parts, menus and events, each its own switch. Spec II's content is on the next page</div></div>
+<div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Our GT Mode overhaul: new rules, cars, parts, menus and events, each its own switch</div></div>
 <button class="switch" id="vspec" role="switch"></button>
 </div>
 <div class="buttons-row"><button class="ghost small" id="evo-story-open" data-tip="A few lines on where the name Z-tune comes from.">Why it's called Z-tune</button><span class="push evo-count evo-on" id="evo-count"></span><button class="ghost small evo-on" id="evo-all" data-tip="Turns every feature of Z-tune on or off with one press. You can still change each one after."></button></div>
-<div id="evo-features" class="evo-on"></div>
-<p class="hint evo-on">Point at a feature to read what it does. Each takes effect the next time the game starts; your save works with any of them on or off.</p>
+<div id="evo-cards" class="evo-on"></div>
+<p class="hint evo-on">Each change takes effect the next time the game starts; your save works with any of them on or off.</p>
 </section>
+<section class="panel " data-at="ztune/rules" data-way="noside" data-title="GT Mode rules" hidden><div data-evo-page="rules"></div></section>
+<section class="panel " data-at="ztune/cars" data-way="under" data-title="Cars and parts" hidden><div data-evo-page="cars"></div></section>
+<section class="panel " data-at="ztune/menus" data-way="under" data-title="Menus" hidden><div data-evo-page="menus"></div></section>
+<section class="panel " data-at="ztune/races" data-way="noside" data-title="Races" hidden><div data-evo-page="races"></div></section>
 <section class="panel " data-at="ztune/specii" data-title="Spec II content" hidden>
 <div class="field" data-tip="Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. It's checked once and never changed.">
 <span>Spec II disc image</span>
@@ -604,13 +608,6 @@ time the game starts.</p>
 <div class="status" id="mods-status"></div>
 <div class="bt"><button class="pill" id="mods-guide" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md" data-tip="Opens the mod guide on GitHub: installing mods, making one, and packing it for others.">Mod guide</button><button class="pill" id="mods-make" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md#making-a-mod" data-tip="Opens the guide on GitHub at making your own: getting the game's files, changing them, and packing a mod for others.">How to make mods</button></div>
 </section>
-<section class="panel " data-at="mods/rygar" data-title="Rygar Edition" hidden>
-<div class="toggle-row" data-tip="Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience. Your save works with it on or off.">
-<div><div class="toggle-title">Rygar Edition</div><div class="toggle-sub" id="rygar-sub"></div></div>
-<button class="switch" id="rygar" role="switch" aria-label="Rygar Edition"></button>
-</div>
-<div id="rygar-page"></div>
-</section>
 <section class="panel " data-at="ztune/random" data-title="Randomizer" hidden>
 <div class="toggle-row" data-tip="Each GT Mode event gives a car drawn from every car in the game. Win an event and the prize car it used to give goes on sale, if no dealer has it otherwise. Licences and missions keep theirs. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
 <div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Events give any car in the game</div></div>
@@ -629,6 +626,13 @@ time the game starts.</p>
 </div>
 <p class="hint" id="random-off">Turn Z-tune on to use the randomizer.</p>
 <p class="hint" id="seed-hint">The same seed always gives the same prize cars and tracks, so you can share it or use it again. A new seed changes every event, but what you've already won stays yours. Takes effect the next time the game starts.</p>
+</section>
+<section class="panel " data-at="ztune/rygar" data-way="under rygar" data-title="Rygar Edition" hidden>
+<div class="toggle-row" data-tip="Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience. Your save works with it on or off.">
+<div><div class="toggle-title">Rygar Edition</div><div class="toggle-sub" id="rygar-sub"></div></div>
+<button class="switch" id="rygar" role="switch" aria-label="Rygar Edition"></button>
+</div>
+<div id="rygar-page"></div>
 </section>
 <section class="panel " data-at="update" data-title="Update" hidden>
 <div class="versions">
