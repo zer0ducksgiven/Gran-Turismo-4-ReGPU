@@ -81,6 +81,8 @@ the ones you like and leave the rest.
 - **Car damage,** by [Aiden-Piercee](https://github.com/Aiden-Piercee): crashes dent the bodywork, scuff the paint and
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
+  yourself stay as they are.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
   bangs. They light up the road, and each kind of car has its own sounds.
 
@@ -99,7 +101,11 @@ the ones you like and leave the rest.
 - **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
-### Buying cars
+### Buying and selling cars
+
+| The Auction | This week's cars |
+|---|---|
+| ![Bidding on a race car, with the bidders' clipboard](docs/screenshots/ztune-auction.jpg) | ![The Auction's six cars of the week](docs/screenshots/ztune-auction-list.jpg) |
 
 | Random used car lots | A tuned car's parts |
 |---|---|
@@ -109,6 +115,8 @@ the ones you like and leave the rest.
 |---|---|
 | ![Trading a Fiat Panda in for a Daihatsu MOVE](docs/screenshots/ztune-trade-in.jpg) | ![The Quick Menu over the World Map](docs/screenshots/ztune-quick-menu.jpg) |
 
+- **The Auction:** a place on the World Map with six cars a week, three of them race cars. They open well under their
+  value, and you bid against rivals to win them. You can sell your own cars there too, one a week.
 - **Random used car lots:** each save gets its own mix of used cars every week, with different paint, mileage and
   prices. The dearest finds wear a **RARE** badge.
 - **Tuned used cars:** about one in eight comes with parts fitted and a **TUNED** badge. Its **Parts** button brings up
