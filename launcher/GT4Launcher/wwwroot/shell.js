@@ -8,15 +8,15 @@ const TILES = [
   ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content, the randomizer and Rygar Edition"],
   ["mods", "Mods", "The mods you install"],
   ["saves", "Saves", "Memory cards, backups and cheats"],
-  ["controls", "Controls", "Your controller, wheel or keyboard"],
-  ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"],
+  ["options", "Options", "The experience, graphics, sound, controls, race rules, your disc and this launcher"],
+  ["report", "Report a bug", "Tell us what went wrong"],
   ["update", "Update", ""],
   ["exit", "Exit", "Close the launcher"],
 ]
 const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
-const BARE = ["options/graphics", "controls"] // a few choices on the page itself, and all the rest after its "Advanced…"
+const BARE = ["options/graphics", "options/controls"] // a few choices on the page itself, and all the rest after its "Advanced…"
 const plainOf = (p) => BARE.find((b) => p.startsWith(b + "/")) // an advanced page's simple one
-const ROOMY = ["ztune", "mods", "saves", "options"] // (what has much to show gets the whole screen, without the bar)
+const ROOMY = ["ztune", "mods", "saves", "options", "report"] // (what has much to show gets the whole screen, without the bar)
 let place = ""
 const at = (p) => place === p
 const area = (p) => p.split("/")[0]
@@ -29,7 +29,6 @@ const wasOn = {}
 const panelAt = (p) => document.querySelector(`#panels > [data-at="${p}"]`)
 const usable = (p) => p && getComputedStyle(p).display !== "none" || !p.classList.contains("win-only") || state.platform !== "linux"
 function groupsOf(p) {
-  if (p === "controls") return []
   const b = plainOf(p)
   return [...document.querySelectorAll("#panels > [data-at]")].filter((e) => { const x = e.dataset.at; return (b ? plainOf(x) === b : area(x) === area(p) && !plainOf(x)) && usable(e) && (x !== "options/legacy" || state.checks.specii) })
 }
@@ -50,7 +49,7 @@ function go(to, quiet) {
   if (!start && !drive && !home) {
     const p = panelAt(to), groups = groupsOf(to), tile = TILES.find(([k]) => k === area(to))
     for (const e of document.querySelectorAll("#panels > .panel")) e.hidden = e !== p
-    $("title").textContent = plainOf(to) ? (area(to) === "options" ? "Graphics" : tile[1]) + ", advanced" : tile[1]
+    $("title").textContent = plainOf(to) ? panelAt(plainOf(to)).dataset.title + ", advanced" : tile[1]
     $("body-title").textContent = p.dataset.title
     const full = p.classList.contains("full") || p.classList.contains("wide"), way = p.dataset.way || "" // (cols2, cols3: in columns; under: the help below the page; noside: none)
     $("s-set").className = "s" + (full ? " full" : "") + (p.classList.contains("plain") ? " plain" : "") + (groups.length < 2 ? " nogroups" : " withgroups") + ($("bar").hidden && !full ? " roomy" : "") + (way ? " " + way : "")
@@ -60,6 +59,7 @@ function go(to, quiet) {
     if (side && side.parentNode !== $("side-body")) $("side-body").append(side)
     $("info").hidden = !!side
     $("side").classList.toggle("own", !!side)
+    if (side) $("side").style.visibility = "" // (info() hides it where it has nothing to say)
     $("info-count").hidden = !graphicsPage()
     $("info-count").textContent = ""
     $("side-title").textContent = side ? side.dataset.title || "" : p.dataset.title
@@ -80,15 +80,25 @@ function go(to, quiet) {
 }
 // what a place needs fresh
 function entered(to, before) {
-  const wheel = ["controls", "controls/wheel", "controls/bindings"].includes(to) || /^drive\/(wheel|device)/.test(to) || to === "start/drive"
+  const wheel = ["options/controls", "options/controls/wheel", "options/controls/bindings"].includes(to) || /^drive\/(wheel|device)/.test(to) || to === "start/drive"
   wheelTab(wheel)
   rygarPage(to === "ztune/rygar")
   if (to === "saves" || to === "saves/backups") loadSaves()
   else if (to === "options/legacy" || to === "ztune" || to === "ztune/specii") loadSpecII()
-  else if (to === "options/report") guarded(loadReport)
+  else if (to === "report") guarded(loadReport)
   else if (to === "options/sound") { gt2Status(""); loadGt2() }
   else if (to === "mods/installed") { if (!modsBusy) modsSay(""); loadMods() }
   else if (to === "home" && before) { refresh(); garageLook() }
+}
+// A page in columns: each heading and all that is under it is one piece, which never goes on in the next column.
+for (const p of document.querySelectorAll('.panel[data-way*="cols"]')) {
+  const heads = ":scope > :is(.sub-head, h3)"
+  if (!p.querySelector(heads)) continue
+  let piece = null
+  for (const e of [...p.children]) {
+    if (!piece || e.matches(".sub-head, h3")) p.append(piece = el("div", "piece"))
+    piece.append(e)
+  }
 }
 function back() {
   if (edit) { blip("cancel"); return editOff(false) }
@@ -147,7 +157,7 @@ document.addEventListener("input", (e) => { if (greyed(e)) { e.stopImmediateProp
 document.addEventListener("mousedown", (e) => {
   if (greyed(e)) return e.preventDefault() // (its click says why)
   const s = e.target.closest && e.target.closest("select")
-  if (s) { e.preventDefault(); pick(s) }
+  if (s) { e.preventDefault(); if (!e.button) pick(s) }
 }, true)
 document.addEventListener("click", (e) => { if (LAYERS.includes(e.target.id) && e.target.id !== "confirm") closeLayer() })
 
@@ -344,6 +354,11 @@ document.addEventListener("keydown", (e) => {
 })
 let mouseAt = null // (a window that opens under a resting mouse is told where it is: that is no move)
 document.addEventListener("mousedown", () => use("mouse"))
+// The right button goes back, as Esc does; not while a control waits for the button to bind (wheelmap.js), which it can be.
+let rightBack = false
+document.addEventListener("mousedown", (e) => { if (e.button === 2) rightBack = !(wmListen && wmPageShown()) }, true)
+document.addEventListener("mouseup", (e) => { if (e.button === 2 && rightBack) { rightBack = false; back() } })
+document.addEventListener("contextmenu", (e) => e.preventDefault())
 document.addEventListener("mousemove", (e) => {
   if (!mouseAt) mouseAt = [e.screenX, e.screenY]
   if (Math.abs(e.screenX - mouseAt[0]) + Math.abs(e.screenY - mouseAt[1]) < 4) return
@@ -672,12 +687,12 @@ $("setup-again").onclick = () => { discOnly = false; go("start/disc") }
 
 // ---- the bar
 
-// (tools/launcher_icons.py draws the pictures; Controls has the controller of its own page)
-const tileArt = (key) => key === "controls" ? `drive/${padArt()}.svg` : `icons/${key === "home" ? "play" : key}.svg`
+// (tools/launcher_icons.py draws the pictures)
+const tileArt = (key) => `icons/${key === "home" ? "play" : key}.svg`
 function bar() {
   $("bar").replaceChildren(...TILES.map(([key, name, help]) => {
     const b = el("button", "t"), p = el("div", "p")
-    p.append(newArt(tileArt(key), key === "controls" ? "pad" : ""))
+    p.append(newArt(tileArt(key)))
     b.append(p, el("span", "", name))
     b.dataset.go = key
     b.dataset.help = help ? `${name}: ${help}` : ""

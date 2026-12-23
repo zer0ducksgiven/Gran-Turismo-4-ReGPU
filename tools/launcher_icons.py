@@ -91,6 +91,15 @@ icon("mods", STEEL + TUBE + grad("hole", [(0, "#222226"), (1, "#5f6067")]),
      '<path d="M157 17q0-7 33-7t33 7v60q0 6-8 6h-7q-3-9-18-9t-18 9h-7q-8 0-8-6z" fill="url(#tube)"/><ellipse cx="190" cy="17" rx="33" ry="7" fill="#e6e7eb"/><ellipse cx="190" cy="17.500" rx="25" ry="4.500" fill="#b4b5bc"/>'
      '<g fill="none" stroke-width="4.500"><path d="M157 31q33 10 66 0M157 41q33 10 66 0M157 51q33 10 66 0" stroke="#3a3b40"/><path d="M157 34q33 10 66 0M157 44q33 10 66 0M157 54q33 10 66 0" stroke="#fff" stroke-width="1.200" opacity=".55"/></g><circle cx="190" cy="67" r="6.500" fill="url(#hole)" stroke="#e9eaee" stroke-width="1.500"/></g>')
 
+# Report a bug: a ladybird
+legs = "M160 66l-26-12-7-16M150 98l-32 2-12 14M156 128l-26 14-5 18"
+icon("report", DARK + '<radialGradient id="wing" cx=".34" cy=".26" r=".95"><stop offset="0" stop-color="#ff7a63"/><stop offset=".35" stop-color="#e02a22"/><stop offset=".8" stop-color="#a30f12"/><stop offset="1" stop-color="#6d080b"/></radialGradient>' + grad("gloss", [(0, "#fff", .75), (1, "#fff", 0)]),
+     f'<g transform="rotate(24 190 97)"><g fill="none" stroke="#1d1d20" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="{legs}"/><path d="{legs}" transform="translate(380 0) scale(-1 1)"/><path d="M178 30q-4-14-16-17M202 30q4-14 16-17" stroke-width="4.500"/></g>'
+     '<path d="M162 46q0-24 28-24t28 24v12h-56z" fill="url(#dark)"/><ellipse cx="173" cy="38" rx="6" ry="7.500" fill="#e9eaee"/><ellipse cx="207" cy="38" rx="6" ry="7.500" fill="#e9eaee"/>'
+     '<path d="M190 48c38 0 53 26 53 58 0 40-28 70-53 70s-53-30-53-70c0-32 15-58 53-58z" fill="url(#wing)"/><path d="M190 48c19 0 32 6 40 17-22 9-58 9-80 0 8-11 21-17 40-17z" fill="url(#dark)"/>'
+     '<path d="M190 70v106" stroke="#2a0506" stroke-width="3.500"/><g fill="#17171a"><circle cx="164" cy="92" r="10"/><circle cx="216" cy="92" r="10"/><circle cx="159" cy="124" r="9"/><circle cx="221" cy="124" r="9"/><circle cx="175" cy="149" r="8"/><circle cx="205" cy="149" r="8"/></g>'
+     '<path d="M146 98c2-16 11-27 27-31 7 2-1 9-7 17s-9 22-15 26-6-5-5-12z" fill="url(#gloss)"/></g>')
+
 # Update: a tray, and what comes down into it
 icon("update", STEEL + grad("amber", [(0, "#ffe09a"), (.45, "#f3b23a"), (.55, "#dd9418"), (1, "#b87208")]),
      '<path d="M96 112h36v34h116v-34h36v52q0 14-14 14H110q-14 0-14-14z" fill="url(#steel)"/><path d="M97.500 164v-50.500h33v34h119v-34h33" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.600"/>'

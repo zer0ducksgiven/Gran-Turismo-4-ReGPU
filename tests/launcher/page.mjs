@@ -80,7 +80,7 @@ try {
   const focus = `(document.activeElement.dataset.go || document.activeElement.id || document.activeElement.textContent)`
   same(await js(`return [place, ${$("title")}.textContent, ${$("g-days")}.textContent, ${$("g-cars")}.textContent, ${$("g-car")}.firstChild.data, ${$("g-xp")}.textContent, ${$("g-after")}.firstChild.data]`),
     ["home", "Rygar's Garage", "28", "5", "Honda CIVIC SiR-II (EG) '91", "Z-Tune", "Continue from day 28"], "the garage")
-  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "ztune", "mods", "saves", "controls", "options", "update off", "exit"], "the bar, with no update")
+  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "ztune", "mods", "saves", "options", "report", "update off", "exit"], "the bar, with no update")
   await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true }; await checkUpdates(true); shellRender()`); await wait(100)
   same(await js(`const t = document.querySelector('#bar [data-go=update]'); return ["why" in t.dataset, !!t.querySelector(".badge")]`), [false, true], "an update")
   same(await js(`return [...document.querySelectorAll("#bar canvas[data-src]")].filter((c) => c.drawn).length`), 8, "a picture on every tile")
@@ -94,7 +94,7 @@ try {
   await js(`window.heard = []; const was = blip; blip = (n) => { const at = said.at; was(n); if (said.at !== at && n !== "cursor") heard.push(n) }`)
   const heard = async () => { const h = await js(`return heard.splice(0)`); await wait(70); return h }
   await js(`document.querySelector('#bar [data-go=options]').focus()`); await key("Enter")
-  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["options", ["Experience", "Graphics", "Sound", "Races", "Disc", "Connections", "This launcher", "Report a bug", "About"]], "Options, with Graphics and Sound in it")
+  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["options", ["Experience", "Graphics", "Sound", "Controls", "Races", "Disc", "Connections", "This launcher", "About"]], "Options, with Graphics and Sound in it")
   same(await js(`const g = $("group-list"); return g.scrollHeight <= g.clientHeight + 1`), true, "all its groups at once")
   await heard()
   // the pointer stays where the player put it, until the player moves it
@@ -184,7 +184,7 @@ try {
     return [greyed > 25, bad]`), [true, []], "every greyed option can be pointed at and says why")
 
   // a page is looked about in with the right stick, and the view comes back to the pointer when that is moved
-  await js(`go("options/report"); $("panels").style.maxHeight = "40rem"; $("bug-title").focus({ preventScroll: true }); $("panels").scrollTop = 0; keys()`)
+  await js(`go("report"); $("panels").style.maxHeight = "40rem"; $("bug-title").focus({ preventScroll: true }); $("panels").scrollTop = 0; keys()`)
   const stick = (y) => js(`padsNow = [{ name: "DualSense", kind: "ps", axes: [0, 0, 0, ${y}], buttons: Array(17).fill(0) }]; readPads = () => { }`)
   same(await js(`return [canScroll($("panels")), $("keys").textContent.includes("Scroll")]`), [true, true], "a page that is longer than its place says so")
   await stick(1); await wait(500); await stick(0); await wait(30)
@@ -216,7 +216,7 @@ try {
   await js(`change({ ssLightingStrength: 1.5 })`)
   await key("Escape"); same(await js(`return place`), "options/graphics", "from an advanced page back to its simple one")
   await key("Escape"); same(await js(`return place`), "home", "Escape: the garage")
-  await heard(); await js(`document.querySelector('#bar [data-go=controls]').click()`); await wait(70); await js(`document.querySelector('#bar [data-go=home]').click()`)
+  await heard(); await js(`go("update")`); await wait(70); await js(`document.querySelector('#bar [data-go=home]').click()`)
   same([await js(`return place`), await heard()], ["home", ["ok", "ok"]], "the Play tile isn't a way back")
   // the pointer glides, as GT4's does: 15 % of what is left each sixtieth of a second
   await js(`$("launch").focus()`); await wait(700)
@@ -335,7 +335,7 @@ try {
   same(await js(`return test.settings.ffbInvert`), true, "the other way: the forces turn round")
   await js(`go("drive/wheel/6")`); await wait(60); await shot("wheel")
   await js(`driveDone()`); await wait(60)
-  same(await js(`return place`), "controls", "done: back at Controls")
+  same(await js(`return place`), "options/controls", "done: back at Controls")
 
   // Mods: Z-tune first, then what belongs to it, the first party mod, and the player's own
   await js(`change({ rygar: false, vspec: true, evoOff: "" }); go("mods")`); await wait(400)
@@ -343,9 +343,18 @@ try {
   await js(`go("ztune")`); await wait(100)
   same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["ztune", ["Z-tune", "GT Mode rules", "Cars and parts", "Menus", "Races", "Spec II content", "Randomizer", "Rygar Edition"]], "Z-tune's own page and its groups")
   same(await js(`return [seen($("bar")), seen($("head-back")), document.querySelectorAll("[data-evo]").length === EVO_FEATURES.length]`), [false, true, true], "the whole screen for it, a way back, and every feature on one of its pages")
+  // Controls are in Options, Report a bug has a tile
+  await js(`go("options")`); await wait(60); same(await js(`return [...$("group-list").children].some((b) => b.dataset.go === "options/controls")`), true, "Controls in Options")
+  await js(`go("options/controls"); document.querySelector('#panels [data-go="options/controls/pad"]').click()`); await wait(60)
+  same(await js(`return [place, $("title").textContent]`), ["options/controls/pad", "Controls, advanced"], "its advanced pages")
+  await js(`back()`); await wait(60); same(await js(`return place`), "options/controls", "and back to it")
+  await js(`go("report")`); await wait(120); same(await js(`return getComputedStyle($("side")).visibility`), "visible", "what a report sends is told, from a page without help too")
+  await js(`go("home"); delete wasOn.report; const t = document.querySelector('#bar [data-go=report]'); t.focus(); t.click()`); await wait(120)
+  same(await js(`return [place, seen($("bug-title")), document.activeElement.id]`), ["report", true, "bug-title"], "the tile opens the form")
+  await js(`back()`); await wait(60); same(await js(`return [place, document.activeElement.dataset.go]`), ["home", "report"], "and back to its tile")
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
-  same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "controls/bindings" || !groupsOf(p).includes(e) && p !== "controls") continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")
+  same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")
   await send("Emulation.clearDeviceMetricsOverride")
   await js(`$("head-back").click()`); await wait(60); same(await js(`return [place, seen($("bar"))]`), ["home", true], "back: Play and the bar"); await js(`go("ztune")`); await wait(60)
   const first = `document.querySelector("[data-evo-group]")`, says = `[$("evo-count").textContent, $("evo-all").textContent, ${first}.previousElementSibling.textContent, ${first}.textContent, [...${first}.closest(".evo-group").querySelectorAll("[data-evo]")].every((s) => s.classList.contains("on"))]`
@@ -440,6 +449,25 @@ try {
   await js(`test.mods = []; await loadMods()`); await wait(200)
   same(await js(`return document.getElementById("module-modal").hidden`), true, "its page goes with it")
 
+  // a category is never split between two columns
+  const split = await js(`const out = []; let seenPieces = 0
+    for (const p of document.querySelectorAll("#panels > .panel[data-way]")) { go(p.dataset.at); await new Promise((ok) => setTimeout(ok, 60)); if (p.hidden) continue
+      for (const e of p.querySelectorAll(".piece, .evo-group")) if (seen(e)) { seenPieces++; if (e.getClientRects().length > 1) out.push(place + ": " + e.firstElementChild.textContent) } }
+    return [out, seenPieces > 8]`)
+  same(split, [[], true], "each category in one column")
+
+  // the right button goes back, as Esc does
+  const right = async (x = 640, y = 450) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "right", clickCount: 1 }); await wait(120) }
+  await js(`go("options/graphics/hud")`); await wait(100); const under = await js(`return plainOf("options/graphics/hud") || "home"`)
+  await right(); same(await js(`return place`), under, "right-click: the page before")
+  await js(`go("options"); askBox("Sure?", "A question")`); await wait(100); await right(5, 5)
+  same(await js(`return [place, layer()]`), ["options", null], "right-click: closes the box, and stays on the page")
+  await js(`go("options/graphics")`); await wait(100); const at = await js(`const s = [...document.querySelectorAll("select")].find((s) => seen(s)); if (!s) return null; s.scrollIntoView({ block: "center" }); const r = s.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]`)
+  if (at) { await right(...at); same(await js(`return [layer(), place !== "options/graphics"]`), [null, true], "right-click on a list: back, and the list stays shut") }
+  await js(`go("options/controls/bindings"); wmListen = { key: "none", until: Date.now() + 9000 }`); await wait(60); await right(5, 5)
+  same(await js(`return place`), "options/controls/bindings", "right-click while a control waits for a button: not back"); await js(`wmListen = null; go("home")`); await wait(60)
+  await right(); same(await js(`return place`), "home", "right-click at home: nowhere to go")
+
   // a new player: the disc, the experience, how to drive, and an empty garage
   const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("windows", { first: true }) })).result
   await send("Page.navigate", { url: url + "?first" }); await wait(900)
@@ -457,7 +485,7 @@ try {
   same(await js(`return [place, $("xp-name").textContent.replace("Recommended", ""), !!$("xp-name").querySelector(".rec")]`), ["start/xp", "", true], "the experiences, the recommended one first")
   await shot("first-experience")
   same(await js(`return [$("xp-name").textContent, $("xp-name").firstChild.alt, $("xp-name").firstChild.getAttribute("src")]`), ["Recommended", "Z-Tune", "ztune_title.svg"], "Z-Tune, its logo for a title")
-  same(await js(`return [...$("xp-seg").children].map((b) => b.dataset.xp)`), ["original_hd", "enhanced", "ztune"], "no mods among the experiences, and Original only in Options")
+  same(await js(`return [...$("xp-seg").children].map((b) => b.dataset.xp)`), ["enhanced", "ztune"], "no mods among the experiences, and Original and Original HD only in Options")
   await key("Enter"); await wait(400)
   same(await js(`return [place, test.settings.vspec, test.settings.rygar]`), ["start/drive", true, false], "chosen")
   await js(`document.querySelector("#start-cards").children[0].click()`); await wait(60)
@@ -496,7 +524,7 @@ try {
   same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
   same(errors, [], "errors by the end")
 } finally {
-  try { process.kill(-browser.pid) } catch { }
+  try { process.kill(-browser.pid) } catch { browser.kill() } // (Windows has no process groups)
   if (flat) try { execSync(`pkill -f -- --user-data-dir=${home}`) } catch { }
   await wait500()
   await rm(home, { recursive: true, force: true }).catch(() => { })

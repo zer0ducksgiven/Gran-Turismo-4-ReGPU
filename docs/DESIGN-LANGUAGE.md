@@ -28,7 +28,7 @@ layout. It has to be read at 960 × 540 and from the sofa: no text under 1.7 rem
 | --- | --- | --- |
 | Head | 9.8 | The page's name in Tinos, on the red of GT Mode fading to black. At its right: on Home the car, credits and date; elsewhere the experience |
 | Page | the rest | On Home the garage; elsewhere grey checkers with dialogs on them |
-| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Only on Play, Controls and Update: a page with much to show has the whole screen instead, with a round back button before its name |
+| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Report a bug has a tile, so that it is found; Controls are in Options. The bar is only on Play and Update: a page with much to show has the whole screen instead, with a round back button before its name |
 | Help | 9.4 | Black. What the pointed thing is in one line, the music at its left, the buttons that work here at its right |
 
 A page of settings has three columns: its groups (34), the settings, and at the right the help on the one pointed at (54).

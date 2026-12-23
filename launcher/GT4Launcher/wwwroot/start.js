@@ -82,8 +82,8 @@ async function prepPage() {
 
 function xpPage() {
   $("title").textContent = "Choose your experience"
-  if (known()) xpNow = experience().key
-  const offered = Object.keys(XP).filter((key) => key !== "original" || xpNow === key) // (the PS2's own picture is chosen in Options; here only by who has it already)
+  const offered = ["enhanced", "ztune"] // (Original and Original HD are chosen in Options)
+  xpNow = known() && offered.includes(experience().key) ? experience().key : "ztune"
   const s = startPage(`${offered.map((key) => `<canvas class="xp-bg" data-xp="${key}"></canvas>`).join("")}<div class="xp-panel"><h2 id="xp-name"></h2><p id="xp-about"></p><div class="facts" id="xp-facts"></div><div class="seg" id="xp-seg"></div></div>`, "xp")
   for (const key of offered) {
     const x = XP[key]

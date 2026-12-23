@@ -42,6 +42,7 @@
 <div><div class="toggle-title">Clear sound</div><div class="toggle-sub">Sharper engines and effects than the PS2's own filter</div></div>
 <button class="switch" id="clearSound" role="switch"></button>
 </div>
+<div class="sub-head">MIDI songs, on the World Map</div><p class="hint">Put MIDI files (.mid) in the midi folder and GT4 plays them on the World Map, every other time you open it, with its own instruments.</p><div class="bt"><button class="pill" data-open="midi" data-tip="Opens the midi folder. The songs you put there play on the World Map, every other time you open it.">Open the midi folder</button></div>
 <div class="sub-head">Gran Turismo 2's music</div>
 <p class="hint lead"><span class="badge-on" id="gt2-on" hidden>Installed</span> Adds GT2's nine menu songs to GT4's menus, beside GT4's own.</p>
 <div class="field" data-tip="The World Map takes turns between the two games' songs; Home, the License Center, the race event lists and GT Auto pick one at random each time you open them. Your own Gran Turismo 2 disc as a .cue, .bin or .iso. GT2 comes on two discs: this needs the GT Mode disc (called Simulation Mode on some), not the Arcade one. The songs are made on this PC from your image, which is only read, never changed.">
@@ -54,7 +55,10 @@
 </div>
 <div class="status" id="gt2-status"></div>
 <p class="hint">No GT2 music comes with the port: it's made from the disc you choose. Not in Spec II.</p>
-<div class="sub-head">MIDI songs, on the World Map</div><p class="hint">Put MIDI files (.mid) in the midi folder and GT4 plays them on the World Map, every other time you open it, with its own instruments.</p><div class="bt"><button class="pill" data-open="midi" data-tip="Opens the midi folder. The songs you put there play on the World Map, every other time you open it.">Open the midi folder</button></div><div class="sub-head">mp3 songs, in races</div><p class="hint">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
+<div class="sub-head">mp3 songs, in races</div><p class="hint">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
+</section>
+<section class="panel" data-at="options/controls" data-way="noside" data-title="Controls" hidden>
+<div class="dcards" id="ctl-cards"></div><div class="bt"><button class="pill" data-go="options/controls/pad">Advanced…</button></div>
 </section>
 <section class="panel " data-at="options/race" data-title="Races" hidden>
 <div class="toggle-row" data-tip="GT4 turns ASM (stability) and TCS (traction) on in every car, and you switch them off car by car in the settings. This sets them in every car at once: those in your garage, those you buy later, licences, missions, Arcade races and time trials. You can still turn them back on for one car in its settings, or before an Arcade race. Also on the game's Options screen (ReGPU, Enhancements). Not in Spec II yet.">
@@ -111,7 +115,7 @@
 <div class="sub-head">Folders</div>
 <div class="kv" id="folders"></div><div class="kv" id="memcard"></div><div class="buttons-row"><button class="ghost" data-open="game" data-tip="gt4pc.exe, gt4.ini and gt4.log.">Game folder</button><button class="ghost" data-open="memcard" data-tip="The memory cards, one folder each (port0 is the first).">Memory cards</button><button class="ghost" id="open-log" data-tip="gt4.log, from the last time the game ran: send it with bug reports.">Open gt4.log</button></div>
 </section>
-<section class="panel " data-at="options/report" data-title="Report a bug" hidden>
+<section class="panel " data-at="report" data-title="Report a bug" hidden>
 <p class="hint">Your user and PC names are removed. Reports go to the developers' private GitHub repository.</p>
 <label class="field"><span>What went wrong, in a few words</span><input id="bug-title" maxlength="120" spellcheck="true" placeholder="Black screen after the race loads"></label>
 <label class="field"><span>What happened, and what you were doing</span><textarea id="bug-text" rows="8" maxlength="8000" spellcheck="true" placeholder="Steps to make it happen again help the most."></textarea></label>
@@ -125,7 +129,7 @@
 </div>
 <div class="status" id="bug-status"></div>
 </section>
-<section class="panel side" data-side="options/report" data-title="What gets sent" hidden>
+<section class="panel side" data-side="report" data-title="What gets sent" hidden>
 <p class="hint" id="bug-system"></p>
 <pre class="log-preview" id="log-preview">Loading…</pre>
 </section>
@@ -426,10 +430,7 @@ Digital.</p>
 <button class="switch" id="oldRenderer" role="switch"></button>
 </div><p class="hint">If a race flickers, crashes or looks wrong, try this first, then send a report from Options.</p>
 </section>
-<section class="panel plain full" data-at="controls" data-title="How do you want to drive?" hidden>
-<div class="dcards" id="ctl-cards"></div><div class="bt"><button class="pill" data-go="controls/pad">Advanced…</button></div>
-</section>
-<section class="panel " data-at="controls/pad" data-title="Controller" hidden>
+<section class="panel " data-at="options/controls/pad" data-title="Controller" hidden>
 <div class="toggle-row" data-tip="Modern: RT and LT are the pedals, X shifts down and A up (on a PlayStation controller R2, L2, square and cross). Forza: RT and LT are the pedals, X shifts down and B shifts up, A is the handbrake. Bumpers: RT and LT are the pedals, LB shifts down and RB up. Original: A accelerates, X brakes, LT and RT shift. Your saves and new careers get it the next time the game starts, and a button you change on the game's own Controller page shows here.">
 <div><div class="toggle-title">Buttons</div><div class="toggle-sub">What the controller's buttons do in a race</div></div>
 <select id="padLayout" aria-label="Controller buttons"></select>
@@ -463,7 +464,7 @@ Digital.</p>
 <input type="range" id="stickDeadzoneRight" min="0" max="50" step="1">
 </label><div class="bt"><button class="pill" id="open-sticks" data-tip="Shows both sticks live, with their dead zones round the centre, so that you can see when the game starts to notice them.">Try the sticks</button><button class="pill" id="open-pad" data-tip="Shows a drawing of your controller with what each button does, and the ready-made layouts to choose from.">See the buttons</button></div>
 </section>
-<section class="panel " data-at="controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
+<section class="panel " data-at="options/controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
 <div class="bt"><button class="pill" id="open-wizard" data-tip="A short guide through your wheel: its rotation, its pedals, its shifter and how strong its forces are.">Set up step by step</button></div>
 <label class="field" data-tip="The wheel the game drives with and sends force feedback to. Auto picks the first steering wheel with force feedback. Any wheel with a Windows (or, on Linux, a kernel) driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
 <span>Wheel</span>
@@ -502,14 +503,14 @@ Digital.</p>
 <p class="hint">Plug the wheel in before you start the game. Some wheels need their maker's software running for
 force feedback (Fanatec, Simagic and Moza, for example).</p>
 </section>
-<section class="panel " data-at="controls/bindings" data-title="Wheel buttons" hidden>
+<section class="panel " data-at="options/controls/bindings" data-title="Wheel buttons" hidden>
 <p class="hint">Press <b>Bind</b>, then the button, pedal, lever or key you want, on any connected wheel, pedals,
 shifter, handbrake or the keyboard. Controls left on their default use the wheel's own. Changes apply the next
 time the game starts.</p>
 <p class="warn-note" id="wm-running" hidden>The game is running: your changes apply after you restart it.</p>
 <div class="bt"><button class="pill" id="wm-reset">Reset all</button></div><div id="wm-rows"></div>
 </section>
-<section class="panel side" data-side="controls/bindings" data-title="Inputs" hidden>
+<section class="panel side" data-side="options/controls/bindings" data-title="Inputs" hidden>
 <label class="field" data-tip="Which device's inputs are shown here. Bindings can use any connected wheel, pedals, shifter or button box: press or move it while a control is listening.">
 <span>Device</span>
 <select id="wm-device"></select>
@@ -519,7 +520,7 @@ time the game starts.</p>
 <div class="wm-buttons" id="wm-buttons"></div>
 <div class="wm-hats" id="wm-hats"></div>
 </section>
-<section class="panel " data-at="controls/keys" data-way="cols2 noside" data-title="Keyboard" hidden>
+<section class="panel " data-at="options/controls/keys" data-way="cols2 noside" data-title="Keyboard" hidden>
 <div class="keylist" id="key-list"></div><p class="hint">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p>
 </section>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>

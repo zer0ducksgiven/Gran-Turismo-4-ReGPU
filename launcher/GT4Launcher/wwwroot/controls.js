@@ -11,12 +11,10 @@ const pad0 = () => padsNow.find((p) => p.buttons.some((b) => b > .5)) || padsNow
 const padName = (p) => /dualsense/i.test(p.name) ? "DualSense" : /dualshock|054c|wireless controller/i.test(p.name) ? "DualShock 4" : /x-?box|xinput|microsoft/i.test(p.name) ? "Xbox controller" : p.name.replace(/^(Sony Interactive Entertainment|Microsoft)\s+/i, "")
 const wheel0 = () => wmDevices.find((d) => d.wheel && d.forceFeedback) || wmDevices.find((d) => d.wheel)
 
-const padArt = () => { const p = pad0(); return p && p.kind === "ps" ? "ps" : "xb" }
-
 function deviceCards(box) {
   const p = pad0(), w = wheel0()
   const cards = [
-    ["pad", "Controller", padArt(), p ? `${padName(p)}, connected` : "None connected", !!p, "Controller: What its buttons do, with ready-made layouts"],
+    ["pad", "Controller", p && p.kind === "ps" ? "ps" : "xb", p ? `${padName(p)}, connected` : "None connected", !!p, "Controller: What its buttons do, with ready-made layouts"],
     ["wheel", "Steering wheel", "wheel", w ? `${w.name}, connected` : wheels ? "None connected" : "Looking for one…", !!w, "Steering wheel: Set it up step by step"],
     ["keys", "Keyboard and mouse", "keys", "Always ready", true, "Keyboard and mouse: See the keys"],
   ]
@@ -299,7 +297,7 @@ async function pull() {
 }
 // each reading of the wheel (wheelmap.js hands them on)
 function wheelLive() {
-  if (at("controls") || at("start/drive")) return
+  if (at("options/controls") || at("start/drive")) return
   if (!/^drive\/wheel/.test(place)) return
   // (plugged in, or found, only after the page was opened)
   if (!wmDevices.some((d) => d.id === wz.id)) { const w = wheel0() || wmDevices[0]; if (w) { wz.id = w.id; wz.base = null } }
@@ -347,14 +345,14 @@ function driveEnter() {
 function driveDone() {
   wmListen = null
   if (firstTime()) return startDone()
-  go("controls")
+  go("options/controls")
 }
 function driveBack() {
   wmListen = null
   if (/^start/.test(place)) return startBack()
   blip("cancel")
   const n = /^drive\/wheel/.test(place) ? step() : 1
-  go(n > 1 ? `drive/wheel/${n - 1}` : firstTime() ? "start/drive" : "controls", true)
+  go(n > 1 ? `drive/wheel/${n - 1}` : firstTime() ? "start/drive" : "options/controls", true)
 }
 function driveSide(d) {
   if (at("start/xp")) { startXp(d); return true }
@@ -384,9 +382,7 @@ function driveKeys(n) {
 }
 function driveRender() {
   if (!$("stick-box").hidden) sticksRender()
-  const tile = document.querySelector("#bar .pad")
-  if (tile) art(tile, tileArt("controls"))
-  if (at("controls")) deviceCards($("ctl-cards"))
+  if (at("options/controls")) deviceCards($("ctl-cards"))
   if (at("start/drive") && $("start-cards")) deviceCards($("start-cards"))
   if (at("drive/pad")) padRender()
   if (/^drive\/wheel/.test(place)) wheelRows()

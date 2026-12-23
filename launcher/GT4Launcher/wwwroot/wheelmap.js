@@ -304,7 +304,7 @@ function wmStartListen(t, add, then) {
 }
 function wmStopListen() { wmListen = null; wmDrawRows() }
 
-function wmPageShown() { return at("controls/bindings") }
+function wmPageShown() { return at("options/controls/bindings") }
 document.addEventListener("keydown", (e) => {
   if (!wmListen || !wmPageShown()) return
   if (e.key === "Escape") return wmStopListen()
