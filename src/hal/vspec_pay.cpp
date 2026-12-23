@@ -93,4 +93,4 @@ double hal::PayWin(double rate, double km, int level, int cars)
     return std::clamp(rate * km * (0.6 + 0.08 * level) * (cars >= 4 ? 1.0 : 0.8), 300.0, 3000000.0) * XpPrizeFactor();
 }
 
-int hal::PayCarWorth(double credits) { return int(std::clamp(credits * 2.0, 8000.0, 5000000.0)); }
+int hal::PayCarWorth(double credits) { return int(std::clamp(credits * 2.0, 12000.0, 5000000.0)); }

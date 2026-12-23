@@ -16,7 +16,7 @@ Spec II image's prizes count (held to between half and twice the disc's).
 - **Places:** 100, 50, 35, 25, 15, 10%.
 - **A championship:** 40% of its races' wins on top, for the title. **Single events:** 70% of a race's pay, no bonus.
 - **The rate is the season's**, set by the car it was begun with (`season_rate`).
-- **The prize car:** worth (its price) at most twice what the season pays, at least Cr. 8,000: drawn from the dearer
+- **The prize car:** worth (its price) at most twice what the season pays, at least Cr. 12,000 (15 cars cost less): drawn from the dearer
   third of the cars that keep the rules within that, or of any cars when the rules let none that cheap in. A season
   begun before this keeps the car it was promised.
 - **XP:** by place, difficulty and field as before; its length now counts by kilometres (the root of km / 5, 0.4 to 3.5
