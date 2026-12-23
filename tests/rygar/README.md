@@ -4,12 +4,12 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 
 | Run | Tests | Needs |
 | --- | --- | --- |
-| `run_unit.sh <GT4.iso>` | The rules without the game: penalties, payouts, plans of the weather, circuits, medals, models, a mod's switches | clang++ or podman; the disc is optional |
+| `run_unit.sh <GT4.iso>` | The rules without the game: penalties, payouts, plans of the weather, circuits, medals, models, what throws shadows, a mod's switches | clang++ or podman; the disc is optional |
 | `check_build.py` | That every override of GT4's code is in the build | a build |
 | `check_clean_laps.py` | GT4's own driver laps each course without a penalty for leaving the track | a build, the disc |
 | `test_race_e2e.py` | Penalties, disqualification, fuel, in races set up directly | a build, the disc |
 | `test_start_e2e.py` | The standing and the rolling start | the same |
-| `test_weather_e2e.py` | Rain, snow, night, grip, tunnels, forecasts, wet replays, exhaust flames at night | the same |
+| `test_weather_e2e.py` | Rain, snow, night, the sun's shadows, grip, tunnels, forecasts, wet replays, exhaust flames at night | the same |
 | `test_career_e2e.py` | Qualifying, championships, what is paid, replays, through GT Mode's menus | the same |
 | `test_dealer_e2e.py` | The used car dealer, Buy Used, an event's rules | the same |
 | `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes, restarting, records | the same |

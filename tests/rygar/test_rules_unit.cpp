@@ -5,6 +5,8 @@
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
+#include "hal/rygar/casters.h"
+#include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/icons.h"
@@ -914,13 +916,83 @@ static void Roofs(const std::string& folder)
     }
 }
 
+// The sun's way across the sky: through the place GT4 has painted the course for, under the horizon at night
+static void Suns()
+{
+    using hal::rygar::SunAt;
+    RygarWeatherRow now{};
+    now.minute = 720;
+    for (const auto& to : { std::array{ .6f, .64f, .48f }, std::array{ -.7f, .3f, -.65f }, std::array{ 0.f, .99f, .1f } })
+    {
+        const float l = std::hypot(to[0], to[1], to[2]), own[3] = { to[0] / l, to[1] / l, to[2] / l };
+        float nearest = -1, high = 0;
+        for (int m = 0; m < 1440; m++)
+        {
+            now.minute = float(m);
+            const auto s = SunAt(own, now);
+            CHECK(std::fabs(std::hypot(s.to[0], s.to[1], s.to[2]) - 1) < 1e-3f);
+            CHECK(s.strength >= 0 && s.strength <= 1);
+            if (m < 360 || m > 1110)
+                CHECK(s.strength == 0 && s.to[1] < 0);
+            if (m > 480 && m < 960)
+                CHECK(s.strength > .5f);
+            nearest = std::max(nearest, s.to[0] * own[0] + s.to[1] * own[1] + s.to[2] * own[2]), high = std::max(high, s.to[1]);
+        }
+        CHECK(nearest > .9999f); // (within a degree)
+        CHECK(high >= own[1] - 1e-3f);
+    }
+    const float none[3] = {}; // a course without one: some day all the same
+    now.minute = 720;
+    CHECK(SunAt(none, now).strength > .5f && SunAt(none, now).to[1] > .5f);
+    now.minute = 1380;
+    CHECK(SunAt(none, now).strength == 0);
+}
+
+// What throws shadows on a course and which of its painted ones go, from its file
+static void Shadows(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeCasters({}).solid.empty());
+    for (const std::string name : { "highspeedring", "tsukuba", "seattle" })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + name);
+        const Casters c = MakeCasters(d);
+        CHECK(std::fabs(std::hypot(c.sun[0], c.sun[1], c.sun[2]) - 1) < 1e-3f && c.sun[1] > .05f);
+        CHECK(c.solid.size() > 3000 && c.solid.size() % 3 == 0 && c.leaves.size() % 3 == 0);
+        CHECK(c.pictures.size() == size_t(c.pictureCount) * Casters::kSide * Casters::kSide);
+        for (const auto& [pieces, all] : { std::pair(&c.solidPieces, c.solid.size()), std::pair(&c.leafPieces, c.leaves.size()) })
+        {
+            size_t at = 0;
+            for (const Casters::Piece& p : *pieces)
+                CHECK(p.first == at && p.count % 3 == 0), at += p.count;
+            CHECK(at == all);
+        }
+        for (const Casters::Leaf& l : c.leaves)
+            if (l.picture >= c.pictureCount)
+            {
+                CHECK(!"a leaf without a picture");
+                break;
+            }
+        // each painted corner's colour is what the file has, and another one takes its place
+        size_t wrong = 0;
+        for (const Casters::Paint& p : c.paint)
+            wrong += p.at + 4 > d.size() || memcmp(&d[p.at], p.was.data(), 4) || p.was == p.now;
+        CHECK(wrong == 0);
+        CHECK(c.shine[0] >= 0 && c.shine[0] < .5f && (c.shine[0] == 0 || c.shineMap.size() == size_t(c.shineW) * c.shineH));
+        CHECK(name != "seattle" || c.paintedTextures > 0 || printf("seattle: %zu painted\n", c.paintedTextures) < 0);
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash
+            MakeCasters(std::span(d).first(cut));
+        printf("%s: %zu solid, %zu leaves, %u pictures, %zu painted corners in %zu pictures, shine %.2f\n", name.c_str(), c.solid.size() / 3, c.leaves.size() / 3, c.pictureCount, c.paint.size(), c.paintedTextures, c.shine[0]);
+    }
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles();
+    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

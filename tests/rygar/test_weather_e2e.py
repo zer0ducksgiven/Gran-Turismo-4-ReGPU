@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import career  # noqa: E402
 import test_career_e2e as menus  # noqa: E402
 from common import ROOT, Track, logged, race, ready, run, still  # noqa: E402
+from gt4_auto import to_wine_path  # noqa: E402
 
 DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
 CLEAR, CLOUDS, RAIN, STORM, SNOW, FOG = range(1, 7)
@@ -515,6 +516,98 @@ class TestNoSunBehindClouds(TestNoSunAtNight):
         self.assertLess(self.views()[0], 200)
 
 
+class TestSeattleAtNight(Race):
+    """A night is dark, the headlights lay a pool of light on the road and not a grey sheet up to its edges, and the shadows GT4 has
+    painted for its sun are gone (the player's pictures of 23:00)."""
+    settings, env, cars = {"course": "seattle"}, sky(NIGHT, CLEAR), 1
+
+    def test_1_the_sky(self):
+        up, _ = self.picture("night_street", 300)
+        self.assertLess(up, 45)  # (30; it was 60)
+        self.assertGreater(up, 12)  # (but not black)
+
+    def test_2_the_road(self):
+        self.picture("night_viaduct", 3500)
+        path = SHOTS / "night_viaduct.png"
+        far, near, side = mean(path, (130, 240, 190, 252), (200, 240, 300, 250), (560, 285, 630, 300))
+        self.assertLess(far, 35)  # (18; it was 57, as light as in the middle)
+        self.assertGreater(near, 1.25 * far)  # (1.7; it was 1.15)
+        self.assertGreater(near, 5 * side)
+        above, shadow, below = mean(path, (140, 268, 160, 273), (140, 282, 160, 287), (140, 298, 160, 303))
+        self.assertGreater(shadow, (above + below) / 2)  # (a stripe of the viaduct's shadow lay there)
+
+    def test_3_the_painted_shadows(self):
+        self.assertTrue(logged(self.g, "painted shadows are taken away"))
+
+
+class TestShadowsOfTheSun(Race):
+    """Real shadows by day: the grandstand's lies on the left of the main straight in the morning, on the right at noon."""
+    settings, cars = {"course": "seattle"}, 1
+    WHEN = ROOT / "build" / "rygar" / "weather" / "minute.txt"  # (the picture's hour alone)
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.hour(9)
+        super().setUpClass()
+
+    @classmethod
+    def hour(cls, h):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text(f"{h * 60} 0 0 0 0")
+
+    def test_they_go_round(self):
+        sides = {}
+        for h in (9, 12):
+            self.hour(h)
+            time.sleep(0.3)
+            self.picture(f"shadow_{h}", 3780)
+            left, right = mean(SHOTS / f"shadow_{h}.png", (60, 310, 150, 350), (480, 300, 580, 330))
+            sides[h] = left / right
+        self.assertLess(sides[9], 0.85, sides)  # (0.75; painted ones 1.4 at any hour)
+        self.assertGreater(sides[12], 1.0, sides)  # (1.1)
+
+
+class TestDayOverANightCourse(Race):
+    """Route 5 is painted as a night: by day it has a blue sky with clouds, not a white one."""
+    settings, env, cars = {"course": "route5"}, sky(NOON, CLEAR), 1
+
+    def test_the_sky_is_blue(self):
+        from PIL import Image, ImageStat
+        self.picture("route5_day", 1500)
+        red, _, blue = ImageStat.Stat(Image.open(SHOTS / "route5_day.png").convert("RGB").resize((640, 448)).crop((440, 140, 520, 170))).mean
+        self.assertLess(red, 200)
+        self.assertGreater(blue, red * 1.1)
+
+
+class TestGlowBehindACar(Race):
+    """The headlights of a car that is hidden by the one before it don't shine through that one: through a replay's long lens a lamp
+    took the light of its neighbour (GT4_FLARE_LOG: what each lamp's glow is made of)."""
+    settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLEAR, GT4_FLARE_LOG="1"), 4
+
+    def test_each_lamp_has_its_own(self):
+        self.picture("glow", 300)
+        d = 1380
+        for i in range(4):
+            self.track.put(d - 9 * i, (0, .7, -.7, 0)[i], 35, car=i)
+        for k in range(45):
+            self.g.step(1)
+            _, y, z = at = self.g.get_race_state()["cars"][0]["pos"]
+            q = self.track.at(d + k * 35 / 60 + 70, -1.2 + k * .05)
+            self.g.set_camera((q[0], y + 1.2, q[2]), (at[0], y + .6, z), fov=7)
+        self.g.screenshot(str(SHOTS / "glow.png"))
+        rows = [m.groups() for line in logged(self.g, "flarelog") if (m := re.search(r"flarelog (\d+) k (\d+) key (\d+) at \S+ z (\d+) \| drawn (-?\d+) \S+ z (\d+) red (-?\d+) .*out (\d+)", line))]
+        last = max(int(r[0]) for r in rows)
+        rows = [r for r in rows if int(r[0]) > last - 40]
+        lamp = {(int(k), z): key for _, k, key, z, *_ in rows}
+        others = [r for r in rows if lamp.get((int(r[4]), r[5]), r[2]) != r[2]]
+        self.assertFalse(others[:3])
+        glow = [int(r[7]) for r in rows if int(r[0]) == last]
+        self.assertGreaterEqual(len(glow), 8)
+        self.assertGreaterEqual(glow.count(253), 4)  # (the first car's)
+        self.assertGreaterEqual(glow.count(0), 3)  # (those behind it)
+
+
 class TestLampsWithoutTheirMasts(Race):
     """GT4 leaves out masts that are far or behind a corner: their lamps must not float in the dark."""
     settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1
@@ -541,7 +634,7 @@ class TestShowerFromAfar(Race):
         return far / near  # (the boards over there against the building on this side)
 
     def test_it_is_seen(self):
-        self.assertLess(self.contrast("shower_afar"), 0.48)  # (0.38; without the rain 0.58)
+        self.assertLess(self.contrast("shower_afar"), 0.75)  # (0.61; without the rain 0.91)
         self.assertEqual(self.weather()["splash"], 0)
         self.track.put(900, 0, 25)
         self.g.step(20)

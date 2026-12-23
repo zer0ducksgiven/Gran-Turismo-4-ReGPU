@@ -54,6 +54,7 @@
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "shader_cache.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
 #include "ui_font.h"
@@ -1138,6 +1139,32 @@ ComPtr<ID3DBlob> Compile(const char* entry, const char* target)
     }
     g_sc.dirty = true;
     return code;
+}
+
+// (shader_cache.h: "name@hash of its text")
+std::string KeptName(const char* name, uint64_t text)
+{
+    char hash[24];
+    snprintf(hash, sizeof hash, "@%016llx", static_cast<unsigned long long>(text));
+    return std::string(name) + hash;
+}
+bool Kept(const char* name, uint64_t text, ID3DBlob** out)
+{
+    std::lock_guard lock(g_sc.m);
+    const auto c = g_sc.code.find(KeptName(name, text));
+    if (c == g_sc.code.end() || FAILED(D3DCreateBlob(c->second.size(), out)))
+        return false;
+    memcpy((*out)->GetBufferPointer(), c->second.data(), c->second.size());
+    return true;
+}
+void Keep(const char* name, uint64_t text, ID3DBlob* code)
+{
+    const uint8_t* b = static_cast<const uint8_t*>(code->GetBufferPointer());
+    std::lock_guard lock(g_sc.m);
+    const std::string any = std::string(name) + "@"; // (of an older text)
+    std::erase_if(g_sc.code, [&](const auto& c) { return c.first.starts_with(any); });
+    g_sc.code[KeptName(name, text)].assign(b, b + code->GetBufferSize());
+    g_sc.lastNew = std::chrono::steady_clock::now(), g_sc.dirty = true;
 }
 
 // What the shader compile panel and the boot screen show (pipelines made ahead and while drawing)
@@ -9099,3 +9126,7 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
 }
 
 unsigned GsRendererScale() { return BaseScale(); }
+
+uint64_t ShaderTextHash(const void* text, size_t size) { return Fnv(text, size); }
+bool KeptShader(const char* name, uint64_t text, ID3DBlob** out) { return Kept(name, text, out); }
+void KeepShader(const char* name, uint64_t text, ID3DBlob* code) { Keep(name, text, code); }

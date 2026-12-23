@@ -8,7 +8,7 @@ struct Light // in the view: x right, y up, z ahead
     float3 pos; float reach;
     float3 colour; float kind;     // 0 a lamp beside the track, 1 a car's beam, 2 a point (its tail lamps), 3 a car's own box
     float3 dir; float cosOuter;
-    float3 up; float cosInner;     // (a lamp beside the track: up.x 1)
+    float3 up; float cosInner;     // (a lamp beside the track: up.x 1; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
 };
 struct Ground { float3 pos; float along; uint what; float2 slope; }; // what: 1 road, 2 grass and gravel; slope: x and z of its upward normal
 cbuffer C : register(b0)
@@ -34,8 +34,14 @@ cbuffer C : register(b0)
     float2 lean; uint roofZ; float roofNone; // lean: where what comes down was a metre higher
     float3 dropAt; float rainMost;    // the camera's place among the drops, metres; the hardest rain anywhere round here
     float2 fieldAt; float fieldCell, fieldSide; // where on the course it rains how hard: fieldSide squared places; 0: the same everywhere
-    float3 aside; float pad0;         // the camera's right and where it looks, in the view: a side screen's is turned
+    float3 aside; float bare;         // the camera's right and where it looks, in the view: a side screen's is turned. bare: no lamp shines and nothing hangs in the air (no AirPS then)
     float3 onward; float pad1;
+    float4 cast[12];                  // a place in the world to each map of castMap: three rows each (src/host/castshadow.h)
+    float4 castTexel;                 // metres
+    float3 sun; float sunOn;          // towards the sun, in the world; how much of its light there is, 0..1
+    float3 sunOwn; float castOn;      // towards the one GT4 has painted the course for (0: none)
+    float3 roadShine; float shineCell;   // how bright a dry road shines towards the sun; the map of where (casters.h): metres a place,
+    float2 shineAt, shineSize;        // its corner, how many places
 };
 Texture2D<float4> scene : register(t0);
 Texture2D<float> dep : register(t1);
@@ -54,10 +60,15 @@ Texture2D<float4> nearGlow : register(t16);  // the glow of the lamps themselves
 Buffer<float> field : register(t12);     // the rain
 Texture2D<float4> rough : register(t13); // 256 x 256 random numbers, each with its three neighbours' (Soft)
 Texture2D<float2> maskDep : register(t8); // and the ground's slope (SlopeIn), beside the depth the mask was made with: what has come before it since is no road
+Texture2DArray<float> castMap : register(t17); // the course as the sun sees it, near to far, and from straight above
+SamplerComparisonState behind_ : register(s0);
+SamplerState nearest_ : register(s1), smooth_ : register(s2);
+Texture2D<float> shineMap : register(t18);
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 64; // a count and up to 63 lights: their numbers, and what for
 static const uint LIT = 0x10000, SEEN = 0x20000;
 static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
+static const float BACK = .34; // a rough thing throws a beam back at where it came from, however flat it falls on it: a road, a kerb and a wall along it alike
 static const float GLOW = 5; // metres around a lamp its glow is drawn
 
 // --- helpers ---
@@ -189,7 +200,7 @@ float2 Veil(float3 dirW, float way)
 float3 Through(float3 c, float misty, float2 veil)
 {
     const float wet_ = veil.x, all = misty * lerp(.1, 1, veil.y) + wet_;
-    return lerp(c, fogColour * lerp(1, lerp(.42, .9, night), wet_ / max(all, 1e-6)), saturate(1 - exp(-all)));
+    return lerp(c, fogColour * lerp(1, lerp(1.1, .9, night), wet_ / max(all, 1e-6)), saturate(1 - exp(-all)));
 }
 
 float4 FullVS(uint id : SV_VertexID) : SV_Position
@@ -253,28 +264,57 @@ float4 GroundPS(GroundOut i, out float2 made : SV_Target1) : SV_Target
 }
 
 // --- the sky ---
-float Clouds(float3 dir) // 0 open, 1 cloud
+float2 CloudPlace(float3 dir) { return dir.xz / (max(dir.y, 0) + .12) * 1.1; }
+// How thick the clouds are over a place: heaps with frayed edges. parts: how fine; wide: a pixel's size there (finer than that is left out)
+float Heaps(float2 p, int parts, float wide)
 {
-    if (dir.y <= .02)
-        return clouds * .5;
-    const float2 p = dir.xz / (dir.y + .12) * 1.6 + cloudAt;
-    float n = Soft(p, 11) * .5 + Soft(p * 2.1 + 7, 12) * .27 + Soft(p * 4.3 + 3, 13) * .15 + Soft(p * 9.1, 14) * .08;
-    const float cover = saturate(clouds * .5);
-    return smoothstep(1.02 - cover * .95, 1.25 - cover * .9, n + .35);
+    p += cloudAt;
+    p += (float2(Soft(p * .9 + 31, 15), Soft(p * .9 + 77, 16)) - .5) * .9; // (bent, so that no grid shows)
+    float n = 0, all = 0, much = .5, fine = 1;
+    [loop] for (int k = 0; k < parts; k++)
+    {
+        const float a = Soft(p, 11 + k), keep = much * saturate(2 - 4 * fine * wide);
+        n += keep * (k < 2 ? a : 1 - abs(2 * a - 1) * 1.1); // (the big shapes round, the small ones puffs)
+        all += keep, much *= .52, fine *= 2.1;
+        p = float2(p.x * .8 + p.y * .6, p.y * .8 - p.x * .6) * 2.1 + 5.3;
+    }
+    return n / max(all, 1e-3);
+}
+// 0 open, 1 cloud; light: how much of the sun gets to what one sees of it
+float Clouds(float3 dir, bool lit_, out float light)
+{
+    light = 1;
+    if (clouds <= 0)
+        return 0;
+    const float2 p = CloudPlace(dir);
+    const float cover = saturate(clouds * .5), wide = .0022 / (max(dir.y, 0) + .06), from = .66 - cover * .62, soft_ = .12 + .20 * cover;
+    const float n = Heaps(p, quality > 0 ? 7 : 5, wide), thick = n - from;
+    if (lit_)
+    {
+        const float2 to = CloudPlace(normalize(sun + float3(0, .05, 0))) - p, step_ = to * (.16 / max(length(to), .4));
+        const float before = max(Heaps(p + step_, 4, wide) - from, 0) + max(Heaps(p + step_ * 2.4, 3, wide) - from, 0) * .6;
+        light = exp(-before * 3.2 - max(thick, 0) * 1.5);
+    }
+    const float c = smoothstep(0, soft_, thick);
+    return lerp(cover * cover, c, smoothstep(0, .09, dir.y)); // (at the horizon they lie behind one another)
 }
 float3 Sky(float3 dir, float3 day)
 {
     const float up = saturate(dir.y);
-    const float c = Clouds(dir);
-    // by day GT4's own sky under a cover of grey
-    const float bright = dot(day, float3(.3, .59, .11));
-    const float3 grey = lerp(float3(.52, .55, .60), float3(.30, .32, .36), saturate(clouds - 1)) * (.65 + .5 * Soft(dir.xz / (up + .12) * 2.3 + cloudAt, 21));
+    float light;
+    const float c = Clouds(dir, night < 1, light);
     if (own > 0) // painted as a night or an evening: by day a sky of our own
-        day = lerp(day, lerp(float3(.42, .56, .74), float3(.10, .22, .50), sqrt(up)), own * (1 - night));
-    float3 s = lerp(day, lerp(bright.xxx * .5, Lin(grey) * 1.25, .85), saturate(c * saturate(clouds)));
+        day = lerp(day, lerp(float3(.105, .135, .155), float3(.010, .032, .095), pow(up, .42)), own * (1 - night));
+    // by day GT4's own sky behind clouds as bright as its painted ones: white where the sun is on them, a grey blue where not, all
+    // grey under a closed cover, brightest at the edges before the sun
+    const float shut_ = saturate(clouds - 1), towards = pow(saturate(dot(dir, sun)), 14);
+    const float3 shady = lerp(float3(.070, .082, .105), float3(.062, .067, .076), shut_), bright = lerp(float3(.215, .212, .205), float3(.115, .121, .132), shut_);
+    const float3 cloud = lerp(shady, bright, light * lerp(.55, 1, sunOn)) + float3(.10, .09, .07) * (towards * (1 - shut_) * light);
+    float3 s = lerp(day, cloud, c);
     s = lerp(s, s * float3(1.25, .72, .45) + float3(.20, .07, .02) * (1 - up) * (1 - up), warm * .8 * (1 - .6 * saturate(clouds * .5)));
-    // the night: a dark blue, lighter at the horizon, stars and the moon between the clouds
-    float3 n = lerp(float3(.0105, .0135, .022), float3(.0022, .0033, .0075), sqrt(up));
+    // the night: next to black overhead, a little lighter at the horizon, stars and the moon between the clouds. (GT4 shows a picture
+    // twice as bright and then some, screen = (2 v)^0.8: what is .01 here is a third of the way to white there)
+    float3 n = lerp(float3(.00105, .00125, .0018), float3(.00016, .00024, .0006), sqrt(up)) + moonOn * float3(.0002, .0003, .0006);
     if (stars > 0 && dir.y > 0)
     {
         const float3 a = abs(dir);
@@ -285,9 +325,9 @@ float3 Sky(float3 dir, float3 day)
         const float r = Rand(cell.x, cell.y, 77 + face);
         const float2 at = float2(Rand(cell.x, cell.y, 78), Rand(cell.x, cell.y, 79)) * .7 + .15;
         const float px = max(fwidth(q.x), .02);
-        n += r > .975 ? stars * (1 - c) * saturate(dir.y * 6) * pow((r - .975) / .025, 4) * .5 * min(1, .008 / (px * px)) * saturate(1.3 - length(q - floor(q) - at) / max(.09, px)) : 0;
+        n += r > .975 ? stars * (1 - c) * saturate(dir.y * 6) * pow((r - .975) / .025, 4) * .35 * min(1, .008 / (px * px)) * saturate(1.3 - length(q - floor(q) - at) / max(.09, px)) : 0;
     }
-    const float m = dot(dir, moon);
+    const float light_ = Soft(CloudPlace(dir) * 1.3 + cloudAt, 21), m = dot(dir, moon);
     if (moonOn > 0)
     {
         float3 disc = 0;
@@ -302,15 +342,93 @@ float3 Sky(float3 dir, float3 day)
             const float seas = smoothstep(.35, .7, Soft(q * 2.1 + 7, 33)) * .7 + Soft(q * 6 + 3, 34) * .3;
             disc = smoothstep(1, .86, r2) * (.012 + lit) * (.52 - .34 * seas) * float3(.86, .85, .80);
         }
-        n += moonOn * (1 - c * .92) * (disc + pow(saturate(m), 900) * .035 + pow(saturate(m), 40) * .008);
+        n += moonOn * (1 - c * .92) * (disc + pow(saturate(m), 900) * .018 + pow(saturate(m), 40) * .0012);
     }
-    n = lerp(n, float3(.0060, .0068, .0085) * (.6 + .6 * Soft(dir.xz / (up + .12) * 2.3 + cloudAt, 21)), c * .9);
+    n = lerp(n, (float3(.00065, .00070, .00085) + moonOn * float3(.0006, .0007, .0009)) * (.6 + .6 * light_), c * .9);
     n = lerp(n * skyTint, day * lerp(1, .30, c * .6), saturate(own * 1.2 - .2)); // (its own night sky is the better one)
     return lerp(s, n, night) + flash * float3(.55, .60, .75) * (.4 + .6 * c);
 }
 
+// --- the sun's shadows ---
+static const float CAST_DEPTH = 1200, SUN_WIDE = .0093; // metres a map is deep; the sun's own width: a shadow's edge grows softer by it
+static const float2 AROUND[16] = { float2(.25, 0), float2(-.319, .292), float2(.049, -.557), float2(.402, .525), float2(-.739, -.13), float2(.7, -.444), float2(-.234, .87), float2(-.447, -.859),
+    float2(.95, .32), float2(-.95, .5), float2(.4, -.98), float2(.35, 1.02), float2(-1.05, -.5), float2(1.12, -.2), float2(-.62, .98), float2(-.12, -1.16) };
+float CastSide() { return quality > 0 ? 2048 : 1024; }
+float3 CastAt(int k, float3 w) { const float4 q = float4(w, 1); return float3(dot(cast[k * 3], q), dot(cast[k * 3 + 1], q), dot(cast[k * 3 + 2], q)); }
+// How much of a map's light gets to a place on a surface that looks to N; wide: how soft, texels (0: by what throws the shadow)
+float CastOne(int k, float3 w, float3 N, float wide)
+{
+    const float texel = castTexel[k];
+    const float3 q = CastAt(k, w + N * texel * 1.6);
+    const float z = q.z - (.02 + texel * .5) / CAST_DEPTH, step_ = 1 / CastSide();
+    if (wide <= 0)
+    {
+        // what is between it and the sun, and how far from here
+        float sum = 0, n = 0;
+        [unroll] for (int i = 0; i < 4; i++)
+        {
+            const float4 d = castMap.GatherRed(nearest_, float3(q.xy + float2(i & 1 ? 2 : -2, i & 2 ? 2 : -2) * step_, k));
+            const float4 near_ = d < z;
+            sum += dot(d, near_), n += dot(near_, 1);
+        }
+        if (n <= 0)
+            return 1;
+        wide = clamp((z - sum / n) * CAST_DEPTH * SUN_WIDE * .75 / texel, .9, 7);
+    }
+    float lit = 0;
+    [unroll] for (int i = 0; i < 16; i += 2)
+        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + AROUND[i] * wide * step_, k), z);
+    [branch] if (lit <= 0 || lit >= 8) // (most places are wholly in or out of it)
+        return lit / 8;
+    [unroll] for (int j = 1; j < 16; j += 2)
+        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + AROUND[j] * wide * step_, k), z);
+    return lit / 16;
+}
+float Sunny(float3 w, float3 N)
+{
+    [loop] for (int k = 0; k < 3; k++)
+    {
+        const float3 q = abs(CastAt(k, w) - .5);
+        const float edge = saturate((.47 - max(q.x, q.y)) / .06);
+        if (edge <= 0)
+            continue;
+        const float here = CastOne(k, w, N, 0);
+        if (edge >= 1)
+            return here;
+        return lerp(k < 2 ? CastOne(k + 1, w, N, 0) : 1, here, edge);
+    }
+    return 1;
+}
+float SkySeen(float3 w, float3 N, float wide) // how open it is above, that many metres round
+{
+    const float3 q = abs(CastAt(3, w) - .5);
+    const float edge = saturate((.47 - max(q.x, q.y)) / .06);
+    return edge > 0 ? lerp(1, CastOne(3, w + float3(0, .4, 0), N, wide / castTexel.w), edge) : 1;
+}
+
+// How much of what is around the camera lies in the shade: the eye gets used to it (GT4's streets between high houses are painted that way)
+static float shut = 0;
+struct EnvOut { float4 pos : SV_Position; nointerpolation float shut : TEXCOORD0; };
+EnvOut EnvVS(uint id : SV_VertexID)
+{
+    EnvOut o;
+    const float2 uv = float2((id << 1) & 2, id & 2);
+    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), o.shut = 0;
+    if (castOn <= 0 || sunOn <= 0)
+        return o;
+    const float3 eye = World(float3(0, 0, 0)), ahead = WorldDir(float3(0, 0, 1));
+    [loop] for (int i = 0; i < 32; i++)
+    {
+        const float a = i * 2.39996, r = 34 * sqrt((i + .5) / 32);
+        const float3 q = CastAt(1, eye + ahead * float3(16, 0, 16) + float3(cos(a) * r, 1.5, sin(a) * r));
+        o.shut += (1 - castMap.SampleCmpLevelZero(behind_, float3(q.xy, 1), q.z - .001)) / 32;
+    }
+    o.shut = smoothstep(.55, 1, o.shut) * sunOn;
+    return o;
+}
+
 // --- light ---
-// A car's beam: wide, flat, brightest just below its axis
+// A car's beam: flat, brightest just below its axis, with a weak wide light around that
 float Beam(float3 l, const Light s)
 {
     const float z = dot(l, s.dir);
@@ -318,7 +436,18 @@ float Beam(float3 l, const Light s)
         return 0;
     const float x = dot(l, cross(s.up, s.dir)) / z, y = dot(l, s.up) / z;
     const float low = (y + .045) / (y > -.045 ? .045 : .10);
-    return exp(-x * x / .16) * exp(-low * low) + .30 * exp(-x * x / .55) * exp(-y * y / (y > 0 ? .006 : .09));
+    return exp(-x * x / .035) * exp(-low * low) + .16 * exp(-x * x / .30) * exp(-y * y / (y > 0 ? .004 : .05));
+}
+// How much of a lamp's light a car keeps from P: l the way to the lamp, that far away. A car is a box; how far the way goes through it
+// makes the edge soft, and what lies on the car itself is not in its own shadow
+float Past(float3 P, float3 l, float away, uint box)
+{
+    const float3 q = P - light[box].pos, ahead = light[box].dir, above = light[box].up, side = cross(above, ahead);
+    const float3 from = float3(dot(q, side), dot(q, above), dot(q, ahead)), way = float3(dot(l, side), dot(l, above), dot(l, ahead));
+    const float3 per = 1 / (abs(way) < 1e-5 ? 1e-5 : way), a = (float3(-.82, -.47, -2.0) - from) * per, b = (float3(.82, .60, 2.0) - from) * per;
+    const float3 in_ = min(a, b), out_ = max(a, b);
+    const float through = min(min(out_.x, min(out_.y, out_.z)), away) - max(max(in_.x, max(in_.y, in_.z)), 0);
+    return 1 - smoothstep(.12, .85, through);
 }
 // sum: the lamps' light; shine: what a wet road mirrors of them; glow: the lamps themselves in the damp air
 void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out float3 sum, out float3 shine, out float3 glow)
@@ -327,13 +456,21 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
     sum = glow = 0;
     const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
     const uint n = min(tile[t], TILE - 1);
+    uint boxes = 0; // (the cars' come first in a tile)
     const float haze = 1 + 7 * saturate(fog * 60) + 3 * saturate(rain + snow);
+    // a bridge over this place keeps the light of the masts that are higher than it
+    float under = castOn > 0 ? -1 : 0, roof = 0; // (-1: not looked for yet)
     [loop] for (uint k = 0; k < n; k++)
     {
         const uint entry = tile[t + 1 + k];
         const uint which = entry & 0xFFFF; // (all of a lamp is read only where it counts)
         const float3 place = light[which].pos, to = place - P;
         const float d2 = dot(to, to), reach = light[which].reach, reach2 = reach * reach;
+        [branch] if (light[which].kind > 2.5)
+        {
+            boxes = k + 1;
+            continue;
+        }
         [branch] if ((entry & LIT) && d2 < reach2 && (light[which].kind < .5 || dot(to, light[which].dir) < 0)) // (a car's shine only ahead)
         {
             const Light s = light[which];
@@ -349,11 +486,34 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 a *= a;
                 float shape;
                 if (s.kind > .5)
-                    a *= 1 / (1 + d2 / 900), shape = Beam(-l, s);
+                    a *= 1 / (1 + d2 / 350), shape = Beam(-l, s);
                 else
-                    a *= 1 / (1 + 2 * d2 / reach2), shape = s.cosOuter <= -1 ? 1 : smoothstep(s.cosOuter, s.cosInner, ahead);
+                    a *= 1.5 / (1 + 14 * d2 / reach2), shape = s.cosOuter <= -1 ? 1 : smoothstep(s.cosOuter, s.cosInner, ahead);
                 const float nl = saturate(dot(N, l));
-                sum += s.colour * (a * shape * (s.kind > .5 ? .45 + .55 * nl : .15 + .85 * nl)); // (a road throws a beam back at the driver)
+                [branch] if (a * shape > .002)
+                {
+                    // the cars that stand in the way of a beam; and round a car, those between it and a lamp of the track
+                    const float away = sqrt(d2);
+                    if (s.kind > .5)
+                    {
+                        [loop] for (uint v = uint(s.cosInner); v > 0; v >>= 8)
+                            a *= Past(P, l, away, (v & 255) - 1);
+                    }
+                    else
+                    {
+                        [branch] if (under < 0)
+                        {
+                            const float3 PW = World(P), q = CastAt(3, PW);
+                            under = 1 - SkySeen(PW, float3(0, 1, 0), 3);
+                            roof = PW.y + (castMap.SampleLevel(nearest_, float3(q.xy, 3), 0) - q.z) / cast[11].y;
+                        }
+                        if (under > 0 && dot(toWorld[1], float4(place, 1)) > roof)
+                            a *= 1 - under;
+                        [loop] for (uint c = 0; c < boxes; c++)
+                            a *= Past(P, l, away, tile[t + 1 + c] & 0xFFFF);
+                    }
+                }
+                sum += s.colour * (a * shape * (s.kind > .5 ? smoothstep(-.02, .03, dot(N, l)) * (BACK + (1 - BACK) * nl) : .15 + .85 * nl));
                 if (s.kind > .5)
                     spec += s.colour * a * (.15 * saturate(ahead * 4) + .85 * shape) * streak * 1.6;
                 else if (streak > 0) // (water mirrors what is seen in it at a flat angle, far ahead, and little of what stands above the road just before the car)
@@ -384,30 +544,30 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
     masts *= lerp(.35, 1, night * night) * (.3 + .7 * pow(1 - saturate(dot(N, V)), 5)) / (1 + 5 * dot(masts, float3(.3, .59, .11))); // (and less of it at one's feet)
     shine = masts + spec / (1 + 2.8 * dot(spec, float3(.3, .59, .11)));
 }
-float3 Lit(float3 P, float3 N, float3 V, uint2 at)
-{
-    float3 sum, shine, glow;
-    Lamps(P, N, V, 0, at, 0, sum, shine, glow);
-    return sum;
-}
 // The lamps and the mist for this pixel from the four of AirPS around it, as far as they show the same surface (P, N; far: the sky).
 // False: none does
+static bool carNear = false; // it is a car's (AirPS looks for that at night only: a depth below 0)
 bool Around(int2 tc, float3 P, float3 N, bool far, out float3 sum, out float3 shine, out float3 glow, out float2 veil)
 {
     const int2 first = tc >> 1, odd = tc & 1, last = (int2(area.xy + area.zw) - 1) >> 1;
     float n = 0;
-    sum = shine = glow = 0, veil = 0;
+    sum = shine = glow = 0, veil = float2(0, 1);
+    if (bare > 0)
+        return true;
+    veil = 0;
     [unroll] for (int k = 0; k < 4; k++)
     {
         const int2 o = int2(k & 1, k >> 1);
         if (any(o > odd)) // (every fourth pixel has its own)
             continue;
         const int2 c = min(first + o, last);
-        const float4 g = nearGlow.Load(int3(c, 0));
-        const bool same = far ? g.w > 5e4 : g.w < 5e4 && abs(dot(N, ViewPos(float2(c * 2) + .5, depthK + depthBase) * g.w - P)) < .03 + P.z * .003;
+        const float4 way = nearGlow.Load(int3(c, 0)), g = float4(way.rgb, abs(way.a));
+        // (far hills are as good as sky: no lamp's light gets there)
+        const bool same = far || P.z > 1500 ? g.w > 1500 : g.w < 5e4 && abs(dot(N, ViewPos(float2(c * 2) + .5, depthK + depthBase) * g.w - P)) < .03 + P.z * .003;
         if (!same)
             continue;
         const float4 a = nearLit.Load(int3(c, 0)), b = nearShine.Load(int3(c, 0));
+        carNear = carNear || way.a < 0;
         n++, sum += a.rgb, shine += b.rgb, glow += g.rgb, veil += float2(a.a, b.a);
     }
     const float per = 1 / max(n, 1);
@@ -477,6 +637,23 @@ float2 DropPS(DropOut i) : SV_Target
     return i.how.z > 0 ? float2(0, much) : float2(much, 0);
 }
 
+// On a car itself, not on the road round it
+bool OfCar(float3 P, uint2 at)
+{
+    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
+    const uint n = min(tile[t], TILE - 1);
+    [loop] for (uint k = 0; k < n; k++)
+    {
+        const uint box = tile[t + 1 + k] & 0xFFFF;
+        if (light[box].kind < 2.5)
+            return false;
+        const float3 q = P - light[box].pos;
+        const float high = dot(q, light[box].up);
+        if (abs(dot(q, light[box].dir)) < 2.7 && high > -.5 && high < 1.5 && abs(dot(q, cross(light[box].up, light[box].dir))) < 1.1)
+            return true;
+    }
+    return false;
+}
 bool OnCar(float3 P, uint2 at)
 {
     const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
@@ -581,10 +758,23 @@ float Hills(int2 tc, float height)
     return max(self * smoothstep(.1, .3, round_), smoothstep(.3, .5, round_));
 }
 
-struct Air { float4 lit : SV_Target0, shine : SV_Target1, glow : SV_Target2; };
-// The pixel tc; coarse: only what of it goes into air
-float4 Env(const bool coarse, int2 tc, out Air air)
+// The sun's shine on a dry road, by the way one looks: GT4's own is a glow round the bearing of its sun, as wide as this and hardly less
+// far away or near
+float Shine(float3 dir)
 {
+    const float2 a = dir.xz, b = sun.xz;
+    const float off = acos(clamp(dot(a, b) / max(length(a) * length(b), 1e-4), -1, 1));
+    return exp(-off * off * 1.85) * smoothstep(1.6, 1.1, off) * smoothstep(0, -.02, dir.y) * lerp(1, .7, saturate((-dir.y - .25) * 3));
+}
+
+struct Air { float4 lit : SV_Target0, shine : SV_Target1, glow : SV_Target2; };
+// The pixel tc; coarse: only what of it goes into air.
+// most: the pixels only for which the half-size result does. (The lamps' code costs every pixel of a shader it is in half as much
+// again, used or not. So the few others are left out there, and a stencil sees to it that only they go through the whole of it.)
+// dark: the sun is down, and what it does is left out for the same reason.
+float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air air)
+{
+    const float sun_ = dark ? 0 : sunOn;
     air = (Air)0;
     const float2 px = float2(tc) + .5;
     const float4 was = scene.Load(int3(tc, 0));
@@ -635,23 +825,72 @@ float4 Env(const bool coarse, int2 tc, out Air air)
         if (part > 0 && part < .97 && hills < part)
             raw = saturate((was.rgb - sky_ * (1 - part)) / part);
     }
-    const float3 day = Lin(raw);
+    float3 day = Lin(raw);
     const float3 V = -dirV;
     const uint2 at = uint2((px - area.xy) / area.zw * float2(TILES));
     float3 sum, shine;
     float2 veil;
     float3 c = 0, glow = 0, behind = 0;
     float dist = 1e5;
-    if (coarse && part <= 0)
+    // what is there: a surface, or the sky far away
+    float3 P = float3(0, 0, 1e6), N = float3(0, 0, -1), NW = 0, PW = 0, wetN = 0;
+    float4 on = 0;
+    float rain = 0 /* there */, wetness = 0, level = 0, pool = 0, gloss = 0;
+    float seen_ = 1; // how much of the ripples a pixel can still show: from afar they are finer than that, and only dull the mirror
+    if (part > 0) // (its d may be below 0: depthBase is, on some courses)
     {
-        Lamps(float3(0, 0, 1e6), float3(0, 0, -1), V, 0, at, 1e5, sum, shine, glow);
-        veil = Veil(dirW, 1e5);
-        air.lit = float4(sum, veil.x), air.shine = float4(shine, veil.y), air.glow = float4(glow, 6e4);
-        return 0;
+        P = ray * WOf(d);
+        dist = length(P);
+        const float3 l = PosAt(tc - int2(1, 0)), r = PosAt(tc + int2(1, 0)), u = PosAt(tc - int2(0, 1)), b = PosAt(tc + int2(0, 1));
+        const float3 dx = abs(r.z - P.z) < abs(P.z - l.z) ? r - P : P - l;
+        const float3 dy = abs(b.z - P.z) < abs(P.z - u.z) ? b - P : P - u;
+        N = normalize(cross(dx, dy));
+        if (dot(N, V) < 0)
+            N = -N;
+        if (flat_)
+            N = V;
+    }
+    if (most && !Around(tc, P, N, part <= 0, sum, shine, glow, veil))
+        discard;
+    if (part > 0)
+    {
+        NW = WorldDir(N);
+        on = !flat_ && WOf(d) > WOf(maskDep.Load(int3(tc, 0)).x) * .996 ? mask.Load(int3(tc, 0)) : 0;
+        PW = World(P);
+        rain = RainAt(PW.xz);
+        wetness = on.r * (1 - on.g);
+        level = saturate(NW.y);
+        // on a road that is being rained on: puddles where the noise is low
+        // (which way is up there: a road on banking or a hill mirrors along its own slope, and no water stands on it)
+        const float3 ground_up = wetness > 0 ? SlopeOf(maskDep.Load(int3(tc, 0)).y) : float3(0, 1, 0);
+        pool = wetness > 0 ? smoothstep(.985, .998, ground_up.y) * smoothstep(.45, .8, Soft(PW.xz * .23, 5) * .65 + Soft(PW.xz * .9, 6) * .35 + (wetness - .5) * .5) : 0;
+        gloss = wetness * (.45 + .55 * pool) * smoothstep(.6, .85, ground_up.y) * smoothstep(.3, .6, level);
+        wetN = N;
+        if (wetness > 0)
+        {
+            // the road's ripples: many and small in the rain, none in a still pool
+            const float2 q = PW.xz * 9;
+            const float across = dist * 2 / (fx * area.z);
+            seen_ = saturate(.11 / max(across / sqrt(max(dot(ViewDir(ground_up), V), .004)), 1e-4));
+            const float amp = (lerp(.045, .008, pool) + rain * .02) * seen_;
+            const float e = .35;
+            const float n0 = Soft(q + clock * rain * 5, 41);
+            wetN = normalize(ViewDir(ground_up) + ViewDir(float3(Soft(q + float2(e, 0) + clock * rain * 5, 41) - n0, 0, Soft(q + float2(0, e) + clock * rain * 5, 41) - n0)) * amp);
+        }
+    }
+    if (most)
+        ;
+    else [branch] if (coarse || quality > 1 || !Around(tc, P, N, part <= 0, sum, shine, glow, veil))
+    {
+        Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : N, V, gloss, at, dist, sum, shine, glow);
+        veil = Veil(dirW, dist);
     }
     if (coarse)
-        ;
-    else if (part < 1 && dirW.y < -.01) // (the sea is drawn without a depth)
+    {
+        air.lit = float4(sum, veil.x), air.shine = float4(shine, veil.y), air.glow = float4(glow, part > 0 ? min(P.z, 4e4) * (sunOn <= 0 && OfCar(P, at) ? -1 : 1) : 6e4);
+        return 0;
+    }
+    if (part < 1 && dirW.y < -.01) // (the sea is drawn without a depth)
         behind = lerp(Lin(was.rgb) * ambient, fogColour, saturate(1 - exp(-fog * min(3 / -dirW.y, 900))));
     else if (part < 1)
     {
@@ -659,39 +898,41 @@ float4 Env(const bool coarse, int2 tc, out Air air)
         // wires and the lattice of a pylon are drawn over the sky without a depth of their own: what is darker than the sky at both its sides
         const int s1 = max(int(area.w * .0045), 2);
         float thin = 1;
-        [unroll] for (int k = 0; k < 4; k++)
-        {
-            const int2 o = k == 0 ? int2(s1, 0) : k == 1 ? int2(0, s1) : k == 2 ? int2(s1, s1) : int2(s1, -s1);
-            thin = min(thin, (dot(day, float3(.3, .59, .11)) + .004) / (min(dot(Lin(scene.Load(int3(tc + o, 0)).rgb), float3(.3, .59, .11)), dot(Lin(scene.Load(int3(tc - o, 0)).rgb), float3(.3, .59, .11))) + .004));
-        }
-        behind = Sky(dirW, day) * (skyKept > 0 ? 1 : lerp(1, smoothstep(.35, .85, thin), max(night, saturate(clouds)) * (1 - own)));
-        [branch] if (part > 0)
-            veil = Veil(dirW, 1e5); // (the glow is the nearer thing's)
-        else if (quality > 1 || !Around(tc, 0, 0, true, sum, shine, glow, veil))
-        {
-            Lamps(float3(0, 0, 1e6), float3(0, 0, -1), V, 0, at, 1e5, sum, shine, glow);
-            veil = Veil(dirW, 1e5);
-        }
+        [branch] if (skyKept <= 0) // (else the sky alone is known)
+            [unroll] for (int k = 0; k < 4; k++)
+            {
+                const int2 o = k == 0 ? int2(s1, 0) : k == 1 ? int2(0, s1) : k == 2 ? int2(s1, s1) : int2(s1, -s1);
+                thin = min(thin, (dot(day, float3(.3, .59, .11)) + .004) / (min(dot(Lin(scene.Load(int3(tc + o, 0)).rgb), float3(.3, .59, .11)), dot(Lin(scene.Load(int3(tc - o, 0)).rgb), float3(.3, .59, .11))) + .004));
+            }
+        behind = Sky(dirW, day) * lerp(1, smoothstep(.35, .85, thin), max(night, saturate(clouds)) * (1 - own));
+        float2 veil_ = veil;
+        [branch] if (part > 0) // (that one is the nearer thing's)
+            veil_ = Veil(dirW, 1e5);
         // the fog over the horizon
-        behind = Through(behind, fog * 900 * exp(-max(dirW.y, 0) * 9), veil);
+        behind = Through(behind, fog * 900 * exp(-max(dirW.y, 0) * 9), veil_);
     }
-    if (part > 0) // (its d may be below 0: depthBase is, on some courses)
+    if (part > 0)
     {
-        const float3 P = ray * WOf(d);
-        dist = length(P);
-        const float3 l = PosAt(tc - int2(1, 0)), r = PosAt(tc + int2(1, 0)), u = PosAt(tc - int2(0, 1)), b = PosAt(tc + int2(0, 1));
-        const float3 dx = abs(r.z - P.z) < abs(P.z - l.z) ? r - P : P - l;
-        const float3 dy = abs(b.z - P.z) < abs(P.z - u.z) ? b - P : P - u;
-        float3 N = normalize(cross(dx, dy));
-        if (dot(N, V) < 0)
-            N = -N;
-        if (flat_)
-            N = V;
-        const float3 up = ViewDir(float3(0, 1, 0));
-        const float3 NW = WorldDir(N);
-        const float4 on = !flat_ && WOf(d) > WOf(maskDep.Load(int3(tc, 0)).x) * .996 ? mask.Load(int3(tc, 0)) : 0;
-        const float3 PW = World(P);
-        const float rain = RainAt(PW.xz); // (there)
+        // the sun's shadows. GT4's walls are painted brighter where its own sun is; ours is somewhere else
+        float3 sunny = 1;
+        float S = 1;
+        [branch] if (castOn > 0 && !flat_)
+        {
+            const float3 SHADE = lerp(float3(.17, .245, .32), float3(.48, .52, .55), shut); // (as dark and as blue as the painted ones were: measured at Seattle)
+            const bool car = dark ? carNear : OfCar(P, at);
+            S = sun_ <= 0 ? 1 : !car && dot(NW, sun) <= -.05 ? 0 : Sunny(PW, NW); // (what looks away from it has none anyhow)
+            const float now_ = S * (car ? 1 : smoothstep(-.05, .22, dot(NW, sun))), was_ = car || !any(sunOwn) ? 1 : smoothstep(-.12, .25, dot(NW, sunOwn));
+            const float3 shade_ = car ? lerp(SHADE * 1.7, .7, shut) : SHADE;
+            sunny = lerp(1, min(lerp(shade_, 1, now_) / lerp(shade_, 1, was_), 1.3), sun_); // (a side that is dark in the painting isn't darkened twice)
+            const float shaded = saturate(NW.y * 2.5 - .75) * (1 - sun_ * now_); // (what looks down or aside has it painted in)
+            [branch] if (shaded > .004 && !car)
+                sunny *= lerp(1, lerp(.55, 1, SkySeen(PW, NW, 3.5)), shaded);
+            [branch] if (S < .5 && !car) // (a tunnel is painted dark all over)
+                sunny = lerp(1, sunny, smoothstep(0, .2, SkySeen(PW, NW, 13)));
+            const float dry = !any(roadShine) ? 0 : on.a * shineMap.SampleLevel(smooth_, (PW.xz - shineAt) / (shineCell * shineSize), 0) * (1 - max(on.r, on.g)) * (car ? 0 : 1) * (1 - night) * sun_;
+            [branch] if (dry > 0)
+                day = Lin(raw + roadShine * (.5 + .5 * min(raw.g / .11, 2)) * lerp(float3(1.15, .9, .62), 1, smoothstep(.05, .4, sun.y)) * (dry * Shine(dirW) * lerp(.12, 1, S)));
+        }
         // the surface as the day shows it, wet or white
         float3 base = day;
         if (own > 0 && night < 1) // (the lamps' painted light goes, the dark comes up)
@@ -699,12 +940,6 @@ float4 Env(const bool coarse, int2 tc, out Air air)
             const float3 up_ = 1 - pow(1 - saturate(lerp(day, dot(day, float3(.3, .59, .11)).xxx, .35)), 1 + 6 * own);
             base = lerp(day, up_ * .8, (1 - night) * saturate(own * 1.2));
         }
-        float wetness = on.r * (1 - on.g);
-        const float level = saturate(NW.y);
-        // on a road that is being rained on: puddles where the noise is low
-        // (which way is up there: a road on banking or a hill mirrors along its own slope, and no water stands on it)
-        const float3 ground_up = wetness > 0 ? SlopeOf(maskDep.Load(int3(tc, 0)).y) : float3(0, 1, 0);
-        const float pool = wetness > 0 ? smoothstep(.985, .998, ground_up.y) * smoothstep(.45, .8, Soft(PW.xz * .23, 5) * .65 + Soft(PW.xz * .9, 6) * .35 + (wetness - .5) * .5) : 0;
         base *= lerp(1, .52, wetness);
         const float open = rain > 0 || white > 0 ? Open(PW) : 1;
         if (rain > 0)
@@ -725,34 +960,12 @@ float4 Env(const bool coarse, int2 tc, out Air air)
         float3 light_ = pow(ambient, 1 - own * night);
         if (own > 0 && own < 1)
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
-        if (moonOn > 0)
-            light_ *= lerp(1, .72 + .55 * saturate(dot(NW, moon)), night * moonOn);
-        const float gloss = wetness * (.45 + .55 * pool) * smoothstep(.6, .85, ground_up.y) * smoothstep(.3, .6, level);
-        float3 wetN = N;
-        float seen_ = 1; // how much of the ripples a pixel can still show: from afar they are finer than that, and only dull the mirror
-        if (wetness > 0)
-        {
-            // the road's ripples: many and small in the rain, none in a still pool
-            const float2 q = PW.xz * 9;
-            const float across = dist * 2 / (fx * area.z);
-            seen_ = saturate(.11 / max(across / sqrt(max(dot(ViewDir(ground_up), V), .004)), 1e-4));
-            const float amp = (lerp(.045, .008, pool) + rain * .02) * seen_;
-            const float e = .35;
-            const float n0 = Soft(q + clock * rain * 5, 41);
-            wetN = normalize(ViewDir(ground_up) + ViewDir(float3(Soft(q + float2(e, 0) + clock * rain * 5, 41) - n0, 0, Soft(q + float2(0, e) + clock * rain * 5, 41) - n0)) * amp);
-        }
+        if (moonOn > 0) // (moonlight comes from somewhere: Fill has added what it makes of a level road)
+            light_ *= lerp(1, .55 + .75 * saturate(dot(NW, moon)), night * moonOn);
+        light_ *= sunny;
         c = base * light_;
-        const float3 rough = base * albedo * lerp(1.15, 1.7, wetness) + lerp(.003, .015, smoothstep(.75, .95, level)) * (1 - cover); // (GT4's asphalt is painted for the sun: nearly black)
-        [branch] if (coarse || quality > 1 || !Around(tc, P, N, false, sum, shine, glow, veil))
-        {
-            Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : N, V, gloss, at, dist, sum, shine, glow);
-            veil = Veil(dirW, dist);
-        }
-        if (coarse)
-        {
-            air.lit = float4(sum, veil.x), air.shine = float4(shine, veil.y), air.glow = float4(glow, min(P.z, 4e4));
-            return 0;
-        }
+        // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
+        const float3 rough = base * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(base, float3(.3, .59, .11)) + .022));
         c += sum * rough + shine;
         if (gloss > .01)
         {
@@ -784,7 +997,7 @@ float4 Env(const bool coarse, int2 tc, out Air air)
                         const float3 m = Lin(scene.Load(int3(p, 0)).rgb) * ambient;
                         const float edge = saturate(min(p.y - area.y, area.y + area.w - p.y) / (area.w * .06));
                         const float3 mp = ViewPos(p, dq);
-                        const float3 ml = quality > 1 ? Lit(mp, -R, -normalize(mp), uint2((p - area.xy) / area.zw * float2(TILES))) * Lin(scene.Load(int3(p, 0)).rgb) * albedo : 0;
+                        const float3 ml = (bare > 0 ? 0 : nearLit.Load(int3(p / 2, 0)).rgb) * Lin(scene.Load(int3(p, 0)).rgb) * albedo;
                         mirror = lerp(mirror, m + ml, edge);
                         break;
                     }
@@ -796,35 +1009,48 @@ float4 Env(const bool coarse, int2 tc, out Air air)
         }
         c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), veil);
         c += flash * day * .8;
-        if (debug > 5.5)
-            return float4(Lit(P, N, V, at) * .5, 1);
-        if (debug > .5)
+        if (!most && debug > 5.5)
+            return float4(sum * .5, 1);
+        if (!most && debug > .5)
             return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? N * .5 + .5 : float3(on.r, on.g, on.a), was.a);
     }
     c = lerp(behind, c, part) + glow;
     // in the air: lit by the sky and by the car's own beams
-    const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.012, .013, .016), night * .5) * 1.1;
+    const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.0025, .0027, .0032), night) * 1.1;
     const float beam = dot(dirV, onward) > 0 ? exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
     if (max(rainMost, snow) > 0)
     {
         const float2 fallen = drops.Load(int3(tc, 0));
-        c = lerp(c, fogColour * (snow > rainMost ? 1.25 : lerp(.5, 1.2, night)) + .01 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
+        c = lerp(c, fogColour * (snow > rainMost ? 1.25 : lerp(.5, 1.2, night)) + .0012 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
         c += min(fallen.x, snow > rainMost ? .8 : 1) * (fallLight + float3(.32, .32, .30) * beam);
     }
     // (the night's dark shades are few in 8 bits: a fine grain between them)
     const float grain = Rand(tc.x, tc.y, asuint(clock)) + Rand(tc.y, tc.x, asuint(clock) + 1) - 1;
     return float4(Out(c) + grain / 255, was.a);
 }
-float4 EnvPS(float4 sv : SV_Position) : SV_Target
+float4 EnvPS(EnvOut i) : SV_Target
 {
+    shut = i.shut;
     Air none;
-    return Env(false, int2(sv.xy), none);
+    return Env(false, false, false, int2(i.pos.xy), none);
+}
+float4 EnvMostPS(EnvOut i) : SV_Target
+{
+    shut = i.shut;
+    Air none;
+    return Env(false, true, false, int2(i.pos.xy), none);
+}
+float4 EnvDarkPS(EnvOut i) : SV_Target
+{
+    shut = i.shut;
+    Air none;
+    return Env(false, true, true, int2(i.pos.xy), none);
 }
 // The dear and smooth part of it at half the width and height
 Air AirPS(float4 sv : SV_Position)
 {
     Air o;
-    Env(true, clamp(int2(sv.xy) * 2, int2(area.xy), int2(area.xy + area.zw) - 1), o);
+    Env(true, false, false, clamp(int2(sv.xy) * 2, int2(area.xy), int2(area.xy + area.zw) - 1), o);
     return o;
 }
 )";

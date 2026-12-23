@@ -489,16 +489,47 @@ menus around a race show none), or when the camera rides in it. The replay's cam
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
 its two headlights stay two for as long as they are a pixel apart.
 
-**GT4's own sun** is painted for the hour the course was made at: its disc and rays (scene flag 0x400) and its shine on the road
-(`RacePS2Base::render_reflection`) go with the sun of the mod's clock and with what is before it (`rygar_weather_sun`,
-`TestSunByDay`, `TestNoSunAtNight`, `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+**The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
+sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Its disc, its rays
+(scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun`, `TestSunByDay`, `TestNoSunAtNight`,
+`TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+
+**Shadows** ([casters.h](../src/hal/rygar/casters.h), [castshadow.cpp](../src/host/castshadow.cpp)). GT4's shadows are flat dark shapes painted
+on the road and the walls, and stay there at noon and at night.
+
+- The painted ones are taken away while there is weather (their corners get the colour of a clear road in the course's file as it lies
+  in memory) and put back when there is none (`gt4_rygar_course_paint`). A skid mark is drawn like a shadow: a shadow is what
+  has something between itself and GT4's own sun.
+- Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures, into three maps round the
+  camera; a map is made anew only when the camera or the sun has moved far enough. A fourth map looks straight down: how much sky a
+  place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+- They are as dark and as blue as the painted ones were. In a street that lies wholly in the shade the eye gets used to it, as GT4 has
+  painted it (`shut` in `EnvVS`). At GT4's own hour the 32 asphalt courses are as bright as GT4 has them (`TestShadowsOfTheSun`).
+- GT4's shine on a dry road towards its sun (`RacePS2Base::render_reflection`) has holes where the painted shadows are. Ours is laid in its
+  place: a glow about the sun's bearing, exp(-(angle / 42 degrees)²), as strong as the course's number says (`Shine`).
+
+**The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
+with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
+blue sky by day (`TestDayOverANightCourse`). Clouds are heaps with frayed edges, lit from where the sun is (`Clouds`).
+
+**Each lamp's glow is its own.** GT4 tests whether a lamp can be seen with a patch that is read back some pictures late, when the lamps may
+have other numbers. Through a replay's long lens the headlights of a car hidden by the one before it took that one's light, and shone
+through it. Each patch has its lamp's number in its colour now ([lamp_key.c](../src/game/runtime/lamp_key.c), `TestGlowBehindACar`).
 
 **Triple screens.** A side screen's projection is turned (`src/hal/triple.h`): it looks another way than the camera. `gt4_rygar_env_begin`
 takes the way it looks from the projection's w and turns the world, the cars and the depths into it (`TestTripleScreen`).
 
 **What it costs.** The lamps' light and the mist change little from one pixel to the next, so `AirPS` works them out for one pixel
-in four, and `EnvPS` takes them from the ones around it that show the same surface; where none does it works them out itself. The high
-quality does without it. What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
+in four, and `EnvPS` takes them from the ones around it that show the same surface. At high quality only the wet road's mirror uses it.
+
+A shader pays for the lamps' code in every pixel, used or not. So `EnvMostPS` (at night `EnvDarkPS`, without the sun's shadows) draws the pixels
+for which that quarter does and marks them in a stencil, and `EnvPS` draws the few that are left. `GT4_ENV_WHOLE=1` has it draw all of them: the
+picture is the same. With no lamp and no mist neither the quarter nor the second pass is there. The compiled
+shaders are kept in the renderer's shader cache ([shader_cache.h](../src/host/shader_cache.h)): from the second start on the light is ready in
+0.4 s, not 3.7. Seattle, 6 cars, scale 4, Radeon RX 7900 XT, the
+whole GPU's time a picture, 0.10.1 and now: noon 2.64 and 2.02 ms, night 2.21 and 2.28, a storm at night 3.69 and 3.77.
+
+What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
 white keeps `Noise`, which must be the numbers of the grip. A storm at night with 16 cars (Tsukuba, 1720 x 1440, scale 4, a Radeon RX
 7900): 190 pictures a second before, 264 now.
 

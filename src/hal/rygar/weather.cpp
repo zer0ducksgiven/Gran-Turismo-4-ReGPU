@@ -197,12 +197,14 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
             low.push_back(t);
         }
         const auto from = std::chrono::steady_clock::now();
-        ground->roofs = rygar::MakeRoofMap(hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str()), low);
+        const auto file = hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str());
+        ground->roofs = rygar::MakeRoofMap(file, low);
+        ground->casters = rygar::MakeCasters(file);
         int covered = 0;
         for (rygar::RoadPlace& p : ground->places.places)
             if (ground->roofs.Under(p.x, p.y, p.z))
                 p.roofed |= RYGAR_ROOF, covered += p.road;
-        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered,
+        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof, %zu pictures of painted shadows (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered, ground->casters.paintedTextures,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
     {
@@ -224,4 +226,35 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
     }
     *triangles = int(places.size());
     return low;
+}
+
+// The shadows GT4 has painted on the course (casters.h) are taken away, or put back. scene: the course's light, a part of its file as
+// it lies in memory. A course that is loaded again has them again: what is there tells
+// 1: this course's are away
+extern "C" int GT4_GAME_ABI gt4_rygar_course_paint(void* scene, int away)
+{
+    const std::shared_ptr<const rygar::CourseGround> ground = rygar::Ground();
+    if (!ground || !scene || !ground->casters.scene)
+        return 0;
+    const auto& paint = ground->casters.paint;
+    uint8_t* const file = static_cast<uint8_t*>(scene) - ground->casters.scene;
+    if (memcmp(file + 0x100, "MDLS", 4)) // (another course's, or a scene that is no part of one)
+        return 0;
+    const auto is = [&](const auto& p, bool now) { return !memcmp(file + p.at, (now ? p.now : p.was).data(), 4); };
+    const size_t step = std::max<size_t>(paint.size() / 8, 1);
+    bool all = true;
+    for (size_t i = 0; i < paint.size(); i += step)
+    {
+        if (!is(paint[i], true) && !is(paint[i], false))
+            return 0;
+        all &= is(paint[i], away != 0);
+    }
+    const int shines = away && ground->casters.shine[0] > 0;
+    if (all)
+        return shines;
+    for (const auto& p : paint)
+        if (is(p, !away))
+            memcpy(file + p.at, (away ? p.now : p.was).data(), 4);
+    Log("rygar: weather: the course's painted shadows are %s", away ? "taken away" : "back");
+    return shines;
 }

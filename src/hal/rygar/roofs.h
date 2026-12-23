@@ -63,17 +63,30 @@ template <class T> T Read(std::span<const uint8_t> d, size_t at)
 // The triangles of a model set's shapes. A shape's packets are what VIF1 unpacks for VU1: the corners at 0 on, and behind them the
 // strips: how many, and of each three times its triangles. A shape with a scale has whole numbers for its corners, in pieces of 32,
 // 16 and 8 bits, mostly each the difference to the one before (VIF1's mode 2, from its row registers); one without has floats
-inline void ShapeTriangles(std::span<const uint8_t> d, uint32_t shape, std::vector<Triangle>& to)
+// Each packet of them: its corners, its strips (how many corners each has), its texture's number in the model's set, and where its
+// colours are (four bytes a corner, 0: none)
+struct Packet
+{
+    std::vector<Point> v;
+    std::vector<size_t> strips;
+    uint32_t texture = 0;
+    size_t colours = 0;
+    uint32_t colourSize = 4; // (or 3)
+    size_t uv = 0;           // where on the texture each corner is: two floats, or (uvWhole) two 16-bit numbers in 4096ths. 0: none
+    bool uvWhole = false;
+};
+template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t shape, Each&& each)
 {
     const float scale = Read<float>(d, shape + 4);
-    std::vector<Point> v;
+    Packet one;
+    std::vector<Point>& v = one.v;
     int32_t row[4]{};
     for (uint32_t k = 0; k < Read<uint16_t>(d, shape + 10); k++)
     {
         size_t at = size_t(shape) + Read<uint32_t>(d, shape + 16 + k * 8);
         const size_t end = std::min(at + size_t(Read<uint16_t>(d, shape + 20 + k * 8)) * 16, d.size());
         uint32_t mode = 0;
-        v.clear();
+        v.clear(), one.strips.clear(), one.texture = Read<uint16_t>(d, shape + 22 + k * 8), one.colours = one.uv = 0;
         while (at + 4 <= end)
         {
             const uint32_t w = Read<uint32_t>(d, at), command = w >> 24 & 0x7F;
@@ -90,14 +103,14 @@ inline void ShapeTriangles(std::span<const uint8_t> d, uint32_t shape, std::vect
                         float p[3];
                         for (int a = 0; a < 3; a++)
                         {
-                            const uint32_t each = 4u >> (command & 3);
-                            const size_t from = at + (i * 3 + a) * each;
+                            const uint32_t each_ = 4u >> (command & 3);
+                            const size_t from = at + (i * 3 + a) * each_;
                             if (!(scale > 0))
                             {
-                                p[a] = each == 4 ? Read<float>(d, from) : 0;
+                                p[a] = each_ == 4 ? Read<float>(d, from) : 0;
                                 continue;
                             }
-                            int32_t c = each == 4 ? Read<int32_t>(d, from) : each == 2 ? Read<int16_t>(d, from) : Read<int8_t>(d, from);
+                            int32_t c = each_ == 4 ? Read<int32_t>(d, from) : each_ == 2 ? Read<int16_t>(d, from) : Read<int8_t>(d, from);
                             if (mode)
                                 c = int32_t(uint32_t(c) + uint32_t(row[a]));
                             if (mode == 2)
@@ -106,17 +119,13 @@ inline void ShapeTriangles(std::span<const uint8_t> d, uint32_t shape, std::vect
                         }
                         v.push_back({ p[0], p[1], p[2] });
                     }
+                else if (((command & 0x6F) == 0x6E || (command & 0x6F) == 0x6A) && (w & 0x3FF) == 0x80 && n >= v.size() && !v.empty())
+                    one.colours = at, one.colourSize = parts;
+                else if (((command & 0x6F) == 0x64 || (command & 0x6F) == 0x65) && (w & 0x3FF) == 0x40 && n >= v.size() && !v.empty())
+                    one.uv = at, one.uvWhole = (command & 3) == 1;
                 else if ((command & 0x6F) == 0x62 && !v.empty())
-                {
-                    size_t from = 0;
                     for (uint32_t s = 1; s <= d[at] && s < n; s++)
-                    {
-                        const size_t corners = size_t(d[at + s]) / 3 + 2;
-                        for (size_t i = from; i + 2 < std::min(from + corners, v.size()); i++)
-                            to.push_back({ { v[i], v[i + 1], v[i + 2] } });
-                        from += corners;
-                    }
-                }
+                        one.strips.push_back(size_t(d[at + s]) / 3 + 2);
                 at += size;
             }
             else if (command == 5)
@@ -132,7 +141,20 @@ inline void ShapeTriangles(std::span<const uint8_t> d, uint32_t shape, std::vect
             else if (command > 0x17)
                 break; // (none of a shape's)
         }
+        each(one);
     }
+}
+inline void ShapeTriangles(std::span<const uint8_t> d, uint32_t shape, std::vector<Triangle>& to)
+{
+    ShapePackets(d, shape, [&](const Packet& p) {
+        size_t from = 0;
+        for (const size_t corners : p.strips)
+        {
+            for (size_t i = from; i + 2 < std::min(from + corners, p.v.size()); i++)
+                to.push_back({ { p.v[i], p.v[i + 1], p.v[i + 2] } });
+            from += corners;
+        }
+    });
 }
 // What a model's program draws: a shape, and where (rows: its axes, its place). solid: not what is drawn with an alpha test, which
 // is the leaves of trees, fences, nets and people, nor what writes no depth, which is shadows, light and glass (steps 0x1C, 0x25)
