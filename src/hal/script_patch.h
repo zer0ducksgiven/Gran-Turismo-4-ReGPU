@@ -56,7 +56,7 @@ bool Insert(std::string& d, const Function& f, size_t at, const Maker& lines, ui
 bool Prepend(std::string& d, const char* function, const char* known, const Maker& now);
 
 // Code as text
-// Script written as text, for whole pages of ours: statements  a = b;  a.b(c);  if (a) { } else { }  while (a) { }
+// Script written as text, for whole pages of ours: statements  a = b;  global a = b; (a variable of the project's own)  a.b(c);  if (a) { } else { }  while (a) { }
 // return a;  and in expressions names (with ::), "texts", whole numbers, nil, . [ ] ( ) ! - + * / == != < > <= >=. A name is the
 // function's own when it is one of its parameters or given a value as a bare name, and the project's otherwise.
 // A function's definition, from text ({}: the text has a fault, logged)

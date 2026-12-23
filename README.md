@@ -161,6 +161,7 @@ the ones you like and leave the rest.
 | Random used car lots | Each card gets its own used cars each week; some come tuned or with high mileage. |
 | Trade-in at the dealers | Part-exchange the car you are in: what it sells for comes off the new one's price. |
 | Dealership sales | Each week three makers sell their cars for 20% less. |
+| Cheat codes at any time | GT4's button codes for money, gold results and licences work from the first day, not after 365. |
 | Prize cars on sale once earned | A prize car no shop sells is at its maker's once its event is won. |
 
 **Cars and parts**

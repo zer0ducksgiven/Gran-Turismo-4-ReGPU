@@ -14,6 +14,7 @@ const EVO_FEATURES = [
   {"key": "auction", "group": "GT Mode rules", "name": "The Auction", "about": "A World Map place with six cars a week, race cars among them, won by bidding against rivals."},
   {"key": "trade_in", "group": "GT Mode rules", "name": "Trade-in at the dealers", "about": "Part-exchange the car you are in: what it sells for comes off the new one's price."},
   {"key": "sales", "group": "GT Mode rules", "name": "Dealership sales", "about": "Each week three makers sell their cars for 20% less."},
+  {"key": "cheat_codes", "group": "GT Mode rules", "name": "Cheat codes at any time", "about": "GT4's button codes for money, gold results and licences work from the first day, not after 365."},
   {"key": "earned_prizes", "group": "GT Mode rules", "name": "Prize cars on sale once earned", "about": "A prize car no shop sells is at its maker's once its event is won."},
   {"key": "car_stats", "group": "Cars and parts", "name": "Spec II's car corrections", "about": "Weights, balance, grip, downforce, torque and more for 185 cars."},
   {"key": "shown_power", "group": "Cars and parts", "name": "Power on every car's sheet", "about": "Power and torque where GT4 prints ----."},
