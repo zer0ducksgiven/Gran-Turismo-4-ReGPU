@@ -1600,6 +1600,30 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> hal::VspecSpecIICached
     return g_cachedFiles;
 }
 const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
+std::vector<std::pair<std::string, std::vector<uint8_t>>> hal::SpecIIEventRows()
+{
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> rows;
+    for (const Edit& e : SpecIIEventsMade().edits)
+        if (e.table == "RACE" && !e.rows.empty())
+            rows.emplace_back(e.name, e.rows[0]);
+    return rows;
+}
+bool hal::VspecHasCar(const std::string& label)
+{
+    static const std::set<std::string> cars = [] {
+        std::map<std::string, uint32_t> names;
+        std::set<std::string> all;
+        VspecNames("GENERIC_CAR", names);
+        for (const auto& n : names)
+            all.insert(n.first);
+        std::lock_guard guard(g_lock);
+        for (const Edit& e : Get().edits)
+            if (e.table == "GENERIC_CAR")
+                all.insert(e.name);
+        return all;
+    }();
+    return cars.count(label) != 0;
+}
 const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& hal::SpecIIChangedPools() { return SpecIIEventsMade().changedPools; }
 namespace
 {

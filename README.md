@@ -95,7 +95,7 @@ the ones you like and leave the rest.
   is saved, so you can come back to it. Winning a championship wins a prize car.
 - **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
   race most.
-- **Randomizers:** deal out GT Mode's prize cars and event tracks again from a seed. The same seed always gives the same
+- **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
 ### Buying cars

@@ -456,6 +456,27 @@ static void ReadRecords() // (under g_lock)
         for (const auto& k : results->second)
             g_records[k.first] = uint32_t(strtoul(k.second.c_str(), nullptr, 16));
     g_saved = g_records;
+    // Results from before Spec II's events gave their cars (0.9.11): an event of single races that is won gets its last race's
+    // win put back as new, so that the script gives the car. (A championship's is still new.)
+    if (const auto done = file.find("prizes"); done != file.end() && done->second.count("specii"))
+        return;
+    for (const hal::SpecIIEvent& e : hal::SpecIIEvents())
+    {
+        uint32_t* last = nullptr;
+        for (const auto& pool : e.pools)
+        {
+            const std::string& code = pool.first;
+            const auto r = g_records.find(code);
+            if (code.compare(code.size() - 5, 3, "_00") || r == g_records.end() || (r->second >> 12 & 15) || !hal::SpecIIGivesCar(code))
+            {
+                last = nullptr;
+                break;
+            }
+            last = &r->second;
+        }
+        if (last)
+            *last = (*last & ~0xFF00u) | 0xF000, Log("events: %s is won, its car is due", e.title.c_str());
+    }
 }
 std::vector<std::pair<std::string, uint32_t>> hal::ModEventsTake(const std::string& series)
 {
@@ -498,6 +519,7 @@ void hal::ModEventsSave()
             snprintf(b, sizeof b, "%s=%08X\r\n", r.first.c_str(), r.second);
             text += b;
         }
+    text += "[prizes]\r\nspecii=1\r\n"; // (ReadRecords)
     if (hal::IniWrite(RecordFile(), text, CREATE_ALWAYS))
         g_saved = g_records;
     else
@@ -515,14 +537,20 @@ extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
     ReadRecords();
     uint32_t& word = g_records.try_emplace(code, kNoResult).first->second;
     // A single race's place waits at bit 8, and the event's page shows the best at bit 12 (15: none). The script carries it
-    // over as it looks for the event's prize car (the function "win"), which ours do not have
+    // over as it looks for the event's prize car (the function "win"), which ours do not have (Spec II's may: then it is the script's)
     const uint32_t place = word >> 8 & 15;
     const size_t n = strlen(code);
-    if (n > 5 && !memcmp(code + n - 5, "_00", 3) && place != 15)
+    if (n > 5 && !memcmp(code + n - 5, "_00", 3) && place != 15 && !hal::SpecIIGivesCar(code))
         word = (word & ~0xFF00u) | std::min(word >> 12 & 15, place) << 12 | 0xF00;
     return &word;
 }
 extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
+// The cars a race of ours has: full, what its course and the grid option give, unless its row asks for fewer. A row of six is
+// a full grid (all GT4 has), but the Event Synthesizer's says how many the player picked
+extern "C" int GT4_GAME_ABI gt4_modevent_cars(const char* code, int row, int full)
+{
+    return !Find(code) || row < 2 || row >= full || (row >= 6 && strncmp(code, "am_zzsynth", 10)) ? full : row;
+}
 
 // A race's end wrote a place to a record (func_00430A58: mode 2 or 3, place from 0). A race of the Event Synthesizer's or the
 // Championship Builder's gives driver XP (src/hal/vspec_xp.cpp)

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -20,6 +21,7 @@
 #include "hal/mod_events.h"
 #include "hal/script_patch.h"
 #include "hal/vspec.h"
+#include "hal/vspec_synth_cars.h"
 #include "hal/vspec_used.h"
 #include "hal/used_lots.h"
 #include "hal/parts_icon.h"
@@ -295,13 +297,82 @@ bool ReadPrizes(const std::string& d, Prizes& p)
     return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
 }
 
-std::vector<std::string> g_prizePool; // the cars of the events' prizes, with the randomizer on
-// The randomizer's prize cars (hal::VspecSeed): the cars the events give, dealt out again by the seed. The same seed
-// always gives the same list, every car can still be won, and no event keeps its own. A number after a car
-// is its colour and goes with it, a word (ending) belongs to the event. Licences, missions and the rest keep theirs
+// A list of strings of a script (its first of that name), read as it lies: Spec II's are a later version (ADCH007) than the
+// tools of script_patch.h know. An instruction is its line (four bytes), its op and its operands
+std::vector<std::string> PlainList(const std::string& d, const char* name)
+{
+    std::vector<std::string> list;
+    const std::string define = std::string(1, char(kStaticDefine)) + Text(name), variable = std::string(1, char(kVariablePush)) + Word(2) + Text(name) + Text(name);
+    size_t at = d.find(define);
+    if (at == std::string::npos || d.compare(at + define.size() + 4, variable.size(), variable))
+        return list;
+    at += define.size() + 4 + variable.size() + 4; // past the variable's slot
+    while (at + 7 <= d.size() && d[at + 4] == char(kStringConst))
+    {
+        const size_t size = uint8_t(d[at + 5]) | uint8_t(d[at + 6]) << 8;
+        if (at + 7 + size > d.size())
+            return {};
+        list.push_back(d.substr(at + 7, size));
+        at += 7 + size;
+    }
+    return list;
+}
+// The cars Spec II's added events give (hal::SpecIIEvents), from the prize list in the user's own image: by our event's code,
+// the car and its colour
+const std::map<std::string, std::pair<std::string, std::string>>& SpecIIPrizes()
+{
+    static const std::map<std::string, std::pair<std::string, std::string>> made = [] {
+        std::map<std::string, std::pair<std::string, std::string>> out;
+        if (hal::SpecIIEvents().empty())
+            return out;
+        const std::vector<uint8_t> b = hal::SpecIIFile("projects/gtmode/US_carlist.adc");
+        const std::string d(b.begin(), b.end());
+        const std::vector<std::string> condition = PlainList(d, "condition_carlist"), detail = PlainList(d, "detail_carlist"), type = PlainList(d, "type_carlist"),
+                                       content = PlainList(d, "content_carlist"), content2 = PlainList(d, "content2_carlist");
+        const size_t n = condition.size();
+        if (!n || detail.size() != n || type.size() != n || content.size() != n || content2.size() != n)
+        {
+            Log("Spec II image: the prize cars did not read");
+            return out;
+        }
+        for (size_t i = 0; i < n; i++)
+            for (const hal::SpecIIEvent& e : hal::SpecIIEvents())
+                if (condition[i] == "win" && type[i] == "car" && detail[i].size() == e.theirs.size() + 5 && !detail[i].compare(0, e.theirs.size(), e.theirs) &&
+                    detail[i][e.theirs.size()] == '_')
+                {
+                    if (hal::VspecHasCar(content[i]))
+                        out[e.series + detail[i].substr(e.theirs.size())] = { content[i], content2[i] };
+                    else
+                        Log("Spec II image: %s gives %s, a car this game has not", detail[i].c_str(), content[i].c_str());
+                }
+        Log("Spec II image: %zu of its events give a car", out.size());
+        return out;
+    }();
+    return made;
+}
+// They go at the end of GT4's list: a save marks its prizes by their places in it (and has room for 868, of 172)
+bool AddedPrizes(std::string& d)
+{
+    std::string now = d;
+    for (const auto& [event, car] : SpecIIPrizes())
+    {
+        if (!Sell(now, "condition", "win") || !Sell(now, "detail", event.c_str()) || !Sell(now, "type", "car") || !Sell(now, "content", car.first.c_str()) ||
+            !Sell(now, "content2", car.second.c_str()))
+            return false;
+    }
+    d = std::move(now);
+    return true;
+}
+
+std::vector<std::string> g_prizePool; // the cars there are to win, with the randomizer on
+std::map<std::string, std::string> g_ownPrizes; // and what each event gave before it (EarnedPrizes)
+// The randomizer's prize cars (hal::VspecSeed): each event gives a car drawn from all of the disc's by the seed, no car twice.
+// The same seed always gives the same list. A number after a car is its colour and goes with it, a word (ending) belongs to
+// the event. Licences, missions and the rest keep theirs
 bool ShufflePrizes(std::string& d)
 {
     uint64_t state;
+    g_ownPrizes.clear();
     if (!hal::VspecSeed("prizes", state))
         return true;
     Prizes p;
@@ -312,40 +383,30 @@ bool ShufflePrizes(std::string& d)
         if (StringAt(d, p.condition[i]) == "win")
             rows.push_back(i);
     g_prizePool.clear();
-    for (const size_t i : rows)
-        g_prizePool.push_back(StringAt(d, p.content[i]));
-    std::vector<size_t> from = rows;
-    for (size_t i = from.size(); i-- > 1;) // (one cycle through them all: none stays)
+    for (const SynthCar& c : kSynthCars) // (every car of the disc's that races)
+        if (hal::VspecHasCar(c.car))
+            g_prizePool.push_back(c.car);
+    if (g_prizePool.size() <= rows.size())
+        return false;
+    std::vector<std::string> deck = g_prizePool;
+    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
+    for (size_t i = 0; i < rows.size(); i++)
     {
         uint64_t z = state += 0x9E3779B97F4A7C15;
         z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
         z = (z ^ z >> 27) * 0x94D049BB133111EB;
-        std::swap(from[i], from[size_t((z ^ z >> 31) % i)]);
-    }
-    const auto colour = [&](size_t row) {
-        const std::string c = StringAt(d, p.content2[row]);
-        return !c.empty() && c.find_first_not_of("0123456789") == std::string::npos ? c : std::string();
-    };
-    for (size_t i = 0; i < rows.size(); i++) // a row has room for a colour or a word: a coloured car goes on to another event
-        if (colour(rows[i]).empty() && StringAt(d, p.content2[rows[i]]) != "-" && !colour(from[i]).empty())
-            for (size_t j = 0; j < rows.size(); j++)
-                if (j != i && colour(from[j]).empty() && from[j] != rows[i] && from[i] != rows[j] && (StringAt(d, p.content2[rows[j]]) == "-" || !colour(rows[j]).empty()))
-                {
-                    std::swap(from[i], from[j]);
-                    break;
-                }
-    std::vector<std::pair<size_t, std::string>> now; // where, and the new string
-    for (size_t i = 0; i < rows.size(); i++)
-    {
-        now.emplace_back(p.content[rows[i]], StringAt(d, p.content[from[i]]));
-        const std::string own = colour(rows[i]), its = colour(from[i]);
-        if (!its.empty() || !own.empty())
-            now.emplace_back(p.content2[rows[i]], its.empty() ? "-" : its);
+        std::swap(deck[i], deck[i + size_t((z ^ z >> 31) % (deck.size() - i))]);
+        const std::string event = StringAt(d, p.detail[rows[i]]), own = StringAt(d, p.content2[rows[i]]);
+        g_ownPrizes[event] = StringAt(d, p.content[rows[i]]);
+        now.emplace_back(p.content[rows[i]], deck[i]);
+        if (!own.empty() && own.find_first_not_of("0123456789") == std::string::npos) // its car's colour
+            now.emplace_back(p.content2[rows[i]], "-");
+        Log("vspec: prize %s: %s, was %s", event.c_str(), deck[i].c_str(), g_ownPrizes[event].c_str());
     }
     std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
     for (const auto& [at, text] : now)
         d.replace(at, 2 + StringAt(d, at).size(), Text(text));
-    Log("vspec: prize cars dealt out by the seed: %zu events", rows.size());
+    Log("vspec: prize cars drawn by the seed: %zu events, from %zu cars", rows.size(), g_prizePool.size());
     return true;
 }
 
@@ -398,7 +459,11 @@ bool EarnedPrizes(std::string& d)
     std::vector<std::string> won; // the cars of the events won, as they are dealt out now
     for (size_t i = 0; i < prizes.condition.size(); i++)
         if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
+        {
             won.push_back(StringAt(d, prizes.content[i]));
+            if (const auto own = g_ownPrizes.find(StringAt(d, prizes.detail[i])); own != g_ownPrizes.end())
+                won.push_back(own->second); // (the randomizer's list may not have it)
+        }
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
         if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(hal::GameString(p.label)))
@@ -5107,6 +5172,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden, "hidden_cars" },
     { "projects/gtmode/US_carlist.adc", "Vauxhall's dealership", Vauxhall, "vauxhall" },
     { "projects/gtmode/US_carlist.adc", "Spec II's cars at their makers'", SellSpecII, "" },
+    { "projects/gtmode/US_carlist.adc", "The prize cars of Spec II's events", AddedPrizes, "" },
     { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes, "" },
     { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes, "earned_prizes" },
 };
@@ -5292,6 +5358,11 @@ static bool SkipPatch(const char* what)
         at = bar + 1;
     }
     return keep;
+}
+
+bool hal::SpecIIGivesCar(const std::string& code)
+{
+    return code.size() > 5 && code.find("_zzs2") == 2 && SpecIIPrizes().count(code.substr(0, code.size() - 2) + "00");
 }
 
 // every car any prize gives (vspec.h)
