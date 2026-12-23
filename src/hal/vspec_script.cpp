@@ -1245,14 +1245,14 @@ bool MoreSortKeys(std::string& d, const char* garage, bool career)
     if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
         return false;
     memcpy(&d[f.list[items + 12].operands], Word(career ? 16 : 14).data(), 4);
-    // and "Year" (13), the model year as GT4 has it; in GT Mode also "Mileage" and "Oil" (14 and 15): the odometer as the used
+    // and "Year" (13), the model year as GT4 has it; in GT Mode also "Mileage" and "Oil Life" (14 and 15): the odometer as the used
     // car lots write it, and the oil's life left
     static const auto names = [](uint32_t, uint32_t) {
         return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")) };
     };
     static const auto more = [](uint32_t, uint32_t) {
         return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")),
-            Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil")) };
+            Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil Life")) };
     };
     if (!(career ? Insert(d, f, items + 12, more, 0) : Insert(d, f, items + 12, names, 0)))
         return false;

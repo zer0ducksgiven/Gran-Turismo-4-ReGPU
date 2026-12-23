@@ -66,6 +66,8 @@ const char *gt4_used_badge(const char *label, int rare);
 int gt4_auction_premium(const char *label, int retail);
 int gt4_credits_now(void);
 int gt4_garage_day(int idx);
+void gt4_oil_keep(char *garage); /* a garage record's oil (src/game/runtime/vspec_car.c) */
+void gt4_oil_show(const char *record, char *car);
 const char *gt4_used_spec(const char *label, int torque); /* the newest car's power or torque with its parts, as the lots write it; "" for one without parts */
 /* Full Restoration of the car you are in: "price" gives what it costs as a number ("0": it is as new), "do" does it ("1") */
 const char *gt4_vspec_restore(const char *what);

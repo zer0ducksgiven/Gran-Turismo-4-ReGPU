@@ -94,11 +94,19 @@ def riding(c: gt4_auto.GT4Client) -> int:
     return struct.unpack("<i", c.read_mem(garage(c) + RIDING, 4))[0]
 
 
-def launch(name: str, option: str, card: Optional[Path] = None) -> gtmode.GTModeSession:
+def notes(c: gt4_auto.GT4Client, index: int) -> Tuple[int, int, int]:
+    """What the port keeps in the garage record of a car: the mark and the option of the driving aids (car_aids.c), and the
+    mark of the oil Z-tune's garage list shows (vspec_car.c)."""
+    record = c.read_mem(garage(c) + 8 + index * 0x20, 0x20)
+    aids, oil = struct.unpack("<Q", record[8:16])[0] >> 45, struct.unpack("<I", record[0x18:0x1C])[0] >> 24
+    return aids >> 2, aids & 3, oil
+
+
+def launch(name: str, option: str, card: Optional[Path] = None, variant: str = "original") -> gtmode.GTModeSession:
     original = gtmode.variant_ini
     gtmode.variant_ini = lambda variant: original(variant) + [f"driving_aids = {option}"]
     try:
-        return gtmode.GTModeSession.launch(name, "original", memcard=card)
+        return gtmode.GTModeSession.launch(name, variant, memcard=card)
     finally:
         gtmode.variant_ini = original
 
@@ -180,8 +188,8 @@ class DrivingAidsRegression(unittest.TestCase):
         cards = gtmode.ARTIFACTS
         state = {}
 
-        def session(name: str, option: str, card: Path, steps) -> None:
-            s = launch(name, option, card)
+        def session(name: str, option: str, card: Path, steps, variant: str = "original") -> None:
+            s = launch(name, option, card, variant)
             failed = True
             try:
                 s.boot_to_map()
@@ -201,8 +209,10 @@ class DrivingAidsRegression(unittest.TestCase):
 
         def off(s: gtmode.GTModeSession) -> None:
             self.assertEqual(car_sheets(s.c), OFF, "the car the save opens with")
+            left = riding(s.c)
             self.get_in_the_other(s)
             self.assertEqual(car_sheets(s.c), OFF, "a car owned before")
+            self.assertEqual(notes(s.c, left), (0x1A5C3, 2, 0xA6), "the car left behind: its aids and its oil, both kept")
             # The player gives this one some TCS, as its Driving Aids page does
             s.c.write_mem(garage(s.c) + RIDDEN_CAR + SHEET_TCS, bytes([3]))
             self.save(s, cards / "_aids_one_set")
@@ -216,7 +226,7 @@ class DrivingAidsRegression(unittest.TestCase):
             self.assertEqual(car_sheets(s.c), state["second"])
 
         session("driving_aids_two_cars", "original", gtmode.existing_save_card(), two_cars)
-        session("driving_aids_off_later", "off", cards / "_aids_two_cars", off)
+        session("driving_aids_off_later", "off", cards / "_aids_two_cars", off, "ztune")  # (Z-tune keeps the oil too)
         session("driving_aids_kept", "off", cards / "_aids_one_set", kept)
         session("driving_aids_back", "original", cards / "_aids_one_set", back)
 
