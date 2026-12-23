@@ -539,13 +539,14 @@ extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, 
     }
     if (code.size() < 6 || code.compare(2, 3, "_zz"))
         return;
-    int laps = 0, level = 0, cars = 0;
+    double km = 0;
+    int level = 0, cars = 0;
     std::string car;
     const bool synth = !code.compare(0, 10, "am_zzsynth"), champ = !code.compare(0, 7, "am_zzcb");
-    if (!(synth ? hal::SynthRaced(laps, level, cars, car) : champ ? hal::ChampRaced(laps, level, cars, car) : false))
+    if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
         return;
     Log("events: %s finished in place %d", code.c_str(), place + 1);
-    hal::XpRace(place + 1, laps, level, cars, champ, car);
+    hal::XpRace(place + 1, km, level, cars, champ, car);
 }
 extern "C" int GT4_GAME_ABI gt4_modevent_gone(const char* code)
 {

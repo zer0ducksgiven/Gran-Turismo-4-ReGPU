@@ -1,6 +1,7 @@
 /* Z-tune's random used car lots (src/hal/used_lots.cpp, docs/USED-CARS.md): the true week, and what the lot's makeUsed
  * did to each car it showed (src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp), for the car's price
  * (func_00441128, which getUsedPrice gives the list and the purchase) and for its tag in the list. */
+#include "../include/cheats.h"
 #include "../include/vspec.h"
 
 typedef int s32;
@@ -245,4 +246,35 @@ void gt4_used_fit(void *garage, int idx, long long id, void *car)
         func_00440B50(car, (s64)((u64)words[k] | (u64)words[k + 1] << 32), buffer);
     func_0043FA10(car);
     func_00434FD0((char *)garage + (idx << 5) + 8, car);
+}
+
+/* Z-tune's Auction (src/hal/auction.cpp): what the parts of the car its page has just made add to its value (as a used
+ * lot's tuned car is priced, on the car's price new), and the credits you have */
+int gt4_auction_premium(const char *label, int retail)
+{
+    UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    s32 gain = 0;
+    if (!label || !n || n->tuned <= 0 || retail <= 0 || func_00443E00(g_ul_database, label, 0) != n->id)
+        return 0;
+    return (int)used_premium(n, retail, &gain);
+}
+
+/* the day a garage car came in, as its record keeps it (func_00435148: days since the game's first); idx < 0: the car you
+ * are in; -1 if there is none. The scripts' getDate is 0 for the car you are in */
+int gt4_garage_day(int idx)
+{
+    const char *garage = g_ul_game ? g_ul_game + 0x348 + 0xB8E8 : 0;
+    if (garage && idx < 0)
+        idx = *(const s32 *)(garage + 0x81C8);
+    if (!garage || idx < 0 || idx >= 1000 || !(*(const u32 *)(garage + 8 + idx * 0x20 + 8) & 1))
+        return -1;
+    return (int)(*(const u32 *)(garage + 8 + idx * 0x20 + 0x10) & 0xFFFFFF);
+}
+
+int gt4_credits_now(void)
+{
+    int credits = g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;
+    if (g_ul_game && credits < GT4_CHEAT_CREDITS && gt4_cheat_money_host()) /* as the pages read them (func_0043AF68) */
+        credits = GT4_CHEAT_CREDITS;
+    return credits;
 }

@@ -127,6 +127,8 @@ if(NOT GT4_PGO STREQUAL "off" AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 # the bundled text font (Enhancements, PC font: TeX Gyre Adventor, GUST Font License) in fonts beside the exe
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
+# the courses' photos (Championship Builder, src/hal/course_photos.h)
+add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/courses" "$<TARGET_FILE_DIR:gt4pc>/courses")
 # VR (src/host/xr.h): the OpenXR loader (Khronos, 32-bit; loaded at run time, not linked) beside the exe
 if(GT4_X64) # the 64-bit loader (bin64) under the same name; the 32-bit build's is bin's
     add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin64/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")

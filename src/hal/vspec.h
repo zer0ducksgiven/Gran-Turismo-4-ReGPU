@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -75,13 +76,23 @@ bool ChampCanResume(const char* code);
 bool ChampRow(uint32_t key, void* row);
 int ChampPool(uint32_t key, void* to);
 int ChampStartType();
+void ChampSave(); // the game is writing a save
 const char* ChampCommand(const char* what);
 std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENERIC_CAR's names)
+// Every car any prize gives (PresentData in projects/gtmode/US_carlist.adc: events, licences, missions), as the disc has them
+std::set<std::string> VspecPrizeCars();
 // Driver levels (src/hal/vspec_xp.cpp): a race of ours finished (place from 1), the prize money's factor, the pages' questions
-void XpRace(int place, int laps, int level, int cars, bool round, const std::string& car);
+void XpRace(int place, double km, int level, int cars, bool round, const std::string& car);
+void XpGain(int xp, const std::string& why); // something else that gives XP: a car bought or sold at the Auction ("Car bought")
 double XpPrizeFactor();
+// What a race of the Synthesizer's or the Championship Builder's pays (src/hal/vspec_pay.cpp): the credits a kilometre for a car
+// of that power and weight; a win, by the race's length, difficulty and cars; the most a prize car is worth (its price) for
+// a season that pays that much
+double PayRate(int hp, int kg);
+double PayWin(double rate, double km, int level, int cars);
+int PayCarWorth(double credits);
 const char* XpCommand(const char* what);
 // the race the Synthesizer or the builder set up last: its laps, difficulty, cars and the car raced; false when none
-bool SynthRaced(int& laps, int& level, int& cars, std::string& car);
-bool ChampRaced(int& laps, int& level, int& cars, std::string& car);
+bool SynthRaced(double& km, int& level, int& cars, std::string& car);
+bool ChampRaced(double& km, int& level, int& cars, std::string& car);
 }

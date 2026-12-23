@@ -23,6 +23,7 @@
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
+#include "hal/spu2.h"
 #include "chase_camera.h"
 #include "pause_menu.h"
 #include "triple.h"
@@ -1199,7 +1200,10 @@ extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction
     constexpr float dt = 1 / 60.0f, kFloor = 0.125f;
     static float a = 0, t = 0, hold = 0;
     if (GetTickCount64() - g_feelAt.load() > 500)
+    {
         a = t = hold = 0, g_feelLoose = loose, g_feelSnow = snow; // another race, or back from the pause
+        hal::spu2::SetRoom(1); // the menus' MIDI songs have more echo
+    }
     a = std::max(std::clamp(abs, 0.0f, 1.0f), a - dt / 0.15f);
     traction = std::clamp(traction, 0.0f, 1.0f);
     t = traction > t ? std::min(traction, t + dt / 0.1f) : std::max(traction, t - dt / 0.25f);

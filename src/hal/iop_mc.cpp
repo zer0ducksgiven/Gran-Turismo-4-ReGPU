@@ -19,6 +19,7 @@
 
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
+#include "hal/vspec.h"
 #include "hal/rygar/storage.h"
 #include "hal/iop.h"
 #include "hal/memory.h"
@@ -437,7 +438,7 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     case 6:
     {
         result = Write(s);
-        hal::ModEventsSave();
+        hal::ModEventsSave(), hal::ChampSave();
         int32_t fd;
         memcpy(&fd, s, 4);
         if (const auto f = g_files.find(fd); f != g_files.end() && f->second.path.parent_path().filename().string().ends_with("GAMEDATA")) // (not a replay's)
