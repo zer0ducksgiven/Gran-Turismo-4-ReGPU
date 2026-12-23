@@ -9,7 +9,7 @@ extern Global D_0061850C;
 #define F(p,o) (*(float *)((char *)(p)+(o)))
 typedef char *(*Get)(char *,int);
 typedef void (*Act)(char *,float);
-typedef void (*Render)(char *,void *,int,int,float,int);
+typedef void (*Render)(char *,void *,int,int,int,float);
 extern "C" {
 void func_00105280(void *,int);
 int func_001052E0(void *,int,int,int);
@@ -105,7 +105,9 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  func_00342580(&b,F(scene,0x3C),1.0f);
  func_004A1638(5);
  V *er=(V *)(P(self,0x64)+0x380);
- ((Render)er->fn)(self+er->d,&aux,2,0,0.0f,-1);
+ /* port: render_cars takes the car left out, then the time. On the PS2 they are in t0 and f12, so their order did not matter; here
+    the other way round left out car 0 and drew the rest at a time that is not a number: no cars in the mirror */
+ ((Render)er->fn)(self+er->d,&aux,2,0,-1,0.0f);
  gt4_rygar_mirror_end(); /* port */
  func_004AB040(5);func_004AB040(4);func_004AB040(6);
  int width=b.v[6];
