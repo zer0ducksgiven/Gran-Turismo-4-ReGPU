@@ -77,15 +77,37 @@ public static class Reports
         var tail = launcher is null ? "" : "\n---- launcher.log ----\n" + launcher;
         // Linux: what Proton or Wine said last (why a game closed straight away is there, not in gt4.log)
         if (Platform.Linux && ProtonTail() is { } proton) { tail += "\n---- proton.log ----\n" + proton; launcher ??= ""; }
-        // the gt4.log of the game played last: the retail game's, or Spec II's (specii\gt4.log)
-        var log = Paths.Log;
-        if (File.Exists(SpecII.Log) && (!File.Exists(log) || File.GetLastWriteTimeUtc(SpecII.Log) > File.GetLastWriteTimeUtc(log))) log = SpecII.Log;
+        var log = GameLog();
         if (!File.Exists(log)) return launcher is null ? null : Redact(tail.TrimStart('\n'));
         if (log == SpecII.Log) tail = "\n---- (Spec II's gt4.log) ----" + tail;
         using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (f.Length > MaxLogBytes - tail.Length) f.Seek(-(MaxLogBytes - tail.Length), SeekOrigin.End);
         using var r = new StreamReader(f, Encoding.UTF8);
         return Redact(r.ReadToEnd() + tail);
+    }
+
+    /// <summary>The gt4.log of the game played last: the retail game's, or Spec II's (specii\gt4.log).</summary>
+    static string GameLog()
+    {
+        var log = Paths.Log;
+        return File.Exists(SpecII.Log) && (!File.Exists(log) || File.GetLastWriteTimeUtc(SpecII.Log) > File.GetLastWriteTimeUtc(log)) ? SpecII.Log : log;
+    }
+
+    /// <summary>
+    /// The built-in mods with an author of their own that were on, for the report's labels. From the whole log when
+    /// it goes along: what was on in that run, also when only its tail is sent or the PC's name hides the word.
+    /// Without a log, what gt4.ini says.
+    /// </summary>
+    static string[] ModsOn(bool withLog)
+    {
+        var log = GameLog();
+        if (!withLog || !File.Exists(log)) return GameSettings.Load().Rygar ? ["rygar"] : [];
+        using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var r = new StreamReader(f, Encoding.UTF8);
+        while (r.ReadLine() is { } line)
+            // ("rygar_off names ..." is a complaint about gt4.ini, written with the mod off too)
+            if (line.StartsWith('[') && line.Contains("] rygar: ") && !line.Contains("] rygar: rygar_off names")) return ["rygar"];
+        return [];
     }
 
     static string? ProtonTail()
@@ -177,6 +199,7 @@ public static class Reports
             version = Updater.InstalledVersion(),
             installId = Options.Load().InstallId,
             system = GetSystem(),
+            mods = ModsOn(withLog),
             log = log is null ? null : Gzip64(log),
         });
     }
