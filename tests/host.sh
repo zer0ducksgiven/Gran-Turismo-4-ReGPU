@@ -2,17 +2,24 @@
 #   build PROGRAM ARGS...   compiles and links; every path in ARGS whole
 #   run PROGRAM ARGS...     runs it
 #   SANITIZE                the flags for the address and undefined behaviour sanitizers, where they work (not on Windows)
-# The compiler: CXX, clang++ or g++; on Windows the build's own clang (tools\llvm); else a container with one (podman,
+#   STRICT                  -Werror, with clang (the game's compiler). GCC warns of other things, some of them not so
+# The compiler: CXX; on Windows the build's own clang (tools\llvm); clang++ or g++; else a container with one (podman,
 # tests/Containerfile), whose folder for PROGRAM is shared and the checkout read-only. GT4_TEST_WINDOWS=1, on Linux: the
 # Windows programs these are on Windows, to see that they build there too.
 SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
 HOST=
-for c in "${CXX:-clang++}" g++; do
+own=
+[ "${OS:-}" = Windows_NT ] && own=$ROOT/tools/llvm/bin/clang++.exe
+for c in "${CXX:-${own:-clang++}}" clang++ g++; do
     if command -v "$c" >/dev/null 2>&1 && printf '#include <vector>\nint main(){}\n' | "$c" -std=c++20 -x c++ -fsyntax-only - 2>/dev/null; then HOST=$c; break; fi
 done
+STRICT=-Werror
+if [ -n "$HOST" ] && [ -z "${GT4_TEST_WINDOWS:-}" ]; then
+    case $("$HOST" --version 2>/dev/null || true) in *clang*) ;; *) STRICT= ;; esac
+fi
 if [ "${OS:-}" = Windows_NT ]; then
     SANITIZE=
-    [ -n "$HOST" ] || HOST=$ROOT/tools/llvm/bin/clang++.exe
+    [ -n "$HOST" ] || HOST=$own
     build() { local out=$1; shift; "$HOST" -D_CRT_SECURE_NO_WARNINGS -D_USE_MATH_DEFINES -DNOMINMAX "$@" -o "$out.exe"; }
     run() { local program=$1; shift; "$program.exe" "$@"; }
 elif [ -n "${GT4_TEST_WINDOWS:-}" ]; then # on Linux: as Windows programs, with the build's own clang, through Proton
@@ -28,7 +35,9 @@ elif [ -n "$HOST" ]; then
         echo "without the sanitizers: $HOST has no libraries for them here (Debian, Ubuntu: libclang-rt-dev)"
     fi
     rm -f "$probe"
-    build() { local out=$1; shift; "$HOST" "$@" -o "$out"; }
+    MS=() # (Microsoft's word, which clang knows and GCC only on Windows)
+    [ -n "$STRICT" ] || MS=("-D__forceinline=inline __attribute__((always_inline))")
+    build() { local out=$1; shift; "$HOST" ${MS[@]+"${MS[@]}"} "$@" -o "$out"; }
     run() { "$@"; }
 elif command -v podman >/dev/null 2>&1; then
     IMAGE=gt4regpu-build # (an image somebody made for the whole build has the compiler too)

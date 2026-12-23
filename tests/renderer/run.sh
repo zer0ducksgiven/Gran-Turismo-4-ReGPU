@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 one() {
-    build "$OUT/$1" -std=c++20 -msse4.1 -fms-extensions -I"$ROOT/src" -Wall -Wextra -Werror "$ROOT/tests/renderer/$1.cpp" && run "$OUT/$1"
+    build "$OUT/$1" -std=c++20 -msse4.1 -fms-extensions -I"$ROOT/src" -Wall -Wextra $STRICT "$ROOT/tests/renderer/$1.cpp" && run "$OUT/$1"
 }
 for test in "$ROOT"/tests/renderer/*.cpp; do
     name=$(basename "$test" .cpp)
