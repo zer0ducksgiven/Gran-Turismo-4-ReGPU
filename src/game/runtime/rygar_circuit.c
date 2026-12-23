@@ -4,7 +4,7 @@
 
 extern void func_003BAD50(void *objects); /* readies a course's movable objects as it has loaded */
 extern void *func_00575E60(int align, int size); /* memalign */
-extern void free(void *);
+extern void func_00575DA0(void *); /* the game heap's free (the one of that name here is the host's) */
 
 typedef struct {
     float start, goal;
@@ -33,7 +33,7 @@ static void *g_objects; /* the course's objects with those: where the graphics h
 void gt4_rygar_ce_course_over(void)
 {
     if (g_objects)
-        free(g_objects);
+        func_00575DA0(g_objects);
     g_objects = 0;
 }
 

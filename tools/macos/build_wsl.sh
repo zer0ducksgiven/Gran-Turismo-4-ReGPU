@@ -11,6 +11,16 @@ MAC=${GT4_MAC:-}
 here=$(cd "$(dirname "$0")/../.." && pwd)
 quiet() { grep -v "post-quantum\|store now\|upgraded" || true; }
 
+# 0. the host functions the game calls, all listed? (one that is missing links, but its call runs the mirror's copy of the host)
+(cd "$here" && GT4_ARCH=x64 py -3 -c "
+import sys
+sys.path.insert(0, 'tools')
+import port_link
+gone = sorted(set(port_link.host_names()) - set(open('tools/macos/host_syms.txt').read().split()))
+if gone:
+    sys.exit('build_wsl: add to tools/macos/host_syms.txt: ' + ' '.join(gone))
+")
+
 # 1. this checkout's tools and runtime sources into WSL (the game sources in build/game/src change rarely:
 #    GT4_SYNC_GAME=1 sends them too)
 items="tools/macos tools/port_build.py tools/port_link.py tools/host_toolchain.py tools/x64_obj.py tools/x64_slots.py tools/x64_varargs.py tools/x64_recomp.py src/game/runtime src/game/include"
@@ -46,7 +56,7 @@ wsl.exe -e bash -c "cd ~/gt4mac/repo && cp build/game/macos/triage.json /tmp/ 2>
 # 5. the link and the host on the Mac (quick). The Mac keeps its own plug-in in step with this one, for the few objects
 #    the link rebuilds itself (link_mac.py localize_losers), dated as its source so the Mac doesn't find every object stale.
 if [ "${GT4_MAC_LINK:-1}" != 0 ]; then
-    (cd "$here" && tar cf - src/hal src/host src/main.cpp src/platform src/game/runtime src/game/include tools/macos/*.py tools/macos/*.txt tools/macos/guestptr/GuestPtr.cpp) |
+    (cd "$here" && tar cf - CMakeLists.txt src/hal src/host src/main.cpp src/platform src/game/runtime src/game/include tools/macos/*.py tools/macos/*.txt tools/macos/guestptr/GuestPtr.cpp) |
         ssh -o BatchMode=yes "$MAC" 'cd ~/gt4test/repo && tar xf - && export PATH=/opt/homebrew/bin:$PATH &&
             (cd tools/macos/guestptr && if [ GuestPtr.cpp -nt GuestPtr.dylib ] || [ GuestPtr.dylib -nt GuestPtr.cpp ]; then L=/opt/homebrew/opt/llvm/bin;
                $L/clang++ -std=c++17 -shared -fPIC -O1 $($L/llvm-config --cxxflags) GuestPtr.cpp -o GuestPtr.dylib -undefined dynamic_lookup &&

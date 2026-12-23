@@ -484,7 +484,8 @@ class TestRandomLots(Page):
         self.assertIn(want, self.badged("TUNED"))
         self.assertEqual("rare" in s.tip(), want in self.badged("RARE"))
         s.screenshot("tuned")
-        car, price = self.at(), dict(self.cards())[want]["Price"]
+        shown = dict(self.cards())[want]
+        car, price = self.at(), shown["Price"]
         s.press("cross", settle=1.0)
         s.wait_page("BuyCarRoot", focus="Buy", timeout=20)
         s.look(0.5)
@@ -496,6 +497,12 @@ class TestRandomLots(Page):
         s.screenshot("parts")
         ticked = [n for n in range(16) if " ".join(s.words(f"line{n}")).strip()]  # the clipboard with its parts
         self.assertTrue(ticked)
+        # the card's power is the car's as sold, not the model's
+        stock, sold = (int(re.match(r"\d+", s.words(p, "PartsSheet")[0])[0]) for p in ("p0", "p1"))
+        self.assertGreater(sold, stock)
+        self.assertEqual(int(re.match(r"\d+", shown["Spec1"])[0]), sold)
+        for spec in ("Spec1", "Spec2"):
+            self.assertRegex(shown[spec], r"^[\d.]+[^/\d]+/\d+rpm$")
         s.press("triangle", settle=0.8)  # puts it away, and stays on the car's page
         s.wait_page("BuyCarRoot")
         s.move_focus_to("Buy")

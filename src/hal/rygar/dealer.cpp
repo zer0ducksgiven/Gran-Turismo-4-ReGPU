@@ -179,7 +179,8 @@ const char kOpen[] = R"~(
             if (train == nil) { train = "--"; }
             DEALER("car|" + (i + id_offset).toString() + "|" + label + "|" + cg.getUsedPrice().toString() + "|" + cg.getCurrentPower().toString() + "|" + cg.getCurrentWeight().toString() +
                 "|" + main::menu::MCarData::GetModelYear(label).toString() + "|" + train + "|" + main::menu::MCarData::GetCountry(label) + "|" + main::menu::MCarData::GetTuner(label) + "|" + sold + "|" + fits +
-                "|" + main::menu::MUtility::GetFormatString("@usedrare", label) + "|" + main::menu::MUtility::GetFormatString("@usedtuned", label));
+                "|" + main::menu::MUtility::GetFormatString("@usedrare", label) + "|" + main::menu::MUtility::GetFormatString("@usedtuned", label) +
+                "|" + main::menu::MUtility::GetFormatString("@usedpower", label) + "|" + main::menu::MUtility::GetFormatString("@usedtorque", label));
             all.push(cg);
             ids.push(i + id_offset);
             i = i + 1;
@@ -289,8 +290,12 @@ const char kShow[] = R"~(
                 train = cg.getDTrainType();
                 if (train == nil) { train = "--"; }
                 card["Spec0"].text = context.translate(UsedCarRoot, "DriveTrainName", train);
-                card["Spec1"].text = cg.getCatPs("%d%s/%s%s");
-                card["Spec2"].text = cg.getCatTq("%.2t%s/%s%s");
+                power = DEALER("now|power|" + c);
+                if (power == "") { power = cg.getCatPs("%d%s/%s%s"); }
+                torque = DEALER("now|torque|" + c);
+                if (torque == "") { torque = cg.getCatTq("%.2t%s/%s%s"); }
+                card["Spec1"].text = power;
+                card["Spec2"].text = torque;
                 card["Spec3"].text = cg.getOdometer("%.1t%s");
                 card["Spec0"].adjustScale();
                 card["Spec1"].adjustScale();
@@ -567,7 +572,7 @@ std::string hal::rygar::DealerText(const char* what)
             break;
         at = bar;
     }
-    w.resize(std::max<size_t>(w.size(), 14));
+    w.resize(std::max<size_t>(w.size(), 16));
     DealerList& l = g.list;
     const auto number = [&](size_t i) { return atoi(w[i].c_str()); };
     const auto menu = [&](const std::string& name) { int i = 0; while (i < 4 && name != kMenus[i].name) i++; return i; };
@@ -587,7 +592,7 @@ std::string hal::rygar::DealerText(const char* what)
     else if (q == "owned")
         g.owned.insert(w[1]);
     else if (q == "car")
-        l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0, w[12] == "1", w[13] == "1" });
+        l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0, w[12] == "1", w[13] == "1", w[14], w[15] });
     else if (q == "refresh")
     {
         l.Refresh();
@@ -642,6 +647,11 @@ std::string hal::rygar::DealerText(const char* what)
         const int car = l.CarOf(number(2));
         const DealerList::Car* c = l.At(car);
         return c && (w[1] == "sold" ? c->sold : w[1] == "owned" ? c->owned : w[1] == "rare" ? c->rare : w[1] == "tuned" ? c->tuned : l.Best(car)) ? "1" : "0";
+    }
+    else if (q == "now") // a tuned car's power or torque, with its parts
+    {
+        const DealerList::Car* c = l.At(l.CarOf(number(2)));
+        return !c ? "" : w[1] == "power" ? c->powerNow : c->torqueNow;
     }
     else if (q == "tip") // the car's name, its paint, and what its marks say
     {

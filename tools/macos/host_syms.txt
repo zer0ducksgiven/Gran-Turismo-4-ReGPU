@@ -52,7 +52,6 @@ gt4_dbg
 gt4_debug_status
 gt4_debug_take
 gt4_dial_px
-gt4_dial_ready
 gt4_dial_style
 gt4_direct_race
 gt4_disc_has
@@ -117,6 +116,7 @@ gt4_look_view
 gt4_mod_file
 gt4_mod_makers
 gt4_mod_text
+gt4_modevent_cars
 gt4_modevent_gone
 gt4_modevent_is
 gt4_modevent_path
@@ -136,8 +136,11 @@ gt4_mp3_count
 gt4_mp3_text
 gt4_music_extra
 gt4_music_extra_bank
+gt4_music_page
+gt4_music_stale
 gt4_on_thread_stack
 gt4_pad_feel
+gt4_pad_functions
 gt4_pad_list_scroll
 gt4_pad_pressure_linear
 gt4_pad_race_step

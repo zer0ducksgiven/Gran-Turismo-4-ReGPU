@@ -1,4 +1,4 @@
-"""Our places' icons on the World Map: the Championship Builder's trophy, the Event Synthesizer's
+"""Our places' icons on the World Map: the Auction's gavel, the Championship Builder's trophy, the Event Synthesizer's
 desk and Rygar Edition's circuit (the Circuit Experience). Small lit models in the manner of the map's own (they are 80 to 300 triangles, about 2 units wide, standing on y = 0,
 over a soft shadow), drawn here from turned profiles, tubes and boxes, with the light that corners lose worked out per vertex,
 and written to src/hal/map_models.h; mods::MakeIcon (mod_car4.cpp) makes the game's model files of them.
@@ -48,6 +48,16 @@ def moved(tris, m, t):
     return [tuple((tuple(m @ np.array(p) + t), tuple(m @ np.array(n) / np.linalg.norm(m @ np.array(n))), c) for p, n, c in tri) for tri in tris]
 
 
+def about_z(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+
+
+def about_y(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+
+
 def flat(points, colour, cuts=(1, 1)):
     """a four-cornered face, cut into smaller ones so that its shading can change across it; its corners go round it so that
     the outside is where cross(b - a, d - a) points"""
@@ -88,6 +98,34 @@ def tube(path, radius, sides, colour):
                 a, b, c = (np.array(v[0]) for v in t)
                 tris.append(t if np.cross(b - a, c - a) @ np.array(t[0][1]) > 0 else (t[0], t[2], t[1]))
     return tris
+
+
+def gavel():
+    WOOD, BRASS, BLOCK, FACE = range(4)
+    # the block: a low round step (profiles go upwards, so outsides face out)
+    block = turned([[(0.60, 0.0), (0.60, 0.13)], [(0.60, 0.13), (0.54, 0.19)], [(0.54, 0.19), (0.0, 0.19)]], 18, [BLOCK, BLOCK, WOOD])
+    # the head, along y: faces, a rounded rim, a brass band near each end, a waisted middle
+    r, h = 0.33, 0.56
+    head = turned([
+        [(0.0, -h), (r - 0.05, -h)], [(r - 0.05, -h), (r, -h + 0.05), (r, -h + 0.15)],
+        [(r + 0.025, -h + 0.15), (r + 0.025, -h + 0.25)], [(r - 0.02, -h + 0.25), (r - 0.05, 0), (r - 0.02, h - 0.25)],
+        [(r + 0.025, h - 0.25), (r + 0.025, h - 0.15)], [(r, h - 0.15), (r, h - 0.05), (r - 0.05, h)], [(r - 0.05, h), (0.0, h)],
+    ], 16, [FACE, WOOD, BRASS, WOOD, BRASS, WOOD, FACE])
+    # the bands' edges
+    head += turned([[(r - 0.02, -h + 0.15), (r + 0.025, -h + 0.15)], [(r + 0.025, -h + 0.25), (r - 0.05, -h + 0.25)],
+                    [(r - 0.05, h - 0.25), (r + 0.025, h - 0.25)], [(r + 0.025, h - 0.15), (r - 0.02, h - 0.15)]], 16, [BRASS] * 4)
+    # the handle, along y from the head's middle, thicker towards its round end
+    handle = turned([[(0.10, 0.2), (0.10, 0.5), (0.135, 1.05), (0.145, 1.22), (0.10, 1.33), (0.0, 1.36)]], 10, [WOOD])
+    lean = 28  # degrees the head leans off upright, its lower rim on the block
+    m = about_z(lean)
+    # the lowest point of the leaning head goes on the block's top
+    low = min((m @ np.array(p))[1] for tri in head for p, _, _ in tri)
+    t = np.array([-0.16, 0.19 - low, 0.0])
+    gavel = moved(head, m, t) + moved(handle, m @ about_z(-90), t)
+    tris = moved(block, np.eye(3), np.array([-0.12, 0, 0])) + gavel
+    # its best side at 30 degrees, where most of the map's icons rest
+    tris = moved(tris, about_y(-66), np.zeros(3))
+    return tris, [(142, 80, 50), (208, 166, 88), (100, 56, 38), (168, 104, 68)], (0.0, 0.0, 1.7, 2.0)
 
 
 # these two in the colours of the map's own: white, with black chequers or charcoal parts and one flat accent
@@ -277,7 +315,7 @@ text = ("#pragma once\n// Our places' icons on the World Map, by tools/map_model
         "    const unsigned char (*colours)[3];\n    unsigned colourCount;\n    float shadow[4];\n};\n" % SIDE)
 number = lambda x: ("%gf" if "." in "%g" % x or "e" in "%g" % x else "%g") % x
 # the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
-for name, make, size in (("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
+for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
     tris, colours, shadow = make()
     tris, shadow = moved(tris, np.eye(3) * size, np.zeros(3)), [x * size for x in shadow]
     P = np.array([[v[0] for v in tri] for tri in tris])

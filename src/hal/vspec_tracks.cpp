@@ -1,5 +1,6 @@
 // The randomizer's tracks (docs/VSPEC-PLAN.md 35, hal::VspecSeed): the tracks of GT Mode's events dealt out again by the
-// seed. The same seed always gives the same tracks, and every race stays about as long as it was.
+// seed, each drawn from all the tarmac circuits. The same seed always gives the same tracks. The laps keep a race about as
+// long as it was, but any circuit may come up: a short race can be one long lap.
 // Each time the game has copied a race's row (SPEC_DATABASE__DatabaseStorage__getRow_2) its track and laps are changed
 // there, so the event pages and the race follow a change in the Options at once.
 // Events that are named after their track or made for it keep it: the endurance races, the special conditions, "Like the
@@ -92,20 +93,13 @@ std::map<uint32_t, Race> Deal(uint64_t state)
         Log("vspec: the tracks stay: no race table");
         return dealt;
     }
+    for (const auto& [code, row] : hal::SpecIIEventRows()) // the events from the user's Spec II image too
+        races[code] = hal::VspecNewKey(code), rows[hal::VspecNewKey(code)] = row;
     const auto below = [&](size_t n) {
         uint64_t z = state += 0x9E3779B97F4A7C15;
         z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
         z = (z ^ z >> 27) * 0x94D049BB133111EB;
         return size_t((z ^ z >> 31) % n);
-    };
-    std::vector<const Track*> deck; // all the tracks, shuffled; another pack goes under it when it has none that fits
-    const auto refill = [&] {
-        const size_t had = deck.size();
-        for (const Track& t : kTracks)
-            if (tracks.count(t.name))
-                deck.push_back(&t);
-        for (size_t i = deck.size() - had; i-- > 1;)
-            std::swap(deck[had + i], deck[had + below(i + 1)]);
     };
     std::string event;
     std::vector<std::string> places; // where the event has been
@@ -127,20 +121,11 @@ std::map<uint32_t, Race> Deal(uint64_t state)
         const double metres = double(from->metres) * row->second[kLaps];
         const auto laps = [&](const Track& t) { return uint32_t(std::max(1l, std::lround(metres / t.metres))); };
         const bool real = !event.compare(0, 15, "ex_real_circuit"); // real circuits only
-        const Track* to = nullptr;
-        for (int pack = 0; !to && pack < 2; pack++)
-        {
-            const auto at = std::find_if(deck.begin(), deck.end(), [&](const Track* t) {
-                return t != from && (!real || t->real) && t->metres <= 1.6 * metres && laps(*t) <= kMostLaps &&
-                    std::find(places.begin(), places.end(), t->place) == places.end();
-            });
-            if (at != deck.end())
-                to = *at, deck.erase(at);
-            else if (!pack)
-                refill();
-        }
-        if (!to)
-            to = from;
+        std::vector<const Track*> fit; // (not where the event has been)
+        for (const Track& t : kTracks)
+            if (&t != from && tracks.count(t.name) && (!real || t.real) && laps(t) <= kMostLaps && std::find(places.begin(), places.end(), t.place) == places.end())
+                fit.push_back(&t);
+        const Track* to = fit.empty() ? &*from : fit[below(fit.size())];
         places.push_back(to->place);
         const Race now{ tracks[to->name], uint8_t(to == from ? row->second[kLaps] : laps(*to)) };
         dealt[key] = now;

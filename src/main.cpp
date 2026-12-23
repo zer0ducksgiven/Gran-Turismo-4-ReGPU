@@ -1400,6 +1400,40 @@ void CrashSignal(int sig, siginfo_t* info, void* uc)
     const uint64_t pc = mc ? mc->__ss.__pc : 0, lr = mc ? mc->__ss.__lr : 0;
     const uintptr_t base = uintptr_t(&_mh_execute_header);
     const int64_t guest = int64_t(uintptr_t(info->si_addr)) - int64_t(uintptr_t(gt4_guest_base));
+    // A call to a PS2 code address the game built itself (recompiled code: ResultArcade__getStrobeActionCallback at a race's
+    // end) or that relocation left in its data: run the native function, or return 0 if there is none, as Windows' handler
+    // does. The game's thread stopped at the call, so it is safe to log from here.
+    if (mc && (sig == SIGBUS || sig == SIGSEGV) && pc == uint64_t(uintptr_t(info->si_addr)) && guest >= 0x00100000 && guest < 0x00617A14)
+    {
+        const uint32_t ps2 = uint32_t(guest);
+        static std::atomic<uint32_t> seen[256]; // logged already; past 256 different ones the rest go unlogged
+        bool fresh = false;
+        for (auto& at : seen)
+        {
+            uint32_t was = 0;
+            if (at.compare_exchange_strong(was, ps2))
+                fresh = true;
+            if (fresh || was == ps2)
+                break;
+        }
+        auto& r = static_cast<ucontext_t*>(uc)->uc_mcontext->__ss;
+        if (void* native = hal::NativeFunction(ps2))
+        {
+            if (fresh)
+            {
+                Log("game: PS2 code pointer 0x%08X called from image +0x%llX, running its native function", ps2,
+                    (unsigned long long)(lr - uint64_t(gt4_mirror_delta) - base));
+                hal::NoteCodePointer(ps2);
+            }
+            r.__pc = uint64_t(uintptr_t(native));
+            return;
+        }
+        if (fresh)
+            Log("game: unimplemented PS2 function 0x%08X (through a data pointer), returning 0", ps2);
+        r.__pc = lr;
+        r.__x[0] = r.__x[1] = 0;
+        return;
+    }
     {
         // straight to stderr first: the log's own lock may be held by the thread that crashed. Code addresses
         // in the image's mirror (game code reached through a game function pointer) are shown as image offsets.

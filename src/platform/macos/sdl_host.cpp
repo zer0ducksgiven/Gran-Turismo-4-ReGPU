@@ -441,10 +441,28 @@ bool PresenterInit()
     return true;
 }
 
+// The Mac's arrow over the game hides once the mouse has rested for 2 s with the game in front, as on Windows
+// (presenter.cpp, RestingPointer); it draws nothing here that needs one.
+void RestingPointer()
+{
+    static float restX = -1e9f, restY = 0;
+    static uint64_t since = 0;
+    static bool hidden = false;
+    float x = 0, y = 0;
+    SDL_GetGlobalMouseState(&x, &y);
+    const uint64_t now = SDL_GetTicks();
+    if (std::abs(x - restX) > 3 || std::abs(y - restY) > 3)
+        restX = x, restY = y, since = now;
+    const bool hide = now - since >= 2000 && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+    if (hide != hidden)
+        (hidden = hide) ? SDL_HideCursor() : SDL_ShowCursor();
+}
+
 bool PresenterPump()
 {
     if (!g_window)
         return true;
+    RestingPointer();
     SDL_Event e;
     while (SDL_PollEvent(&e))
         switch (e.type)

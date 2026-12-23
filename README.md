@@ -6,8 +6,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.9.10 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.9.10-beta)**
-(22 December 2026), a small update after 0.9.9's car damage and trade-ins. [Install it](#installing), see
+**Latest release: [0.10.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.1-beta)**
+(23 December 2026), with the car Auction, a new look for the Championship Builder and Event Synthesizer, four race
+gauges and a modern controller layout. [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
@@ -80,6 +81,8 @@ the ones you like and leave the rest.
 - **Car damage,** by [Aiden-Piercee](https://github.com/Aiden-Piercee): crashes dent the bodywork, scuff the paint and
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
+  yourself stay as they are.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
   bangs. They light up the road, and each kind of car has its own sounds.
 
@@ -95,10 +98,14 @@ the ones you like and leave the rest.
   is saved, so you can come back to it. Winning a championship wins a prize car.
 - **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
   race most.
-- **Randomizers:** deal out GT Mode's prize cars and event tracks again from a seed. The same seed always gives the same
+- **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
-### Buying cars
+### Buying and selling cars
+
+| The Auction | This week's cars |
+|---|---|
+| ![Bidding on a race car, with the bidders' clipboard](docs/screenshots/ztune-auction.jpg) | ![The Auction's six cars of the week](docs/screenshots/ztune-auction-list.jpg) |
 
 | Random used car lots | A tuned car's parts |
 |---|---|
@@ -108,6 +115,8 @@ the ones you like and leave the rest.
 |---|---|
 | ![Trading a Fiat Panda in for a Daihatsu MOVE](docs/screenshots/ztune-trade-in.jpg) | ![The Quick Menu over the World Map](docs/screenshots/ztune-quick-menu.jpg) |
 
+- **The Auction:** a place on the World Map with six cars a week, three of them race cars. They open well under their
+  value, and you bid against rivals to win them. You can sell your own cars there too, one a week.
 - **Random used car lots:** each save gets its own mix of used cars every week, with different paint, mileage and
   prices. The dearest finds wear a **RARE** badge.
 - **Tuned used cars:** about one in eight comes with parts fitted and a **TUNED** badge. Its **Parts** button brings up
@@ -222,6 +231,7 @@ the ones you like and leave the rest.
 
 | Feature | What it does |
 |---|---|
+| Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
 | Car damage | Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
@@ -242,6 +252,30 @@ choose it on the Z-tune tab and the game reads these from it while it runs:
 - 21 more events, and Spec II's changes to GT4's own.
 - Circuit de la Comunitat Valenciana.
 - Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
+
+## Rygar Edition
+
+A mod by Rygar Nelson, version 1.3.3, rebuilt for this port and included in it. It is a mod of its own, not a part of Z-tune:
+the two work together, or each without the other. Its heart is time and weather that change while you race.
+
+**It is off until you turn it on:** the switch is on the launcher's **Mods** tab, and in the game under **Options**, **ReGPU**,
+**Rygar Edition**. Each part has a switch of its own.
+
+- **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
+  storms, snow and fog, a road that gets wet and dries, and less grip on it. It needs the native renderer, and a night
+  storm can halve the frame rate.
+- **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
+  and the open car and wagon cups roll off.
+- **Rules:** time penalties for contact, walls, cones and leaving the track with all four wheels. A very hard impact
+  disqualifies you.
+- **Economy:** the top three are paid more and the others nothing. Beginner races use no fuel and no tyres.
+- **Used car dealer:** all used cars on one page, with sorting and filters. With Z-tune on, its tuned and rare cars, the Parts
+  clipboard and trade-in work there too.
+- **Circuit Experience:** circuits to learn sector by sector and then as a whole lap, with medal times, cups and prizes. It has
+  its own place on the World Map.
+
+It keeps its progress in a file of its own beside the memory card. Switched off, the game is as it was, and your save works
+without it. It is new here: VR, triple screens and steering wheels have had little testing with it.
 
 ## Game presets
 
@@ -335,8 +369,8 @@ their order. Use the launcher to replace the preset's values together in a fully
   (Enhancements, Racing) or on the game's own Options screen (ReGPU, Cameras).
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
-- **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
-  by default, on the launcher's Enhancements tab.
+- **Race gauge:** four gauges to choose from (an open arc, a 90s digital bar, a painted clock and a ring round
+  the gear) in place of the chase view's digital revs, gear and speed. Off by default, on the launcher's Enhancements tab.
 - **Look around** in races with the right stick.
 - **Turn the cars in the showrooms**, the garage and Arcade's car selection with the right stick, and click
   it to zoom in or out. Two seconds after you let go, the car turns by itself again.
@@ -442,6 +476,7 @@ wrong, please send a report from the launcher's Report tab or open an
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
+- **[Rygar Edition](#rygar-edition)** by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,
   which is the game code this port compiles. Their project in turn builds on
@@ -463,6 +498,9 @@ wrong, please send a report from the launcher's Report tab or open an
   LZMA SDK; [third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt)) for CHD disc images.
 - [zlib](https://zlib.net/) (zlib licence), [Photino.NET](https://www.tryphotino.io/) (Apache 2.0) for
   the launcher.
+- **[Fredrik Johansson](https://fredrikj.net)**: the Auction's music, "maybe", from his
+  [MIDI collection](https://github.com/fredrik-johansson/midi) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)),
+  played on GT4's instruments.
 - [TeX Gyre Adventor](https://www.gust.org.pl/projects/e-foundry/tex-gyre) by the GUST e-foundry (GUST Font
   License) for the PC font option.
 
@@ -568,7 +606,7 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `car_detail` | `original`, `high` (default), `ultra` | how far away race cars keep their detailed models: GT4's own distances, 3 times or 10 times them |
 | `physics_hz` | 60 to 960, a multiple of 60 (default 360) | car physics steps a second; above 60, races run uncapped |
 | `ultrawide` | `true`, `false` | races fill a screen wider than 16:9 |
-| `race_gauge` | `original`, `console`, `sweep`, `heritage` | the chase view's revs, gear and speed: GT4's digital readout or an analogue gauge |
+| `race_gauge` | `original`, `arc`, `sweep`, `heritage`, `ring` | the chase view's revs, gear and speed: GT4's digital readout or one of four gauges |
 | `hud_map`, `hud_position`, `hud_lap`, `hud_clock`, `hud_lap_times`, `hud_speed`, `hud_revs`, `hud_gear`, `hud_g_meter`, `hud_tyres`, `hud_fuel`, `hud_aids`, `hud_pedals` | `true`, `false` | each part of the race HUD, shown or hidden |
 | `grid_cars` | 6 to 64 (default 6) | Extended Grid: cars in every race |
 | `lap_multiplier` | 1 to 10 (default 1) | Extended Grid: GT Mode events and championships run this many times their laps, to the nearest lap |
@@ -692,7 +730,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | | Keyboard and mouse | Controller |
 |---|---|---|
 | Menus | Arrows / WASD move, Enter or Space Cross, X Circle, Esc or Backspace Triangle, F Square, Q/E L1/R1, Tab Select, P Start; the mouse points and clicks (a first click switches to it from the keyboard or controller), the wheel scrolls lists | D-pad and buttons |
-| Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Triggers (analogue), left stick |
+| Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
 | Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
@@ -718,4 +756,5 @@ ReGPU's files are MIT ([third_party/regpu/LICENSE](third_party/regpu/LICENSE)), 
 ([third_party/silent-cheats/LICENSE](third_party/silent-cheats/LICENSE)); zlib under the zlib licence; libchdr and
 what it bundles under their own ([third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt));
 TeX Gyre Adventor under the GUST Font License ([assets/fonts/GUST-FONT-LICENSE.txt](assets/fonts/GUST-FONT-LICENSE.txt)).
+The Auction's music is under CC BY-SA 4.0 ([assets/auction_song.txt](assets/auction_song.txt)).
 Gran Turismo is a trademark of Sony Interactive Entertainment.

@@ -27,6 +27,7 @@
 
 #include "hal/gs.h"
 #include "hal/kernel.h"
+#include "hal/low_memory.h"
 #include "hal/memory.h"
 #include "host/events.h"
 #include "host/gs_renderer.h"
@@ -1864,7 +1865,12 @@ void ServerThread(SOCKET listenSock)
             Sleep(50);
             continue;
         }
-        std::thread(ClientLoop, c).detach();
+        // (a game thread: a request calls game code, which on 64-bit needs its stack in the low 4 GB)
+        HANDLE t = hal::CreateGameThread(1u << 20, [](void* p) -> DWORD { ClientLoop(SOCKET(uintptr_t(p))); return 0; }, reinterpret_cast<void*>(uintptr_t(c)));
+        if (t)
+            CloseHandle(t);
+        else
+            closesocket(c);
     }
 }
 

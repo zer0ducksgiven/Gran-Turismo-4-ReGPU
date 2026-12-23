@@ -23,6 +23,7 @@
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
+#include "hal/spu2.h"
 #include "chase_camera.h"
 #include "pause_menu.h"
 #include "triple.h"
@@ -437,9 +438,23 @@ uint16_t BootRaceButtons()
 // - Driving (a race running, not paused): W/Up accelerate (Cross), S/Down brake (Square), A/D and
 //   Left/Right steer (the left stick, full lock), Space handbrake (Circle), E/Shift shift up (R2),
 //   Q/Ctrl shift down (L2), R reverse (Triangle), C look back (L1), V/Tab change view (Select),
-//   Esc/P/Pause pause (Start).
+//   Esc/P/Pause pause (Start). The buttons named are GT4's first ones (DrivingBit).
 // The mouse comes from the window's own messages (Windows scrolls the window under the cursor even
 // when it is not focused).
+// A driving key presses the button that has its function in GT4's controller set-up, which may not be the
+// one GT4 first gives it (Z-tune's modern controller layout, or the player's own): g_functionButton, told by
+// func_0043CF90's override each step. A function on no button keeps GT4's first one.
+struct FunctionButton { int id; int bit; }; // GT4's function, its first button
+constexpr FunctionButton kFunctionButtons[] = { { 2, 8 }, { 3, 9 }, { 10, 10 }, { 7, 12 }, { 6, 13 }, { 4, 14 }, { 5, 15 } };
+std::atomic<uint32_t> g_functionButton{ 0 }; // 4 bits each, as kFunctionButtons; 0 = not told yet
+int DrivingBit(int bit)
+{
+    const uint32_t now = g_functionButton;
+    for (size_t k = 0; now && k < std::size(kFunctionButtons); k++)
+        if (kFunctionButtons[k].bit == bit)
+            return int(now >> (k * 4) & 15);
+    return bit;
+}
 struct Key { int vk; int bit; }; // bit 16: steer left, 17: steer right
 const Key kMenuKeys[] = {
     { VK_TAB, 0 }, { 'P', 3 }, { VK_PAUSE, 3 },
@@ -475,7 +490,7 @@ uint16_t KeyboardButtons(int& steer)
     const bool focused = Focused();
     for (size_t k = 0; k < count; k++)
         if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
-            keys |= 1u << map[k].bit;
+            keys |= 1u << (driving ? DrivingBit(map[k].bit) : map[k].bit);
     static uint32_t lastKeys = 0;
     if (keys & ~lastKeys)
         PresenterKeyInput(); // keyboard navigation: the menu pointer follows the focus again
@@ -1206,6 +1221,30 @@ void PadStop()
 // What a pad's L2 and R2 do in GT4's controller set-up (func_0043CF90's override): 4 accelerate, 5 brake
 extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse = uint32_t((l2 & 0xFF) << 8 | (r2 & 0xFF)); }
 
+// The functions of a pad's 12 buttons (Right, Left, Up, Down, Triangle, Circle, Cross, Square, L1, R1, L2, R2) in
+// that set-up. With two players each step tells both: the first player's, the lower in memory, counts.
+extern "C" void GT4_GAME_ABI gt4_pad_functions(const signed char* ids)
+{
+    static const int kBits[12] = { 5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9 };
+    static const signed char* last = nullptr;
+    static double lastAt = -1;
+    const double now = hal::FrameSeconds();
+    if (last && ids > last && now < lastAt + 0.25)
+        return;
+    last = ids, lastAt = now;
+    uint32_t all = 0;
+    for (size_t f = 0; f < std::size(kFunctionButtons); f++)
+    {
+        int bit = -1;
+        for (int k = 0; k < 12; k++)
+            if (ids[k] == kFunctionButtons[f].id && (bit < 0 || kBits[k] == kFunctionButtons[f].bit))
+                bit = kBits[k];
+        all |= uint32_t(bit < 0 ? kFunctionButtons[f].bit : bit) << (f * 4);
+    }
+    if (g_functionButton.exchange(all) != all)
+        Log("pad: accelerate is button bit %d, brake %d, shift up %d, shift down %d", all >> 20 & 15, all >> 24 & 15, all >> 4 & 15, all & 15);
+}
+
 // The player's car this simulation step (src/game/runtime/pad_feel.c): m/s, and 0..1 the ABS at work and
 // the driven wheels' slip. Both flicker from step to step at the limit, and every start of an effect moves
 // the trigger, so the finger gets them eased: the ABS at once, gone in 0.15 s; the slip in over 0.1 s, out
@@ -1217,7 +1256,10 @@ extern "C" void GT4_GAME_ABI gt4_pad_feel(float speed, float abs, float traction
     constexpr float dt = 1 / 60.0f, kFloor = 0.125f;
     static float a = 0, t = 0, hold = 0;
     if (GetTickCount64() - g_feelAt.load() > 500)
+    {
         a = t = hold = 0, g_feelLoose = loose, g_feelSnow = snow; // another race, or back from the pause
+        hal::spu2::SetRoom(1); // the menus' MIDI songs have more echo
+    }
     a = std::max(std::clamp(abs, 0.0f, 1.0f), a - dt / 0.15f);
     traction = std::clamp(traction, 0.0f, 1.0f);
     t = traction > t ? std::min(traction, t + dt / 0.1f) : std::max(traction, t - dt / 0.25f);

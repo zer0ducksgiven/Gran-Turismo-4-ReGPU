@@ -17,7 +17,7 @@ OUT=$1 GAME=$2 LAUNCHER=$3 REPO=$4 VERSION=${5:-}
 T="$OUT/GT4-ReGPU-Mac"
 APP="$T/GT4 ReGPU.app"
 rm -rf "$T"
-mkdir -p "$T/lib" "$T/fonts" "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$T/lib" "$T/fonts" "$T/courses" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # ---- the game and the libraries it needs from outside the system
 cp "$GAME" "$T/gt4pc"
@@ -65,8 +65,9 @@ echo "libraries: $(ls "$T/lib" | tr '\n' ' ')"
 # nothing left pointing outside the folder
 if otool -L "$T/gt4pc" "$T"/lib/*.dylib | grep -e /opt/homebrew -e /usr/local; then echo "make_mac: Homebrew paths left" >&2; exit 1; fi
 
-# ---- fonts, docs, version
+# ---- fonts, the courses' photos, docs, version
 cp "$REPO"/assets/fonts/* "$T/fonts/" 2>/dev/null || true
+cp "$REPO"/assets/courses/*.png "$T/courses/" # (Championship Builder: src/hal/course_photos.h)
 for pair in README.md:README.md LICENSE:LICENSE gt4.ini.example:gt4.ini.example cameras.ini.example:cameras.ini.example \
             docs/MODS.md:MODS.md third_party/silent-cheats/LICENSE:LICENSE-silent-cheats.txt \
             src/hal/gt4r/LICENSE:LICENSE-gt4-revisited.txt third_party/libchdr/NOTICE.txt:LICENSE-libchdr.txt \

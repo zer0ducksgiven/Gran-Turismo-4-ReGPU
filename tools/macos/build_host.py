@@ -25,8 +25,8 @@ OUT = ROOT / "build" / "host_macos"
 def _headers_mtime():
     newest = 0.0
     for d in ("src", "build/gen"):
-        for h in (ROOT / d).rglob("*.h"):
-            if "/game/" not in h.as_posix():
+        for h in (ROOT / d).rglob("*"):
+            if h.suffix in (".h", ".inl") and "/game/" not in h.as_posix():
                 newest = max(newest, h.stat().st_mtime)
     return newest
 
@@ -39,10 +39,11 @@ MAC_EXCLUDE = {
     "src/host/sslight.cpp", "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
     "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp",
 }
+VERSION = re.search(r"project\(gt4pc VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
 CXX = ["/opt/homebrew/opt/llvm/bin/clang++", "-std=c++20"]  # the CLT SDK on this Mac has no usable libc++ headers
 CC = ["/opt/homebrew/opt/llvm/bin/clang", "-std=c17"]
 FLAGS = ["-arch", "arm64", "-mmacosx-version-min=14.0", "-O2", "-g", "-fno-strict-aliasing", "-w", "-ferror-limit=200",
-         "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", '-DGT4PC_VERSION="0.9.10"',
+         "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", f'-DGT4PC_VERSION="{VERSION}"',
          f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/platform/macos/include'}", f"-I{ROOT / 'build/gen'}",
          "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}"]
 
@@ -59,7 +60,9 @@ def sources():
 def compile_one(src, force):
     rel = src.relative_to(ROOT).as_posix()
     obj = OUT / "obj" / (rel.replace("/", "__") + ".o")
-    if not force and obj.exists() and obj.stat().st_mtime > max(src.stat().st_mtime, HEADERS_MTIME):
+    stamp = OUT / "version.txt"  # (written when CMakeLists.txt's version changes: the files that use it are compiled again)
+    versioned = stamp.stat().st_mtime if "GT4PC_VERSION" in src.read_text(errors="replace") else 0.0
+    if not force and obj.exists() and obj.stat().st_mtime > max(src.stat().st_mtime, HEADERS_MTIME, versioned):
         return rel, 0, ""
     obj.parent.mkdir(parents=True, exist_ok=True)
     cmd = [*(CXX if src.suffix == ".cpp" else CC), *FLAGS, "-c", str(src), "-o", str(obj)]
@@ -90,6 +93,10 @@ def main():
     a = ap.parse_args()
     global HEADERS_MTIME
     HEADERS_MTIME = _headers_mtime()
+    OUT.mkdir(parents=True, exist_ok=True)
+    stamp = OUT / "version.txt"
+    if not stamp.exists() or stamp.read_text() != VERSION:
+        stamp.write_text(VERSION)
     srcs = [s for s in sources() if not a.only or a.only in s.as_posix()]
     missing, failed = Counter(), {}
     with ThreadPoolExecutor(a.jobs) as ex:

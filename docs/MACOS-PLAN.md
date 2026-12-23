@@ -654,6 +654,27 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
   host pointer. Now in `GuestPtr.cpp`: a pointer argument or result outside 2^32..2^47 (macOS has no addresses above) is a guest
   offset, by its low half; and for the six functions of that kind the low half is always taken.
   Physics after it: 1,460 frames equal to Windows but for heap pointers (all 384 apart). Checked on the Mac: map, Home, garage,
-  a dealer, used cars, quitting to the title and back, licence test B-1. Not yet: buying, tuning, events, saving.
+  a dealer, used cars, quitting to the title and back, licence test B-1. (Buying, events and saving: the next section.)
 - Button routes there: from the title `17:down,18.5:cross`; map at ~22 s; `25:up` Italy, then `27.5:right` used cars, `24:down`
   the licences; crosses 6 s or more apart. The scripted mouse (`@`) does nothing on the Mac.
+
+## Up to date with main 0.10.1 (2026-12-23)
+- `origin/main` 33a5814a (0.10.1: the Auction, redrawn gauges, the modern controller layout) merged without a conflict.
+- **A merge that brings host functions the game calls needs `tools/macos/host_syms.txt` made again** (the names of
+  `port_link.host_names()`, plus the hand-kept `gt4_jmpbuf`): a name missing there links and seems to work, but the call runs
+  the mirror's copy of the host's code, with its own idea of locks. Four were missing this time; `build_wsl.sh` checks it now. The steps: `bash tools/rebuild.sh`
+  (Windows; it also makes `build/game/src` again), the list, `GT4_SYNC_GAME=1 GT4_MAC=... bash tools/macos/build_wsl.sh`.
+- The version comes from `CMakeLists.txt` now (`build_host.py`), and a change of it compiles the files that use it again.
+- `make_mac.sh` packs `assets/courses` (Championship Builder). The arrow over the game hides after 2 s at rest, as on Windows.
+- **Finishing any race, event or licence crashed** (every Mac build so far): recompiled code can build a PS2 code address
+  itself (`ResultArcade__getStrobeActionCallback` at 0x3DF950 returns 0x3DF390; 68 functions do), which the load-time
+  relocation never sees. Windows' exception handler sends such a call on to the native function; `CrashSignal` (main.cpp)
+  does now too, and logs `game: PS2 code pointer 0x... called from ...` once per address. This also makes
+  `GT4_SPEED_PC=3DF390` (the finish line as a time mark) work on the Mac.
+- **Gran Turismo Mode tried on the Mac:** a used car bought, saved and there after a restart; Sunday Cup raced to its results
+  and replay; licence B-1 to its result and Retry; Driving Park; with Z-tune on: the Auction (bids, a win, the car kept), the
+  Championship Builder with its photos into a first race, the Open arc gauge, R2/Cross/Square as the modern layout has them.
+  Not tried: tuning, selling a car, prize cars, wheels.
+- Test routes (scale 2, a card with a car opens on the map at ~16 s): Beginner Events `17:down,19.5:right,22:cross`; the Auction
+  `17:up,19:right,21:right,24:cross`; the Builder `17:up,19:right,20.7:up*0.1,23:cross`. `GT4_VSPEC=1` turns Z-tune on (off by
+  default: 1,042 table edits in the log are there either way).

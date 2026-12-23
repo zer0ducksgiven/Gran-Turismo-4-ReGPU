@@ -108,12 +108,66 @@ std::atomic<uint64_t> g_raceMenuAt{}; // a race menu (pause, results) read the m
 std::atomic<bool> g_raceMenuOver{};   // ...and the pointer is over one of its buttons
 std::atomic<bool> g_mouseMode{}; // the mouse drives the menus (from a confirming click until a key or pad button)
 // Switching to the mouse takes a click: a move while the controller or keyboard drives the menus only
-// shows a toast asking for one (PresenterMouseToast), and that click presses nothing itself.
+// shows a toast asking for one (PresenterMouseToast), and that click presses nothing itself. The toast waits
+// for 0.4 s of steady movement (ToastMove), so a bump or a trip to a second screen asks nothing.
 std::atomic<bool> g_swallowLeft{};      // the confirming click's left button, kept from the game until released
 std::atomic<uint64_t> g_toastUntil{};   // the toast shows until then (GetTickCount64)
-std::atomic<bool> g_anchorSet{};        // where the mouse was when the controller took over...
-std::atomic<uint32_t> g_anchorXY{};     // ...so a twitch of a few pixels asks nothing
+std::atomic<bool> g_toastRestart{};     // the controller took over: the movement counts from nothing again
+struct { bool on, leaveAsked; uint32_t xy; uint64_t since, last; int path; } g_stretch{}; // the movement so far (window thread)
 int g_wheelRest[2] = {};             // sub-notch remainder (high-resolution wheels)
+
+// The mouse moved to xy while the controller or keyboard drives the menus: the toast shows once it has kept
+// moving for 0.4 s (pauses under 0.2 s allowed) over 60 pixels or more.
+void ToastMove(HWND hwnd, uint32_t xy)
+{
+    static const bool hiddenRun = getenv("GT4_HIDDEN") != nullptr; // never in front, never under the real mouse
+    auto& s = g_stretch;
+    const uint64_t now = GetTickCount64();
+    if (g_toastRestart.exchange(false))
+        s.on = false;
+    if (!hiddenRun && GetForegroundWindow() != hwnd)
+    {
+        s.on = false; // passing over the game while another window is in use
+        return;
+    }
+    if (s.on && xy == s.xy)
+        return; // Windows also sends moves that go nowhere
+    if (!s.on || now - s.last > 200)
+    {
+        s.on = true, s.since = now, s.path = 0;
+    }
+    else
+        s.path += std::abs(int16_t(xy & 0xFFFF) - int16_t(s.xy & 0xFFFF)) + std::abs(int16_t(xy >> 16) - int16_t(s.xy >> 16));
+    s.xy = xy, s.last = now;
+    if (!s.leaveAsked && !hiddenRun)
+    {
+        TRACKMOUSEEVENT t{ sizeof t, TME_LEAVE, hwnd, 0 };
+        s.leaveAsked = TrackMouseEvent(&t) != 0;
+    }
+    if (now - s.since >= 400 && s.path >= 60)
+        g_toastUntil = now + 2500;
+}
+
+// The Windows arrow over the game hides once the mouse has rested for 2 s with the game in front (window thread).
+// Only the menus under the mouse draw their own; with a controller, or back from another window, it stayed up.
+constexpr UINT_PTR kPointerTimer = 7;
+bool RestingPointer(HWND hwnd)
+{
+    static POINT rest{ -99999, 0 };
+    static uint64_t since = 0;
+    POINT pt{};
+    if (!GetCursorPos(&pt))
+        return false;
+    const uint64_t now = GetTickCount64();
+    if (std::abs(pt.x - rest.x) > 3 || std::abs(pt.y - rest.y) > 3) // (a mouse at rest can drift by a pixel)
+        rest = pt, since = now;
+    if (now - since < 2000 || GetForegroundWindow() != hwnd)
+        return false;
+    if (g_mouseMode && now - g_raceMenuAt < 250)
+        return false; // the race menus point with it
+    ScreenToClient(hwnd, &pt);
+    return !(hal::DebugPanelOpen() && hal::DebugPanelHit(pt.x, pt.y, int(g_p.width), int(g_p.height)));
+}
 
 void AddWheel(int axis, int delta)
 {
@@ -625,17 +679,27 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         g_mouseXY = xy;
         if (g_mouseMode)
             g_mouseMoves++;
-        else if (!g_anchorSet.exchange(true))
-            g_anchorXY = xy;
         else
-        {
-            const uint32_t a = g_anchorXY;
-            const int dx = int16_t(xy & 0xFFFF) - int16_t(a & 0xFFFF), dy = int16_t(xy >> 16) - int16_t(a >> 16);
-            if (std::abs(dx) + std::abs(dy) >= 8)
-                g_toastUntil = GetTickCount64() + 2500, g_anchorXY = xy; // (and again only after as big a move)
-        }
+            ToastMove(hwnd, xy);
         return 0;
     }
+    case WM_CREATE:
+        SetTimer(hwnd, kPointerTimer, 250, nullptr);
+        break;
+    case WM_TIMER:
+        if (wp == kPointerTimer)
+        {
+            POINT pt{};
+            RECT client{};
+            if (RestingPointer(hwnd) && GetCursorPos(&pt) && WindowFromPoint(pt) == hwnd && ScreenToClient(hwnd, &pt) && GetClientRect(hwnd, &client) && PtInRect(&client, pt))
+                SetCursor(nullptr);
+            return 0;
+        }
+        break;
+    case WM_MOUSELEAVE: // off to another screen or window: nothing to ask
+        g_stretch.on = g_stretch.leaveAsked = false;
+        g_toastUntil = 0;
+        return 0;
     case WM_SETCURSOR:
         if (LOWORD(lp) == HTCLIENT && hal::DebugPanelOpen())
         {
@@ -648,9 +712,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return TRUE;
             }
         }
-        if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
+        if (LOWORD(lp) == HTCLIENT && (PresenterGamePointerShown() || RestingPointer(hwnd)))
         {
-            SetCursor(nullptr); // the game draws its own arrow
+            SetCursor(nullptr); // the game draws its own arrow, or the mouse is at rest
             return TRUE;
         }
         break;
@@ -910,7 +974,7 @@ void PresenterKeyInput()
 {
     if (g_mouseMode.exchange(false))
     {
-        g_anchorSet = false; // (the next move starts from where the mouse is now)
+        g_toastRestart = true; // (the movement the toast waits for starts again)
         Log("presenter: a key or pad button hands the menus back from the mouse");
     }
 }

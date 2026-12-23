@@ -114,7 +114,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .segmented button { background: transparent; padding: 7px; color: var(--muted); }
 .segmented button.on { background: var(--silver); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 30, 50, .18); }
 .panel.wide { grid-column: 1 / -1; }
-.gauges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.gauges { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 /* enhancements: the sections on the left, the one picked on the right */
 #page-enhancements { display: grid; grid-template-columns: 230px minmax(0, 1fr); }
 .enh-nav { display: flex; flex-direction: column; gap: 6px; }
