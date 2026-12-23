@@ -352,6 +352,15 @@ try {
   await js(`go("home"); delete wasOn.report; const t = document.querySelector('#bar [data-go=report]'); t.focus(); t.click()`); await wait(120)
   same(await js(`return [place, seen($("bug-title")), document.activeElement.id]`), ["report", true, "bug-title"], "the tile opens the form")
   await js(`back()`); await wait(60); same(await js(`return [place, document.activeElement.dataset.go]`), ["home", "report"], "and back to its tile")
+  // the memory cards: each a card to be seen, and what is done with one in its own box
+  await js(`go("saves")`); await wait(150)
+  same(await js(`return [[...document.querySelectorAll("#card-list .mc b")].map((b) => b.textContent), document.querySelector("#card-list .on b").textContent, $("side-title").textContent, [...document.querySelectorAll("#card-list canvas")].map((c) => c.dataset.src)]`),
+    [["ztune", "port0", "New card"], "ztune", "ztune", ["icons/card_gt4.svg", "icons/card_empty.svg"]], "the cards")
+  await js(`const c = document.querySelectorAll("#card-list .mc")[1]; c.focus(); c.click()`); await wait(150)
+  same(await js(`return [document.querySelector("#card-list .on b").textContent, document.activeElement.className, $("side-title").textContent]`), ["port0", "mc on", "port0"], "another one picked: the pointer stays on it")
+  await js(`$("card-manage").click()`); await wait(60); await js(`$("card-delete").click()`); await wait(60)
+  same(await js(`return [layer().id, $("card-modal").hidden]`), ["confirm", false], "Delete asks first")
+  await js(`$("confirm-yes").click()`); await wait(150); same(await js(`return layer()`), null, "and closes the card's box: it doesn't go on with the next card")
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")

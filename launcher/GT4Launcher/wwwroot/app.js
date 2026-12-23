@@ -769,23 +769,20 @@ function playing(badge, x) {
   if (x) badge.textContent = x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "Playing in Spec II"
 }
 
+const cardNew = $("card-new")
+const savedOn = (d) => "Saved " + d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" })
 function renderSaves() {
   const cs = saves.cards, running = saves.running
   if (!cs.some((x) => x.name === cardSel)) cardSel = (cs.find((x) => x.active) || cs[0] || {}).name || null
-  const list = $("card-list")
+  const list = $("card-list"), here = list.contains(document.activeElement) && document.activeElement !== cardNew
   list.replaceChildren()
   for (const x of cs) {
-    const it = el("button", "item pick" + (x.name === cardSel ? " on" : ""))
-    const main = el("div", "main")
-    const title = el("div", "title", x.name)
-    if (x.specii || x.speciiActive) title.append(el("span", "badge-spec", "Spec II"))
-    if (x.active) title.append(el("span", "badge-on", x.speciiActive ? "Playing in both" : "Playing"))
-    else if (x.speciiActive) title.append(el("span", "badge-on", "Playing in Spec II"))
-    if (cheatsOn(x)) title.append(el("span", "badge-spec", "Cheats"))
-    const others = x.saves.length - (x.gt4 ? 1 : 0) - (x.specii ? 1 : 0)
-    const what = [x.gt4 && "GT4 save", x.specii && "Spec II save", others > 0 && `${others} other save${others === 1 ? "" : "s"}`].filter(Boolean).join(", ") || "Empty"
-    main.append(title, el("div", "meta", `${what} · ${x.bytes ? size(x.bytes) : "0 KB"} · ${x.lastSaved ? "saved " + new Date(x.lastSaved).toLocaleDateString() : "never saved"}`))
-    it.append(main)
+    const it = el("button", "mc" + (x.name === cardSel ? " on" : "")), pic = el("span", "p"), tags = el("span", "tags")
+    pic.append(newArt(`icons/card_${x.gt4 ? "gt4" : x.specii ? "specii" : "empty"}.svg`))
+    if (x.active || x.speciiActive) tags.append(el("i", "", x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "In Spec II"))
+    if (cheatsOn(x)) tags.append(el("i", "dim", "Cheats"))
+    it.append(pic, tags, el("b", "", x.name), el("small", "", x.lastSaved ? savedOn(new Date(x.lastSaved)) : "Empty"))
+    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? "Play this card in Spec II" : "Play this card"}`
     it.onclick = () => {
       cardSel = x.name
       renderSaves()
@@ -795,22 +792,23 @@ function renderSaves() {
       else if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${later}.`)
     }
     list.append(it)
+    if (here && x.name === cardSel) focusOn(it, true)
   }
+  list.append(cardNew)
 
   const x = selectedCard()
   if (at("saves") || at("saves/backups")) $("side-title").textContent = x ? x.name : "Card"
-  for (const id of ["card-active", "card-modal-active"]) playing($(id), x)
-  $("card-spec").hidden = !(x && (x.specii || x.speciiActive))
+  playing($("card-modal-active"), x)
   const info = $("card-info")
   info.replaceChildren()
   if (x) {
-    const rows = [["GT4 save", x.gt4 ? "Yes" : "None yet"]]
-    if (x.specii || x.speciiActive) rows.push(["Spec II save", x.specii ? "Yes" : "None yet"])
-    rows.push(["Last saved", when(x.lastSaved)], ["Size", x.bytes ? size(x.bytes) : "Empty"])
-    if (x.saves.length) rows.push(["On the card", x.saves.join(", ")])
+    const others = x.saves.length - (x.gt4 ? 1 : 0) - (x.specii ? 1 : 0)
+    const holds = [x.gt4 && "GT4 save", x.specii && "Spec II save", others > 0 && `${others} other`].filter(Boolean).join(", ") || "Nothing yet"
+    const rows = [["Holds", holds], ["Last saved", x.lastSaved ? new Date(x.lastSaved).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never"]]
+    if (x.bytes) rows.push(["Size", size(x.bytes)])
     for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
   }
-  const none = !x && "There is no memory card yet. Make one with New, or start the game: it makes its own.", shut = running && CLOSE_GAME
+  const none = !x && "There is no memory card yet. Make one with New card, or start the game: it makes its own.", shut = running && CLOSE_GAME
   for (const id of ["card-manage", "card-open"]) block($(id), none)
   block($("card-delete"), none || shut)
   for (const id of ["card-import", "card-import-folder"]) block($(id), shut)
@@ -831,7 +829,7 @@ function renderSaves() {
   block($("card-use-specii"), none || x.speciiActive && "Spec II plays this card already.")
   const noSave = none || !x.gt4 && "This card has no GT4 save yet."
   block($("card-export-psu"), noSave)
-  block($("card-copy"), noSave || shut || cs.length < 2 && "There is no other card to copy it to. Make one with New first.")
+  block($("card-copy"), noSave || shut || cs.length < 2 && "There is no other card to copy it to. Make one with New card first.")
   $("card-modal-status").textContent = running ? "The game is running: close it to duplicate, rename or copy saves." : ""
 
   const bl = $("card-backups")
@@ -908,6 +906,7 @@ $("card-open").onclick = () => guarded(() => call("saves.open", { name: cardSel 
 $("card-backups-open").onclick = () => guarded(() => call("saves.open", {}))
 $("card-delete").onclick = async () => {
   if (!await confirmBox("Are you sure you want to delete this card?", `${cardSel}: everything on it is deleted. A backup is made first, so you can restore it from the Backups list.`, "Delete")) return
+  closeLayer($("card-modal")) // (it would go on with the next card, Delete and all)
   await savesCall("saves.delete", { name: cardSel }, "Deleted (a backup was kept).")
 }
 

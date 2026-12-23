@@ -524,35 +524,30 @@ time the game starts.</p>
 <div class="keylist" id="key-list"></div><p class="hint">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p>
 </section>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>
-<p class="hint">Each card keeps its own GT4 save: career, garage and settings. Pick one to play it. Cards tagged Spec II hold Spec II's saves; picking one plays it in Spec II.</p>
-<div class="list" id="card-list"></div>
-<div class="buttons-row"><button class="primary small" id="card-new" data-tip="Makes an empty memory card. Play it and GT4 asks to make a new save on it.">New</button>
-<button class="ghost small" id="card-manage" data-tip="Back up, duplicate, rename or export the selected card, or copy its save to another card.">Manage…</button>
-<button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up.">Import…</button>
-<button class="ghost small" id="card-import-folder" data-tip="Adds a card from a PCSX2 folder memory card, or from one save's folder (BASCUS-97328GAMEDATA).">PCSX2 folder…</button>
-<button class="ghost small" id="card-open" data-tip="Opens the selected card's folder. Its GT4 save is in BASCUS-97328GAMEDATA.">Open folder</button>
-<button class="ghost small danger push" id="card-delete" data-tip="Deletes the selected card. It's backed up first, so you can restore it from the Backups list.">Delete</button>
-</div>
+<p class="hint">Pick a card to play it. Each has its own career, garage and settings.</p>
+<div class="mcs" id="card-list"><button class="mc" id="card-new" data-help="New card: An empty one. Play it, and GT4 asks to make a save on it"><span class="p plus">+</span><b>New card</b><small>Start afresh</small></button></div>
+<div class="buttons-row"><button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up.">Import a file…</button>
+<button class="ghost small" id="card-import-folder" data-tip="Adds a card from a PCSX2 folder memory card, or from one save's folder (BASCUS-97328GAMEDATA).">Import a PCSX2 folder…</button></div>
 <div class="status" id="card-status"></div>
 </section>
 <section class="panel " data-at="saves/backups" data-title="Backups" hidden>
 <p class="hint">Made before anything risky, and whenever you press Back up now.</p><div class="list" id="card-backups"></div><div class="bt"><button class="pill" id="card-backups-open" data-tip="Opens memcard/backups beside gt4pc.exe.">Open the folder</button></div>
 </section>
 <section class="panel side" data-side="saves saves/backups" id="card-side" data-title="Card" hidden>
-<div class="card-marks"><span class="badge-spec" id="card-spec" hidden>Spec II</span><span class="badge-on" id="card-active" hidden>Playing</span></div>
 <div class="kv" id="card-info"></div>
+<div class="bt"><button class="pill" id="card-manage" data-tip="Back up, duplicate, rename, export or delete this card, or copy its save to another.">Manage…</button></div>
 <div class="sub-head">Cheats</div>
-<p class="hint">For this card only, from the next start. Turn a cheat off and your own money, licenses and unlocks come back.</p>
+<p class="hint">For this card only, from the next start. Turn one off and your own progress is back.</p>
 <div class="toggle-row" data-tip="GT Mode always shows 99,999,999 credits and buying is free. Race winnings still go into your real balance, which comes back when you turn this off. Cars and parts you bought are yours to keep.">
-<div><div class="toggle-title">Infinite money</div><div class="toggle-sub">GT Mode: buy whatever you like</div></div>
+<div><div class="toggle-title">Infinite money</div><div class="toggle-sub">Buy whatever you like</div></div>
 <button class="switch" id="cheat-money" role="switch" aria-label="Infinite money"></button>
 </div>
 <div class="toggle-row" data-tip="Every licence test counts as passed, so every event that needs a licence is open. You can still take the tests for medals and prize cars, and the medals you win are kept.">
-<div><div class="toggle-title">All licenses complete</div><div class="toggle-sub">GT Mode: enter any event</div></div>
+<div><div class="toggle-title">All licenses</div><div class="toggle-sub">Enter any event</div></div>
 <button class="switch" id="cheat-licenses" role="switch" aria-label="All licenses complete"></button>
 </div>
 <div class="toggle-row" data-tip="Opens every car and track in Arcade Mode, even on a new save.">
-<div><div class="toggle-title">Unlock everything in Arcade</div><div class="toggle-sub">Every car and track</div></div>
+<div><div class="toggle-title">All of Arcade</div><div class="toggle-sub">Every car and track</div></div>
 <button class="switch" id="cheat-arcade" role="switch" aria-label="Unlock everything in Arcade"></button>
 </div>
 </section>
@@ -735,6 +730,8 @@ time the game starts.</p>
 <button class="ghost" id="card-export" data-tip="Saves a zip of this card wherever you like, to move it to another PC or share it.">Export zip…</button>
 <button class="ghost" id="card-export-psu" data-tip="Saves the card's GT4 save as one .psu file, the format uLaunchELF uses on a real PS2 and mymc reads for PCSX2.">Export GT4 save (.psu)…</button>
 <button class="ghost" id="card-copy" data-tip="Copies this card's GT4 save onto another card. The other card is backed up first when it has a save.">Copy GT4 save to…</button>
+<button class="ghost" id="card-open" data-tip="Opens this card's folder. Its GT4 save is in BASCUS-97328GAMEDATA.">Open its folder</button>
+<button class="ghost danger" id="card-delete" data-tip="Deletes this card. It's backed up first, so you can restore it from the Backups list.">Delete…</button>
 </div>
 <div class="status" id="card-modal-status"></div>
 </div>

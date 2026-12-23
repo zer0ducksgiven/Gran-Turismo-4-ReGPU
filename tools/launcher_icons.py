@@ -104,3 +104,22 @@ icon("report", DARK + '<radialGradient id="wing" cx=".34" cy=".26" r=".95"><stop
 icon("update", STEEL + grad("amber", [(0, "#ffe09a"), (.45, "#f3b23a"), (.55, "#dd9418"), (1, "#b87208")]),
      '<path d="M96 112h36v34h116v-34h36v52q0 14-14 14H110q-14 0-14-14z" fill="url(#steel)"/><path d="M97.500 164v-50.500h33v34h119v-34h33" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.600"/>'
      '<path d="M166 14h48q4 0 4 4v52h30q6 0 2 5l-55 58q-5 5-10 0l-55-58q-4-5 2-5h30V18q0-4 4-4z" fill="url(#amber)"/><path d="M164 70V18q0-2.500 2.500-2.500h47" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="2"/>')
+
+
+# the memory cards of Saves, upright: with a GT4 save, with a Spec II one, and empty (no label)
+def card(name, label):
+    body = (f'<path d="M110 14l7 5v131l-7 6z" fill="#0b0b0c"/><rect x="18" y="10" width="93" height="146" rx="6" fill="url(#face)"/><rect x="19" y="11" width="91" height="144" rx="5" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="1.400"/>'
+            '<path d="M64.500 17l11 6.500h-22z" fill="#7d7e86"/><g fill="#0e0e10"><circle cx="28" cy="21" r="3.600"/><circle cx="101" cy="21" r="3.600"/></g><g fill="#9b9ca3"><circle cx="28" cy="21.800" r="2.300"/><circle cx="101" cy="21.800" r="2.300"/></g>'
+            f'<path d="M24 32h81v98h-81z" fill="#000" opacity=".22"/>{label}<path d="M18 138h93" stroke="#000" stroke-opacity=".5" stroke-width="1.500"/><path d="M18 139.500h93" stroke="#fff" stroke-opacity=".1"/>')
+    shade = '<filter id="sh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="3" dy="4" stdDeviation="3.500" flood-color="#000" flood-opacity=".5"/></filter>'
+    defs = shade + grad("face", [(0, "#4a4a4f"), (.35, "#303034"), (1, "#1f1f22")], (.5, 1)) + grad("paper", [(0, "#fbfaf6"), (1, "#d3d2cd")]) + grad("amber", [(0, "#ffcf6b"), (1, "#d38a12")]) + grad("red", [(0, "#e8443a"), (1, "#9c1614")])
+    (OUT / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 134 168" width="536" height="672"><defs>{defs}</defs>\n<g filter="url(#sh)">{body}</g>\n</svg>\n', newline="\n")
+
+
+def paper(band, what):
+    return f'<rect x="27" y="35" width="75" height="92" rx="2.500" fill="url(#paper)"/><path d="M27 52V37.500q0-2.500 2.500-2.500h70q2.500 0 2.500 2.500V52z" fill="url(#{band})"/>{what}<path d="M35 108h59M35 117h40" stroke="#8d8c88" stroke-width="1.800"/>'
+
+
+card("card_gt4", paper("amber", f'<g transform="translate(64.500 80) scale(.56) translate(-190 -110)"><path d="{car}" fill="#2a2a2d" fill-rule="evenodd"/><g fill="#fbfaf6"><circle cx="153" cy="117" r="5"/><circle cx="229" cy="117" r="5"/></g></g>'))
+card("card_specii", paper("red", words("II", 53.500, 96, 44, "#2a2a2d")))
+card("card_empty", '<rect x="27" y="35" width="75" height="92" rx="2.500" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.400" stroke-dasharray="5 4"/>')
