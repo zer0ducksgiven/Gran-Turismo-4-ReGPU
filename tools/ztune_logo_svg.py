@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Z-tune logo for dark backgrounds as a drawing, and the same with "Ultimate" as part of it: the launcher's titles of
-these two experiences (wwwroot/ztune_title.svg, ztune_ultimate.svg). The letters are Anton's (SIL Open Font License), as in
+"""The Z-tune logo for dark backgrounds as a drawing: the title of its experience in the launcher
+(wwwroot/ztune_title.svg). The letters are Anton's (SIL Open Font License), as in
 assets/ztune_title_logo.png; a drawing stays sharp on any screen.
 
   python3 tools/ztune_logo_svg.py Anton-Regular.ttf        (needs fonttools; the font: github.com/google/fonts, ofl/anton)
@@ -59,4 +59,3 @@ def logo(words, name, title):
 
 
 logo(["Z-tune"], "ztune_title.svg", "Z-tune")
-logo(["Z-tune", "Ultimate"], "ztune_ultimate.svg", "Z-tune Ultimate")

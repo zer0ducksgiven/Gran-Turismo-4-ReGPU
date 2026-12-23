@@ -28,12 +28,12 @@ layout. It has to be read at 960 × 540 and from the sofa: no text under 1.7 rem
 | --- | --- | --- |
 | Head | 9.8 | The page's name in Tinos, on the red of GT Mode fading to black. At its right: on Home the car, credits and date; elsewhere the experience |
 | Page | the rest | On Home the garage; elsewhere grey checkers with dialogs on them |
-| Bar | 19.6 | Seven tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Not in Advanced, the first start or the wheel's setup |
+| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Not in Advanced, the first start or the wheel's setup |
 | Help | 9.4 | Black. What the pointed thing is in one line, the music at its left, the buttons that work here at its right |
 
 A page of settings has three columns: its groups (34), the settings, and at the right the help on the one pointed at (54).
-With one group only the first is left out. All the groups are to be seen at once: ten at most. In Mods the game's own
-come first (Z-tune, Spec II content, Rygar Edition), then what the player installed, then the randomizer.
+With one group only the first is left out. All the groups are to be seen at once: ten at most. Z-tune has a tile of its
+own, with Spec II content and the randomizer in it. Mods has what the player installed, then Rygar Edition.
 
 The picture in the help gives way to a long text by getting smaller. It never goes away, and nothing moves because
 something was changed: the line that counts the changes is always there.
@@ -125,7 +125,7 @@ Both are free (`wwwroot/fonts/README.md`) and shipped, so nothing is fetched.
 ## Sound
 
 GT4's own: `cursor` when another thing is pointed at (the mouse too), `ok` for whatever is selected (what was chosen
-already, Close, Cancel and the Garage tile as well), `cancel` for the back button and nothing else, `disable` for what can't
+already, Close, Cancel and the Play tile as well), `cancel` for the back button and nothing else, `disable` for what can't
 be done now. One sound for one act. The five songs of the World Map play, and the corner of the help bar has their name and
 loudness on every screen, the first start's too; a press there leads to the song, the loudness and Mute. They stop when the
 game starts or the window is hidden. Without a disc, silence, and no message about it.
@@ -143,9 +143,9 @@ Short and plain, for someone who has never opened a settings page.
 
 ## An experience
 
-Original, Original HD, Enhanced (recommended), Z-Tune and Z-Tune Ultimate. Each has a picture that fills the screen (a
+Original, Original HD, Enhanced (recommended) and Z-Tune. Mods, Rygar Edition among them, are no part of an experience. Each has a picture that fills the screen (a
 track and a car of its own, the car whole and above the words, soft or sharp as the experience is, never blocky), two
-sentences and three facts. Z-tune's two have their logo for a title (`tools/ztune_logo_svg.py`). An experience sets only what makes it what it is (`GameSettings.ExperiencePatch`). The
+sentences and three facts. Z-tune has its logo for a title (`tools/ztune_logo_svg.py`). An experience sets only what makes it what it is (`GameSettings.ExperiencePatch`). The
 player's screen, language, controls, driving aids, race rules, saves and sound are theirs, and stay as they are.
 
 ## The first start

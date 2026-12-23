@@ -162,7 +162,7 @@ Digital.</p>
 <div id="legacy-panel"><div class="toggle-row" data-tip="Shows the Spec II build again, for the old Spec II build (the fan mod of the GT4 Online beta, its own exe). It is no longer supported: Z-tune, on its own tab, replaces it.">
 <div><div class="toggle-title">Spec II build</div><div class="toggle-sub">Legacy, no longer supported</div></div>
 <button class="switch" id="legacySpecII" role="switch"></button>
-</div></div><div id="legacy-body"><p class="hint">The old Spec II build has a memory card of its own, on the Saves page. Its disc image is chosen under Mods, Spec II content.</p><div class="checklist" id="sp-checklist"></div><div class="bt"><button class="pill" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button></div><div class="status" id="sp-status"></div><div class="buttons-row">
+</div></div><div id="legacy-body"><p class="hint">The old Spec II build has a memory card of its own, on the Saves page. Its disc image is chosen under Z-tune, Spec II content.</p><div class="checklist" id="sp-checklist"></div><div class="bt"><button class="pill" id="sp-launch" data-tip="Sets up Spec II's game the first time (and after an update), then starts it with these settings.">Play Spec II</button></div><div class="status" id="sp-status"></div><div class="buttons-row">
 <button class="ghost" data-open="specii" data-tip="gt4pc-specii.exe, its gt4.ini and gt4.log. Its memory card is with GT4's (Saves page).">Open Spec II folder</button>
 <button class="ghost" id="sp-log" data-tip="Spec II's gt4.log, from the last time it ran: send it with bug reports about Spec II.">Open Spec II gt4.log</button>
 </div></div>
@@ -555,7 +555,7 @@ time the game starts.</p>
 <button class="switch" id="cheat-arcade" role="switch" aria-label="Unlock everything in Arcade"></button>
 </div>
 </section>
-<section class="panel " data-at="mods/ztune" data-title="Z-tune" hidden>
+<section class="panel " data-at="ztune" data-title="Z-tune" hidden>
 <div class="toggle-row" data-tip="New rules, cars and events for GT Mode, inspired by the Spec II mod. Your save works with it on or off. Takes effect the next time the game starts; the game's Options screen (ReGPU, Enhancements) has the same switch.">
 <div><div class="toggle-title">Z-tune</div><div class="toggle-sub">Our GT Mode overhaul: new rules, cars, parts, menus and events, each its own switch. Spec II's content is on the next page</div></div>
 <button class="switch" id="vspec" role="switch"></button>
@@ -564,7 +564,7 @@ time the game starts.</p>
 <div id="evo-features" class="evo-on"></div>
 <p class="hint evo-on">Point at a feature to read what it does. Each takes effect the next time the game starts; your save works with any of them on or off.</p>
 </section>
-<section class="panel " data-at="mods/specii" data-title="Spec II content" hidden>
+<section class="panel " data-at="ztune/specii" data-title="Spec II content" hidden>
 <div class="field" data-tip="Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. It's checked once and never changed.">
 <span>Spec II disc image</span>
 <div class="file-row">
@@ -592,14 +592,7 @@ time the game starts.</p>
 <p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
 <p class="hint">Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the image: bring your own.</p>
 </section>
-<section class="panel " data-at="mods/rygar" data-title="Rygar Edition" hidden>
-<div class="toggle-row" data-tip="Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience. Your save works with it on or off.">
-<div><div class="toggle-title">Rygar Edition</div><div class="toggle-sub" id="rygar-sub"></div></div>
-<button class="switch" id="rygar" role="switch" aria-label="Rygar Edition"></button>
-</div>
-<div id="rygar-page"></div>
-</section>
-<section class="panel " data-at="mods/installed" data-title="Mods" hidden>
+<section class="panel " data-at="mods/installed" data-title="Your mods" hidden>
 <p class="hint lead">Mods add cars, makers and rims (GT4 Revisited's mods work here), or change GT4's own files: cars, courses, sounds, menus. Your disc image is never touched. They work in GT4, not in Spec II.</p>
 <div class="list" id="mod-list"></div>
 <div class="warn-note" id="mods-loose" hidden></div>
@@ -611,7 +604,14 @@ time the game starts.</p>
 <div class="status" id="mods-status"></div>
 <div class="bt"><button class="pill" id="mods-guide" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md" data-tip="Opens the mod guide on GitHub: installing mods, making one, and packing it for others.">Mod guide</button><button class="pill" id="mods-make" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md#making-a-mod" data-tip="Opens the guide on GitHub at making your own: getting the game's files, changing them, and packing a mod for others.">How to make mods</button></div>
 </section>
-<section class="panel " data-at="mods/random" data-title="Randomizer" hidden>
+<section class="panel " data-at="mods/rygar" data-title="Rygar Edition" hidden>
+<div class="toggle-row" data-tip="Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience. Your save works with it on or off.">
+<div><div class="toggle-title">Rygar Edition</div><div class="toggle-sub" id="rygar-sub"></div></div>
+<button class="switch" id="rygar" role="switch" aria-label="Rygar Edition"></button>
+</div>
+<div id="rygar-page"></div>
+</section>
+<section class="panel " data-at="ztune/random" data-title="Randomizer" hidden>
 <div class="toggle-row" data-tip="Each GT Mode event gives a car drawn from every car in the game. Win an event and the prize car it used to give goes on sale, if no dealer has it otherwise. Licences and missions keep theirs. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
 <div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Events give any car in the game</div></div>
 <button class="switch" id="randomPrizes" role="switch"></button>

@@ -4,10 +4,10 @@
 // start.js and controls.js. The design is written down in docs/DESIGN-LANGUAGE.md.
 
 const TILES = [
-  ["home", "Garage", "The garage: your car, your career and Play"], ["controls", "Controls", "Your controller, wheel or keyboard"], ["saves", "Saves", "Memory cards, backups and cheats"],
-  ["mods", "Mods", "Z-tune, Spec II content, Rygar Edition, your own mods and the randomizer"], ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"], ["update", "Update", ""], ["exit", "Exit", "Close the launcher"],
+  ["home", "Play", "Your garage, your car and your career, and the start of the game"], ["controls", "Controls", "Your controller, wheel or keyboard"], ["saves", "Saves", "Memory cards, backups and cheats"],
+  ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content and the randomizer"], ["mods", "Mods", "The mods you install, and Rygar Edition"], ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"], ["update", "Update", ""], ["exit", "Exit", "Close the launcher"],
 ]
-const FIRST = { mods: "mods/ztune" } // (a tile whose first group has a name of its own)
+const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
 const BARE = ["options/graphics", "controls"] // a few choices on the page itself, and all the rest after its "Advanced…"
 const plainOf = (p) => BARE.find((b) => p.startsWith(b + "/")) // an advanced page's simple one
 let place = ""
@@ -76,7 +76,7 @@ function entered(to, before) {
   wheelTab(wheel)
   rygarPage(to === "mods/rygar")
   if (to === "saves" || to === "saves/backups") loadSaves()
-  else if (to === "options/legacy" || to === "mods/ztune" || to === "mods/specii") loadSpecII()
+  else if (to === "options/legacy" || to === "ztune" || to === "ztune/specii") loadSpecII()
   else if (to === "options/report") guarded(loadReport)
   else if (to === "options/sound") { gt2Status(""); loadGt2() }
   else if (to === "mods/installed") { if (!modsBusy) modsSay(""); loadMods() }
@@ -544,7 +544,7 @@ function keys() {
     if (!edit && scrollPage()) key(...n.look, "Scroll")
     if (edit) { key(n.side, "Change"); key(n.ok, "Keep"); key(n.back, "Undo") } else {
       key(n.ok, document.activeElement.type === "range" ? "Adjust" : "Select")
-      if (!at("home") || layer()) key(n.back, layer() ? "Close" : plainOf(place) ? "Back" : "Garage")
+      if (!at("home") || layer()) key(n.back, layer() ? "Close" : plainOf(place) ? "Back" : "Play")
     }
   }
   const now = out.map((k) => k.innerHTML).join()
@@ -561,10 +561,9 @@ const XP = {
   original_hd: { name: "Original HD", about: "The original look and rules, drawn at the full resolution of your screen.", facts: [["Picture", "Your screen's, 4:3"], ["Physics", "60 Hz"], ["Content", "GT4"]] },
   enhanced: { name: "Enhanced", about: "The game you remember, at its best on a modern screen: widescreen, sharper menus, smoother motion and finer handling.", facts: [["Picture", "Your screen's, widescreen"], ["Physics", "360 Hz"], ["Content", "GT4"]] },
   ztune: { name: "Z-Tune", about: "Everything in Enhanced, plus a deeper career: new parts, hidden cars, a quick menu, and races and championships you build yourself.", facts: [["Picture", "Enhanced"], ["Physics", "360 Hz"], ["Content", "GT4 and Z-tune"]] },
-  ultimate: { name: "Z-Tune Ultimate", about: "The complete game. Z-tune together with Rygar Edition: rain, snow and night racing, qualifying, penalties and the Circuit Experience.", facts: [["Picture", "Enhanced"], ["Physics", "360 Hz"], ["Content", "Z-tune and Rygar Edition"]] },
 }
 function experience() {
-  const s = state ? state.settings : {}, key = s.profile === "original" || s.profile === "original_hd" ? s.profile : s.vspec && s.rygar ? "ultimate" : s.vspec ? "ztune" : "enhanced"
+  const s = state ? state.settings : {}, key = s.profile === "original" || s.profile === "original_hd" ? s.profile : s.vspec ? "ztune" : "enhanced"
   const x = state && (state.options.experiences || []).find((e) => e.key === key)
   return { key, ...XP[key], patch: x ? x.patch : null }
 }

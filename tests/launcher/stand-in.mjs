@@ -14,8 +14,8 @@ const KEYS = ["profile", "physicsHz", "frameInterpolation", "aspect", "renderSca
 const enhanced = Object.fromEntries(KEYS.map((k) => [k, settings[k]]))
 const old = { ...enhanced, physicsHz: 60, aspect: "4:3", carDetail: "original", sharpUi: false, ultrawide: false, texturePacks: false, clarity: false, deflicker: true, clearSound: false, triggerEffects: false, lookCamera: false, showroomRotate: false, chaseCamera: false }
 const experiences = [
-  { key: "original", patch: { ...old, profile: "original", nativeLines: false, renderScale: 1, vspec: false, rygar: false } }, { key: "original_hd", patch: { ...old, profile: "original_hd", vspec: false, rygar: false } },
-  { key: "enhanced", patch: { ...enhanced, vspec: false, rygar: false } }, { key: "ztune", patch: { ...enhanced, vspec: true, rygar: false } }, { key: "ultimate", patch: { ...enhanced, vspec: true, rygar: true } },
+  { key: "original", patch: { ...old, profile: "original", nativeLines: false, renderScale: 1, vspec: false } }, { key: "original_hd", patch: { ...old, profile: "original_hd", vspec: false } },
+  { key: "enhanced", patch: { ...enhanced, vspec: false } }, { key: "ztune", patch: { ...enhanced, vspec: true } },
 ]
 const named = (...a) => a.map(([value, name]) => ({ value, name }))
 const options = {

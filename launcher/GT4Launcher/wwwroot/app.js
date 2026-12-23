@@ -129,7 +129,7 @@ function fill(select, items, value) {
 const fpsName = (f) => f ? f + " fps" : "Unlimited"
 const res = (r) => r.replace("x", " × ")
 
-const NEED_ZTUNE = "This is part of Z-tune. Turn Z-tune on first: it is under Mods, Z-tune."
+const NEED_ZTUNE = "This is part of Z-tune. Turn Z-tune on first: it has its own page, Z-tune, on the bar."
 function render() {
   const s = state, set = s.settings, o = s.options, c = s.checks
   $("disc-name").textContent = c.discName || "None picked"
@@ -959,7 +959,7 @@ function renderSpecII() {
     : !p.releaseKnown ? "Couldn't reach GitHub for Spec II's game: check your connection (tried again every minute)"
     : "Spec II's game isn't in a release yet")
   $("sp-launch").disabled = specBusy
-  block($("sp-launch"), running ? "The game is running already." : !p.disc ? "Choose your own Spec II 1.10 disc image first, under Mods, Spec II content." : !canPlay && "Spec II's game isn't here yet. The list above says why.")
+  block($("sp-launch"), running ? "The game is running already." : !p.disc ? "Choose your own Spec II 1.10 disc image first, under Z-tune, Spec II content." : !canPlay && "Spec II's game isn't here yet. The list above says why.")
   $("sp-launch").textContent = running ? "Running" : "Play Spec II"
   // "Spec II started." stays while it runs; a launch error stays until the next try
   if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled && !$("sp-launch").dataset.why) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
@@ -1029,5 +1029,5 @@ for (const b of document.querySelectorAll("[data-url]")) if (!b.id.startsWith("m
 document.addEventListener("DOMContentLoaded", () => begin())
 setInterval(() => {
   if (document.hidden || saveTimer || !state || layer() || document.activeElement.tagName === "SELECT") return
-  if (at("saves") || at("saves/backups")) loadSaves(); else if (at("options/legacy") || at("mods/ztune") || at("mods/specii")) { if (!specBusy) loadSpecII() } else { refresh(); if (at("mods/installed") && !modsBusy) loadMods() }
+  if (at("saves") || at("saves/backups")) loadSaves(); else if (at("options/legacy") || at("ztune") || at("ztune/specii")) { if (!specBusy) loadSpecII() } else { refresh(); if (at("mods/installed") && !modsBusy) loadMods() }
 }, 5000)

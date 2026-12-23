@@ -266,16 +266,15 @@ public sealed class GameSettings
         };
     }
 
-    /// <summary>What a player chooses at the start, and later in Options: a preset of the picture and feel, with Z-tune and
-    /// Rygar Edition or without. Like a preset it sets only these; everything else stays the player's.</summary>
-    public static readonly (string Key, string Profile, bool Vspec, bool Rygar)[] Experiences =
-        [("original", "original", false, false), ("original_hd", "original_hd", false, false), ("enhanced", "enhanced", false, false), ("ztune", "enhanced", true, false), ("ultimate", "enhanced", true, true)];
+    /// <summary>What a player chooses at the start, and later in Options: a preset of the picture and feel, with Z-tune or
+    /// without. Like a preset it sets only these; everything else stays the player's, mods and Rygar Edition among it.</summary>
+    public static readonly (string Key, string Profile, bool Vspec)[] Experiences =
+        [("original", "original", false), ("original_hd", "original_hd", false), ("enhanced", "enhanced", false), ("ztune", "enhanced", true)];
     public static JsonObject ExperiencePatch(string key, JsonSerializerOptions json)
     {
         var x = Experiences.First(e => e.Key == key);
         var patch = JsonSerializer.SerializeToNode(ProfilePatch(x.Profile), json)!.AsObject();
         patch["vspec"] = x.Vspec;
-        patch["rygar"] = x.Rygar;
         return patch;
     }
 

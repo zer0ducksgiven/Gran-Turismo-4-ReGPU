@@ -97,7 +97,7 @@ function xpPage() {
 function xpDraw() {
   const x = XP[xpNow]
   for (const c of document.querySelectorAll("#s-start .xp-bg")) c.classList.toggle("on", c.dataset.xp === xpNow)
-  const logo = { ztune: "ztune_title.svg", ultimate: "ztune_ultimate.svg" }[xpNow]
+  const logo = { ztune: "ztune_title.svg" }[xpNow]
   if (logo) { const i = el("img"); i.src = logo; i.alt = x.name; $("xp-name").replaceChildren(i) } else $("xp-name").textContent = x.name
   if (xpNow === "enhanced") $("xp-name").append(el("span", "rec", "Recommended"))
   $("xp-about").textContent = x.about

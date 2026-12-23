@@ -69,16 +69,15 @@ static class StartTests
     // An experience sets what defines it. What a player chose for themselves is never among it.
     static void Experiences(JsonSerializerOptions web, Action<object?, object?, string> same)
     {
-        same("original original_hd enhanced ztune ultimate", string.Join(" ", GameSettings.Experiences.Select(x => x.Key)), "the experiences");
+        same("original original_hd enhanced ztune", string.Join(" ", GameSettings.Experiences.Select(x => x.Key)), "the experiences");
         string[] own = ["disc", "memoryCard", "fullscreen", "resolution", "vsync", "maxFps", "language", "padLayout", "padButtons", "wheelButtons", "wheel", "wheelRotation", "ffbGain", "ffbInvert", "drivingAids",
-            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "raceGauge", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
-        foreach (var (key, profile, vspec, rygar) in GameSettings.Experiences)
+            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "raceGauge", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
+        foreach (var (key, profile, vspec) in GameSettings.Experiences)
         {
             var patch = GameSettings.ExperiencePatch(key, web);
-            same($"{profile} {vspec} {rygar}", $"{patch["profile"]} {(bool)patch["vspec"]!} {(bool)patch["rygar"]!}", key);
+            same($"{profile} {vspec}", $"{patch["profile"]} {(bool)patch["vspec"]!}", key);
             same("", string.Join(" ", own.Where(patch.ContainsKey)), $"{key} leaves alone what is the player's own");
         }
-        same("True", (GameSettings.Experiences.Last() is { Vspec: true, Rygar: true }).ToString(), "Z-Tune Ultimate is Z-tune with Rygar Edition");
     }
 
     static void Launcher(Action<object?, object?, string> same)
