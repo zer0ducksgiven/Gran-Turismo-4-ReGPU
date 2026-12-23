@@ -24,12 +24,14 @@ if (-not (Test-Path $xr)) { throw "No 64-bit OpenXR loader ($xr)." }
 $payload = Join-Path $PSScriptRoot "payload"
 $dist = Join-Path $PSScriptRoot "dist"
 Remove-Item -Recurse -Force $payload -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$payload\fonts", "$payload\docs", $dist | Out-Null
+New-Item -ItemType Directory -Force "$payload\fonts", "$payload\courses", "$payload\docs", $dist | Out-Null
 
 Copy-Item $exe $payload
 Copy-Item $xr "$payload\openxr_loader.dll"
 Copy-Item "$root\assets\fonts\*" "$payload\fonts" -Recurse
+Copy-Item "$root\assets\courses\*.png" "$payload\courses" # the Championship Builder's photos of the courses
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\gt4.ini.example", "$root\cameras.ini.example", "$root\docs\MODS.md", "$root\event.ini.example", "$root\patch.ini.example", "$root\paint.ini.example" "$payload\docs"
+Copy-Item "$root\docs\sample-mod" "$payload\docs" -Recurse # docs/MODS.md, "Switches and options"
 Copy-Item "$root\third_party\silent-cheats\LICENSE" "$payload\docs\LICENSE-silent-cheats.txt" # the GT3 style camera (MIT: the notice goes along)
 Copy-Item "$root\src\hal\gt4r\LICENSE" "$payload\docs\LICENSE-gt4-revisited.txt" # mods that add cars (MIT: the notice goes along)
 Copy-Item "$root\third_party\libchdr\NOTICE.txt" "$payload\docs\LICENSE-libchdr.txt" # CHD images (BSD: the notice goes along)
@@ -64,6 +66,7 @@ try {
     & $add "$payload\gt4pc.exe" "gt4pc.exe"
     & $add "$payload\openxr_loader.dll" "openxr_loader.dll"
     Get-ChildItem "$payload\fonts" -File | ForEach-Object { & $add $_.FullName "fonts/$($_.Name)" }
+    Get-ChildItem "$payload\courses" -File | ForEach-Object { & $add $_.FullName "courses/$($_.Name)" }
     Get-ChildItem "$payload\docs" -File | ForEach-Object { & $add $_.FullName $_.Name }
     foreach ($rel in $own) {
         $file = Join-Path "$payload\launcher" $rel

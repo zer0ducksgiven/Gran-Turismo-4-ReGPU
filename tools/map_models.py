@@ -1,5 +1,5 @@
-"""Our places' icons on the World Map: the Championship Builder's trophy and the Event Synthesizer's
-desk. Small lit models in the manner of the map's own (they are 80 to 300 triangles, about 2 units wide, standing on y = 0,
+"""Our places' icons on the World Map: the Auction's gavel, the Championship Builder's trophy, the Event Synthesizer's
+desk and Rygar Edition's circuit (the Circuit Experience). Small lit models in the manner of the map's own (they are 80 to 300 triangles, about 2 units wide, standing on y = 0,
 over a soft shadow), drawn here from turned profiles, tubes and boxes, with the light that corners lose worked out per vertex,
 and written to src/hal/map_models.h; mods::MakeIcon (mod_car4.cpp) makes the game's model files of them.
 
@@ -48,6 +48,16 @@ def moved(tris, m, t):
     return [tuple((tuple(m @ np.array(p) + t), tuple(m @ np.array(n) / np.linalg.norm(m @ np.array(n))), c) for p, n, c in tri) for tri in tris]
 
 
+def about_z(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+
+
+def about_y(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+
+
 def flat(points, colour, cuts=(1, 1)):
     """a four-cornered face, cut into smaller ones so that its shading can change across it; its corners go round it so that
     the outside is where cross(b - a, d - a) points"""
@@ -88,6 +98,34 @@ def tube(path, radius, sides, colour):
                 a, b, c = (np.array(v[0]) for v in t)
                 tris.append(t if np.cross(b - a, c - a) @ np.array(t[0][1]) > 0 else (t[0], t[2], t[1]))
     return tris
+
+
+def gavel():
+    WOOD, BRASS, BLOCK, FACE = range(4)
+    # the block: a low round step (profiles go upwards, so outsides face out)
+    block = turned([[(0.60, 0.0), (0.60, 0.13)], [(0.60, 0.13), (0.54, 0.19)], [(0.54, 0.19), (0.0, 0.19)]], 18, [BLOCK, BLOCK, WOOD])
+    # the head, along y: faces, a rounded rim, a brass band near each end, a waisted middle
+    r, h = 0.33, 0.56
+    head = turned([
+        [(0.0, -h), (r - 0.05, -h)], [(r - 0.05, -h), (r, -h + 0.05), (r, -h + 0.15)],
+        [(r + 0.025, -h + 0.15), (r + 0.025, -h + 0.25)], [(r - 0.02, -h + 0.25), (r - 0.05, 0), (r - 0.02, h - 0.25)],
+        [(r + 0.025, h - 0.25), (r + 0.025, h - 0.15)], [(r, h - 0.15), (r, h - 0.05), (r - 0.05, h)], [(r - 0.05, h), (0.0, h)],
+    ], 16, [FACE, WOOD, BRASS, WOOD, BRASS, WOOD, FACE])
+    # the bands' edges
+    head += turned([[(r - 0.02, -h + 0.15), (r + 0.025, -h + 0.15)], [(r + 0.025, -h + 0.25), (r - 0.05, -h + 0.25)],
+                    [(r - 0.05, h - 0.25), (r + 0.025, h - 0.25)], [(r + 0.025, h - 0.15), (r - 0.02, h - 0.15)]], 16, [BRASS] * 4)
+    # the handle, along y from the head's middle, thicker towards its round end
+    handle = turned([[(0.10, 0.2), (0.10, 0.5), (0.135, 1.05), (0.145, 1.22), (0.10, 1.33), (0.0, 1.36)]], 10, [WOOD])
+    lean = 28  # degrees the head leans off upright, its lower rim on the block
+    m = about_z(lean)
+    # the lowest point of the leaning head goes on the block's top
+    low = min((m @ np.array(p))[1] for tri in head for p, _, _ in tri)
+    t = np.array([-0.16, 0.19 - low, 0.0])
+    gavel = moved(head, m, t) + moved(handle, m @ about_z(-90), t)
+    tris = moved(block, np.eye(3), np.array([-0.12, 0, 0])) + gavel
+    # its best side at 30 degrees, where most of the map's icons rest
+    tris = moved(tris, about_y(-66), np.zeros(3))
+    return tris, [(142, 80, 50), (208, 166, 88), (100, 56, 38), (168, 104, 68)], (0.0, 0.0, 1.7, 2.0)
 
 
 # these two in the colours of the map's own: white, with black chequers or charcoal parts and one flat accent
@@ -146,6 +184,55 @@ def desk():
     # a little off the map, over a shadow nearly twice as wide, as the map's own are: a flat box hides a smaller one
     tris = moved(tris, np.eye(3), np.array([0, 0.17, 0]))
     return tris, [(218, 218, 218), (58, 58, 60), (222, 66, 62), (226, 226, 226)], (0.0, 0.0, 3.7, 3.1)
+
+
+def circuit():
+    BODY, BLACK, WHITE, AZURE = range(4)
+    # a circuit in the sun: a white slab in the shape of its outside, the road on it, a third of it (a sector) azure
+    key = np.array([(-0.98, 0.10), (-0.86, -0.42), (-0.36, -0.62), (0.10, -0.40), (0.52, -0.62), (0.98, -0.36), (0.96, 0.14), (0.62, 0.40), (0.22, 0.30), (-0.14, 0.58), (-0.64, 0.58)])
+    steps, line = 4, []
+    for i in range(len(key)):  # (Catmull-Rom)
+        a, b, c, d = (key[(i + k) % len(key)] for k in (-1, 0, 1, 2))
+        for s in range(steps):
+            u = s / steps
+            line.append(0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3))
+    line, n = np.array(line), len(line)
+    way = np.roll(line, -1, 0) - np.roll(line, 1, 0)
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    out = np.stack([way[:, 1], -way[:, 0]], 1)  # away from the middle, or into it
+    if (out * line).sum() < 0:
+        out = -out
+    at = lambda i, off, y: (line[i % n][0] + out[i % n][0] * off, y, line[i % n][1] + out[i % n][1] * off)
+    side = lambda i, s: (out[i % n][0] * s, 0.0, out[i % n][1] * s)
+    def face(q, ns, colour, like):
+        g = np.cross(np.subtract(q[1], q[0]), np.subtract(q[2], q[0]))
+        order = ((0, 1, 2), (0, 2, 3)) if g @ np.array(like) > 0 else ((0, 2, 1), (0, 3, 2))
+        return [tuple((q[k], ns[k], colour) for k in t) for t in order]
+    top, road, up = 0.30, 0.36, (0.0, 1.0, 0.0)
+    tris = []
+    for i in range(n):
+        j = i + 1
+        for off, s in ((0.30, 1), (-0.30, -1)):  # the ring's walls
+            tris += face([at(i, off, 0), at(j, off, 0), at(j, off, top), at(i, off, top)], [side(i, s), side(j, s), side(j, s), side(i, s)], BODY, side(i, s))
+        for a, b in ((0.30, 0.18), (-0.18, -0.30)):  # its top beside the road
+            tris += face([at(i, a, top), at(j, a, top), at(j, b, top), at(i, b, top)], [up] * 4, BODY, up)
+        for off, s in ((0.18, 1), (-0.18, -1)):  # the road, a little higher
+            tris += face([at(i, off, top), at(j, off, top), at(j, off, road), at(i, off, road)], [side(i, s), side(j, s), side(j, s), side(i, s)], BLACK, side(i, s))
+        tris += face([at(i, 0.18, road), at(j, 0.18, road), at(j, -0.18, road), at(i, -0.18, road)], [up] * 4, AZURE if 14 <= i < 29 else BLACK, up)
+    # the flag at the line, on the near left
+    x, z = line[42 % n] + out[42 % n] * 0.24
+    pole = turned([[(0.042, top), (0.042, 1.72)], [(0.042, 1.72), (0.0, 1.75)]], 8, [BODY, BODY])
+    tris += moved(pole, np.eye(3), np.array([x, 0, z]))
+    cols, rows, w, h = 5, 4, 0.98, 0.72
+    wave = lambda u: 0.07 * math.sin(u * 2 * math.pi) * (0.3 + u)
+    for c in range(cols):
+        for r in range(rows):
+            q = [(x + 0.04 + w * u, 1.68 - h * v, z + wave(u)) for u, v in ((c / cols, r / rows), (c / cols, (r + 1) / rows), ((c + 1) / cols, (r + 1) / rows), ((c + 1) / cols, r / rows))]
+            nn = np.cross(np.subtract(q[1], q[0]), np.subtract(q[2], q[0]))
+            nn = nn / np.linalg.norm(nn)
+            for s in (1, -1):
+                tris += face(q, [tuple(nn * s)] * 4, BLACK if (c + r) & 1 else WHITE, nn * s)
+    return tris, [(240, 240, 240), (50, 50, 53), (236, 236, 236), (58, 150, 226)], (0.0, 0.0, 3.1, 2.4)
 
 
 def open_sky(P, N):
@@ -228,7 +315,7 @@ text = ("#pragma once\n// Our places' icons on the World Map, by tools/map_model
         "    const unsigned char (*colours)[3];\n    unsigned colourCount;\n    float shadow[4];\n};\n" % SIDE)
 number = lambda x: ("%gf" if "." in "%g" % x or "e" in "%g" % x else "%g") % x
 # the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
-for name, make, size in (("Trophy", trophy, 0.76), ("Desk", desk, 0.78)):
+for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
     tris, colours, shadow = make()
     tris, shadow = moved(tris, np.eye(3) * size, np.zeros(3)), [x * size for x in shadow]
     P = np.array([[v[0] for v in tri] for tri in tris])

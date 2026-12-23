@@ -1,4 +1,5 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+#include "rygar.h"
 extern "C" void gt4_dtor_func_003647A0(void *, int) __asm__("_func_003647A0");
 typedef int s32;
 typedef unsigned int u32;
@@ -65,6 +66,7 @@ extern char *D_00622F4C;
 extern char D_0068D308[];
 
 extern "C" void func_0010F718(Record *, char *) throw();
+extern "C" void func_0043AFB0(char *, s64);
 extern "C" void func_00430A58(void *, s32, s32);
 extern "C" void *func_00430D20(void *, s32);
 extern "C" void func_004320B8(void *, u32, s32, char *);
@@ -126,4 +128,10 @@ extern "C" void func_001105A8(Race *self, s32 *bestKind, u32 *bestTime) {
     rec.name = D_0068D308;
     func_0010F718(&rec, blk);
     func_004320B8(func_004323D0(*g + 0x26F30, label + 2), time, (u8)kind, blk);
+    /* GT4 port (Rygar Edition): a Circuit Experience trial pays its cups once: into the career's credits
+       (MGame::incMoney) and its total of prize money (func_0011C328) */
+    if (int credits = gt4_rygar_ce_paid((const char *)label, time, kind)) {
+        func_0043AFB0(*g + 0x348, credits);
+        *(s64 *)(*g + 0x390) += credits;
+    }
 }

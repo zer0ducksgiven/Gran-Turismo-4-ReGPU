@@ -155,7 +155,7 @@ public sealed class GameSettings
     public bool Coop { get; set; } = true;
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
-    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
+    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or another (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
     /// (src/host/settings.h, WheelSettings).</summary>
@@ -176,6 +176,11 @@ public sealed class GameSettings
     public bool Vspec { get; set; }
     /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
     public string EvoOff { get; set; } = "";
+    /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
+    /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
+    public bool Rygar { get; set; }
+    public string RygarOff { get; set; } = "";
+    public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
     /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
@@ -333,6 +338,9 @@ public sealed class GameSettings
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "vspec": s.Vspec = Bool(v); break;
                 case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "rygar": s.Rygar = Bool(v); break;
+                case "rygar_off": s.RygarOff = EvoOffOf(v); break;
+                case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
                 case "specii_sounds": s.SpecIISounds = Bool(v); break;
                 case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
@@ -460,6 +468,8 @@ public sealed class GameSettings
             ("random_tracks", B(RandomTracks)),
             ("random_seed", Options.SeedOf(RandomSeed)),
             ("evo_off", EvoOffOf(EvoOff)),
+            ("rygar", B(Rygar)),
+            ("rygar_off", EvoOffOf(RygarOff)),
             ("use_specii_image", B(UseSpecIIImage)),
             ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
@@ -494,6 +504,8 @@ public sealed class GameSettings
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
+        foreach (var (k, v) in RygarValues)
+            if (ModuleValue("rygar_" + k, v)) values.Add(("rygar_" + k, v));
 
         var lines = File.Exists(file) ? File.ReadAllLines(file).ToList()
             : ["# Gran Turismo 4 (gt4pc) settings; the launcher edits this file.", ""];
@@ -503,6 +515,7 @@ public sealed class GameSettings
             var key = KeyOf(lines[i]);
             if (key is null) continue;
             int at = values.FindIndex(v => v.Key == key);
+            if (at < 0 && key.StartsWith("rygar_")) { lines.RemoveAt(i--); continue; } // (an option back at its normal value)
             if (at < 0) continue;
             if (!written.Add(key)) { lines.RemoveAt(i--); continue; } // a key twice: the first one stays
             lines[i] = $"{key} = {values[at].Value}";
@@ -516,6 +529,10 @@ public sealed class GameSettings
     /// <summary>evo_off as the game reads it: lowercase keys of letters, digits and _, comma-separated, each once.</summary>
     static string EvoOffOf(string? v) => string.Join(",", (v ?? "").Split(',').Select(k => k.Trim().ToLowerInvariant())
         .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
+
+    /// <summary>A built-in mod's option as the game reads it: a number or a word.</summary>
+    static bool ModuleValue(string k, string v) => k.Length <= 40 && k != "rygar_off" && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
+        && v.Length is > 0 and <= 20 && v.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-');
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
     static string? TelemetryTargetOf(string? v)
@@ -617,9 +634,11 @@ public static partial class Options
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>
     public static readonly (string Value, string Name, string About)[] RaceGauges =
-        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A smoked dial with a gear console"),
-         ("sweep", "Sweep", "An open rev arc over a speed strip"), ("heritage", "Heritage", "A silver-rimmed dial, as the older games had")];
+        [("original", "Original", "GT4's own digital readout"), ("arc", "Open arc", "GT4's blue blocks, bent round the gear"),
+         ("sweep", "Sweep", "A 90s digital dash: a bar, no needle"), ("heritage", "Heritage", "A painted clock with a drum counter"),
+         ("ring", "Gear ring", "The gear with a thin rev line round it")];
     public static string RaceGaugeOf(string v) =>
+        v.Trim().ToLowerInvariant() == "console" ? "arc" : // (up to 0.9.11, the one it replaced)
         RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
     /// <summary>As the game reads render_scale: native, auto, 0 or below (or anything else it can't read) is 0, native.</summary>
     public static double RenderScaleOf(string v) =>
@@ -947,7 +966,7 @@ public static class Game
         }
         psi.WorkingDirectory = Path.GetDirectoryName(exe)!;
         psi.UseShellExecute = false;
-        psi.CreateNoWindow = true; // gt4pc is a console program: its log goes to gt4.log, so no console window
+        psi.CreateNoWindow = true; // (an older gt4pc.exe is a console program)
         foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
         return psi;
     }

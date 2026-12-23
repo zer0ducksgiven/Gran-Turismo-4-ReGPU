@@ -537,11 +537,31 @@ static float light_of(const Burst *b, float k)
 }
 
 /* func_00452AC8's place: 1 if this car's flames are drawn here. ground: the pass for their light on the road */
+/* How much light its flames give at t, and how much of it is orange (Rygar Edition's night: rygar_scene.c); -1: GT4's are shown */
+float gt4_backfire_light(char *emitter, float t, float *warm)
+{
+    float light = 0, orange = 0;
+    Car *c;
+    int i;
+    if (!on() || *(char **)emitter != g_bf_state) return -1;
+    if (!(c = find(emitter, 0))) return 0;
+    for (i = 0; i < c->count; i++) {
+        const Burst *b = &c->b[i];
+        const float l = light_of(b, (c->age + t * c->dt - b->start) / b->life);
+        light += l;
+        if (b->palette == WARM) orange += l;
+    }
+    *warm = light > 0 ? orange / light : 1;
+    return light > 1.4f ? 1.4f : light;
+}
+float gt4_rygar_scene_day(void); /* rygar_scene.c: the smoke is no brighter than the hour is */
+
 int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
 {
     const int count = *(s32 *)(data + 0x38);
     const Pipe *pipes = *(const Pipe **)(data + 0x3C);
     float age, light = 0, lr = 0, lb = 0, crowd;
+    const float day = gt4_rygar_scene_day();
     Car *c;
     int i, j, n, pass, any = 0;
     if (!on() || *(char **)emitter != g_bf_state) return 0;
@@ -674,7 +694,7 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
                         near = dist > 1 ? 1 - r * 0.5f / dist : 1; /* a little nearer the eye, so that the bumper does not cut it */
                         for (q = 0; q < 3; q++) m[q] *= near;
                         if (b->type == SMOKE)
-                            sprite(m, r, b->roll + j, 6 + (b->cell & 1), tint(0.8f, 0.8f, 0.82f, b->bright * clear * (k < 0.2f ? k * 5 : (1 - k) / 0.8f)));
+                            sprite(m, r, b->roll + j, 6 + (b->cell & 1), tint(0.8f * day, 0.8f * day, 0.82f * day, b->bright * clear * (k < 0.2f ? k * 5 : (1 - k) / 0.8f)));
                         else if (b->type == FLASH)
                             sprite(m, r, b->roll + j, 5, tint(b->bright, b->bright, b->bright, 1 - k * k));
                         else { /* a ball cools as it goes */

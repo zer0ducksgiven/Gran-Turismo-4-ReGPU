@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <mutex>
 
+#include "hal/auction.h"
 #include "hal/game_abi.h"
 #include "hal/used_lots.h"
 #include "host/log.h"
@@ -94,6 +95,17 @@ void Press(int button)
         break;
     }
     case 6:
+        hal::AuctionReroll();
+        Note("New Auction mix: leave and re-enter the Auction");
+        break;
+    case 7:
+    {
+        const int next = (hal::AuctionRivals() + 1) % 3;
+        hal::AuctionSetRivals(next);
+        Note(next == 0 ? "Auction rivals: none (every first bid wins)" : next == 1 ? "Auction rivals: as normal" : "Auction rivals: keen");
+        break;
+    }
+    case 8:
     {
         static const char* const names[] = { "Backfires: GT4's own, one bang each", "Backfires: GT4's bangs, one a flash", "Backfires: the new sounds" };
         const int next = (hal::BackfireSoundMode() + 1) % 3;
@@ -101,7 +113,11 @@ void Press(int button)
         Note(names[next]);
         break;
     }
-    case 7:
+    case 9:
+        hal::AuctionSetDealAlways(!hal::AuctionDealAlways());
+        Note(hal::AuctionDealAlways() ? "A good deal every week: leave and re-enter the Auction" : "Good deals as normal: leave and re-enter the Auction");
+        break;
+    case 10:
         g_open = false;
         g_version++;
         break;
@@ -155,7 +171,7 @@ void hal::DebugPanelGet(DebugPanelView& v)
     }
     snprintf(v.note, sizeof v.note, "%s", g_note);
     const int odds = UsedLotsTunedOdds();
-    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, nullptr, "Close (F8)" };
+    const char* labels[kDebugButtons] = { "+100,000 Cr", "+1,000,000 Cr", "Next day", "Next week", "New used car mix", nullptr, "New Auction mix", nullptr, nullptr, nullptr, "Close (F8)" };
     for (int i = 0; i < kDebugButtons; i++)
         if (labels[i])
             snprintf(v.labels[i], sizeof v.labels[i], "%s", labels[i]);
@@ -163,8 +179,11 @@ void hal::DebugPanelGet(DebugPanelView& v)
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: all");
     else
         snprintf(v.labels[5], sizeof v.labels[5], "Tuned used cars: 1 in %d", odds);
+    static const char* const rivals[] = { "none", "normal", "keen" };
+    snprintf(v.labels[7], sizeof v.labels[7], "Auction rivals: %s", rivals[AuctionRivals()]);
     static const char* const sounds[] = { "Backfire sound: GT4", "Backfire sound: GT4 synced", "Backfire sound: new" };
-    snprintf(v.labels[6], sizeof v.labels[6], "%s", sounds[BackfireSoundMode()]);
+    snprintf(v.labels[8], sizeof v.labels[8], "%s", sounds[BackfireSoundMode()]);
+    snprintf(v.labels[9], sizeof v.labels[9], "Auction deal: %s", AuctionDealAlways() ? "every week" : "1 week in 10");
     if (g_flash >= 0 && GetTickCount64() > g_flashUntil)
         g_flash = -1, g_version++;
     v.flash = g_flash;

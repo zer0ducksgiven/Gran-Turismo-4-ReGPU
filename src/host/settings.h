@@ -3,6 +3,7 @@
 // Unknown keys are logged and ignored; a missing file means defaults.
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -130,6 +131,11 @@ struct Settings
     bool vspec = false;
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
+    // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
+    // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
+    bool rygar = false;
+    std::string rygarOff;
+    std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)
     bool randomPrizes = false, randomTracks = false;
@@ -141,8 +147,8 @@ struct Settings
     bool skipMissionWait = false;
     // driving_aids = original | tcs | off: ASM and TCS in GT Mode, whatever each car is set to
     uint32_t drivingAids = 0;
-    // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
-    // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
+    // race_gauge = original | arc | sweep | heritage | ring: the chase view's revs, gear and speed, the game's own digital
+    // readout or another gauge (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
     uint32_t raceGauge = 0;
     // Enhancements, Sharp UI (sharp_ui = true | false): the race HUD's own pictures and all lettering redrawn by hand as shapes, sharp at any
     // render scale (src/hal/hud_art.h), not upscaled; GT4_SHARP_HUD overrides it. (0.4.7's sharp_hud and 0.4.8's
@@ -280,6 +286,7 @@ Settings& GetSettings();
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
 Settings ReadMemorySettings(const std::filesystem::path& ini);
 void LoadSettings(const std::filesystem::path& ini);
+const std::filesystem::path& SettingsPath(); // that gt4.ini
 // Writes the chase camera's keys into the gt4.ini LoadSettings read (other lines kept as they are)
 bool SaveChaseSettings();
 bool SaveTripleSettings(); // the triple screen layout keys (its in-game page)
@@ -294,5 +301,5 @@ uint32_t ParseUiUpscale(std::string v);
 // car_detail's value: 0 original, 1 high, 2 ultra
 uint32_t ParseCarDetail(std::string v);
 
-// race_gauge's value: 0 original, 1 console, 2 sweep, 3 heritage
+// race_gauge's value: 0 original, 1 open arc, 2 sweep, 3 heritage, 4 gear ring
 uint32_t ParseRaceGauge(std::string v);

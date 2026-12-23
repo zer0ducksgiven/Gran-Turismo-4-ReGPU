@@ -26,6 +26,8 @@ pipe on a road car and 0.9 m on a race car, at any speed. The flames light the r
 - `src/hal/backfire.cpp`: which kind a car gets, and the pictures, made at the first race.
 - `src/game/override/race/unit_003D5FC0/func_003D6D30.cpp` (when) and
   `src/game/override/engine/unit_00450248/func_00452AC8.cpp` (where) call them.
+- With Rygar Edition's night or weather over the picture the flames are drawn after it, and light the road as its lamps do
+  (`gt4_backfire_light`, `src/game/runtime/rygar_scene.c`).
 - Quads on the ground must face up: GT4's drawing culls the other side.
 
 Tests: `GT4_BACKFIRE_EVERY=ms` makes every car backfire that often (GT4's own flame too, with the feature off), `GT4_BACKFIRE_KIND=1..9` forces a

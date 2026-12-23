@@ -1,6 +1,7 @@
 /* Z-tune's random used car lots (src/hal/used_lots.cpp, docs/USED-CARS.md): the true week, and what the lot's makeUsed
  * did to each car it showed (src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp), for the car's price
  * (func_00441128, which getUsedPrice gives the list and the purchase) and for its tag in the list. */
+#include "../include/cheats.h"
 #include "../include/vspec.h"
 
 typedef int s32;
@@ -13,6 +14,8 @@ s64 func_00443E00(void *database, const char *label, s32 table);
 void *func_00441248(void *car);                      /* the car's setup */
 s64 func_004454C0(void *setup);                      /* its row's id */
 const char *func_004726B8(char *units);              /* the options' power unit's name */
+void func_00145FE8(void *spec, const char *format, char *to, s32 power);  /* a power as getCatPs and getCurrentPs write it: with the list's rpm */
+void func_00146198(void *spec, const char *format, char *to, s32 torque); /* and a torque, in hundredths */
 extern char PDISTD__UNIT_MANAGER[];
 extern char g_ul_database[] __asm__("_D_006235A8");
 extern char *g_ul_game __asm__("_D_00622F4C");
@@ -64,10 +67,12 @@ typedef struct
     s32 kinds[kParts]; /* kind << 8 | grade */
     float ps0, ps1;    /* power before and after the parts, worn as the car is (PS) */
     s32 cat;           /* the list's power (the catalogue's, in the options' unit) */
+    float tq0, tq1;    /* the same of its torque; the list's is in hundredths */
+    s32 cat_tq;
     s32 kg0, kg1;      /* weight before and after */
     s32 logged;        /* its price is in the log */
 } UsedNote;
-enum { kNotes = 128 };
+enum { kNotes = 256 }; /* (Rygar Edition's page makes all three lots' cars at once: 80 each at the most) */
 static UsedNote g_notes[kNotes];
 static s32 g_next, g_newest = -1;
 static const void *g_priced; /* the note of the car whose price was asked last: the car page asks before its description */
@@ -75,7 +80,7 @@ static const void *g_priced; /* the note of the car whose price was asked last: 
 static s64 used_id(void *car) { return func_004454C0(func_00441248(car)); }
 static u32 used_odometer(void *car) { return *(u32 *)((char *)car + 0x4A0); }
 
-void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, int kg0, int kg1)
+void gt4_used_note(void *car, int add, int permille, int count, const long long *parts, const int *kinds, float ps0, float ps1, int cat, float tq0, float tq1, int cat_tq, int kg0, int kg1)
 {
     UsedNote *n = &g_notes[g_next];
     s32 i;
@@ -85,7 +90,7 @@ void gt4_used_note(void *car, int add, int permille, int count, const long long 
     n->add = add;
     n->permille = permille;
     n->tuned = count < kParts ? count : kParts;
-    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->kg0 = kg0, n->kg1 = kg1;
+    n->ps0 = ps0, n->ps1 = ps1, n->cat = cat, n->tq0 = tq0, n->tq1 = tq1, n->cat_tq = cat_tq, n->kg0 = kg0, n->kg1 = kg1;
     n->logged = 0;
     for (i = 0; i < n->tuned; i++)
     {
@@ -170,6 +175,25 @@ const char *gt4_used_badge(const char *label, int rare)
     return n && n->tuned && func_00443E00(g_ul_database, label, 0) == n->id ? "1" : "";
 }
 
+/* the list's number with the parts' gain on it: what a tuned car is sold with */
+static s32 used_tuned(s32 cat, float was, float now) { return was > 0 ? (s32)(cat * now / was + 0.5f) : cat; }
+
+/* for a script: the newest car's power or torque as sold, in the lots' own words ("268HP/7800rpm"); "" if it has no parts */
+const char *gt4_used_spec(const char *label, int torque)
+{
+    static struct { char pad[0x14]; s32 car; } spec; /* what the two writers read of an MCarGarage's own */
+    static char text[0x80];
+    const UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    if (!*gt4_used_badge(label, 0))
+        return "";
+    spec.car = (s32)n->car;
+    if (torque)
+        func_00146198(&spec, "%.2t%s/%s%s", text, used_tuned(n->cat_tq, n->tq0, n->tq1));
+    else
+        func_00145FE8(&spec, "%d%s/%s%s", text, used_tuned(n->cat, n->ps0, n->ps1));
+    return text;
+}
+
 const char *gt4_used_parts(const char *label)
 {
     const UsedNote *n = (const UsedNote *)g_priced;
@@ -179,7 +203,7 @@ const char *gt4_used_parts(const char *label)
         return gt4_used_parts_text(0, 0, 0, 0, 0, 0, 0);
     /* the list's power, and that with the parts' gain on it */
     return gt4_used_parts_text(n->kinds, n->tuned, func_004726B8(PDISTD__UNIT_MANAGER), n->cat,
-                               n->ps0 > 0 ? (int)(n->cat * n->ps1 / n->ps0 + 0.5f) : n->cat, n->kg0, n->kg1);
+                               used_tuned(n->cat, n->ps0, n->ps1), n->kg0, n->kg1);
 }
 
 /* Bought: the garage keeps the car as a record (model, paint, mileage) and builds it again from that when you first get in
@@ -223,4 +247,35 @@ void gt4_used_fit(void *garage, int idx, long long id, void *car)
         func_00440B50(car, (s64)((u64)words[k] | (u64)words[k + 1] << 32), buffer);
     func_0043FA10(car);
     func_00434FD0((char *)garage + (idx << 5) + 8, car);
+}
+
+/* Z-tune's Auction (src/hal/auction.cpp): what the parts of the car its page has just made add to its value (as a used
+ * lot's tuned car is priced, on the car's price new), and the credits you have */
+int gt4_auction_premium(const char *label, int retail)
+{
+    UsedNote *n = g_newest >= 0 ? &g_notes[g_newest] : 0;
+    s32 gain = 0;
+    if (!label || !n || n->tuned <= 0 || retail <= 0 || func_00443E00(g_ul_database, label, 0) != n->id)
+        return 0;
+    return (int)used_premium(n, retail, &gain);
+}
+
+/* the day a garage car came in, as its record keeps it (func_00435148: days since the game's first); idx < 0: the car you
+ * are in; -1 if there is none. The scripts' getDate is 0 for the car you are in */
+int gt4_garage_day(int idx)
+{
+    const char *garage = g_ul_game ? g_ul_game + 0x348 + 0xB8E8 : 0;
+    if (garage && idx < 0)
+        idx = *(const s32 *)(garage + 0x81C8);
+    if (!garage || idx < 0 || idx >= 1000 || !(*(const u32 *)(garage + 8 + idx * 0x20 + 8) & 1))
+        return -1;
+    return (int)(*(const u32 *)(garage + 8 + idx * 0x20 + 0x10) & 0xFFFFFF);
+}
+
+int gt4_credits_now(void)
+{
+    int credits = g_ul_game ? (int)func_004359E0(g_ul_game + 0x348 + 0xB8E8) : 0;
+    if (g_ul_game && credits < GT4_CHEAT_CREDITS && gt4_cheat_money_host()) /* as the pages read them (func_0043AF68) */
+        credits = GT4_CHEAT_CREDITS;
+    return credits;
 }

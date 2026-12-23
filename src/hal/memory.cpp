@@ -49,8 +49,14 @@ Settings MemorySettings()
         settings.vspec = buf[0] != '0';
     if (const DWORD n = GetEnvironmentVariableA("GT4_COOP", buf, sizeof(buf)); n && n < 8 && !strcmp(buf, "off"))
         settings.coop = false;
+    if (const DWORD n = GetEnvironmentVariableA("GT4_RYGAR", buf, sizeof(buf)); n && n < 8)
+        settings.rygar = buf[0] == '1' || buf[0] == 't' || buf[0] == 'y' || !strncmp(buf, "on", 2);
     return settings;
 }
+// Rygar Edition's used car dealer (src/hal/rygar/dealer.cpp) shows six cars at once: their models, and the longer display
+// lists (func_001077F8.cpp). Its Circuit Experience adds its gates' models to a course (circuit.cpp)
+bool RygarRoom(const Settings& s) { return s.rygar && (s.rygarOff.find("dealer") == std::string::npos || s.rygarOff.find("circuit") == std::string::npos); }
+
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
 // a place as big as the biggest (gt4_car_room, mod_cars.cpp).
 bool ModCarsEarly()
@@ -126,6 +132,8 @@ uint32_t GuestRamSizeInit()
         // 1 MB), so a little the menus still hold when a race loads hangs the load for good (issue 96).
         // 16 MB more costs nothing and the game never minds where its blocks are.
         more = std::max(more, 16u);
+        if (RygarRoom(settings))
+            more += 16;
 #endif
         mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
@@ -321,6 +329,11 @@ BOOL StartSuspended(const wchar_t* exe, bool wine, PROCESS_INFORMATION& pi)
 {
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof(STARTUPINFOW);
+    // where this process writes to, the game process does too (a windowed program doesn't get it by itself)
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     DWORD64 policy = 0;
     char buf[32];
 #if GT4_X64

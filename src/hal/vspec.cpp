@@ -13,6 +13,7 @@
 // A field is a name from kFields or @offset:type (u8 s8 u16 s16 u32 s32). '#' starts a comment.
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
+#include "hal/rygar/circuit.h"
 #include "hal/vspec.h"
 
 #include <windows.h>
@@ -633,6 +634,7 @@ std::vector<std::string> ReadTexts(const Bytes& d)
     return out;
 }
 std::vector<Edit> g_specIIFiles; // (the files' list: table "file", name the path, rows[0] Spec II's path)
+std::set<std::string> g_specIIReplaces; // those that take the place of the disc's
 // A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
 // garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
 // beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
@@ -873,7 +875,7 @@ void SpecIICars(std::vector<Edit>& edits)
         for (const auto& r : discTable.list)
             if (r.second.size() >= 8)
                 discNumbers[r.first].insert(U32(&r.second[4]));
-    std::set<std::string> models, newModels;
+    std::set<std::string> models, newModels, moreModels;
     unsigned morePaints = 0, moreCars = 0;
     if (table("VARIATIONamerican", names, t, true) && ReadNames(discNames.data(), discNames.size(), disc))
         for (const auto& [n, key] : names)
@@ -905,8 +907,7 @@ void SpecIICars(std::vector<Edit>& edits)
                     Bytes b = row;
                     const uint32_t model = text(strs, U32(&b[0])), paint = text(strs, U32(&b[12]));
                     models.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
-                    if (!more)
-                        newModels.insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
+                    (more ? moreModels : newModels).insert(U32(&b[0]) < strs.size() ? strs[U32(&b[0])] : "");
                     memcpy(&b[0], &model, 4), memcpy(&b[8], &model, 4), memcpy(&b[12], &paint, 4);
                     e.rows.push_back(std::move(b));
                 }
@@ -926,6 +927,8 @@ void SpecIICars(std::vector<Edit>& edits)
         for (const char* f : { "car/lod/", "car/menu/", "car/open/", "wheel/lod/", "wheel/menu/" })
         {
             file(f + m, f + m);
+            if (moreModels.count(m))
+                g_specIIReplaces.insert(f + m), g_specIIReplaces.insert(f + m + ".pat");
             if (!strcmp(f, "car/lod/") || !strcmp(f, "car/open/"))
                 file(f + m + ".pat", f + m + ".pat");
         }
@@ -1328,22 +1331,24 @@ const SpecIIEventsData& SpecIIEventsMade()
         }
         Log("Spec II image: %u of the disc's races changed, %u with other opponents", changedRows, changedPools);
         // The races Spec II dropped from an event stay (results in the save name them), but on GT4's prize money, a fifth of
-        // Spec II's in the Sunday Cup: they pay what the event's Spec II races pay (the six places' u16s at 0x20, x100)
+        // Spec II's in the Sunday Cup: they pay what the event's Spec II races pay (the six places' u16s at 0x20, x100). So do
+        // those whose name Spec II gave to another row of its own (FR Challenge race 3), which the fields above leave alone too
         unsigned prizeRows = 0;
         const Bytes dd = hal::DiscVolumeFile((kDir + std::string("RACE.dbt")).c_str());
         Table disc;
         if (char off[4] = {}; (!GetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", off, sizeof off) || off[0] != '0') && ReadTable(dd.data(), dd.size(), disc))
             for (const auto& [n, key] : race.disc)
             {
-                if (race.theirs.count(n) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") || n.find("unused") != std::string::npos ||
-                    n.find("eventgen") != std::string::npos)
+                const auto same = race.theirs.find(n);
+                if ((same != race.theirs.end() && same->second == key) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") ||
+                    n.find("unused") != std::string::npos || n.find("eventgen") != std::string::npos)
                     continue;
                 const auto mine = disc.rows.find(key);
                 if (mine == disc.rows.end() || mine->second.size() < 0x2C)
                     continue;
                 const std::string event = n.substr(0, n.size() - 2);
                 for (const auto& [m, theirKey] : race.theirs)
-                    if (m.size() == n.size() && !m.compare(0, event.size(), event))
+                    if (same != race.theirs.end() ? m == n : m.size() == n.size() && !m.compare(0, event.size(), event))
                     {
                         const auto row = race.t.rows.find(theirKey);
                         if (row == race.t.rows.end() || row->second.size() < 0x2C)
@@ -1358,7 +1363,7 @@ const SpecIIEventsData& SpecIIEventsMade()
                         break;
                     }
             }
-        Log("Spec II image: %u races Spec II dropped pay its prizes", prizeRows);
+        Log("Spec II image: %u races Spec II dropped or renumbered pay its prizes", prizeRows);
         Log("Spec II image: %u opponents race as the disc's own stock car (Opel for Vauxhall, ...)", stoodIn);
         // the cars' engine layouts, for the cylinder rules: Spec II's tables name the disc's cars as the disc does
         {
@@ -1504,6 +1509,7 @@ const State& Get()
         hal::ModEventsStart(); // (its rows must be in: without the Spec II image nothing has started it before the tables are made)
         Parse(hal::DataPatchesEdits(), "the data patches", s.edits); // (before the mod events, which copy rows)
         Parse(hal::ModEventsEdits(), "the mod events", s.edits);
+        Parse(hal::rygar::CircuitEdits(), "the Circuit Experience", s.edits);
         for (const Edit& e : s.edits)
         {
             Names& names = s.names[e.table];
@@ -1573,6 +1579,11 @@ std::map<uint64_t, std::vector<Set>> g_discCars;
 uint32_t CarTable(const std::string& t) { return t == "CHASSIS" ? 6 : t == "RACINGMODIFY" ? 7 : t == "DRIVETRAIN" ? 10 : t == "ENGINE" ? 12 : 0; }
 }
 
+bool hal::VspecSpecIIReplaces(const std::string& path)
+{
+    std::lock_guard guard(g_lock);
+    return g_specIIReplaces.count(path) > 0;
+}
 std::vector<std::pair<std::string, std::string>> hal::VspecSpecIIFiles()
 {
     std::lock_guard guard(g_lock);
@@ -1589,6 +1600,30 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> hal::VspecSpecIICached
     return g_cachedFiles;
 }
 const std::vector<hal::SpecIIEvent>& hal::SpecIIEvents() { return SpecIIEventsMade().events; }
+std::vector<std::pair<std::string, std::vector<uint8_t>>> hal::SpecIIEventRows()
+{
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> rows;
+    for (const Edit& e : SpecIIEventsMade().edits)
+        if (e.table == "RACE" && !e.rows.empty())
+            rows.emplace_back(e.name, e.rows[0]);
+    return rows;
+}
+bool hal::VspecHasCar(const std::string& label)
+{
+    static const std::set<std::string> cars = [] {
+        std::map<std::string, uint32_t> names;
+        std::set<std::string> all;
+        VspecNames("GENERIC_CAR", names);
+        for (const auto& n : names)
+            all.insert(n.first);
+        std::lock_guard guard(g_lock);
+        for (const Edit& e : Get().edits)
+            if (e.table == "GENERIC_CAR")
+                all.insert(e.name);
+        return all;
+    }();
+    return cars.count(label) != 0;
+}
 const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& hal::SpecIIChangedPools() { return SpecIIEventsMade().changedPools; }
 namespace
 {

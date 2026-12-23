@@ -33,7 +33,9 @@ DLL = 'd3dcompiler_47.dll'
 REPO_DOCS = [('README.md', 'README.md'), ('LICENSE', 'LICENSE'), ('gt4.ini.example', 'gt4.ini.example'),
              ('cameras.ini.example', 'cameras.ini.example'), ('docs/MODS.md', 'MODS.md'),
              ('third_party/silent-cheats/LICENSE', 'LICENSE-silent-cheats.txt'),
-             ('src/hal/gt4r/LICENSE', 'LICENSE-gt4-revisited.txt'), ('third_party/libchdr/NOTICE.txt', 'LICENSE-libchdr.txt')]
+             ('src/hal/gt4r/LICENSE', 'LICENSE-gt4-revisited.txt'), ('third_party/libchdr/NOTICE.txt', 'LICENSE-libchdr.txt'),
+             *((f'docs/sample-mod/{f}', f'sample-mod/{f}') for f in ('Longer Sundays/' + n for n in (
+                 'mod.ini', 'laps.ini', 'readme.txt', 'events/sunday_sprint.ini', 'events/sunday_finale.ini')))]
 LAUNCHER_NEEDS = ('GT4Launcher', 'Photino.Native.so', 'wwwroot/index.html', 'wwwroot/app.js')
 EXECUTABLE = ('GT4Launcher', 'Photino.Native.so')
 
@@ -125,13 +127,14 @@ def launcher_files(launcher):
     return files
 
 
-def game_files(exe, dll, fonts, docs, launcher):
+def game_files(exe, dll, fonts, docs, launcher, courses):
     """(source, name in the folder, mode) of everything the Linux game folder holds but version.txt, or a problem."""
     problem = compiler_problem(dll)
     if problem:
         return None, problem
     files = [(exe, 'gt4pc.exe', 0o644), (dll, DLL, 0o644)]
     files += [(p, 'fonts/' + os.path.basename(p), 0o644) for p in sorted(glob.glob(os.path.join(fonts, '*'))) if os.path.isfile(p)]
+    files += [(p, 'courses/' + os.path.basename(p), 0o644) for p in sorted(glob.glob(os.path.join(courses, '*.png')))]
     files += [(src, name, 0o644) for src, name in docs if name != 'LICENSE-openxr.txt']  # (no OpenXR loader on Linux)
     files.append((os.path.join(ROOT, 'linux', 'play.sh'), 'play.sh', 0o755))
     files.append((os.path.join(ROOT, 'linux', 'README-LINUX.md'), 'README-LINUX.md', 0o644))
@@ -209,7 +212,8 @@ def main(argv):
     if a.version:
         payload = os.path.join(ROOT, 'installer', 'payload')
         exe, fonts = os.path.join(payload, 'gt4pc.exe'), os.path.join(payload, 'fonts')
-        docs = [(path, os.path.basename(path)) for path in sorted(glob.glob(os.path.join(payload, 'docs', '*'))) if os.path.isfile(path)]
+        docs = [(path, os.path.relpath(path, os.path.join(payload, 'docs')).replace(os.sep, '/'))
+                for path in sorted(glob.glob(os.path.join(payload, 'docs', '**', '*'), recursive=True)) if os.path.isfile(path)]
     else:
         exe, fonts = a.exe, os.path.join(ROOT, 'assets', 'fonts')
         docs = [(os.path.join(ROOT, src), name) for src, name in REPO_DOCS]
@@ -219,7 +223,7 @@ def main(argv):
         return 1
     if not a.launcher and not publish_launcher(launcher, reuse=bool(a.into)):
         return 1
-    files, problem = game_files(exe, compiler(), fonts, docs, launcher)
+    files, problem = game_files(exe, compiler(), fonts, docs, launcher, os.path.join(ROOT, 'assets', 'courses'))
     if problem:
         print(problem)
         return 1

@@ -48,12 +48,10 @@ extern "C" void func_001140C0(S *self) {
         if (((R *(*)(void *))r->fn)(self_at(self, r))->count >= GT4_GRID_GAME)
             n = gt4_grid_own();
     }
-    /* GT4 port: a mod event (hal/mod_events.cpp) may ask for fewer cars than the course takes: its row's count */
+    /* GT4 port: a mod event (hal/mod_events.cpp) may ask for fewer cars than the course takes */
     if (gt4_modevent_is(*gp + 0x44)) {
         V *r = slot(self, 0x98);
-        s32 want = ((R *(*)(void *))r->fn)(self_at(self, r))->count;
-        if (want >= 2 && want < n)
-            n = want;
+        n = gt4_modevent_cars(*gp + 0x44, ((R *(*)(void *))r->fn)(self_at(self, r))->count, n);
     }
     n = gt4_coop_event_cars(n); /* GT4 port: a race shared with another player: one car more */
     V *e9 = slot(self, 0x50);

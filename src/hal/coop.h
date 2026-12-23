@@ -22,7 +22,11 @@ enum class CoopLink { Off, Calling, Waiting, Searching, Linked, Ended };
 // ---- a friend's event, raced as it is in the friend's game (hal/coop_net.cpp) ----
 void CoopRaceRow(uint32_t key, void* row);  // its RACE row in place of this game's, if key is one of the event joined
 int CoopRacePool(uint32_t key, void* to);   // ... and its opponents, as gt4_modevent_pool; 0 this game's own
-bool CoopRaced(int& laps, int& level, int& cars); // the race just run was a friend's: what it was like
+bool CoopRaced(double& km, int& level, int& cars); // the race just run was a friend's: what it was like
+
+// ---- Rygar Edition's rules (hal/coop_net.cpp) ----
+bool CoopRygarRules(int& penalty, bool& fresh); // a shared race's; false: the race is not shared
+bool CoopCompany();                             // there are others in the session
 
 // ---- the names over the cars (hal/coop_names.cpp) ----
 bool CoopCarName(int id, std::string& name, uint32_t& colour); // hal/coop_net.cpp; false: not to be shown

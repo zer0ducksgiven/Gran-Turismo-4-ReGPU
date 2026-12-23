@@ -49,6 +49,7 @@
 #include "hal/ultrawide.h"
 #include "hal/triple.h"
 #include "host/xr.h"
+#include "envlight.h"
 #include "sslight.h"
 #include "png.h"
 #include "precise_sleep.h"
@@ -4959,6 +4960,13 @@ bool ReplayOn()
     static const bool on = getenv("GT4_REPLAY") != nullptr;
     return on;
 }
+// GT4_REPLAY_ALL=1: every shown picture is written, numbered by its place in the run (seq_<n>): a whole scripted tour
+// without gaps (pictures are kept while others are written)
+bool ReplayAll()
+{
+    static const bool on = getenv("GT4_REPLAY_ALL") != nullptr;
+    return on;
+}
 
 void SeqCollect()
 {
@@ -5305,6 +5313,8 @@ struct SsLightPlan
     uint32_t fbp = 0, zbp = 0;
     uint32_t zbps[2] = { ~0u, ~0u }; // the world's Z buffers (GT4 can take turns with two)
     SsLightFrame f;
+    UINT w = 640, h = 448;        // the whole picture (the last draw can be the mirror's)
+    float slope = 0.1f, base = 0; // the depth of a point at the distance w: slope / w + base
 };
 // The ground's draws (sslight.h, SsLightDepthCopy): drawn again, depth only, into the copy
 struct SsLightGround
@@ -5318,10 +5328,63 @@ struct SsLightGround
     size_t from = 0, to = 0; // native shapes: the primitives, instead of vertices
 };
 std::vector<SsLightGround> g_sslGround;
+// The race's worlds in a frame that get Rygar Edition's night and weather (envlight.h), each from its own marks (GsPrim::Mark):
+// a frame can hold two pictures, and GT4 takes turns with two Z buffers
+struct EnvWorld
+{
+    static constexpr size_t kBefore = SIZE_MAX - 1;
+    uint32_t picture = 0;        // its number
+    size_t from = 0;             // the primitive it begins at; kBefore: in the frame before (one closed early, for a readback)
+    uint32_t fbp = 0, zbp = 0;   // what it is drawn into: where most of its drawing goes
+    UINT w = 0, h = 0;
+    std::vector<SsLightGround> ground;
+};
+std::vector<EnvWorld> g_envWorlds;
+void PlanEnvWorlds(const hal::GsFrame& f)
+{
+    g_envWorlds.clear();
+    constexpr size_t kNone = SIZE_MAX, kBefore = EnvWorld::kBefore;
+    struct Count { uint64_t key; uint32_t n; UINT w, h; };
+    static struct { uint32_t picture = 0; std::vector<Count> counts; } begun; // the last one that a frame ended in
+    std::vector<Count> counts;
+    size_t from = kBefore;
+    uint32_t picture = 0;
+    for (size_t k = 0; k < f.prims.size(); k++)
+    {
+        const hal::GsPrim& p = f.prims[k];
+        if (const uint32_t mark = p.Mark())
+        {
+            if (mark == hal::GsPrim::kMarkScene)
+                from = k, picture = p.MarkId(), counts.clear();
+            else if (mark == hal::GsPrim::kMarkWorldDrawn)
+            {
+                if (from == kBefore && begun.picture == p.MarkId())
+                    counts.insert(counts.end(), begun.counts.begin(), begun.counts.end());
+                else if (from == kBefore)
+                    from = kNone;
+                const auto most = std::max_element(counts.begin(), counts.end(), [](const Count& a, const Count& b) { return a.n < b.n; });
+                if (from != kNone && most != counts.end() && envlight::Has(p.MarkId()))
+                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {} });
+                from = kNone;
+            }
+            continue;
+        }
+        if (from == kNone || p.type < 3 || p.IsLocalCopy() || !((p.test >> 16) & 1) || ((p.test >> 17) & 3) < 2 || ((p.zbuf >> 32) & 1) || ((p.frame >> 16) & 0x3F) < 8)
+            continue;
+        const uint64_t key = (p.frame & 0x3F01FF) | (p.zbuf & 0x1FF) << 32;
+        auto at = std::find_if(counts.begin(), counts.end(), [&](const Count& c) { return c.key == key; });
+        if (at == counts.end())
+            at = counts.insert(at, { key, 0, 0, 0 });
+        at->n += p.type == native::kPrimShape ? f.shapes[p.shapeIndex].indices / 3 : 1;
+        at->w = std::max(at->w, UINT((p.scissor >> 16) & 0x7FF) + 1), at->h = std::max(at->h, UINT((p.scissor >> 48) & 0x7FF) + 1);
+    }
+    if (from != kNone && from != kBefore)
+        begun.picture = picture, begun.counts = std::move(counts);
+}
 SsLightPlan PlanSsLight(const hal::GsFrame& f)
 {
     SsLightPlan plan;
-    struct Count { uint64_t key; uint32_t n; size_t last; };
+    struct Count { uint64_t key; uint32_t n; size_t last; UINT w, h; };
     Count counts[8]{};
     int used = 0;
     for (size_t k = 0; k < f.prims.size(); k++)
@@ -5338,9 +5401,10 @@ SsLightPlan PlanSsLight(const hal::GsFrame& f)
         {
             if (used == 8)
                 continue;
-            counts[used++] = { key, 0, 0 };
+            counts[used++] = { key, 0, 0, 0, 0 };
         }
         counts[c].n += p.type == native::kPrimShape ? f.shapes[p.shapeIndex].indices / 3 : 1, counts[c].last = k;
+        counts[c].w = std::max(counts[c].w, UINT((p.scissor >> 16) & 0x7FF) + 1), counts[c].h = std::max(counts[c].h, UINT((p.scissor >> 48) & 0x7FF) + 1);
     }
     int best = -1;
     for (int c = 0; c < used; c++)
@@ -5358,9 +5422,11 @@ SsLightPlan PlanSsLight(const hal::GsFrame& f)
         if (c != best && (counts[c].key & 0x3F01FF) == (counts[best].key & 0x3F01FF) && counts[c].n * 5 >= counts[best].n * 2)
             plan.zbps[1] = uint32_t(counts[c].key >> 32);
     plan.f.gsW = UINT((last.scissor >> 16) & 0x7FF) + 1, plan.f.gsH = UINT((last.scissor >> 48) & 0x7FF) + 1;
+    plan.w = counts[best].w, plan.h = counts[best].h;
     // depthK from up to 512 vertices
     static std::vector<float> ks;
-    ks.clear();
+    static std::vector<std::pair<float, float>> qz; // 1 / w and the depth it has
+    ks.clear(), qz.clear();
     const size_t step = std::max<size_t>(1, (f.shapes.empty() ? size_t(counts[best].n) : std::min(size_t(counts[best].n), f.shapes.size() / 4)) / 128);
     size_t seen = 0;
     for (size_t k = 0; k <= counts[best].last && ks.size() < 512; k++)
@@ -5374,12 +5440,32 @@ SsLightPlan PlanSsLight(const hal::GsFrame& f)
         const float zmax = zpsm == 0 ? 4294967296.0f : zpsm == 1 ? 16777216.0f : 65536.0f;
         for (int n = 0; n < p.count; n++)
             if (p.v[n].q > 1e-5f && p.v[n].z > 0)
-                ks.push_back(float(p.v[n].z) / zmax / p.v[n].q);
+                ks.push_back(float(p.v[n].z) / zmax / p.v[n].q), qz.push_back({ p.v[n].q, float(p.v[n].z) / zmax });
     }
     if (ks.size() < 16)
         return SsLightPlan{};
     std::nth_element(ks.begin(), ks.begin() + ks.size() / 2, ks.end());
     plan.f.depthK = ks[ks.size() / 2];
+    // The depth is slope / w + base, the base a little below 0 (the far plane): at a distance it counts. Slopes between
+    // vertices half the list apart, and the middle one of them
+    plan.slope = plan.f.depthK, plan.base = 0;
+    std::sort(qz.begin(), qz.end());
+    ks.clear();
+    const size_t half = qz.size() / 2;
+    for (size_t k = 0; k + half < qz.size(); k++)
+        if (const float dq = qz[k + half].first - qz[k].first; dq > 1e-3f)
+            ks.push_back((qz[k + half].second - qz[k].second) / dq);
+    if (ks.size() >= 8)
+    {
+        std::nth_element(ks.begin(), ks.begin() + ks.size() / 2, ks.end());
+        const float slope = ks[ks.size() / 2];
+        ks.clear();
+        for (const auto& [q, z] : qz)
+            ks.push_back(z - slope * q);
+        std::nth_element(ks.begin(), ks.begin() + ks.size() / 2, ks.end());
+        if (slope > 0)
+            plan.slope = slope, plan.base = ks[ks.size() / 2];
+    }
     return plan;
 }
 
@@ -5653,7 +5739,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             Log("primlog: frame %u (%.2f s), %u prims, dispfb %llX", unsigned(g_r.number), nowSec, unsigned(f.prims.size()), (unsigned long long)f.displayFb);
         }
         g_vertexRuns.clear(), g_vertexJobs.clear();
-        SsLightPlan ssl = SsLightOn() && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
+        const bool sslWanted = SsLightOn();
+        SsLightPlan ssl = sslWanted && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
+        g_envWorlds.clear();
+        if (envlight::On())
+            envlight::Warm(g_r.device), PlanEnvWorlds(f);
+        EnvWorld* env = !g_envWorlds.empty() && g_envWorlds[0].from == EnvWorld::kBefore ? &g_envWorlds[0] : nullptr; // the one that is being drawn, or was last
         // (GT4_SSLIGHT_STATS: how many pictures got the pass, every 300)
         static const bool sslStats = getenv("GT4_SSLIGHT_STATS") != nullptr;
         static unsigned sslPics = 0, sslPlanned = 0, sslCam = 0, sslLit[4] = {}, sslAt = 0;
@@ -5678,7 +5769,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         static std::vector<float> rtTris;
         bool sslCars = false;
         float rtCam[4] = {};
-        const bool rtOn = ssl.at != SIZE_MAX && SsLightRtOn(g_r.device) && SsLightCameraGet(g_drawView, rtCam);
+        const bool rtOn = sslWanted && ssl.at != SIZE_MAX && SsLightRtOn(g_r.device) && SsLightCameraGet(g_drawView, rtCam);
         rtTris.clear();
         const auto rtAddTris = [&](size_t a, size_t b) {
             for (size_t k = a; k < b; k++)
@@ -5742,8 +5833,69 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     rtTris.insert(rtTris.end(), v, v + 9);
             }
         };
+        // The world's Z buffer with the ground's depths drawn into it as well (SsLightDepthCopy)
+        const auto groundDepths = [&](Target& t, Depth* zb, const std::vector<SsLightGround>& ground, uint32_t zbp) {
+            const float s = t.sx, sy = t.sy;
+            bool copy = false;
+            if (!ground.empty())
+                if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
+                {
+                    copy = true;
+                    const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(g_r.abSinkRtv) };
+                    list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
+                    const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
+                    list->RSSetViewports(1, &vp);
+                    for (const SsLightGround& gr : ground)
+                    {
+                        if (gr.zbp != zbp)
+                            continue;
+                        list->RSSetScissorRects(1, &gr.rect);
+                        list->SetGraphicsRootDescriptorTable(1, SrvGpu(gr.srv));
+                        list->SetGraphicsRootDescriptorTable(2, SrvGpu(gr.srv1));
+                        list->SetGraphicsRootDescriptorTable(3, SrvGpu(0));
+                        list->SetGraphicsRootDescriptorTable(4, SrvGpu(0));
+                        list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
+                        if (gr.to > gr.from)
+                        {
+                            SetConsts(list, gr.consts, kConsts, 0);
+                            uint32_t cull = ~0u;
+                            for (size_t k = gr.from; k < gr.to; k++)
+                            {
+                                const uint32_t at = f.prims[k].shapeIndex;
+                                const native::ShapeDraw& sd = f.shapes[at];
+                                if (sd.cull != cull)
+                                    cull = sd.cull, list->SetPipelineState(PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
+                                g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
+                            }
+                            continue;
+                        }
+                        D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(gr.first) * sizeof(Vertex), gr.count * UINT(sizeof(Vertex)), sizeof(Vertex) };
+                        list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
+                        list->SetPipelineState(PsoFor(0, gr.ztst, true, 0));
+                        SetConsts(list, gr.consts, kConsts, 0);
+                        g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(gr.count, 1, 0, 0);
+                    }
+                    static int told = 0;
+                    if (told < 1)
+                        told++, Log("sslight: %zu ground draws' depths drawn into the copy", ground.size());
+                }
+            return copy;
+        };
+        const auto passDone = [&] { // (a pass has set its own of these)
+            ID3D12DescriptorHeap* heaps[] = { g_r.srvHeap.Get() };
+            list->SetDescriptorHeaps(1, heaps);
+            list->SetGraphicsRootSignature(g_r.root.Get());
+            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            bindMeshes();
+            g_bound.Forget();
+        };
+        bool sslCopied = false; // the copy of the depths is of the world as it is now
+        bool envDone = false;   // this scene's world has its night and weather (envlight.h)
         const auto sslApply = [&] {
             sslDirty = false;
+            if (!sslWanted)
+                return;
             sslApplied++;
             // (DepthFor, TargetFor: an in-between picture's own copies)
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, ssl.zbp, false) ? &DepthFor(ssl.zbp, list, ssl.f.gsW, ssl.f.gsH) : nullptr; zb && zb->tex)
@@ -5756,62 +5908,62 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     SsLightFrame lf = ssl.f;
                     lf.view = g_drawView, lf.sx = s, lf.sy = sy;
                     lf.gsW = std::min({ lf.gsW, t.w, zb->w }), lf.gsH = std::min({ lf.gsH, t.h, zb->h });
-                    bool copy = false;
-                    if (!g_sslGround.empty())
-                        if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
-                        {
-                            copy = true;
-                            const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(g_r.abSinkRtv) };
-                            list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
-                            const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
-                            list->RSSetViewports(1, &vp);
-                            for (const SsLightGround& gr : g_sslGround)
-                            {
-                                if (gr.zbp != ssl.zbp)
-                                    continue;
-                                list->RSSetScissorRects(1, &gr.rect);
-                                list->SetGraphicsRootDescriptorTable(1, SrvGpu(gr.srv));
-                                list->SetGraphicsRootDescriptorTable(2, SrvGpu(gr.srv1));
-                                list->SetGraphicsRootDescriptorTable(3, SrvGpu(0));
-                                list->SetGraphicsRootDescriptorTable(4, SrvGpu(0));
-                                list->SetGraphicsRootDescriptorTable(5, SrvGpu(0));
-                                if (gr.to > gr.from)
-                                {
-                                    SetConsts(list, gr.consts, kConsts, 0);
-                                    uint32_t cull = ~0u;
-                                    for (size_t k = gr.from; k < gr.to; k++)
-                                    {
-                                        const uint32_t at = f.prims[k].shapeIndex;
-                                        const native::ShapeDraw& sd = f.shapes[at];
-                                        if (sd.cull != cull)
-                                            cull = sd.cull, list->SetPipelineState(PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
-                                        list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
-                                        g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
-                                    }
-                                    continue;
-                                }
-                                D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(gr.first) * sizeof(Vertex), gr.count * UINT(sizeof(Vertex)), sizeof(Vertex) };
-                                list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
-                                list->SetPipelineState(PsoFor(0, gr.ztst, true, 0));
-                                SetConsts(list, gr.consts, kConsts, 0);
-                                g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(gr.count, 1, 0, 0);
-                            }
-                            static int told = 0;
-                            if (told < 1)
-                                told++, Log("sslight: %zu ground draws' depths drawn into the copy", g_sslGround.size());
-                        }
+                    const bool copy = sslCopied = groundDepths(t, zb, g_sslGround, ssl.zbp);
                     SsLightDraw(g_r.device, list, t.tex.Get(), Rtv(t.rtv), zb->tex.Get(), lf, copy, rtTris.data(), UINT(rtTris.size() / 9), g_r.frame);
-                    ID3D12DescriptorHeap* heaps[] = { g_r.srvHeap.Get() };
-                    list->SetDescriptorHeaps(1, heaps);
-                    list->SetGraphicsRootSignature(g_r.root.Get());
-                    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                    bindMeshes();
-                    g_bound.Forget();
+                    passDone();
                     g_cnt.draws += 2;
                 }
             }
             g_sslGround.clear();
             rtTris.clear(), sslCars = false;
+        };
+        // Rygar Edition's night and weather: at its mark, over the world with its screen-space lighting
+        const auto envApply = [&](uint32_t picture) {
+            if (sslDirty && sslWanted)
+                sslApply();
+            bool drawn = false;
+            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex)
+            {
+                Target& t = TargetFor(env->fbp, list);
+                MsResolve(list, t), MsDepthResolve(list, *zb);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                Target& scene = SelfCopy(t, list);
+                Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                drawn = envlight::Draw(g_r.device, list, picture, to);
+                passDone();
+                g_cnt.draws += 2;
+            }
+            envlight::Note(picture, drawn);
+            sslCopied = false;
+            g_sslGround.clear(), env->ground.clear();
+        };
+        // its sky, before anything comes before it
+        const auto envSky = [&](uint32_t picture) {
+            if (!envlight::Has(picture))
+                return;
+            Target& t = TargetFor(env->fbp, list);
+            MsResolve(list, t);
+            Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            envlight::KeepSky(g_r.device, list, picture, t.tex.Get(), { nullptr, nullptr, {}, g_drawView, std::min(env->w, t.w), std::min(env->h, t.h), t.sx, t.sy, UINT(g_r.frame), g_r.number });
+            passDone();
+        };
+        // its road, before anything stands on it
+        const auto envGround = [&](uint32_t picture) {
+            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
+            {
+                Target& t = TargetFor(env->fbp, list);
+                MsDepthResolve(list, *zb);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                const bool copy = groundDepths(t, zb, env->ground, env->zbp);
+                envlight::Target to{ nullptr, copy ? SsLightDepthCopyTexture() : zb->tex.Get(), {}, g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                envlight::DrawGround(g_r.device, list, picture, to);
+                sslCopied = false;
+                passDone();
+                g_cnt.draws++;
+            }
         };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
@@ -5831,7 +5983,32 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (p0.IsLocalCopy())
             {
                 g_depthFirst.Close();
-                RunLocalCopy(p0, list);
+                if (!p0.Mark())
+                    RunLocalCopy(p0, list);
+                else if (p0.Mark() == hal::GsPrim::kMarkScene)
+                {
+                    envDone = false, env = nullptr;
+                    for (EnvWorld& w : g_envWorlds)
+                        if (w.from == i)
+                            env = &w;
+                }
+                else if (p0.Mark() == hal::GsPrim::kMarkSkyDrawn)
+                {
+                    if (env)
+                        envSky(p0.MarkId());
+                }
+                else if (p0.Mark() == hal::GsPrim::kMarkCourseDrawn)
+                {
+                    if (env)
+                        envGround(p0.MarkId());
+                }
+                else if (!env && !envDone && p0.Mark() == hal::GsPrim::kMarkWorldDrawn)
+                    envlight::Note(p0.MarkId(), false);
+                // the world before the mirror's picture goes over a part of it; then nothing is lit twice
+                else if (env && p0.Mark() == hal::GsPrim::kMarkWorldDrawn && !envDone)
+                    envApply(p0.MarkId()), envDone = true;
+                else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone)
+                    envApply(p0.MarkId());
                 segEnd = ++i; // (the next draws' extent from them)
                 continue;
             }
@@ -6105,7 +6282,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // car paint's reflection (the environment map, a target, added times the body's alpha: GS blend
             // 0x58, (Cs - 0) Ad + Cd) into the race world: drawn as a clear coat (PaintCoat)
             float paintCoat = 0.0f, paintCam[4] = {};
-            if (ssl.at != SIZE_MAX && fb && !selfTex && blend && (p0.alpha & 0xFF) == 0x58 && fbp == ssl.fbp && GetSettings().paintCoat > 0.0f &&
+            if (sslWanted && ssl.at != SIZE_MAX && fb && !selfTex && blend && (p0.alpha & 0xFF) == 0x58 && fbp == ssl.fbp && GetSettings().paintCoat > 0.0f &&
                 SsLightCameraGet(g_drawView, paintCam))
                 paintCoat = GetSettings().paintCoat * (getenv("GT4_PAINT_SPLIT") ? -1.0f : 1.0f);
             size_t j = i;
@@ -6283,7 +6460,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (fb && !selfTex && !blend && p0.type == 6)
                 g_r.flickerCopy = { p0.fbTex, int32_t(fbp), g_r.number, p0.v[0].s, p0.v[0].t };
             // a car's projection shadow (see rtTris): the cars begin; with ray-traced shadows it is left out
-            if (ssl.at != SIZE_MAX && fbp == ssl.fbp && !textured && blend && (p0.alpha & 0xFF) == 0x44 && ((p0.test >> 16) & 1) && ((p0.zbuf >> 32) & 1) &&
+            if (sslWanted && ssl.at != SIZE_MAX && fbp == ssl.fbp && !textured && blend && (p0.alpha & 0xFF) == 0x44 && ((p0.test >> 16) & 1) && ((p0.zbuf >> 32) & 1) &&
                 uint32_t(p0.frame >> 32) == 0xFF000000u && (p0.type == 3 || p0.type == 4 || shapes))
             {
                 if (!sslCars && sslStats)
@@ -6728,17 +6905,21 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     // the screen-space lighting (SsLightDepthCopy)
                     if (ssl.at != SIZE_MAX && zw && fbp == ssl.fbp && (uint32_t(p0.zbuf & 0x1FF) == ssl.zbps[0] || uint32_t(p0.zbuf & 0x1FF) == ssl.zbps[1]))
                     {
-                        sslDirty = true, ssl.zbp = uint32_t(p0.zbuf & 0x1FF); // (lit with the world Z buffer it last drew with)
+                        sslDirty = !envDone, sslCopied = false, ssl.zbp = uint32_t(p0.zbuf & 0x1FF); // (lit with the world Z buffer it last drew with)
                         if (rtOn && sslCars && !failing && !blend)
                             rtAddTris(i, j);
                     }
-                    if (ssl.at != SIZE_MAX && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3 && fbp == ssl.fbp)
+                    const bool sslHere = ssl.at != SIZE_MAX && fbp == ssl.fbp, envHere = env && fbp == env->fbp;
+                    if ((sslHere || envHere) && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3)
                     {
                         SsLightGround gr{ uint32_t(p0.zbuf & 0x1FF), first, used - first, ztst, srv, srv1, rect, {} };
                         memcpy(gr.consts, consts, sizeof consts);
                         if (shapes)
                             gr.from = i, gr.to = j;
-                        g_sslGround.push_back(gr);
+                        if (sslHere)
+                            g_sslGround.push_back(gr);
+                        if (envHere)
+                            env->ground.push_back(gr);
                     }
                     if (zcopy && !failing)
                     {
@@ -7117,7 +7298,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_vrFlatCur = (g_vrFlatCur + 1) % kVrRing;
             }
         }
-        if (ReplayOn() && g_replay.drainAt == g_replay.drainEnd)
+        if (ReplayOn() && (g_replay.drainAt == g_replay.drainEnd || ReplayAll()))
         {
             if (!g_replay.tex)
             {
@@ -7147,7 +7328,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         }
         // Live on-demand screenshot RPC (host/automation.h): captures target or window backbuffer
         // immediately on this presented frame and returns RGBA8 to AutomationFinishShot.
-        if (host::AutoShotReq aReq; !shadow && !triHold && host::AutomationTakeShotReq(aReq))
+        if (host::AutoShotReq aReq; !shadow && !triHold && host::AutomationTakeShotReq(aReq, f.vblankAt))
         {
             const bool win = aReq.window;
             const float sc = shown->sx;
@@ -7396,29 +7577,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (g_replay.autoDue != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= g_replay.autoDue)
                 autoNow = true;
         }
-        // GT4_REPLAY_ALL=1: every shown picture is written, 512 at a time, numbered by its place in
-        // the run (seq_<n>): a whole scripted tour without gaps
-        static const bool replayAll = getenv("GT4_REPLAY_ALL") != nullptr;
-        if (ReplayOn() && replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && g_replay.count - g_replay.allEnd >= 512)
+        const bool replayAll = ReplayAll();
+        const auto replayTurn = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+            D3D12_RESOURCE_BARRIER bb{};
+            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to };
+            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+        };
+        if (ReplayOn() && replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && g_replay.count > g_replay.allEnd)
         {
             g_replay.drainEnd = g_replay.count;
             g_replay.drainAt = std::max(g_replay.allEnd, g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0);
             if (g_replay.drainAt != g_replay.allEnd)
                 Log("gs renderer: GT4_REPLAY_ALL: pictures %llu to %llu were overwritten before being written", (unsigned long long)g_replay.allEnd, (unsigned long long)g_replay.drainAt);
             g_replay.allEnd = g_replay.count;
-            D3D12_RESOURCE_BARRIER bb{};
-            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
         }
-        else if (ReplayOn() && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
+        else if (ReplayOn() && !replayAll && g_replay.tex && g_replay.drainAt == g_replay.drainEnd && !shadow && (autoNow || PresenterTakeCapture()))
         {
             if (autoNow)
                 g_replay.autoDue = {}, g_replay.autoLeft--;
             g_replay.dumps++;
             g_replay.drainEnd = g_replay.count, g_replay.drainAt = g_replay.count > kReplaySlots ? g_replay.count - kReplaySlots : 0;
-            D3D12_RESOURCE_BARRIER bb{};
-            bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE };
-            NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+            replayTurn(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
             Log("gs renderer: %s: writing the last %llu pictures (GT4_REPLAY) from seq_%d", autoNow ? "GT4_REPLAY_AUTO" : "F9", (unsigned long long)(g_replay.drainEnd - g_replay.drainAt), (g_replay.dumps - 1) * 10000);
         }
         if (g_replay.drainAt != g_replay.drainEnd)
@@ -7429,6 +7608,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 queued = g_seq.ready.size() + g_seq.pending.size();
             }
             const UINT pitch = (kReplayW * 4 + 255) & ~255u;
+            if (replayAll) // (more of them are drawn into it before this lot is out)
+                replayTurn(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
             const uint64_t first = g_replay.drainEnd > kReplaySlots ? g_replay.drainEnd - kReplaySlots : 0;
             for (int k = 0; k < 16 && queued < 96 && g_replay.drainAt != g_replay.drainEnd; k++, queued++)
             {
@@ -7453,11 +7634,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_seq.pending.push_back({ std::move(rb), 0, kReplayW, kReplayH, pitch, replayAll ? int(g_replay.drainAt) : int(g_replay.drainAt - first) + (g_replay.dumps - 1) * 10000, m.when, m.frame, m.between, m.fbp, m.why, m.merged });
                 g_replay.drainAt++;
             }
-            if (g_replay.drainAt == g_replay.drainEnd)
+            if (replayAll)
+                replayTurn(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            else if (g_replay.drainAt == g_replay.drainEnd)
             {
-                D3D12_RESOURCE_BARRIER bb{};
-                bb.Transition = { g_replay.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET };
-                NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &bb);
+                replayTurn(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Log("gs renderer: F9: the replay pictures are queued; keeping pictures again");
             }
         }

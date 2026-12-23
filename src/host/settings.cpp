@@ -117,7 +117,7 @@ uint32_t ParseCarDetail(std::string v)
 uint32_t ParseRaceGauge(std::string v)
 {
     std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return v == "console" ? 1 : v == "sweep" ? 2 : v == "heritage" ? 3 : 0;
+    return v == "arc" || v == "console" /* (up to 0.9.11, the one it replaced) */ ? 1 : v == "sweep" ? 2 : v == "heritage" ? 3 : v == "ring" ? 4 : 0;
 }
 
 void Settings::PictureRect(uint32_t outW, uint32_t outH, uint32_t& x, uint32_t& y, uint32_t& w, uint32_t& h) const
@@ -164,6 +164,8 @@ static SettingsProfile ReadProfile(std::istream& in, SettingsProfile::Keys* entr
     return profile;
 }
 
+const std::filesystem::path& SettingsPath() { return g_iniPath; }
+
 // The parent maps guest RAM before the game process loads settings. Keep its
 // sizing options in sync with the normal parser, including profiles and repeated keys.
 static bool MemorySetting(Settings& s, const std::string& key, const std::string& value)
@@ -174,6 +176,10 @@ static bool MemorySetting(Settings& s, const std::string& key, const std::string
         s.vspec = ParseBool(value);
     else if (key == "coop") // (the co-op guests' cars need room as well)
         s.coop = ParseBool(value);
+    else if (key == "rygar")
+        s.rygar = ParseBool(value);
+    else if (key == "rygar_off")
+        s.rygarOff = value;
     else
         return false;
     return true;
@@ -221,6 +227,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "trigger_response_right") s.triggerResponse[1] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
         else if (key == "evo_off") s.evoOff = value;
+        else if (key == "rygar") s.rygar = ParseBool(value);
+        else if (key == "rygar_off") s.rygarOff = value;
+        else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;
         else if (key == "random_prizes") s.randomPrizes = ParseBool(value);
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
         else if (key == "random_seed") s.randomSeed = value;

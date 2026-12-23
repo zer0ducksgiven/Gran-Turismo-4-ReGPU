@@ -9,7 +9,10 @@
 //       event's [entry] (src/hal/ini_text.h): license, drivetrain, aspiration, cars, tires, country
 //   [table:gear:label]      any row of a table: @0x18:u16 = 4000 (u8 s8 u16 s16 u32 s32)
 //
-// A number is the new value, or a change of the old one: +10%, -50, x1.5.
+// A number is the new value, or a change of the old one: +10%, 150% (of it), -50, x1.5.
+//
+// Installed mods can have such files too, with switches and options (src/hal/data_mods.h): they are read first, so that
+// the player's own have the last word.
 //
 // The rows are changed here, on a copy of the disc's, and what differs at the end goes to Vspec's table edits
 // (src/hal/vspec.cpp), byte by byte. Rows are only ever changed, never added: a save names a car's parts by their rows.
@@ -27,6 +30,7 @@
 #include <cstring>
 #include <map>
 
+#include "hal/data_mods.h"
 #include "hal/ini_text.h"
 #include "hal/vspec.h"
 #include "host/log.h"
@@ -86,7 +90,7 @@ void Write(Row& r, const Cell& c, double value)
     memcpy(&r[c.at], &v, n);
 }
 
-// "250", "+10%", "-50", "x1.5": the new value of one that was; false when it is none of those
+// "250", "+10%", "150%", "-50", "x1.5": the new value of one that was; false when it is none of those
 bool Change(const std::string& text, double was, double& now)
 {
     const bool times = !text.empty() && (text[0] == 'x' || text[0] == 'X'), by = !text.empty() && (text[0] == '+' || text[0] == '-');
@@ -97,8 +101,8 @@ bool Change(const std::string& text, double was, double& now)
         return false;
     while (*end == ' ')
         end++;
-    if (*end == '%' && by)
-        now = was * (1 + v / 100), end++;
+    if (*end == '%' && !times)
+        now = was * (v / 100 + by), end++;
     else
         now = times ? was * v : by ? was + v : v;
     return !*end;
@@ -106,13 +110,16 @@ bool Change(const std::string& text, double was, double& now)
 
 struct Patcher
 {
-    std::string file;
+    const hal::ModText& from;
     int changes = 0;
+    mutable int odd = 0;
     template <typename... A> void Say(const char* f, A... a) const
     {
         char b[256];
         snprintf(b, sizeof b, f, a...);
-        Log("patches: %s: %s", file.c_str(), b);
+        Log("patches: %s: %s", from.label.c_str(), b);
+        if (!odd++) // (the launcher has room for one)
+            hal::DataModSaid(from, b);
     }
 
     bool Set(Row* r, const Cell& c, const std::string& text)
@@ -207,8 +214,8 @@ struct Patcher
                 Write(*r, shown, Read(*r, race));
             return true;
         }
-        if (key == "front_weight")
-            return Set(Part(car, "CHASSIS", 6), { 0x1C, "u8", 1, 20, 80 }, text);
+        if (key == "front_weight") // (percent itself: 53% would read as that much of the old one)
+            return !text.empty() && (text.back() != '%' || text[0] == '+' || text[0] == '-') && Set(Part(car, "CHASSIS", 6), { 0x1C, "u8", 1, 20, 80 }, text);
         if (key == "grip" || key == "grip_front" || key == "grip_rear") // (the game keeps the low byte: 76.8 to 102.3)
         {
             Row* r = Part(car, "CHASSIS", 6);
@@ -279,7 +286,7 @@ struct Patcher
             const std::vector<std::string> prizes = hal::IniList(text);
             if (prizes.empty())
                 return false;
-            const bool all = prizes.size() == 1 && !isdigit(uint8_t(prizes[0][0])); // one change is for all six: +50%, x2
+            const bool all = prizes.size() == 1 && (!isdigit(uint8_t(prizes[0][0])) || prizes[0].back() == '%'); // one change is for all six: +50%, x2
             for (uint32_t i = 0; i < 6 && (all || i < prizes.size()); i++)
                 if (!Set(&r, { 0x20 + 2 * i, "u16", 0.01 }, prizes[all ? 0 : i]))
                     return false;
@@ -431,20 +438,23 @@ void hal::DataPatchesStart()
     static std::atomic<bool> started{ false }; // (the tables ask first: vspec.cpp makes them before the game's own start reaches here)
     if (started.exchange(true))
         return;
-    const std::vector<std::filesystem::path> files = IniFiles(g_dir);
+    std::vector<ModText> files = DataModPatches();
+    const std::vector<std::filesystem::path> own = IniFiles(g_dir);
+    for (const auto& f : own)
+        files.push_back({ "", "", f.filename().string(), f.stem().string(), IniRead(f) });
     if (files.empty())
         return;
     if (!Table("GENERIC_CAR").ok || !Table("DEFAULT_PARTS").ok || !Table("RACE").ok)
         return Log("patches: the disc's tables did not read, no patches");
     std::error_code ec;
-    if (!std::filesystem::exists(g_dir / "names.txt", ec))
+    if (!own.empty() && !std::filesystem::exists(g_dir / "names.txt", ec))
         WriteNames();
     for (const auto& f : files)
     {
-        Patcher p{ f.filename().string() };
-        for (const IniSection& s : IniParse(IniRead(f)))
+        Patcher p{ f };
+        for (const IniSection& s : IniParse(f.text))
             p.Section(s);
-        Log("patches: %s: %d changes", p.file.c_str(), p.changes);
+        Log("patches: %s: %d changes", f.label.c_str(), p.changes);
     }
     for (const auto& t : g_tables)
         for (const auto& r : t.second.rows)

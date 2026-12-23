@@ -32,7 +32,9 @@
 #include <mutex>
 
 #include "hal/cheats.h"
+#include "hal/data_mods.h"
 #include "hal/ini_text.h"
+#include "hal/rygar/circuit.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -122,14 +124,15 @@ uint32_t Get32(const std::vector<uint8_t>& r, size_t at)
 struct Reader
 {
     const Disc& disc;
-    const std::string file;
+    const hal::ModText& from;
     std::map<std::string, Section> ini;
 
     template <typename... A> void Say(const char* f, A... a) const
     {
         char b[256];
         snprintf(b, sizeof b, f, a...);
-        Log("events: %s: %s", file.c_str(), b);
+        Log("events: %s: %s", from.label.c_str(), b);
+        hal::DataModSaid(from, b); // (the first is shown)
     }
     std::string Text(const std::string& section, const char* key) const
     {
@@ -190,9 +193,9 @@ constexpr League kLeagues[] = {
     { "rally", "RallyEvents", "rh_capri_e_0001" },
 };
 
-void Add(const Disc& disc, const std::filesystem::path& path)
+void Add(const Disc& disc, const hal::ModText& from)
 {
-    Reader r{ disc, path.filename().string(), ParseIni(hal::IniRead(path)) };
+    Reader r{ disc, from, ParseIni(from.text) };
     if (!r.ini.count("event") || !r.ini.count("race1"))
         return r.Say("no [event] or no [race1], left out");
 
@@ -220,7 +223,7 @@ void Add(const Disc& disc, const std::filesystem::path& path)
         return r.Say("the disc has no race %s, left out", base.c_str());
 
     std::string id;
-    for (const char c : hal::IniLower(path.stem().string()))
+    for (const char c : hal::IniLower(from.stem))
         id += isalnum(uint8_t(c)) ? c : '_';
     id.resize(std::min<size_t>(id.size(), 20));
     const std::string series = base.substr(0, 2) + "_zz" + id + "x"; // (the scripts take _e, _n and _h off a name's end)
@@ -345,13 +348,13 @@ void Add(const Disc& disc, const std::filesystem::path& path)
 
     std::string title = r.Text("event", "title");
     if (title.empty())
-        title = path.stem().string();
+        title = from.stem;
     g_series.push_back({ series, title, r.Text("event", "description"), base.substr(0, base.size() - 5) });
     auto at = std::find_if(g_lists.begin(), g_lists.end(), [&](const hal::ModEventList& l) { return l.list == list; });
     if (at == g_lists.end())
         at = g_lists.insert(at, { list, {} });
     at->codes.push_back(code(0));
-    Log("events: %s: \"%s\", %zu race%s%s, in %s (%s, from %s)", r.file.c_str(), title.c_str(), races.size(), races.size() == 1 ? "" : "s",
+    Log("events: %s: \"%s\", %zu race%s%s, in %s (%s, from %s)", from.label.c_str(), title.c_str(), races.size(), races.size() == 1 ? "" : "s",
         champ ? ", a championship" : "", list.c_str(), code(0).c_str(), base.c_str());
 }
 
@@ -408,7 +411,11 @@ void hal::ModEventsStartOnce()
     }
     for (const auto& [key, pool] : SpecIIChangedPools()) // (the disc's races Spec II gave other opponents)
         g_pools[key] = pool;
-    const std::vector<std::filesystem::path> files = hal::IniFiles(g_dir);
+    std::vector<ModText> files; // the player's own first: of two events with one file name the first is used
+    for (const auto& f : hal::IniFiles(g_dir))
+        files.push_back({ "", "", f.filename().string(), f.stem().string(), IniRead(f) });
+    const bool own = !files.empty();
+    files.insert(files.end(), DataModEvents().begin(), DataModEvents().end()); // and the installed mods' (data_mods.h)
     if (files.empty())
         return;
     Disc d;
@@ -421,7 +428,8 @@ void hal::ModEventsStartOnce()
             d.grid[Get32(row.second, 0)] = std::max<int>(d.grid[Get32(row.second, 0)], row.second[0x3E]);
     for (const auto& row : d.enemies)
         d.drivers.try_emplace(Get32(row.second, 0), row.first);
-    WriteNames(d);
+    if (own)
+        WriteNames(d);
     for (const auto& f : files)
         Add(d, f);
 }
@@ -449,6 +457,27 @@ static void ReadRecords() // (under g_lock)
         for (const auto& k : results->second)
             g_records[k.first] = uint32_t(strtoul(k.second.c_str(), nullptr, 16));
     g_saved = g_records;
+    // Results from before Spec II's events gave their cars (0.9.11): an event of single races that is won gets its last race's
+    // win put back as new, so that the script gives the car. (A championship's is still new.)
+    if (const auto done = file.find("prizes"); done != file.end() && done->second.count("specii"))
+        return;
+    for (const hal::SpecIIEvent& e : hal::SpecIIEvents())
+    {
+        uint32_t* last = nullptr;
+        for (const auto& pool : e.pools)
+        {
+            const std::string& code = pool.first;
+            const auto r = g_records.find(code);
+            if (code.compare(code.size() - 5, 3, "_00") || r == g_records.end() || (r->second >> 12 & 15) || !hal::SpecIIGivesCar(code))
+            {
+                last = nullptr;
+                break;
+            }
+            last = &r->second;
+        }
+        if (last)
+            *last = (*last & ~0xFF00u) | 0xF000, Log("events: %s is won, its car is due", e.title.c_str());
+    }
 }
 std::vector<std::pair<std::string, uint32_t>> hal::ModEventsTake(const std::string& series)
 {
@@ -491,6 +520,7 @@ void hal::ModEventsSave()
             snprintf(b, sizeof b, "%s=%08X\r\n", r.first.c_str(), r.second);
             text += b;
         }
+    text += "[prizes]\r\nspecii=1\r\n"; // (ReadRecords)
     if (hal::IniWrite(RecordFile(), text, CREATE_ALWAYS))
         g_saved = g_records;
     else
@@ -508,14 +538,20 @@ extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
     ReadRecords();
     uint32_t& word = g_records.try_emplace(code, kNoResult).first->second;
     // A single race's place waits at bit 8, and the event's page shows the best at bit 12 (15: none). The script carries it
-    // over as it looks for the event's prize car (the function "win"), which ours do not have
+    // over as it looks for the event's prize car (the function "win"), which ours do not have (Spec II's may: then it is the script's)
     const uint32_t place = word >> 8 & 15;
     const size_t n = strlen(code);
-    if (n > 5 && !memcmp(code + n - 5, "_00", 3) && place != 15)
+    if (n > 5 && !memcmp(code + n - 5, "_00", 3) && place != 15 && !hal::SpecIIGivesCar(code))
         word = (word & ~0xFF00u) | std::min(word >> 12 & 15, place) << 12 | 0xF00;
     return &word;
 }
 extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
+// The cars a race of ours has: full, what its course and the grid option give, unless its row asks for fewer. A row of six is
+// a full grid (all GT4 has), but the Event Synthesizer's says how many the player picked
+extern "C" int GT4_GAME_ABI gt4_modevent_cars(const char* code, int row, int full)
+{
+    return !Find(code) || row < 2 || row >= full || (row >= 6 && strncmp(code, "am_zzsynth", 10)) ? full : row;
+}
 
 // A race's end wrote a place to a record (func_00430A58: mode 2 or 3, place from 0). A race of the Event Synthesizer's or the
 // Championship Builder's gives driver XP (src/hal/vspec_xp.cpp)
@@ -532,15 +568,16 @@ extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, 
     }
     if (code.size() < 6 || code.compare(2, 3, "_zz"))
         return;
-    int laps = 0, level = 0, cars = 0;
+    double km = 0;
+    int level = 0, cars = 0;
     std::string car;
     const bool synth = !code.compare(0, 10, "am_zzsynth"), champ = !code.compare(0, 7, "am_zzcb");
-    if ((synth || champ) && CoopRaced(laps, level, cars)) // (a friend's race, not the one chosen here)
+    if ((synth || champ) && CoopRaced(km, level, cars)) // (a friend's race, not the one chosen here)
         Log("events: a friend's race");
-    else if (!(synth ? hal::SynthRaced(laps, level, cars, car) : champ ? hal::ChampRaced(laps, level, cars, car) : false))
+    else if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
         return;
     Log("events: %s finished in place %d", code.c_str(), place + 1);
-    hal::XpRace(place + 1, laps, level, cars, champ, car);
+    hal::XpRace(place + 1, km, level, cars, champ, car);
 }
 extern "C" int GT4_GAME_ABI gt4_modevent_gone(const char* code)
 {
@@ -595,6 +632,8 @@ extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
     if (const int n = hal::SynthPool(key, to))
         return n;
     if (const int n = hal::ChampPool(key, to))
+        return n;
+    if (const int n = hal::rygar::CircuitPool(key, to))
         return n;
     const auto p = g_pools.find(key);
     if (p == g_pools.end())

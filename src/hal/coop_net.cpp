@@ -45,6 +45,10 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/coop_path.h"
+#include "hal/modules.h"
+#include "hal/rygar/features.h"
+#include "hal/rygar/weather.h"
+#include "game/include/rygar_weather.h"
 #include "hal/coop_room.h"
 #include "hal/vspec.h"
 #include "hal/vspec_features.h"
@@ -62,7 +66,7 @@ extern "C" int GT4_GAME_ABI gt4_grid_chosen(void); // game.cpp
 namespace
 {
 constexpr uint32_t kMagic = 0x4F433447; // "G4CO"
-uint16_t g_version = 10; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test). 9: physics always 360 Hz in a session; 10: an event's own rows go with it, and what players' Z-tune settings make different
+uint16_t g_version = 11; // of the messages and of how a shared race runs: both copies must have the same (GT4_COOP_VERSION: a test). 9: physics always 360 Hz in a session; 10: an event's own rows go with it, and what players' Z-tune settings make different; 11: Rygar Edition's
 constexpr int kMaxCars = 32;
 constexpr int kSeats = kPathSeats;
 constexpr int kLost = 5 * 3000;         // silence (1/3000 s) after which the other copy counts as gone
@@ -113,10 +117,14 @@ struct StatusMsg
     uint8_t damage;    // car damage acts on driving there
     uint8_t ztune;     // Z-tune is on there
     uint8_t rows;      // how many races the open event has (their rows: RowMsg)
-    uint8_t agreed;    // the starter's, of round `go`: kDiscCars, kFullDamage
+    uint8_t agreed;    // the starter's, of round `go`: kDiscCars ...
     uint32_t have;     // the invite of another's whose rows have all come
+    uint8_t rygar;     // Rygar Edition's rules that are on there: kWeather, kPenalties, kNoWear
+    uint8_t penalty;   // ... how many seconds one lasts
+    RygarWeatherSeed sky; // ... the starter's, of round `go`: its weather (category RW_NONE: none)
+    RygarWeatherSeed ahead; // ... and of the event it has open, for the pages of those who join
 };
-enum : uint8_t { kDiscCars = 1, kFullDamage = 2 }; // GT4's own cars for all; damage acts on driving for all
+enum : uint8_t { kDiscCars = 1, kFullDamage = 2, kWeather = 4, kPenalties = 8, kNoWear = 16 }; // GT4's own cars for all; damage acts on driving for all; the starter's weather, penalties, beginners' races without wear
 constexpr int kRows = 16, kRowBytes = 0x98, kPool = 64;
 struct RowMsg // a race of the event the sender opened, as its game has it: the track, the laps, the rules, the prizes
 {
@@ -218,7 +226,10 @@ struct Link
     bool open = false, waiting = false, alone = false, leave = false, begun = false;
     uint32_t refused = 0; // the invite this player's car did not fit: no longer accepted by itself
     uint32_t invites = 0, accepted = 0; // events opened so far; the invite the player said yes to
-    uint8_t agreed = 0;   // the shared race's: kDiscCars, kFullDamage
+    uint8_t agreed = 0;   // the shared race's: kDiscCars ...
+    RygarWeatherSeed sky{}; // ... with kWeather
+    RygarWeatherSeed here{}; // the weather of the event this copy has entered
+    int penalty = 0;      // ... with kPenalties
     std::vector<RowMsg> rows;  // the own event's, to be sent
     std::vector<RowMsg> joinedRows; // the joined event's, in use until it is left
     int64_t rowsAt = 0;
@@ -428,7 +439,7 @@ bool RowsCame(int seat)
 // (g.m held) what those in the race are to have in common
 uint8_t Common(unsigned on)
 {
-    uint8_t a = g.mine.damage ? kFullDamage : 0;
+    uint8_t a = uint8_t((g.mine.damage ? kFullDamage : 0) | g.mine.rygar);
     for (int i = 0; i < kSeats; i++)
         if (i != g.seat && (on >> i & 1))
         {
@@ -436,6 +447,7 @@ uint8_t Common(unsigned on)
                 a |= kDiscCars;
             if (!g.p[i].st.damage)
                 a &= uint8_t(~kFullDamage);
+            a &= uint8_t(g.p[i].st.rygar | kDiscCars | kFullDamage);
         }
     return a;
 }
@@ -1562,6 +1574,50 @@ static void Agreed()
     if (g.agreed & kDiscCars)
         g.result = "Your Car Settings Differ: Everyone Races With GT4's Own Cars", g.resultAt = Ticks();
 }
+// Rygar Edition's rules in a shared race: the starter's, where they are on for everybody (src/hal/rygar/rygar.cpp). Its
+// qualifying, cups' starts and disqualification are for a player alone: they would part the players' races.
+bool CoopRygarRules(int& penalty, bool& fresh)
+{
+    std::lock_guard lock(g.m);
+    penalty = g.agreed & kPenalties ? g.penalty : 0;
+    fresh = (g.agreed & kNoWear) != 0;
+    return g.shared;
+}
+bool CoopCompany() // there are others in the session
+{
+    std::lock_guard lock(g.m);
+    for (int i = 0; i < kSeats; i++)
+        if (g.role && i != g.seat && Alive(i))
+            return true;
+    return false;
+}
+// runtime/rygar_weather.c: the weather of the event entered here; and a shared race's (0: the race is not shared)
+extern "C" void GT4_GAME_ABI gt4_coop_weather_is(const RygarWeatherSeed* s)
+{
+    std::lock_guard lock(g.m);
+    g.here = *s;
+    g.mine.ahead = *s;
+    g.tell = true;
+}
+// ... of a friend's event, for its page here: theirs, not one of this game's own (0: it is no friend's)
+extern "C" int GT4_GAME_ABI gt4_coop_weather_ahead(RygarWeatherSeed* to)
+{
+    std::lock_guard lock(g.m);
+    const int from = Standing(g.mine.joined ? g.mine.joined : g.accepted);
+    if (from < 0)
+        return 0;
+    *to = g.mine.rygar & g.p[from].st.rygar & kWeather ? g.p[from].st.ahead : RygarWeatherSeed{};
+    return 1;
+}
+extern "C" int GT4_GAME_ABI gt4_coop_weather(RygarWeatherSeed* to)
+{
+    std::lock_guard lock(g.m);
+    if (!g.shared)
+        return 0;
+    *to = g.agreed & kWeather ? g.sky : RygarWeatherSeed{};
+    Log("co-op: weather %s", to->category == RW_NONE ? "none" : "the starter's");
+    return 1;
+}
 extern "C" int GT4_GAME_ABI gt4_coop_disc_cars(void) { return g.shared && (g.agreed & kDiscCars); } // func_0034DB30.cpp
 extern "C" int GT4_GAME_ABI gt4_coop_full_damage(void) { return !g.shared || (g.agreed & kFullDamage); } // runtime/damage.c
 
@@ -1625,8 +1681,12 @@ static void TellSettings()
     told = true;
     const char* e = getenv("GT4_DAMAGE");
     const uint32_t cars = hal::VspecCarChanges();
+    const auto has = [](const char* key, uint8_t bit) { return hal::ModuleFeatureOn(hal::rygar::kId, key) ? bit : uint8_t(0); };
+    const uint8_t rygar = uint8_t((hal::rygar::WeatherPossible() ? has("weather", kWeather) : 0) | has("penalties", kPenalties) | has("beginner_wear", kNoWear));
+    const int penalty = int(hal::ModuleOptionValue(hal::rygar::kId, "penalty_s"));
     const bool on = hal::VspecOn(), damage = e ? atoi(e) == 2 : hal::VspecFeature("car_damage") && GetSettings().damageDriving;
     std::lock_guard lock(g.m);
+    g.mine.rygar = rygar, g.mine.penalty = uint8_t(penalty);
     g.mine.carChanges = cars, g.mine.ztune = on, g.mine.damage = damage;
     g.tell = true;
 }
@@ -1668,13 +1728,15 @@ int CoopRacePool(uint32_t key, void* to)
     }
     return int(8 + 16 * rivals.size());
 }
-bool CoopRaced(int& laps, int& level, int& cars)
+bool CoopRaced(double& km, int& level, int& cars)
 {
     std::lock_guard lock(g.m);
     if (g.joinedRows.empty())
         return false;
     const uint8_t* r = g.joinedRows.back().row;
-    laps = r[0x43], cars = r[0x3E], level = std::clamp((r[0x57] - 80) / 2, 1, 10);
+    uint32_t course;
+    memcpy(&course, r, 4);
+    km = hal::SynthKm(course, r[0x43]), cars = r[0x3E], level = std::clamp((r[0x57] - 80) / 2, 1, 10);
     return true;
 }
 
@@ -1716,7 +1778,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
         const StatusMsg& t = g.p[g.starter].st;
         if (t.go > g.round && (t.on >> g.seat & 1))
         {
-            g.agreed = t.agreed;
+            g.agreed = t.agreed, g.sky = t.sky, g.penalty = t.penalty;
             return agreed(t.go, t.who, t.on);
         }
         want(std::max(g.round, t.go) + 1); // (one that began without this player is not waited out: the next)
@@ -1732,6 +1794,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_event_start(void)
         g.mine.on = uint8_t(c.ready | 1u << g.seat);
         g.mine.who = g.mine.closed ? g.who : g.mine.on;
         g.agreed = g.mine.agreed = Common(g.mine.on);
+        g.sky = g.mine.sky = g.here, g.penalty = g.mine.penalty;
         return agreed(g.mine.go, g.mine.who, g.mine.on);
     }
     g.waiting = false;

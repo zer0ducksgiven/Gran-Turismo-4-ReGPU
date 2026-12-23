@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
-project(gt4pc VERSION 0.9.10 LANGUAGES C CXX RC)
+project(gt4pc VERSION 0.10.0 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -127,6 +127,8 @@ if(NOT GT4_PGO STREQUAL "off" AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 # the bundled text font (Enhancements, PC font: TeX Gyre Adventor, GUST Font License) in fonts beside the exe
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
+# the courses' photos (Championship Builder, src/hal/course_photos.h)
+add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/courses" "$<TARGET_FILE_DIR:gt4pc>/courses")
 # VR (src/host/xr.h): the OpenXR loader (Khronos, 32-bit; loaded at run time, not linked) beside the exe
 if(GT4_X64) # the 64-bit loader (bin64) under the same name; the 32-bit build's is bin's
     add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin64/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")
@@ -136,7 +138,9 @@ endif()
 # The executable loads at 0x60000000, clear of the PS2 RAM map at 0x00100000-0x3FFFFFFF
 # (src/hal/memory.h); the default 0x00400000 would collide with it.
 # /FIXED: no relocations, so that Mandatory ASLR (Windows Security, Exploit protection) leaves it there.
-target_link_options(gt4pc PRIVATE /SUBSYSTEM:CONSOLE ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP)
+# A windowed program, not a console one: Windows and Wine open a console window for those when nothing with a terminal
+# started them, over whatever the player is doing. In a terminal it still writes there (PrintToTerminal, src/main.cpp).
+target_link_options(gt4pc PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP)
 if(EXISTS "${GT4_GAME_LIB}")
     target_compile_definitions(gt4pc PRIVATE GT4_HAVE_GAME=1)
     # /FORCE:MULTIPLE: some decomp sources also define helpers they inlined (docs/GAME-BUILD.md).
@@ -167,7 +171,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
         target_compile_options(gt4pc-specii PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
     endif()
     target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid ws2_32 windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
-    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:CONSOLE ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP "/INCLUDE:_gt4s_functable")
+    target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP "/INCLUDE:_gt4s_functable")
     set_property(TARGET gt4pc-specii APPEND PROPERTY LINK_DEPENDS "${GT4_SPECII_LIB}")
     add_custom_command(TARGET gt4pc-specii POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc-specii>/fonts")
 endif()

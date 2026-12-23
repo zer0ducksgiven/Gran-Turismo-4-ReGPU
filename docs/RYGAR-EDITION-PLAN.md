@@ -1,0 +1,938 @@
+# Rygar Edition: integration plan
+
+Written 2026-12-21. Status: **built. Off until the player turns it on** (decided 2026-12-22). What only a person can judge is still open: section 9. It brings version 1.3.3 of the PS2 mod *Gran Turismo 4 Rygar
+Edition* into the port as a first-party mod, with the track limits and lights its author made afterwards, and gives the port the mod interface it needs for that.
+
+How to read it: sections 1 to 3 are for everyone, 4 and 5 for whoever builds it, 6 for the screens, 7 to 9 for the order of
+work, tests and release. Section 10 lists what is still open.
+
+Three kinds of statement are kept apart:
+
+- **Decided**: the mod's author chose it (section 2).
+- **Measured**: read from the code, the user's own disc images, or a comparison of the two executables.
+- **Proposed**: a suggestion of this plan. It holds until somebody objects.
+
+## 1. Summary
+
+- The mod is **rebuilt on retail GT4 (SCUS-97328 1.01)**, not on the old Spec II executable. It works with Z-tune on or off.
+- Rules and menus fit well: nearly every engine point the PS2 mod hooks has a retail counterpart (appendix A).
+- **Weather and night are a new renderer feature.** Roughly 11,500 lines of the mod's native code are PS2 drawing and memory
+  work and are not carried over. Roughly 3,300 lines are rules (weather planner, grip, qualifying, disqualification,
+  penalties, Circuit Experience) and can be adapted.
+- The port has no mod interface: Z-tune is compiled in, and 44 game files call its functions by name. That interface is
+  the first thing to build.
+- Everything ships in **one release, with no public beta**.
+
+## 2. Decisions
+
+All 53 were made by the mod's author on 2026-12-21.
+
+### Project
+
+| # | Topic | Decision |
+|---|---|---|
+| 1 | Menus | Rebuilt clean-room, from behaviour and documentation, without the mod's existing scripts |
+| 2 | Maintainer | zer0ducksgiven has agreed to first-party inclusion (reported by the author) |
+| 3 | Cups missing from the retail disc | Start rules apply only where the cup exists; the launcher says which need a Spec II image |
+| 4 | Weather | Ships together with everything else |
+| 5 | Medal times | Check the 25 timed circuits, lock the other 24 |
+| 6 | Z-tune | Independent: each has its own switch |
+| 7 | First-time default | Off, for new players and for those who update; turned on, it is the full edition (2026-12-22; before: on) |
+| 8 | Licence | The author's own work may be used under MIT. Permission given by the author, the mod's only developer |
+| 9 | Name | Rygar Edition |
+| 10 | Launcher | Inside the Mods tab |
+| 11 | Mod system for others | Data mods with switches. Menu patches and native code stay internal |
+| 12 | Existing careers | Just work, from the next race |
+| 35 | Testing | Straight to release, no beta |
+| 36 | PS2 version | Frozen at 1.3.3, fixes only |
+| 49 | Work after 1.3.3 | The track limits and the lights and lamps added by hand in December 2026 are included |
+
+### Rules and gameplay
+
+| # | Topic | Decision |
+|---|---|---|
+| 13 | Extended Grid | Every feature supports up to 64 cars |
+| 14 | Start type option | The player's explicit choice beats the cup rules |
+| 15 | Circuit Experience cars not on the disc | Closest retail cars, approved by the author |
+| 16 | Adjustable values | Penalty length, disqualification force, payout multiplier, weather frequency |
+| 33 | Rivals | Never penalised or disqualified |
+| 37 | Payouts | x1.5 in all seven race halls (the one addition beyond 1.3.3) |
+| 38 | Tyres in the wet | Same grip loss for every type |
+| 39 | Settings changed mid-championship | Apply from the next championship |
+| 40 | Circuit Experience ghost | The player's own best lap, optional |
+| 41 | Headlights | Automatic, for every car |
+| 48 | Circuit Experience retry | Hold a button for an instant restart; also in the pause menu |
+| 50 | Four wheels out | 5 s once, and again only after a wheel has come back in. A wheel in the air keeps the side it had on the ground |
+| 51 | Replacement cars | The three in 5.9 are approved |
+| 52 | Slider ranges | Penalty 1 to 10 s, disqualification 4 to 12 g, payouts x1.0 to x3.0, weather from none to twice the normal odds |
+
+### Interface
+
+| # | Topic | Decision |
+|---|---|---|
+| 17 | Event page | A row of rule icons with tooltips |
+| 18 | Qualifying | The Start button reads Qualifying, then Race |
+| 19 | Used car dealer | The three map icons stay, all open the unified dealer |
+| 20 | Circuit Experience | Its own World Map icon (a 3D model in the map's manner, as Z-tune's: `src/hal/map_icon.h`, `tools/map_models.py`) |
+| 21 | Penalties | GT4's message plus the reason |
+| 22 | Forecast | Before the race only, nothing on the race HUD |
+| 23 | Disqualification | The 1.3.3 sequence plus the measured impact and the limit |
+| 24 | Circuit Experience results | Cursor on Next after a new medal, otherwise on Retry |
+| 25 | Settings | In the launcher and in the game |
+| 26 | Languages | English first |
+| 27 | Artwork | Vector icons drawn by code, approved by the author |
+| 29 | Launcher options page | Grouped list, each slider under its feature |
+| 30 | Dealer layout | Two cards per row, as in 1.3.3 |
+| 31 | Circuit Experience hall | Grouped by licence, locked circuits dimmed in place |
+| 34 | A feature that can't be applied | Marked "Not applied" in the launcher, with the reason |
+| 43 | Dealer filters | Kept until the player leaves the dealer |
+| 44 | Introduction | One-time tips as each feature first appears |
+
+### Weather presentation
+
+| # | Topic | Decision |
+|---|---|---|
+| 28 | Look | Follows the graphics preset |
+| 32 | Arcade | The player can choose time and weather, both Random by default |
+| 42 | Night and rain | Realistic (dark) by default, with a brightness setting |
+| 45 | Storm sound | Generated by code; wet-tyre noise from the player's disc |
+| 46 | Performance | A Low, Medium or High weather quality setting |
+| 47 | Menu backdrops | Pre-race and post-race menus show the race's own time and weather |
+| 53 | Trackside lights | The author's light records light the road, scenery and cars at night |
+
+## 3. Ground rules
+
+**Sources**
+- The mod's Adhoc scripts derive from OpenAdhoc (GPL-3) and this project is MIT, so **no Adhoc file is copied, and no AI
+  reads the mod's `.ad` files, Spec II's source or OpenAdhoc** ([VSPEC-PLAN.md](VSPEC-PLAN.md), ground rules).
+- Menus are written from: this plan, the mod's documentation, its public feature list, and screenshots or videos from the author.
+- The author's own native C, generators and data may be adapted under MIT (decision 8). Each file taken is recorded in
+  appendix B with its origin. Anything from GT4Hooks is excluded.
+- The mod's repository needs no licence file: decision 8 is the record of the permission. What is copied from it becomes part of
+  this repository, under its MIT licence.
+
+**Content**
+- Nothing derived from the disc is shipped. Automatic road maps, weather profiles, lamp models and car pictures are made on the
+  player's machine from their own disc and cached, as `mod_cache` already does for car mods.
+- The author's own annotations are shipped: which triangles are road (numbers and a check value, no geometry), and the position,
+  colour and direction of each light.
+- Every icon and sound has its source written down.
+
+**Fidelity**
+- With Rygar Edition off, the game behaves exactly as it does without it. This is tested, not assumed.
+- The 1.3.3 behaviour is the reference. A deliberate difference is listed in this file.
+
+## 4. The mod interface
+
+### 4.1 One registry
+
+Z-tune's features ([vspec_features.h](../src/hal/vspec_features.h)) and its patch table (`kPatches` in
+[vspec_script.cpp](../src/hal/vspec_script.cpp)) are generalised into a registry of **modules**. Z-tune becomes the first
+module and Rygar Edition the second.
+
+```cpp
+struct Feature
+{
+    const char *key, *group, *name, *about;
+    const char *needs;      // keys that must be on
+    When applies;           // Now, NextRace, NextStart
+};
+struct Module
+{
+    const char *id, *name, *author, *version;
+    std::span<const Feature> features;
+    std::span<const Option> options;      // sliders and choices, with range, step and default
+    std::span<const ScriptPatch> patches; // file, what, apply, feature
+    void (*tables)(TableEdits&);          // ordered row edits
+    const RaceHooks* race;                // 4.3
+    const SceneHooks* scene;              // 4.6
+};
+```
+
+- **Z-tune is not rewritten.** Step 1 puts its two tables behind the registry with no change in behaviour. Its direct calls
+  move only where Rygar Edition needs the same point.
+- `gt4.ini` keys of Z-tune (`vspec`, `evo_off`) keep working.
+- The launcher's list is generated from the registry, as `tools/evo_features.py` does today, with its `--check`.
+
+### 4.2 Interfaces
+
+| Interface | What it gives a module | Exists today |
+|---|---|---|
+| Settings schema | One definition used by the launcher, the in-game page, `gt4.ini` and the tests | Three separate lists |
+| Table edits | Ordered changes to race and car rows | Yes, in [vspec.cpp](../src/hal/vspec.cpp) and [data_patches.cpp](../src/hal/data_patches.cpp) |
+| Script and layout patches | Edits to GT4's menus as they are read | Yes, Z-tune only |
+| Script commands | Menu scripts asking native code for data, `@rygar ...` | Yes, by name per feature |
+| Event identity | What a race is, whatever its code | No |
+| Race lifecycle | Setup, grid, start, lap, finish, results, replay | No |
+| Ticks | Game frame and physics tick, separately | No |
+| Arbiters | One owner for start type, grid order, laps, payout | No |
+| Wheel grip | A factor per wheel | No |
+| Scene | Time, weather, lights, draw labels, passes | No |
+| Module storage | Data beside the memory card | Yes, one file per feature |
+| Status | Which features were applied, and why not | Log lines only |
+
+### 4.3 Race lifecycle
+
+| Event | Where in retail |
+|---|---|
+| Event entered, retried, left | [func_00113B48](../src/game/override/startup/unit_00101400/func_00113B48.cpp) (single), [func_00118EF0](../src/game/override/startup/unit_00101400/func_00118EF0.cpp) (championship) |
+| Race set up, grid placed | [DynamicsConductor__initialize](../src/game/override/race/DynamicsConductor_DynamicsConductorBattle2P/DynamicsConductor__initialize.cpp), [func_00363B10](../src/game/override/race/unit_0034E9A0/func_00363B10.cpp) |
+| Course loaded | `func_003E4DD0`, called by [RacePS2Base__initialize](../src/game/override/race/RaceBGMPS2_RacePS2Base/RacePS2Base__initialize.cpp) |
+| Game frame, physics tick | [func_0034DB30](../src/game/override/race/DynamicsConductor_DynamicsConductorBattle2P/func_0034DB30.cpp) |
+| Order of the cars | [ComputeStandings](../src/game/override/race/unit_00364818/DynamicsConductor__ComputeStandings.cpp) |
+| Replay saved, loaded | `gt4port_replay_rate_save` and `_load`, in func_0034DB30.cpp |
+
+**Frames and ticks are different events.** Physics runs at 360 Hz by default, and rivals may run fewer ticks on big grids
+([PHYSICS-360HZ.md](PHYSICS-360HZ.md)). Timers, the disqualification window and grip age count **game frames**. Only the
+grip factor itself is applied on every tick.
+
+### 4.4 Arbiters
+
+Where several parties want to set the same thing, one function decides, in this order (first match wins):
+
+| Value | Order |
+|---|---|
+| Start type | Replay's own → course that cannot roll → player's option → a race's own setting (mod event, Builder, Synthesizer) → Rygar Edition's cup rule → the course |
+| Grid order | Replay's own → B-Spec last → qualifying result → GT4's own |
+| Laps | GT4's or Spec II's row → shorter races → lap multiplier. Weather is planned from the result |
+| Payout | Row → Z-tune's and Spec II's edits → Rygar Edition's multiplier, computed when paid |
+| Used car stock and prices | GT4 → Z-tune. The dealer only presents them |
+
+The launcher and the event page show the **result** of the arbiter, never a rule that has been overridden.
+
+### 4.5 Event identity
+
+The PS2 mod recognises events by the start of their label (`am_`, `pr_`, ...). That fails here: Spec II's events come in under
+codes of ours (`..._zzs2...`), and mod events and the Championship Builder have their own.
+
+`EventInfo` answers: hall, series, round and number of rounds, licence, origin (GT4, Spec II, mod event, Synthesizer,
+Builder, Arcade, Circuit Experience), Spec II's name if it has one, and whether it is rally or a one-make cup.
+[vspec.h](../src/hal/vspec.h) already keeps Spec II's name (`theirs`) for the events it adds.
+
+Scope of each rule. 1.3.3 had no races like those of the Synthesizers and the mod events; the rules for them are this port's:
+
+| Races | Qualifying | Penalties, disqualification | Payout | Weather |
+|---|---|---|---|---|
+| Beginner, Professional, Extreme, Endurance | Yes | Yes | Yes | Yes |
+| Japanese, American, European | Yes | Yes | Yes | Yes |
+| One-make cups | No | Yes | No | By licence; time only without one |
+| Rally | No | GT4's own | No | No |
+| Arcade single race | No | Yes | No | Player's choice, Random by default |
+| Event Synthesizer | Yes, on tarmac | Yes | Yes | Random date |
+| Championship Synthesizer | Yes, on tarmac | Yes | Yes | Yes |
+| Mod events | Off unless the event asks | Yes | No | Yes |
+| Licences, missions, two players | No | No | No | No |
+
+The Synthesizers' races have no session on dirt, snow or the drag strip (`gt4_rygar_qualify_on`), and their pages name the credits
+as they are paid.
+
+### 4.6 Scene
+
+See section 5.8. In short: labels on draws, an environment state per frame, a light list, and passes at fixed places.
+
+### 4.7 Storage
+
+- One file per memory card, beside it: `rygar.ini` at `hal::CardRoot()`, as Z-tune's `xp.ini` and `modevents.ini`.
+  **GT4's save is never touched**, so a save always works without the mod.
+- It holds: Circuit Experience times, medals and paid rewards, the running championship's rules, and tips already shown.
+- **It is written when GT4 saves.** Credits and prize cars live in GT4's save. If medals were stored at once and the player
+  quit without saving, they would lose the credits for good, or be paid twice. Rewards stay pending until GT4 saves.
+- Ghosts are separate files with their physics rate in them.
+- A damaged file is set aside and reported, never silently replaced.
+
+### 4.8 Replays
+
+The replay header has room at +0xC8 to +0x147. Three port tags use it up to +0xF7, which leaves 80 bytes. Rygar Edition's
+tag holds: magic, version, weather plan version, seed, date, start time, weather frequency, and a check value.
+
+The weather table itself does not fit, so it is **computed again from the seed**. The planner is therefore versioned: a
+change to it gets a new number, and old versions stay in the code.
+
+**A trial's replay** is a licence test's to GT4, which names it by a mode and a small number. Trials have numbers of their own
+there (100 the full lap, 101 on the sectors), so the analyzer, the memory card's pages and Replay Theater say "Sector 1". With
+the edition off the file still shows, by its name, and plays without a fault, but not from the trial's rolling start: the car's
+way is then not quite the one driven.
+
+### 4.9 Data mods for everyone
+
+`mod.ini` gains switches and options. Data only, nothing executes.
+
+```ini
+name = Longer Sundays
+author = Someone
+version = 1.0
+format = 2
+
+[feature:laps]
+name = Longer races
+about = Sunday Cup races run twice their laps
+default = on
+patches = laps.ini        ; the format of patches/*.ini
+
+[feature:events]
+name = Two new cups
+events = events           ; the format of events/*.ini
+
+[option:bonus]
+name = Prize money
+feature = laps
+choices = 100%, 150%, 200%
+default = 100%
+
+[conflicts]
+mods = Shorter Sundays
+```
+
+- Builds on what exists: table patches and mod events, which today live only in their own folders and are left out of mods.
+- `format` is required for the new parts. A mod without it behaves as it does today.
+- Menu patches, native code and scene passes are not offered.
+- The player's choices are kept outside the mod's folder, so an update does not reset them.
+- Built: `src/hal/mod_switches.h` (what a mod.ini says), `src/hal/data_mods.cpp` (the game's side),
+  `launcher/GT4Launcher/ModSwitches.cs` (the launcher's). In a feature's files `{bonus}` is what the player picked. The
+  choices are in `mods_options.ini` beside gt4.ini. The mod above is `docs/sample-mod`; the guide is docs/MODS.md.
+
+## 5. Features
+
+Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
+
+### 5.1 Payouts (S)
+
+- 1st to 3rd x1.5, 4th to 6th nothing, championship bonus x1.5, in the seven halls.
+- **Computed when paid, not written into the race table.** The table's fields are signed 16-bit in units of 100 Cr. Formula GT
+  overflows them at x1.5. The PS2 mod left its bonus alone for that reason; here 3,000,000 Cr. becomes 4,500,000 Cr.
+- Rounded half up to 100 Cr, as in 1.3.3 (500 becomes 800).
+- One function serves the event page, the prize screen and the payment, so they cannot disagree.
+- With the feature on, positions past 3rd pay nothing at any multiplier.
+- **Found in retail.** One function turns a finishing place into credits, `func_004475A8` (race row, place). The event page's script
+  method (`MRaceData__getPrize`), single races (`func_00114498`), championship rounds (`func_00119CB8`) and one more result path
+  (`func_0011C328`) all call it. The championship bonus is read twice: by
+  `MRaceData__getPrizeGC` for the event page, and by `func_00119F28` when the last round ends, which works out what the champion
+  is paid. The second is recompiled code, changed by `src/game/recomp_patches.txt`; both ask `gt4_rygar_bonus`.
+- Range x1.0 to x3.0 in steps of 0.1.
+
+### 5.2 No tyre wear or fuel use in Beginner (S)
+
+- Tyres: the race row's fields 0x6B to 0x73 are how they heat and wear, and the first of them at zero means not at all.
+- Fuel: it is in no row. GT4 sets the same use for every race that is no arcade race (`func_0035E108`, race parameters
+  +0x4C), so that is what has to be zero. Both are cleared where the race sets up its cars
+  (`DynamicsConductor__SetupGlobalStatusPre`), and a replay carries a mark for it.
+- Applies to Spec II's added Beginner cups too, through event identity.
+
+### 5.3 Penalties (M)
+
+- **Contact.** Retail already has the whole mechanism: limits in the race row (seconds 0x88, wall 0x8A, car 0x8B), the timer
+  (`AutomobileSetCrashPenalty`) and the message. Rally events on the disc already use 5 s, 8 and 20, the mod's own values.
+- **Track limits.** Four wheels off, cutting across asphalt, and cones. Uses the triangle under each wheel and a map of legal
+  road per course. Pit lanes are legal.
+- **Four wheels out** is decision 50, and replaces 1.3.3's rule, which forgot everything whenever a wheel left the ground. The
+  author's `WheelRule` and its tests are the reference.
+- **Road maps**, in this order:
+  1. The author's drawn limits, 27 layouts (`game/tracks/*.json`, `road`). Each names its collision mesh by a check value. All 27
+     match the retail disc (measured), so they are used as they are.
+  2. The author's automatic map (`generate-road-maps.py`), made from the disc at first use, for the other layouts it can judge.
+  3. None: only wheels off the paved surface count, as in 1.3.3 on those courses.
+  A map whose check value does not match the loaded mesh is not used, and the log says so.
+- **The reason is new state.** Retail stores only the time left, so the cause is kept beside it, shown with the message, and
+  worked out again in replays by the same rule.
+- Player only. Not under B-Spec, on autopilot or after the finish. They do apply in qualifying, as in 1.3.3 (measured).
+- Rally courses stay out, also in Arcade and the Event Synthesizer, as in 1.3.3.
+- Option: length, 1 to 10 s in steps of 1, default 5.
+- Risk: false positives. Every course needs a clean lap by the game's driver with no penalty.
+
+### 5.4 Disqualification (M)
+
+- Speed lost along the player's direction of travel over 6 game frames, 6 g or more, above 5 m/s. Jumps over 3 m in a frame
+  are ignored. Not in qualifying, under B-Spec or on autopilot.
+- Message for 3 s, player last, normal results. The impact and the limit are shown under the message.
+- The player is put last in ComputeStandings, after GT4's own order.
+- Measured from positions once a game frame, so it does not depend on the physics rate.
+- Option: force, 4 to 12 g in steps of 0.5, default 6.
+
+### 5.5 Qualifying (M)
+
+- **Retail has half of it.** The championship loop already runs a qualifying session (command 20: `RaceFreePractice`, then the
+  grid is reordered). The single event loop has no such command: it falls to `default` and leaves the event.
+- The single event's controller is allocated with 0x24100 bytes, the championship's with 0x24140. The larger size is needed
+  to build a qualifying session in the same block.
+- Best times are cleared before each session. Without a valid lap the player starts last. B-Spec skips it and starts last.
+- A new round, a new event and Retry each ask for qualifying again.
+- Extended Grid: rivals' times and the grid order for up to 64 cars, through `gt4_grid_slot`.
+
+### 5.6 Starts (S standing, L rolling)
+
+**Standing**: 4WD, FF, FR, MR, K-Car, Pickup and Sunday Cup, plus Four Cylinder with a Spec II image. Goes through the
+start arbiter, on top of the existing `gt4_choose_start`.
+
+**Rolling at 30 km/h**: Spider & Roadster, plus Super Wagon and Six Cylinder with a Spec II image. Two files; acceleration
+together 25 m before the line; files merge after the start.
+
+| | Six cars (1.3.3) | Bigger grids (proposed) |
+|---|---|---|
+| Front row | 120 m before the line | Same |
+| Row gap | 16 m, 8 m stagger | Shrinks to a floor so that the last row stays on a usable stretch |
+| Lanes | 2.25 m each side | Narrowed by the course's room, as 1.3.3 does |
+
+At 1.3.3's spacing 64 cars are 32 rows, about 500 m long, with the last row over 600 m before the line. Where even the
+smallest spacing does not fit, the grid starts further back or the race stands, and the event page says so.
+
+- The two files are also how a race of the Synthesizers rolls, and any race the player asks to roll (`TwoFilesFor`); not on dirt
+  or snow, nor on courses that cannot roll. `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds.
+- Autumn Ring Mini reversed and Amalfi reversed keep the special grids of 1.3.3.
+- **Not matched in retail yet**: the pace limiter (0x20DA78, 0x20DC18 in Spec II) and the lap release (0x208988). The port's
+  own rolling start already does part of this (`gt4_roll_distance`, `func_00358608`, `func_00363B10`).
+
+### 5.7 Used car dealer (L)
+
+- All three lots in one list, each lot's cars, colours and prices exactly as GT4 or Z-tune made them.
+- Filters, in two rows of three: country, maker, drivetrain, the least and the most price, and the order: price, power, year,
+  both ways. A new choice that leaves no car for an older one takes that one's place.
+- **The prices are typed** on GT4's own on-screen keyboard, which any page can open (`context.openOSKeyboard`). It is made for
+  words: four characters a key, digits on the third page. `gt4_keyboard_numbers`
+  ([number_keyboard.c](../src/game/runtime/number_keyboard.c)) gives it number keys and a line of help for the one time a page
+  needs a number, and the port's `func_00250FC0` returns the pad's last buttons again, without which that keyboard never
+  heard the pad.
+- The cursor's arrow is on the paint of its car's card, in both columns. A car is there 0.3 s after its card has come in: GT4
+  fades a car in over two seconds, which is made for a page with one.
+- Marks: owned, sold out, best power-to-weight for the price. Pictures in the car's real colour.
+- **Buy Used** on the event page opens it with only cars that may enter, and returns to the event page afterwards.
+- Car pictures: the PS2 mod needed 2,417 prepared pictures. Here the cards show the cars themselves, live in 3D in their own
+  paint, six at a time (settled by a prototype: 2.5 ms of GPU time). The focused one turns.
+- A purchase made for an event goes back to it, in the new car.
+- Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
+- Z-tune's random lots (`random_lots`, 0.9.6): the page shows their cars, with the **RARE** and **TUNED** badges on the cards and
+  in the line at the bottom. A tuned car's card shows its power and torque with the parts, the power as its Parts clipboard
+  has it. A tuned car keeps its price and parts from the card to its own page and the garage.
+- The event page's buttons (Garage from Z-tune, Buy Used from here) become one shared row that both register with.
+
+### 5.8 Weather and night (XL)
+
+**Kept from the mod**: the planner (up to 24 rows a race), season and licence odds, endurance fronts, the Christmas and July
+weeks, the Sunday Cup presets, and the real-time 24-hour clock.
+
+**The road under a wheel.** GT4 has a wet road and snow of its own (Tsukuba Wet, the snow courses): each is a surface, with its tyre
+curves, its noise and its spray, and the AI knows them. So a wet or white place on the road *is* that surface for the wheel that
+stands on it ([func_00369888](../src/game/override/race/unit_00364818/func_00369888.cpp), `rygar_weather_surface`): asphalt becomes the
+wet asphalt, kerbs and paint the wet ones, all of them snow under a cover. Grass and gravel stay what they are. The course's tyre
+noises for them are loaded with the race ([func_00360348](../src/game/override/race/unit_0034E9A0/func_00360348.cpp)).
+
+**Grip.** A factor on top of that surface's own curves, applied in [func_003535B0](../src/game/override/race/unit_0034E9A0/func_003535B0.cpp), right after the tyre curve
+(`func_00351850`). Retail already scales wheel values at this place for its handicap.
+
+| Surface | Factor (R and S: how much rain and snow falls, 0 to 1) |
+|---|---|
+| Wet | 1.10 - 0.18 R: a damp road is better than Tsukuba Wet, a cloudburst worse |
+| Snow | 0.74 - 0.10 S |
+| Ice | 0.50 |
+
+It counts from the start. Braking takes about 1.6 times as long as on a dry road in rain, 1.8 times in a storm, twice on snow.
+(1.3.3's own formulas lose up to 28 % on the *dry* road's curves over minutes; a replay from before keeps them: `way` in the plan.)
+
+**Roofs.** Nothing falls in a tunnel, and its road stays dry. When a race with weather loads, [roofs.h](../src/hal/rygar/roofs.h) makes a map
+of the course from above out of the course as GT4 draws it (its models, placed as its draw programs place them): for each metre,
+how high the topmost thing over it is. Things no more than two metres wide, such as banners and cables, keep no rain off. Where a
+roof ends and the ground under it does too there is a wall (also where the ceiling reaches a few metres past the ground's end:
+`TestTunnelBesideAWall`): nothing is blown in through it, and the strip along it, where a vault is too low to be a roof, is dry as well
+(`TestVault`). A roof counts for the ground from two metres over it, for what is in the air right up to the ceiling (`TestLowCeiling`). One map serves
+everything: each drop and flake asks it for its own place, leaning with the wind at the mouth of a tunnel; so do the ground's
+wetness and whiteness, the surface under the wheels, and the sound at the camera. It takes 50 to 120 ms, 360 on the Nurburgring, once as the race loads.
+
+**Drawing** is new, for the port's renderer:
+
+1. **Labels.** The renderer cannot tell road, scenery, car, sky, effects and HUD apart: a primitive has only GS registers, and
+   the lighting pass guesses where the world ends by counting (`PlanSsLight`). Game code around the course, car and sky
+   drawing must mark its draws. `GsBatch` already sends a marker along the same path. What shines of itself is drawn after the
+   pass, behind the mark: the lamps' flares, and the exhausts' flames (Z-tune's and GT4's), which `func_00452AC8` hands to
+   `gt4_rygar_scene_later` and which light what is behind their car, not through it.
+2. **Environment state** per frame: time, sun and moon, sky colours, fog, rain, snow, wetness, lamps.
+3. **Relighting.** Course light is baked into vertex colours, so a time of day is a tint by label, plus the sky.
+4. **Passes** in the place the screen-space lighting uses ([sslight.h](../src/host/sslight.h)), which has depth, camera and sun per
+   view: wet road and reflections, headlight beams, fog. Precipitation follows, before the HUD.
+5. **Headlights** are spotlights tested against depth, in place of the PS2 light textures and triangle clipping. Automatic
+   at dusk and in heavy weather.
+6. **Trackside lights.** The author's 8,318 lights over 70 layouts (up to 452 on one), lit from 18:30 to 06:00: position, colour,
+   strength, reach, direction and cone. A course that places its floodlights by a template (Beginner Course) has them at each place
+   ([rygar_data.py](../tools/rygar_data.py), `standing`); every lamp is within 2 m of something the course draws. They are read from the mod's data into the scene's light list. The nearest are lit per
+   pixel, sorted into screen tiles, and how many depends on weather quality. One layout, `tt_valencia`, is not on the retail disc.
+7. **Lamp posts.** The author's catalogue of 11 kinds (`game/lamps.json`) says where on the disc each model is, so it is cut from the
+   player's own courses. No layout has any placed yet; the format is supported so that they can be added as data.
+
+**One picture, one light.** With the frame rate uncapped the game's thread can be dozens of pictures ahead of the renderer, a
+frame can end in the middle of a picture, or hold two, and GT4 takes turns with two Z buffers. A picture drawn with anything
+but its own data is a flash of daylight, or is lit through the wrong depths. So:
+
+- A picture's camera, its depth mapping (from the projection, exact) and its lamps are kept under its number until it is drawn.
+- The renderer finds the target and the Z buffer between that picture's own marks (`PlanEnvWorlds`), not from the whole frame.
+- A picture that has begun when a frame ends goes to the next frame whole (`TakeBegun` in [gs.cpp](../src/hal/gs.cpp)).
+- What is sky and what is scenery behind the course (the mountains) is told by the depth GT4 marks it with (race
+  `func_00342470`). GT4 draws that mark in whatever colour the last picture's HUD ended with; it has its own now, as with the
+  time gap's last one, faded to nothing, the mountains were sky for a step (`TestTimeGap`).
+- What is road is told once the course is drawn and before a cone or a car stands on it (mark 4, `envlight::DrawGround`), and only
+  where nothing has come before it since. The drawn road lies some centimetres off the collision mesh, more seen from afar, so a
+  car's lowest part cannot be told from it by its height: a replay's long lens made bumpers and wheels wet road that mirrored the
+  sky, as if the car were see-through (`TestCarOnTheWetRoad`). What the road mirrors under a car is the car's floor (`ThroughCar`).
+- The log says when a picture misses its light, and `get_race_state` counts them (`weather.unlit`): it must stay 0. To look at every
+  picture shown, run with `GT4_REPLAY=1` and press F9: the last 4096 are written, small, as `seq_*.png`.
+
+**What stands before the sky.** A sky of ours can only take the place of GT4's where nothing is drawn over it, and the depths do not
+tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a depth, or half through. So:
+
+- The picture is copied when it is sky alone (mark 5, `gt4_rygar_scene_sky`, before the course is drawn; `KeepSky`). What differs from
+  that copy is scenery, and how much of a pixel it covers follows from by how much. Its own colour is lit, the rest is our sky
+  (`EnvPS`, `TestFarTrees`).
+- The hills of Mid-Field are painted in the photograph of its sky, and nothing marks them. What is low there and far darker than the
+  sky above it is taken for hills (`Hills`, `TestPaintedHills`).
+- A lamp beside the track shines only when something is drawn where it hangs: GT4 leaves masts out by distance and by the part of the
+  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
+
+**Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
+menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
+to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
+its two headlights stay two for as long as they are a pixel apart.
+
+**GT4's own sun** is painted for the hour the course was made at: its disc and rays (scene flag 0x400) and its shine on the road
+(`RacePS2Base::render_reflection`) go with the sun of the mod's clock and with what is before it (`rygar_weather_sun`,
+`TestSunByDay`, `TestNoSunAtNight`, `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+
+**Triple screens.** A side screen's projection is turned (`src/hal/triple.h`): it looks another way than the camera. `gt4_rygar_env_begin`
+takes the way it looks from the projection's w and turns the world, the cars and the depths into it (`TestTripleScreen`).
+
+**What it costs.** The lamps' light and the mist change little from one pixel to the next, so `AirPS` works them out for one pixel
+in four, and `EnvPS` takes them from the ones around it that show the same surface; where none does it works them out itself. The high
+quality does without it. What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
+white keeps `Noise`, which must be the numbers of the grip. A storm at night with 16 cars (Tsukuba, 1720 x 1440, scale 4, a Radeon RX
+7900): 190 pictures a second before, 264 now.
+
+**What the tyres throw up** is GT4's own (`RaceSmoke`), by a table in each course's scene. A course GT4 has neither rain nor snow on
+has blank rows there: its spray was opaque black, blots on the cars, and its snow a rally's brown dust. A race that can have either
+gets a copy of the table with rows of ours, drawn behind the cars as on Tsukuba Wet, and no brighter than the hour and the clouds
+(`gt4_rygar_weather_smoke`, `TestSpray`).
+
+Known traps: GT4 draws the ground without writing depth (the lighting pass redraws it into a copy); triple screen and VR
+have one camera per view; the lighting pass and frame interpolation turn the fast model path off.
+
+**Rain and snow fall in the world.** Each drop has its place in one of five boxes around the camera (8 to 384 m) that repeat
+endlessly, so the camera moves among the drops and none moves with it. A streak lies along the drop's own fall, gravity and wind, however fast
+the camera goes (`TestRainInTheWorld`). They are drawn as quads into a picture of their own, against
+the course's depth, and that is laid over the scene (`DropVS`, `DropPS` in [envlight_hlsl.h](../src/host/envlight_hlsl.h)).
+
+**A shower is seen from outside it.** The renderer has a map of how hard it rains over the whole course, 128 cells square, made from
+the lap's plan whenever that changes (`MakeField`, `RainAt`). A drop is drawn when it rains where the drop is, not where the camera is,
+and the rain between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`), in sheets that stand in the world and drift with the wind. Under a
+roof there is neither rain nor mist in the way (`TestTunnel`). It snows
+all over the lap or nowhere, so snow needs no map.
+
+**What the wet road mirrors** it mirrors along its own slope: the collision mesh's normals, smooth over the triangles that meet, are drawn
+beside the mask's depths (`Slopes`, `SlopeIn`). Taken as level, High Speed Ring's banking had a dark wedge across it
+(`TestBankedMirror`). No puddles stand on a slope. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
+Beside the picture, the scenery is taken to go on as at its edge.
+
+**The hands feel the road.** How loose it is under the wheels (`gt4_rygar_weather_loose`: 0 dry, 1 ice) goes to the controller with
+the car's speed, ABS and slip (`gt4_pad_feel`). A DualSense's brake is softer and firm later, its ABS begins sooner and throbs slower
+on snow; the throttle buzzes sooner but lighter than on a dry road (a strong buzz in the middle of its travel pushed the finger off
+it), and before that it flutters on standing water and crunches on snow. With GT4's
+Vibration on, every pad has a faint hum on water and a roll on snow. A wheel's steering force is up to 35 % lighter. On a dry road
+all of it is as without the mod (`TestDryHands`, `TestWetHands`, `TestSnowyHands`).
+
+**Look and quality are separate settings.** The graphics preset picks the style (PS2-like or modern). Weather quality (Low,
+Medium, High) sets how much is drawn: beam detail, reflection resolution, particle count. Neither changes grip, rain
+intensity or how far one can see. Night brightness is a third setting and changes only the picture.
+
+**Up to 64 cars at night**: every car's lamps glow. Full beams go to the nearest cars, simpler ones to the rest, by quality.
+
+**Where it is unavailable**: the old renderer and the 32-bit build. The whole feature is off there, because a slippery road
+with no visible rain would be unfair. Courses without a profile (dirt and snow) are greyed out in Arcade, with the reason.
+
+**Sound**: rain on the car, wind and thunder are synthesised and follow the weather. Rain is muffled under cover. The wet-tyre
+noise is the disc's own (`func_00360348` chooses the voices).
+
+**Menu backdrops**: the pre-race menu shows the start conditions, the post-race menus the conditions at the finish.
+
+### 5.9 Circuit Experience (XL)
+
+- 49 circuits, 166 sectors and 49 full laps, a provided car for each, driving aids off.
+- 25 circuits open, 24 locked "in calibration". All 49 courses are on the retail disc (measured).
+- Bronze, silver and gold; hidden platinum on full laps. Limits: platinum +0.5%, gold +1.5%, silver +4.5%, bronze +10.5% of
+  the reference time.
+- Bronze in every sector opens the full lap. Licences None, B, A, IB, IA open the groups.
+- Credits once per medal level; a prize car for a circuit's first platinum, dealt by the prize randomizer if it is on.
+- Conditions are fixed: dry, day, no wear, none of the four sliders, whatever else is set.
+- **Built on GT4's licence flow**, as in 1.3.3: a sector is run as a B licence test with its own start and finish, a full lap as an
+  S licence test. The countdown, timing, ghost, medals and result screen are then GT4's own.
+- Records go in module storage. Looking up a race's record already has a hook for this
+  ([func_00430D20](../src/game/override/race/unit_004271E8/func_00430D20.cpp), used by mod events).
+- **Medal times are provisional** until checked: they were driven on Spec II's physics. Physics other than 360 Hz need a check too.
+
+Replacement cars, approved by the author:
+
+| Circuit | 1.3.3 | Here | State |
+|---|---|---|---|
+| Seoul | `tascani_ccs_03` | `tiburon_gt_v6_01` (Hyundai Tiburon GT V6) | Timed: needs a new reference lap |
+| Le Mans | `gt_one_race_99` | `gt_one_race_exxon_99` | Locked |
+| Le Mans, old | `_905b_evo1_92` | `_905b_evo1_exxon_92` | Locked |
+
+With a Spec II image Z-tune may add the original cars. The provided car stays the same for everybody, so times compare.
+
+### 5.10 Not carried over
+
+| Part of 1.3.3 | Why |
+|---|---|
+| Spec II base, own save id | The base is the player's retail disc |
+| Event garage filter | Z-tune has it (`event_garage`). Without Z-tune: proposed to move it to a shared feature |
+| Module loader, decompressor, split memory region | PS2 memory limits |
+| Framebuffer padding | A PS2 display fault |
+| GS and VU drawing code | Replaced by the scene interface |
+
+## 6. Screens
+
+### 6.1 Launcher
+
+The Mods tab gets a "Built in" card above the installed mods:
+
+```
+MODS
++----------------------------------------------------------+
+| Rygar Edition 1.3.3                 built in       [OFF] |
+| Time and weather, qualifying, used car dealer, circuits  |
+| by Rygar Nelson                              [ Options ] |
++----------------------------------------------------------+
+Installed mods
+  Loud Jukebox   1.2                                 [ON ]
+```
+
+Options opens the page. A data mod with switches opens the same page with its own contents.
+
+```
+RYGAR EDITION                                       [ON ]
+Preset  [ Full edition v ]        Full / Rules only / Custom
+
+TIME AND WEATHER                           restart needed
+  Dynamic time and weather                           [x]
+     How often         -----o----   normal
+     Quality           [ Medium v ]
+     Night brightness  -----o----   realistic
+
+RACE WEEKEND
+  Qualifying                                         [x]
+  Cup start types                                    [x]
+     Overridden: Start type is set to Standing
+     Super Wagon and Six Cylinder need a Spec II image
+
+RULES
+  Penalties                                          [x]
+     Length            ----o-----   5 s
+  Disqualification                                   [x]
+     Impact            ---o------   6 g
+
+ECONOMY
+  Higher payouts                                     [x]
+     Multiplier        --o-------   x1.5
+  No wear in Beginner events                         [x]
+
+GT MODE
+  Unified used car dealer                            [x]
+  Circuit Experience                                 [x]
+
+[ Reset tips ]   [ Restore defaults ]
+```
+
+- Turning any switch or slider off its default sets the preset to Custom.
+- A feature whose need is off is greyed out, with the reason in one line.
+- After a session, "Not applied" replaces the switch's line where a patch failed, with the reason and the other mod's name
+  if there is one. The game writes this status when it exits or loads the menus, so it is never earlier than that.
+
+### 6.2 In-game settings
+
+A "Rygar Edition" page under Options > ReGPU, from the same schema. Rows that need a restart say so. During a championship,
+race rules carry the line "Applies from your next championship". Menus and drawing settings are never held back.
+
+### 6.3 Event page
+
+```
+SPIDER & ROADSTER                    Race 1 of 3
+...                                       2 laps
+Prizes   (after the multiplier)
+
+[Q] [ROLLING] [5s] [6g] [RAIN]
+ Qualifying session before the race
+
+[Cancel] [Garage] [Buy Used] [OK]
+```
+
+- Icons, in fixed order: qualifying, start, penalties, disqualification, weather. A rule that is off has no icon.
+- The icons can be focused; the focused one's text is the native tooltip.
+- Widescreen and 4:3 are both checked, with four buttons in the row.
+
+### 6.4 Pre-race menu
+
+```
+First visit              After qualifying
+> Qualifying             > Race   P2, 1:32.418
+  B-Spec                   B-Spec
+  Settings                 Settings
+  Exit                     Exit
+
+```
+
+```
+Beginner Course                19:00 [moon] [dry road] >> [rain ?]
+Sunday Cup                               Best A-spec Points : 000
+```
+
+- Tooltip on Qualifying: leaving without a time means starting last. On B-Spec: starts last, without qualifying.
+- The forecast is read from the plan this race will use, and stays the same after Retry.
+- The weather is on the course's own line: the course on the left, at the right the hour, the sky and the road in icons. Then two
+  arrows and what is to come: rain or snow, with a question mark where it may stay away; a cloud with one where it may stop. Nothing
+  there: nothing else is to come. Never minutes or percentages. A race without weather has GT4's own line.
+
+### 6.5 In the race
+
+```
+     PENALTY  5                 DISQUALIFIED!
+    Track limits             Impact 7.8 g, limit 6 g
+```
+
+Reasons: Track limits, Contact, Wall, Cone. Nothing about weather is added to the HUD.
+
+### 6.6 Used car dealer
+
+```
+Country [All]  Maker [All]  Drive [All]  Sort [Price ^]
++------------------------+------------------------+
+| (car)            BEST  | (car)            OWNED |
+| CIVIC SiR  '93         | MR2 GT-S  '97          |
+| 6,200 Cr   78,000 km   | 7,900 Cr   61,000 km   |
++------------------------+------------------------+
+| (car)                  | (car)         SOLD OUT |
++------------------------+------------------------+
+```
+
+- From an event, a line above the list names it: "For Sunday Cup". That filter cannot be removed, only left.
+- An empty list says why and puts the cursor on the filters.
+- Filters and position survive a car's own page and reset on leaving the dealer.
+
+### 6.7 Circuit Experience
+
+```
+NO LICENCE                                        3/4
+ [map] Autumn Mini   [map] Cape Ring ...
+   gold                silver
+
+INTERNATIONAL B                          licence needed
+ [dim]               [dim]   In calibration
+```
+
+Results:
+
+```
+SECTOR 2                       0:18.905
+SILVER                    best 0:18.905
+Gold in                         -0.166
+
+  Retry   > Next   Replay   Exit
+```
+
+- Exit, from the result or the pause, leads past what was won: the page with the new cup and its credits counted into the player's
+  money (`RygarPrizeRoot`; a first platinum lap has it too, "Full lap: platinum cup", though it pays nothing), then the car of a
+  first platinum lap, then the trial's menu (Start, Next, Exit). Without a new cup it is that menu at once.
+- Next appears only if there is a next trial that is open.
+- The gap line names the next medal, up to gold. Platinum is never announced: it is hidden, as in 1.3.3.
+- Instant restart: hold the button for about half a second (proposed), with a ring filling up. It must not clash with any
+  existing control on pad, wheel or keyboard, and can be rebound.
+
+### 6.8 Tips
+
+One short message the first time each feature appears: first event with qualifying, first penalty (shown afterwards, in the
+menu), first night race (names the brightness setting), the dealer, Circuit Experience. Only in menus, never on track.
+"Reset tips" shows them again.
+
+### 6.9 Artwork and text
+
+- One icon set for the event page, launcher and in-game settings. It is drawn first and approved as a set.
+- Works at 4:3 on a small screen: shape carries the meaning, colour only supports it.
+- All texts sit in one table with a language column from the start. English is filled in; the mod's Italian, French, German
+  and Spanish texts can follow without code changes.
+
+## 7. Order of work
+
+One release. All steps are built; the setting `rygar` was off until the last one.
+
+| Step | Work | Finished when |
+|---|---|---|
+| 0 | Icon set draft; screenshots of 1.3.3's screens; the mod's data converted into this repository | Approved by the author |
+| 1 | Registry and settings schema, Z-tune on top | Every existing test passes, and Z-tune's output files are identical byte for byte |
+| 2 | Event identity, arbiters, storage, status | Unit tests cover every event on the disc and in the Spec II image |
+| 3 | Payouts, Beginner wear, contact penalties, standing starts | A career race pays, penalises and starts by the rules; all off equals no module |
+| 4a | Qualifying, disqualification, track limits with the author's drawn maps | A championship of several rounds works end to end with 6, 16 and 64 cars |
+| 4b | Scene groundwork: labels, environment state, light list | Labelled draws are correct on every course; no change to the picture |
+| 5 | Rolling starts | No contact before the line on any allowed course, with 6, 16 and 64 cars |
+| 6 | Used car dealer, event page row, Buy Used | Bought from the map and from an event, with Z-tune on and off |
+| 7 | Circuit Experience | The 25 circuits can be finished from first entry to platinum car; times checked by the author |
+| 8a | Time of day, sky, headlights, trackside lights | Six cars at night hold the frame rate on every paved course |
+| 8b | Rain, wet road, grip, sound | A replay of a wet race matches the race |
+| 8c | Snow, fog, storms, menu backdrops, Arcade choices | All plans of 1.3.3 run |
+| 9 | Data mods with switches, launcher pages, tips, [MODS.md](MODS.md) | A sample mod is installed, configured and removed by the launcher |
+| 10 | Release checklist | Section 9 |
+
+4a and 4b can go on side by side. 4b starts early because weather carries the most risk and sets the release date.
+
+**Early test for 64 cars at night.** Before 8a is built in full, a prototype draws 64 cars' beams on a heavy course. If it
+is too slow, beam levels are redesigned then, not at the end.
+
+## 8. Tests
+
+- **Regression** ([tests/regression](../tests/regression/README.md)): each feature adds a journey, played with the pad, on original GT4, Z-tune,
+  and Z-tune with a Spec II image, each with a new and an existing save.
+- **Everything off changes nothing**: scripts, tables and a recorded race are compared with and without the module.
+- **Races**: [the automation server](AUTOMATED-TESTING.md) places cars, forces contact and steps frames. Used for penalties, impacts, starts and grip.
+- **Physics rates**: 60 and 360 Hz give the same penalties and disqualifications.
+- **Replays**: car positions at the finish match the race, including after the weather frequency setting is changed.
+- **Storage**: quit without saving, full garage, damaged file, module turned off and on again. No reward is lost or paid twice.
+- **Pictures**: day, dusk, night, rain and snow on a fixed set of courses, in each preset, single and triple screen.
+- **Limits**: a clean lap by the game's driver on every paved course gives no penalty.
+
+## 9. Release checklist
+
+Without a beta, this list replaces outside testing. All of it has to be true. Ticked: seen by an automated test on Linux, on
+2026-12-21 and 22 ([tests/rygar](../tests/rygar/README.md)).
+
+- [x] Every automated test passes on Linux
+- [ ] and on Windows
+- [ ] The author has played a full Beginner championship, an endurance race, and all 25 Circuit Experience circuits
+- [ ] A pad, a wheel, VR and triple screen have each been used for a night race in the rain
+- [ ] No unfair penalty in ten races on different courses, judged by a person
+- [ ] Unlit corners are drivable at the default brightness
+- [ ] The heaviest scene (64 cars, night, rain) holds the frame rate on the agreed PC at Medium
+- [x] Turning everything off returns a normal game with the same save
+- [x] An existing career, and one in the middle of a championship, continue correctly
+- [x] Every icon and sound has a recorded source (appendix B)
+- [x] README, MODS.md and the launcher's texts describe what is shipped
+
+## 10. Open points
+
+### 10.1 For the author
+
+1. **Rules in mod events and the Synthesizers** (table in 4.5). Mod events: as proposed, confirmed. The Synthesizers have every rule
+   of the mod, as the author asked after playing them.
+2. **Drawn limits for more layouts.** 27 of the raced layouts have them. The rest use the automatic map, or none.
+
+### 10.2 For the maintainer
+
+1. Z-tune's tables moving behind the registry (step 1).
+2. The reference PC for the frame-rate goal.
+3. Whether the event garage filter becomes a shared feature.
+4. The launcher status file, and the "Built in" card in the Mods tab.
+
+### 10.3 Technical
+
+- Retail counterparts still to find: pace limiter, lap release, smoke emission.
+- Whether contact strength per tick means the same at 360 Hz as at 60 Hz.
+- Whether GT4's licence flow takes a sector on every course and a ghost at 360 Hz. A small prototype opens step 7.
+- Results screens and championship tables with more than six cars.
+
+### 10.4 Main risks
+
+| Risk | Answer |
+|---|---|
+| Weather delays the whole release | Groundwork starts at step 4b; steps are merged as they finish |
+| 64 cars at night are too slow | Prototype before 8a |
+| Z-tune and Rygar Edition edit the same menus | One registry with a fixed order; both combinations tested; failures reported |
+| Unfair penalties | The author's drawn limits (5.3), automatic clean laps, playing |
+| Menus rebuilt from memory differ from 1.3.3 | The author supplies screenshots and approves each screen |
+| No beta | Section 9 |
+
+## Appendix A. Where the PS2 mod hooks, and where that is in retail
+
+Measured with `tools/elf_diff.py`: retail's unpacked core against Spec II 1.10's executable, both from the user's own images. The
+similarity is of whole functions. A low value means the function was changed in between, so the exact place must be read
+before anything is built on it.
+
+| Spec II | Purpose | Retail | Similarity |
+|---|---|---|---|
+| 0x10FE78 | Single event menu | `func_001141C8` | 1.00 |
+| 0x10FF00 | Prepare an attempt | `func_00114250` | 0.92 |
+| 0x113700 | Championship menu | `func_00119890` | 1.00 |
+| 0x118C30 | Quick race object | `func_00127E60` | 0.81 |
+| 0x280680 | Qualifying controller | `RaceFreePractice__structor_0` | 1.00 |
+| 0x282380 | Race controller | `RaceGTmode__structor_0` | 1.00 |
+| 0x283228 | Clear lap records | `func_003BB858` | 1.00 |
+| 0x222608 | Best lap | `func_0035E3F0` | 1.00 |
+| 0x2869B0 | Move a car in the grid | `RaceOrganization__movePosition` | 0.67 |
+| 0x20F230 | Course set-up | `func_0034C7E0` | 0.86 |
+| 0x2269F0 on | Place a car | `func_00363B10` | 0.56 |
+| 0x21BC04 | Rolling release | `func_00358608` | 0.48 |
+| Prize (row fields) | Prize for a place | `func_004475A8`, `MRaceData__getPrize`, `MRaceData__getPrizeGC` | read, not compared |
+| 0x2D6920 | Rival's line choice | `func_00463C28` | 1.00 |
+| 0x2D7560 | Rival's target | `func_00464868` | 0.26 |
+| 0x2D7740 | Rival's line | `func_004649F0` | 1.00 |
+| 0x2D7E80 | Rival's frame | `func_00465078` | 0.62 |
+| 0x2232E8, 0x223300, 0x223308 | Penalty start, read, tick | `AutomobileSetCrashPenalty`, `AutomobileGetCrashPenalty`, `func_0035FC68` | 1.00 |
+| 0x2233D0 | Contact penalty | `DynamicsConductor__issueCrashEvent` | 0.45 |
+| 0x213188 | Cones | `func_00350530` | 0.62 |
+| 0x208008 | Accepted surface | `func_003F4EA0` | 1.00 |
+| 0x22A1D0 | Order of the cars | `DynamicsConductor__ComputeStandings` | 0.81 |
+| 0x1C2FEC | Penalty message | `RaceDisplay__update_automobile_message` | 1.00 |
+| 0x2048B0 | Finish a car | `func_00343D78` | 0.61 |
+| 0x221C60 | Race event | `func_0035DF80` | 1.00 |
+| 0x2144E8 | Tyre curve | `func_00351850` | 1.00 |
+| 0x223B00 | Surface sounds | `func_00360348` | 1.00 |
+| 0x1FAA20 | Course loaded | `func_003E4DD0` | 1.00 |
+| 0x2F1460 | Day or night model | `func_004513B8` | 1.00 |
+| 0x29D210 | Draw the course | `CourseData__render_course_2` | 1.00 |
+| 0x1EE370 | Draw the scene | `RacePS2Base__render_reflection` | 1.00 |
+| 0x30DEE0 | Race record | `func_00430D20` | 1.00 |
+| 0x306C58 | Race label | `SPEC_DATABASE__RaceSpec__getRaceLabel` | 1.00 |
+| 0x20DA78, 0x20DC18 | Pace limiter | not found | |
+| 0x208988 | Lap release | not found | |
+| 0x1FC6C0 | Smoke emission | not found | |
+
+Data, compared file by file:
+
+| | Result |
+|---|---|
+| Course files | 100 of 110 identical. 9 more have the same collision mesh. `nurburgring` differs, so its maps are made anew |
+| Race table | Same row of 151 bytes, same columns |
+| Race labels | 709 retail, 725 Spec II, 535 in common |
+| Not on the retail disc | `am_fourcyl`, `am_sixcyl`, `am_wagon` and others, which Z-tune adds from a Spec II image |
+| Rounds | Sunday Cup and the FF, FR, MR and 4WD cups have 5 on retail, 3 in Spec II |
+
+## Appendix B. What is reused
+
+| From the mod (v1.3.3) | Use |
+|---|---|
+| `rygar_weather_plan.c`, `rygar_weather.c`, `rygar_weather_catalog.h` | Adapt: planner, odds, calendar |
+| `rygar_grip.c` | Adapt: formulas |
+| `rygar_dq.c`, `rygar_qualify.c`, rules in `rygar_hook.c` | Adapt: behaviour and constants, on retail functions |
+| `rygar_circuit*.c`, `game/circuit-experience*.json` | Adapt: data, medals, flow table |
+| `generate-road-maps.py`, `prepare-weather-courses.py` | Adapt: run on the player's disc at first use |
+| Tests in `native/tests` | Use as descriptions of the expected behaviour |
+
+| From the mod (after v1.3.3) | Use |
+|---|---|
+| `game/tracks/*.json`: `road` (27), `lights` (70) | Convert to this repository's data files |
+| `game/lamps.json` | Copy: names, places and colours. The models come from the player's disc |
+| `scripts/track_studio/rules.py`, `WheelRule` | Adapt: the four-wheel rule |
+
+| Not used, or only looked at | |
+|---|---|
+| `rygar_night.c`, `rygar_wet.c`, `rygar_weather_render.c`, `storm/` | Reference for the look only |
+| `rygar_module_loader.c`, `rygar_inflate.c`, `rygar_split_fep.c`, `rygar_framebuffer.S`, `rygar_rolling.S` | Not used |
+| `rygar_game.h` | Not used: Spec II addresses, and names from GT4Hooks |
+| `mod/gt4-custom-campaign/` | **Not read, not used**: derived from OpenAdhoc |
+
+What each finished file here comes from:
+
+| File | Origin |
+|---|---|
+| `src/game/include/rygar_weather.h` | Planner, odds and grip adapted from `rygar_weather_plan.c`, `rygar_weather_render.c`, `rygar_grip.c`. Compared over 420,000 plans: identical |
+| `src/game/runtime/rygar_weather.c`, `rygar_scene.c` | Written for this port, on retail GT4's functions |
+| `src/hal/rygar/weather_data.h` | The hour and length of each event, from `rygar_weather_catalog.h` |
+| `src/hal/rygar/road_data.h`, `light_data.h` | `game/tracks/*.json` and `game/lamps.json`, the author's drawings, converted by `tools/rygar_data.py` |
+| `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
+| `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |
+| `src/hal/rygar/dealer*`, `event_page*` | Written for this port, on the disc's own pages and scripts; what they do is the author's own design (`docs/usato.md` and screenshots of 1.3.3) |
+| `src/hal/rygar/circuit_data.h` | `game/circuit-experience*.json`, converted by `tools/rygar_circuit.py`: circuits, sectors, medal times, cars, prizes |
+| `src/hal/rygar/circuit*` (the rest), `src/game/runtime/rygar_circuit.c` | Written for this port on GT4's licence pages, records and ghost. The gates, the cup and the medals are made from the disc's own models while the game runs |
+| `src/hal/rygar/tips.*`, `src/hal/mod_switches.h`, `src/hal/data_mods.cpp` | Written for this port |
+| `assets/rygar/*.png`, `src/hal/rygar/icons.h` | Drawn by `tools/rygar_icons.py`, written for this port |
+
+Before a file is adapted, its origin is checked line by line for anything from GT4Hooks or Spec II, and noted here.

@@ -10,6 +10,7 @@
    exactly. Network races and the solitary step keep n = 1, and playback runs at the rate the
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
+#include "rygar.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -417,6 +418,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             for (i = first; i < n; i++)
                 func_0035A678(func_0034C190(self, i));
             if (!solitary) {
+                gt4_rygar_frame(self); /* port */
                 func_00366588(self);
                 vcall(self, 0x70);
             }
@@ -548,6 +550,7 @@ static const char replay_cars_magic[8] = {'G', 'T', '4', 'P', 'C', 'V', 'C', 0};
 static const char replay_rate_magic[8] = {'G', 'T', '4', 'P', 'C', 'H', 'Z', 0};
 
 extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
+    gt4_rygar_replay_load(replay);
     const ReplayRateTag *t = (const ReplayRateTag *)(replay + 0xC8);
     int div = 1;
     int same = 1;
@@ -583,6 +586,7 @@ extern "C" void gt4port_cars_begin(unsigned mode) throw() {
 }
 
 extern "C" void gt4port_replay_rate_save(char *replay) throw() {
+    gt4_rygar_replay_save(replay);
     if (gt4_vspec_cars() && !race_has_disc_cars) {
         ReplayCarsTag *c = (ReplayCarsTag *)(replay + 0xE8);
         for (int i = 0; i < 8; i++)

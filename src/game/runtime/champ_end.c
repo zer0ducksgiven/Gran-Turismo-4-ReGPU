@@ -1,19 +1,22 @@
 /* GT4 port: the end of a championship's last round, in C in place of the recompiled code (as func_00119CB8 for the
    others) so that co-op can share it: the round's credits as an event's, and the championship is won by both when
-   either player has most points (func_003EF298, func_003EF2D8). */
-#include "types.h"
-struct Cfg { char pad[0x5B6]; u8 b5B6; };
-struct C0 { char pad[0x18]; Cfg *p18; };
-struct B8 { C0 *p0; };
-struct A60 { char pad[8]; B8 *p8; };
-struct Row { char pad[0x2C]; short f2C; };
-struct S1 { char pad[0x60]; A60 *p60; char pad64[0xC]; Row *p70; };
-struct Arg1 { char pad[0x6C]; S1 *p6C; };
-struct Arg1b { char pad[0xCC8]; s32 fCC8; };
-struct Arg0 { char pad[0x4A4]; s32 f4A4, f4A8, f4AC; }; /* the round's prize, the championship's, the place in it */
-struct Rec { char pad[0x48]; s64 f48; };
+   either player has most points (func_003EF298, func_003EF2D8). Here and not among the overrides: the decomp has no source
+   for it, and an override of a function it does not have is not built. */
+typedef unsigned char u8;
+typedef int s32;
+typedef unsigned int u32;
+typedef long long s64;
+typedef struct Cfg { char pad[0x5B6]; u8 b5B6; } Cfg;
+typedef struct C0 { char pad[0x18]; Cfg *p18; } C0;
+typedef struct B8 { C0 *p0; } B8;
+typedef struct A60 { char pad[8]; B8 *p8; } A60;
+typedef struct Row { char pad[0x2C]; short f2C; } Row;
+typedef struct S1 { char pad[0x60]; A60 *p60; char pad64[0xC]; Row *p70; } S1;
+typedef struct Arg1 { char pad[0x6C]; S1 *p6C; } Arg1;
+typedef struct Arg1b { char pad[0xCC8]; s32 fCC8; } Arg1b;
+typedef struct Arg0 { char pad[0x4A4]; s32 f4A4, f4A8, f4AC; } Arg0; /* the round's prize, the championship's, the place in it */
+typedef struct Rec { char pad[0x48]; s64 f48; } Rec;
 extern char *D_00622F4C;
-extern "C" {
 s32 func_00110570(S1 *, s32);
 void func_0011A168(Arg0 *, s32, Arg1 *);
 s32 func_0035E3F0(Cfg *);
@@ -32,8 +35,8 @@ void func_0043AFF0(void *, u32);
 s32 SPEC_DATABASE__RaceSpec__getRaceLabel(void *);
 s32 func_004475A8(void *, u32);
 int gt4_coop_friend_won(int place);
-}
-extern "C" void func_00119F28(Arg0 *screen, s32 info, Arg1 *session) {
+int gt4_rygar_bonus(const char *race, int credits); /* src/hal/rygar/rygar.cpp */
+void func_00119F28(Arg0 *screen, s32 info, Arg1 *session) {
     const s32 mode = ((Arg1b *)session)->fCC8;
     S1 *state = session->p6C;
     const s32 name = SPEC_DATABASE__RaceSpec__getRaceLabel(state->p70);
@@ -59,7 +62,7 @@ extern "C" void func_00119F28(Arg0 *screen, s32 info, Arg1 *session) {
     time = func_0035E3F0(state->p60->p8->p0->p18);
     if (func_003EF298(info) != 0) {
         what = 0;
-        grand = state->p70->f2C * 100;
+        grand = gt4_rygar_bonus((const char *)name, state->p70->f2C * 100);
         func_00430A58(series, 2, 0);
     }
     ((Rec *)result)->f48 += amount + grand;

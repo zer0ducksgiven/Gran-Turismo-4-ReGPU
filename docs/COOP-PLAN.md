@@ -349,3 +349,16 @@ needs the same everywhere is settled by the copies themselves:
   owner's copy, so this is for the looks and sound.
 
 The Championship Builder's maker and power limits are in no row (GT4 has no place for them): a guest is not held to them.
+
+## Rygar Edition in a session (co-op protocol 11)
+
+As with Z-tune, each player has it on or off, and the copies settle what a shared race has:
+
+- **Weather**: a race's weather is worked out from a few numbers (RygarWeatherSeed), so the starter's go out with the agreed
+  round and every copy has the same sky, water and grip. Only when the feature is on for everybody in the race (and none has
+  the old renderer, which cannot show it): else the race is dry. The clock runs from each player's own first crossing of the line.
+- **Penalties** and **no wear in beginners' races**: when they are on for everybody; a penalty lasts as long as the starter's.
+  Each copy judges its own player.
+- **Qualifying, the cups' starts and disqualification** are not in a shared race. An event opened while others are in the
+  session has no qualifying at all, so that nobody waits it out.
+- Payouts, the dealer and the Circuit Experience are each player's own.
