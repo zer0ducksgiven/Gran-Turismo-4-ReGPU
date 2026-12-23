@@ -4,8 +4,14 @@
 // start.js and controls.js. The design is written down in docs/DESIGN-LANGUAGE.md.
 
 const TILES = [
-  ["home", "Play", "Your garage, your car and your career, and the start of the game"], ["controls", "Controls", "Your controller, wheel or keyboard"], ["saves", "Saves", "Memory cards, backups and cheats"],
-  ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content, the randomizer and Rygar Edition"], ["mods", "Mods", "The mods you install"], ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"], ["update", "Update", ""], ["exit", "Exit", "Close the launcher"],
+  ["home", "Play", "Your garage, your car and your career, and the start of the game"],
+  ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content, the randomizer and Rygar Edition"],
+  ["mods", "Mods", "The mods you install"],
+  ["saves", "Saves", "Memory cards, backups and cheats"],
+  ["controls", "Controls", "Your controller, wheel or keyboard"],
+  ["options", "Options", "The experience, graphics, sound, race rules, your disc and this launcher"],
+  ["update", "Update", ""],
+  ["exit", "Exit", "Close the launcher"],
 ]
 const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
 const BARE = ["options/graphics", "controls"] // a few choices on the page itself, and all the rest after its "Advanced…"

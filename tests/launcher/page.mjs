@@ -80,7 +80,7 @@ try {
   const focus = `(document.activeElement.dataset.go || document.activeElement.id || document.activeElement.textContent)`
   same(await js(`return [place, ${$("title")}.textContent, ${$("g-days")}.textContent, ${$("g-cars")}.textContent, ${$("g-car")}.firstChild.data, ${$("g-xp")}.textContent, ${$("g-after")}.firstChild.data]`),
     ["home", "Rygar's Garage", "28", "5", "Honda CIVIC SiR-II (EG) '91", "Z-Tune", "Continue from day 28"], "the garage")
-  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "controls", "saves", "ztune", "mods", "options", "update off", "exit"], "the bar, with no update")
+  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "ztune", "mods", "saves", "controls", "options", "update off", "exit"], "the bar, with no update")
   await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true }; await checkUpdates(true); shellRender()`); await wait(100)
   same(await js(`const t = document.querySelector('#bar [data-go=update]'); return ["why" in t.dataset, !!t.querySelector(".badge")]`), [false, true], "an update")
   same(await js(`return [...document.querySelectorAll("#bar canvas[data-src]")].filter((c) => c.drawn).length`), 8, "a picture on every tile")
