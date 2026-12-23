@@ -105,7 +105,7 @@ once; any round can change its own laps or start type.
   next as the cursor moves (GT4's grey flag before). The photos are ours, taken in the game (`assets/courses`, one PNG a
   course, 640x438: bigger ones crashed the menus). `src/hal/course_photos.cpp` makes them into the game's pictures at
   the start and serves them as `piece/course_photo/<course>.img`; reversed and 24 hours' courses use the forward one's,
-  and a course without one keeps what is up. `tools/course_photos.py` makes the PNGs from screenshots.
+  and a course without one keeps what is up. The map top left is the disc's own (piece/crs_map). `tools/course_photos.py` makes the PNGs from screenshots.
 
 Not done yet: per-round laps and start overrides, the rival tuning option, the season's prize car, names of your own for
 saved seasons, tyre rules, our own rules (maker, power, body, Lemons) checked when you change car between rounds, and a
