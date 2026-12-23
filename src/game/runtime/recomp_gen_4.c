@@ -14389,14 +14389,15 @@ L_00415CD8:;
 }
 
 /* SingleHandedHandleSolver__virtual_01 (0x00415D38) */
-int gr_00415D38_776(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3) __asm__("_SingleHandedHandleSolver__virtual_01");
-int gr_00415D38_776(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int t3)
+int gr_00415D38_776(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3) __asm__("_SingleHandedHandleSolver__virtual_01");
+int gr_00415D38_776(int a0, int a1, int a2, int a3, int f12_in, int f13_in, int t0, int t1, int t2, int t3)
 {
     int at = 0, v0 = 0, v1 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0, t8 = 0, t9 = 0, k0 = 0, k1 = 0, gp = 0, sp = 0, fp = 0, ra = 0, hi = 0, lo = 0, hi1 = 0, lo1 = 0, fcc = 0;
     float acc = 0;
     if (gt4_recomp_tracing) gt4_recomp_enter("SingleHandedHandleSolver__virtual_01");
     int f0 = 0, f1 = 0, f2 = 0, f12 = 0, f13 = 0, f20 = 0;
     char fr[96] __attribute__((aligned(16)));
+    f12 = f12_in; f13 = f13_in; /* the wheel angle and how far the shift is: 0 kept the hand on the wheel */
 L_00415D38:;
     f0 = 0;
     sp = (int)fr;
