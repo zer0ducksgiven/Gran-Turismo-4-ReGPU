@@ -178,7 +178,7 @@ const std::vector<Page>& Pages()
           {
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
-                { { "Original", 0, "original" }, { "Console", 1, "console" }, { "Sweep", 2, "sweep" }, { "Heritage", 3, "heritage" } } },
+                { { "Original", 0, "original" }, { "Open arc", 1, "arc" }, { "Sweep", 2, "sweep" }, { "Heritage", 3, "heritage" }, { "Gear ring", 4, "ring" } } },
               { "Throttle trigger", "How R2's travel becomes throttle. Gentle gives finer control at first.", "trigger_response_right",
                 [] { return double(S().triggerResponse[1]); }, [](double v) { S().triggerResponse[1] = float(v); }, kTriggerFeel },
               { "Brake trigger", "How L2's travel becomes braking. Gentle gives finer control at first.", "trigger_response_left",

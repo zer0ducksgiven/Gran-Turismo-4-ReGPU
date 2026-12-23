@@ -53,7 +53,7 @@ ui_upscale = off
 # with ui_upscale on: the game's text from this font (TeX Gyre Adventor comes with the port; an installed
 # family, or a .ttf/.otf file); empty: the PS2's lettering, upscaled
 ui_font = TeX Gyre Adventor
-# the chase view's revs, gear and speed: original (GT4's digital readout), console, sweep or heritage (analogue gauges)
+# the chase view's revs, gear and speed: original (GT4's digital readout), arc, sweep, heritage or ring
 race_gauge = original
 # Extended Grid: the cars in every race (6 is GT4's own), and how many times their laps GT Mode events and
 # championships run, to the nearest lap (1 to 10; 1 is GT4's own)

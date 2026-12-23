@@ -1,4 +1,4 @@
-// dial_art.h: the analogue gauges' pictures. Everything is in the HUD's units (640 x 480), from the dial's centre.
+// dial_art.h: the race gauges' pictures. Everything is in the HUD's units (640 x 480), from the dial's centre.
 #include "hal/game_abi.h"
 #include "hal/dial_art.h"
 #include "hal/backfire.h"
@@ -185,11 +185,13 @@ struct Canvas
     }
 };
 
-// ---- the three gauges (dial_hud.c has the same centres, regions and angles). Each follows something real:
-// Console the bumper view's own dials, Sweep the bar tachometer of a late 90s digital dash, Heritage a mechanical clock
-constexpr Col kRed = Hex(0xb8201c), kInk = Hex(0x0f1012), kLilac = Hex(0xc9c0d2), kAmber = Hex(0xf2a13a), kCream = Hex(0xe9e1cb);
+// ---- the four gauges (dial_hud.c has the same centres, regions and angles): Open arc is the race display's own fuel
+// blocks bent round, Sweep the bar tachometer of a late 90s digital dash, Heritage a mechanical clock, Gear ring the
+// gear with a line round it for the revs
+constexpr Col kRed = Hex(0xb8201c), kInk = Hex(0x0f1012), kLilac = Hex(0xd0cee0), kBlue = Hex(0xa6b8ec), kDark = Hex(0x161619), kHot = Hex(0xe0281f), kAmber = Hex(0xf2a13a), kCream = Hex(0xe9e1cb);
 struct Style { float x0, y0, x1, y1, a0, sweep; int segs; };
-constexpr Style kStyles[3] = { { -122, -62, 62, 62, 152, 236, 0 }, { -86, -86, 86, 8, 183, 174, 48 }, { -90, -64, 64, 64, 140, 260, 0 } };
+constexpr Style kStyles[4] = { { -56, -56, 56, 50, 150, 240, 40 }, { -86, -86, 86, 8, 183, 174, 48 }, { -90, -64, 64, 64, 140, 260, 0 }, { -74, -38, 38, 38, 135, 270, 999 } };
+constexpr const char* kNames[4] = { "Open arc", "Sweep", "Heritage", "Gear ring" };
 constexpr int kMax[9] = { 4, 5, 6, 7, 8, 9, 10, 12, 18 };
 
 V2 At(float r, float deg) { return { r * std::cos(deg * kPi / 180), r * std::sin(deg * kPi / 180) }; }
@@ -301,10 +303,34 @@ void Crystal(Canvas& c, int bars, float x, float y, float w, float h, float thic
 }
 
 // GT4's own lettering, at any size (hud_art.h)
+// (with a dark edge r texels wide, as the display's other figures have where no panel is behind them)
+void Edged(Canvas& c, const Glyph& g, float x, float y, float k, float r, Col col)
+{
+    const int pad = int(std::ceil(r)), w = g.tw * kMask, h = g.th * kMask, reach = int(r * kMask + 0.5f);
+    Glyph o;
+    o.tw = g.tw + 2 * pad, o.th = g.th + 2 * pad;
+    const int ow = o.tw * kMask;
+    o.m.assign(size_t(ow) * o.th * kMask, 0.0f);
+    for (int yy = 0; yy < h; yy++)
+        for (int xx = 0; xx < w; xx++)
+        {
+            const float v = g.m[size_t(yy) * w + xx];
+            if (v <= 0) continue;
+            for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++)
+                    if (dx * dx + dy * dy <= reach * reach)
+                    {
+                        float& d = o.m[size_t(yy + pad * kMask + dy) * ow + xx + pad * kMask + dx];
+                        d = std::max(d, v);
+                    }
+        }
+    c.Draw(o, x - float(pad) * k, y - float(pad) * k, k, k, Col{ kDark.r, kDark.g, kDark.b, 0.8f });
+    c.Draw(g, x, y, k, k, col);
+}
 void Unit(Canvas& c, bool miles, float x, float y, float k, Col col)
 {
     const Glyph g = Letter(hal::kLetterUnit, miles ? 'm' : 'k');
-    c.Draw(g, x - g.tw * k / 2, y - g.th * k / 2, k, k, col);
+    Edged(c, g, x - g.tw * k / 2, y - g.th * k / 2, k, 1, col);
 }
 void Numeral(Canvas& c, int n, V2 p, float h, Col col)
 {
@@ -328,14 +354,27 @@ void Ticks(Canvas& c, float r, const Style& st, int mx, int sub, float major, fl
     }
 }
 
-// Sweep's bar, lit or not: it thickens towards the top of the scale
-void Bar(Canvas& c, int mx, float red, bool lit)
+// The revs' bar, lit or not (Sweep's thickens towards the top of the scale)
+void Bar(Canvas& c, int style, int mx, float red, bool lit)
 {
-    const Style& st = kStyles[1];
+    const Style& st = kStyles[style];
+    if (style == 3)
+    {
+        const float end = st.a0 + st.sweep, at = std::min(st.a0 + st.sweep * red / float(mx), end);
+        c.Band(30.4f, 33.9f, st.a0, at - (at < end ? 0.8f : 0), lit ? kBlue : Col{ kLilac.r, kLilac.g, kLilac.b, 0.24f });
+        if (at < end)
+            c.Band(30.4f, 33.9f, at + 0.8f, end, Col{ kHot.r, kHot.g, kHot.b, lit ? 1 : 0.6f });
+        return;
+    }
     for (int i = 0; i < st.segs; i++)
     {
         const float k = float(i) / float(st.segs), b0 = st.a0 + st.sweep * k + 0.45f, b1 = st.a0 + st.sweep * float(i + 1) / float(st.segs) - 0.45f;
         const bool hot = (float(i) + 0.5f) / float(st.segs) * float(mx) >= red;
+        if (style == 0)
+        {
+            c.Band(46.2f, 52, b0 + 0.45f, b1 - 0.45f, hot ? Col{ kHot.r, kHot.g, kHot.b, lit ? 1 : 0.6f } : lit ? kBlue : Col{ kLilac.r, kLilac.g, kLilac.b, 0.2f });
+            continue;
+        }
         c.Band(66 - 6.5f * k, 71, b0, b1, lit ? (hot ? Hex(0xe8362a) : kAmber) : hot ? Hex(0xe8362a, 0.3f) : Hex(0xf2a13a, 0.13f));
     }
 }
@@ -360,21 +399,16 @@ void Face(Canvas& c, int style, int mx, float red, bool miles)
     auto angle = [&](float v) { return st.a0 + st.sweep * v / float(mx); };
     if (style == 0)
     {
-        constexpr float R = 60;
-        c.Shape(-120, 33, 0, 57, [=](float x, float y) { return std::max(Canvas::BoxDist(x, y, -120, 33, 0, 57, 0), R + 2 - std::hypot(x, y)); }, Hex(0x0b0c0e, 0.6f));
-        c.Disc(0, 0, R, Hex(0x0b0c0e, 0.6f));
-        c.Ring(0, 0, R - 0.4f, 0.8f, [](float, float) { return Hex(0x8f9298, 0.8f); });
-        if (red < float(mx))
-            c.Band(47, R - 2.2f, angle(red), angle(float(mx)), kRed);
-        Ticks(c, R - 2.2f, st, mx, 2, 7, 4, 4, 1.4f, 0.8f, kLilac);
+        c.Band(30, 54.5f, st.a0 - 7, st.a0 + st.sweep + 7, Col{ kDark.r, kDark.g, kDark.b, 0.62f });
+        Bar(c, 0, mx, red, false);
         for (int i = 0; i <= mx; i += step)
-            Numeral(c, i, At(mx >= 10 ? 40.5f : 41.5f, angle(float(i))), mx >= 10 ? 8 : 9, kLilac);
-        Unit(c, miles, -66, 51, 0.8f, kLilac);
+            Numeral(c, i, At(38.5f, angle(float(i))), mx >= 10 ? 5.8f : 6.2f, float(i) >= red ? Hex(0xec5a50) : kLilac);
+        Unit(c, miles, 21, 42, 0.72f, kLilac);
     }
     else if (style == 1)
     {
         c.Shape(-84, -84, 84, 6, [](float x, float y) { return y < 0 ? std::hypot(x, y) - 84 : std::max(std::fabs(x) - 84, y - 6); }, Hex(0x0c0b0a, 0.66f));
-        Bar(c, mx, red, false);
+        Bar(c, 1, mx, red, false);
         for (int i = 0; i <= mx; i += step)
         {
             const V2 p = At(77.3f, angle(float(i)));
@@ -384,7 +418,7 @@ void Face(Canvas& c, int style, int mx, float red, bool miles)
             Crystal(c, 0x7F, 35 - 21.0f - float(i) * 24.4f, -32, 21, 28, 3.5f, Hex(0xf2a13a, 0.07f));
         EngraveText(c, miles ? "MPH" : "KM/H", 47.5f, -6.4f, 4.8f, 0.75f, 0.9f, kAmber);
     }
-    else
+    else if (style == 2)
     {
         constexpr float R = 62;
         c.Disc(0, 0, R - 2, Hex(0x161615, 0.96f));
@@ -406,6 +440,12 @@ void Face(Canvas& c, int style, int mx, float red, bool miles)
         c.Disc(-73, 45, 14.5f, Hex(0x161615, 0.96f));
         Bezel(c, -73, 45, 16);
     }
+    if (style == 3)
+    {
+        c.Disc(0, 0, 37, Col{ kDark.r, kDark.g, kDark.b, 0.66f });
+        Bar(c, 3, mx, red, false);
+        Unit(c, miles, -54, 30, 0.76f, kLilac);
+    }
 }
 
 // The moving parts. Needle: along x from (4, 6), 0 at its tail; hub round (104, 11); lamp round (128, 11); the numerals
@@ -413,21 +453,22 @@ void Face(Canvas& c, int style, int mx, float red, bool miles)
 constexpr float kSpriteW = 208, kSpriteH = 46;
 void Sprites(Canvas& c, int style)
 {
-    if (style != 1)
+    if (style == 2)
     {
-        const float len = style == 0 ? 64.0f : 67.0f, w0 = style == 0 ? 1.3f : 1.7f, w1 = style == 0 ? 0.7f : 0.45f;
-        c.Shape(4, 0, len + 4, 12, [=](float x, float y) { return std::max(std::max(4 - x, x - 4 - len), std::fabs(y - 6) - (w0 + (w1 - w0) * (x - 4) / len)); }, style == 0 ? Hex(0xe02a22) : kCream);
-        c.Disc(104, 11, style == 0 ? 4.5f : 7.5f, style == 0 ? Hex(0x1a1b1d) : Hex(0x0a0a0a));
-        if (style == 2)
-            c.Ring(104, 11, 7.1f, 0.8f, [](float x, float y) { return Mix(Hex(0x1c1c1b), Hex(0x77756f), 0.5f - ((x - 104) * 0.57f + (y - 11) * 0.82f) / 14.2f); });
+        const float len = 67, w0 = 1.7f, w1 = 0.45f;
+        c.Shape(4, 0, len + 4, 12, [=](float x, float y) { return std::max(std::max(4 - x, x - 4 - len), std::fabs(y - 6) - (w0 + (w1 - w0) * (x - 4) / len)); }, kCream);
+        c.Disc(104, 11, 7.5f, Hex(0x0a0a0a));
+        c.Ring(104, 11, 7.1f, 0.8f, [](float x, float y) { return Mix(Hex(0x1c1c1b), Hex(0x77756f), 0.5f - ((x - 104) * 0.57f + (y - 11) * 0.82f) / 14.2f); });
     }
+    if (style == 3) // (its needle is the mark at the line's end)
+        c.Box(4, 5, 14, 7, 0, [](float, float) { return Hex(0xfafafc); });
     c.Disc(128, 11, 3.2f, Hex(0xff2a22));
     static const char kChars[] = "0123456789RN";
     for (int i = 0; i < 12; i++)
     {
         const float x = float(i) * 17 + 2, y = 26;
-        if (style == 0)
-            c.Draw(Letter(hal::kLetterRace, kChars[i]), x - 1, y - 1, 1, 1, Hex(0xffffff));
+        if (style == 0 || style == 3)
+            Edged(c, Letter(hal::kLetterRace, kChars[i]), x - 1, y - 1, 1, 1, Hex(0xffffff));
         else if (style == 1)
             Crystal(c, Bars(kChars[i]), x, y, 12, 16, 2, Hex(0xffffff));
         else
@@ -451,7 +492,7 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0)
         HashTexture(*t);
         return t;
     }();
-    if (style > 2 || scale > 8 || what > kDialSprites)
+    if (scale > 8 || what > kDialSprites)
         return none;
     static std::mutex mu;
     static std::map<uint64_t, std::shared_ptr<const GsTexture>> made;
@@ -479,10 +520,10 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0)
             if (what == kDialFace)
                 Face(c, int(style), kMax[scale], red, miles);
             else
-                Bar(c, kMax[scale], red, true);
-            t = c.Texture(what == kDialFace ? kInk : kAmber);
+                Bar(c, int(style), kMax[scale], red, true);
+            t = c.Texture(what == kDialFace ? kInk : style == 1 ? kAmber : kBlue);
         }
-        Log("race gauge: picture %u of %s made, %.0f ms", what, style == 0 ? "Console" : style == 1 ? "Sweep" : "Heritage",
+        Log("race gauge: picture %u of %s made, %.0f ms", what, kNames[style],
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         std::lock_guard done(mu);
         made[tex0] = t;
@@ -491,7 +532,7 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0)
 }
 }
 
-// gt4.ini race_gauge (GT4_RACE_GAUGE over it): 0 the game's own readout, 1 Console, 2 Sweep, 3 Heritage
+// gt4.ini race_gauge (GT4_RACE_GAUGE over it): 0 the game's own readout, 1 Open arc, 2 Sweep, 3 Heritage, 4 Gear ring
 extern "C" int GT4_GAME_ABI gt4_dial_style(void)
 {
     static const int forced = [] {

@@ -1,5 +1,5 @@
-/* The optional analogue gauges of the chase view (gt4.ini race_gauge): in place of the bottom-right digital revs, gear
-   and speed, one of three dials. RaceSimplePanel__render_main asks here first. The pictures come from the host
+/* The optional gauges of the chase view (gt4.ini race_gauge): in place of the bottom-right digital revs, gear
+   and speed, one of four. RaceSimplePanel__render_main asks here first. The pictures come from the host
    (src/hal/dial_art.cpp) at its own resolution, through a TEX0 no GS format uses, and are drawn as the game's own HUD is:
    in the same place in the picture's order, with the panel's fade and the widescreen shift. */
 typedef unsigned int u32;
@@ -85,10 +85,11 @@ static void strip(const float (*p)[4], int n) {
 static const float kTop[9] = { 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 18000 }; /* the dials' ends */
 /* the gauges' places: src/hal/dial_art.cpp has the same */
 static const struct Style { float cx, cy, x0, y0, x1, y1, a0, sweep; int segs; float r0, r1, tail, tip, gear_x, gear_y, gear_h, sug_x, sug_y, sug_h, spd_x, spd_y, spd_h; int right; float gap; /* 0: 1.8, and a narrow 1 */ float ink[3], gear[3]; }
-styles[3] = {
-    { 550, 394, -122, -62, 62, 62, 152, 236, 0, 0, 0, -10, 54, 0, 33, 23, 21, 36, 12, -80.5f, 45, 16, 1, 0, { 0.624f, 0.753f, 0.918f }, { 0.624f, 0.753f, 0.918f } },
+styles[4] = {
+    { 562, 404, -56, -56, 56, 50, 150, 240, 40, 45, 53.2f, 0, 0, 0, -2, 28, 20, 7, 10, 8.5f, 39, 15, 1, 0, { 0.651f, 0.722f, 0.925f }, { 0.651f, 0.722f, 0.925f } },
     { 530, 449, -86, -86, 86, 8, 183, 174, 48, 58, 72, 0, 0, -48.5f, -11.5f, 17, 0, -43, 11, 35, -18, 28, 1, 2.35f, { 0.95f, 0.63f, 0.23f }, { 0.914f, 0.882f, 0.796f } },
     { 552, 392, -90, -64, 64, 64, 140, 260, 0, 0, 0, -16, 51, -73, 45, 15, -73, 20, 11, 16, 26, 11, 1, 5.99f, { 0.914f, 0.882f, 0.796f }, { 0.914f, 0.882f, 0.796f } },
+    { 580, 414, -74, -38, 38, 38, 135, 270, 999, 29.4f, 34.9f, 27, 37, 0, 0, 31, 21, 9, 10, -43, 11, 24, 1, 0, { 0.651f, 0.722f, 0.925f }, { 0.816f, 0.808f, 0.878f } },
 };
 /* a picture is 1024 x 512 texels, gt4_dial_px() of them a unit */
 #define SW (1024 / px)
@@ -157,10 +158,10 @@ int gt4_dial_draw(char *p, int frame) {
     }
 
     bind(tex0(SPRITES, k, 0, 0));
-    if (k == 0 && *(float *)(p + 0x1F0) > 0) { /* the shift lamp */
+    if ((k == 0 || k == 3) && *(float *)(p + 0x1F0) > 0) { /* the shift lamp */
         a = *(float *)(p + 0x1F0);
         func_004AA1D8(1.0f, 1.0f, 1.0f, alpha * (a > 1 ? 1 : a));
-        sprite(cx, cy - 20, 8, 128, 11);
+        sprite(cx, cy - 23, 5, 128, 11);
     }
     if (st->frame & 1) { /* (the digital meter's own steadying: the greater of the last two readings, every other frame) */
         i = *(short *)(p + 0x7A);
@@ -184,7 +185,7 @@ int gt4_dial_draw(char *p, int frame) {
         if (a > 0) text(buf, cx + s->sug_x, cy + s->sug_y, s->sug_h, 0);
     }
 
-    if (s->segs) return 1; /* (no needle: the bar is the reading) */
+    if (!s->tip) return 1; /* (no needle: the bar is the reading) */
     func_004AA1D8(1.0f, 1.0f, 1.0f, alpha);
     a = s->a0 + s->sweep * revs;
     sn = sine(a), cs = sine(a + 90);
@@ -194,6 +195,6 @@ int gt4_dial_draw(char *p, int frame) {
         pts[i][2] = (x - s->tail + 4) / SW, pts[i][3] = (y + 6) / SH;
     }
     strip(pts, 4);
-    sprite(cx, cy, 10, 104, 11);
+    if (k == 2) sprite(cx, cy, 10, 104, 11);
     return 1;
 }

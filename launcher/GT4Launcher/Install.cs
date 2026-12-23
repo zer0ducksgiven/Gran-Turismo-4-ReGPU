@@ -153,7 +153,7 @@ public sealed class GameSettings
     public string DrivingAids { get; set; } = "original";
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
-    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or an analogue gauge (race_gauge).</summary>
+    /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or another (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
     /// (src/host/settings.h, WheelSettings).</summary>
@@ -630,9 +630,11 @@ public static partial class Options
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>
     public static readonly (string Value, string Name, string About)[] RaceGauges =
-        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A clear dial, as in GT4's bumper view"),
-         ("sweep", "Sweep", "A 90s digital dash: a bar, no needle"), ("heritage", "Heritage", "A painted clock with a drum counter")];
+        [("original", "Original", "GT4's own digital readout"), ("arc", "Open arc", "GT4's blue blocks, bent round the gear"),
+         ("sweep", "Sweep", "A 90s digital dash: a bar, no needle"), ("heritage", "Heritage", "A painted clock with a drum counter"),
+         ("ring", "Gear ring", "The gear with a thin rev line round it")];
     public static string RaceGaugeOf(string v) =>
+        v.Trim().ToLowerInvariant() == "console" ? "arc" : // (up to 0.9.11, the one it replaced)
         RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
     /// <summary>As the game reads render_scale: native, auto, 0 or below (or anything else it can't read) is 0, native.</summary>
     public static double RenderScaleOf(string v) =>
