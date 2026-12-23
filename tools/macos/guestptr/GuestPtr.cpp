@@ -221,10 +221,11 @@ struct Rewriter {
             // built by hand (no folding) so every new instruction is known and left alone below
             // A 32-bit int passed for a pointer may come zero- or sign-extended (AArch64 leaves the top half to the caller:
             // 0xFFFFFFFF9A8FFB20 for a stack address above 2 GB), so a value whose top half is all zeros, or all ones with
-            // bit 31 set, is a guest offset: (v + 2^31) < 2^32 + 2^31. A host pointer never is. Its low 32 bits are used.
+            // bit 31 set, is a guest offset; so is one with anything else above bit 46, where macOS has no addresses (two
+            // 32-bit values side by side): not 2^32 <= v < 2^47. Its low 32 bits are used.
             auto* i = CastInst::Create(Instruction::PtrToInt, &A, I64, "gt4.arg", E.GetInsertPoint());
-            auto* sh = BinaryOperator::Create(Instruction::Add, i, ConstantInt::get(I64, 1ull << 31), "", E.GetInsertPoint());
-            auto* lt = new ICmpInst(E.GetInsertPoint(), ICmpInst::ICMP_ULT, sh, ConstantInt::get(I64, (1ull << 32) + (1ull << 31)));
+            auto* sh = BinaryOperator::Create(Instruction::Sub, i, ConstantInt::get(I64, 1ull << 32), "", E.GetInsertPoint());
+            auto* lt = new ICmpInst(E.GetInsertPoint(), ICmpInst::ICMP_UGE, sh, ConstantInt::get(I64, (1ull << 47) - (1ull << 32)));
             auto* m = BinaryOperator::Create(Instruction::And, i, ConstantInt::get(I64, 0xFFFFFFFFull), "", E.GetInsertPoint());
             auto* nz = new ICmpInst(E.GetInsertPoint(), ICmpInst::ICMP_NE, m, ConstantInt::get(I64, 0));
             // with -guestptr-nullbase, null is the window's base, so a host null (0) is rebased like any guest offset
@@ -309,8 +310,12 @@ struct Rewriter {
             // A system call's real pointer is never below 4 GB, so it is left as it is.)
             IRBuilder<> A(CB->getNextNode());
             auto* i = cast<Instruction>(A.CreatePtrToInt(CB, I64));
-            // (zero- or sign-extended, as for parameters above)
-            Value* low = A.CreateICmpULT(A.CreateAdd(i, ConstantInt::get(I64, 1ull << 31)), ConstantInt::get(I64, (1ull << 32) + (1ull << 31)));
+            // (as for parameters above.) func_0021A760 and others like it give back their one 64-bit argument, which comes in two
+            // 32-bit halves (x64_slots.py): called with a pointer, the second is whatever the register held. Entering GT Mode
+            // crashed on it. Of those only the low half is ever a pointer, small as the other may be.
+            static const std::set<std::string> gives = { "func_0021A760", "func_0021B788", "func_002F3A48", "func_003284E0", "func_0032B8C0", "func_005654D8" };
+            Value* low = f && gives.count(f->getName().str()) ? static_cast<Value*>(ConstantInt::getTrue(C))
+                                                              : A.CreateICmpUGE(A.CreateSub(i, ConstantInt::get(I64, 1ull << 32)), ConstantInt::get(I64, (1ull << 47) - (1ull << 32)));
             Value* m = A.CreateAnd(i, ConstantInt::get(I64, 0xFFFFFFFFull));
             if (!NullBase) low = A.CreateAnd(low, A.CreateICmpNE(m, ConstantInt::get(I64, 0)));
             auto* fixed = cast<Instruction>(A.CreateSelect(low, A.CreateIntToPtr(A.CreateAdd(A.CreatePtrToInt(base, I64), m), Ptr), CB));

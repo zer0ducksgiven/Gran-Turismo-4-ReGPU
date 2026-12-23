@@ -506,6 +506,300 @@ void OwnReflections(hal::GsFrame& f)
         most = pics.size(), Log("gs renderer: %zu cars' reflections (FBP %u) drawn before the scene, each its own", pics.size(), d);
 }
 
+// The showroom's car, smoothed: GT4 draws it four times, each a fraction of a pixel aside, and averages them. For each it puts
+// the background into a buffer S, all of it, draws the car and its shadow there, and blends all of S into another, A, by 1,
+// 1/2, 1/3 and 1/4. Away from the car the four are the same picture: S holds it from the first, and an average of equals is
+// what A holds already (Cd + (Cs - Cd) * F). So from the second on, the background and the blend are drawn only where the car
+// and its shadow are, in any of the four (kBoxed): the same pixels in every buffer, 4 of the showroom's 19 ms at the
+// M1's screen. The dealers' also draws the car's reflection so, twice, and does some for nothing, which goes:
+//  - a background put under one that covers it whole;
+//  - an average copied into S and from there, whole, back over itself: only its alpha changes.
+// GT4_CAR_BOX=0: all as GT4 draws it.
+bool CarBoxOn()
+{
+#if GT4_MACOS
+    return GT4_AB_SWITCH("GT4_CAR_BOX", true);
+#else
+    return GT4_AB_SWITCH("GT4_CAR_BOX", false);
+#endif
+}
+void CarBox(hal::GsFrame& f)
+{
+    if (!CarBoxOn() || GetSettings().frameInterpolation || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    static const bool log = getenv("GT4_DROP_LOG") != nullptr;
+    static int told = 0;
+    const auto drawn = [](const hal::GsPrim& p) { return p.type != hal::GsPrim::kDeadPrim && !p.IsLocalCopy() && p.type != hal::GsPrim::kCurvePass && !p.darken; };
+    // side by side over all of the scissor?
+    struct Cover { float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, area = 0; };
+    const auto add = [](Cover& c, const hal::GsPrim& p) {
+        c.x0 = std::min(c.x0, p.v[0].x), c.y0 = std::min(c.y0, p.v[0].y), c.x1 = std::max(c.x1, p.v[1].x), c.y1 = std::max(c.y1, p.v[1].y);
+        c.area += (p.v[1].x - p.v[0].x) * (p.v[1].y - p.v[0].y);
+    };
+    const auto whole = [](const Cover& c, uint64_t scissor) {
+        const float w = float((scissor >> 16) & 0x7FF) + 1, h = float((scissor >> 48) & 0x7FF) + 1;
+        return !(scissor & 0x7FF) && !((scissor >> 32) & 0x7FF) && c.x0 <= -0.4f && c.y0 <= -0.4f && c.x1 >= w - 0.6f && c.y1 >= h - 0.6f && c.area >= w * h - 0.5f;
+    };
+    // [i, end): S whole into another buffer, texel for pixel, blended by FIX (or as it is)
+    const auto blended = [&](size_t i, bool opaque = false) -> size_t {
+        const hal::GsPrim& p = v[i];
+        if (!drawn(p) || p.type != 6 || p.fbTex < 0 || p.Mem() || ((p.prim >> 4) & 0x17) != (opaque ? 0x11u : 0x15u) || (p.test & 0x4001) || (p.frame >> 32) ||
+            (opaque ? !((p.zbuf >> 32) & 1) || (((p.test >> 16) & 1) && ((p.test >> 17) & 3) != 1) : uint32_t(p.alpha & 0xFF) != 0x64 || (uint32_t(p.alpha >> 32) & 0xFF) > 0x80 || ((p.test >> 16) & 1)) ||
+            uint32_t(p.fbTex) == p.Destination() || ((p.frame >> 24) & 0x3F) || ((p.tex0 >> 20) & 0x3F) > (opaque ? 1u : 0u) || ((p.tex0 >> 34) & 7) != 1 || (p.tex1 & 0x20) || (p.regBits & 0x3C))
+            return i;
+        Cover c;
+        size_t e = i;
+        for (; e < v.size() && v[e].type == 6 && v[e].frame == p.frame && v[e].fbTex == p.fbTex && v[e].alpha == p.alpha && v[e].prim == p.prim && v[e].tex0 == p.tex0 && v[e].test == p.test && v[e].scissor == p.scissor && !v[e].darken; e++)
+        {
+            for (int n = 0; n < 2; n++)
+                if (std::fabs(v[e].v[n].s - (v[e].v[n].x + 0.5f)) > 0.01f || std::fabs(v[e].v[n].t - (v[e].v[n].y + 0.5f)) > 0.01f || v[e].v[n].rgba != 0x80808080u)
+                    return i;
+            add(c, v[e]);
+        }
+        return whole(c, p.scissor) ? e : i;
+    };
+    // a sample: S's background [begin, ground), its car up to blend, the blend up to end; its shadow, put over the screen by
+    // the sprite `over` (0: none), and where that is
+    struct Sample { size_t begin, ground, blend, end, over; float box[4]; };
+    static std::vector<Sample> samples;
+    samples.clear();
+    uint32_t S = ~0u, A = ~0u;
+    const auto done = [&] {
+        if (samples.size() > 1)
+        {
+            // where any of them differs from the background
+            float box[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+            const auto grow = [&](const hal::GsPrim& p) {
+                for (int n = 0; n < p.count; n++)
+                    box[0] = std::min(box[0], p.v[n].x), box[1] = std::min(box[1], p.v[n].y), box[2] = std::max(box[2], p.v[n].x), box[3] = std::max(box[3], p.v[n].y);
+            };
+            for (const Sample& s : samples)
+                if (s.over)
+                    box[0] = std::min(box[0], s.box[0]), box[1] = std::min(box[1], s.box[1]), box[2] = std::max(box[2], s.box[2]), box[3] = std::max(box[3], s.box[3]);
+            for (const Sample& s : samples)
+                for (size_t k = s.ground; k < s.blend; k++)
+                    if (k != s.over && drawn(v[k]) && v[k].Destination() == S)
+                        grow(v[k]);
+            const uint64_t sc = v[samples[0].blend].scissor;
+            const auto cut = [](float x, float most) { return uint64_t(std::clamp(x, 0.0f, most)); }; // (in 4 pixels, four or more to spare)
+            const uint64_t x0 = cut(std::floor(box[0] / 4.0f) - 1, 255), y0 = cut(std::floor(box[1] / 4.0f) - 1, 255), x1 = cut(std::ceil(box[2] / 4.0f) + 2, 255), y1 = cut(std::ceil(box[3] / 4.0f) + 2, 255);
+            if (box[0] <= box[2] && ((sc >> 16) & 0x7FF) < 1020 && ((sc >> 48) & 0x7FF) < 1020 && x1 > x0 && y1 > y0)
+            {
+                const uint64_t packed = x0 << 32 | y0 << 40 | x1 << 48 | y1 << 56;
+                const auto within = [&](size_t k) { v[k].fogcol = (v[k].fogcol & 0xFFFFFFFFu) | packed, v[k].regBits |= kBoxed; };
+                for (size_t n = 0; n < samples.size(); n++)
+                {
+                    const Sample& s = samples[n];
+                    if (s.over)
+                        within(s.over);
+                    for (size_t k = s.begin; n && k < s.ground; k++)
+                        within(k);
+                    for (size_t k = s.blend; n && k < s.end; k++)
+                        within(k);
+                }
+                static double said = -1; // (GT4_DROP_LOG: every other second)
+                if (said < 0 || (log && hal::GameSeconds() > said + 2))
+                    said = hal::GameSeconds(), Log("gs renderer: the showroom car's %zu samples over the background only in %u,%u-%u,%u (FBP %u into %u)", samples.size(), unsigned(x0 * 4), unsigned(y0 * 4), unsigned(x1 * 4), unsigned(y1 * 4), S, A);
+            }
+        }
+        samples.clear(), S = A = ~0u;
+    };
+    // v[k] puts a shadow over all of S: a buffer cleared to nothing since g and drawn into, blended by its alpha, which leaves
+    // S as it was wherever that is 0. Where it is not, into s.box.
+    const auto shadow = [&](size_t g, size_t k, Sample& s) -> size_t {
+        const hal::GsPrim& p = v[k];
+        const float w = p.v[1].s - p.v[0].s, h = p.v[1].t - p.v[0].t;
+        if (((p.prim >> 4) & 0x17) != 0x15 || uint32_t(p.alpha & 0xFF) != 0x44 || uint32_t(p.frame >> 32) != 0xFF000000u || (p.test & 0x4001) || !((p.zbuf >> 32) & 1) || ((p.test >> 17) & 3) != 1 || ((p.tex0 >> 20) & 0x3F) || ((p.tex0 >> 34) & 7) != 1 || p.Mem() ||
+            w <= 0 || h <= 0)
+            return 5;
+        float at[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+        Cover clear;
+        bool any = false;
+        for (size_t n = g; n < k; n++)
+        {
+            const hal::GsPrim& q = v[n];
+            if (!drawn(q) || int(q.Destination()) != p.fbTex)
+                continue;
+            if (!any && q.type == 6 && !((q.prim >> 4) & 0x7) && !(q.frame >> 32) && !(q.test & 0x4001) && (!((q.test >> 16) & 1) || ((q.test >> 17) & 3) == 1) && !q.v[1].rgba)
+            {
+                add(clear, q);
+                continue;
+            }
+            if (!any && !whole(clear, q.scissor))
+                return 6;
+            any = true;
+            for (int c = 0; c < q.count; c++)
+                at[0] = std::min(at[0], q.v[c].x), at[1] = std::min(at[1], q.v[c].y), at[2] = std::max(at[2], q.v[c].x), at[3] = std::max(at[3], q.v[c].y);
+        }
+        if (!any)
+            return 7;
+        const float sx = (p.v[1].x - p.v[0].x) / w, sy = (p.v[1].y - p.v[0].y) / h;
+        const auto X = [&](float x) { return p.v[0].x + (x + 0.5f - p.v[0].s) * sx; };
+        const auto Y = [&](float y) { return p.v[0].y + (y + 0.5f - p.v[0].t) * sy; };
+        s.over = k, s.box[0] = X(at[0] - 2), s.box[1] = Y(at[1] - 2), s.box[2] = X(at[2] + 2), s.box[3] = Y(at[3] + 2); // (smoothed over a texel)
+        return 0;
+    };
+    // is all that v[m] drew in buffer s drawn over from v[k] on, before anything reads it?
+    const auto rewritten = [&](size_t k, uint32_t s, size_t m) {
+        for (; k < v.size(); k++)
+        {
+            const hal::GsPrim& p = v[k];
+            if (p.type == hal::GsPrim::kDeadPrim)
+                continue;
+            if (!drawn(p) || p.ReadsTarget(s) || (((p.test >> 16) & 1) && uint32_t(p.zbuf & 0x1FF) * 32 == s))
+                return false;
+            if (p.Destination() == s)
+                return p.scissor == v[m].scissor && !((p.frame ^ v[m].frame) & 0x3F0000) && blended(k, true) != k;
+        }
+        return false;
+    };
+    // [i, e): S over all of A again, where S is A's own copy (made just before) with one alpha. The alpha alone, then.
+    const auto roundTrip = [&](size_t i, size_t e) {
+        const uint32_t s = uint32_t(v[i].fbTex), a = v[i].Destination();
+        size_t n = i;
+        Cover c;
+        while (n > 0 && drawn(v[n - 1]) && v[n - 1].type == 6 && v[n - 1].Destination() == s && uint32_t(v[n - 1].frame >> 32) == 0x00FFFFFFu && !((v[n - 1].prim >> 4) & 0x7) && !(v[n - 1].test & 0x14001) && v[n - 1].scissor == v[i].scissor &&
+               v[n - 1].v[1].rgba == v[i - 1].v[1].rgba && !((v[n - 1].frame >> 24) & 0x3F))
+            add(c, v[--n]);
+        if (n == i || i - n != e - i || !whole(c, v[i].scissor))
+            return false;
+        size_t m = n;
+        while (m > 0 && v[m - 1].type == 6 && v[m - 1].Destination() == s && v[m - 1].fbTex == int(a))
+            m--;
+        if (m == n || v[m].scissor != v[i].scissor || blended(m, true) != n)
+            return false;
+        for (size_t k = 0; k < e - i; k++)
+        {
+            v[i + k] = v[n + k];
+            v[i + k].frame = (v[i + k].frame & ~0x1FFull) | a / 32, v[i + k].zbuf |= 1ull << 32;
+        }
+        if (rewritten(e, s, m))
+            for (size_t k = m; k < i; k++)
+                v[k].type = hal::GsPrim::kDeadPrim;
+        return true;
+    };
+    size_t from = 0;
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        const size_t e = blended(i);
+        if (e == i)
+            continue;
+        const uint32_t s = uint32_t(v[i].fbTex), a = v[i].Destination(), fix = uint32_t(v[i].alpha >> 32) & 0xFF;
+        const uint64_t scissor = v[i].scissor;
+        if (fix == 0x80 && roundTrip(i, e))
+        {
+            done();
+            from = e, i = e - 1;
+            continue;
+        }
+        const uint32_t zbp = uint32_t(v[i].zbuf & 0x1FF);
+        // the background: all of S's colours, its alpha and the depths, by sprites that keep nothing of what it held
+        size_t b = from, why = 0;
+        while (b < i && !(drawn(v[b]) && v[b].Destination() == s))
+            b++;
+        const auto isGround = [&](const hal::GsPrim& p) {
+            return drawn(p) && p.type == 6 && p.Destination() == s && p.scissor == scissor && !((p.prim >> 6) & 1) && !((p.prim >> 5) & 1) && !(p.test & 0x4001) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1) && !p.Mem() && p.fbTex != int(s) &&
+                   p.fbTex != int(a);
+        };
+        // (the first sample may stand behind other pictures drawn in S: from the last background before the blend)
+        if (samples.empty())
+        {
+            size_t k = i;
+            for (; k > from; k--)
+                if (isGround(v[k - 1]))
+                    break;
+            for (b = k; b > from && isGround(v[b - 1]); b--) {}
+        }
+        // (one of them alone all over it, in colour, alpha and depth: those before it are never seen)
+        for (size_t k = b, n; k < i && isGround(v[k]); k = n)
+        {
+            Cover c;
+            const auto over = [&](const hal::GsPrim& p) {
+                return isGround(p) && !(p.frame >> 32) && !((p.frame >> 24) & 0x3F) && ((p.test >> 16) & 1) && !((p.zbuf >> 32) & 1) && uint32_t(p.zbuf & 0x1FF) == zbp && p.v[0].z == 0 && p.v[1].z == 0;
+            };
+            for (n = k; n < i && over(v[n]) && v[n].prim == v[k].prim && v[n].fbTex == v[k].fbTex; n++)
+                add(c, v[n]);
+            if (n == k)
+                n = k + 1;
+            else if (whole(c, scissor))
+            {
+                bool only = true;
+                for (size_t q = b; q < k; q++)
+                    only = only && (((v[q].zbuf >> 32) & 1) || !((v[q].test >> 16) & 1) || uint32_t(v[q].zbuf & 0x1FF) == zbp);
+                if (!only)
+                    break;
+                for (; b < k; b++)
+                    v[b].type = hal::GsPrim::kDeadPrim;
+            }
+        }
+        Cover colour, alpha, depth;
+        size_t g = b;
+        for (; g < i && isGround(v[g]); g++)
+        {
+            const uint32_t mask = uint32_t(v[g].frame >> 32);
+            if (!(mask & 0x00FFFFFF))
+                add(colour, v[g]);
+            if (!(mask >> 24) && !((v[g].frame >> 24) & 0x3F)) // (as the last to write it leaves it: one value, over all of it)
+            {
+                if ((v[g].prim >> 4) & 1)
+                    alpha = {};
+                else
+                    add(alpha, v[g]);
+            }
+            if (((v[g].test >> 16) & 1) && !((v[g].zbuf >> 32) & 1) && uint32_t(v[g].zbuf & 0x1FF) == zbp && v[g].v[0].z == 0 && v[g].v[1].z == 0)
+                add(depth, v[g]);
+        }
+        if (!whole(colour, scissor) || !whole(alpha, scissor) || !whole(depth, scissor))
+            why = 1;
+        // between: S's car, and its shadow in a buffer of its own; nothing that has to do with A, or reads S, or writes what
+        // the background is read from
+        Sample one{ b, g, i, e, 0, {} };
+        for (size_t k = g; k < i && !why; k++)
+        {
+            const hal::GsPrim& p = v[k];
+            if (p.type == hal::GsPrim::kDeadPrim)
+                continue;
+            const uint32_t d = p.Destination();
+            const bool depths = ((p.test >> 16) & 1) && !((p.zbuf >> 32) & 1) && uint32_t(p.zbuf & 0x1FF) == zbp;
+            if (!drawn(p) || p.ReadsTarget(s) || p.ReadsTarget(a) || d == a || (d == s ? p.scissor != scissor : depths))
+                why = 2;
+            else if (d == s && p.fbTex >= 0 && p.type == 6)
+                why = one.over ? 3 : shadow(g, k, one);
+            for (size_t n = b; n < g && !why; n++)
+                if (v[n].fbTex == int(d))
+                    why = 4;
+        }
+        // the same background as the last sample's, draw for draw
+        if (!samples.empty())
+        {
+            const Sample& l = samples.back();
+            bool same = s == S && a == A && fix < 0x80 && g - b == l.ground - l.begin;
+            for (size_t n = 0; same && n < g - b; n++)
+            {
+                const hal::GsPrim &p = v[b + n], &q = v[l.begin + n];
+                same = p.fbTex == q.fbTex && p.tex == q.tex && (!((p.prim >> 4) & 1) || (!((p.tex0 ^ q.tex0) & (((p.tex0 >> 20) & 0x3F) <= 1 ? 0x1FFFFFFFFFull : ~0ull)) && // (the CLUT's fields: no matter without one)
+                        p.clamp == q.clamp && p.tex1 == q.tex1)) && !((p.frame ^ q.frame) & 0x00FFFFFFFFFFFFFFull) && p.xyoffset == q.xyoffset && !((p.prim ^ q.prim) & 0x7FF) &&
+                       p.test == q.test && p.zbuf == q.zbuf;
+                for (int c = 0; same && c < 2; c++)
+                    same = p.v[c].x == q.v[c].x && p.v[c].y == q.v[c].y && p.v[c].z == q.v[c].z && p.v[c].s == q.v[c].s && p.v[c].t == q.v[c].t && p.v[c].rgba == q.v[c].rgba;
+            }
+            for (size_t k = l.end; same && k < b; k++) // (nothing between them)
+                same = v[k].type == hal::GsPrim::kDeadPrim;
+            if (!same)
+                done();
+        }
+        if (log && told++ < 60)
+            Log("car box: blend at %zu of %u into %u by %02X: ground %zu-%zu, %zu before it, why %zu", i, s, a, fix, b, g, samples.size(), why);
+        if (why)
+            done();
+        else if (!samples.empty() || fix == 0x80)
+            S = s, A = a, samples.push_back(one);
+        from = e, i = e - 1;
+    }
+    done();
+}
+
 // The player's wheels turning (func_00453BB0): in one buffer GT4 stretches the rim (lines 0 to 63) to twice its height (lines
 // 64 to 191), draws it again turned on every other line, and shrinks that back over the rim; again with half the angle, up to
 // six times. Read as a target drawing itself, that was a pass and copies for each of the three draws, 11 passes a wheel, in the

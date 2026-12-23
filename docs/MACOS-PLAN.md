@@ -633,3 +633,27 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
   there): the turned copy's corners read a few lines past the rim, which here are one step old (`kPast`).
 - Route 5, 6 cars, native: -1.2 +- 0.4 ms over the run, about -2 at the trackside start. No change where GT4 draws no blur
   (it does so only while the car is large on the screen: not from the chase view).
+
+## The showroom at native scale, and GT Mode's crash (2026-12-23)
+- **Where the time went.** GT4 draws the showroom car four times, each a fraction of a pixel aside, and averages them: 18 to 19 ms
+  a picture on the M1 at native scale (16.7 is needed). By leaving parts out: the car's own draws 5.8 ms (samples 2 to 4), the
+  background copies 4.3, the averaging 2.3, the shadows 1.4.
+- **CarBox** (`passes.inl`, `GT4_CAR_BOX`, on for the Mac only): from the second sample on, the background and the averaging are
+  drawn only where the car and its shadow are. Elsewhere the four samples are equal, and so is their average. 19.8 -> 16.0 ms;
+  capped, 51-54 -> 60 fps, with 0-1 gaps over 25 ms in 5 s instead of 6-12. Drawn both ways in one picture at four angles:
+  every pixel of both buffers equal, alpha too.
+- **The dealers' and used car showrooms** draw the car's reflection as well, averaged of two, and do some work for nothing: two
+  backgrounds painted over before they are seen, and the average copied out and back over itself, twice. CarBox drops those
+  too: 20.9 -> under 16.7 ms; capped, 50-54 -> 60 fps. The whole picture drawn both ways, three times each in the Arcade and
+  a dealer's showroom: the display, S and A equal in every pixel.
+- **Tried and dropped:** the shadows before the background and the first sample straight into the average (16 -> 11 passes,
+  1.5 -> 0.8 GB loaded a picture) saved 0.2 ms: pixels shaded are the cost there, not the passes.
+- **GT Mode crashed as it opened**, on every Mac build so far (the test routes had only been Arcade Mode and races).
+  `func_0021A760` gives back its one s64 argument, which arrives as two 32-bit halves; the caller passes a pointer, so the upper
+  half is whatever the register held. Windows uses the low 32 bits of a pointer; the Mac's address step took the whole for a
+  host pointer. Now in `GuestPtr.cpp`: a pointer argument or result outside 2^32..2^47 (macOS has no addresses above) is a guest
+  offset, by its low half; and for the six functions of that kind the low half is always taken.
+  Physics after it: 1,460 frames equal to Windows but for heap pointers (all 384 apart). Checked on the Mac: map, Home, garage,
+  a dealer, used cars, quitting to the title and back, licence test B-1. Not yet: buying, tuning, events, saving.
+- Button routes there: from the title `17:down,18.5:cross`; map at ~22 s; `25:up` Italy, then `27.5:right` used cars, `24:down`
+  the licences; crosses 6 s or more apart. The scripted mouse (`@`) does nothing on the Mac.

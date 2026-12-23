@@ -4132,6 +4132,8 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
     g_cnt.worked = true, Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
     return *(g_ownNow[n] = &t);
 }
+// GsPrim::regBits: drawn only within a box, in 4 GS pixels, in fogcol's upper half: x0, y0, x1, y1 from its lowest byte (CarBox)
+constexpr uint8_t kBoxed = 0x80;
 // A wheel's blur (OwnWheels): the rim, and the rim stretched and turned, 64 x 192 each at the scale of the buffer it ends in.
 // Marked by these numbers, where a car's reflections have theirs.
 constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
@@ -5395,6 +5397,7 @@ void GsRendererFrame()
         FoldScene(f);
         OwnReflections(f);
         OwnWheels(f);
+        CarBox(f);
         PhaseMark("fold");
     }
     else if (!have && TripleShowing() && g_tri.view >= 0 && g_tri.view < MultiviewCount() - 1)
@@ -6600,6 +6603,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const hal::GsPrim& p = f.prims[j];
                 if (p.Operation() != operation || (darkens && p.composite != p0.composite))
                     break;
+                if (((p.regBits ^ p0.regBits) & kBoxed) || ((p0.regBits & kBoxed) && (p.fogcol ^ p0.fogcol) >> 32))
+                    break;
                 // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
                 // height, and again. Each step reads what the one before drew.
                 if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
@@ -6797,7 +6802,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 static const int light = getenv("GT4_LIGHT_COPIES") ? atoi(getenv("GT4_LIGHT_COPIES")) : 1; // (0: whole colours copied as before, 2: every other second)
                 const bool lighter = light && (light != 2 || (int(hal::GameSeconds()) & 1));
-                if (lighter && shaderBlend && !date && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
+                if (lighter && shaderBlend && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
                     box.bottom >= std::min(th, UINT(Rows(float(t.usedH), sy))) && sc % 2048 == 0)
                 {
                     // all of the target, read and written: into the other texture, the target from here on
@@ -6919,7 +6924,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // inside the target and Z buffer as allocated (the scissor's far corner can be past 1024)
                 const UINT xe = std::min(UINT((sc >> 16) & 0x7FF) + 1, std::min(t.w, zb.w)), ye = std::min(UINT((sc >> 48) & 0x7FF) + 1, std::min(t.h, zb.h));
                 const UINT xs = UINT(sc & 0x7FF), ys = UINT((sc >> 32) & 0x7FF);
-                const D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                if (p0.regBits & kBoxed)
+                {
+                    const uint32_t b = uint32_t(p0.fogcol >> 32);
+                    rect.left = std::max(rect.left, LONG(Rows(float((b & 0xFF) * 4), s))), rect.top = std::max(rect.top, LONG(Rows(float((b >> 8 & 0xFF) * 4), sy)));
+                    rect.right = std::max(rect.left, std::min(rect.right, LONG(Rows(float((b >> 16 & 0xFF) * 4), s)))), rect.bottom = std::max(rect.top, std::min(rect.bottom, LONG(Rows(float((b >> 24) * 4), sy))));
+                }
                 g_bound.Rect(list, vp, rect);
                 g_bound.Tables(list, { SrvGpu(srv), SrvGpu(srv1), SrvGpu(mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0), SrvGpu(mc ? mc->abSrv : 0), SrvGpu(alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0) });
                 // (the whole buffer, bound once: each run draws from its first vertex. GT4_VB_RUNS=1: a view each, as before (test))
