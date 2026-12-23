@@ -3405,25 +3405,53 @@ bool ChampLayout(std::string& t)
         "tooltip_key string {\"Championship Builder\"}\n" +
         Children({ Node("TextFace", Box("label", "-44 86 168 46", "text_color RGBA {50 50 53 255}\nfont string {\"hm_16\"}\nalign digit {1}\nscale_x digit {0.9}\nscale_y digit {0.95}\ntext string {\"Championship Builder\"}\n")),
             MapFace(g_mapChamp, { "-10 0 100 81.82", "", 25 }, { "-10 0 100 81.82", "image/gtmode/map/extreme_hall_L.mdl", 30, "200 170 90", "255 220 120", "255 240 200" }) })));
-    // the Seasons page, before the builder: a card for each saved season, to go on with or change, or an empty one for a new season
-    Lines cards;
+    // the Seasons page, before the builder: the eight slots as a list, and beside it the chosen one: what it is, its tracks, its
+    // prize car, how far it is, and its buttons
+    const int listW = 268, dx = 292, dw = 332, py = 96, ph = 336;
+    Lines cards{ round("shadow", 19, py + 3, listW, ph, "0 0 0 120"), round("back", 16, py, listW, ph, "10 10 14 150"), title("list", 16, py, listW, "Seasons") };
     for (int i = 0; i < 8; i++)
     {
-        const int cw = 300, ch = 80, cx = 16 + (i % 2) * 308, cy = 98 + (i / 2) * 85;
-        cards.push_back(m::Node("Composite", m::Name("Slot" + std::to_string(i + 1)) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(cx, cy, cw, ch) +
-            " tooltip_key string {\"Continue or edit this season.\"}\n" +
-            m::Children({ round("shadow", 3, 3, cw, ch, "0 0 0 120"), round("back", 0, 0, cw, ch, "10 10 14 150"),
-                m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, cw, ch) + m::Color({ "184 132 46 210" }),
+        const int ch = 38;
+        const char* const line = i & 1 ? "255 255 255 10" : "255 255 255 24";
+        cards.push_back(m::Node("Composite", m::Name("Slot" + std::to_string(i + 1)) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(20, py + 23 + i * 39, listW - 8, ch) +
+            " tooltip_key string {\"Continue or change this season.\"}\n" +
+            m::Children({ m::ColorFace("line", m::Rect(0, 0, listW - 8, ch), { line, line, line, line }),
+                m::Node("Composite", m::Name("mark") + " visible digit {0}\n" + m::Rect(0, 0, listW - 8, ch) + m::Children({ round("in", 0, 0, listW - 8, ch, "184 132 46 110") })), // (chosen, with the cursor on a button)
+                m::Frame(m::Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + m::Rect(0, 0, listW - 8, ch) + m::Color({ "184 132 46 230" }),
                     { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
-                text("num", 4, 4, 28, 30, 4, "230 230 234 255", 1.1, "tr_30"), round("slot_empty", 32, 12, 122, 56, "255 255 255 22"),
-                text("slot_new", 32, 12, 122, 56, 4, "210 210 215 170", 1.3, "tr_30"), m::Node("ImageFace", m::Name("flyer") + m::Rect(32, 12, 122, 56) + m::Color({ "255 255 255 255" })),
-                text("title", 162, 6, cw - 170, 20, 3, "255 255 255 255", 0.85), text("detail", 162, 26, cw - 170, 16, 3, "205 205 210 255", 0.72),
-                text("detail2", 162, 41, cw - 170, 16, 3, "205 205 210 255", 0.72), text("status", 162, 56, cw - 170, 16, 3, "255 210 120 255", 0.75),
-                // how much of the season is raced: a thin gold bar along the card's foot (the script sets the fill's width)
-                m::ColorFace("prog_track", m::Rect(162, 72, cw - 172, 3), { "0 0 0 150" }),
-                m::ColorFace("prog_fill", m::Rect(162, 72, 1, 3), { "255 210 120 255" }) })));
-        cards.back().insert(cards.back().find("num") + 4, ""); // (the number is put in by the script)
+                text("num", 4, 4, 28, 30, 4, "230 230 234 255", 1.0, "tr_30"), text("title", 40, 3, 130, 18, 3, "255 255 255 255", 0.85),
+                text("detail", 40, 20, 210, 15, 3, "205 205 210 255", 0.7), text("status", 160, 3, 92, 18, 5, "255 210 120 255", 0.72) })));
     }
+    // the chosen season
+    Lines full{ m::Node("ImageFace", m::Name("flyer") + m::Rect(dx + 10, py + 28, 138, 62) + m::Color({ "255 255 255 255" })),
+        text("title", dx + 158, py + 28, 164, 20, 3, "255 255 255 255", 0.95), text("detail", dx + 158, py + 50, 164, 16, 3, "215 215 220 255", 0.75),
+        text("detail2", dx + 158, py + 67, 164, 16, 3, "215 215 220 255", 0.75), text("tracks", dx + 10, py + 98, 200, 16, 3, "160 160 166 255", 0.75) };
+    full.back().insert(full.back().rfind('}'), m::Words("Tracks"));
+    for (int r = 0; r < 10; r++)
+    {
+        const int x = dx + 10 + r % 5 * 63, y = py + 115 + r / 5 * 30;
+        const std::string n = std::to_string(r + 1);
+        full.push_back(m::ColorFace(("plate" + n).c_str(), m::Rect(x, y, 60, 27), { "238 238 240 240", "238 238 240 240", "214 214 218 240", "214 214 218 240" }));
+        full.push_back(m::Node("ImageFace", m::Name("logo" + n) + m::Rect(x + 2, y + 1, 56, 25) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
+        full.push_back(text("any" + n, x, y, 60, 27, 4, "70 70 76 255", 0.9));
+        full.back().insert(full.back().rfind('}'), m::Words("?"));
+    }
+    full.push_back(text("prize", dx + 10, py + 180, 312, 16, 3, "160 160 166 255", 0.75));
+    full.back().insert(full.back().rfind('}'), m::Words("Prize car"));
+    full.push_back(text("prizecar", dx + 10, py + 196, 312, 18, 3, "255 255 255 255", 0.85));
+    full.push_back(text("progress", dx + 10, py + 224, 150, 16, 3, "160 160 166 255", 0.75));
+    full.back().insert(full.back().rfind('}'), m::Words("Progress"));
+    full.push_back(text("status", dx + 172, py + 224, 150, 16, 5, "255 210 120 255", 0.8));
+    full.push_back(round("prog_track", dx + 10, py + 243, 312, 10, "0 0 0 190"));
+    full.push_back(m::ColorFace("prog_fill", m::Rect(dx + 12, py + 245, 308, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }));
+    Lines blank{ round("hole", dx + 97, py + 70, 138, 62, "255 255 255 22"), text("plus", dx + 97, py + 70, 138, 62, 4, "210 210 215 200", 1.4, "tr_30"),
+        text("free", dx + 10, py + 142, 312, 20, 4, "215 215 220 255", 0.9) };
+    blank[1].insert(blank[1].rfind('}'), m::Words("+"));
+    blank[2].insert(blank[2].rfind('}'), m::Words("Empty slot"));
+    const std::string detail = m::Node("Composite", m::Name("Detail") + m::Rect(0, 0, 640, 480) + m::Children({
+        round("shadow", dx + 3, py + 3, dw, ph, "0 0 0 120"), round("back", dx, py, dw, ph, "10 10 14 170"), title("detail", dx, py, dw, "Season"),
+        m::Node("Composite", m::Name("Full") + m::Rect(0, 0, 640, 480) + m::Children(full)),
+        m::Node("Composite", m::Name("Blank") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children(blank)) }));
     Lines seasons{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "120 120 120 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
         m::Node("ImageFace", m::Name("photo") + m::Rect(0, 0, 640, 480) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
         m::ColorFace("lift", m::Rect(0, 0, 640, 480), { "255 255 255 46", "255 255 255 46", "255 255 255 20", "255 255 255 20" }),
@@ -3437,14 +3465,9 @@ bool ChampLayout(std::string& t)
         round("xptrack", 68, 75, 170, 10, "0 0 0 190"),
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
-        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), XpCard(168) };
+        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), detail,
+        m::Button("Open", "Continue", "Continue or change this season.", dx + 10, py + 281, 152), m::Button("Delete", "Delete", "Delete this season and its results.", dx + 170, py + 281, 152), XpCard(168) };
     seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one."));
-    // R2 deletes the season chosen: the button's cap and what it does, there while a saved one is chosen
-    Lines del{ round("cap_rim", 0, 0, 34, 18, "20 18 16 255"), round("cap", 1, 1, 32, 15, "214 214 218 255"), text("cap_r2", 1, 1, 32, 15, 4, "24 24 28 255", 0.8),
-        text("cap_words", 40, 0, 112, 17, 3, "255 210 120 255", 0.85) };
-    del[2].insert(del[2].rfind('}'), m::Words("R2"));
-    del[3].insert(del[3].rfind('}'), m::Words("Delete Season"));
-    seasons.insert(seasons.end() - 2, m::Node("Composite", m::Name("Del") + " visible digit {0}\n" + m::Rect(470, 53, 152, 18) + m::Children(del)));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
         !AddPage(now, "RootWindow {\nname string {\"ChampSeasons\"}\nhas_script digit {1}\n" + Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(seasons)) }) +
@@ -3777,100 +3800,164 @@ bool Champ(std::string& d)
             photo.doInitialize(context);
             photo.visible = 1;
             vspecCards(context);
+            main::menu::MUtility::GetFormatString("@synth", "cb:slotat|0");
+            vspecDetail(context, cur);
             ChampSeasons.setFocus(Pane::Cards["Slot" + cur]);
-            vspecDel("Slot" + cur);
-            Pane::Cards.actor = main::menu::MMoveActor(Pane::Cards, Pane::Cards.x + 0.0, Pane::Cards.y + 40.0);
-            Pane::Cards.actor.ratio = 0.08;
-            Pane::Cards.actor.out = 1;
-            Pane::Cards.actor.warp();
-            Pane::Cards.actor.out = 0;
             vspecXpSee(context);
         )"),
         FunctionText("onFinalize", { "context" }, R"(
             leavePage(context, ChampSeasons);
         )"),
+        // the d-pad: up and down the list, right to the season's buttons, left back to it; R2 on the list deletes too
         FunctionText("onKeyPress", { "context", "event" }, R"(
-            if (event.keysym != 65491) { return 0; }
             w = ChampSeasons.getFocusedWidget();
             if (w == nil) { return 0; }
-            if (w.name.substr(0, 4) != "Slot") { return 0; }
-            i = w.name.substr(4);
-            if (main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i + "|flyer") == "") {
-                main::sound.play("disable");
+            i = main::menu::MUtility::GetFormatString("@synth", "cb:slotat");
+            row = w.name.substr(0, 4) == "Slot";
+            key = event.keysym;
+            to = nil;
+            if (key == 65362) { if (row) { if (i.toInt() > 1) { to = Pane::Cards["Slot" + (i.toInt() - 1).toString()]; } } }
+            if (key == 65364) { if (row) { if (i.toInt() < 8) { to = Pane::Cards["Slot" + (i.toInt() + 1).toString()]; } } }
+            if (key == 65361) {
+                if (w.name == "Open") { to = Pane::Cards["Slot" + i]; }
+                if (w.name == "Delete") { to = Pane::Open; }
+            }
+            if (key == 65363) {
+                if (row) { to = Pane::Open; }
+                if (w.name == "Open") { if (Pane::Delete.visible) { to = Pane::Delete; } }
+            }
+            if (to != nil) {
+                main::sound.play("cursor");
+                ChampSeasons.setFocus(to);
+                if (to.name.substr(0, 4) == "Slot") { vspecDetail(context, to.name.substr(4)); }
+                Pane::Cards["Slot" + main::menu::MUtility::GetFormatString("@synth", "cb:slotat")]["mark"].visible = to.name.substr(0, 4) != "Slot";
                 return 2;
             }
+            if (key == 65361) { return 2; }
+            if (key == 65362) { return 2; }
+            if (key == 65363) { return 2; }
+            if (key == 65364) { return 2; }
+            if (key == 65491) {
+                if (Pane::Delete.visible) { vspecDelete(context); } else { main::sound.play("disable"); }
+                return 2;
+            }
+            return 0;
+        )"),
+        FunctionText("onFocusEnter", { "context", "event" }, R"(
+            if (event.widget.name.substr(0, 4) == "Slot") { vspecDetail(context, event.widget.name.substr(4)); }
+            return 0;
+        )"),
+        FunctionText("vspecDelete", { "context" }, R"(
+            i = main::menu::MUtility::GetFormatString("@synth", "cb:slotat");
             main::sound.play("ok");
             q = "Delete Season " + i + ", " + main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i + "|title") + "?  Its results will be lost.";
             if (openConfirmDialog(context, 1, q)) {
                 main::menu::MUtility::GetFormatString("@synth", "cb:delslot|" + i);
                 vspecCards(context);
-                ChampSeasons.setFocus(w);
-                vspecDel("Slot" + i);
+                main::menu::MUtility::GetFormatString("@synth", "cb:slotat|0");
+                vspecDetail(context, i);
+                ChampSeasons.setFocus(Pane::Cards["Slot" + i]);
+                Pane::Cards["Slot" + i]["mark"].visible = 0;
             }
-            return 2;
         )"),
-        FunctionText("onFocusEnter", { "context", "event" }, R"(
-            vspecDel(event.widget.name);
+        FunctionText("vspecPicture", { "context", "face", "path" }, R"(
+            face.visible = 0;
+            if (path != "") {
+                face.from_disk = 1;
+                face.cache = 0;
+                face.image_path = path;
+                face.doInitialize(context);
+                face.visible = 1;
+            }
+        )"),
+        FunctionText("vspecDetail", { "context", "i" }, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "cb:slotat") == i) { return 0; }
+            main::menu::MUtility::GetFormatString("@synth", "cb:slotat|" + i);
+            S = "cb:slot|" + i + "|";
+            D = Pane::Detail;
+            F = Pane::Detail["Full"];
+            D["detail_titletext"].text = "Season " + i;
+            flyer = main::menu::MUtility::GetFormatString("@synth", S + "flyer");
+            F.visible = flyer != "";
+            D["Blank"].visible = flyer == "";
+            Pane::Delete.visible = flyer != "";
+            if (flyer == "") {
+                Pane::Open["label"].text = "New Season";
+                Pane::Open.tooltip_key = "Start a new season here.";
+                Pane::Open.x = 382.0;
+                return 0;
+            }
+            Pane::Open["label"].text = "Continue";
+            Pane::Open.tooltip_key = "Continue or change this season.";
+            Pane::Open.x = 302.0;
+            vspecPicture(context, F["flyer"], "piece/event_flyer/" + flyer + ".img");
+            F["title"].text = main::menu::MUtility::GetFormatString("@synth", S + "title");
+            F["title"].adjustScale();
+            F["detail"].text = main::menu::MUtility::GetFormatString("@synth", S + "detail");
+            F["detail"].adjustScale();
+            F["detail2"].text = main::menu::MUtility::GetFormatString("@synth", S + "detail2");
+            F["detail2"].adjustScale();
+            F["prizecar"].text = main::menu::MUtility::GetFormatString("@synth", S + "prize");
+            F["prizecar"].adjustScale();
+            F["status"].text = main::menu::MUtility::GetFormatString("@synth", S + "status");
+            prog = main::menu::MUtility::GetFormatString("@synth", S + "prog").toInt();
+            F["prog_fill"].visible = prog > 0;
+            F["prog_fill"].w = 308 * prog / 1000 + 0.0;
+            r = 1;
+            while (r <= 10) {
+                n = r.toString();
+                c = main::menu::MUtility::GetFormatString("@synth", S + "track" + n);
+                F["plate" + n].visible = c != "";
+                F["any" + n].visible = c == "random";
+                if (c == "random") { c = ""; }
+                if (c != "") { c = "piece/crs_logo/" + c + ".img"; }
+                vspecPicture(context, F["logo" + n], c);
+                r = r + 1;
+            }
             return 0;
-        )"),
-        FunctionText("vspecDel", { "name" }, R"(
-            show = 0;
-            if (name.substr(0, 4) == "Slot") {
-                if (main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + name.substr(4) + "|flyer") != "") { show = 1; }
-            }
-            Pane::Del.visible = show;
         )"),
         FunctionText("vspecCards", { "context" }, R"(
             i = 1;
             while (i <= 8) {
                 card = Pane::Cards["Slot" + i.toString()];
+                S = "cb:slot|" + i.toString() + "|";
                 card["num"].text = i.toString();
-                card["title"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|title");
+                card["title"].text = main::menu::MUtility::GetFormatString("@synth", S + "title");
                 card["title"].adjustScale();
-                card["detail"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|detail");
-                card["detail"].adjustScale();
-                card["detail2"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|detail2");
-                card["detail2"].adjustScale();
-                card["status"].text = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|status");
-                card["slot_new"].text = "+";
-
-                flyer = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|flyer");
-                card["flyer"].visible = 0;
-                card["slot_empty"].visible = flyer == "";
-                card["slot_new"].visible = flyer == "";
-                prog = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|prog").toInt();
-                card["prog_track"].visible = flyer != "";
-                card["prog_fill"].visible = flyer != "";
+                card["detail"].text = main::menu::MUtility::GetFormatString("@synth", S + "detail");
+                card["status"].text = main::menu::MUtility::GetFormatString("@synth", S + "status");
+                card["status"].adjustScale();
                 card.tooltip_key = "Start a new season here.";
-                if (flyer != "") { card.tooltip_key = "Continue or edit this season.    R2: Delete it."; }
-                if (prog < 8) { prog = 8; }
-                card["prog_fill"].w = (300 - 172) * prog / 1000 + 0.0;
-                if (flyer != "") {
-                    card["flyer"].from_disk = 1;
-                    card["flyer"].cache = 0;
-                    card["flyer"].image_path = "piece/event_flyer/" + flyer + ".img";
-                    card["flyer"].doInitialize(context);
-                    card["flyer"].visible = 1;
-                }
+                if (main::menu::MUtility::GetFormatString("@synth", S + "flyer") != "") { card.tooltip_key = "Continue or change this season."; }
                 i = i + 1;
             }
         )"),
         FunctionText("onActivate", { "context", "event" }, R"(
             name = event.widget.name;
-            i = 1;
-            while (i <= 8) {
-                if (name == "Slot" + i.toString()) {
-                    main::sound.play("ok");
-                    main::menu::MUtility::GetFormatString("@synth", "cb:useslot|" + i.toString());
-                    start_page(context, ChampMenu);
-                    return 2;
-                }
-                i = i + 1;
+            if (name == "Delete") {
+                vspecDelete(context);
+                return 2;
             }
-            return 0;
+            i = "";
+            if (name == "Open") { i = main::menu::MUtility::GetFormatString("@synth", "cb:slotat"); }
+            if (name.substr(0, 4) == "Slot") { i = name.substr(4); }
+            if (i == "") { return 0; }
+            main::sound.play("ok");
+            main::menu::MUtility::GetFormatString("@synth", "cb:useslot|" + i);
+            start_page(context, ChampMenu);
+            return 2;
         )"),
         FunctionText("onCancel", { "context" }, R"(
             main::sound.play("cancel");
+            w = ChampSeasons.getFocusedWidget();
+            if (w != nil) {
+                if (w.name.substr(0, 4) != "Slot") {
+                    i = main::menu::MUtility::GetFormatString("@synth", "cb:slotat");
+                    ChampSeasons.setFocus(Pane::Cards["Slot" + i]);
+                    Pane::Cards["Slot" + i]["mark"].visible = 0;
+                    return 2;
+                }
+            }
             TopRoot["onStart"](context);
             start_page(context, TopRoot);
             return 2;

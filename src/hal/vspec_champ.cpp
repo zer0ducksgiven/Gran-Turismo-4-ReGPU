@@ -782,6 +782,26 @@ std::string SlotCard(int slot, const std::string& field)
         return std::to_string(laps) + (laps == 1 ? " lap" : " laps") + "  -  Difficulty " + std::to_string(level);
     if (field == "flyer")
         return Flyer(Types()[type].name);
+    if (!field.compare(0, 5, "track")) // a round's course; "random" while it is not drawn, "" past the last
+    {
+        const int r = atoi(field.c_str() + 5);
+        if (r < 1 || r > rounds)
+            return "";
+        if (!season)
+            return get(("round" + std::to_string(r)).c_str());
+        std::string all = get("season_courses") + ",";
+        for (int i = 1; i < r && !all.empty(); i++)
+            all.erase(0, all.find(',') + 1);
+        return all.substr(0, all.find(','));
+    }
+    if (field == "prize") // the car it gives (the one picked, of those to choose from)
+    {
+        std::string all = get("season_prizes") + ",";
+        for (int i = atoi(get("season_prize").c_str()); i > 0 && std::count(all.begin(), all.end(), ',') > 1; i--)
+            all.erase(0, all.find(',') + 1);
+        all.erase(all.find(','));
+        return !season ? "Drawn when the season starts" : all.empty() ? "Drawn when you win" : gt4_vspec_label_name(hal::GameString(all.c_str()));
+    }
     if (field != "status" && field != "prog")
         return "";
     const Results done = ResultsOf(k, season, events);
@@ -1431,7 +1451,14 @@ const char* hal::ChampCommand(const char* what)
         text = std::to_string(g_photoSide);
     else if (w == "slotsync") // the Seasons page opens: the season in use written out, so its card is up to date
         SaveChoices(), text = std::to_string(g_slot + 1);
-    else if (!w.compare(0, 5, "slot|")) // slot|N|field: a line of a card on the Seasons page
+    else if (!w.compare(0, 6, "slotat")) // the slot that the Seasons page shows beside its list; "slotat|N" sets it
+    {
+        static int at = 0;
+        if (w.size() > 7)
+            at = atoi(w.c_str() + 7);
+        text = std::to_string(at);
+    }
+    else if (!w.compare(0, 5, "slot|")) // slot|N|field: a line of a season on the Seasons page
     {
         const int n = atoi(w.c_str() + 5);
         const size_t bar = w.find('|', 5);
