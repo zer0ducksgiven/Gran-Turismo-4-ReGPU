@@ -41,7 +41,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CLANG = ROOT / "tools" / "llvm" / "bin" / "clang.exe"
+sys.path.insert(0, str(ROOT / "tools"))
+import host_toolchain  # noqa: E402
+
+CLANG = host_toolchain.llvm("clang")
 EXTS = {".c", ".cpp", ".cc", ".h", ".hpp", ".inl"}
 
 # class id -> (title, what goes wrong on a 64-bit host)
@@ -562,9 +565,9 @@ def oracle_class(kind, msg, flag):
 
 def run_oracle(files, jobs):
     if not CLANG.exists():
-        return None, "tools/llvm/bin/clang.exe not found"
+        return None, f"{CLANG} not found"
     zlib = [d for d in ROOT.glob("build/*/_deps/zlib-src")] + [d for d in ROOT.glob("build/*/_deps/zlib-build")]
-    base = [str(CLANG), "--target=x86_64-pc-windows-msvc", "-fsyntax-only", "-ferror-limit=0", "-fdiagnostics-show-option",
+    base = [str(CLANG), *host_toolchain.target("x86_64", link=False), "-fsyntax-only", "-ferror-limit=0", "-fdiagnostics-show-option",
             "-fno-caret-diagnostics", "-fno-color-diagnostics", "-Wformat", "-Wint-to-pointer-cast", "-Wpointer-to-int-cast",
             "-Wshorten-64-to-32", "-Wno-unused-value", "-Wno-deprecated-declarations", "-msse4.1"]
     cxx = ["-std=c++20", "-Isrc", "-Isrc/host", *[f"-I{d}" for d in zlib], "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN",
@@ -776,34 +779,41 @@ def selftest():
 
         print("== self-test 3/4: tests/hw/test_guest_types.cpp built and run")
         test = ROOT / "tests/hw/test_guest_types.cpp"
+        here = host_toolchain.arches()  # (on Linux x86_64 alone)
         for target in ("i686-pc-windows-msvc", "x86_64-pc-windows-msvc"):
+            if target.split("-")[0] not in here:
+                print(f"  SKIP {target}: no libraries for it here")
+                continue
             exe = Path(td) / f"test_guest_types_{target.split('-')[0]}.exe"
-            r = subprocess.run([str(CLANG), f"--target={target}", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-fuse-ld=lld", str(test),
+            r = subprocess.run([str(CLANG), *host_toolchain.target(target.split("-")[0]), "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-fuse-ld=lld", str(test),
                                 "-o", str(exe)], capture_output=True, text=True)
             if r.returncode:
                 ok = False
                 print(f"  FAIL build {target}\n" + "\n".join("      " + x for x in (r.stdout + r.stderr).splitlines()[:12]))
                 continue
-            r = subprocess.run([str(exe)], capture_output=True, text=True)
-            good = r.returncode == 0
+            rc, said, _ = host_toolchain.run(exe)
+            good = rc == 0
             ok &= good
-            print(f"  {'ok  ' if good else 'FAIL'} run {target} (exit {r.returncode})")
-            print("\n".join("      " + x for x in r.stdout.splitlines()))
+            print(f"  {'ok  ' if good else 'FAIL'} run {target} (exit {rc})")
+            print("\n".join("      " + x for x in said.splitlines()))
         print("== self-test 4/4: constant GT4_GUEST_BASE path and literal guest_addr_ok bounds")
         src = Path(td) / "const_base.c"
         src.write_text(CONST_BASE_TEST)
         for i, (target, label, defs) in enumerate(CONST_BASE_VARIANTS):
+            if target.split("-")[0] not in here:
+                print(f"  SKIP {label}: no 32-bit libraries here")
+                continue
             exe = Path(td) / f"const_base_{i}.exe"
-            r = subprocess.run([str(CLANG), f"--target={target}", "-x", "c", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-fuse-ld=lld",
+            r = subprocess.run([str(CLANG), *host_toolchain.target(target.split("-")[0]), "-x", "c", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-fuse-ld=lld",
                                 "-I", str(ROOT / "src/hal"), *defs, str(src), "-o", str(exe)], capture_output=True, text=True)
             if r.returncode:
                 ok = False
                 print(f"  FAIL build {label}\n" + "\n".join("      " + x for x in (r.stdout + r.stderr).splitlines()[:12]))
                 continue
-            r = subprocess.run([str(exe)], capture_output=True, text=True)
-            good = r.returncode == 0
+            rc, said, _ = host_toolchain.run(exe)
+            good = rc == 0
             ok &= good
-            print(f"  {'ok  ' if good else 'FAIL'} {label} (exit {r.returncode}) {r.stdout.strip()}")
+            print(f"  {'ok  ' if good else 'FAIL'} {label} (exit {rc}) {said.strip()}")
     print("self-test:", "PASS" if ok else "FAIL")
     return ok
 
