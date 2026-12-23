@@ -666,14 +666,12 @@ $("setup-again").onclick = () => { discOnly = false; go("start/disc") }
 
 // ---- the bar
 
-// (a picture cut out of a menu: its sides fade into the tile)
-const softSides = (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); for (const [at, c] of [[0, "#0000"], [.08, "#000"], [.92, "#000"], [1, "#0000"]]) g.addColorStop(at, c); x.globalCompositeOperation = "destination-in"; x.fillStyle = g; x.fillRect(0, 0, w, h) }
-const ART = { home: "garage", controls: "wheel", saves: "card", options: "options", exit: "exit" }
+// (tools/launcher_icons.py draws the pictures; Controls has the controller of its own page)
+const tileArt = (key) => key === "controls" ? `drive/${padArt()}.svg` : `icons/${key === "home" ? "play" : key}.svg`
 function bar() {
-  const art = (garage && garage.art) || {}
   $("bar").replaceChildren(...TILES.map(([key, name, help]) => {
-    const b = el("button", "t"), p = el("div", "p"), pic = art[ART[key]]
-    p.append(pic ? newArt("disc/" + pic, { garage: "whole all", exit: "sign", wheel: "" }[ART[key]] ?? "whole", ART[key] === "wheel" ? { cover: [.5, .5] } : { after: ["card", "options"].includes(ART[key]) ? softSides : null }) : newArt(drawing(ICONS[key]), "own"))
+    const b = el("button", "t"), p = el("div", "p")
+    p.append(newArt(tileArt(key), key === "controls" ? "pad" : ""))
     b.append(p, el("span", "", name))
     b.dataset.go = key
     b.dataset.help = help ? `${name}: ${help}` : ""

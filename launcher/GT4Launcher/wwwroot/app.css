@@ -80,8 +80,7 @@ body:not(.keys) .cur, .editing .cur { display: none; }
 .t { width: 19rem; height: 16rem; border-radius: .5rem .5rem .3rem .3rem; background: linear-gradient(#a2a1a9, #97969e); position: relative; color: #0b0b0c; font-weight: 700; font-size: 2.3rem; letter-spacing: .02rem; text-align: center; padding: 0; }
 .t::before { content: ""; display: block; height: 1.7rem; background: #2b231d; border-radius: .5rem .5rem 0 0; }
 .t .p { height: 9.7rem; display: grid; place-items: center; overflow: hidden; background: linear-gradient(#a9a8ae 0 12%, #96959b 0 30%, #a3a2a8 0 48%, #8f8e94 0 66%, #a09fa5 0 84%, #929197 0); }
-.t .p canvas { width: 100%; height: 100%; } .t .p canvas.whole { width: auto; height: 8.8rem; } .t .p canvas.whole.all { height: 9.7rem; } .t .p canvas.sign { width: auto; height: 7rem; }
-.t .p canvas.own { height: 9.2rem; width: 13rem; }
+.t .p canvas { width: auto; height: 9.7rem; } .t .p canvas.pad { height: 8.6rem; }
 .t span { display: block; line-height: 4.4rem; }
 .t.now { background: linear-gradient(#dcdbe0, #bdbcc3); outline: .2rem solid var(--focus-line); } .t.now::before { background: linear-gradient(#ffc24d, #d18a12); }
 .t:is(:hover, :focus):not(:disabled) { background: var(--focus); outline: .3rem solid var(--focus-line); } .t:is(:hover, :focus):not(:disabled)::before { background: #8a5203; }

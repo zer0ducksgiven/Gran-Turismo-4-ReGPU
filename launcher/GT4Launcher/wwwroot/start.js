@@ -70,11 +70,11 @@ async function prepPage() {
   say(1, Object.keys(audio.sounds).length ? "Ready" : "Not from this disc", true); bar(.4)
   say(2, audio.tracks.length ? `${audio.tracks.length} songs` : "Not from this disc", true); bar(.5)
   say(3, "Opening…")
-  events.garage = ((was) => (d) => { was(d); say(3, d.text); bar({ "Starting GT4": .55, "Opening GT Mode": .65, "Driving home": .75, "Taking its picture": .85, "Taking the menus' pictures": .92 }[d.text] || .6) })(events.garage)
+  events.garage = ((was) => (d) => { was(d); say(3, d.text); bar({ "Starting GT4": .55, "Opening GT Mode": .65, "Driving home": .75, "Taking its picture": .85 }[d.text] || .6) })(events.garage)
   // (it goes on behind the questions; no one waits for it longer than this)
   await Promise.race([garageMake(), new Promise((ok) => setTimeout(ok, 45000))])
   if (!here()) return
-  bar(1); say(3, garage && garage.art ? "Ready" : "Later", true)
+  bar(1); say(3, garage && garage.current ? "Ready" : "Later", true)
   setTimeout(() => { if (here()) discOnly ? startEnd() : go("start/xp", true) }, 700)
 }
 

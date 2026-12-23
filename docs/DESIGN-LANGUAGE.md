@@ -71,8 +71,8 @@ Both are free (`wwwroot/fonts/README.md`) and shipped, so nothing is fetched.
 
 ## The parts
 
-- **A tile**: a dark upper edge, a picture, one word. The picture is cut out of GT4's own menu, with the object in the
-  middle and all of it to be seen; where the game has none it is a drawing in the same light. The page shown has an amber
+- **A tile**: a dark upper edge, a picture, one word. The pictures are one set, drawn after the ones in GT4's own menus
+  (`tools/launcher_icons.py`): one real thing, satin, lit from above, its shadow to the lower right, all of it to be seen. The page shown has an amber
   frame, the one pointed at is amber.
 - **A row**: its name at the left, and at the right what it holds, in a grey box 33 wide. A list has the black triangle, a
   switch the slide of GT4's Options, a number the little bars. A row pointed at is amber from edge to edge. An amber dot

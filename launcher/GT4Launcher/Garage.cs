@@ -22,19 +22,10 @@ public static class Garage
 {
     public static string Cache => Path.Combine(Paths.GameDir, "launcher_cache");
     static string Dir => Path.Combine(Cache, "garage");
-    static string Art => Path.Combine(Cache, "art");
     /// <summary>The run's argument, which the game itself doesn't know: a run that is no game of the player's (Game.Running).</summary>
     public const string Mark = "--garage";
     const int Version = 1; // of what is kept: another one makes it anew
     const int W = 2560, H = 1440;
-
-    /// <summary>The menus' pictures, cut out of the game's pages: where, in a 1920 wide picture.</summary>
-    static readonly (string Name, bool Home, int X, int Y, int W, int H)[] Pieces =
-    [
-        ("garage", true, 1288, 183, 200, 136), ("options", true, 1606, 334, 168, 140), ("card", true, 1616, 757, 148, 148),
-        // as wide as the launcher's tiles, with the thing itself in the middle: on GT4's wider ones it is off to a side
-        ("wheel", false, 1080, 509, 190, 97), ("exit", false, 1722, 887, 139, 68),
-    ];
 
     public sealed record Kept(int Version, string Stamp, DateTime Made, Dictionary<string, string> Words);
 
@@ -72,7 +63,7 @@ public static class Garage
     }
 
     /// <summary>What there is to show for the card played: its picture and figures if they have been made (current: from
-    /// the save as it is now), and whether the menus' pictures are there.</summary>
+    /// the save as it is now).</summary>
     public static object State()
     {
         var card = Saves.ActiveName;
@@ -88,7 +79,6 @@ public static class Garage
             empty = File.Exists(Path.Combine(Dir, "empty.png")) ? Url("garage/empty.png") : null,
             words = kept?.Words,
             current = name.Length > 0 ? kept is not null && kept.Stamp == Stamp(card) : File.Exists(Path.Combine(Dir, "empty.png")),
-            art = Pieces.All(p => File.Exists(Path.Combine(Art, p.Name + ".png"))) ? Pieces.ToDictionary(p => p.Name, p => Url($"art/{p.Name}.png")) : null,
             making = Since is not null,
         };
     }
@@ -164,19 +154,12 @@ public static class Garage
             await c.Ask(stop, "set_speed", ("speed", 1));
             // what is drawn can be seconds behind the game (the first start makes the shaders too), so each picture is
             // waited for until it is the page it should be
-            Picture first = await c.Shot(Path.Combine(dir, "a.png"), IsHome, stop), second = first;
+            Picture first = await c.Shot(Path.Combine(dir, "a.png"), IsHome, stop);
             var home = await c.Ui(stop);
             File.WriteAllText(Path.Combine(dir, "home.log"), home.ToJsonString()); // (kept with the pictures: GT4_GARAGE_KEEP)
             var words = Figures(first, home);
             Directory.CreateDirectory(Dir);
             Cut(first, 112, 484, 1043, 394).Write(Path.Combine(dir, "garage.png"));
-            bool art = !Pieces.All(p => File.Exists(Path.Combine(Art, p.Name + ".png")));
-            if (art)
-            {
-                tell?.Invoke("Taking the menus' pictures");
-                await c.Focus("Save", stop); // (off Garage's own picture, which the pointer covers)
-                second = await c.Shot(Path.Combine(dir, "b.png"), p => IsHome(p) && !Red(p, 1272, 275, 12, 20), stop);
-            }
             await c.Ask(stop, "set_speed", ("speed", 8));
             if (words.TryGetValue("car", out var mine)) // how many there are, and GT4's own word on the power
             {
@@ -190,16 +173,6 @@ public static class Garage
                         words["power"] = list[i + 2].Text;
                 await c.Press("triangle", 1, stop);
                 await c.Until(ui => c.Page(ui) == "HomeRoot" && c.Focused(ui) == "Garage", 30, stop);
-            }
-            if (art)
-            {
-                await c.Focus("Option", stop);
-                await c.Press("cross", 1, stop);
-                await c.Ask(stop, "set_speed", ("speed", 1));
-                var options = await c.Shot(Path.Combine(dir, "c.png"), IsOptions, stop);
-                Directory.CreateDirectory(Art);
-                foreach (var p in Pieces)
-                    Cut(!p.Home ? options : p.Name == "garage" ? second : first, p.X, p.Y, p.W, p.H).Write(Path.Combine(Art, p.Name + ".png"));
             }
             File.Move(Path.Combine(dir, "garage.png"), Path.Combine(Dir, name + ".png"), true);
             File.WriteAllText(Path.Combine(Dir, name + ".json"), JsonSerializer.Serialize(new Kept(Version, stamp, DateTime.Now, words)));
@@ -229,7 +202,6 @@ public static class Garage
     static bool Dark(Picture p, int x, int y, int w, int h) => At(p, x, y, w, h).G < 40;
     // Home: the red of its head, and the garage's door as high as it goes
     static bool IsHome(Picture p) => Whole(p) && Red(p, 20, 10, 30, 60) && Dark(p, 20, 1000, 300, 60) && !Dark(p, 120, 195, 60, 20) && Dark(p, 300, 493, 200, 8);
-    static bool IsOptions(Picture p) => Whole(p) && !Red(p, 20, 10, 30, 60) && Dark(p, 20, 1000, 300, 60) && !Dark(p, 20, 10, 30, 60) && !Dark(p, 300, 560, 100, 40);
 
     static List<(string Name, string Text, long Of)> Said(JsonNode ui) =>
         [.. ui["words"]!.AsArray().Select(w => (w!["name"]?.GetValue<string>() ?? "", w["words"]?.GetValue<string>().Trim() ?? "", w["parent"]?.GetValue<long>() ?? 0))];

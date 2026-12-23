@@ -11,10 +11,12 @@ const pad0 = () => padsNow.find((p) => p.buttons.some((b) => b > .5)) || padsNow
 const padName = (p) => /dualsense/i.test(p.name) ? "DualSense" : /dualshock|054c|wireless controller/i.test(p.name) ? "DualShock 4" : /x-?box|xinput|microsoft/i.test(p.name) ? "Xbox controller" : p.name.replace(/^(Sony Interactive Entertainment|Microsoft)\s+/i, "")
 const wheel0 = () => wmDevices.find((d) => d.wheel && d.forceFeedback) || wmDevices.find((d) => d.wheel)
 
+const padArt = () => { const p = pad0(); return p && p.kind === "ps" ? "ps" : "xb" }
+
 function deviceCards(box) {
   const p = pad0(), w = wheel0()
   const cards = [
-    ["pad", "Controller", p && p.kind === "ps" ? "ps" : "xb", p ? `${padName(p)}, connected` : "None connected", !!p, "Controller: What its buttons do, with ready-made layouts"],
+    ["pad", "Controller", padArt(), p ? `${padName(p)}, connected` : "None connected", !!p, "Controller: What its buttons do, with ready-made layouts"],
     ["wheel", "Steering wheel", "wheel", w ? `${w.name}, connected` : wheels ? "None connected" : "Looking for one…", !!w, "Steering wheel: Set it up step by step"],
     ["keys", "Keyboard and mouse", "keys", "Always ready", true, "Keyboard and mouse: See the keys"],
   ]
@@ -382,6 +384,8 @@ function driveKeys(n) {
 }
 function driveRender() {
   if (!$("stick-box").hidden) sticksRender()
+  const tile = document.querySelector("#bar .pad")
+  if (tile) art(tile, tileArt("controls"))
   if (at("controls")) deviceCards($("ctl-cards"))
   if (at("start/drive") && $("start-cards")) deviceCards($("start-cards"))
   if (at("drive/pad")) padRender()
