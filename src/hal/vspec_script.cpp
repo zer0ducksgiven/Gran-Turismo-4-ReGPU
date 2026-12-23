@@ -1430,7 +1430,14 @@ bool ChampEventsTitle(std::string& d)
         return false;
     if (!Find(d, "onInitialize", "piece/event_flyer/ts_", f) || f.list.empty() || f.list.back().op != kSetState)
         return false;
+    // (the page is GT4's own events' too and keeps its state between visits: ours put away, its flyer back, each time)
     return InsertText(d, "onInitialize", "piece/event_flyer/ts_", f.list.size() - 1, { { "context", 0 } }, R"(
+        BG::photo0.visible = 0;
+        BG::photo1.visible = 0;
+        BG::headshade.visible = 0;
+        FG1::mapshade.visible = 0;
+        FG1::map.visible = 0;
+        FG1::flyer.visible = 1;
         if (main::menu::MUtility::GetFormatString("@synth", "cb:is|" + main::game.menuRef(1)) == "1") {
             FG1::flyer.visible = 0;
             main::menu::MUtility::GetFormatString("@synth", "cb:photo");
