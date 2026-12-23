@@ -1386,7 +1386,7 @@ const char* hal::ChampCommand(const char* what)
     LoadChoices();
     if (!g_ready)
         text = w == "start" ? "The Championship Builder needs Z-tune" : "";
-    else if (!w.compare(0, 4, "car|")) // car|label|power|weight|km|oil life
+    else if (!w.compare(0, 4, "car|")) // car|label|power|weight|km|oil used up
     {
         std::vector<std::string> f;
         for (size_t at = 4; at <= w.size();)
@@ -1398,12 +1398,12 @@ const char* hal::ChampCommand(const char* what)
         f.resize(5);
         g_car = f[0], g_carPower = atoi(f[1].c_str()), g_carWeight = atoi(f[2].c_str());
         g_carKm = Km(f[3]);
-        g_carOil = f[4].empty() ? 1 : atof(f[4].c_str());
+        g_carOil = f[4].empty() ? 1 : 1 - atof(f[4].c_str());
         text.clear();
     }
     else if (w == "carwhy") // whether the car you are in can race the season as chosen: "" or why not
         text = CarProblem(g_car, g_carPower, g_carWeight, g_carKm, g_carOil);
-    else if (!w.compare(0, 5, "fits|")) // fits|label|power|weight|km|oil life: "1" when a garage car can race the season as chosen
+    else if (!w.compare(0, 5, "fits|")) // fits|label|power|weight|km|oil used up: "1" when a garage car can race the season as chosen
     {
         std::vector<std::string> f;
         for (size_t at = 5; at <= w.size();)
@@ -1413,7 +1413,7 @@ const char* hal::ChampCommand(const char* what)
             at = bar + 1;
         }
         f.resize(5);
-        text = CarProblem(f[0], atoi(f[1].c_str()), atoi(f[2].c_str()), Km(f[3]), f[4].empty() ? 1 : atof(f[4].c_str())).empty() ? "1" : "";
+        text = CarProblem(f[0], atoi(f[1].c_str()), atoi(f[2].c_str()), Km(f[3]), f[4].empty() ? 1 : 1 - atof(f[4].c_str())).empty() ? "1" : "";
     }
     else if (w == "start")
         text = Start();

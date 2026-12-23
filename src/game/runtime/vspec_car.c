@@ -132,6 +132,32 @@ const char *gt4_vspec_paint(const char *number)
     return "1";
 }
 
+/* A garage car's oil. A record has none: GT4 makes the lists' cars anew from its mileage, their oil as worn as that, so an oil
+ * change never showed there (report 112). How much of the riding car's is used up (func_003437F0: 0 new, 1 worn out) is kept
+ * in its record, in bits of the word at +0x18 that GT4 clears in a new one and never looks at (it has the lowest ten): 0 to 100
+ * at bit 10 and a mark at bit 24. A car without the mark shows what its mileage says, as before. */
+#define OIL_MARK 0xA6u
+extern char g_vc_wear[] __asm__("_D_00620320");
+float func_003437F0(void *wear);
+float func_00350808(void *limits); /* the metres a worn out oil has */
+void func_00343698(void *wear, float oil);
+
+void gt4_oil_keep(char *garage) /* the riding car's, into its record */
+{
+    s32 index = *(s32 *)(garage + 0x81C8);
+    u32 *word = (u32 *)(garage + 8 + index * 0x20 + 0x18);
+    if (!gt4_vspec_on() || index < 0 || index >= 1000 || !(*(u32 *)(garage + 8 + index * 0x20 + 8) & 1))
+        return;
+    *word = (*word & 0x3FFu) | (u32)(func_003437F0(garage + 0x7D08 + 0x4A0) * 100.0f + 0.5f) << 10 | OIL_MARK << 24;
+}
+
+void gt4_oil_show(const char *record, char *car) /* a list's car, made from its record */
+{
+    u32 word = *(const u32 *)(record + 0x18), used = word >> 10 & 0x7F;
+    if (gt4_vspec_on() && word >> 24 == OIL_MARK && used <= 100)
+        func_00343698(car + 0x4A0, func_00350808(g_vc_wear) * (float)used / 100.0f);
+}
+
 /* Full Restoration at GT Auto: the car's wear (at +0x4A0: metres driven, then the engine's, the oil's, the dirt and the
  * body's) is as a new car's, its mileage with it. The record has the mileage too, at +0x14.
  * A car sells for a quarter of its price, less with every 10,000 km or so (func_00441128), so this costs a quarter of the price:
