@@ -3200,6 +3200,33 @@ const ChampRow kChampRight[] = { { "Cat", "Category", "Class category." },
     { "Power", "Power", "Power limit." }, { "Drive", "Drivetrain", "Allowed drivetrain." },
     { "Asp", "Aspiration", "Allowed engine type." } };
 constexpr int kChampRoundDrop = 216, kChampRoundList = 216, kChampSeasonDrop = 172, kChampHeadRounds = 108; // (a drop-down's lit bar is as wide as its list)
+// Our pages' panes in the option pages' silver, with black words: GT4's course logos are on no card of their own, and of the
+// greys this is the one they all read on (some have white letters, some dark ones). Written for dark panes, turned here
+void Silver(Lines& pane)
+{
+    constexpr const char* faces[][2] = { { "{10 10 14 115}", "{160 160 166 226}" }, { "{10 10 14 150}", "{160 160 166 226}" }, { "{10 10 14 170}", "{160 160 166 226}" },
+        { "{10 10 14 200}", "{160 160 166 226}" }, { "{255 255 255 16}", "{0 0 0 10}" }, { "{255 255 255 30}", "{255 255 255 36}" }, { "{255 255 255 10}", "{0 0 0 10}" },
+        { "{255 255 255 24}", "{255 255 255 36}" }, { "{255 255 255 26}", "{255 255 255 90}" }, { "{255 255 255 22}", "{0 0 0 34}" } };
+    for (std::string& t : pane)
+    {
+        for (const auto& f : faces)
+            for (size_t at = 0; (at = t.find(f[0], at)) != std::string::npos; at += strlen(f[1]))
+                t.replace(at, strlen(f[0]), f[1]);
+        const std::string key = "text_color RGBA {";
+        for (size_t at = 0; (at = t.find(key, at)) != std::string::npos; at += key.size())
+        {
+            const size_t from = at + key.size(), to = t.find('}', from), name = t.rfind("name string {\"", at);
+            const std::string who = name == std::string::npos ? "" : t.substr(name + 14, t.find('"', name + 14) - name - 14);
+            int c[4] = { 0, 0, 0, 255 };
+            sscanf_s(t.substr(from, to - from).c_str(), "%d %d %d %d", &c[0], &c[1], &c[2], &c[3]);
+            if (who == "lvnum" || who == "rules1" || who == "rules2" || std::max({ c[0], c[1], c[2] }) < 130) // (on dark bands of their own; dark already)
+                continue;
+            const char* const now = c[0] > c[2] + 90 ? "84 36 0 255" : c[0] > c[1] + 60 ? "165 16 8 255" : c[1] > c[0] + 40 ? "14 92 18 255" : c[0] >= 225 ? "14 14 16 255" : c[0] >= 190 ? "34 34 40 255" : "58 58 64 255";
+            t.replace(from, to - from, c[0] > 240 && c[1] < 150 ? "165 16 8 255" : now);
+        }
+    }
+}
+
 std::string ChampDrop(const ChampRow& r, int x, int y, int w, int list = 0)
 {
     std::string d = PopupDropDown(r.name, x, y, w, list ? list : w);
@@ -3327,8 +3354,8 @@ bool ChampLayout(std::string& t)
         cal.push_back(rowBg(std::string(r.name) + "_bg", lx + 2, y, lw - 4, rowH, i));
         cal.push_back(text(std::string(r.name) + "_label", lx + 6, y, 26, rowH, 4, "230 230 234 255", 1.1, "tr_30"));
         cal.back().insert(cal.back().rfind('}'), m::Words(r.words));
-        // the course's logo on a light card, as the game's course cards have it
-        cal.push_back(m::ColorFace((std::string(r.name) + "_plate").c_str(), m::Rect(lx + 32, y + 2, 62, rowH - 4), { "238 238 240 240", "238 238 240 240", "214 214 218 240", "214 214 218 240" }));
+        // the course's logo
+        cal.push_back(m::ColorFace((std::string(r.name) + "_plate").c_str(), m::Rect(lx + 32, y + 2, 62, rowH - 4), { "255 255 255 84", "255 255 255 84", "255 255 255 84", "255 255 255 84" }));
         cal.back().insert(cal.back().rfind('}'), " visible digit {0}\n");
         cal.push_back(m::Node("ImageFace", m::Name(std::string(r.name) + "_logo") + m::Rect(lx + 34, y + 3, 58, rowH - 6) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
         // the round's course: a button of the game's (as Entry Rules) that opens GT4's own course screen for it
@@ -3349,6 +3376,7 @@ bool ChampLayout(std::string& t)
         m::Children({ round("car_shadow", 3, 3, lw, 56, "0 0 0 110"), round("car_back", 0, 0, lw, 56, "10 10 14 115"), title("car", 0, 0, lw, "Your Car"),
             text("name", 10, 21, lw - 20, 17, 3, "240 240 240 255", 0.85), text("spec", 10, 38, 150, 16, 3, "200 200 206 255", 0.75),
             text("fits", 150, 38, lw - 160, 16, 5, "140 220 120 255", 0.75), text("unfit", 150, 38, lw - 160, 16, 5, "255 130 110 255", 0.75) })));
+    Silver(cal);
     in.push_back(m::Node("Composite", m::Name("Cal") + m::Rect(0, 0, 640, 480) + m::Children(cal)));
 
     // on the right: the class's own flyer, its rules and the button to change them, then the season
@@ -3379,6 +3407,7 @@ bool ChampLayout(std::string& t)
         side.push_back(ChampDrop(r, rx + rw - dw - 8, yy + 1, dw));
         yy += srow;
     }
+    Silver(side);
     in.push_back(m::Node("Composite", m::Name("Side") + m::Rect(0, 0, 640, 480) + m::Children(side)));
 
     in.push_back(m::Button("Continue", "Continue", "Continue where you left off.", 344, 56, 136)); // (in the strip)
@@ -3429,29 +3458,30 @@ bool ChampLayout(std::string& t)
     full.back().insert(full.back().rfind('}'), m::Words("Tracks"));
     for (int r = 0; r < 10; r++)
     {
-        const int x = dx + 10 + r % 5 * 63, y = py + 115 + r / 5 * 30;
+        const int x = dx + 10 + r % 5 * 63, y = py + 113 + r / 5 * 36;
         const std::string n = std::to_string(r + 1);
-        full.push_back(m::ColorFace(("plate" + n).c_str(), m::Rect(x, y, 60, 27), { "238 238 240 240", "238 238 240 240", "214 214 218 240", "214 214 218 240" }));
-        full.push_back(m::Node("ImageFace", m::Name("logo" + n) + m::Rect(x + 2, y + 1, 56, 25) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
-        full.push_back(text("any" + n, x, y, 60, 27, 4, "70 70 76 255", 0.9));
+        full.push_back(m::Node("Composite", m::Name("plate" + n) + m::Rect(x, y, 60, 34) + m::Children({ round("tile", 0, 0, 60, 34, "255 255 255 26") }))); // (faint: the logos are made for dark pages)
+        full.push_back(m::Node("ImageFace", m::Name("logo" + n) + m::Rect(x + 2, y + 2, 56, 30) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })));
+        full.push_back(text("any" + n, x, y, 60, 34, 4, "210 210 215 200", 0.9));
         full.back().insert(full.back().rfind('}'), m::Words("?"));
     }
-    full.push_back(text("prize", dx + 10, py + 180, 312, 16, 3, "160 160 166 255", 0.75));
+    full.push_back(text("prize", dx + 10, py + 188, 312, 16, 3, "160 160 166 255", 0.75));
     full.back().insert(full.back().rfind('}'), m::Words("Prize car"));
-    full.push_back(text("prizecar", dx + 10, py + 196, 312, 18, 3, "255 255 255 255", 0.85));
-    full.push_back(text("progress", dx + 10, py + 224, 150, 16, 3, "160 160 166 255", 0.75));
+    full.push_back(text("prizecar", dx + 10, py + 203, 312, 18, 3, "255 255 255 255", 0.85));
+    full.push_back(text("progress", dx + 10, py + 229, 150, 16, 3, "160 160 166 255", 0.75));
     full.back().insert(full.back().rfind('}'), m::Words("Progress"));
-    full.push_back(text("status", dx + 172, py + 224, 150, 16, 5, "255 210 120 255", 0.8));
-    full.push_back(round("prog_track", dx + 10, py + 243, 312, 10, "0 0 0 190"));
-    full.push_back(m::ColorFace("prog_fill", m::Rect(dx + 12, py + 245, 308, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }));
+    full.push_back(text("status", dx + 172, py + 229, 150, 16, 5, "255 210 120 255", 0.8));
+    full.push_back(round("prog_track", dx + 10, py + 248, 312, 10, "0 0 0 190"));
+    full.push_back(m::ColorFace("prog_fill", m::Rect(dx + 12, py + 250, 308, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }));
     Lines blank{ round("hole", dx + 97, py + 70, 138, 62, "255 255 255 22"), text("plus", dx + 97, py + 70, 138, 62, 4, "210 210 215 200", 1.4, "tr_30"),
         text("free", dx + 10, py + 142, 312, 20, 4, "215 215 220 255", 0.9) };
     blank[1].insert(blank[1].rfind('}'), m::Words("+"));
     blank[2].insert(blank[2].rfind('}'), m::Words("Empty slot"));
-    const std::string detail = m::Node("Composite", m::Name("Detail") + m::Rect(0, 0, 640, 480) + m::Children({
+    Lines detail{ m::Node("Composite", m::Name("Detail") + m::Rect(0, 0, 640, 480) + m::Children({
         round("shadow", dx + 3, py + 3, dw, ph, "0 0 0 120"), round("back", dx, py, dw, ph, "10 10 14 170"), title("detail", dx, py, dw, "Season"),
         m::Node("Composite", m::Name("Full") + m::Rect(0, 0, 640, 480) + m::Children(full)),
-        m::Node("Composite", m::Name("Blank") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children(blank)) }));
+        m::Node("Composite", m::Name("Blank") + " visible digit {0}\n" + m::Rect(0, 0, 640, 480) + m::Children(blank)) })) };
+    Silver(cards), Silver(detail);
     Lines seasons{ m::Node("ImageFace", m::Name("bg0") + m::Color({ "120 120 120 255" }) + " image_path string {\"image/option/opt_bg_4.png\"}\n"),
         m::Node("ImageFace", m::Name("photo") + m::Rect(0, 0, 640, 480) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
         m::ColorFace("lift", m::Rect(0, 0, 640, 480), { "255 255 255 46", "255 255 255 46", "255 255 255 20", "255 255 255 20" }),
@@ -3465,7 +3495,7 @@ bool ChampLayout(std::string& t)
         round("xptrack", 68, 75, 170, 10, "0 0 0 190"),
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
-        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), detail,
+        m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), detail[0],
         m::Button("Open", "Continue", "Continue or change this season.", dx + 10, py + 281, 152), m::Button("Delete", "Delete", "Delete this season and its results.", dx + 170, py + 281, 152), XpCard(168) };
     seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one."));
     std::string now = t;
@@ -4241,7 +4271,7 @@ bool SynthLayout(std::string& t)
     // the course, a card on the left: GT4's own picture of it, its logo on a plate, its name on a band
     const int lx = 16, lw = 348, cy = 96, ch = 192, ph = 116; // (the course's logo, large on a light panel: GT4's course pictures are in the course screen's own pack)
     Lines left{ round("course_shadow", lx + 3, cy + 3, lw, ch, "0 0 0 140"), round("course_back", lx, cy, lw, ch, "10 10 14 200"),
-        m::ColorFace("plate", m::Rect(lx + 6, cy + 6, lw - 12, ph - 6), { "250 250 252 240", "250 250 252 240", "214 214 220 240", "214 214 220 240" }),
+        m::ColorFace("plate", m::Rect(lx + 6, cy + 6, lw - 12, ph - 6), { "255 255 255 110", "255 255 255 110", "255 255 255 70", "255 255 255 70" }),
         m::Node("ImageFace", m::Name("logo") + m::Rect(lx + (lw - 210) / 2, cy + 10, 210, 100) + " visible digit {0}\n" + m::Color({ "255 255 255 255" })),
         text("random", lx, cy + 14, lw, 60, 4, "235 235 240 255", 1.6), text("random2", lx, cy + 72, lw, 20, 4, "200 200 206 255", 0.8),
         m::ColorFace("course_rule", m::Rect(lx, cy + ph + 4, lw, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
@@ -4260,6 +4290,7 @@ bool SynthLayout(std::string& t)
                 m::ColorFace("xpfill", m::Rect(62, 43, 156, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
                 text("lvxp", 226, 38, lw - 236, 16, 5, "235 235 235 255", 0.7) })),
         m::Button("Garage", "Garage...", "Change car. Rivals are matched to it.", lx, cy + ch + 106, lw) };
+    Silver(left);
     in.push_back(m::Node("Composite", m::Name("Left") + m::Rect(0, 0, 640, 480) + m::Children(left)));
 
     // how the race is run, a box on the right, and what the rivals will be
@@ -4282,6 +4313,7 @@ bool SynthLayout(std::string& t)
     right.push_back(text("rivals1", rx + 10, vy + 24, rw - 20, 17, 3, "240 240 240 255", 0.8));
     right.push_back(text("rivals2", rx + 10, vy + 44, rw - 20, 17, 3, "200 200 206 255", 0.75));
     right.push_back(text("rivals3", rx + 10, vy + 64, rw - 20, 17, 3, "255 210 120 255", 0.75));
+    Silver(right);
     in.push_back(m::Node("Composite", m::Name("Right") + m::Rect(0, 0, 640, 480) + m::Children(right)));
 
     in.push_back(m::Button("Start", "Start Race", "Go to the race.", 488, 56, 136));
