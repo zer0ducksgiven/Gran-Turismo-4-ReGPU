@@ -565,7 +565,7 @@ const XP = {
   original: { name: "Original", about: "Gran Turismo 4 as it was on the PlayStation 2 in 2005: the same picture, the same feel, nothing added.", facts: [["Picture", "640 × 448, 4:3"], ["Physics", "60 Hz"], ["Content", "GT4"]] },
   original_hd: { name: "Original HD", about: "The original look and rules, drawn at the full resolution of your screen.", facts: [["Picture", "Your screen's, 4:3"], ["Physics", "60 Hz"], ["Content", "GT4"]] },
   enhanced: { name: "Enhanced", about: "The game you remember, at its best on a modern screen: widescreen, sharper menus, smoother motion and finer handling.", facts: [["Picture", "Your screen's, widescreen"], ["Physics", "360 Hz"], ["Content", "GT4"]] },
-  ztune: { name: "Z-Tune", about: "Everything in Enhanced, plus a deeper career: new parts, hidden cars, a quick menu, and races and championships you build yourself.", facts: [["Picture", "Enhanced"], ["Physics", "360 Hz"], ["Content", "GT4 and Z-tune"]] },
+  ztune: { name: "Z-Tune", about: "Spec II reimagined: a deeper career, rebuilt for this PC port and free of the PlayStation 2's limits. New parts, hidden cars, an auction, car damage, and championships you build yourself.", facts: [["Picture", "Enhanced"], ["Physics", "360 Hz"], ["Content", "GT4 and Z-tune"]] },
 }
 function experience() {
   const s = state ? state.settings : {}, key = s.profile === "original" || s.profile === "original_hd" ? s.profile : s.vspec ? "ztune" : "enhanced"
@@ -642,11 +642,12 @@ function zebra() {
 }
 new MutationObserver(() => { zebra(); cursor() }).observe($("side"), { childList: true, subtree: true })
 document.addEventListener("input", (e) => { if (e.target.type === "range") e.target.style.setProperty("--p", (e.target.value - e.target.min) / (e.target.max - e.target.min) * 100 + "%") })
+function ztuneLogo() { const b = el("b", "xp-logo"), i = el("img"); i.src = "ztune_title.svg"; i.alt = "Z-Tune"; b.append(i); return b }
 function xpList() {
   const list = $("xp-list"), now = experience().key
   if (!list.childElementCount) for (const [key, x] of Object.entries(XP)) {
     const b = el("button", "xp-row"), img = newArt(`x_${key}.jpg`, "", { cover: [.5, .5] }), text = el("div")
-    text.append(el("b", "", x.name), key === "ztune" ? el("span", "badge-on", "Recommended") : "", el("p", "", x.about))
+    text.append(key === "ztune" ? ztuneLogo() : el("b", "", x.name), key === "ztune" ? el("span", "badge-on", "Recommended") : "", el("p", "", x.about))
     b.append(img, text)
     b.dataset.xp = key
     b.dataset.help = `Change to ${x.name}`
