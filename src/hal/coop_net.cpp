@@ -2266,7 +2266,9 @@ uint16_t CoopFriendButtons()
     static const char* how = getenv("GT4_COOP_JOIN");
     // (GT4_COOP_JOIN=bspec: the same, but the event's page starts with its B-spec icon, one to the right)
     static const bool bspec = how && !strcmp(how, "bspec");
-    static const bool play = bspec || (how && !strcmp(how, "play"));
+    // (GT4_COOP_JOIN=series: a championship's rounds one after the other, for the starter too)
+    static const bool series = how && !strcmp(how, "series");
+    static const bool play = bspec || series || (how && !strcmp(how, "play"));
     if (!play)
         return 0;
     constexpr uint16_t kStart = 8, kCross = 0x4000, kRight = 0x20;
@@ -2278,6 +2280,16 @@ uint16_t CoopFriendButtons()
     if (now - g.menuAt < 1500)
     {
         if (!strcmp(g.menu.page, "title"))
+            return g.role == 1 && series ? 0 : kCross;
+        static int64_t after = -1; // its results: Next Race is the third icon
+        if (series && !strcmp(g.menu.page, "AfterRoot"))
+        {
+            if (after < 0)
+                after = turn;
+            return turn - after == 1 || turn - after == 2 ? kRight : turn - after == 3 ? kCross : 0;
+        }
+        after = -1;
+        if (series && g.open && !g.waiting && now > 35 * 3000)
             return kCross;
         if (!(g.open && g.mine.joined && !g.waiting))
             return 0;

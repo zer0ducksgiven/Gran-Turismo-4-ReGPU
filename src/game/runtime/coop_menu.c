@@ -243,7 +243,22 @@ static void test_event(char *what) {
     while (*cars && *cars != '@') cars++;
     if (*cars) *cars++ = 0;
     if (same(what, "synth") || same(what, "champ")) { /* Z-tune's own, as its page starts it with its last choices */
-        const char *no = (*what == 'c' ? gt4_vspec_synth("cb:pick|Rounds|0") : "", gt4_vspec_synth(*what == 's' ? "car|ka_01|68|900" : "cb:car|ka_01|68|900"), gt4_vspec_synth(*what == 's' ? "start" : "cb:start"));
+        const char *no;
+        if (*what == 'c') { /* (two rounds of one short course, so that a test sees the end of one) */
+            static const char *const rounds[] = { "Round1", "Round2" };
+            char say[40];
+            int r, k;
+            gt4_vspec_synth("cb:pick|Rounds|0");
+            for (r = 0; r < 2; r++)
+                for (k = 0; k < 80; k++) {
+                    snprintf(say, sizeof say, "cb:pick|%s|%d", rounds[r], k);
+                    gt4_vspec_synth(say);
+                    snprintf(say, sizeof say, "cb:logo|%s", rounds[r]);
+                    if (same(gt4_vspec_synth(say), "tsukuba")) break;
+                }
+        }
+        gt4_vspec_synth(*what == 's' ? "car|ka_01|68|900" : "cb:car|ka_01|68|900");
+        no = gt4_vspec_synth(*what == 's' ? "start" : "cb:start");
         gt4_dbg("co-op: a test's %s: %s", what, *no ? no : "made");
         what = *what == 's' ? "am_zzsynthx_0001" : (char *)gt4_vspec_synth("cb:code");
     }
