@@ -185,14 +185,14 @@ std::string Reward(int level, const std::string& now)
 }
 }
 
-// a race of ours finished: place from 1; the race's laps, difficulty and cars; a championship's round; the car raced
-void hal::XpRace(int place, int laps, int level, int cars, bool round, const std::string& car)
+// a race of ours finished: place from 1; the race's length, difficulty and cars; a championship's round; the car raced
+void hal::XpRace(int place, double km, int level, int cars, bool round, const std::string& car)
 {
     std::lock_guard guard(g_lock);
     Read();
     static const int kBase[] = { 150, 100, 75, 55, 40, 30 };
     const int base = place >= 1 && place <= 6 ? kBase[place - 1] : 20;
-    const double got = base * (0.6 + 0.08 * level) * std::min(1.0 + 0.1 * (laps - 1), 3.0) * (cars >= 4 ? 1.0 : 0.8) * (round ? 1.25 : 1.0);
+    const double got = base * (0.6 + 0.08 * level) * std::clamp(std::sqrt(km / 5.0), 0.4, 3.5) * (cars >= 4 ? 1.0 : 0.8) * (round ? 1.25 : 1.0);
     const long xp = std::max(1L, std::lround(got));
     const int was = LevelOf(g_xp);
     g_xp += xp;
@@ -205,7 +205,7 @@ void hal::XpRace(int place, int laps, int level, int cars, bool round, const std
     g_gains.push_back({ at, true });
     for (int n = was + 1; n <= LevelOf(g_xp); n++)
         g_said[n] = g_last = Reward(n, maker);
-    Log("vspec: xp: place %d, %d laps, difficulty %d, %d cars%s: +%ld XP, %ld in all, level %d (%s)", place, laps, level, cars, round ? ", a round" : "", xp, g_xp,
+    Log("vspec: xp: place %d, %.1f km, difficulty %d, %d cars%s: +%ld XP, %ld in all, level %d (%s)", place, km, level, cars, round ? ", a round" : "", xp, g_xp,
         LevelOf(g_xp), g_last.c_str());
     Write();
 }

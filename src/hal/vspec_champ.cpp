@@ -466,6 +466,7 @@ struct Season
     std::vector<std::string> prizes; // the cars the season can give (one, or a choice of two or three by driver level)
     int prize = 0;                   // the one picked
     bool taken = false;              // given already
+    int rate = 0;                    // the credits a kilometre it pays, by the car it was begun with (PayRate); 0: begun before 0.9.11
 };
 Season g_season;
 std::set<int> g_given; // slots whose prize is in the garage but not in a save yet: a game closed unsaved gives it again
@@ -864,6 +865,7 @@ void Apply(const std::map<std::string, std::string>& k) // a saved season's choi
             g_season.prizes.push_back(c);
     });
     num("season_prize", g_season.prize, 0, 2);
+    num("season_rate", g_season.rate, 0, 100000);
     int taken = 0;
     num("season_prize_taken", taken, 0, 1);
     g_season.taken = taken != 0;
@@ -899,7 +901,7 @@ std::string Saved() // the live choices and season, and the season's results, as
             "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\nseason_prizes=";
         for (size_t i = 0; i < g_season.prizes.size(); i++)
             text += std::string(i ? "," : "") + g_season.prizes[i];
-        text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken && !g_given.count(g_slot) ? 1 : 0) +
+        text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_rate=" + std::to_string(g_season.rate) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken && !g_given.count(g_slot) ? 1 : 0) +
             "\r\n; its results (the game's record words)\r\n";
         for (const auto& [code, word] : hal::ModEventsTake(kPrefix))
         {
@@ -1008,8 +1010,29 @@ double Km(const std::string& shown)
             km += c;
     return atof(km.c_str()) * (shown.find("mi") != std::string::npos ? 1.609344 : 1.0);
 }
-// A season's prize, for a championship's title or for every one of its single events won: a car that keeps the rules, from the
-// dearer ones; a choice of two from driver level 10, of three from 20
+double LapKm(const char* course)
+{
+    const uint32_t m = hal::VspecLapMetres(course);
+    return (m ? m : 4000) / 1000.0;
+}
+double SeasonKm(const Season& s) // all its races
+{
+    const std::vector<const char*> all = Courses();
+    double km = 0;
+    for (const int c : s.courses)
+        km += LapKm(all[c]) * s.laps;
+    return km;
+}
+// ---- what it pays (src/hal/vspec_pay.cpp)
+constexpr double kEventsShare = 0.7, kBonusShare = 0.4; // single events pay this much of a championship's race; the title, this much of its races'
+double RateOf(const Season& s) { return s.rate ? s.rate : hal::PayRate(g_carPower, g_carWeight); }
+double SeasonPays(double rate, double km, int rounds, int level, bool events) // every race won, and the title
+{
+    return hal::PayWin(rate, km / rounds, level, 6) * rounds * (events ? kEventsShare : 1.0 + kBonusShare);
+}
+// A season's prize, for a championship's title or for every one of its single events won: a car that keeps the rules, of the
+// dearer ones among those worth up to twice what the season pays, so a short easy season gives a modest car and a
+// long hard one a great one; a choice of two from driver level 10, of three from 20
 void DrawPrizes(Season& s)
 {
     std::mt19937 random{ std::random_device{}() };
@@ -1020,11 +1043,18 @@ void DrawPrizes(Season& s)
         if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
             *gt4_vspec_label_name(hal::GameString(o.car)) && named.insert(gt4_vspec_label_name(hal::GameString(o.car))).second)
             fits.push_back({ gt4_vspec_car_price(hal::GameString(o.car)), o.car });
+    const int worth = hal::PayCarWorth(SeasonPays(RateOf(s), SeasonKm(s), s.rounds, s.level, s.format == 1));
+    std::erase_if(fits, [&](const auto& f) { return f.first > worth; });
+    if (fits.empty()) // (nothing the rules let in is that cheap: any car that is)
+        for (const SynthCar& o : kSynthCars)
+            if (const int price = gt4_vspec_car_price(hal::GameString(o.car)); price > 0 && price <= worth && o.car != g_car && *gt4_vspec_label_name(hal::GameString(o.car)))
+                fits.push_back({ price, o.car });
     std::sort(fits.begin(), fits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     fits.resize(std::min(fits.size(), std::max<size_t>(6, fits.size() / 3))); // (the dearest third, at least six)
     std::shuffle(fits.begin(), fits.end(), random);
     for (size_t i = 0; i < fits.size() && int(s.prizes.size()) < choices; i++)
         s.prizes.push_back(fits[i].second);
+    Log("vspec: championship builder: prize car: up to Cr. %d, %zu cars to draw from: %s", worth, fits.size(), s.prizes.empty() ? "-" : s.prizes[0].c_str());
 }
 // the season from the choices: "" when it can go, else why not
 std::string Start()
@@ -1065,6 +1095,7 @@ std::string Start()
         s.courses.push_back(c);
     }
     s.laps = g_laps, s.level = g_level, s.grid = g_grid, s.era = g_era, s.country = g_country, s.drive = g_drive, s.asp = g_asp;
+    s.rate = int(std::lround(hal::PayRate(g_carPower, g_carWeight)));
 
     // the rivals: of the player's kind, keeping the rules, nearest the level's power to weight; then the nearest others
     const int others = std::clamp(gt4_grid_cars(), 6, 32) - 1;
@@ -1132,9 +1163,6 @@ std::string Start()
     return {};
 }
 
-constexpr double kEventsShare = 0.7; // single events pay this much of a championship's race
-double FirstPrize(double metres, int laps, int level) { return std::clamp((metres ? metres : 4000) / 1000.0 * laps * (600.0 + 160.0 * level), 1000.0, 500000.0) * hal::XpPrizeFactor(); }
-double Bonus(double metres, int laps, int level, int rounds) { return FirstPrize(metres, laps, level) * rounds / 2; } // a championship's, for winning it
 std::string Credits(long cr) // "Cr. 1,234,500"
 {
     std::string n = std::to_string(cr);
@@ -1145,25 +1173,22 @@ std::string Credits(long cr) // "Cr. 1,234,500"
 std::string Prize() // the page's line under the rows: the season's prizes, estimated for rounds still to be drawn
 {
     const std::vector<const char*> all = Courses();
-    const auto lapKm = [](const char* c) { const uint32_t m = hal::VspecLapMetres(c); return (m ? m : 4000) / 1000.0; };
     // a drawn round counts as a typical course: the middle lap length, so the Nordschleife doesn't skew it
     std::vector<double> laps;
     for (const char* c : all)
-        laps.push_back(lapKm(c));
+        laps.push_back(LapKm(c));
     std::sort(laps.begin(), laps.end());
     const double typical = laps.empty() ? 4.0 : laps[laps.size() / 2];
     double km = 0;
     int drawn = 0;
     for (int r = 0; r < g_rounds; r++)
         if (g_round[r] > 0 && g_round[r] <= int(all.size()))
-            km += lapKm(all[g_round[r] - 1]) * g_laps;
+            km += LapKm(all[g_round[r] - 1]) * g_laps;
         else
             km += typical * g_laps, drawn++;
-    long cr = std::lround(km * (600.0 + 160.0 * g_level) * (g_format ? kEventsShare : 1.0) / 100.0) * 100;
-    if (!g_format)
-        cr += std::lround(Bonus(km / g_rounds * 1000 / g_laps, g_laps, g_level, g_rounds) / 100.0) * 100;
+    long cr = std::lround(SeasonPays(hal::PayRate(g_carPower, g_carWeight), km, g_rounds, g_level, g_format == 1) / 100.0) * 100;
     if (drawn)
-        cr = std::max(1000L, std::lround(cr / 1000.0) * 1000); // (a rough figure: round it)
+        cr = std::max(500L, std::lround(cr / 500.0) * 500); // (a rough figure: round it)
     return "Reward: " + Credits(cr) + (drawn ? " (est.)" : "");
 }
 }
@@ -1243,15 +1268,14 @@ bool hal::ChampRow(uint32_t key, void* row)
     for (int i = 0; i < 8; i++) // the drivers' speed and braking, percent
         r[0x57 + i] = uint8_t(80 + 2 * g_season.level);
     // prizes: by the race's kilometres and the level, in hundreds of credits; the season's bonus, a race's win
-    const uint32_t metres = VspecLapMetres(name);
-    const double first = FirstPrize(metres, g_season.laps, g_season.level) * (events ? kEventsShare : 1.0);
+    const double rate = RateOf(g_season), first = PayWin(rate, LapKm(name) * g_season.laps, g_season.level, 6) * (events ? kEventsShare : 1.0);
     const double share[6] = { 1.0, 0.5, 0.35, 0.25, 0.15, 0.1 };
     for (int i = 0; i < 6; i++)
     {
         const uint16_t p = uint16_t(std::lround(first * share[i] / 100.0));
         memcpy(r + 0x20 + 2 * i, &p, 2);
     }
-    const int16_t bonus = int16_t(events ? 0 : std::clamp(std::lround(Bonus(metres, g_season.laps, g_season.level, rounds) / 100.0), 0l, 32767l));
+    const int16_t bonus = int16_t(events ? 0 : std::clamp(std::lround(PayWin(rate, SeasonKm(g_season) / rounds, g_season.level, 6) * rounds * kBonusShare / 100.0), 0l, 32767l));
     memcpy(r + 0x2C, &bonus, 2);
     return true;
 }
@@ -1297,12 +1321,12 @@ std::vector<std::string> hal::ChampCarLabels()
         list.push_back(name);
     return list;
 }
-bool hal::ChampRaced(int& laps, int& level, int& cars, std::string& car)
+bool hal::ChampRaced(double& km, int& level, int& cars, std::string& car)
 {
     std::lock_guard guard(g_lock);
     if (!g_season.rounds)
         return false;
-    laps = g_season.laps, level = g_season.level, cars = int(g_season.rivals.size()) + 1, car = g_car;
+    km = SeasonKm(g_season) / g_season.rounds, level = g_season.level, cars = int(g_season.rivals.size()) + 1, car = g_car;
     return true;
 }
 // The builder has no event hall. Only its active, playable season can back GT4's
