@@ -55,6 +55,11 @@ over: SOLD (a rival has it) or YOURS. Pressing a sold or bought car says so in t
 ones you took part in are as they went; the others went to one of their bidders for 45-80 % of the value (fixed per car). Behind them a gavel in
 inlaid lines, where the lots have their decade.
 
+**With Rygar Edition's used car dealer on**, the list is drawn as that dealer's page instead (`src/hal/rygar/auction_page.cpp`):
+the six cars as its cards, two in a row, each with the car itself in 3D, in its own paint, turning while the cursor is on it.
+The marks are cards' marks too: race car, tuned, good deal, SOLD, YOURS. Sell a Car and last week's sales are in the band
+above. Stock, prices, rivals and the bid page are the same. With the edition, or its dealer, turned off the list is the one above.
+
 **The bid page (AuctionBid).** The car on the turntable, its logo at the top right; at the top left the price, whose it
 is (opening, yours, a rival's by name), the value and the mileage; one line of words and GT4's own progress
 bar under the car, the bar only while a bid is closing; Bid (a bidder's paddle, with the amount), Jump (piles of coins, likewise) and Walk away (an open
