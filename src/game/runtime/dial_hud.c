@@ -34,7 +34,7 @@ void func_0044E088(void *, const char *, ...);
 void GT3OLDFONT__GT3OldFontManagerClass__position(void *, int, int, int);
 
 enum { FACE, LIT, SPRITES, CAPTURE };
-static struct Panel { char *panel; int scale, red, read, frame, speed, last; } panels[4];
+static struct Panel { char *panel; int scale, red, read, frame, speed, last, unit; } panels[4];
 static struct Panel *of(char *panel) {
     static int next;
     int i;
@@ -43,6 +43,22 @@ static struct Panel *of(char *panel) {
     i = next++ & 3;
     panels[i].panel = panel, panels[i].scale = 4, panels[i].red = 0, panels[i].read = 90;
     return &panels[i];
+}
+/* whether the speed unit (Options, Units) is another than when this panel last asked: the panels pick their
+   km/h or mph picture once, and kept it after a change while the numbers followed */
+int gt4_unit_changed(void *panel) {
+    static struct { void *panel; int unit; } seen[8];
+    static int next;
+    int i;
+    for (i = 0; i < 8; i++)
+        if (seen[i].panel == panel) {
+            if (seen[i].unit == PDISTD__UNIT_MANAGER) return 0;
+            seen[i].unit = PDISTD__UNIT_MANAGER;
+            return 1;
+        }
+    i = next++ & 7;
+    seen[i].panel = panel, seen[i].unit = PDISTD__UNIT_MANAGER;
+    return 1;
 }
 void gt4_dial_scale(char *panel, float scale, float value) {
     struct Panel *p;
@@ -161,6 +177,7 @@ int gt4_dial_draw(char *p, int frame) {
     s = &styles[k];
     st = of(p);
     st->frame++;
+    if (st->unit != PDISTD__UNIT_MANAGER) st->unit = PDISTD__UNIT_MANAGER, st->read = 90; /* the unit changed */
     if (st->read > 0) st->read--, read_lettering();
     if (!gt4_dial_ready()) {
         if (st->read == 0) st->read = 1;

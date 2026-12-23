@@ -14,6 +14,7 @@ void RaceSuggestedGearDisplay__render_main(Obj *) throw();
 void RaceShiftTimingLampDisplay__render_main(Obj *) throw();
 void func_003A8968(Self *);
 void RaceOnboardPanel__init_texset(Self *);
+int gt4_unit_changed(void *); /* port: dial_hud.c */
 void RaceSideGravityMeter__render_main(Obj *);
 void RaceDisplayObjectBase__setLocation(Obj *,int,int);
 void RaceRoundMeterBase__virtual_05(Obj *,int);
@@ -24,7 +25,7 @@ void RaceBoostmeter__virtual_05(Obj *,int);
 }
 extern "C" void RaceOnboardPanel__render_main(Self *o,int frame) {
  Obj *panel=(Obj *)((char *)o+0x50);
- if (!panel->tex) RaceOnboardPanel__init_texset(o);
+ if (gt4_unit_changed(o) || !panel->tex) RaceOnboardPanel__init_texset(o); /* port: the unit can change */
  Obj *odo=(Obj *)((char *)o+0x9c0);
  Obj *round=(Obj *)((char *)o+0x6c);
  Obj *tach=(Obj *)((char *)o+0xc8);

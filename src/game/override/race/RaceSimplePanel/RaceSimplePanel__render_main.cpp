@@ -16,6 +16,7 @@ extern "C" void RaceShiftPositionDisplay__render_main(void *) throw();
 extern "C" void RaceSuggestedGearDisplay__render_main(void *) throw();
 extern "C" void RaceShiftTimingLampDisplay__render_main(void *) throw();
 extern "C" void RaceSimplePanel__init_texset(void *) throw();
+extern "C" int gt4_unit_changed(void *) throw(); /* port: dial_hud.c */
 extern "C" void RaceSideGravityMeter__render_main(void *) throw();
 extern "C" void RaceBattleTachometer__render_main(void *, s32) throw();
 struct RaceSimplePanel__virtual_05_temp_s2 {
@@ -111,7 +112,7 @@ extern "C" void RaceSimplePanel__render_main(char *arg0, s32 arg1) {
     char *temp_v0;
     char *temp_v0_2;
     temp_s2 = arg0 + 0x2C;
-    if (((struct RaceSimplePanel__virtual_05_temp_s2 *)temp_s2)->unk10 == 0) {
+    if (gt4_unit_changed(arg0) || ((struct RaceSimplePanel__virtual_05_temp_s2 *)temp_s2)->unk10 == 0) { /* port: the unit can change */
         RaceSimplePanel__init_texset(arg0);
     }
     temp_s0 = arg0 + 0x48;
