@@ -148,6 +148,34 @@ class TestSameCars(Page):
         self.assertEqual(sorted(ours), sorted(theirs))
 
 
+class TestCarsComeLast(Page):
+    """The page fades in first, its cars' models just after it: they stood on it before it was there."""
+
+    def test_the_order(self):
+        import io
+
+        from PIL import Image, ImageChops, ImageStat
+        self.s.move_focus_to("UsedCarAsia")
+        g, slow, frames = self.s.c, 0.12, []
+        g.set_speed(slow)
+        g.set_input(buttons=["cross"])
+        time.sleep(0.1 / slow)  # (six pictures)
+        g.clear_inputs()
+        start = time.monotonic()
+        while (t := (time.monotonic() - start) * slow) < 1.5:
+            frames.append((t, Image.open(io.BytesIO(g.screenshot()[0])).convert("RGB").resize((320, 224), Image.BOX)))
+        g.set_speed(1)
+        last = frames[-1][1]
+
+        def there(box):  # when three quarters of it are there, from then on
+            far = [ImageStat.Stat(ImageChops.difference(f.crop(box), last.crop(box))).sum[0] for _, f in frames]
+            return max((t for (t, _), d in zip(frames, far) if d > max(far) * .25), default=0)
+        words = max(there(box) for box in ((19, 108, 110, 117), (167, 155, 260, 164)))
+        cars = [there(box) for box in ((30, 123, 78, 150), (178, 120, 230, 152), (178, 168, 230, 198))]
+        self.assertGreater(min(cars), words - .05, (words, cars))  # (three pictures before it at most: 0.55 and 0.56; it was 0.51 and 0.16)
+        self.assertLess(max(cars), words + .4, (words, cars))
+
+
 class TestDealer(Page):
     """Filters, sorting, the cursor, a purchase, leaving."""
 
