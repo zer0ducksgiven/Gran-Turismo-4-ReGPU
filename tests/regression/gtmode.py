@@ -261,6 +261,7 @@ class GTModeSession:
                     self.press("cross", settle=1.0)
             elif f in CONFIRM_BUTTONS:
                 self.press("cross", settle=1.2)
+                typed_name = False  # (the keyboard again after this: the letter was lost, and it asked for a name)
             else:
                 self.wait(0.4)
         ui = self.ui()
@@ -421,7 +422,8 @@ class GTModeSession:
         while time.monotonic() < deadline:
             self.alive()
             st = self.c.get_race_state()
-            if st.get("in_race") and st.get("cars"):
+            # (Once over the line it stays at that: the replay after the race is a race too, and starts from lap 1.)
+            if st.get("in_race") and st.get("cars") and not last_car.get("lap", 0) > total_laps:
                 last_car = st["cars"][0]
             page = self.page(self.ui())
             if not pages or pages[-1] != page:

@@ -158,6 +158,7 @@ print('up', flush=True); g.wait(); print('ended', flush=True)""")
         self.assertTrue(until(games.fault))
         self.assertIn("887A0006", games.fault())
         self.assertTrue(until(lambda: not games.games()))
+        self.assertIn("887A0006", (games.state() / "gpu_fault.log").read_text(), "the game's log is kept")
 
     def test_what_a_fault_is(self):
         for line in ("host kernel: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:6 pasid:32815)",

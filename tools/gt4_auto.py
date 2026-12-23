@@ -87,6 +87,28 @@ def find_proton() -> Optional[Path]:
     return None
 
 
+def own_folder(exe: Path, folder: Path) -> Path:
+    """The game in a folder of its own, with what it needs beside it. It writes there too (specii_cars.bin, which a game
+    without Spec II's image then reads), so two games from one folder would not be apart."""
+    folder.mkdir(parents=True)
+    libraries = {p.name: p for p in exe.parent.glob("*.dll")}
+    d3d = None if gt4_env.WINDOWS else gt4_env.d3dcompiler()
+    if d3d:
+        libraries.setdefault(d3d.name, d3d)
+    for p in (exe, *libraries.values()):
+        if not gt4_env.WINDOWS:
+            os.symlink(p, folder / p.name)
+            continue
+        try:
+            os.link(p, folder / p.name)  # (a symbolic link needs rights there)
+        except OSError:  # (another drive)
+            shutil.copy2(p, folder / p.name)
+    fonts = exe.parent / "fonts"
+    if fonts.is_dir():
+        shutil.copytree(fonts, folder / "fonts")
+    return folder / exe.name
+
+
 def find_default_exe() -> Path:
     exe = gt4_env.exe()
     if exe is None:
@@ -810,6 +832,7 @@ class GT4Instance:
         env["GT4_LOG_DIR"] = to_wine_path(work_dir)
         env["GT4_LOG_SYNC"] = "1"
         env["GT4_CROSS_DIM_FRAMES"] = "0"
+        env.setdefault("GT4_GPU_WAIT", "20")  # (seconds a GPU may finish nothing before the game ends, saying so in its log)
         if hidden and not headless:
             env["GT4_HIDDEN"] = "1"
         if headless:
@@ -854,25 +877,12 @@ class GT4Instance:
                     env[key] = value
 
         run = env["GT4_TEST_RUN"] = uuid.uuid4().hex[:12]
-        # Prepare run directory with d3dcompiler_47.dll beside exe if needed on Linux.
+        exe_path = own_folder(exe_path, work_dir / "bin")
         run_cwd = exe_path.parent
         stdout_log = (work_dir / "runner.log").open("wb")
         if platform.system() == "Windows":
             cmd = [str(exe_path), "--boot", str(disc_path)]
         else:
-            # Ensure Microsoft's x64 d3dcompiler_47.dll is available beside exe or in run dir.
-            d3d = gt4_env.d3dcompiler()
-            if d3d and not (run_cwd / "d3dcompiler_47.dll").is_file():
-                # Copy into work_dir and symlink exe + fonts into work_dir so we don't mutate build/linux.
-                run_cwd = work_dir / "bin"
-                run_cwd.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(d3d, run_cwd / "d3dcompiler_47.dll")
-                exe_link = run_cwd / exe_path.name
-                os.symlink(exe_path, exe_link)  # (a build that replaces the exe doesn't touch the file this one runs from)
-                if (exe_path.parent / "fonts").is_dir():
-                    os.symlink(exe_path.parent / "fonts", run_cwd / "fonts")
-                exe_path = exe_link
-
             prev_ov = env.get("WINEDLLOVERRIDES", "")
             env["WINEDLLOVERRIDES"] = "d3dcompiler_47=n" + (f";{prev_ov}" if prev_ov else "")
             env.setdefault("WINEDEBUG", "-all")

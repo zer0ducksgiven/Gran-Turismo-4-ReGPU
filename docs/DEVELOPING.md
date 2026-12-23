@@ -77,7 +77,7 @@ What every test game gets, also one your own script opens with `tools/gt4_auto.p
 - **Low priority, no window, no sound**, and on Linux a Wine folder of its own (`build/test-compatdata`), not the one you
   play in.
 - **A guard of the graphics driver.** The watcher reads the system's log (the kernel's on Linux, the event log on Windows)
-  and the game's. At a fault of the driver it ends the game, and no other starts for an hour, or until you have looked into
+  and the game's. At a fault of the driver it ends the game, keeps its log (`tools/dev ps` says where), and no other starts for an hour, or until you have looked into
   it and say `tools/dev stop --gpu-ok`. `GT4_TEST_GPU_GUARD=0` turns it off.
 
 Without the GPU, for when the driver is what fails: `--headless` draws nothing (for tests that take no pictures; it runs

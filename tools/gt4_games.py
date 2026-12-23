@@ -312,8 +312,15 @@ def watch(run, owner, owner_born):
                 forget(run)
                 return
             if lines:
-                (state() / "gpu_fault").write_text("\n".join([f"while {record['label']} was open:"] + lines[:8]), encoding="utf-8")
+                (state() / "gpu_fault").write_text("\n".join([f"while {record['label']} was open (its log: {state() / 'gpu_fault.log'}):"] + lines[:8]), encoding="utf-8")
             orphan = born(owner) != owner_born
+            if lines and not orphan:
+                # (the game is given a moment to write into its log what it was drawing, and that log is kept: it is all there is to go by)
+                until = time.monotonic() + 2
+                while alive(record) and time.monotonic() < until:
+                    time.sleep(0.2)
+                with contextlib.suppress(OSError):
+                    shutil.copyfile(Path(record["work_dir"]) / "gt4.log", state() / "gpu_fault.log")
             if lines or orphan:
                 kill(record)
                 forget(run)
