@@ -630,8 +630,8 @@ public static partial class Options
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>
     public static readonly (string Value, string Name, string About)[] RaceGauges =
-        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A smoked dial with a gear console"),
-         ("sweep", "Sweep", "An open rev arc over a speed strip"), ("heritage", "Heritage", "A silver-rimmed dial, as the older games had")];
+        [("original", "Original", "GT4's own digital readout"), ("console", "Console", "A clear dial, as in GT4's bumper view"),
+         ("sweep", "Sweep", "A 90s digital dash: a bar, no needle"), ("heritage", "Heritage", "A painted clock with a drum counter")];
     public static string RaceGaugeOf(string v) =>
         RaceGauges.Select(g => g.Value).FirstOrDefault(g => g == v.Trim().ToLowerInvariant()) ?? "original";
     /// <summary>As the game reads render_scale: native, auto, 0 or below (or anything else it can't read) is 0, native.</summary>

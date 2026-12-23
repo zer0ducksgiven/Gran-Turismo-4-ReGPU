@@ -359,7 +359,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   (Enhancements, Racing) or on the game's own Options screen (ReGPU, Cameras).
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
-- **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
+- **Race gauge:** three gauges to choose from (a clear dial, a 90s digital bar and a painted clock) in place of the chase view's digital revs, gear and speed. Off
   by default, on the launcher's Enhancements tab.
 - **Look around** in races with the right stick.
 - **Turn the cars in the showrooms**, the garage and Arcade's car selection with the right stick, and click
