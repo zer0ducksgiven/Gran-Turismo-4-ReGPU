@@ -27,7 +27,7 @@
 #include "envlight_hlsl.h"
 #include "hal/game_abi.h"
 #include "hal/modules.h"
-#include "hal/rygar/light_data.h"
+#include "hal/rygar/street_lamps.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
 #include "log.h"
@@ -966,30 +966,23 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
     const int minute = int(p.shown.plan.now.minute) % 1440;
     std::vector<Light> track;
     if (p.ground)
-        for (const hal::rygar::TrackLights& t : hal::rygar::kTrackLights)
-            if (t.course == p.ground->places.course)
-            {
-                for (int i = t.first; i < t.first + t.count; i++)
-                {
-                    const hal::rygar::TrackLight& k = hal::rygar::kLights[i];
-                    if (k.from <= k.to ? minute < k.from || minute >= k.to : minute < k.from && minute >= k.to)
-                        continue;
-                    const auto turn = [&](float x, float y, float z) { return Vec{ p.to[0][0] * x + p.to[0][1] * y + p.to[0][2] * z, p.to[1][0] * x + p.to[1][1] * y + p.to[1][2] * z, p.to[2][0] * x + p.to[2][1] * y + p.to[2][2] * z }; };
-                    Light l;
-                    l.pos = turn(k.x, k.y, k.z) + Vec{ p.to[0][3], p.to[1][3], p.to[2][3] };
-                    if (l.pos.z < -k.reach || l.pos.Length() > 500 + k.reach)
-                        continue;
-                    const float d = 3.14159265f / 180, cp = std::cos(k.pitch * d);
-                    const auto part = [&](int shift) { const float v = float(k.colour >> shift & 255) / 255; return std::pow(v, 1.5f); };
-                    l.colour = Vec{ part(16), part(8), part(0) } * (k.strength * .75f);
-                    l.reach = k.reach, l.up = { 1, 0, 0 }; // (HeldPS)
-                    l.dir = turn(std::sin(k.yaw * d) * cp, std::sin(k.pitch * d), std::cos(k.yaw * d) * cp);
-                    if (k.cone < 180)
-                        l.cosOuter = std::cos(k.cone * d), l.cosInner = std::cos(k.cone * .75f * d);
-                    track.push_back(l);
-                }
-                break;
-            }
+        hal::rygar::LightsBeside(p.ground->places.course, [&](const hal::rygar::TrackLight& k) {
+            if (k.from <= k.to ? minute < k.from || minute >= k.to : minute < k.from && minute >= k.to)
+                return;
+            const auto turn = [&](float x, float y, float z) { return Vec{ p.to[0][0] * x + p.to[0][1] * y + p.to[0][2] * z, p.to[1][0] * x + p.to[1][1] * y + p.to[1][2] * z, p.to[2][0] * x + p.to[2][1] * y + p.to[2][2] * z }; };
+            Light l;
+            l.pos = turn(k.x, k.y, k.z) + Vec{ p.to[0][3], p.to[1][3], p.to[2][3] };
+            if (l.pos.z < -k.reach || l.pos.Length() > 500 + k.reach)
+                return;
+            const float d = 3.14159265f / 180, cp = std::cos(k.pitch * d);
+            const auto part = [&](int shift) { const float v = float(k.colour >> shift & 255) / 255; return std::pow(v, 1.5f); };
+            l.colour = Vec{ part(16), part(8), part(0) } * (k.strength * .75f);
+            l.reach = k.reach, l.up = { 1, 0, 0 }; // (HeldPS)
+            l.dir = turn(std::sin(k.yaw * d) * cp, std::sin(k.pitch * d), std::cos(k.yaw * d) * cp);
+            if (k.cone < 180)
+                l.cosOuter = std::cos(k.cone * d), l.cosInner = std::cos(k.cone * .75f * d);
+            track.push_back(l);
+        });
     std::sort(track.begin(), track.end(), [](const Light& a, const Light& b) { return a.pos.Length() - a.reach * .5f < b.pos.Length() - b.reach * .5f; });
     if (track.size() > size_t(kTrack[quality]))
         track.resize(size_t(kTrack[quality]));

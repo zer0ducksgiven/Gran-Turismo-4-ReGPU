@@ -90,6 +90,11 @@ class Race(unittest.TestCase):
         self.g.screenshot(str(SHOTS / f"{name}.png"))
         return light(SHOTS / f"{name}.png")
 
+    def brightest(self, d, box):
+        from PIL import Image
+        self.picture(f"mast_{d}", d)
+        return Image.open(SHOTS / f"mast_{d}.png").convert("L").resize((640, 448)).crop(box).getextrema()[1]
+
 
 class TestStorm(Race):
     env = sky(NIGHT, STORM)
@@ -612,14 +617,18 @@ class TestLampsWithoutTheirMasts(Race):
     """GT4 leaves out masts that are far or behind a corner: their lamps must not float in the dark."""
     settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1
 
-    def brightest(self, d, box):
-        from PIL import Image
-        self.picture(f"mast_{d}", d)
-        return Image.open(SHOTS / f"mast_{d}.png").convert("L").resize((640, 448)).crop(box).getextrema()[1]
-
     def test_they_are_dark(self):
         self.assertLess(self.brightest(1410, (455, 172, 490, 208)), 200)  # (it shone here, at 255)
         self.assertGreater(self.brightest(1140, (0, 100, 640, 230)), 230)  # (and here are some with their masts)
+
+
+class TestStreetLamps(Race):
+    """The street lamps beside Tsukuba's back straight, two heads on a mast, are lit (the player's picture)."""
+    settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1
+
+    def test_they_shine(self):
+        for x in (478, 521):
+            self.assertGreater(self.brightest(1330, (x, 138, x + 18, 156)), 230, x)  # (28 without)
 
 
 class TestShowerFromAfar(Race):

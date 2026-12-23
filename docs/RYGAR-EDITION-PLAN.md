@@ -483,6 +483,8 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
   sky above it is taken for hills (`Hills`, `TestPaintedHills`).
 - A lamp beside the track shines only when something is drawn where it hangs: GT4 leaves masts out by distance and by the part of the
   course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
+- The author's list of lights leaves out the two-headed street lamps beside Tsukuba's back straight and at the old Fuji: they are in
+  [street_lamps.h](../src/hal/rygar/street_lamps.h), at the masts of the courses' own models (`TestStreetLamps`).
 
 **Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up

@@ -6,6 +6,7 @@
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/street_lamps.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
@@ -973,6 +974,21 @@ static void Shadows(const std::string& folder)
                 CHECK(!"a leaf without a picture");
                 break;
             }
+        // each street lamp hangs on a mast of the course's
+        if (name == "tsukuba")
+        {
+            int lamps = 0;
+            LightsBeside(0x9DABF0C7u, [&](const TrackLight& l) {
+                if (l.pitch != -90)
+                    return;
+                float nearest = 1e9f;
+                for (const roofs::Point& p : c.solid)
+                    nearest = std::min(nearest, std::hypot(p.x - l.x, p.y - l.y, p.z - l.z));
+                lamps++;
+                CHECK(nearest < .5f || printf("a street lamp at %.1f %.1f: %.1f m from the course\n", l.x, l.z, nearest) < 0);
+            });
+            SAME(lamps, 10);
+        }
         // each painted corner's colour is what the file has, and another one takes its place
         size_t wrong = 0;
         for (const Casters::Paint& p : c.paint)
