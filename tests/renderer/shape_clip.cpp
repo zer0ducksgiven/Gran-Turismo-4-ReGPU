@@ -29,7 +29,7 @@ void WriteQuad(uint8_t* mem, uint32_t q, const void* src)
     memcpy(mem + (q & 0x3FF) * 16, src, 16);
 }
 
-void SetupStrip(uint8_t* mem, const float pos[4][3], uint32_t prim, uint32_t k6LimitBits = 0x7FFFFFFFu)
+void SetupStrip(uint8_t* mem, const float pos[4][3], uint32_t prim, uint32_t k6LimitBits = 0x7FFFFFFFu, float halfWidth = 320.0f)
 {
     memset(mem, 0, 0x4000);
     for (int i = 0; i < 4; i++)
@@ -52,7 +52,7 @@ void SetupStrip(uint8_t* mem, const float pos[4][3], uint32_t prim, uint32_t k6L
     const float m1[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
     const float m2[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
     const float m3[4] = { 0.0f, 0.0f, -0.2f, 0.0f };
-    const float k4[4] = { 32.0f, -32.0f, -8388095.5f, 229.5f };
+    const float k4[4] = { halfWidth, -halfWidth, -8388095.5f, 229.5f };
     const float k5[4] = { 2048.0f, 2048.0f, 8388096.5f, 25.6f };
     uint32_t k6[4] = { k6LimitBits, k6LimitBits, k6LimitBits, 0 };
     const float fogW = 60.0f;
@@ -105,6 +105,13 @@ int main()
     assert(native::TryShape(mem, vu, kClipStateLoadEntry));
     assert(hal::g_path1Calls == 1 && hal::g_shapeCalls == 1);
     assert(vu.vf[28].f[0] == 1.0f);
+
+    // In a small picture (the low sun's shine on the road, 64 x 64) every clipped shape goes one way, VU1's: with some
+    // clipped by the GPU the edges they share had gaps.
+    SetupStrip(mem, inFront, 0x07Cu, 0x7FFFFFFFu, 32.0f);
+    hal::g_path1Calls = hal::g_shapeCalls = 0;
+    assert(!native::TryShape(mem, vu, kClipStateLoadEntry));
+    assert(hal::g_path1Calls == 0 && hal::g_shapeCalls == 0);
 
     // 3. Clipped, unfogged strip (!(prim & 32)) crossing the eye plane:
     //    must still take the native GPU path.

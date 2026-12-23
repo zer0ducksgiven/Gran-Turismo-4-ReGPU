@@ -44,9 +44,15 @@ Needs a built `gt4pc.exe` (`linux/build.sh`, or `build64.cmd` on Windows), your 
 the Spec II rows, your Spec II 1.10 image. Wine or Proton on Linux, as for `tests/automation`.
 
 ```bash
-export GT4_EXE=$PWD/build/linux/gt4pc.exe          # default: build/linux, ../app, build/Release
-export GT4_DISC=/path/to/GT4.iso                   # default: the disc in ../app/gt4.ini
-export GT4_SPECII_IMAGE=/path/to/SpecII-1.10.iso   # default: specii_image in ../app/gt4.ini; else skipped
+tools/dev test regression                  # every test, two games at once, on a copy of the build
+tools/dev test test_sunday_cup             # one file's six
+tools/dev test regression -k ztune_new     # those with this in their name
+```
+
+The exe and the images are found as [docs/DEVELOPING.md](../../docs/DEVELOPING.md) says (`GT4_EXE`, `GT4_DISC`,
+`GT4_SPECII_IMAGE` name others). One test after another, in one process:
+
+```bash
 python3 -m unittest discover -s tests/regression -v           # every test, about 30 minutes
 python3 tests/regression/test_sunday_cup.py -v                 # one test's six, about 10 minutes
 python3 tests/regression/test_sunday_cup.py -v -k ztune_new    # one
