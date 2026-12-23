@@ -1331,22 +1331,24 @@ const SpecIIEventsData& SpecIIEventsMade()
         }
         Log("Spec II image: %u of the disc's races changed, %u with other opponents", changedRows, changedPools);
         // The races Spec II dropped from an event stay (results in the save name them), but on GT4's prize money, a fifth of
-        // Spec II's in the Sunday Cup: they pay what the event's Spec II races pay (the six places' u16s at 0x20, x100)
+        // Spec II's in the Sunday Cup: they pay what the event's Spec II races pay (the six places' u16s at 0x20, x100). So do
+        // those whose name Spec II gave to another row of its own (FR Challenge race 3), which the fields above leave alone too
         unsigned prizeRows = 0;
         const Bytes dd = hal::DiscVolumeFile((kDir + std::string("RACE.dbt")).c_str());
         Table disc;
         if (char off[4] = {}; (!GetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", off, sizeof off) || off[0] != '0') && ReadTable(dd.data(), dd.size(), disc))
             for (const auto& [n, key] : race.disc)
             {
-                if (race.theirs.count(n) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") || n.find("unused") != std::string::npos ||
-                    n.find("eventgen") != std::string::npos)
+                const auto same = race.theirs.find(n);
+                if ((same != race.theirs.end() && same->second == key) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") ||
+                    n.find("unused") != std::string::npos || n.find("eventgen") != std::string::npos)
                     continue;
                 const auto mine = disc.rows.find(key);
                 if (mine == disc.rows.end() || mine->second.size() < 0x2C)
                     continue;
                 const std::string event = n.substr(0, n.size() - 2);
                 for (const auto& [m, theirKey] : race.theirs)
-                    if (m.size() == n.size() && !m.compare(0, event.size(), event))
+                    if (same != race.theirs.end() ? m == n : m.size() == n.size() && !m.compare(0, event.size(), event))
                     {
                         const auto row = race.t.rows.find(theirKey);
                         if (row == race.t.rows.end() || row->second.size() < 0x2C)
@@ -1361,7 +1363,7 @@ const SpecIIEventsData& SpecIIEventsMade()
                         break;
                     }
             }
-        Log("Spec II image: %u races Spec II dropped pay its prizes", prizeRows);
+        Log("Spec II image: %u races Spec II dropped or renumbered pay its prizes", prizeRows);
         Log("Spec II image: %u opponents race as the disc's own stock car (Opel for Vauxhall, ...)", stoodIn);
         // the cars' engine layouts, for the cylinder rules: Spec II's tables name the disc's cars as the disc does
         {
