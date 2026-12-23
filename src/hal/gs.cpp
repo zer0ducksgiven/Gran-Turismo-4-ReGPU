@@ -1520,8 +1520,9 @@ bool SyncReadback(std::unique_lock<std::mutex>& lock, const hal::GsReadbackRect&
 // next) and is taken of this picture's full light.
 constexpr float kSunEase = 0.07f;
 constexpr float kFlareStep = 32.0f;
+constexpr float kFlareGone = 0.03f; // seconds
 constexpr float kFlareNear = 48.0f; // GS pixels
-struct FlarePair { uint32_t bp; int x, y; float mx, my, full; bool sun; float z; }; // a test patch's centre and its 1 x 1 sprite
+struct FlarePair { uint32_t bp; int x, y; float mx, my, full; bool sun; float z; uint32_t key; }; // a test patch's centre and its 1 x 1 sprite
 struct FlareScan
 {
     bool on = false;                  // a flare readback held lately: frame closes keep their pairs
@@ -1529,6 +1530,7 @@ struct FlareScan
     float mx = -1e9f, my = -1e9f;     // the last patch not yet followed by its sprite
     bool sun = false;                 // ... at Z 0
     float mz = 0;                     // ... its depth
+    uint32_t mkey = 0;                // ... its lamp's number (src/game/runtime/lamp_key.c)
     std::vector<FlarePair> carry;     // pairs of frames closed since the last readback
     void Scan(const std::vector<hal::GsPrim>& prims, std::vector<FlarePair>& out)
     {
@@ -1538,9 +1540,9 @@ struct FlareScan
                 continue;
             const float dx = std::fabs(p.v[1].x - p.v[0].x), dy = std::fabs(p.v[1].y - p.v[0].y);
             if (!((p.prim >> 4) & 1) && ((p.test >> 16) & 1) && ((p.test >> 17) & 3) == 2 && uint32_t(p.frame >> 32) == 0x00FFFFFFu && dx <= 64 && dy <= 64)
-                mx = (p.v[0].x + p.v[1].x) * 0.5f, my = (p.v[0].y + p.v[1].y) * 0.5f, sun = p.v[1].z == 0, mz = float(p.v[1].z);
+                mx = (p.v[0].x + p.v[1].x) * 0.5f, my = (p.v[0].y + p.v[1].y) * 0.5f, sun = p.v[1].z == 0, mz = float(p.v[1].z), mkey = p.v[1].rgba & 0xFFFFFF;
             else if (dx <= 1.01f && dy <= 1.01f && mx > -1e8f) // (the reductions' last step is one too: FlareHold keeps the result target's)
-                out.push_back({ uint32_t(p.frame & 0x1FF) * 32, int(std::floor((p.v[0].x + p.v[1].x) * 0.5f)), int(std::floor((p.v[0].y + p.v[1].y) * 0.5f)), mx, my, std::min(float(p.v[1].rgba & 0xFF) * (253.0f / 64.0f), 253.0f), sun, mz });
+                out.push_back({ uint32_t(p.frame & 0x1FF) * 32, int(std::floor((p.v[0].x + p.v[1].x) * 0.5f)), int(std::floor((p.v[0].y + p.v[1].y) * 0.5f)), mx, my, std::min(float(p.v[1].rgba & 0xFF) * (253.0f / 64.0f), 253.0f), sun, mz, mkey });
         }
     }
 } g_flare;
@@ -1565,26 +1567,31 @@ int64_t LampNs();
 // screen, and took its light, a flare through whatever hid it. The same lamp a few pictures on is within some 11% of
 // its depth (Route 5 replays), lamps behind others mostly much further: kFlareDepth (ln of the depth ratio) is as far
 // as a lamp may have gone, and kFlareDepthPx weighs that against pixels (that far = kFlareNear).
-constexpr size_t kLampAt = 5;
+// Through a replay's long lens that isn't enough: a car 60 m away and the one right behind it are at nearly the same depth. So
+// each lamp has a number of its own (src/game/runtime/lamp_key.c) and takes the light of the lamp with that number, or none.
+constexpr size_t kLampAt = 6;
 constexpr float kFlareDepth = 0.2f, kFlareDepthPx = kFlareNear / kFlareDepth;
 int NearestLamp(const std::vector<float>& at, const float* lamp, size_t k)
 {
     static const bool depth = !getenv("GT4_FLARE_DEPTH") || atoi(getenv("GT4_FLARE_DEPTH")) != 0; // (0: by the place on screen alone, as before)
+    static const bool keys = !getenv("GT4_FLARE_KEYS") || atoi(getenv("GT4_FLARE_KEYS")) != 0; // (0: by place and depth alone, as before)
     const float x = lamp[0], y = lamp[1], sun = lamp[3], z = lamp[4];
     int best = -1;
-    float bd = sun != 0.0f ? 1e9f : kFlareNear * kFlareNear;
+    const float most = keys ? kFlareNear * 2.5f : kFlareNear, ratio = keys ? kFlareDepth * 3 : kFlareDepth; // (still some: after a cut the test of the last camera says nothing)
+    float bd = sun != 0.0f ? 1e9f : most * most;
     for (size_t j = 0; (j + 1) * kLampAt <= at.size(); j++)
     {
         const float ox = at[j * kLampAt], oy = at[j * kLampAt + 1], oz = at[j * kLampAt + 4];
-        if (ox < -1e8f || at[j * kLampAt + 3] != sun)
+        if (ox < -1e8f || at[j * kLampAt + 3] != sun || (keys && sun == 0.0f && at[j * kLampAt + 5] != lamp[5]))
             continue;
         float d = (ox - x) * (ox - x) + (oy - y) * (oy - y);
         if (depth && sun == 0.0f && z > 0.0f && oz > 0.0f)
         {
             const float lz = std::fabs(std::log(z / oz));
-            if (lz > kFlareDepth)
+            if (lz > ratio)
                 continue;
-            d += (lz * kFlareDepthPx) * (lz * kFlareDepthPx);
+            if (!keys)
+                d += (lz * kFlareDepthPx) * (lz * kFlareDepthPx);
         }
         if (d < bd || (d == bd && j == k))
             bd = d, best = int(j);
@@ -1598,9 +1605,10 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
         return;
     static std::vector<float> prevXY, xy; // each pixel's lamp (GsFrame::lampAt)
     static std::vector<float> prevV, v;   // and its light (the sun's: the share of its full light)
+    static std::vector<float> prevDark, dark; // and for how long its test has said less than that, seconds
     static int64_t prevAt = 0;
     if (g_frameNumber - g_flare.at > 8) // a new scene: nothing held from the last one
-        prevXY.clear(), prevV.clear();
+        prevXY.clear(), prevV.clear(), prevDark.clear();
     const size_t n = size_t(w) * h;
     xy.assign(n * kLampAt, -1e9f);
     std::vector<FlarePair> pairs = std::move(g_flare.carry);
@@ -1613,7 +1621,7 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
         if (f.bp == sbp && px >= 0 && py >= 0 && uint32_t(px) < w && uint32_t(py) < h)
         {
             float* l = &xy[(size_t(py) * w + px) * kLampAt];
-            l[0] = f.mx, l[1] = f.my, l[2] = f.full, l[3] = f.sun ? 1.0f : 0.0f, l[4] = f.z, any = true;
+            l[0] = f.mx, l[1] = f.my, l[2] = f.full, l[3] = f.sun ? 1.0f : 0.0f, l[4] = f.z, l[5] = float(f.key), any = true; // (24 bits: exact)
         }
     }
     if (any || lamp)
@@ -1627,7 +1635,7 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
                 memset(out + k * 4, 0, 4);
     if (!any) // (nothing kept)
     {
-        prevXY.clear(), prevV.clear();
+        prevXY.clear(), prevV.clear(), prevDark.clear();
         return;
     }
     g_building.lampAt = xy;
@@ -1640,7 +1648,7 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
     uint8_t red[64 * 8]; // (the result is in red)
     for (size_t k = 0; k < n; k++)
         red[k] = out[k * 4];
-    v.assign(n, 0.0f);
+    v.assign(n, 0.0f), dark.assign(n, 0.0f);
     for (size_t k = 0; k < n; k++)
     {
         const float* l = &xy[k * kLampAt];
@@ -1657,15 +1665,20 @@ void FlareHold(uint8_t* out, const uint8_t* end, uint32_t sbp, uint32_t sx, uint
             r = v[k] * l[2];
         }
         else
-            v[k] = r = std::max(r, before - step);
+        {
+            // (a test that drops out does for a picture or two; one dark for longer is behind something: no glow through that)
+            const float gone = was >= 0 && size_t(was) < prevDark.size() ? prevDark[was] : 0.0f;
+            dark[k] = r < before ? gone + dt : 0.0f;
+            v[k] = r = std::max(r, before - (gone > kFlareGone ? step * 5 : step));
+        }
         out[k * 4] = uint8_t(r);
         static const bool flog = getenv("GT4_FLARE_LOG") != nullptr;
         if (flog)
-            Log("flarelog %llu k %zu at %.1f,%.1f z %.0f | drawn %d %.1f,%.1f z %.0f red %d | was %d before %.0f | out %.0f",
-                (unsigned long long)g_frameNumber, k, l[0], l[1], l[4], at, at >= 0 ? drawnXY[at * kLampAt] : 0.0f, at >= 0 ? drawnXY[at * kLampAt + 1] : 0.0f,
+            Log("flarelog %llu k %zu key %.0f at %.1f,%.1f z %.0f | drawn %d %.1f,%.1f z %.0f red %d | was %d before %.0f | out %.0f",
+                (unsigned long long)g_frameNumber, k, l[5], l[0], l[1], l[4], at, at >= 0 ? drawnXY[at * kLampAt] : 0.0f, at >= 0 ? drawnXY[at * kLampAt + 1] : 0.0f,
                 at >= 0 ? drawnXY[at * kLampAt + 4] : 0.0f, at >= 0 ? int(red[at]) : -1, was, before, r);
     }
-    prevXY.swap(xy), prevV.swap(v);
+    prevXY.swap(xy), prevV.swap(v), prevDark.swap(dark);
 }
 
 // LampTest: the light flares' visibility test without its wait. Where lamps are in view (Seattle, Hong
