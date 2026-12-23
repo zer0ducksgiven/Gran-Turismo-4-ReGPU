@@ -710,6 +710,13 @@ std::map<std::string, std::string> Keys(const std::string& text) // key=value li
 // The best place in a race's record word, from 0 (15: not raced). GT4 writes it at bit 8; a single race's then moves on to bit 12
 // (gt4_modevent_record, mod_events.cpp), a championship's round stays
 int PlaceOf(uint32_t word) { return int(std::min(word >> 8 & 15, word >> 12 & 15)); }
+// (GT4_CB_WIN_PLACE=3 has the first three count as winners, for tests: the driver of GT4_AUTODRIVE wins nothing)
+bool IsWin(uint32_t word)
+{
+    char e[8];
+    const int places = GetEnvironmentVariableA("GT4_CB_WIN_PLACE", e, sizeof e) ? atoi(e) : 1;
+    return PlaceOf(word) < places;
+}
 // a saved season's races: how many are raced, and whether it is won (single events: every one of them; a championship: the title)
 struct Results
 {
@@ -722,9 +729,9 @@ Results ResultsOf(const std::map<std::string, uint32_t>& words, int rounds, bool
     int first = 0;
     for (int race = 1; race <= rounds; race++)
         if (const auto w = words.find(Code(rounds, race, events)); w != words.end())
-            out.raced += PlaceOf(w->second) != 15, first += PlaceOf(w->second) == 0;
+            out.raced += PlaceOf(w->second) != 15, first += IsWin(w->second);
     const auto title = words.find(Code(rounds, 0));
-    out.won = rounds && (events ? first == rounds : title != words.end() && PlaceOf(title->second) == 0);
+    out.won = rounds && (events ? first == rounds : title != words.end() && IsWin(title->second));
     return out;
 }
 Results ResultsOf(const std::map<std::string, std::string>& saved, int rounds, bool events)

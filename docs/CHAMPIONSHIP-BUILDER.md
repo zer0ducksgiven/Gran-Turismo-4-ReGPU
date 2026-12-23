@@ -116,7 +116,7 @@ In the order to build them:
    GT4's own prize page (PresentRoot) gives it: the GT Mode project's onLoad adds -1 to the prizes won, PresentRoot::play
    shows -1 itself through CarPane's get_car (kind "vspec", so no event of GT4's is looked up), and the season marks it
    given. Won = the championship's record word holds 1st, or every single event's does (its
-   place is at bit 12 of the word, a round's at bit 8: `PlaceOf`). The Seasons page then says Won. GT4_CB_PRIZE_WON=1 forces it, for tests.
+   place is at bit 12 of the word, a round's at bit 8: `PlaceOf`). The Seasons page then says Won. GT4_CB_PRIZE_WON=1 forces it, for tests; GT4_CB_WIN_PLACE=3 has 3rd count as a win.
 2. **Ready-made series.** Shipped seasons to start from on the Seasons page: maker cups (one-make series, e.g. an MX-5
    cup, a Type R cup, a Porsche cup) and era tours (60s classics, 80s turbo era, 90s JDM, 2000s supercars), each on
    fitting courses.

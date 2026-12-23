@@ -3361,7 +3361,7 @@ bool ChampLayout(std::string& t)
         m::ColorFace("shade", m::Rect(0, 300, 640, 180), { "0 0 0 0", "0 0 0 0", "0 0 0 90", "0 0 0 90" }),
         m::ColorFace("band", m::Rect(0, 54, 640, 36), { "0 0 0 150", "0 0 0 150", "0 0 0 110", "0 0 0 110" }),
         m::ColorFace("rule", m::Rect(0, 89, 640, 1), { "184 132 46 200", "184 132 46 200", "184 132 46 200", "184 132 46 200" }),
-        text("help", 18, 55, 604, 16, 3, "235 235 235 255", 0.85),
+        text("help", 18, 55, 430, 16, 3, "235 235 235 255", 0.85),
         // under it your driver level: a gold-rimmed badge with the number, the XP bar (the script sets the fill's width), the XP, and what the levels gave
         round("lvframe", 18, 71, 44, 17, "184 132 46 230"), round("lvback", 19, 72, 42, 15, "14 12 10 240"),
         text("lvnum", 19, 72, 42, 15, 4, "255 210 120 255", 0.7),
@@ -3369,7 +3369,13 @@ bool ChampLayout(std::string& t)
         m::ColorFace("xpfill", m::Rect(70, 77, 166, 6), { "255 222 140 255", "255 222 140 255", "196 140 52 255", "196 140 52 255" }),
         text("lvxp", 244, 72, 110, 16, 3, "235 235 235 255", 0.68), text("help2", 356, 72, 266, 16, 5, "255 210 120 255", 0.7),
         m::Node("Composite", m::Name("Cards") + m::Rect(0, 0, 640, 480) + m::Children(cards)), XpCard(168) };
-    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one.   R2: Delete"));
+    seasons[6].insert(seasons[6].rfind('}'), m::Words("Pick a season, or an empty slot for a new one."));
+    // R2 deletes the season chosen: the button's cap and what it does, there while a saved one is chosen
+    Lines del{ round("cap_rim", 0, 0, 34, 18, "20 18 16 255"), round("cap", 1, 1, 32, 15, "214 214 218 255"), text("cap_r2", 1, 1, 32, 15, 4, "24 24 28 255", 0.8),
+        text("cap_words", 40, 0, 112, 17, 3, "255 210 120 255", 0.85) };
+    del[2].insert(del[2].rfind('}'), m::Words("R2"));
+    del[3].insert(del[3].rfind('}'), m::Words("Delete Season"));
+    seasons.insert(seasons.end() - 2, m::Node("Composite", m::Name("Del") + " visible digit {0}\n" + m::Rect(470, 53, 152, 18) + m::Children(del)));
     std::string now = t;
     if (!AddChild(now, { "TopRoot", "space" }, place) ||
         !AddPage(now, "RootWindow {\nname string {\"ChampSeasons\"}\nhas_script digit {1}\n" + Children({ m::Node("Composite", m::Name("Pane") + m::Rect(0, 0, 640, 480) + m::Children(seasons)) }) +
@@ -3703,6 +3709,7 @@ bool Champ(std::string& d)
             photo.visible = 1;
             vspecCards(context);
             ChampSeasons.setFocus(Pane::Cards["Slot" + cur]);
+            vspecDel("Slot" + cur);
             Pane::Cards.actor = main::menu::MMoveActor(Pane::Cards, Pane::Cards.x + 0.0, Pane::Cards.y + 40.0);
             Pane::Cards.actor.ratio = 0.08;
             Pane::Cards.actor.out = 1;
@@ -3729,8 +3736,20 @@ bool Champ(std::string& d)
                 main::menu::MUtility::GetFormatString("@synth", "cb:delslot|" + i);
                 vspecCards(context);
                 ChampSeasons.setFocus(w);
+                vspecDel("Slot" + i);
             }
             return 2;
+        )"),
+        FunctionText("onFocusEnter", { "context", "event" }, R"(
+            vspecDel(event.widget.name);
+            return 0;
+        )"),
+        FunctionText("vspecDel", { "name" }, R"(
+            show = 0;
+            if (name.substr(0, 4) == "Slot") {
+                if (main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + name.substr(4) + "|flyer") != "") { show = 1; }
+            }
+            Pane::Del.visible = show;
         )"),
         FunctionText("vspecCards", { "context" }, R"(
             i = 1;
@@ -3753,6 +3772,8 @@ bool Champ(std::string& d)
                 prog = main::menu::MUtility::GetFormatString("@synth", "cb:slot|" + i.toString() + "|prog").toInt();
                 card["prog_track"].visible = flyer != "";
                 card["prog_fill"].visible = flyer != "";
+                card.tooltip_key = "Start a new season here.";
+                if (flyer != "") { card.tooltip_key = "Continue or edit this season.    R2: Delete it."; }
                 if (prog < 8) { prog = 8; }
                 card["prog_fill"].w = (300 - 172) * prog / 1000 + 0.0;
                 if (flyer != "") {
