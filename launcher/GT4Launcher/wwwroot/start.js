@@ -122,8 +122,8 @@ function startKeys(n) {
   return [...(at("start/xp") ? [[n.side, "Browse"]] : []), [n.ok, at("start/xp") ? "Choose" : "Select"], ...(at("start/disc") && !known() ? [] : [[n.back, "Back"]])]
 }
 function startDone() {
-  // (as Forza has it, unless the save's or another was chosen)
-  change({ launcherSetup: true, ...(state.settings.padLayout || known() ? {} : { padLayout: "forza" }) })
+  // (the modern layout, unless the save's or another was chosen)
+  change({ launcherSetup: true, ...(state.settings.padLayout || known() ? {} : { padLayout: "modern" }) })
   startEnd()
 }
 function startEnd() {

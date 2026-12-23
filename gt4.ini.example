@@ -96,12 +96,12 @@ rygar_off =
 # backspace, t, g, x, f or z on the keyboard
 #rygar_restart_button = l3
 #rygar_restart_key = backspace
-# What the controller's buttons do in a race, in every save: forza (RT and LT are the pedals, X shifts down and B up), shoulder
-# (RT and LT are the pedals, LB shifts down and RB up), modern (RT and LT are the pedals, A shifts up and X down), original
-# (GT4's), or custom with a list of its own. auto: modern while Z-tune's feature modern_pad is on, else original. Without a line
+# What the controller's buttons do in a race, in every save: modern (RT and LT are the pedals, X shifts down and A up; what
+# the launcher gives a new player), forza (RT and LT are the pedals, X shifts down and B up), shoulder (RT and LT are the pedals,
+# LB shifts down and RB up), original (GT4's), or custom with a list of its own. auto: modern while Z-tune's feature modern_pad is on, else original. Without a line
 # the save's own is kept, and written here. A change on the game's own Controller page goes here too. wheel_buttons: the same for
 # a wheel, original or a list
-#pad_layout = forza
+#pad_layout = modern
 #pad_buttons = cross:handbrake square:shift_down circle:shift_up r2:accelerate l2:brake
 #wheel_buttons = original
 # ASM and TCS: original (each car's own settings in GT Mode, the race's own choice in Arcade), tcs (TCS only) or off.

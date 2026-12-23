@@ -46,10 +46,10 @@ const LAYOUTS = {
   modern: { r2: "accelerate", l2: "brake", cross: "shift_up", square: "shift_down" },
   original: {},
 }
-// (nothing chosen: a new player gets Forza's; a career already begun keeps the buttons in its save, which only the game knows,
+// (nothing chosen: a new player gets Modern; a career already begun keeps the buttons in its save, which only the game knows,
 // and which are Z-tune's modern ones in place of GT4's own while its feature is on; auto: the game has looked, and it is those)
 const nobodys = (s = state.settings) => s.vspec && !evoOffSet(s).has("modern_pad") ? "modern" : "original"
-const layoutSet = () => { const l = state.settings.padLayout; return l === "auto" ? nobodys() : l || (firstTime() && !known() ? "forza" : "") }
+const layoutSet = () => { const l = state.settings.padLayout; return l === "auto" ? nobodys() : l || (firstTime() && !known() ? "modern" : "") }
 const layoutName = () => layoutSet() || nobodys()
 function jobs() {
   const s = state.settings
@@ -78,7 +78,7 @@ function padScreen() {
   const p = pad0(), kind = padShown = p ? p.kind : padKind === "ps" ? "ps" : "xb"
   $("title").textContent = p ? padName(p) : kind === "ps" ? "PlayStation controller" : "Xbox controller"
   const box = stage(`<div class="lay" id="pad-lay"></div><canvas data-art="drive/${kind}.svg" class="padpic"></canvas><svg viewBox="0 0 1920 888" class="lines" id="pad-lines"></svg><div id="pad-jobs"></div><div class="strip" id="pad-strip"></div>`)
-  for (const [key, name] of [["forza", "Forza"], ["shoulder", "Bumpers"], ["modern", "Modern"], ["original", "Original"], ["custom", "My own…"]]) {
+  for (const [key, name] of [["modern", "Modern"], ["forza", "Forza"], ["shoulder", "Bumpers"], ["original", "Original"], ["custom", "My own…"]]) {
     const b = button("", name, { forza: "Forza: The triggers are the pedals, the face buttons shift", shoulder: "Bumpers: The triggers are the pedals, the bumpers shift", modern: "Modern: The triggers are the pedals, the lower face button shifts up", original: "Original: Gran Turismo 4's own buttons", custom: "My own: Choose a button, then what it does" }[key],
       () => { change(key === "custom" ? { padLayout: "custom", padButtons: jobsText(jobs()) } : { padLayout: key }); if (key === "custom") toast("Choose a button to change what it does.", true) })
     b.dataset.layout = key

@@ -276,11 +276,11 @@ try {
 
   // the controller's buttons: the save's until a layout is chosen; what the game wrote (its own page) shows; a save tells what the page was shown
   await js(`go("drive/pad")`); await wait(60)
-  same(await js(`return [[...$("pad-lay").children].map((b) => b.textContent), $("pad-lay").querySelector(".on")]`), [["Forza", "Bumpers", "Modern", "Original", "My own…"], null], "the layouts, none chosen yet")
+  same(await js(`return [[...$("pad-lay").children].map((b) => b.textContent), $("pad-lay").querySelector(".on")]`), [["Modern", "Forza", "Bumpers", "Original", "My own…"], null], "the layouts, none chosen yet")
   const job = (b) => `document.querySelector('[data-button=${b}] span').textContent`
-  await js(`$("pad-lay").children[0].click()`); await wait(400)
+  await js(`$("pad-lay").querySelector("[data-layout=forza]").click()`); await wait(400)
   same(await js(`return [test.settings.padLayout, test.shown.padLayout, ${job("circle")}, ${job("square")}, ${job("r2")}]`), ["forza", "", "Shift up", "Shift down", "Accelerate"], "Forza's")
-  await js(`$("pad-lay").children[1].click()`); await wait(400)
+  await js(`$("pad-lay").querySelector("[data-layout=shoulder]").click()`); await wait(400)
   same(await js(`return [test.settings.padLayout, ${job("r1")}, ${job("l1")}]`), ["shoulder", "Shift up", "Shift down"], "the bumpers")
   await js(`document.querySelector("[data-button=circle]").click()`); await wait(60)
   await js(`[...$("picker-list").children].find((b) => b.textContent === "Ghost").click()`); await wait(400)
@@ -294,7 +294,7 @@ try {
   same(await js(`go("mods/ztune"); return [${modern}.classList.contains("on"), "why" in ${modern}.dataset]`), [true, false], "its switch is free")
   await js(`change({ evoOff: "modern_pad" }); go("drive/pad")`); await wait(400)
   same(await js(`return ${now}`), ["Original", "Accelerate", "Shift up"], "and GT4's own without it")
-  await js(`$("pad-lay").children[2].click()`); await wait(400)
+  await js(`$("pad-lay").querySelector("[data-layout=modern]").click()`); await wait(400)
   same(await js(`return [test.settings.padLayout, ${now}[0], (go("mods/ztune"), ${modern}.classList.contains("on")), ${modern}.dataset.why.startsWith("Your buttons are set in Controls")]`), ["modern", "Modern", true, true], "chosen: the switch says where")
   await js(`change({ evoOff: "", padLayout: "forza" })`); await wait(400)
   same(await js(`return ${modern}.classList.contains("on")`), false, "another layout: it has no part in it")
@@ -451,10 +451,10 @@ try {
   await key("Enter"); await wait(400)
   same(await js(`return [place, test.settings.vspec, test.settings.rygar]`), ["start/drive", true, false], "chosen")
   await js(`document.querySelector("#start-cards").children[0].click()`); await wait(60)
-  same(await js(`return [place, $("pad-lay").querySelector(".on").textContent]`), ["drive/pad", "Forza"], "a controller: Forza's buttons, unless another is chosen")
+  same(await js(`return [place, $("pad-lay").querySelector(".on").textContent]`), ["drive/pad", "Modern"], "a controller: the modern buttons, unless another is chosen")
   same(await js(`return document.activeElement.textContent`), "Looks good", "and the way on is one press away")
   await js(`driveDone()`); await wait(500)
-  same(await js(`return [place, test.settings.launcherSetup, test.settings.padLayout, $("g-car").firstChild.data, $("g-after").firstChild.data, $("bar").hidden]`), ["home", true, "forza", "Your garage is empty", "Start a new career", false], "home, with an empty garage")
+  same(await js(`return [place, test.settings.launcherSetup, test.settings.padLayout, $("g-car").firstChild.data, $("g-after").firstChild.data, $("bar").hidden]`), ["home", true, "modern", "Your garage is empty", "Start a new career", false], "home, with an empty garage")
   await shot("first-garage")
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
 

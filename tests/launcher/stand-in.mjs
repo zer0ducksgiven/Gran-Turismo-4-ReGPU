@@ -20,7 +20,7 @@ const experiences = [
 const named = (...a) => a.map(([value, name]) => ({ value, name }))
 const options = {
   experiences, profiles: [], resolutions: ["1280x720", "1920x1080", "2560x1440"], aspects: named(["native", "Fill the screen"], ["16:9", "16:9"], ["4:3", "4:3 (PS2)"]), fps: [0, 60, 120, 144, 165, 240], physicsHz: [60, 120, 180, 240, 360], gridCars: [6, 12, 24], lapMultipliers: [1, 1.5, 2],
-  startTypes: named(["original", "Original (by course)"], ["rolling", "Rolling"], ["standing", "Standing"]), drivingAids: named(["original", "Each car's own"], ["tcs", "TCS only"], ["off", "Off"]), padLayouts: named(["forza", "Forza"], ["shoulder", "Bumpers"], ["modern", "Modern"], ["original", "Original"]),
+  startTypes: named(["original", "Original (by course)"], ["rolling", "Rolling"], ["standing", "Standing"]), drivingAids: named(["original", "Each car's own"], ["tcs", "TCS only"], ["off", "Off"]), padLayouts: named(["modern", "Modern"], ["forza", "Forza"], ["shoulder", "Bumpers"], ["original", "Original"]),
   raceGauges: [["original", "Original", "GT4's own"], ["arc", "Open arc", "Bent round the gear"], ["sweep", "Sweep", "A bar, no needle"], ["heritage", "Heritage", "A painted clock"], ["ring", "Gear ring", "A thin line"]].map(([value, name, about]) => ({ value, name, about })),
   renderScale: named([0, "Native"], [1, "1x (PS2)"], [2, "2x"], [3, "3x"]), carDetails: named(["original", "Original (PS2)"], ["high", "High"], ["ultra", "Ultra"]), uiUpscale: [{ value: "off", name: "Off", scale: 1 }], fonts: [], tripleFov: named([0, "Auto"]), tripleResolutions: [], vrModes: named(["stereo", "Stereo"], ["screen", "Virtual screen"]),
 }

@@ -678,7 +678,7 @@ public static partial class Options
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] PadLayouts =
-        [("forza", "Forza"), ("shoulder", "Bumpers"), ("modern", "Modern"), ("original", "Original")];
+        [("modern", "Modern"), ("forza", "Forza"), ("shoulder", "Bumpers"), ("original", "Original")];
     public static string LayoutOf(string v) => v.Trim().ToLowerInvariant() is var l && (l is "custom" or "auto" || PadLayouts.Any(p => p.Value == l)) ? l : "";
     /// <summary>A list of "button:function" as gt4.ini takes it; anything else in it is left out.</summary>
     public static string ButtonsOf(string v) => v.Trim() == "original" ? "original"
