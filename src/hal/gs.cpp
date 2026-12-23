@@ -2084,6 +2084,7 @@ void GsBatch(uint64_t key)
 }
 
 void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose);
+extern std::atomic<uint32_t> g_vblanksClosed; // (gif.cpp, GsVblanksBehind)
 void ViewsClosed(int view); // a view's frame closed (gt4_views_free_t)
 extern "C" uint64_t gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t): its number
 extern "C" int GT4_GAME_ABI gt4_race_free(void);
@@ -2260,6 +2261,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             CloseRec c;
             memcpy(&c, d, sizeof c);
             BackClose(c.priv, GsClose(c.why), c.presentAt, int(c.pad) - 1, c.pose);
+            if (GsClose(c.why) == GsClose::Vblank)
+                g_vblanksClosed.fetch_add(1, std::memory_order_release);
             break;
         }
         }
@@ -2565,6 +2568,11 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     }
     const bool merge = g_haveDone && !g_done.prims.empty();
     const unsigned frames = merge ? g_doneFrames + 1 : 1;
+    // GT4_MERGE_LOG=1: each merge, and what the two frames were
+    static const bool mergeLog = getenv("GT4_MERGE_LOG") != nullptr;
+    if (mergeLog && frames > 1)
+        Log("merge: %u frames (at most %u): close %u race %d sync %d + close %u race %d sync %d; race for %.1f s", frames, most, unsigned(g_done.why), int(g_done.racePic), int(g_done.sync != 0),
+            unsigned(g_building.why), int(g_building.racePic), int(g_building.sync != 0), double(RaceRunningFor()));
     // A frame the renderer has not taken hands on its readback sync, merged or not: a sync frame
     // with nothing drawn (a car thumbnail drawn the frame before its readback) was replaced here
     // unseen, its readback waited the full second, past the game's own DMA timeout, and the race

@@ -42,6 +42,8 @@ extern "C" void objc_msgSend(void);
 bool ScreenLockOn(); // (sdl_host.cpp)
 bool RaceRunning(); // (hal/iop_pad.cpp)
 #include "host/settings.h"
+#include "host/ab_test.h"
+#include "hal/kernel.h"
 #include "platform/macos/d3d12_sdl.h"
 
 // GT4_SDL_PERF=1: every 5 s, where the frames' time went on the CPU side of this stand-in and what it asked of the GPU
@@ -947,20 +949,31 @@ struct Fence final : Com<ID3D12Fence>
     std::mutex m;
     UINT64 done = 0;
     std::deque<std::pair<UINT64, std::shared_ptr<Submitted>>> pending;
-    // retires the submits that are done (wait: and waits for those up to upTo)
+    // Retires the submits that are done (wait: and waits for those up to upTo). Waits without the lock: the thread that waits
+    // for each picture (sdl_presenter.cpp GpuThread) held it for as long as the GPU drew, and the drawing thread and the
+    // game's, asking only whether one was done, stood still until it was (GT4_SDL_FENCE_HOLD=1: as it was, a test).
     void Poll(bool wait, UINT64 upTo)
     {
-        std::lock_guard lock(m);
+        static const bool hold = getenv("GT4_SDL_FENCE_HOLD") && atoi(getenv("GT4_SDL_FENCE_HOLD")) != 0;
+        std::unique_lock lock(m);
         while (!pending.empty())
         {
-            auto& [v, s] = pending.front();
+            const auto [v, s] = pending.front();
             if (s && s->fence && !SDL_QueryGPUFence(g_dev, s->fence))
             {
                 if (!wait || v > upTo)
                     return;
                 SDL_GPUFence* f = s->fence;
                 perf::Timer t(perf::C().fenceWaitNs);
-                SDL_WaitForGPUFences(g_dev, true, &f, 1);
+                if (hold)
+                    SDL_WaitForGPUFences(g_dev, true, &f, 1);
+                else
+                {
+                    lock.unlock();
+                    SDL_WaitForGPUFences(g_dev, true, &f, 1);
+                    lock.lock();
+                    continue; // (another thread may have retired it meanwhile)
+                }
             }
             done = std::max(done, v);
             pending.pop_front();
@@ -1048,7 +1061,8 @@ struct CommandList final : Com<ID3D12GraphicsCommandList>
         c.op = op;
         return c;
     }
-    HRESULT Close() override { return open = false, S_OK; }
+    unsigned abPicture = 0; // (ab_test.h: the picture it was recorded for)
+    HRESULT Close() override { return abPicture = host::ab::picture, open = false, S_OK; }
     HRESULT Reset(ID3D12CommandAllocator*, ID3D12PipelineState* pso) override
     {
         cmds.clear(), rects.clear(), words.clear(), open = true;
@@ -1458,6 +1472,8 @@ struct Replayer
     UINT64 pushed[2][4]{}; // the constant addresses pushed per stage and slot (0: none yet)
 
     explicit Replayer(CommandList& list) : l(list) {}
+    // a switch as ab_test.h has it, by the picture replayed
+    bool Ab(int mode) const { return mode == 2 ? (l.abPicture >> 4) & 1 : mode != 0; }
 
     // the stage offset of r's bytes [from, to), which Stage put there
     uint64_t StagedAt(Resource* r, uint64_t from)
@@ -1705,7 +1721,10 @@ struct Replayer
 
     // a render pass over the bound targets (or a clear's own target), opened again only when they change
     // keep: colour slots the draw never writes, which may stay as the open pass has them (KeepSlots)
-    bool Pass(const SIZE_T* colors, UINT n, SIZE_T depth, const SDL_FColor* clearColor = nullptr, const float* clearDepth = nullptr, UINT keep = 0)
+    // noDepth: the draw neither tests nor writes depths, so the open pass's Z buffer may stay, whichever it is: the picture on
+    // the screen drawn over the scene's copy named a Z buffer the copy had not, and each ended the pass of the other
+    // (GT4_SDL_KEEP_NODEPTH=0: a new pass)
+    bool Pass(const SIZE_T* colors, UINT n, SIZE_T depth, const SDL_FColor* clearColor = nullptr, const float* clearDepth = nullptr, UINT keep = 0, bool noDepth = false)
     {
         PassTargets want{};
         UINT sw[4]{}, sh[4]{};
@@ -1732,6 +1751,19 @@ struct Replayer
         }
         if (!want.n && !want.depth)
             return false;
+        if (noDepth && pass && want.n == open.n && want.depth != open.depth)
+        {
+            const long x1 = std::min<long>(scissor.right, long(want.w)), y1 = std::min<long>(scissor.bottom, long(want.h));
+            bool same = !clearColor && !clearDepth && x1 <= long(open.w) && y1 <= long(open.h);
+            for (UINT i = 0; i < n && same; i++)
+                same = (want.color[i] == open.color[i] && want.mip[i] == open.mip[i]) ||
+                       ((keep >> i & 1) && open.color[i] && open.fmt[i] == want.fmt[i] && !Samples(open.color[i]));
+            if (same)
+            {
+                perf::C().kept++;
+                return true;
+            }
+        }
         if (pass && keep && !clearColor && !clearDepth && want.n == open.n && want.depth == open.depth)
         {
             PassTargets kept = want;
@@ -2315,6 +2347,8 @@ struct Replayer
                 continue;
             }
             pendingClears.erase(pendingClears.begin() + i);
+            if (perf::PassLog())
+                Log("passlog: clear-only pass, %s %p %ux%u, %zu rects%s", pc.depth ? "depth" : "colour", (void*)pc.tex, pc.w, pc.h, pc.rects.size(), pass ? ", a pass ended for it" : "");
             EndPasses();
             SDL_GPUColorTargetInfo ct{};
             SDL_GPUDepthStencilTargetInfo dt{};
@@ -2449,10 +2483,16 @@ struct Replayer
         if (!pso) { st.noPso++; return; }
         FlushSampledClears();
         MakeSides();
+        // GT4_SDL_PASSSPLIT=n (with GT4_SDL_PASSLOG): a logged pass ends every n draws, to see which of them take its time
+        static const uint32_t split = getenv("GT4_SDL_PASSSPLIT") ? uint32_t(atoi(getenv("GT4_SDL_PASSSPLIT"))) : 0;
+        if (split && perf::PassLog() && passDraws >= split)
+            EndPasses();
         SDL_GPUTexture* const d4 = heldCopies.empty() && fetched.empty() ? nullptr : DstcTexture();
         if (!heldCopies.empty())
             MakeHeld(d4, true); // (the held copies this draw does not read as dstc: made before it, as the renderer had them)
-        if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots())) { st.noPass++; return; }
+        static const int keepNoDepth = host::ab::Mode("GT4_SDL_KEEP_NODEPTH", true);
+        const bool noDepth = !pso->desc.DepthStencilState.DepthEnable && !pso->desc.DepthStencilState.StencilEnable && Ab(keepNoDepth);
+        if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots(), noDepth)) { st.noPass++; return; }
         uint32_t fetch = 0;
         if (d4)
         {
@@ -2460,7 +2500,7 @@ struct Replayer
             if (!fetch && !heldCopies.empty())
             {
                 MakeHeld(); // (made after all, then the pass again)
-                if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots())) { st.noPass++; return; }
+                if (!Pass(rtv, nTargets, dsv, nullptr, nullptr, KeepSlots(), noDepth)) { st.noPass++; return; }
             }
         }
         if (ScissorEmpty()) { st.noScissor++; return; }
@@ -2476,7 +2516,7 @@ struct Replayer
         k.colors = nTargets;
         for (UINT i = 0; i < nTargets; i++)
             k.color[i] = FormatOf(rtv[i]);
-        k.depth = open.depth ? FormatOf(dsv) : SDL_GPU_TEXTUREFORMAT_INVALID;
+        k.depth = open.depth ? openDepthFmt : SDL_GPU_TEXTUREFORMAT_INVALID;
         k.fetch = fetch;
         if (fetch)
             for (UINT i = 0; i < nTargets && i < open.n; i++)
@@ -2582,6 +2622,28 @@ struct Replayer
             // cleared target and the next one loaded it again, a whole target's memory twice on Apple's tiled GPUs.
             // A pass open on it ends here (what was drawn before the clear is stored as it was).
             const UINT mip = depth ? 0 : v->mip;
+            // Of a target the open pass has, with draws in it already: drawn there, over all of it (GT4_SDL_CLEAR_IN_PASS=0:
+            // the pass ends, and its targets are stored and loaded for the clear)
+            static const int inPass = host::ab::Mode("GT4_SDL_CLEAR_IN_PASS", true);
+            if (pass && passDraws && Ab(inPass) && SlotOf(v->res->tex, mip, depth) != -2 && OpenFoldable()
+                && std::max<UINT64>(v->res->desc.Width >> mip, 1) <= open.w && std::max<UINT>(v->res->desc.Height >> mip, 1) <= open.h
+                && std::none_of(pendingClears.begin(), pendingClears.end(), [&](const PendingClear& pc) { return pc.tex == v->res->tex; }))
+            {
+                const D3D12_RECT all{ 0, 0, LONG(open.w), LONG(open.h) };
+                const float k[4] = { depth ? c.clear.depth : col.r, col.g, col.b, col.a };
+                DrawRectClear(&all, 1, SlotOf(v->res->tex, mip, depth), k);
+                return;
+            }
+            // Colours, then alpha bytes, both cleared whole: the two are a target's pair, so a pass that writes no alpha bytes has
+            // them all the same (Pass, g_partner) and their clear is its load, not a pass of its own amid the scene that reads them
+            static const int pairs = host::ab::Mode("GT4_SDL_CLEAR_PAIRS", true);
+            if (!depth && !pendingClears.empty() && Ab(pairs))
+                if (const PendingClear& pc = pendingClears.back(); v->res->fmt == SDL_GPU_TEXTUREFORMAT_R8_UNORM && !pc.depth && pc.rects.empty() && !mip && !pc.mip && pc.tex != v->res->tex
+                    && pc.w == UINT(v->res->desc.Width) && pc.h == v->res->desc.Height)
+                {
+                    std::lock_guard lock(g_partnerM);
+                    g_partner[pc.tex] = { v->res->tex, 0, v->res->fmt, pc.w, pc.h };
+                }
             if (pass)
             {
                 bool in = depth ? open.depth == v->res->tex : false;
@@ -2597,7 +2659,7 @@ struct Replayer
                     pc.color = col, pc.value = c.clear.depth;
                     return;
                 }
-            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth });
+            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth, {}, v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) });
             return;
         }
         // rectangles: drawn in the open pass when it has the target, else left pending for the next pass that has it
@@ -2955,6 +3017,49 @@ struct Replayer
 
 struct Queue final : Com<ID3D12CommandQueue>
 {
+    // ab_test.h: a picture's GPU time, to its block of 16; each two blocks side by side give one difference (the first pictures of
+    // a block left out: they still wait for what the other side left)
+    static void AbTime(unsigned picture, uint64_t ns)
+    {
+        static const double from = getenv("GT4_AB_FROM") ? atof(getenv("GT4_AB_FROM")) : 13.0;
+        static unsigned at = ~0u, blockN = 0;
+        static double sum = 0, prev = -1;
+        static bool prevOn = false;
+        static std::vector<double> diffs, sides[2];
+        if (hal::GameSeconds() < from)
+            return;
+        const unsigned block = picture >> 4;
+        if (block != at)
+        {
+            if (blockN >= 8)
+            {
+                const double v = sum / blockN / 1e6;
+                const bool on = at & 1;
+                sides[on].push_back(v);
+                if (prev >= 0 && prevOn != on)
+                    diffs.push_back(on ? v - prev : prev - v);
+                prev = v, prevOn = on;
+                if (diffs.size() >= 8 && diffs.size() % 8 == 0)
+                {
+                    std::vector<double> d = diffs;
+                    std::sort(d.begin(), d.end());
+                    const size_t cut = d.size() / 8;
+                    double m = 0, q = 0, a[2]{};
+                    for (size_t i = cut; i < d.size() - cut; i++) m += d[i];
+                    m /= double(d.size() - 2 * cut);
+                    for (size_t i = cut; i < d.size() - cut; i++) q += (d[i] - m) * (d[i] - m);
+                    for (int s = 0; s < 2; s++) { for (double x : sides[s]) a[s] += x; a[s] /= double(std::max<size_t>(sides[s].size(), 1)); }
+                    const double k = double(d.size() - 2 * cut);
+                    Log("ab: %s: off %.2f, on %.2f ms a picture; on - off %+.3f ms (+- %.3f, %zu pairs)", host::ab::name, a[0], a[1], m, 2.0 * std::sqrt(q / std::max(k - 1, 1.0) / k), d.size());
+                }
+            }
+            else
+                prev = -1;
+            at = block, blockN = 0, sum = 0;
+        }
+        if ((picture & 15) >= 3)
+            sum += double(ns), blockN++;
+    }
     void ExecuteCommandLists(UINT n, ID3D12CommandList* const* lists) override
     {
         if (const uint64_t f = perf::g_firstCmd.exchange(0, std::memory_order_relaxed))
@@ -2984,7 +3089,10 @@ struct Queue final : Com<ID3D12CommandQueue>
                     const uint64_t t0 = perf::Now();
                     SDL_GPUFence* f = s->fence;
                     SDL_WaitForGPUFences(g_dev, true, &f, 1);
-                    perf::C().gpuNs += perf::Now() - t0;
+                    const uint64_t took = perf::Now() - t0;
+                    perf::C().gpuNs += took;
+                    if (host::ab::name)
+                        AbTime(l.abPicture, took);
                 }
             }
         }
@@ -3720,7 +3828,8 @@ struct Slot
     SDL_GPUTexture* tex = nullptr;
     Uint32 w = 0, h = 0;
 };
-Slot g_slots[3];
+// (the last three: the presenter's own back buffers, drawn in turn, so that nothing is copied: FreeBack)
+Slot g_slots[6];
 int g_pending = -1, g_busy = -1; // slot waiting for the thread; slot the thread is drawing
 SDL_Window* g_window = nullptr;
 bool g_working = false;
@@ -3779,13 +3888,23 @@ void Run()
     }
 }
 
-// the frame's picture copied into a free slot and handed to the thread
-bool Hand(SDL_Window* window, Resource* p)
+// the frame's picture handed to the thread: one of the presenter's back buffers (back >= 0) as it is, else copied into a free slot
+bool Hand(SDL_Window* window, Resource* p, int back)
 {
     static std::once_flag started;
     std::call_once(started, [] { std::thread(Run).detach(); });
     if (!p || !p->tex)
         return false;
+    if (back >= 0)
+    {
+        {
+            std::lock_guard lk(g_m);
+            g_slots[3 + back] = { p->tex, Uint32(p->desc.Width), p->desc.Height };
+            g_pending = 3 + back, g_window = window;
+        }
+        g_cv.notify_all();
+        return true;
+    }
     int k;
     {
         std::lock_guard lk(g_m);
@@ -3831,11 +3950,27 @@ void Drain()
 }
 }
 
+// Which of the presenter's three back buffers the next picture may be drawn into: one the present thread neither has nor
+// waits for. The copy into a texture of the thread's own was a whole window's memory read and written, every picture.
+// GT4_SDL_BACK_RING=0: that copy, one back buffer.
+int FreeBack()
+{
+    static const bool on = !getenv("GT4_SDL_BACK_RING") || atoi(getenv("GT4_SDL_BACK_RING")) != 0;
+    if (!on || !pt::On())
+        return -1;
+    std::lock_guard lk(pt::g_m);
+    int k = 0;
+    while (3 + k == pt::g_pending || 3 + k == pt::g_busy)
+        k++;
+    return k;
+}
+void DrainPresents() { pt::Drain(); }
+
 // the picture to the window: a command buffer of its own after the frame's, the swapchain texture filled
 // by a blit (scaled to fit), then sent. Races go through the present thread; menus (paced at 60 by the
 // game, nothing to gain) present here as before, once the thread has finished.
 int PipelinesLeft() { return ahead::left; }
-bool Present(SDL_Window* window, ID3D12Resource* picture)
+bool Present(SDL_Window* window, ID3D12Resource* picture, int back)
 {
     if (g_presentsMade % 60 == 0)
         ahead::Save(false);
@@ -3847,7 +3982,7 @@ bool Present(SDL_Window* window, ID3D12Resource* picture)
         perf::C().presents++, perf::g_frame++;
         perf::Gap();
         perf::Tick();
-        const bool ok = pt::Hand(window, static_cast<Resource*>(picture));
+        const bool ok = pt::Hand(window, static_cast<Resource*>(picture), back);
         if (ok)
             g_presentsMade++;
         if (perf::On())

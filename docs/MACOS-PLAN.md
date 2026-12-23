@@ -552,3 +552,84 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
 - **Pink picture at the camera cut.** The fade reads the old picture's R, G and B from the alpha bytes of three buffers. The
   green one is new then, and grows as it is filled; targets' views were read at the replay, not as the command was recorded,
   so what was drawn before it grew was lost (`ViewNow`). Any target that grew mid-picture had this.
+
+## Perf pass 8 (2026-12-23): frames behind, reflection pictures, light tests
+- **Races began 2-3 s behind the pad at native scale.** The first pictures after a load are slow, the game went on, and
+  the GS queue (32 MB) held seconds of frames; the drain then merged four frames at a time (~60 ms gaps for ten seconds).
+  kernel.cpp: the VBLANK clock stands still while 3 or more VBLANK frames wait to be drawn (`GT4_MAC_BACKLOG`, 0: never;
+  `GT4_MAC_BACKLOG_LOG=1`). Counted from GsEndFrame to after BackClose (`GsVblanksBehind`). Tsukuba, 6 cars: lag 2198 ->
+  ~100 ms at the start, ~25 ms after 3 s; gaps over 50 ms in the first 9 s 31 -> 1. Night race, 16 cars: 2-3 s -> 0.1-0.27 s.
+  When the GPU cannot keep 60 the race runs slower than real time with it on or off (full queue before, held clock now).
+- **The cars' reflection pictures** (256x256, FBW 4) had two lines to a column: ten of 1280x3584 a picture, ~2 ms each at
+  night. Now square samples (`SquareGrid`, `GT4_SQUARE_GRID=0`: as before). The biggest saving of this pass.
+- **Light tests** (LampOrder, passes.inl): the scene's alpha patches of lamps that don't overlap go together
+  (`GT4_LAMP_ORDER=0`). 70 tests still take ~31 rounds (far lamps lie on each other): ~5%.
+- 16-car night race, native, vsync off, all off -> on: 17.6-27.5 fps -> 23.5-34.6 fps after the start; GPU 41.0/35.5/30.3 ->
+  31.3/27.7/21.0 ms a picture.
+- `GT4_SDL_PASSSPLIT=n` (with PASSLOG, PASSTIME): a logged pass ends every n draws, to find the dear ones.
+- Left: the camera cut's fade (three full-screen channel passes, ~17 ms a picture for ~30 pictures).
+- race_check's attract half can fail falsely: GT4 plays one of two edits of the Paris demo, one with tinted, very dark shots.
+
+## Perf pass 9 (2026-12-23): the base race
+- **The fence's lock was the biggest cost.** `Fence::Poll` waited for the GPU with its mutex held, and the thread that waits
+  for each picture (`GpuThread`) sits in it all the time. The drawing thread (`PresenterFenceDone`) and the game's pacing
+  (`PresenterGpuPending`), asking only whether a picture was done, stood still until the GPU had finished it, so processor and
+  GPU took turns. `sample` showed it: 160 of the drawing thread's 810 samples in `__psynch_mutexwait`. It waits unlocked now
+  (`GT4_SDL_FENCE_HOLD=1`: as before).
+- **`GT4_SDL_GPUTIME=1` hid that**: with it on, a picture's 9.5 ms on the GPU looked like the whole limit. Compare its figure
+  with the real time between pictures before calling a race GPU bound.
+- **On/off inside one run** (`src/host/ab_test.h`): `GT4_AB=NAME` with `GT4_SDL_GPUTIME=1` turns a switch over every 16
+  pictures and logs the difference in GPU time, good to about 0.04 ms in 14 s. Whole runs differ by 1 ms and more.
+
+| Switch (0 turns it off) | What it does | GPU ms a picture, Tsukuba, native |
+|---|---|---|
+| `GT4_PS_MERGE` (now 0 on the Mac) | each kind of plain draw has its own shader | -0.41 |
+| `GT4_SHINE_FIRST` | the glare's picture goes before the scene; the glare reads the scene in the open pass | -0.16 |
+| `GT4_SDL_CLEAR_IN_PASS` | a whole clear of a target in the open pass is drawn there | -0.16 |
+| `GT4_SDL_KEEP_NODEPTH` | a draw that uses no depths keeps the open pass | -0.03 (within the noise) |
+| `GT4_SDL_CLEAR_PAIRS` | colours and alpha bytes cleared together stay a pair | none measured |
+| `GT4_SDL_BACK_RING` | three back buffers in turn, no copy for the present thread | about 1 fps |
+
+- A Tsukuba picture is 10 passes, from 15; the scene is one pass, from three.
+- Checked and left alone: `GT4_DEPTH_FIRST` saves 0.09, `GT4_REFLECT_ONCE` costs 0.13 (it fixes doubled reflections).
+- What is left: the drawing thread is busy about half the time and the GPU needs about 9.5 ms, so the GPU is the limit again
+  at native scale. The study's larger ideas (glare, curves and HUD in the scene's own pass) are the next step.
+- Results, native, uncapped, pass 8's build -> this one: Tsukuba, 6 cars, 60-64 -> 81-101 fps; 16-car night race 32-43 -> 52-59 fps
+  after the start. At 2x and the 60 cap both hold 60; pictures finish a little less evenly (spread 3.8 -> 4.7 ms).
+- The shipped pipeline list has 281 entries (181 before): a cold start's loading screen takes 6.7 s (5.3), no draw waits.
+
+## Own reflections (2026-12-23): night races
+- At night GT4 draws each car's reflection (surroundings copied over 256x256, then lamps added) into one buffer just before
+  that car, so the scene was left and taken up again for every car. `OwnReflections` (`renderer/passes.inl`) moves these
+  pictures to before the scene, each in a target of its own (its number in FRAME's bits 9-15 and in fbTex's bits 16+); the last
+  stays in GT4's buffer. It stops at anything it does not expect and leaves the rest as it came (`GT4_DROP_LOG=1` says why).
+- Each picture is sized by its car on the screen (`OwnPicture`, `GT4_OWN_SIZES=0`: all full size; `GT4_OWN_TEXELS`, 2 by default).
+- `GT4_OWN_REFLECT=0` turns it off; on by default on the Mac only.
+- **Most of the saving is the size, not the passes**: 16 cars, Route 5 clubman, native: -5.8 ms a picture (21.0 -> 14.9),
+  of which the sizes alone -4.2 in a separate run. 6 cars, full Route 5: -1.2 (+-0.5).
+- Uncapped fps after the start, 16 cars at night, native: 43-59 -> 65-78 (two runs), lag 81-186 -> 52-66 ms.
+- Route 5 (full) falls to 47-50 fps at ~20 s with both builds: not looked into.
+- Hong Kong (dusk) and day courses have no such pictures: unchanged.
+
+## Where the next frames are (2026-12-23, measured with the own-reflections build)
+- At 2x, capped, everything tried holds 60: Tsukuba and Route 5 (6 cars), Route 5 clubman (16 and 32 cars, night), showroom.
+- At native, capped, only the start of a night race under the trackside camera falls short (46-54 fps), and the showroom (~54).
+- **The Route 5 dip is largely the wheel blur**: two chains of 11 passes, each reading itself through copies. Leaving them out saves
+  up to 3.5 ms (+-0.5) of ~20 there, 1.9 over the whole run. The lamp tests' ceiling is only 0.4-1.0 (+-0.3-0.9).
+- Checked and small: Z copy boxed to the glows 0.1-0.3 (night), the final draw dropped 0.3-0.4, hardware bilinear ~0.2 (not exact).
+- Checked and turned down: an automatic scale (0.5-3 ms only while behind, may hitch), curves in place as first described.
+- The first pass in a PASSTIME log also holds the wait for the previous picture: leave it out.
+
+## The wheels' blur in its own pictures (2026-12-23)
+- `OwnWheels` (passes.inl), `WheelPicture`/`WheelBegin` (gs_renderer.cpp); `GT4_OWN_WHEELS` (on for the Mac only),
+  `GT4_WHEELS_FIRST=0` leaves it where GT4 draws it.
+- GT4 (func_00453BB0) blurs the player's wheels in one 64 x 192 buffer that reads itself: 11 passes and ~33 copies a wheel, in
+  the middle of the scene, each over the buffer's whole target (2816 x 2748 where a bigger picture had been drawn there).
+  Now the stretched picture and the rim are two pictures of 64 x 192, two passes a step, no copies, before the scene; only
+  the last rim goes into GT4's buffer.
+- Two targets of the buffer's own size were not enough (-0.3 +- 0.3 ms): the big target was loaded and stored each step.
+- Checked by drawing the same wheels both ways in one picture: inside the wheel at most 3/255 apart, on under 0.001% of the
+  pixels. The picture's last lines, outside the wheel, differ (GT4's way at a high render scale leaves a stray dark line
+  there): the turned copy's corners read a few lines past the rim, which here are one step old (`kPast`).
+- Route 5, 6 cars, native: -1.2 +- 0.4 ms over the run, about -2 at the trackside start. No change where GT4 draws no blur
+  (it does so only while the car is large on the screen: not from the chase view).

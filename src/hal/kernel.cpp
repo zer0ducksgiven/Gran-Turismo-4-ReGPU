@@ -500,6 +500,27 @@ DWORD WINAPI TimerThread(void*)
             holding = hold;
             lastNow = now.QuadPart;
         }
+#if GT4_MACOS
+        // Frames here wait for a renderer behind them instead of merging (gs.cpp FinishBuilding), and the data queued
+        // for the GS holds seconds of them: a race at native scale began over 2 s behind the pad (its load's first
+        // pictures are slow) and caught up over ten. The clock stands still while GT4_MAC_BACKLOG VBLANKs (3; 0: never)
+        // or more wait to be drawn, so the game waits with it. (Not for ever: a GS thread that closes none for a
+        // second waits for something else, maybe a VBLANK.)
+        {
+            static const uint32_t most = getenv("GT4_MAC_BACKLOG") ? uint32_t(atoi(getenv("GT4_MAC_BACKLOG"))) : 3u;
+            static uint32_t behindWas = 0;
+            static int64_t movedAt = 0, last = 0, stood = 0, told = 0;
+            const uint32_t behind = hal::GsVblanksBehind();
+            if (behind != behindWas || behind < most)
+                behindWas = behind, movedAt = now.QuadPart;
+            if (most && speed == 1.0 && !holding && behind >= most && now.QuadPart - movedAt < freq.QuadPart)
+                held += now.QuadPart - last, stood += now.QuadPart - last;
+            last = now.QuadPart;
+            static const bool log = getenv("GT4_MAC_BACKLOG_LOG") != nullptr;
+            if (log && stood - told > freq.QuadPart / 10)
+                told = stood, Log("kernel: clock held %.2f s in all for frames not drawn yet", double(stood) / double(freq.QuadPart));
+        }
+#endif
         double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart) + double(lockNs) * 1e-9;
         // Live automation speed change (set_speed RPC): rebase smoothly without clock jumps.
         const double dynSpeed = host::AutomationSpeedOverride(speed);

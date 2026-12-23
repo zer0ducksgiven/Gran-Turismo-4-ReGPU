@@ -183,6 +183,7 @@ std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last to
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
 // While those come, the VBLANK closes no frame: the game says when each picture is shown.
 enum class GsClose { Vblank, Tick, Mid };
+uint32_t GsVblanksBehind(); // VBLANKs whose frame the GS thread has not handed to the renderer yet
 void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 struct RacePic { int64_t start = 0, end = 0, world = 0, closed = 0; bool first = false; }; // (steady_clock ns)
 RacePic RacePicture(uint64_t n); // an uncapped race's picture n: the EE's start and end, the race's moment in it (VBLANK time), its close

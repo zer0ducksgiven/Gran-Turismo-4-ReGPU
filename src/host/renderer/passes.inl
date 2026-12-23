@@ -166,6 +166,490 @@ void DropDead(hal::GsFrame& f)
     dead.clear();
 }
 
+// The light flares' tests, a night race's 60 or so a picture, one lamp after another: two patches into the scene's alpha
+// (cleared, then set where the lamp isn't hidden), the patch copied to a scratch buffer, made smaller there, and put as one
+// pixel into the picture the game reads back. Each lamp's patches broke off the pass over the whole scene, and a tile based
+// GPU loads and stores all of it for that (the M1 at native scale: ~70 MB each way, 60 times a picture). A lamp's test
+// touches only its own patch of the scene, so the patches of lamps that don't overlap are drawn together, before their
+// copies; those that do keep their order. The same draws, each reading what it read before. GT4_LAMP_ORDER=0: as they come,
+// 2: in turn each second.
+void LampOrder(hal::GsFrame& f)
+{
+    static const int mode = getenv("GT4_LAMP_ORDER") ? atoi(getenv("GT4_LAMP_ORDER")) : int(GT4_LAMP_ORDER_DEFAULT);
+    if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)))
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    const auto textured = [](const hal::GsPrim& p) { return ((p.prim >> 4) & 1) != 0; };
+    struct Lamp
+    {
+        size_t at, count;
+        float x0, y0, x1, y1; // the patches, and what the copy reads
+        unsigned layer;
+    };
+    // one lamp's test from v[i] on: how many primitives (0: none)
+    const auto lampAt = [&](size_t i, Lamp& l) -> size_t {
+        if (i + 5 > v.size())
+            return 0;
+        const hal::GsPrim &clear = v[i], &set = v[i + 1], &copy = v[i + 2];
+        // (the scene's alpha alone, no depths written)
+        if (clear.type != 6 || set.type != 6 || copy.type != 6 || uint32_t(clear.frame >> 32) != 0x00FFFFFF || set.frame != clear.frame || set.zbuf != clear.zbuf || set.scissor != clear.scissor || textured(clear) ||
+            textured(set) || !((clear.zbuf >> 32) & 1) || ((clear.prim | set.prim) & 0x40) || ((clear.test | set.test) & 0x4001) || ((clear.test >> 17) & 3) != 1 || ((set.test >> 17) & 3) != 2)
+            return 0;
+        const uint32_t scene = clear.Destination(), scratch = copy.Destination();
+        if (!textured(copy) || copy.Mem() || copy.fbTex != int(scene) || scratch == scene || !((copy.zbuf >> 32) & 1) || ((copy.frame >> 16) & 0x3F) != 1)
+            return 0;
+        size_t n = i + 3;
+        while (n < v.size() && n < i + 12 && v[n].type == 6 && textured(v[n]) && !v[n].Mem() && v[n].fbTex == int(scratch) && v[n].Destination() == scratch && ((v[n].zbuf >> 32) & 1))
+            n++;
+        if (n == i + 3 || n >= v.size())
+            return 0;
+        const hal::GsPrim& out = v[n];
+        if (out.type != 6 || !textured(out) || out.Mem() || out.fbTex != int(scratch) || out.Destination() == scratch || out.Destination() == scene || !((out.zbuf >> 32) & 1) || ((out.frame >> 16) & 0x3F) != 1)
+            return 0;
+        l.x0 = l.y0 = 1e9f, l.x1 = l.y1 = -1e9f;
+        const auto take = [&](float x, float y) { l.x0 = std::min(l.x0, x), l.y0 = std::min(l.y0, y), l.x1 = std::max(l.x1, x), l.y1 = std::max(l.y1, y); };
+        for (int c = 0; c < 2; c++)
+        {
+            take(clear.v[c].x, clear.v[c].y), take(set.v[c].x, set.v[c].y);
+            const bool fst = (copy.prim >> 8) & 1;
+            if (!fst && !(copy.v[c].q > 0.0f))
+                return 0;
+            const float tw = float(1u << ((copy.tex0 >> 26) & 0xF)), th = float(1u << ((copy.tex0 >> 30) & 0xF));
+            take(fst ? copy.v[c].s : copy.v[c].s / copy.v[c].q * tw, fst ? copy.v[c].t : copy.v[c].t / copy.v[c].q * th);
+        }
+        if (!(l.x1 - l.x0 < 64.0f && l.y1 - l.y0 < 64.0f))
+            return 0;
+        l.x0 -= 2.0f, l.y0 -= 2.0f, l.x1 += 2.0f, l.y1 += 2.0f; // (the filter's neighbours, and a line's half)
+        l.at = i, l.count = n + 1 - i;
+        return l.count;
+    };
+    static std::vector<Lamp> lamps;
+    static std::vector<hal::GsPrim> was;
+    for (size_t i = 0; i + 5 <= v.size();)
+    {
+        // (cheap to pass over: a sprite that writes alpha alone starts one)
+        if (v[i].type != 6 || uint32_t(v[i].frame >> 32) != 0x00FFFFFF)
+        {
+            i++;
+            continue;
+        }
+        lamps.clear();
+        size_t end = i;
+        unsigned layers = 0;
+        for (Lamp l; lampAt(end, l) && (lamps.empty() || v[end].frame == v[i].frame);)
+        {
+            l.layer = 0;
+            for (const Lamp& o : lamps)
+                if (o.x0 < l.x1 && l.x0 < o.x1 && o.y0 < l.y1 && l.y0 < o.y1)
+                    l.layer = std::max(l.layer, o.layer + 1);
+            layers = std::max(layers, l.layer + 1);
+            lamps.push_back(l), end += l.count;
+        }
+        if (lamps.size() < 2)
+        {
+            i = std::max(end, i + 1);
+            continue;
+        }
+        if (layers < lamps.size())
+        {
+            was.assign(v.begin() + ptrdiff_t(i), v.begin() + ptrdiff_t(end));
+            size_t to = i;
+            for (unsigned k = 0; k < layers; k++)
+            {
+                for (size_t part = 0; part < 2; part++) // (the clears, then the patches: one run each)
+                    for (const Lamp& l : lamps)
+                        if (l.layer == k)
+                            v[to++] = was[l.at - i + part];
+                for (const Lamp& l : lamps)
+                    if (l.layer == k)
+                        for (size_t n = 2; n < l.count; n++)
+                            v[to++] = was[l.at - i + n];
+            }
+        }
+        if (static size_t most = 0; lamps.size() > most + 7)
+            most = lamps.size(), Log("gs renderer: %zu light tests drawn in %u rounds", lamps.size(), layers);
+        i = end;
+    }
+}
+
+// The glare over the scene reads a small picture (the sun's shine) drawn just before it: the pass over the whole scene ended
+// for that picture, and one began again after it, the scene stored and loaded once each on a tile based GPU. The small
+// picture's draws read nothing of the scene, so they go before the scene's first here, when nothing between them has to do
+// with its memory; then the glare is drawn in the scene's own open pass (g_glareInPlace: DrawPicture reads the scene where it
+// draws rather than changing textures). GT4_SHINE_FIRST=0: as they come.
+bool g_glareInPlace = false;
+void ShineFirst(hal::GsFrame& f)
+{
+    g_glareInPlace = false;
+#if GT4_MACOS
+    if (!GT4_AB_SWITCH("GT4_SHINE_FIRST", true) || GetSettings().frameInterpolation || GetSettings().ssLighting)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    const auto zOf = [](const hal::GsPrim& p) { return uint32_t(p.zbuf & 0x1FF) * 32; };
+    const auto not_ = [](int why, size_t at) { static const bool log = getenv("GT4_DROP_LOG") != nullptr; static int told = 0; if (log && hal::GameSeconds() > 10 && told++ < 20) Log("shine first: not, %d at %zu", why, at); };
+    size_t g = 0;
+    while (g < v.size() && !(v[g].darken && v[g].type == 6 && v[g].fbTex >= 0 && v[g].composite.scene < 0))
+        g++;
+    if (g == v.size())
+        return;
+    const uint32_t shine = uint32_t(v[g].fbTex);
+    size_t a = g;
+    while (a > 0 && (v[a - 1].type == hal::GsPrim::kDeadPrim || (!v[a - 1].IsLocalCopy() && v[a - 1].type != hal::GsPrim::kCurvePass && v[a - 1].Destination() == shine)))
+        a--;
+    while (a < g && v[a].type == hal::GsPrim::kDeadPrim)
+        a++;
+    if (a == g)
+        return not_(1, g);
+    // the GS memory a primitive's target takes, by its scissor (32 blocks a page of 64 x 32 pixels)
+    const auto endOf = [](const hal::GsPrim& p, uint32_t base) { return base + std::max<uint32_t>(uint32_t(p.frame >> 16) & 0x3F, 1) * ((uint32_t(p.scissor >> 48) & 0x7FF) / 32 + 1) * 32; };
+    uint32_t from = ~0u, to = 0;
+    for (size_t k = a; k < g; k++)
+    {
+        const hal::GsPrim& p = v[k];
+        if (p.type == hal::GsPrim::kDeadPrim)
+            continue;
+        if (p.fbTex >= 0 || p.Mem() || p.type > 6)
+            return not_(2, k); // (reads a target)
+        from = std::min({ from, shine, zOf(p) }), to = std::max({ to, endOf(p, shine), endOf(p, zOf(p)) });
+    }
+    size_t s = 0;
+    while (s < a && (v[s].type == hal::GsPrim::kDeadPrim || v[s].IsLocalCopy() || v[s].frame != v[g].frame))
+        s++;
+    if (s >= a)
+        return not_(3, a);
+    const auto within = [&](int b) { return b >= 0 && uint32_t(b) >= from && uint32_t(b) < to; };
+    for (size_t k = s; k < a; k++)
+    {
+        const hal::GsPrim& p = v[k];
+        if (p.type == hal::GsPrim::kDeadPrim || p.Mark())
+            continue;
+        if (p.IsLocalCopy() || p.type == hal::GsPrim::kCurvePass)
+            return not_(4, k);
+        const uint32_t d = p.Destination(), z = zOf(p);
+        const bool zUsed = !((p.zbuf >> 32) & 1) || (((p.test >> 16) & 1) && ((p.test >> 17) & 3) != 1);
+        if (within(p.fbTex) || within(p.memIdxFbp) || within(p.memClutFbp) || (d < to && endOf(p, d) > from) || (zUsed && z < to && endOf(p, z) > from))
+            return not_(5, k);
+    }
+    std::rotate(v.begin() + ptrdiff_t(s), v.begin() + ptrdiff_t(a), v.begin() + ptrdiff_t(g));
+    g_glareInPlace = true;
+    static bool told = false;
+    if (!std::exchange(told, true))
+        Log("gs renderer: the glare's picture (FBP %u) drawn before the scene, %zu primitives past", shine, a - s);
+#endif
+}
+
+// At night GT4 gives each car its own reflections: into one small buffer it draws the surroundings (another target, all over
+// what was there) and the lamps over them, then the car with it, then the same for the next car. The pass over the whole scene
+// ended and began again for every car, the scene stored and loaded each time on a tile based GPU. Here every car's picture but
+// the last goes into a target of its own (OwnPicture), and all of them right behind the surroundings, before the scene: which
+// then stays one pass. The last one keeps GT4's buffer, for whatever reads it later. FRAME's unused bits 9 to 15 carry the
+// picture's number for what draws into it, fbTex's bits 16 and up for what reads it.
+// A picture is made as large as its car needs (two texels a pixel of it on the screen), GT4's own size at most.
+// GT4_OWN_REFLECT=0: as they come; GT4_OWN_SIZES=0: all of them of the full size.
+constexpr size_t kMaxOwn = 100;
+bool OwnReflectOn()
+{
+#if GT4_MACOS
+    return GT4_AB_SWITCH("GT4_OWN_REFLECT", true);
+#else
+    return GT4_AB_SWITCH("GT4_OWN_REFLECT", false);
+#endif
+}
+void OwnReflections(hal::GsFrame& f)
+{
+    g_own.clear();
+    if (!OwnReflectOn() || GetSettings().frameInterpolation || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    const auto no = [](int why, size_t at) { static const bool log = getenv("GT4_DROP_LOG") != nullptr; static int told = 0; if (log && told++ < 40) Log("own reflections: not, %d at %zu", why, at); };
+    const auto drawn = [](const hal::GsPrim& p) { return p.type != hal::GsPrim::kDeadPrim && !p.IsLocalCopy(); };
+    // a picture begins: sprites side by side over all of 256 x 256, from a target, nothing kept of what was there
+    const auto over = [&](size_t i, uint32_t& from) -> size_t {
+        const hal::GsPrim& a = v[i];
+        if (a.type != 6 || a.darken || a.memPal >= 0 || a.Mem() || a.fbTex < 0 || !((a.prim >> 4) & 1) || ((a.frame >> 16) & 0x3F) != 4 || ((a.frame >> 24) & 0x3F) != 0 || (a.frame >> 32) || uint32_t(a.fbTex) == a.Destination())
+            return 0;
+        if ((a.test & 1) || ((a.test >> 14) & 1) || (((a.test >> 16) & 1) && (((a.test >> 17) & 3) != 1 || !((a.zbuf >> 32) & 1))) || ((a.regBits >> 4) & 3) || a.scissor != 0x00FF000000FF0000ull)
+            return 0;
+        if (const uint32_t al = uint32_t(a.alpha & 0xFF); ((a.prim >> 6) & 1) && ((al & 3) == 1 || ((al >> 2) & 3) == 1 || ((al >> 4) & 3) == 1 || ((al >> 6) & 3) == 1))
+            return 0;
+        size_t k = i;
+        for (float x = 0.0f; k < v.size(); k++)
+        {
+            const hal::GsPrim& p = v[k];
+            if (p.type != 6 || p.count != 2 || p.frame != a.frame || p.fbTex != a.fbTex || p.test != a.test || p.alpha != a.alpha || p.prim != a.prim || p.scissor != a.scissor || p.Mem() || p.darken || p.regBits != a.regBits ||
+                p.v[0].x > x || p.v[0].y > 0.0f || p.v[1].y < 255.0f || p.v[1].x <= p.v[0].x)
+                return 0;
+            if ((x = p.v[1].x) >= 255.0f)
+                return from = uint32_t(a.fbTex), k + 1;
+        }
+        return 0;
+    };
+    // the first one says which buffer it is
+    size_t first = 0;
+    uint32_t from = 0;
+    while (first < v.size() && !over(first, from))
+        first++;
+    if (first == v.size())
+        return;
+    const uint32_t d = v[first].Destination(), dEnd = d + 4 * 32 * 8;
+    if (from >= d && from < dEnd)
+        return no(1, first);
+    // the pictures: all that is drawn into it in a row
+    struct Pic { size_t a, b, to; };
+    static std::vector<Pic> pics;
+    pics.clear();
+    size_t behind = 0; // (they go here: behind the last that drew into the surroundings, or first of all)
+    size_t bad = 0;    // (behind the last that no picture may be moved over)
+    int why = 0;
+    size_t stray = SIZE_MAX; // (what reads the buffer some other way after a picture: that picture has to stay in it, the last one)
+    // (up to anything not as expected: what follows is left as it comes, the last picture before it in GT4's buffer as ever)
+    size_t odd = SIZE_MAX;
+    for (size_t i = 0; i < v.size() && odd == SIZE_MAX;)
+    {
+        const hal::GsPrim& p = v[i];
+        if (p.type == hal::GsPrim::kDeadPrim || p.Mark())
+        {
+            i++;
+            continue;
+        }
+        if (((p.frame >> 9) & 0x7F) || p.fbTex >= 0x4000)
+            return no(2, i);
+        if (drawn(p) && p.Destination() == from)
+            behind = i + 1;
+        if (!drawn(p) || p.type == hal::GsPrim::kCurvePass || p.Destination() != d)
+        {
+            const uint32_t to = p.Destination();
+            if (p.memIdxFbp == int(d) || p.memClutFbp == int(d) || (pics.empty() && p.ReadsTarget(d)))
+                bad = i + 1, why = 3;
+            else if (p.IsLocalCopy()) // (its rectangles are not worked out here)
+                bad = i + 1, why = 4;
+            else if ((to > d && to < dEnd) || (p.fbTex > int(d) && p.fbTex < int(dEnd)))
+                bad = i + 1, why = 5;
+            if (!pics.empty() && bad == i + 1 && stray == SIZE_MAX)
+                stray = i;
+            i++;
+            continue;
+        }
+        uint32_t its = 0;
+        const size_t body = over(i, its);
+        if (!body || its != from)
+        {
+            odd = i, why = 7;
+            break;
+        }
+        if (stray != SIZE_MAX || bad > behind)
+        {
+            odd = stray != SIZE_MAX ? stray : bad - 1;
+            break;
+        }
+        size_t b = body;
+        for (; b < v.size() && odd == SIZE_MAX && (v[b].type == hal::GsPrim::kDeadPrim || (drawn(v[b]) && v[b].type != hal::GsPrim::kCurvePass && v[b].Destination() == d)); b++)
+        {
+            const hal::GsPrim& q = v[b];
+            uint32_t next = 0;
+            if (q.type == hal::GsPrim::kDeadPrim)
+                continue;
+            if (over(b, next)) // (another right behind it: the next picture)
+                break;
+            // (lamps: drawn over it from nothing but plain textures, no depth test or write)
+            if (q.type < 3 || q.type > 6 || q.fbTex >= 0 || q.Mem() || q.darken || ((q.frame ^ v[i].frame) & 0x3F3FFFFF) || q.scissor != v[i].scissor)
+                odd = b, why = 8;
+            if (((q.test >> 16) & 1) && (((q.test >> 17) & 3) > 1 || !((q.zbuf >> 32) & 1)))
+                odd = b, why = 9;
+        }
+        if (odd == SIZE_MAX)
+            pics.push_back({ i, b, behind });
+        i = b;
+    }
+    if (odd != SIZE_MAX)
+        no(why, odd);
+    if (pics.empty() || pics.size() > kMaxOwn)
+        return;
+    // whose they are: what reads the buffer up to the next picture
+    const size_t last = pics.size() - 1;
+    g_own.assign(last + 1, OwnPic{});
+    for (size_t n = 0; n < last; n++)
+    {
+        OwnPic& own = g_own[n + 1];
+        for (size_t k = pics[n].a; k < pics[n].b; k++)
+            v[k].frame |= uint64_t(n + 1) << 9;
+        for (size_t k = pics[n].b; k < pics[n + 1].a; k++)
+        {
+            hal::GsPrim& p = v[k];
+            if (!drawn(p) || p.fbTex != int(d))
+                continue;
+            p.fbTex = int(d | uint32_t(n + 1) << 16);
+            const float sc[4] = { float(p.scissor & 0x7FF), float((p.scissor >> 32) & 0x7FF), float((p.scissor >> 16) & 0x7FF) + 1.0f, float((p.scissor >> 48) & 0x7FF) + 1.0f };
+            for (int c = 0; c < p.count; c++)
+                own.box[0] = std::min(own.box[0], std::max(p.v[c].x, sc[0])), own.box[1] = std::min(own.box[1], std::max(p.v[c].y, sc[1])),
+                own.box[2] = std::max(own.box[2], std::min(p.v[c].x, sc[2])), own.box[3] = std::max(own.box[3], std::min(p.v[c].y, sc[3]));
+            own.into = p.Destination();
+        }
+    }
+    // all of them behind the surroundings they show
+    static std::vector<hal::GsPrim> sorted;
+    sorted.clear(), sorted.reserve(v.size());
+    size_t next = 0, skip = 0;
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        for (; next < pics.size() && pics[next].to == i; next++)
+            sorted.insert(sorted.end(), v.begin() + ptrdiff_t(pics[next].a), v.begin() + ptrdiff_t(pics[next].b));
+        while (skip < pics.size() && i >= pics[skip].b)
+            skip++;
+        if (skip < pics.size() && i >= pics[skip].a)
+            continue;
+        sorted.push_back(v[i]);
+    }
+    v.swap(sorted);
+    static size_t most = 0;
+    if (pics.size() > most)
+        most = pics.size(), Log("gs renderer: %zu cars' reflections (FBP %u) drawn before the scene, each its own", pics.size(), d);
+}
+
+// The player's wheels turning (func_00453BB0): in one buffer GT4 stretches the rim (lines 0 to 63) to twice its height (lines
+// 64 to 191), draws it again turned on every other line, and shrinks that back over the rim; again with half the angle, up to
+// six times. Read as a target drawing itself, that was a pass and copies for each of the three draws, 11 passes a wheel, in the
+// middle of the scene, each over all of the buffer's target (2816 x 2748 where the game had drawn a bigger picture before).
+// Here the stretched ones and the rims go into two pictures of their own, of just this size (WheelPicture; FRAME's bits 9 to
+// 15 say which, kStretched or kRim, and so do fbTex's bits 16 and up where one is read): two passes a step and no copy, the
+// last rim alone into the buffer. The turned one's corners read a few lines past the rim's 64: those go into its picture too
+// (kPast). And all of it goes before the scene, or behind the last that has to do with the buffer.
+// GT4_OWN_WHEELS=0: as GT4 draws it; GT4_WHEELS_FIRST=0: where GT4 draws it.
+bool OwnWheelsOn()
+{
+#if GT4_MACOS
+    return GT4_AB_SWITCH("GT4_OWN_WHEELS", true);
+#else
+    return GT4_AB_SWITCH("GT4_OWN_WHEELS", false);
+#endif
+}
+void OwnWheels(hal::GsFrame& f)
+{
+    constexpr float kPast = 94; // (within three pages: 96 blocks)
+    g_wheels = false;
+    if (!OwnWheelsOn() || GetSettings().frameInterpolation || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    // a draw of the chain: all of 64 x 192, opaque, no tests, whole colours
+    const auto plain = [](const hal::GsPrim& p, int type) {
+        return p.type == type && !p.darken && !p.Mem() && p.memPal < 0 && p.memIdxFbp < 0 && p.memClutFbp < 0 && ((p.prim >> 4) & 1) && !((p.prim >> 6) & 1) && ((p.frame >> 16) & 0x3F) == 1 && ((p.frame >> 24) & 0x3F) == 0 && !(p.frame >> 32) &&
+               p.scissor == 0x00BF0000003F0000ull && !(p.test & 1) && !((p.test >> 14) & 1) && ((p.zbuf >> 32) & 1) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1);
+    };
+    const auto lines = [](const hal::GsPrim& p) { return (p.regBits >> 4) & 3; }; // (SCANMSK)
+    struct Chain { size_t a, b, to; float top; };
+    static std::vector<Chain> chains;
+    chains.clear();
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        if (!plain(v[i], 5) || lines(v[i]) || v[i].fbTex >= 0 || v[i].tex < 0)
+            continue;
+        const uint64_t frame = v[i].frame;
+        const uint32_t d = v[i].Destination();
+        size_t b = i, k = i;
+        float top = 64; // (where the stretched one begins: over the rim's last half line, which the turned one then reads)
+        for (bool first = true;; first = false)
+        {
+            // stretched, over all of its half; turned, on every other line; shrunk
+            const auto reads = [&](const hal::GsPrim& p) { return first ? p.fbTex < 0 && p.tex == v[i].tex && p.tex0 == v[i].tex0 : p.fbTex == int(d); };
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            size_t n = k;
+            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5) && !lines(v[n]) && reads(v[n]); n++)
+                for (int c = 0; c < v[n].count; c++)
+                    x0 = std::min(x0, v[n].v[c].x), y0 = std::min(y0, v[n].v[c].y), x1 = std::max(x1, v[n].v[c].x), y1 = std::max(y1, v[n].v[c].y);
+            if (n != k + 2 || x0 > 0.0f || y0 > 63.5f || y0 < 62.5f || x1 < 63.0f || y1 < 191.0f)
+                break;
+            const size_t turned = n;
+            float past = 0;
+            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5) && lines(v[n]) && reads(v[n]); n++)
+                for (int c = 0; c < v[n].count; c++)
+                    past = std::max(past, v[n].v[c].t);
+            if (n != turned + 2 || n >= v.size() || (!first && !(past < kPast - 1)))
+                break;
+            const hal::GsPrim& s = v[n];
+            if (s.frame != frame || !plain(s, 6) || lines(s) || s.fbTex != int(d) || s.count != 2 || !((s.prim >> 8) & 1) || s.v[0].y > 0.0f || s.v[0].y < -1.0f || s.v[1].y > 64.0f || s.v[1].y < 63.0f || s.v[0].x > 0.0f || s.v[1].x < 63.0f ||
+                s.v[0].t != 64.0f || s.v[1].t != 192.0f)
+                break;
+            b = k = n + 1, top = std::min(top, y0);
+        }
+        if (b == i)
+            continue;
+        // whoever reads it afterwards reads the rim alone
+        bool rim = true;
+        for (size_t n = b; n < v.size() && rim; n++)
+        {
+            const hal::GsPrim& p = v[n];
+            if (p.type == hal::GsPrim::kDeadPrim || p.Mark())
+                continue;
+            if (!p.IsLocalCopy() && p.type != hal::GsPrim::kCurvePass && p.Destination() == d)
+                break;
+            rim = !p.ReadsTarget(d) || (!p.IsLocalCopy() && p.memIdxFbp != int(d) && p.memClutFbp != int(d) && ((p.tex0 >> 26) & 0xF) <= 6 && ((p.tex0 >> 30) & 0xF) <= 6);
+        }
+        if (!rim)
+        {
+            i = b - 1;
+            continue;
+        }
+        size_t to = i;
+        if (GT4_AB_SWITCH("GT4_WHEELS_FIRST", true))
+        {
+            // (the rim and the lines past it are 96 blocks; the rest is no longer drawn into the buffer)
+            for (; to > 0; to--)
+            {
+                const hal::GsPrim& p = v[to - 1];
+                if (p.type == hal::GsPrim::kDeadPrim || p.Mark())
+                    continue;
+                if (p.IsLocalCopy() || p.type == hal::GsPrim::kCurvePass || (p.Destination() >= d && p.Destination() < d + 96) || p.ReadsTarget(d) || (((p.prim >> 4) & 1) && p.fbTex >= int(d) && p.fbTex < int(d + 96)))
+                    break;
+            }
+            // (where a pass ends anyway)
+            for (; to > 0 && to < i && v[to].frame == v[to - 1].frame; to++) {}
+        }
+        chains.push_back({ i, b, to, top });
+        i = b - 1;
+    }
+    if (chains.empty())
+        return;
+    for (const hal::GsPrim& p : v)
+        if (p.type != hal::GsPrim::kDeadPrim && !p.IsLocalCopy() && (((p.frame >> 9) & 0x7F) >= kRim || (p.fbTex >= 0 && uint32_t(p.fbTex) >> 16 >= kRim)))
+            return;
+    for (const Chain& c : chains)
+        for (size_t k = c.a; k < c.b; k++)
+        {
+            hal::GsPrim& p = v[k];
+            if (p.fbTex >= 0)
+                p.fbTex |= int((p.type == 6 ? kStretched : kRim) << 16);
+            if (k + 1 < c.b)
+                p.frame |= uint64_t(p.type == 6 ? kRim : kStretched) << 9;
+        }
+    g_wheels = true;
+    static std::vector<hal::GsPrim> sorted;
+    sorted.clear(), sorted.reserve(v.size());
+    size_t skip = 0;
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        for (const Chain& c : chains)
+            if (c.to == i)
+                for (size_t k = c.a; k < c.b; k++)
+                {
+                    sorted.push_back(v[k]);
+                    if (v[k].type != 6 || k + 1 == c.b)
+                        continue;
+                    hal::GsPrim& p = sorted.emplace_back(v[k]); // (the lines past the rim, as they are)
+                    p.v[0].y = c.top, p.v[0].t = c.top + 0.5f;
+                    p.v[1].y = kPast - 0.5f, p.v[1].t = kPast;
+                }
+        while (skip < chains.size() && i >= chains[skip].b)
+            skip++;
+        if (skip < chains.size() && i >= chains[skip].a)
+            continue;
+        sorted.push_back(v[i]);
+    }
+    v.swap(sorted);
+    static bool told = false;
+    if (!told)
+        told = true, Log("gs renderer: %zu wheels' blur (FBP %u) in pictures of their own, from draw %zu to %zu", chains.size(), chains[0].a < v.size() ? unsigned(v[chains[0].to].frame & 0x1FF) * 32 : 0, chains[0].a, chains[0].to);
+}
+
 // The glare and the darkening (FoldDarken) are the last thing done to the scene; then it is copied into the display buffer,
 // through the colour curves (FoldCurves). With the window's own lines a pixel of the one is a pixel of the other, so one
 // pass does all of it: the glare's draw, into the display buffer, reading the scene. The scene itself stays without its

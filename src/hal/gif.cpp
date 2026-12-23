@@ -42,6 +42,11 @@
 static const bool g_waitSum = getenv("GT4_WAIT_SUM") != nullptr;
 #include "host/settings.h"
 
+// VBLANK closes queued to the GS thread, and those its back stage (gs.cpp BackClose) has handed to the renderer: GsVblanksBehind
+namespace hal
+{
+std::atomic<uint32_t> g_vblanksGiven{ 0 }, g_vblanksClosed{ 0 };
+}
 namespace
 {
 struct GifState
@@ -1638,6 +1643,7 @@ bool GifPath3Pending(uint32_t lo, uint32_t hi)
     return false;
 }
 uint64_t GifPath3Images() { return g_path3Images; }
+uint32_t GsVblanksBehind() { return g_vblanksGiven.load(std::memory_order_relaxed) - g_vblanksClosed.load(std::memory_order_acquire); }
 void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
 {
     const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12000000));
@@ -1651,6 +1657,8 @@ void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>((LastVblankTime() + std::chrono::nanoseconds(afterVblankNs)).time_since_epoch()).count();
     else if (why == GsClose::Vblank)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>(LastVblankTime().time_since_epoch()).count();
+    if (why == GsClose::Vblank)
+        g_vblanksGiven.fetch_add(1, std::memory_order_relaxed);
     Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), view >= 0 ? 3 : 2, false, uint64_t(presentAt));
 }
 void GifLampRecord()

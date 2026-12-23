@@ -17,7 +17,9 @@ ID3D12CommandQueue* Queue();
 ID3D12Resource* MakeTexture(uint32_t w, uint32_t h, DXGI_FORMAT format, bool target); // (one reference, the caller's)
 SDL_GPUTexture* Texture(ID3D12Resource* r);
 void SetView(D3D12_CPU_DESCRIPTOR_HANDLE at, ID3D12Resource* r); // a render target view
-bool Present(SDL_Window* window, ID3D12Resource* picture); // the picture scaled into the window, after the work sent so far
+bool Present(SDL_Window* window, ID3D12Resource* picture, int back = -1); // the picture scaled into the window, after the work sent so far
+int FreeBack(); // the back buffer of three to draw the next picture into (-1: there is only one)
+void DrainPresents(); // until the present thread has none of them
 void WaitIdle();
 // the last Present's GPU work (GT4_FRAMELOG): a token to ask about, freed by PresentDone once done (true)
 void* LastPresentToken();

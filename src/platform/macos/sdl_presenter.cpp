@@ -28,6 +28,8 @@ ComPtr<ID3D12GraphicsCommandList> g_list;
 ComPtr<ID3D12Fence> g_fence;
 ComPtr<ID3D12DescriptorHeap> g_rtvHeap;
 ComPtr<ID3D12Resource> g_back;
+ComPtr<ID3D12Resource> g_ring[3]; // g_back is g_ring[g_ringAt]
+int g_ringAt = 0;
 uint32_t g_backW = 0, g_backH = 0;
 uint64_t g_fenceValue = 0;
 bool g_hold = false;
@@ -77,10 +79,22 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
     ow = ow ? ow : 640, oh = oh ? oh : 448;
     if (!g_back || ow != g_backW || oh != g_backH)
     {
+        gpu_shim::DrainPresents();
         PresenterWaitIdle();
+        for (auto& b : g_ring)
+            b.Reset();
         g_back.Attach(gpu_shim::MakeTexture(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, true));
+        g_ring[0] = g_back, g_ringAt = 0;
         g_backW = ow, g_backH = oh;
         gpu_shim::SetView(g_rtvHeap->GetCPUDescriptorHandleForHeapStart(), g_back.Get());
+    }
+    // (the present thread draws from the back buffer itself: the next picture goes into another)
+    if (const int k = gpu_shim::FreeBack(); k != g_ringAt && k >= 0)
+    {
+        if (!g_ring[k])
+            g_ring[k].Attach(gpu_shim::MakeTexture(ow, oh, DXGI_FORMAT_R8G8B8A8_UNORM, true));
+        if (g_ring[k])
+            g_back = g_ring[k], g_ringAt = k, gpu_shim::SetView(g_rtvHeap->GetCPUDescriptorHandleForHeapStart(), g_back.Get());
     }
     g_list->Reset(g_alloc.Get(), nullptr);
     rtv = g_rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -119,7 +133,7 @@ void PresenterEndFrame()
     g_list->Close();
     ID3D12CommandList* lists[] = { g_list.Get() };
     gpu_shim::Queue()->ExecuteCommandLists(1, lists);
-    const bool shown = !g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get());
+    const bool shown = !g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get(), gpu_shim::FreeBack() >= 0 ? g_ringAt : -1);
     if (shown)
         NotePresentTime();
     if (shown && PresenterFrameLogOn())
