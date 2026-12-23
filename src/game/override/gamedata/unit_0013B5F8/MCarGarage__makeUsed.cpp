@@ -36,6 +36,8 @@ extern "C" void func_0043FA10(void *car);                     /* what is fitted 
 extern "C" f32 func_001465D8(void *spec);                     /* power (PS), as getCurrentPower */
 extern "C" s32 func_00441248(s32 car);                       /* the car's setup */
 extern "C" s32 func_00445EE8(s32 setup);                     /* its engine's power in the options' unit, as the lot's list shows it (getCatPs) */
+extern "C" f32 func_00146600(void *spec);                     /* torque, as getCurrentTq */
+extern "C" s32 func_00445F70(s32 setup);                     /* the list's torque in the options' unit, in hundredths (getCatTq) */
 extern "C" void func_00146648(void *spec);                    /* MCarGarage::updateCurrentStatus: power, torque, weight */
 
 namespace {
@@ -138,16 +140,19 @@ extern "C" void MCarGarage__makeUsed(s32 *arg0, void *arg1, s32 arg2, char **arg
             s32 add = 0, tuned = 0;
             long long parts[20];
             s32 kinds[20];
-            /* power and weight before and after its parts, for the Parts window: the power as the car is now, worn, and the list's,
-             * which the parts don't change; the window gives the list's and that with the parts' gain */
+            /* power, torque and weight before and after its parts, for the Parts window and the cards of Rygar Edition's dealer:
+             * the power as the car is now, worn, and the list's, which the parts don't change; they give the list's and that with the parts' gain */
             func_00146648((void *)buf0[0]);
             const s32 cat = func_00445EE8(func_00441248(car));
             const f32 ps0 = func_001465D8((void *)buf0[0]);
+            const s32 cat_tq = func_00445F70(func_00441248(car));
+            const f32 tq0 = func_00146600((void *)buf0[0]);
             const s32 kg0 = *(s32 *)((char *)buf0[0] + 0x174); /* as getCurrentWeight */
             used_parts(buf0[0], car, r, add, tuned, parts, kinds);
             if (tuned) func_00146648((void *)buf0[0]);
             const s32 permille = (s32)r.below(121) - 60; /* the dealer's price, six percent either way */
-            gt4_used_note((void *)car, add, permille, tuned < 20 ? tuned : 20, parts, kinds, ps0, func_001465D8((void *)buf0[0]), cat, kg0, *(s32 *)((char *)buf0[0] + 0x174));
+            gt4_used_note((void *)car, add, permille, tuned < 20 ? tuned : 20, parts, kinds, ps0, func_001465D8((void *)buf0[0]), cat,
+                          tq0, func_00146600((void *)buf0[0]), cat_tq, kg0, *(s32 *)((char *)buf0[0] + 0x174));
         }
         func_0013BD68(buf0, 0x2);
     }
