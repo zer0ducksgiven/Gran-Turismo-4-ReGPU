@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace GT4Launcher;
@@ -93,8 +94,13 @@ public sealed class GameSettings
     public bool OldRenderer { get; set; }
     /// <summary>Settings, Legacy (only where it is installed): shows the Spec II tab (the old Spec II build, no longer supported; Z-tune replaces it).</summary>
     public bool LegacySpecII { get; set; }
-    /// <summary>Settings, Appearance: the launcher's own colours, system (follow Windows), light or dark (launcher_theme).</summary>
-    public string LauncherTheme { get; set; } = "system";
+    /// <summary>Sound, This launcher: how loud its menu music and its sounds are, 0 to 100 (launcher_music, launcher_sounds).</summary>
+    public int LauncherMusic { get; set; } = 60;
+    public int LauncherSounds { get; set; } = 80;
+    /// <summary>Options, This launcher: auto (the whole screen in Steam's Big Picture and on a Steam Deck), full or window (launcher_window).</summary>
+    public string LauncherWindow { get; set; } = "auto";
+    /// <summary>The questions of the first start have been answered (launcher_setup).</summary>
+    public bool LauncherSetup { get; set; }
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
@@ -149,7 +155,13 @@ public sealed class GameSettings
     public string StartType { get; set; } = "original";
     /// <summary>Enhancements, race options: missions that hold the player's car run that wait at speed (skip_mission_wait).</summary>
     public bool SkipMissionWait { get; set; }
-    /// <summary>Enhancements, race options: ASM and TCS in GT Mode, original (each car's own), tcs or off (driving_aids).</summary>
+    /// <summary>What the controller's buttons do in a race (pad_layout; pad_buttons for custom), and the wheel's (wheel_buttons).
+    /// Empty: whatever the save has. The game gives them to every save it starts or loads, and writes here what is
+    /// changed on its own Controller page (src/hal/pad_layout.cpp).</summary>
+    public string PadLayout { get; set; } = "";
+    public string PadButtons { get; set; } = "";
+    public string WheelButtons { get; set; } = "";
+    /// <summary>Enhancements, race options: ASM and TCS in every race and in the garage's cars, original (each car's own), tcs or off (driving_aids).</summary>
     public string DrivingAids { get; set; } = "original";
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
@@ -254,6 +266,41 @@ public sealed class GameSettings
         };
     }
 
+    /// <summary>What a player chooses at the start, and later in Options: a preset of the picture and feel, with Z-tune and
+    /// Rygar Edition or without. Like a preset it sets only these; everything else stays the player's.</summary>
+    public static readonly (string Key, string Profile, bool Vspec, bool Rygar)[] Experiences =
+        [("original", "original", false, false), ("original_hd", "original_hd", false, false), ("enhanced", "enhanced", false, false), ("ztune", "enhanced", true, false), ("ultimate", "enhanced", true, true)];
+    public static JsonObject ExperiencePatch(string key, JsonSerializerOptions json)
+    {
+        var x = Experiences.First(e => e.Key == key);
+        var patch = JsonSerializer.SerializeToNode(ProfilePatch(x.Profile), json)!.AsObject();
+        patch["vspec"] = x.Vspec;
+        patch["rygar"] = x.Rygar;
+        return patch;
+    }
+
+    /// <summary>
+    /// The page's settings, to be saved: what was changed there since it was last given them (its "shown"). Everything
+    /// else is as gt4.ini has it now: the game writes there too, when something is changed on its own pages, and an
+    /// open launcher put the old value back.
+    /// </summary>
+    public static GameSettings FromPage(JsonNode? page, JsonSerializerOptions json, string? file = null)
+    {
+        var settings = page?["settings"] as JsonObject ?? throw new ArgumentException("No settings.");
+        var on = Load(file);
+        if (page["shown"] is JsonObject shown)
+        {
+            var now = JsonSerializer.SerializeToNode(on, json)!.AsObject();
+            foreach (var (key, value) in settings)
+                if (!JsonNode.DeepEquals(value, shown[key])) now[key] = value?.DeepClone();
+            settings = now;
+        }
+        var s = settings.Deserialize<GameSettings>(json) ?? throw new ArgumentException("No settings.");
+        s.Disc = on.Disc; // picked with disc.pick only
+        s.MemoryCard = on.MemoryCard; // picked on the Saves page only
+        return s;
+    }
+
     /// <summary>gt4.ini, or another game's (Spec II's, beside gt4pc-specii.exe).</summary>
     public static GameSettings Load(string? file = null)
     {
@@ -263,6 +310,8 @@ public sealed class GameSettings
         bool legacy = profile is not ("original" or "original_hd" or "enhanced") && version < 4 &&
             (version > 0 || entries.Any(k => k.Key is not ("disc" or "memory_card" or "settings_version" or "profile")));
         var s = ForProfile(profile ?? "enhanced");
+        // settings from before the first start's questions (no launcher_setup among them): a player who has been here before
+        s.LauncherSetup = entries.Any(k => k.Key is not ("disc" or "memory_card" or "settings_version" or "profile"));
         string w = "1920", h = "1080";
         foreach (var (k, v) in entries)
             switch (k)
@@ -286,7 +335,10 @@ public sealed class GameSettings
                 case "clarity": s.Clarity = Bool(v); break;
                 case "old_renderer": s.OldRenderer = Bool(v); break;
                 case "legacy_specii": s.LegacySpecII = Bool(v); break;
-                case "launcher_theme": s.LauncherTheme = v.Trim().ToLowerInvariant() is "light" or "dark" ? v.Trim().ToLowerInvariant() : "system"; break;
+                case "launcher_music": s.LauncherMusic = (int)Num(v, 0, 100, 60); break;
+                case "launcher_sounds": s.LauncherSounds = (int)Num(v, 0, 100, 80); break;
+                case "launcher_window": s.LauncherWindow = v is "full" or "window" ? v : "auto"; break;
+                case "launcher_setup": s.LauncherSetup = Bool(v); break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
@@ -320,6 +372,9 @@ public sealed class GameSettings
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
                 case "damage_driving": s.DamageDriving = Bool(v); break;
+                case "pad_layout": s.PadLayout = Options.LayoutOf(v); break;
+                case "pad_buttons": s.PadButtons = Options.ButtonsOf(v); break;
+                case "wheel_buttons": s.WheelButtons = Options.ButtonsOf(v); break;
                 case "driving_aids": s.DrivingAids = Options.OneOf(Options.DrivingAids, v); break;
                 case "wheel": s.Wheel = v; break;
                 case "wheel_rotation": s.WheelRotation = Num(v, 90, 2520, 900); break;
@@ -411,7 +466,10 @@ public sealed class GameSettings
             ("clarity", B(Clarity)),
             ("old_renderer", B(OldRenderer)),
             ("legacy_specii", B(LegacySpecII)),
-            ("launcher_theme", LauncherTheme is "light" or "dark" ? LauncherTheme : "system"),
+            ("launcher_music", Math.Clamp(LauncherMusic, 0, 100).ToString(CultureInfo.InvariantCulture)),
+            ("launcher_sounds", Math.Clamp(LauncherSounds, 0, 100).ToString(CultureInfo.InvariantCulture)),
+            ("launcher_window", LauncherWindow is "full" or "window" ? LauncherWindow : "auto"),
+            ("launcher_setup", B(LauncherSetup)),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
@@ -500,6 +558,10 @@ public sealed class GameSettings
             ("memory_card", string.IsNullOrWhiteSpace(MemoryCard) || MemoryCard.Contains('#') || MemoryCard.Any(char.IsControl) ? Saves.Default : MemoryCard.Trim()),
         };
         if (!string.IsNullOrEmpty(disc)) values.Add(("disc", disc));
+        // (no line while the save's own is kept: the game writes one)
+        if (Options.LayoutOf(PadLayout) is { Length: > 0 } layout) values.Add(("pad_layout", layout));
+        if (Options.ButtonsOf(PadButtons) is { Length: > 0 } buttons) values.Add(("pad_buttons", buttons));
+        if (Options.ButtonsOf(WheelButtons) is { Length: > 0 } wheelButtons) values.Add(("wheel_buttons", wheelButtons));
         foreach (var (k, v) in RygarValues)
             if (ModuleValue("rygar_" + k, v)) values.Add(("rygar_" + k, v));
 
@@ -615,6 +677,12 @@ public static partial class Options
     public static readonly double[] LapMultipliers = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, LapMultiplierMax];
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
+    public static readonly (string Value, string Name)[] PadLayouts =
+        [("modern", "Modern"), ("forza", "Forza"), ("shoulder", "Bumpers"), ("original", "Original")];
+    public static string LayoutOf(string v) => v.Trim().ToLowerInvariant() is var l && (l is "custom" or "auto" || PadLayouts.Any(p => p.Value == l)) ? l : "";
+    /// <summary>A list of "button:function" as gt4.ini takes it; anything else in it is left out.</summary>
+    public static string ButtonsOf(string v) => v.Trim() == "original" ? "original"
+        : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => System.Text.RegularExpressions.Regex.IsMatch(w, "^[a-z0-9_]+:[a-z0-9_,-]+$")));
     public static readonly (string Value, string Name)[] DrivingAids = [("original", "Each car's own"), ("tcs", "TCS only"), ("off", "Off")];
     /// <summary>A randomizer seed as gt4.ini can hold it: no '#' (the game cuts a line there) and at most 32 characters.</summary>
     public static string SeedOf(string? v)
@@ -676,10 +744,8 @@ public static partial class Options
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("fc-list", ": family") { RedirectStandardOutput = true, UseShellExecute = false })!;
-                foreach (var line in p.StandardOutput.ReadToEnd().Split('\n'))
+                foreach (var line in Platform.Said("fc-list", ": family").Split('\n'))
                     if (line.Split(',')[0].Trim() is { Length: > 0 } family && !family.StartsWith('.')) names.Add(family);
-                p.WaitForExit(2000);
             }
             catch { }
             return names.ToArray();
@@ -754,14 +820,11 @@ public static partial class Options
         var modes = new List<(int, int)>();
         try
         {
-            var psi = new ProcessStartInfo("xrandr", "--query") { RedirectStandardOutput = true, UseShellExecute = false };
-            using var p = Process.Start(psi)!;
-            foreach (var line in p.StandardOutput.ReadToEnd().Split('\n'))
+            foreach (var line in Platform.Said("xrandr", "--query").Split('\n'))
             {
                 var m = System.Text.RegularExpressions.Regex.Match(line, @"^\s+(\d+)x(\d+)\s");
                 if (m.Success) modes.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));
             }
-            p.WaitForExit(2000);
         }
         catch { }
         return modes.Count > 0 ? modes : [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
@@ -773,6 +836,24 @@ public static partial class Options
 /// gt4.log stays as it was.</summary>
 public static class Wheels
 {
+    /// <summary>One gentle push to the left on a wheel with force feedback (the setup's: which way did it go?).</summary>
+    public static async Task Pull(string device)
+    {
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
+        var dir = Path.Combine(Path.GetTempPath(), "gt4pc-wheel");
+        Directory.CreateDirectory(dir);
+        using var p = Process.Start(Game.Command(Paths.Exe, ["--wheel-pull", device], new() { ["GT4_LOG_DIR"] = Platform.WinePath(dir) })) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(true); } catch { }
+            Game.EndStray("--wheel-pull");
+            throw new InvalidOperationException("The wheel didn't answer.");
+        }
+        if (p.ExitCode != 0) throw new InvalidOperationException(p.ExitCode == 2 ? "This wheel has no force feedback." : "The wheel didn't take the force. Another program may be using it.");
+    }
+
     public static async Task<JsonNode?> Probe(double seconds)
     {
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
@@ -827,7 +908,8 @@ public static class Game
         try
         {
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
-            if (p.Id == WheelWatch.Pid) return false; // the Wheel tab's live inputs, not a game
+            if (p.Id == WheelWatch.Pid) return false; // the wheel's live inputs, not a game
+            if (Garage.Since is { } since && p.StartTime >= since) return false; // the garage's picture being taken
             var dir = Path.GetDirectoryName(p.MainModule?.FileName);
             return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase));
         }
@@ -838,8 +920,8 @@ public static class Game
     static bool SameDir(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
-    // The helper runs the launcher starts (the Wheel tab's inputs, the mods' disc lists): not a game.
-    static readonly string[] HelperArgs = ["--wheel-watch", "--wheel-probe", "--list-files", "--get-files"];
+    // The helper runs the launcher starts (the wheel's inputs, the mods' disc lists, the garage's picture): not a game.
+    static readonly string[] HelperArgs = ["--wheel-watch", "--wheel-probe", "--wheel-pull", "--list-files", "--get-files", Garage.Mark];
 
     /// <summary>Linux: the port's processes under Wine or Proton. Each is a wine process whose command line starts with
     /// the exe (a Z:\ or unix path); the 64-bit game is two of them (it starts itself again with the PS2's memory).</summary>
@@ -999,11 +1081,12 @@ public static class Game
     /// </summary>
     public static async Task Launch(string mode = "normal")
     {
+        await Garage.Stop();
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
-        if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
-        // mode: the Play tab's normal run, or a Triple screens or VR run (that mode and its window for this run only)
+        if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Options, Disc).");
+        // mode: the garage's normal run, or a Triple screens or VR run (that mode and its window for this run only)
         var env = new Dictionary<string, string>();
         if (mode is "triple" or "vr")
         {
@@ -1065,7 +1148,7 @@ public static class Game
                 0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
                 _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
             };
-            if (fallback) message += " If it keeps happening, turn on Older renderer on the Graphics page.";
+            if (fallback) message += " If it keeps happening, turn on Older renderer (Options, Graphics, Advanced, Fixes).";
             throw new InvalidOperationException(message);
         }
     }

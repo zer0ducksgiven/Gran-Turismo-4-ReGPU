@@ -1,4 +1,5 @@
-// The launcher's page in headless Chrome, with a stand-in for the launcher behind it: the built-in mods and their options page.
+// The launcher's page in headless Chrome, with a stand-in for the launcher behind it (stand-in.mjs): the first start, getting
+// about with keys and a controller, the experiences, the controls, the wheel's setup, the built-in mods and their options page.
 //   node tests/launcher/page.mjs [folder for screenshots]       (CHROME=<command> for another browser)
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
@@ -7,10 +8,11 @@ import { execSync } from "node:child_process"
 import { homedir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { fake } from "./stand-in.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const shots = process.argv[2]
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg" }
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2" }
 const server = createServer(async (q, r) => {
   const name = decodeURIComponent(new URL(q.url, "http://x").pathname)
   for (const dir of ["launcher/GT4Launcher/wwwroot", "assets"]) try {
@@ -30,40 +32,17 @@ await mkdir(base, { recursive: true })
 const home = await mkdtemp(path.join(base, "gt4-page-"))
 const port = 20000 + process.pid % 20000
 const [cmd, ...first] = chrome.split(" ")
-const browser = spawn(cmd, [...first, "--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${home}`, `--remote-debugging-port=${port}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore", detached: true })
+const browser = spawn(cmd, [...first, "--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${home}`, `--remote-debugging-port=${port}`, "--window-size=1280,900", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true })
+let said = ""
+browser.stderr.on("data", (d) => { said = (said + d).slice(-3000) })
 
-// What stands in for Bridge.cs: it keeps the settings it is given and answers as the launcher does.
-const fake = (platform) => `
-  const settings = ${JSON.stringify({
-    profile: "enhanced", resolution: "1920x1080", aspect: "native", renderScale: 0, startType: "original", drivingAids: "game", launcherTheme: "light", vspec: true, evoOff: "", useSpecIIImage: false,
-    rygar: false, rygarOff: "", rygarValues: {}, gridCars: 6, lapMultiplier: 1, maxFps: 0, physicsHz: 360, raceGauge: "original", carDetail: "original", uiUpscale: "off", uiFont: "", randomSeed: "",
-    hdrPeak: 0, hdrHighlights: 0, hdrPaperWhite: 200, vibrance: 0, wideGamut: 0, ssLightingStrength: 1, paintCoat: 0, wheel: "auto", wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", telemetryTarget: "", telemetryFormat: "fm7", tripleResolution: "same", vrResolution: "same", vrMode: "stereo", stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
-    wheelRotation: 900, wheelDeadzone: 0, ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0, tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 0, vrScreenWidth: 3, vrScreenDistance: 3, vrIpd: 0, vrEyeScale: 1, vrHudDistance: 2, vrHudSize: 40 })}
-  window.test = { saves: 0, settings, status: null, mods: [], running: false, calls: [] }
-  const answer = (cmd, a) => {
-    test.calls.push(cmd)
-    if (cmd === "save") { test.saves++; Object.assign(settings, JSON.parse(JSON.stringify(a))); settings.rygarValues = a.rygarValues }
-    if (cmd === "state" || cmd === "save") return { settings: JSON.parse(JSON.stringify(settings)), moduleStatus: test.status, platform: "${platform}", version: "0", paths: {}, runner: null,
-      checks: { exe: true, disc: true, discName: "gt4.iso", save: true, card: "port0", running: false }, options: { profiles: [], resolutions: ["1920x1080"], aspects: [], fps: [0], physicsHz: [60, 360], gridCars: [6], lapMultipliers: [1],
-        startTypes: [{ value: "original", name: "Original" }, { value: "standing", name: "Standing" }], drivingAids: [], raceGauges: [{ value: "original", name: "Original", about: "" }], renderScale: [], carDetails: [], uiUpscale: [{ value: "off", name: "Off", scale: 1 }], fonts: [], tripleFov: [], tripleResolutions: [], vrModes: [] } }
-    if (cmd === "mods.state") return { mods: JSON.parse(JSON.stringify(test.mods)), loose: 0, running: test.running, disc: true }
-    const mods = () => ({ mods: JSON.parse(JSON.stringify(test.mods)), loose: 0, running: test.running, disc: true })
-    if (cmd === "mods.choose") {
-      const s = test.mods.find((m) => m.name === a.name).switches
-      for (const f of s.features) if (a.features && f.key in a.features) f.on = a.features[f.key]
-      for (const o of s.options) if (a.options && o.key in a.options) o.value = a.options[o.key]
-      return mods()
-    }
-    if (cmd === "mods.set") { test.mods.find((m) => m.name === a.name).on = a.on; return mods() }
-    return {}
-  }
-  window.external = { receiveMessage: (f) => { test.in = f }, sendMessage: (text) => { const m = JSON.parse(text); if (m.frame === undefined) setTimeout(() => test.in(JSON.stringify({ id: m.id, ok: true, result: answer(m.cmd, m.args) }))) } }
-`
 let bad = 0, checks = 0
 const same = (got, want, what) => { checks++; if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log(`${what}: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`) } }
 try {
   let target
-  for (let i = 0; !target && i < 100; i++) { await new Promise((ok) => setTimeout(ok, 100)); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page") } catch { } }
+  for (let i = 0; !target && i < 600; i++) // (its first start on a computer can take long)
+  { await new Promise((ok) => setTimeout(ok, 100)); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page") } catch { } }
+  if (!target) throw new Error("Chrome did not start:\n" + said)
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((ok) => ws.onopen = ok)
   let id = 0; const waits = new Map(), errors = []
@@ -76,7 +55,7 @@ try {
   const js = async (code) => { const r = (await send("Runtime.evaluate", { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value }
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
   const shot = async (name) => { if (shots) { await mkdir(shots, { recursive: true }); await writeFile(path.join(shots, name + ".png"), Buffer.from((await send("Page.captureScreenshot")).result.data, "base64")) } }
-  await send("Runtime.enable"); await send("Page.enable")
+  await send("Runtime.enable"); await send("Page.enable"); await send("Emulation.setFocusEmulationEnabled", { enabled: true })
   await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("linux") })
   await send("Page.navigate", { url })
   for (let i = 0; i < 50 && await js(`return document.readyState`).catch(() => "") !== "complete"; i++) await wait(100) // (a busy computer)
@@ -86,18 +65,302 @@ try {
   same(said, "", "a message at the start")
   if (errors.length || said) throw new Error("the page does not start")
 
-  // the card
-  await js(`document.querySelector("[data-tab=mods]").click()`); await wait(100)
-  const card = `document.querySelector("#built-in-list .item")`
-  same(await js(`return ${card}.querySelector(".title").firstChild.data`), "Rygar Edition", "the card")
-  same(await js(`return ${card}.classList.contains("off")`), true, "off at first")
-  await shot("mods")
-  await js(`${card}.querySelector(".switch").click()`); await wait(400)
-  same(await js(`return [test.settings.rygar, test.saves]`), [true, 1], "switched on and saved")
+  // the arrow is there before anything is touched, on what is pointed at; it goes when the mouse is really moved, and comes back with a key
+  const arrowOn = `const c = document.getElementById("cur").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect(); return [document.getElementById("cur").drawn && c.width > 10 && c.left > r.left && c.left < r.right && c.top > r.top - 5 && c.top < r.bottom, document.activeElement !== document.body, getComputedStyle(document.body).cursor === "none"]`
+  const mouse = (x, y, type = "mousemove") => js(`document.body.dispatchEvent(new MouseEvent("${type}", { screenX: ${x}, screenY: ${y}, bubbles: true }))`)
+  same(await js(arrowOn), [true, true, true], "the arrow at the start")
+  await mouse(400, 300); same(await js(arrowOn), [true, true, true], "the arrow, once the window is told where the resting mouse is")
+  await mouse(420, 300); same(await js(arrowOn), [false, true, false], "the mouse moved: its own arrow instead")
+  await js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); land()`); await wait(60)
+  same(await js(arrowOn), [true, true, true], "a key: the arrow again")
 
-  // the options page
-  await js(`${card}.querySelector(".ghost").click()`)
-  same(await js(`return [document.getElementById("module-modal").hidden, document.getElementById("module-preset").value]`), [false, "full"], "the page, as shipped")
+  // the garage: what the save's Home says, and nowhere a tile that does nothing
+  const $ = (id) => `document.getElementById("${id}")`
+  const key = async (...names) => { for (const k of names) { await js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "${k}", bubbles: true, cancelable: true }))`); await wait(30) } }
+  const focus = `(document.activeElement.dataset.go || document.activeElement.id || document.activeElement.textContent)`
+  same(await js(`return [place, ${$("title")}.textContent, ${$("g-days")}.textContent, ${$("g-cars")}.textContent, ${$("g-car")}.firstChild.data, ${$("g-xp")}.textContent, ${$("g-after")}.firstChild.data]`),
+    ["home", "Rygar's Garage", "28", "5", "Honda CIVIC SiR-II (EG) '91", "Z-Tune", "Continue from day 28"], "the garage")
+  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "controls", "saves", "mods", "options", "update off", "exit"], "the bar, with no update")
+  await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true }; await checkUpdates(true); shellRender()`); await wait(100)
+  same(await js(`const t = document.querySelector('#bar [data-go=update]'); return ["why" in t.dataset, !!t.querySelector(".badge")]`), [false, true], "an update")
+  same(await js(`return [...document.querySelectorAll("#bar canvas[data-src]")].filter((c) => c.drawn).length`), 7, "a picture on every tile")
+
+  // with the keys alone: down to the bar, along it, into a page, a list, and back
+  same(await js(`return ${focus}`), "launch", "the pointer starts on Play")
+  await key("ArrowDown")
+  same(await js(`return !!document.activeElement.closest("#bar")`), true, "down to the bar")
+  const act = `document.activeElement`
+  // the sounds that were asked for since the last look, the pointer's own left out
+  await js(`window.heard = []; const was = blip; blip = (n) => { const at = said.at; was(n); if (said.at !== at && n !== "cursor") heard.push(n) }`)
+  const heard = async () => { const h = await js(`return heard.splice(0)`); await wait(70); return h }
+  await js(`document.querySelector('#bar [data-go=options]').focus()`); await key("Enter")
+  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["options", ["Experience", "Graphics", "Sound", "Races", "Disc", "Connections", "This launcher", "Report a bug", "About"]], "Options, with Graphics and Sound in it")
+  same(await js(`const g = $("group-list"); return g.scrollHeight <= g.clientHeight + 1`), true, "all its groups at once")
+  await heard()
+  // the pointer stays where the player put it, until the player moves it
+  same(await js(`return [${focus}, !!${act}.closest("#bar")]`), ["options", true], "the page has opened, and the pointer is still on its tile")
+  await key("ArrowUp"); same(await js(`return [${focus}, ${act}.className]`), ["options", "cat now"], "up: the list of groups")
+  await key("ArrowDown", "Enter")
+  same(await js(`return [place, ${focus}, ${act}.className]`), ["options/graphics", "options/graphics", "cat now"], "Graphics opens, and the pointer is still on its group")
+  same(await heard(), ["ok"], "going there makes one sound")
+  await key("Enter"); same(await js(`return ${focus}`), "quality", "chosen again: into its page")
+  await key("ArrowLeft"); same(await js(`return ${focus}`), "options/graphics", "left: back to the group")
+  await key("ArrowRight"); same(await js(`return ${focus}`), "quality", "right: into the page as well")
+  // left and right only move about; what is chosen is what changes
+  const before = await js(`return JSON.stringify(test.settings)`)
+  await key("ArrowRight"); await wait(400)
+  same(await js(`return [JSON.stringify(test.settings), ${$("quality")}.selectedOptions[0].textContent]`), [before, "High"], "right changes nothing")
+  await js(`$("quality").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "options/graphics", "left: the groups again")
+  await key("ArrowRight"); same(await js(`return ${focus}`), "quality", "right: back to the row one came from")
+  await heard(); await key("Enter"); await wait(50)
+  same(await js(`return [layer().id, ${focus}]`), ["picker", "High"], "the list opens on what is chosen")
+  await wait(70); await key("Enter"); await wait(70)
+  same([await js(`return [layer(), ${focus}]`), await heard()], [[null, "quality"], ["ok", "ok"]], "what was chosen already: the list closes without the way back's sound")
+  await key("Enter"); await wait(70); await key("Escape"); same(await heard(), ["ok", "cancel"], "the way back has its own")
+  // the picture beside them: there whatever is chosen, and drawn with all of the settings together (preview.js)
+  const picture = `const r = [...$("info-view").querySelectorAll("canvas")].filter(seen).map((c) => c.getBoundingClientRect()); return [r.length > 0 && r.every((b) => b.width > 100 && b.height > 60), $("info-view").getBoundingClientRect().right <= $("side").getBoundingClientRect().right, $("side-body").scrollHeight <= $("side-body").clientHeight + 2]`
+  for (const q of ["Ultra", "PlayStation 2", "Medium"]) {
+    await js(`$("quality").focus()`); await key("Enter")
+    await js(`[...$("picker-list").children].find((b) => b.textContent === "${q}").focus()`); await key("Enter"); await wait(400)
+    same(await js(`return [layer(), $("quality").selectedOptions[0].textContent, ${focus}]`), [null, q, "quality"], `${q}: picked, and back where the pointer was`)
+    same(await js(picture), [true, true, true], `${q}: the picture is still there`)
+  }
+  same(await js(`return [test.settings.msaa, test.settings.clarity, "why" in ${$("gfx-reset")}.dataset, $("info-count").textContent !== ""]`), [0, true, false, true], "all that a quality is made of")
+  await js(`
+    window.drawn = async () => { for (let i = 0; i < 200 && (preview.busy || preview.want); i++) await new Promise((r) => setTimeout(r, 20)); return ["whole", "near"].map((k) => { const c = $("pv-" + k).made, d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i++) h = (h * 31 + d[i]) | 0; return h }) }
+    window.plain = { ...state.settings }
+    window.draws = async (base, patch, row) => { // which of the two pictures are others with these settings: the whole one, the close one
+      const at = async (p) => { Object.assign(state.settings, plain, p); viewShow(row || "quality"); return await drawn() }
+      const a = await at(base), b = await at({ ...base, ...patch }), again = await at(base)
+      Object.assign(state.settings, plain); viewShow("")
+      return [a[0] !== b[0], a[1] !== b[1], JSON.stringify(a) === JSON.stringify(again)]
+    }`)
+  same(await js(`return toned(60 / 255, 60 / 255, 55 / 255, .3).map(Math.round)`), [49, 49, 42], "the tone mapping gives what the game gave for the same colour")
+  const base = { renderScale: 0, nativeLines: true, clarity: true, sharpTextures: false, msaa: 0, carDetail: "high", ssLighting: false, tonemap: false, hdr: false, deflicker: false, gt3Camera: false, chaseCamera: false, aspect: "native", texturePacks: false, sharpUi: true, raceGauge: "original", oldRenderer: false, resolution: "1920x1080", fullscreen: false }
+  const lit = { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: false, paintCoat: 0 }, both = [true, true, true], close = [false, true, true], far = [true, false, true]
+  for (const [what, under, patch, want, row] of [
+    ["the PS2's resolution", {}, { renderScale: 1 }, both], ["a small window", {}, { resolution: "1280x720" }, close], ["clarity off", {}, { clarity: false }, both], ["deflicker", {}, { deflicker: true }, both],
+    ["MSAA", {}, { msaa: 4 }, close], ["sharper textures", {}, { sharpTextures: true }, both], ["GT4's own car models", {}, { carDetail: "original" }, close],
+    ["lighting", {}, lit, both], ["its strength", lit, { ssLightingStrength: 2 }, both], ["contact shadows", lit, { ssShadows: false }, both], ["ray-traced shadows", lit, { rtShadows: true }, both], ["clear coat", lit, { paintCoat: .5 }, both],
+    ["none of it with the older renderer", { oldRenderer: true }, { ...lit, rtShadows: true, paintCoat: 1, sharpTextures: true }, [false, false, true]],
+    ["tone mapping", {}, { tonemap: true, vibrance: 0 }, both], ["vibrance", { tonemap: true, vibrance: 0 }, { vibrance: .6 }, both], ["vibrance without tone mapping", {}, { vibrance: .6 }, [false, false, true]],
+    ["the race display", {}, { sharpUi: false }, far], ["a gauge", {}, { raceGauge: "sweep" }, far], ["4:3", {}, { aspect: "4:3" }, far], ["the GT3 style camera", {}, { gt3Camera: true }, both], ["Ultracam, pointed at", {}, { chaseCamera: true }, far, "chaseCamera"], ["texture packs, pointed at", {}, { texturePacks: true }, both, "texturePacks"], ["and nowhere else, as what they draw is not known", {}, { texturePacks: true }, [false, false, true]], ["the older renderer", {}, { oldRenderer: true }, both, "oldRenderer"], ["the race display, close", {}, { sharpUi: false }, both, "sharpUi"],
+    ["one more on top of many", { ...lit, paintCoat: 1, sharpTextures: true, msaa: 4, tonemap: true, vibrance: .3, gt3Camera: true }, { rtShadows: true }, both],
+  ]) same(await js(`return await draws(${JSON.stringify({ ...base, ...under })}, ${JSON.stringify(patch)}, ${JSON.stringify(row || "")})`), want, `the picture: ${what}`)
+  // a gauge is shown in the race as soon as it is pointed at, close up as well; its name and what is said of it are two things
+  await js(`change({ raceGauge: "original" }); go("options/graphics/hud"); document.querySelector(".gauge[data-value=original]").focus()`); const gauge0 = await js(`return await drawn()`)
+  await js(`document.querySelector(".gauge[data-value=arc]").focus()`)
+  const gauge1 = await js(`return await drawn()`)
+  same([gauge0[0] !== gauge1[0], gauge0[1] !== gauge1[1], await js(`return [test.settings.raceGauge, $("side-title").textContent, $("help").textContent, seen($("pv-near"))]`)], [true, true, ["original", "Open arc", "Open arc: Bent round the gear", true]], "a gauge that is pointed at")
+  // the second picture is there only beside what it shows
+  await js(`go("options/graphics/speed"); $("vsync").focus()`); same(await js(`return [seen($("pv-whole")), seen($("pv-near"))]`), [true, false], "one picture beside the frame rate")
+  await js(`$("head-xp").focus()`); await wait(50)
+  same(await js(`return [seen($("info-view")), seen($("info-pic")), $("side-title").textContent]`), [false, true, "Z-Tune"], "the experience's own picture beside its button")
+
+  // what is greyed can be pointed at like the rest, and says why when it is chosen
+  await js(`change({ ssLighting: false }); go("options/graphics/lighting"); $("paintCoat").focus()`); await key("Enter", "ArrowRight")
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent, seen(document.querySelector("#confirm [data-choice=no]")), $("paintCoat").value, edit]`),
+    ["confirm", "Clear-coat paint", "This is part of Screen-space lighting. Turn Screen-space lighting on first.", false, "0", null], "clear coat without the lighting it is part of")
+  await key("Enter"); same(await js(`return [layer(), ${focus}]`), [null, "paintCoat"], "read, and back on it")
+  await js(`$("ssShadows").click()`); same(await js(`return [layer().id, $("confirm-title").textContent, test.settings.ssShadows]`), ["confirm", "Contact shadows", true], "with the mouse too")
+  await key("Escape"); await js(`change({ ssLighting: true })`); await wait(20)
+  same(await js(`return ["why" in $("paintCoat").dataset, $("paintCoat").closest(".field").classList.contains("off")]`), [false, false], "with it on, it can be changed")
+  same(await js(`
+    const bad = [], was = place, set = { ...state.settings }
+    change({ vspec: false, ssLighting: false, tonemap: false, hdr: false, telemetry: false, fullscreen: true, physicsHz: 360, tripleMode: "auto" })
+    let greyed = 0
+    for (const p of [...document.querySelectorAll("#panels > [data-at]")].map((e) => e.dataset.at)) {
+      go(p, true); await new Promise((r) => setTimeout(r, 20))
+      const all = stops()
+      for (const e of document.querySelectorAll("#panels select, #panels input, #panels button")) if (seen(e)) {
+        if (e.disabled) bad.push([p, e.id, "can't be pointed at"])
+        if (e.dataset.why === undefined) continue
+        greyed++
+        if (!all.includes(e) || !/[A-Z].{12,}[.]$/.test(e.dataset.why)) bad.push([p, e.id, e.dataset.why])
+        focusOn(e, true); press()
+        if (!layer() || $("confirm-text").textContent !== e.dataset.why || !$("confirm-title").textContent) bad.push([p, e.id, "says nothing"]); else closeLayer()
+      }
+    }
+    change(set); go(was, true)
+    return [greyed > 25, bad]`), [true, []], "every greyed option can be pointed at and says why")
+
+  // a page is looked about in with the right stick, and the view comes back to the pointer when that is moved
+  await js(`go("options/report"); $("panels").style.maxHeight = "40rem"; $("bug-title").focus({ preventScroll: true }); $("panels").scrollTop = 0; keys()`)
+  const stick = (y) => js(`padsNow = [{ name: "DualSense", kind: "ps", axes: [0, 0, 0, ${y}], buttons: Array(17).fill(0) }]; readPads = () => { }`)
+  same(await js(`return [canScroll($("panels")), $("keys").textContent.includes("Scroll")]`), [true, true], "a page that is longer than its place says so")
+  await stick(1); await wait(500); await stick(0); await wait(30)
+  same(await js(`return [$("panels").scrollTop > 100, ${focus}, !!out($("bug-title"))]`), [true, "bug-title", true], "the right stick: the page moves, the pointer doesn't")
+  await js(`move(0, 1)`); same(await js(`return [${focus}, out(document.activeElement)]`), ["bug-text", 0], "moved: the view is where the pointer is")
+  await js(`$("bug-contact").focus({ preventScroll: true }); $("panels").scrollTop = 0; move(0, -1)`)
+  same(await js(`return [${focus}, out(document.activeElement)]`), ["bug-text", 0], "from below as well")
+  await js(`$("bug-title").focus({ preventScroll: true }); $("panels").scrollTop = 60; move(0, -1)`)
+  same(await js(`return [$("panels").scrollTop, ${focus}]`), [0, "bug-title"], "up from the first row: the words above it")
+  await js(`move(0, -1)`); same(await js(`return document.activeElement.classList.contains("cat")`), false, "and never to the group beside it")
+  await js(`$("panels").style.maxHeight = ""; go("options"); $("panels").style.maxHeight = "50rem"; focusOn([...document.querySelectorAll(".xp-row")].at(-1), true); for (let i = 0; i < 9 && document.activeElement.matches(".xp-row"); i++) { window.low = $("panels").scrollHeight - $("panels").clientHeight - $("panels").scrollTop; move(0, 1) }`)
+  same(await js(`$("panels").style.maxHeight = ""; return low <= 1`), true, "down from the last row: the words under it, before the pointer goes on")
+  await js(`change({ ssLighting: true }); go("options/graphics/lighting"); $("ssLightingStrength").focus()`); await wait(50)
+  // a slider: chosen, changed with the arrows, then kept or put back
+  const amount = `Number($("ssLightingStrength").value)`
+  await key("ArrowRight"); same(await js(`return ${amount}`), 1.5, "a slider that isn't chosen stays as it is")
+  await js(`$("ssLightingStrength").focus()`); await key("Enter", "ArrowRight", "ArrowRight")
+  same(await js(`return [${amount}, ${act}.id, $("keys").textContent.includes("Keep")]`), [2, "ssLightingStrength", true], "chosen: the arrows change it")
+  const slider = `(() => { const e = $("ssLightingStrength"), bg = getComputedStyle(e).backgroundImage; return [e.dataset.end, e.style.getPropertyValue("--n"), (bg.match(/%3Cpath/g) || []).length, bg.includes("8a898e")] })()`
+  same(await js(`const row = $("ssLightingStrength").closest(".field, .toggle-row").getBoundingClientRect(), hole = $("edit").firstChild.getBoundingClientRect()
+    return [${slider}, seen($("edit")), Math.abs(hole.top - row.top) < 1 && Math.abs(hole.height - row.height) < 1, getComputedStyle($("cur")).display]`), [["more", "1", 2, true], true, true, "none"], "with an arrow in each of its ends, the one at its limit grey, and the rest darker")
+  same(await js(`arrow(-1, 0); const e = $("ssLightingStrength"), lit = getComputedStyle(e).backgroundImage.includes("255, 243, 214"), way = e.dataset.push; await new Promise((ok) => setTimeout(ok, 200)); const after = ["push" in e.dataset, getComputedStyle(e).backgroundImage.includes("255, 243, 214")]; arrow(1, 0); return [way, lit, ...after]`), ["less", true, false, false], "the arrow that is pressed lights up for a moment")
+  await key("ArrowLeft"); same(await js(`return ${slider}.filter((v, i) => i !== 1)`), ["", 2, false], "both arrows again, away from the limit")
+  await key("Escape"); await wait(400)
+  same(await js(`return [${amount}, place, test.settings.ssLightingStrength, edit]`), [1.5, "options/graphics/lighting", 1.5, null], "the way back puts it back")
+  same(await js(`return [seen($("edit")), ${slider}[2], document.querySelectorAll("[data-end]").length]`), [false, 0, 0], "and the arrows are gone")
+  await key("Enter", "ArrowLeft", "Enter"); await wait(400)
+  same(await js(`return [${amount}, test.settings.ssLightingStrength, edit]`), [1.25, 1.25, null], "or it is kept")
+  await js(`change({ ssLightingStrength: 1.5 })`)
+  await key("Escape"); same(await js(`return place`), "options/graphics", "from an advanced page back to its simple one")
+  await key("Escape"); same(await js(`return place`), "home", "Escape: the garage")
+  await heard(); await js(`document.querySelector('#bar [data-go=controls]').click()`); await wait(70); await js(`document.querySelector('#bar [data-go=home]').click()`)
+  same([await js(`return place`), await heard()], ["home", ["ok", "ok"]], "the Garage tile isn't a way back")
+  // the pointer glides, as GT4's does: 15 % of what is left each sixtieth of a second
+  await js(`$("launch").focus()`); await wait(700)
+  same(await js(`const from = [glide.x, glide.y]; document.querySelector('#bar [data-go=saves]').focus(); const way = [], x = () => (glide.x - glide.toX) / (from[0] - glide.toX), t = performance.now()
+    while (performance.now() - t < 900) { await new Promise(requestAnimationFrame); way.push(x()) }
+    const some = way.filter((v) => v > .02 && v < .98); return [some.length > 3, some.every((v, i) => !i || v <= some[i - 1]), glide.x === glide.toX && glide.y === glide.toY, getComputedStyle($("cur")).filter]`), [true, true, true, "none"], "the pointer glides, and leaves nothing behind")
+  // leaving is asked first
+  await js(`document.querySelector('#bar [data-go=exit]').click()`); await wait(60)
+  same(await js(`return [layer().id, $("confirm-title").textContent, test.calls.includes("exit")]`), ["confirm", "Are you sure?", false], "Exit asks")
+  await key("Escape"); await wait(60); same(await js(`return [layer(), test.calls.includes("exit")]`), [null, false], "and can be taken back")
+  await js(`document.querySelector('#bar [data-go=exit]').click()`); await wait(60); await key("Enter"); await wait(60)
+  same(await js(`return test.calls.includes("exit")`), true, "yes: it closes")
+  // a controller: what it does shows at once, not at the page's next look
+  const pad = (down = [], axes = [0, 0, 0, 0]) => `tell("pads", [{ id: "a", name: "DualSense Wireless Controller", vendor: 0x054c, product: 0x0ce6, axes: ${JSON.stringify(axes)}, buttons: Array.from({ length: 17 }, (_, i) => ${JSON.stringify(down)}.includes(i) ? 1 : 0) }])`
+  await js(`go("options", true); ${pad()}`); await wait(50)
+  await js(`document.querySelector("#group-list .cat").focus(); ${pad([13])}; window.after = ${act}.textContent; ${pad()}`)
+  same(await js(`return [after, using]`), ["Graphics", "ps"], "a press moves the pointer before anything else happens")
+  // both sticks tried and set in one box, the pointer left alone
+  await js(`go("drive/pad", true)`); await wait(60)
+  await js(`[...$("pad-strip").children].find((b) => b.textContent.startsWith("Stick deadzones")).click()`); await wait(60)
+  same(await js(`return [layer().id, "why" in $("stickLeft").dataset, ${act}.textContent, $("stickLeft").value]`), ["stick-box", true, "Automatic", "10"], "the sticks, as they are for this controller")
+  await js(pad([], [.05, 0, 0, 0])); await wait(50); same(await js(`return [...$("sticks").querySelectorAll(".said b")].map((b) => b.textContent)`), ["The game sees nothing", "The game sees nothing"], "inside the deadzone")
+  await js(pad([], [.55, 0, 0, -1])); await wait(50); same(await js(`return [[...$("sticks").querySelectorAll(".said b")].map((b) => b.textContent), Math.round(parseFloat($("sticks").querySelector(".dot").style.transform.slice(10)) / .164), ${act}.textContent]`), [["The game sees 50 %", "The game sees 100 %"], 55, "Automatic"], "a stick moved: shown, and the pointer stays")
+  // the mouse, then the controller again: its arrow and its signs come back, there too
+  const shown = `[using, document.body.classList.contains("keys"), getComputedStyle($("cur")).display !== "none"]`
+  for (const [what, now] of [["the D-pad", pad([13])], ["a stick", pad([], [0, -.9, 0, 0])]]) {
+    await js(pad()); await js(`use("mouse")`); same(await js(`return ${shown}`), ["mouse", false, false], "the mouse is used")
+    await js(now); await wait(60); same(await js(`return ${shown}`), ["ps", true, true], what + ": the arrow is there again")
+  }
+  await js(pad()); await js(`[...$("stick-seg").children][1].click()`); await wait(60)
+  await js(`$("stickLeft").focus()`); await key("Enter", "ArrowRight", "ArrowRight", "Enter"); await wait(400)
+  same(await js(`return [test.settings.stickDeadzoneLeft, test.settings.stickDeadzoneRight, $("sticks").querySelector(".zone").style.width]`), [12, 10, "12%"], "one's own, set there")
+  await shot("sticks")
+  await js(`$("stick-done").click()`); await wait(60)
+  same(await js(`return [layer(), $("pad-strip").children[2].textContent]`), [null, "Stick deadzones12 %, 10 %"], "done, and what was set is said")
+  await js(`change({ stickDeadzoneLeft: -1, stickDeadzoneRight: -1 }); go("home", true)`); await wait(400)
+  // every page opens, with something to point at, and without a word cut off at its side
+  const places = await js(`return [...document.querySelectorAll("#panels > [data-at]")].filter((p) => usable(p)).map((p) => p.dataset.at)`)
+  for (const p of places) {
+    await js(`go(${JSON.stringify(p)}, true)`); await wait(40)
+    same(await js(`const p = document.querySelector("#panels > .panel:not([hidden])"), wide = [...p.querySelectorAll("button, .toggle-title, .cat")].filter((e) => seen(e) && !e.matches(".dcard") && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== "inline").map((e) => e.textContent); return [p.dataset.at, $("body").getBoundingClientRect().right <= innerWidth, wide]`), [p, true, []], `the page ${p}`)
+  }
+  // a small window: the same page, smaller
+  for (const [w, h] of [[960, 540], [1280, 800], [3440, 1440]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await wait(60)
+    await js(`go("home", true)`); await wait(40)
+    same(await js(`const r = $("launch").getBoundingClientRect(), b = $("bar").lastChild.getBoundingClientRect(); return [document.documentElement.scrollHeight <= innerHeight, r.right <= innerWidth, b.right <= innerWidth && b.bottom <= innerHeight]`), [true, true, true], `at ${w} x ${h}`)
+  }
+  await send("Emulation.clearDeviceMetricsOverride")
+
+  // the experience: only what makes it is set
+  await js(`change({ resolution: "2560x1440", ffbGain: 35 }); go("options")`); await wait(400)
+  await js(`document.querySelector('#xp-list [data-xp=ultimate]').click()`); await wait(60)
+  same(await js(`return layer() && layer().id`), "confirm", "a change of experience is asked first")
+  await js(`${$("confirm-yes")}.click()`); await wait(500)
+  same(await js(`return [test.settings.vspec, test.settings.rygar, test.settings.resolution, test.settings.ffbGain, ${$("head-xp-name")}.textContent]`), [true, true, "2560x1440", 35, "Z-Tune Ultimate"], "the experience, with the player's own choices left alone")
+  await js(`chooseXp("original")`); await wait(400)
+  same(await js(`return [test.settings.profile, test.settings.physicsHz, test.settings.vspec, test.settings.rygar, experience().key]`), ["original", 60, false, false, "original"], "Original")
+  await js(`chooseXp("ztune")`); await wait(400)
+
+  // the controller's buttons: the save's until a layout is chosen; what the game wrote (its own page) shows; a save tells what the page was shown
+  await js(`go("drive/pad")`); await wait(60)
+  same(await js(`return [[...$("pad-lay").children].map((b) => b.textContent), $("pad-lay").querySelector(".on")]`), [["Modern", "Forza", "Bumpers", "Original", "My own…"], null], "the layouts, none chosen yet")
+  const job = (b) => `document.querySelector('[data-button=${b}] span').textContent`
+  await js(`$("pad-lay").querySelector("[data-layout=forza]").click()`); await wait(400)
+  same(await js(`return [test.settings.padLayout, test.shown.padLayout, ${job("circle")}, ${job("square")}, ${job("r2")}]`), ["forza", "", "Shift up", "Shift down", "Accelerate"], "Forza's")
+  await js(`$("pad-lay").querySelector("[data-layout=shoulder]").click()`); await wait(400)
+  same(await js(`return [test.settings.padLayout, ${job("r1")}, ${job("l1")}]`), ["shoulder", "Shift up", "Shift down"], "the bumpers")
+  await js(`document.querySelector("[data-button=circle]").click()`); await wait(60)
+  await js(`[...$("picker-list").children].find((b) => b.textContent === "Ghost").click()`); await wait(400)
+  same(await js(`return [test.settings.padLayout, test.settings.padButtons.includes("circle:ghost"), test.settings.padButtons.includes("r1:shift_up"), $("pad-lay").querySelector(".on").textContent]`), ["custom", true, true, "My own…"], "a button of one's own")
+  await js(`test.settings.padButtons = "circle:nitrous"; await refresh()`); await wait(100)
+  same(await js(`return ${job("circle")}`), "Nitrous", "changed in the game")
+  // nobody chose one: Z-tune's modern layout while its feature is on, else GT4's own; one that is chosen goes before the feature
+  const now = `[$("pad-lay").querySelector(".on").textContent, ${job("cross")}, ${job("r2")}]`, modern = `document.querySelector("[data-evo=modern_pad]")`
+  await js(`test.settings.padLayout = "auto"; test.settings.vspec = true; test.settings.evoOff = ""; await refresh()`); await wait(100)
+  same(await js(`return ${now}`), ["Modern", "Shift up", "Accelerate"], "nobody's, with Z-tune's modern layout")
+  same(await js(`go("mods/ztune"); return [${modern}.classList.contains("on"), "why" in ${modern}.dataset]`), [true, false], "its switch is free")
+  await js(`change({ evoOff: "modern_pad" }); go("drive/pad")`); await wait(400)
+  same(await js(`return ${now}`), ["Original", "Accelerate", "Shift up"], "and GT4's own without it")
+  await js(`$("pad-lay").querySelector("[data-layout=modern]").click()`); await wait(400)
+  same(await js(`return [test.settings.padLayout, ${now}[0], (go("mods/ztune"), ${modern}.classList.contains("on")), ${modern}.dataset.why.startsWith("Your buttons are set in Controls")]`), ["modern", "Modern", true, true], "chosen: the switch says where")
+  await js(`change({ evoOff: "", padLayout: "forza" })`); await wait(400)
+  same(await js(`return ${modern}.classList.contains("on")`), false, "another layout: it has no part in it")
+  await js(`go("drive/pad")`); await wait(60)
+  // the controller that is held is the one drawn
+  await js(`tell("pads", [{ id: "a", name: "DualSense Wireless Controller", vendor: 0x054c, product: 0x0ce6, axes: [0, 0, 0, 0], buttons: Array(17).fill(0) }])`); await wait(100)
+  same(await js(`return document.querySelector(".padpic").dataset.src`), "drive/ps.svg", "a PlayStation controller")
+  await js(`tell("pads", [{ id: "b", name: "Xbox Wireless Controller", vendor: 0x045e, product: 0x02fd, axes: [0, 0, 0, 0], buttons: Array(17).fill(0) }])`); await wait(100)
+  same(await js(`return document.querySelector(".padpic").dataset.src`), "drive/xb.svg", "an Xbox one")
+  await shot("pad")
+
+  // a choice made while the launcher is still answering something else stays, and is saved
+  same(await js(`const asked = refresh(); change({ gridCars: 5 }); await asked; const now = state.settings.gridCars; await new Promise((ok) => setTimeout(ok, 400)); return [now, test.settings.gridCars]`), [5, 5], "a choice made during an answer")
+  await js(`change({ gridCars: 6 })`); await wait(400)
+
+  // the wheel's setup: it is found, turned, its pedals pressed; what the wheel does moves each step on
+  const G29 = { id: "046d_c24f", name: "Logitech G29", vid: 0x46d, pid: 0xc24f, wheel: true, forceFeedback: true, axes: [0, 1, 2, 5], buttons: 25, hats: 1 }
+  const wheel = (o = {}) => { const a = [0, 32767, 32767, 0, 0, 32767, 0, 0]; for (const [i, v] of Object.entries(o.a || {})) a[i] = v; const b = Array(25).fill("0"); if (o.b !== undefined) b[o.b] = "1"; return js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r: [0, 32767, 32767, 0, 0, 32767, 0, 0], b: b.join(""), h: [-1] } } })})`).then(() => wait(40)) }
+  await js(`test.settings.wheel = "auto"; await refresh(); go("drive/wheel/1"); tell("wheel", ${JSON.stringify({ devices: [G29] })})`); await wait(150)
+  await wheel(); await wheel({ b: 3 }); await wait(300)
+  same(await js(`return [$("wz-ask").textContent, test.settings.wheel]`), ["This is your wheel", "Logitech G29"], "a button on the wheel")
+  await wheel(); await js(`go("drive/wheel/2")`); await wheel(); await wheel({ a: { 0: -12000 } }); await wheel({ a: { 0: 12000 } }); await wheel({ a: { 0: 100 } }); await wait(60)
+  same(await js(`return [$("wz-ask").textContent, [...$("wz-rows").querySelectorAll(".ok")].length]`), ["Your wheel turns the right way", 3], "left, right and back")
+  await wheel({ a: { 0: -16384 } })
+  same(await js(`return Math.round(parseFloat($("wz-rim").style.transform.slice(7)))`), -225, "the wheel in the picture turns as the real one does")
+  await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
+  same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
+  await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(300)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`), ["Your pedals are ready", ["046d_c24f/a1"], ["046d_c24f/a5"]], "the pedals")
+  await js(`go("drive/wheel/5")`); await wait(60)
+  await js(`[...$("wz-bt").children].find((b) => b.textContent === "Pull").click()`); await wait(150)
+  same(await js(`return [test.calls.includes("wheel.pull"), $("wz-ask").textContent]`), [true, "Did the wheel pull to the left?"], "the pull")
+  await js(`[...$("wz-rows").querySelectorAll("button")].find((b) => b.textContent === "No, right").click()`); await wait(400)
+  same(await js(`return test.settings.ffbInvert`), true, "the other way: the forces turn round")
+  await js(`go("drive/wheel/6")`); await wait(60); await shot("wheel")
+  await js(`driveDone()`); await wait(60)
+  same(await js(`return place`), "controls", "done: back at Controls")
+
+  // Mods: Z-tune first, then what belongs to it, the first party mod, and the player's own
+  await js(`change({ rygar: false, vspec: true, evoOff: "" }); go("mods")`); await wait(400)
+  same(await js(`return [place, [...$("group-list").children].map((b) => b.textContent)]`), ["mods/ztune", ["Z-tune", "Spec II content", "Rygar Edition", "Mods", "Randomizer"]], "the groups of Mods")
+  const first = `document.querySelector("[data-evo-group]")`, says = `[$("evo-count").textContent, $("evo-all").textContent, ${first}.previousElementSibling.textContent, ${first}.textContent, [...${first}.closest(".evo-group").querySelectorAll("[data-evo]")].every((s) => s.classList.contains("on"))]`
+  const all = await js(`return EVO_FEATURES.length`), some = await js(`return EVO_FEATURES.filter((f) => f.group === ${first}.dataset.evoGroup).length`)
+  same(await js(`return ${says}`), [`All ${all} on`, "Turn all off", `All ${some} on`, "Turn all off", true], "each group says what is on")
+  await shot("ztune")
+  await js(`${first}.closest(".evo-group").querySelector("[data-evo]").click()`); await wait(50)
+  same(await js(`return ${says}`), [`${all - 1} of ${all} on`, "Turn all on", `${some - 1} of ${some} on`, "Turn all on", false], "one of them off")
+  await js(`${first}.click()`); await wait(50); await js(`${first}.click()`); await wait(50)
+  same(await js(`return ${says}`), [`${all - some} of ${all} on`, "Turn all on", "All off", "Turn all on", false], "a whole group off")
+  await js(`$("evo-all").click()`); await wait(400)
+  same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
+  // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
+  await js(`document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
+  same(await js(`return ${focus}`), "mods/ztune", "left: the groups")
+  await js(`$("evo-all").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "evo-story-open", "left: the button beside it"); await key("ArrowLeft"); same(await js(`return ${focus}`), "mods/ztune", "then the groups")
+
+  // Rygar Edition's own page
+  await js(`go("mods/rygar"); test.saves = 0`); await wait(60)
+  same(await js(`return [$("rygar").classList.contains("on"), [...document.querySelectorAll("#panels > .panel:not([hidden]) *")].filter((e) => seen(e) && e.matches("button, select, input, p")).map((e) => e.id), layer()]`), [false, ["rygar"], null], "off at first, and only its switch is there")
+  await js(`$("rygar").click()`); await wait(400)
+  same(await js(`return [test.settings.rygar, test.saves]`), [true, 1], "switched on and saved")
+  same(await js(`return [document.getElementById("module-modal").hidden, document.getElementById("module-preset").value, seen($("module-rows"))]`), [true, "full", true], "its options, as shipped")
   same(await js(`return document.querySelectorAll("#module-rows [data-feature]").length`), await js(`return MODULES[0].features.length`), "a row for every feature")
   same(await js(`return document.querySelectorAll("#module-rows [data-option]").length`), await js(`return MODULES[0].options.length`), "a row for every option")
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => n.dataset.note)`), ["start_types"], "what needs a Spec II image")
@@ -109,25 +372,34 @@ try {
   await slide("penalty_s", 5); await slide("payout", 1.5); await wait(400)
   same(await js(`return [test.settings.rygarValues, document.getElementById("module-preset").value]`), [{}, "full"], "back to normal, nothing kept")
   await js(`document.querySelector('[data-feature=penalties]').click()`); await wait(400)
-  same(await js(`return [test.settings.rygarOff, document.querySelector('[data-option=penalty_s]').disabled, document.getElementById("module-preset").value]`), ["penalties", true, "custom"], "a feature off, its option with it")
+  same(await js(`return [test.settings.rygarOff, 'why' in document.querySelector('[data-option=penalty_s]').dataset, document.getElementById("module-preset").value]`), ["penalties", true, "custom"], "a feature off, its option with it")
   await js(`document.getElementById("module-defaults").click()`); await wait(400)
   same(await js(`return test.settings.rygarOff`), "", "restore defaults")
 
   await js(`document.getElementById("module-tips").click()`); await wait(400)
-  await js(`document.getElementById("module-defaults").click()`); await wait(400)
+  await js(`document.getElementById("module-defaults").onclick()`); await wait(400)
   same(await js(`return [test.settings.rygarValues, document.getElementById("module-preset").value, document.getElementById("module-tips").textContent]`), [{ tips_reset: "1" }, "full", "Tips will show again"], "reset tips: kept by the defaults, no preset of the player's")
 
   // what the game said, and what is overridden
   await js(`test.status = { rygar: { on: true, notApplied: { payouts: "the menu is not GT4's" } } }; test.settings.startType = "standing"; await refresh()`); await wait(100)
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => [n.dataset.note, n.classList.contains("bad")])`), [["start_types", false], ["payouts", true]], "the notes")
   await shot("notes")
-  await js(`document.getElementById("module-on").click()`); await wait(400)
-  same(await js(`return [test.settings.rygar, [...document.querySelectorAll("#module-rows [data-feature]")].every((s) => s.disabled)]`), [false, true], "switched off here")
-  await js(`setTheme && setTheme("dark")`).catch(() => { })
-  await js(`document.documentElement.dataset.theme = "dark"; document.getElementById("module-on").click()`); await wait(400)
-  await shot("dark")
-  await js(`document.getElementById("module-close").click()`)
-  same(await js(`return document.getElementById("module-modal").hidden`), true, "closed")
+  // every option and button says what it does, on every page that has room for it
+  same(await js(`
+    const mute = [], was = place
+    for (const p of [...document.querySelectorAll("#panels > [data-at]")].map((e) => e.dataset.at)) {
+      go(p, true)
+      if (!seen($("side")) || $("info").hidden) continue
+      await new Promise((r) => setTimeout(r, 30))
+      for (const e of stops().filter((x) => x.closest("#panels") && !x.matches(".xp-row, [data-url]"))) { about(e); if ($("info-text").textContent.length < 25) mute.push([p, titleOf(e), $("info-text").textContent]) }
+    }
+    go(was, true)
+    return mute`), [], "an option without an explanation")
+  await js(`$("rygar").focus(); $("rygar").click()`); await wait(400)
+  same(await js(`return [test.settings.rygar, seen($("module-body")), ${focus}]`), [false, false, "rygar"], "switched off here: all of it goes, the pointer stays on the switch")
+  await js(`$("rygar").click()`); await wait(400)
+  await js(`go("mods/installed")`)
+  same(await js(`return [seen($("module-rows")), modulePage]`), [false, null], "gone with its page")
 
   // an installed mod with switches of its own, and one it can't be used with
   await js(`
@@ -146,7 +418,7 @@ try {
   await js(`document.getElementById("confirm-yes").click()`); await wait(300)
   same(await js(`return test.mods.map((m) => m.on)`), [true, false], "switched on in place of the one it can't be used with")
   await js(`${own(0)}.querySelector("button.ghost").click()`); await wait(100)
-  same(await js(`return [document.getElementById("module-name").textContent, document.getElementById("module-preset").value, document.getElementById("module-tips").hidden, document.querySelector('[data-feature=cups]').classList.contains("on")]`), ["Longer Sundays", "full", true, false], "its page, as its author made it")
+  same(await js(`return [document.getElementById("module-name").textContent, document.getElementById("module-preset").value, document.getElementById("module-tips").hidden, document.querySelector('[data-feature=cups]').classList.contains("on")]`), ["Longer Sundays", "full", true, false], "its box, as its author made it")
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => n.textContent)`), ["Not all of it was used the last time: there is no am_monday"], "what the game said of it")
   await shot("mod-options")
   await js(`document.querySelector('[data-feature=cups]').click()`); await wait(300)
@@ -155,9 +427,67 @@ try {
   await js(`document.getElementById("module-defaults").click()`); await wait(400)
   same(await js(`return [test.mods[0].switches.features.map((f) => f.on), test.mods[0].switches.options[0].value, document.getElementById("module-preset").value]`), [[true, false], "100%", "full"], "back to its author's")
   await js(`document.getElementById("module-on").click()`); await wait(300)
-  same(await js(`return [test.mods[0].on, document.querySelector('[data-feature=laps]').disabled]`), [false, true], "switched off on its page")
+  same(await js(`return [test.mods[0].on, 'why' in document.querySelector('[data-feature=laps]').dataset]`), [false, true], "switched off on its page")
   await js(`test.mods = []; await loadMods()`); await wait(200)
   same(await js(`return document.getElementById("module-modal").hidden`), true, "its page goes with it")
+
+  // a new player: the disc, the experience, how to drive, and an empty garage
+  const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("windows", { first: true }) })).result
+  await send("Page.navigate", { url: url + "?first" }); await wait(900)
+  same(await js(arrowOn), [true, true, true], "the arrow at the first start")
+  same(await js(`return [place, [...document.querySelectorAll("#disc-rows .cardrow")].map((r) => r.lastChild.className)]`), ["start/disc", ["st ok", "st bad"]], "the discs found")
+  await shot("first-disc")
+  // only images the game can't use: the pointer isn't on one of them
+  await js(`window.kept = found; found = kept.filter((f) => !f.good).map((f) => ({ ...f, name: "A_very_long_name_of_a_disc_image_that_someone_gave_it_for_no_reason_V3.iso" })); await discPage()`); await wait(60)
+  same(await js(`const r = document.querySelector("#disc-rows .cardrow"); return [document.activeElement.textContent, $("disc-head").textContent, r.scrollWidth <= r.clientWidth + 1]`), ["Choose a file…", "Found, but not the disc the game needs", true], "no disc that can be used")
+  await js(`found = kept; await discPage()`); await wait(60)
+  await js(`document.querySelectorAll("#disc-rows .cardrow")[1].click()`); await wait(60)
+  same(await js(`return place`), "start/disc", "another region's disc isn't taken")
+  await js(`document.querySelector("#disc-rows .cardrow").click()`)
+  for (let i = 0; i < 40 && await js(`return place`) !== "start/xp"; i++) await wait(100)
+  same(await js(`return [place, $("xp-name").firstChild.data, !!$("xp-name").querySelector(".rec")]`), ["start/xp", "Enhanced", true], "the experiences, the recommended one first")
+  await shot("first-experience")
+  await key("ArrowRight")
+  same(await js(`return [$("xp-name").textContent, $("xp-name").firstChild.alt, $("xp-name").firstChild.getAttribute("src")]`), ["", "Z-Tune", "ztune_title.svg"], "the next one, its logo for a title")
+  await key("ArrowRight"); await wait(200)
+  same(await js(`const i = $("xp-name").firstChild; return [i.alt, i.getAttribute("src"), i.naturalWidth > 0]`), ["Z-Tune Ultimate", "ztune_ultimate.svg", true], "and the last one's")
+  await key("ArrowLeft")
+  await key("Enter"); await wait(400)
+  same(await js(`return [place, test.settings.vspec, test.settings.rygar]`), ["start/drive", true, false], "chosen")
+  await js(`document.querySelector("#start-cards").children[0].click()`); await wait(60)
+  same(await js(`return [place, $("pad-lay").querySelector(".on").textContent]`), ["drive/pad", "Modern"], "a controller: the modern buttons, unless another is chosen")
+  same(await js(`return document.activeElement.textContent`), "Looks good", "and the way on is one press away")
+  await js(`driveDone()`); await wait(500)
+  same(await js(`return [place, test.settings.launcherSetup, test.settings.padLayout, $("g-car").firstChild.data, $("g-after").firstChild.data, $("bar").hidden]`), ["home", true, "modern", "Your garage is empty", "Start a new career", false], "home, with an empty garage")
+  await shot("first-garage")
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+
+  // someone who has played before keeps what they have: only a disc that isn't where it was is asked for
+  const comeBack = async (before) => {
+    const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("windows") + `;${before}` })).result
+    await send("Page.navigate", { url: "about:blank" }); await send("Page.navigate", { url })
+    for (let i = 0; i < 100 && !await js(`return typeof place === "string" && place !== "" && !!state`).catch(() => false); i++) await wait(50)
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+  }
+  const theirs = `test.settings.msaa = 4; test.settings.padLayout = ""`, kept = `test.settings.msaa, test.settings.padLayout, test.settings.launcherSetup`
+  await comeBack(`${theirs}; test.save = false`)
+  same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "a card with no save: not a new player")
+  await comeBack(`${theirs}; test.settings.launcherSetup = false`); await wait(500)
+  same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "a save, and no questions answered yet: not a new player either, and that is remembered")
+  await comeBack(`${theirs}; test.disc = false`)
+  same(await js(`return [place, seen($("steps")), $("keys").textContent.includes("Back")]`), ["start/disc", false, true], "the disc is gone: it is asked for, without the other questions")
+  await key("Escape"); same(await js(`return place`), "home", "back: the garage, without a disc")
+  await js(`$("launch").click()`); await wait(100); same(await js(`return [place, seen($("steps"))]`), ["start/disc", false], "Play asks for it")
+  await js(`document.querySelector("#disc-rows .cardrow").click()`)
+  for (let i = 0; i < 60 && await js(`return place`) !== "home"; i++) await wait(100)
+  await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "chosen: straight to the garage, everything as it was")
+  // the first screens again, from Options: the experience they have already changes nothing, another one does
+  await js(`go("options/launcher"); $("setup-again").click()`); await wait(60); same(await js(`return [place, seen($("steps"))]`), ["start/disc", true], "all of the questions again")
+  await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === xpNow).click()`); await wait(400)
+  same(await js(`return [place, xpNow, ${kept}]`), ["start/drive", "ztune", 4, "", true], "the same experience: nothing is reset")
+  await js(`driveDone()`); await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "nor are the buttons")
+  await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === "enhanced").click()`); await wait(400)
+  same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
   same(errors, [], "errors by the end")
 } finally {
   try { process.kill(-browser.pid) } catch { }

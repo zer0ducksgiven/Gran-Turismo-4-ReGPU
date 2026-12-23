@@ -1577,9 +1577,16 @@ bool CourseHintLayout(std::string& t)
     };
     return AddChild(t, { "CourseEntryRoot" }, hint("VspecL2", "34 266 280 18", "3")) && AddChild(t, { "CourseEntryRoot" }, hint("VspecR2", "326 266 280 18", "5"));
 }
+// The launcher photographs Home's garage (GT4_GARAGE=1, launcher/GT4Launcher/Garage.cs): there our lines over the car are
+// written but not seen
+std::string HomeLine(const char* rgb, const char* shadow)
+{
+    static const bool seen = !std::getenv("GT4_GARAGE");
+    return "text_color RGBA {" + std::string(rgb) + (seen ? " 255}\nshadow digit {" + std::string(shadow) + "}\n" : " 0}\n");
+}
 bool HomeCarLayout(std::string& t)
 {
-    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", HomeLine("255 255 255", "1") + "font string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\n")));
 }
 bool HomeCar(std::string& d)
 {
@@ -2054,7 +2061,7 @@ Do you wish to get another car from your garage?")) {
 // a town says so under its makers' names
 bool SalesLayout(std::string& t)
 {
-    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("Sale", "32 232 352 20", "text_color RGBA {255 220 120 255}\nfont string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\nshadow digit {1}\n")));
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("Sale", "32 232 352 20", HomeLine("255 220 120", "1") + "font string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")));
 }
 bool Sales(std::string& d)
 {

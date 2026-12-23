@@ -9,7 +9,7 @@ const MODULES = [
       {"key": "disqualification", "group": "Rules", "name": "Disqualification", "about": "A very hard impact ends your race.", "when": "race"},
       {"key": "payouts", "group": "Economy", "name": "Higher payouts", "about": "The top three are paid more, the others nothing.", "when": "race"},
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
-      {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page.", "when": "start"},
+      {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page. The Auction's list in the same cards.", "when": "start"},
       {"key": "circuit", "group": "Circuit Experience", "name": "Circuit Experience", "about": "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "when": "start"},
     ],
     "options": [

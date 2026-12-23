@@ -273,6 +273,8 @@ class GTModeSession:
                     self.press("cross", settle=1.0)
             elif f in CONFIRM_BUTTONS:
                 self.press("cross", settle=1.2)
+            elif page == "HomeRoot":  # a game saved at Home starts there
+                self.press("triangle", settle=1.5)
             else:
                 self.wait(0.4)
         ui = self.ui()

@@ -23,13 +23,30 @@ internal static class Program
             }
             catch (Exception ex) { File.WriteAllText(log, "error: " + ex.Message); return 1; }
         }
-        // --gt2-music <GT2 image>: make the GT2 music pack (as the Enhancements tab does) and report how it went
+        // --gt2-music <GT2 image>: make the GT2 music pack (as Sound does) and report how it went
         int music = Array.IndexOf(args, "--gt2-music");
         if (music >= 0 && music + 1 < args.Length)
         {
             var log = Path.Combine(Path.GetTempPath(), "GT4Launcher-gt2-music.log");
             try { Gt2Music.Install(Path.GetFullPath(args[music + 1])); File.WriteAllText(log, "ok"); return 0; }
             catch (Exception ex) { File.WriteAllText(log, "error: " + ex.Message + (ex.InnerException is { } why ? "\n" + why : "")); return 1; }
+        }
+        // --garage: make the garage's picture of the card played, as the window does (GT4_GARAGE_KEEP=<folder>: the game's whole pages too)
+        if (args.Contains(Garage.Mark))
+        {
+            try { var made = Garage.Make(Console.WriteLine).GetAwaiter().GetResult(); Console.WriteLine(made ? "made" : "nothing to do"); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+        // --menu-music <folder>: the menus' sounds and songs of the picked disc, as files
+        int menu = Array.IndexOf(args, "--menu-music");
+        if (menu >= 0 && menu + 1 < args.Length)
+        {
+            var disc = GameSettings.Load().Disc;
+            var to = Directory.CreateDirectory(args[menu + 1]).FullName;
+            foreach (var (n, wav) in DiscSound.All(disc)) File.WriteAllBytes(Path.Combine(to, n + ".wav"), wav);
+            for (int i = 0; i < MenuMusic.Tracks.Length; i++) File.WriteAllBytes(Path.Combine(to, $"{MenuMusic.Tracks[i].Name}.wav"), MenuMusic.Render(disc, i));
+            Console.WriteLine(MenuMusic.Artist(disc));
+            return 0;
         }
         // --play: start the game with the saved settings, without the window (shortcuts, tests)
         if (args.Contains("--play"))
@@ -51,19 +68,12 @@ internal static class Program
             return 0;
         }
         Updater.CleanUp();
-        // WebKitGTK's DMA-BUF renderer fails on some Wayland setups (Gdk "Error 71 (Protocol error)", FM2 issue 16).
-        // setenv, not Environment.SetEnvironmentVariable: .NET keeps its own copy that native code never sees.
-        if (Platform.Linux && Environment.GetEnvironmentVariable("WEBKIT_DISABLE_DMABUF_RENDERER") == null)
-            setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0);
-        // and without a working GPU path (WSL, some NVIDIA drivers) its compositing leaves the window blank: the
-        // pages are plain enough to draw without it (set it to 0 to have it back)
-        if (Platform.Linux && Environment.GetEnvironmentVariable("WEBKIT_DISABLE_COMPOSITING_MODE") == null)
-            setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 0);
+        if (Platform.Linux) Platform.PageOnTheProcessor();
         if (Platform.Linux) Platform.DesktopEntry();
         Photino.NET.PhotinoWindow window;
-        // GT4_LAUNCHER_TAB=graphics: open on that tab (screenshots, tests)
+        // GT4_LAUNCHER_TAB=graphics/lighting: open on that page (screenshots, tests)
         var tab = Environment.GetEnvironmentVariable("GT4_LAUNCHER_TAB");
-        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab)), 1190, 720, 800, 544); }
+        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + tab), 1280, 720, 960, 540); }
         catch (Exception ex)
         {
             Platform.Error(Title, (Platform.Linux
@@ -78,7 +88,4 @@ internal static class Program
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [System.Runtime.InteropServices.DllImport("libc")]
-    static extern int setenv(string name, string value, int overwrite);
 }
