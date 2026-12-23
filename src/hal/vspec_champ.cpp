@@ -1051,6 +1051,20 @@ double SeasonPays(double rate, double km, int rounds, int level, bool events) //
 {
     return hal::PayWin(rate, km / rounds, level, 6) * rounds * (events ? kEventsShare : 1.0 + kBonusShare);
 }
+// What a car is worth: its price, or for one GT4 has none for (30 concept cars) the middle one of the nine nearest in power
+int WorthOf(const SynthCar& car)
+{
+    if (const int price = gt4_vspec_car_price(hal::GameString(car.car)); price > 0)
+        return price;
+    std::vector<std::pair<int, int>> near_; // how far off in power, price
+    for (const SynthCar& o : kSynthCars)
+        if (const int price = o.ps && o.race == car.race ? gt4_vspec_car_price(hal::GameString(o.car)) : 0; price > 0)
+            near_.push_back({ std::abs(int(o.ps) - int(car.ps)), price });
+    std::sort(near_.begin(), near_.end());
+    near_.resize(std::min<size_t>(near_.size(), 9));
+    std::sort(near_.begin(), near_.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    return near_.empty() ? 5000000 : near_[near_.size() / 2].second;
+}
 // A season's prize, for a championship's title or for every one of its single events won: a car that keeps the rules, of the
 // dearer ones among those worth up to twice what the season pays, so a short easy season gives a modest car and a
 // long hard one a great one; a choice of two from driver level 10, of three from 20
@@ -1063,7 +1077,7 @@ void DrawPrizes(Season& s)
     for (const SynthCar& o : kSynthCars)
         if (const auto f = g_facts.find(o.car); f != g_facts.end() && o.ps && o.car != g_car && Keeps(o.car, f->second, o.ps, o.kg, o.race) &&
             *gt4_vspec_label_name(hal::GameString(o.car)) && named.insert(gt4_vspec_label_name(hal::GameString(o.car))).second)
-            fits.push_back({ gt4_vspec_car_price(hal::GameString(o.car)), o.car });
+            fits.push_back({ WorthOf(o), o.car });
     const int worth = hal::PayCarWorth(SeasonPays(RateOf(s), SeasonKm(s), s.rounds, s.level, s.format == 1));
     std::erase_if(fits, [&](const auto& f) { return f.first > worth; });
     if (fits.empty()) // (nothing the rules let in is that cheap: any car that is)
@@ -1075,6 +1089,8 @@ void DrawPrizes(Season& s)
     std::shuffle(fits.begin(), fits.end(), random);
     for (size_t i = 0; i < fits.size() && int(s.prizes.size()) < choices; i++)
         s.prizes.push_back(fits[i].second);
+    if (!fits.empty())
+        Log("vspec: championship builder: the prizes' worth: Cr. %d to %d", std::min_element(fits.begin(), fits.end())->first, std::max_element(fits.begin(), fits.end())->first);
     Log("vspec: championship builder: prize car: up to Cr. %d, %zu cars to draw from: %s", worth, fits.size(), s.prizes.empty() ? "-" : s.prizes[0].c_str());
 }
 // the season from the choices: "" when it can go, else why not
