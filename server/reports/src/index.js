@@ -1,11 +1,22 @@
 // GT4 reports server: the launcher's bug reports, filed in a private GitHub repo.
-//   POST /v1/report  { kind: "bug", title, description, contact?, version, installId, system, log? }
+//   POST /v1/report  { kind: "bug", title, description, contact?, version, installId, system, mods?, log? }
 //   log: gzip, base64. Each report becomes an issue; its log is stored as a file (logs/<date>/...) and linked.
+//   mods: the built-in mods with an author of their own that were on. Each gets a label and a mark in the log's
+//   name, so that author can find the reports that are theirs.
 // Secrets: GITHUB_TOKEN (fine-grained: Contents and Issues read/write on REPORTS_REPO only).
 // Vars: REPORTS_REPO ("owner/name"). Binding: LIMITER (rate limit per client address).
 
 const MAX_BODY = 6 << 20; // the launcher sends at most a 4 MB log, compressed
 const MAX_LOG = 8 << 20; // decompressed
+
+// Known mods only: a report can't make up labels. log: a line the game writes only with the mod on (launchers up to
+// 0.9.11 send no mods list). "rygar_off names" is written with the mod off too.
+const MODS = [{ id: "rygar", name: "Rygar Edition", log: /^\[ *[\d.]+\] rygar: (?!rygar_off names)/m }];
+
+function modsOf(r, log) {
+  const sent = Array.isArray(r.mods) ? r.mods : [];
+  return MODS.filter((m) => sent.includes(m.id) || (log && m.log.test(log)));
+}
 
 export default {
   async fetch(request, env) {
@@ -44,12 +55,13 @@ export default {
     const id = `${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomUUID().slice(0, 8)}`;
     const installId = clean(r.installId, 16).replace(/[^a-z0-9]/gi, "") || "unknown";
     const version = clean(r.version, 24).replace(/[^0-9a-z.\-]/gi, "") || "unknown";
+    const mods = modsOf(r, log);
     const gh = github(env);
 
     try {
       let logPath = null;
       if (log) {
-        logPath = `logs/${id.slice(0, 8)}/${installId}-${id.slice(9)}.log`;
+        logPath = `logs/${id.slice(0, 8)}/${[installId, id.slice(9), ...mods.map((m) => m.id)].join("-")}.log`;
         await gh(`/contents/${logPath}`, "PUT", {
           message: `Bug report ${id} (${version})`,
           content: base64(log),
@@ -58,8 +70,8 @@ export default {
       const title = clean(redact(r.title || ""), 120) || "(no title)";
       const issue = await gh("/issues", "POST", {
         title,
-        body: issueBody(r, id, version, installId, logPath, env),
-        labels: ["bug report", `v${version}`],
+        body: issueBody(r, id, version, installId, logPath, env, mods),
+        labels: ["bug report", `v${version}`, ...mods.map((m) => m.id)],
       });
       return json({ id: `#${issue.number}` });
     } catch (e) {
@@ -128,7 +140,7 @@ function github(env) {
   };
 }
 
-function issueBody(r, id, version, installId, logPath, env) {
+function issueBody(r, id, version, installId, logPath, env, mods) {
   const s = r.system && typeof r.system === "object" ? r.system : {};
   const row = (k, v) => (v ? `| ${k} | ${clean(String(v), 200).replace(/\|/g, "/")} |\n` : "");
   const quote = (t) => clean(redact(t || ""), 8000).replace(/^/gm, "> ");
@@ -136,6 +148,7 @@ function issueBody(r, id, version, installId, logPath, env) {
     `${quote(r.description)}\n\n` +
     `| | |\n|---|---|\n` +
     row("Version", version) +
+    row("Mods on", mods.map((m) => m.name).join(", ")) +
     row("OS", s.os) +
     row("GPU", s.gpu) +
     row("GPU driver", s.driver) +

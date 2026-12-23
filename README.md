@@ -360,8 +360,8 @@ their order. Use the launcher to replace the preset's values together in a fully
   (Enhancements, Racing) or on the game's own Options screen (ReGPU, Cameras).
 - **Your own race cameras:** views you place off the car in a `cameras.ini` (helicopter, wheel, bumper looking back,
   whatever you like), added to the change-view cycle after the chase views. See [Your own cameras](#your-own-cameras).
-- **Race gauge:** three analogue gauges to choose from in place of the chase view's digital revs, gear and speed. Off
-  by default, on the launcher's Enhancements tab.
+- **Race gauge:** four gauges to choose from (an open arc, a 90s digital bar, a painted clock and a ring round
+  the gear) in place of the chase view's digital revs, gear and speed. Off by default, on the launcher's Enhancements tab.
 - **Look around** in races with the right stick.
 - **Turn the cars in the showrooms**, the garage and Arcade's car selection with the right stick, and click
   it to zoom in or out. Two seconds after you let go, the car turns by itself again.
@@ -597,7 +597,7 @@ The main game settings (the launcher's Graphics and Enhancements tabs write them
 | `car_detail` | `original`, `high` (default), `ultra` | how far away race cars keep their detailed models: GT4's own distances, 3 times or 10 times them |
 | `physics_hz` | 60 to 960, a multiple of 60 (default 360) | car physics steps a second; above 60, races run uncapped |
 | `ultrawide` | `true`, `false` | races fill a screen wider than 16:9 |
-| `race_gauge` | `original`, `console`, `sweep`, `heritage` | the chase view's revs, gear and speed: GT4's digital readout or an analogue gauge |
+| `race_gauge` | `original`, `arc`, `sweep`, `heritage`, `ring` | the chase view's revs, gear and speed: GT4's digital readout or one of four gauges |
 | `hud_map`, `hud_position`, `hud_lap`, `hud_clock`, `hud_lap_times`, `hud_speed`, `hud_revs`, `hud_gear`, `hud_g_meter`, `hud_tyres`, `hud_fuel`, `hud_aids`, `hud_pedals` | `true`, `false` | each part of the race HUD, shown or hidden |
 | `grid_cars` | 6 to 64 (default 6) | Extended Grid: cars in every race |
 | `lap_multiplier` | 1 to 10 (default 1) | Extended Grid: GT Mode events and championships run this many times their laps, to the nearest lap |

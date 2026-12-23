@@ -14,6 +14,7 @@
 // banners' lettering (FINISH, START, the count before it: one font, with the letters of every language's).
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "hal/gs_tex.h"
 
@@ -30,4 +31,8 @@ constexpr uint32_t kHudLaneLong = 40; // (HudArt's `live`)
 const GsTexture* HudArt(const GsTexture& tx, uint64_t clamp, float& room, int& some, const GsTexture*& live);
 // Whether the part of that lettering between these corners, in texels, is a character that is redrawn.
 bool HudArtHas(int some, float u0, float v0, float u1, float v1);
+// One character by itself (the race gauges', dial_art.h), as coverage, kHudArtScale times its w x h texels: a race numeral
+// (0-9 R N D: 14 x 18), one of the cockpit dials' digits (9 x 8, from 1, 1), or the speed's unit ('m' mph, 'k' km/h: 28 x 8)
+enum { kLetterRace, kLetterDial, kLetterUnit };
+std::vector<float> HudArtLetter(int font, char c, int& w, int& h);
 }

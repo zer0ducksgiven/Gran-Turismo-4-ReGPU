@@ -147,8 +147,8 @@ struct Settings
     bool skipMissionWait = false;
     // driving_aids = original | tcs | off: ASM and TCS in GT Mode, whatever each car is set to
     uint32_t drivingAids = 0;
-    // race_gauge = original | console | sweep | heritage: the chase view's revs, gear and speed, the game's own digital
-    // readout or one of the analogue gauges (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
+    // race_gauge = original | arc | sweep | heritage | ring: the chase view's revs, gear and speed, the game's own digital
+    // readout or another gauge (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it
     uint32_t raceGauge = 0;
     // Enhancements, Sharp UI (sharp_ui = true | false): the race HUD's own pictures and all lettering redrawn by hand as shapes, sharp at any
     // render scale (src/hal/hud_art.h), not upscaled; GT4_SHARP_HUD overrides it. (0.4.7's sharp_hud and 0.4.8's
@@ -294,5 +294,5 @@ uint32_t ParseUiUpscale(std::string v);
 // car_detail's value: 0 original, 1 high, 2 ultra
 uint32_t ParseCarDetail(std::string v);
 
-// race_gauge's value: 0 original, 1 console, 2 sweep, 3 heritage
+// race_gauge's value: 0 original, 1 open arc, 2 sweep, 3 heritage, 4 gear ring
 uint32_t ParseRaceGauge(std::string v);
