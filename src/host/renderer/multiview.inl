@@ -1,29 +1,64 @@
+// A small picture the HUD puts together first and then copies onto the screen (the tyre display's, 64 wide), told by its
+// size: the world's own buffers are as wide as the screen. Not by what was drawn at its address: the game takes the
+// buffer from a pool each race and lends the same addresses to shadows and reflections in between, and the tyre display
+// jumped out of the HUD's place whenever one of those had been drawn there last.
+bool HudPiece(const hal::GsPrim& p, float w)
+{
+    const uint32_t tbw = uint32_t(p.tex0 >> 14) & 63;
+    return p.fbTex >= 0 && p.type >= 3 && tbw && float(tbw * 64) <= w * 0.5f;
+}
 // Ultrawide (src/hal/ultrawide.h): a race picture whose projection was widened is shown across the whole
 // window, so what is drawn over the world in the shown buffer (the HUD, the pause menu, messages) is
 // squeezed back by the same factor into the middle 16:9. Left as they are: the world's own buffers, the
 // passes that read a frame buffer back (the composite of the world into the shown buffer, the colour
 // passes' tiles), 3D drawn there (light flares: a perspective Q) and anything across the whole width (a
 // fade, a clear, a vignette: a primitive, or a VU1 batch as a whole). A small buffer the HUD is put together
-// in first (the tyre display's) is HUD too: only plain sprites were drawn into it.
+// in first (the tyre display's) is HUD too (HudPiece).
+//
+// Whether a picture is a wide one goes by what is in the screen buffer it is in, not by the time since the
+// last race draw: the race's last picture stays up while the next page loads (it shrank to 16:9 after a tenth of
+// a second, and grew again with the results' scene), and a menu's while a race does (it was stretched as soon as
+// the first race picture was begun). What is drawn into a buffer as wide as the screen behind a race draw's mark
+// (GsPrim::kMarkWide) makes it wide, a copy of one buffer onto another hands that on (the pause menu lies over a
+// copy the game keeps, with nothing drawn anew), and a fill of the whole of a screen buffer, which every menu page begins
+// with, makes it the menu's.
 void UltrawideHud(hal::GsFrame& f)
 {
-    float k = 1.0f;
-    g_r.wide = UltrawidePicture(k);
-    if (!g_r.wide)
+    struct Screen { float k = 1.0f; int64_t at = 0; bool world = false; }; // the factor of what it holds (1: 16:9), when it was put there, and whether a picture was copied there since it was last shown
+    static Screen screens[512]; // by FBP
+    static float markK = 1.0f;  // the last race draw's factor
+    static int sinceMark = 1000; // and the frames since
+    static int wides = 0;       // frames to go through yet once no race draw is wide any more
+    g_r.wide = false;
+    float now = 1.0f;
+    if (UltrawideFrame(now))
+        wides = 1000;
+    else if (wides > 0)
+        wides--;
+    // The game's screen buffers: those shown in the last second's frames. Now and then it starts drawing the next
+    // picture into the other one before this frame closes (one frame in ten at the pre-race page's flyby), and that
+    // picture, drawn while this one was shown, came up unsqueezed: what goes into either is the screen's.
+    static uint32_t shownAt[512]{};
+    static uint32_t frames = 0;
+    shownAt[f.displayFb & 0x1FF] = ++frames;
+    Screen& front = screens[f.displayFb & 0x1FF];
+    if (!wides && front.k >= 1.0f)
         return;
+    sinceMark = std::min(sinceMark + 1, 1000);
+    const int64_t at = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    struct Shown { Screen& s; int64_t at; ~Shown() { s.world = false, g_r.wide = s.k < 1.0f && at - s.at < 10'000'000'000; } } shown{ front, at }; // (10 s: nothing the game does holds a picture so long)
     const uint32_t fbp = uint32_t(f.displayFb & 0x1FF) * 32;
     const uint64_t display = f.display;
     const uint32_t magh = uint32_t((display >> 23) & 0xF) + 1, dw = uint32_t((display >> 32) & 0xFFF) + 1;
     float w = float(dw) / float(magh);
     if (w < 64 || w > 1024)
         w = 640;
+    float h = float(uint32_t((display >> 44) & 0x7FF) + 1) / float((uint32_t(display >> 27) & 3) + 1);
+    if ((f.smode2 & 3) == 3)
+        h *= 0.5f;
+    if (h < 64 || h > 1024)
+        h = 224;
     const float x0 = float((f.displayFb >> 32) & 0x7FF), c = x0 + w * 0.5f;
-    // The game's screen buffers: those shown in the last second's frames. Now and then it starts drawing the next
-    // picture into the other one before this frame closes (one frame in ten at the pre-race page's flyby), and that
-    // picture, drawn while this one was shown, came up unsqueezed: what goes into either is the screen's.
-    static uint32_t shownAt[512]{};
-    static uint32_t frames = 0;
-    shownAt[(fbp / 32) & 0x1FF] = ++frames;
     const auto screen = [&](uint32_t into) { return into * 32 == fbp || (shownAt[into & 0x1FF] && frames - shownAt[into & 0x1FF] < 60); };
     // a VU1 batch's extent as a whole: an overlay over the whole screen made of many pieces (the menus'
     // and replays' vignette, a ring of triangles reaching past every edge) stays as wide as the window
@@ -39,11 +74,6 @@ void UltrawideHud(hal::GsFrame& f)
     // a fill of the whole screen (a replay's fade) is sprites side by side, 64 pixels wide each: the
     // last of those that together reach from edge to edge
     size_t across = 0;
-    // by FBP, what was last drawn there: 1 sprites of the game's own textures, 2 anything else. Kept from earlier frames for
-    // a buffer this frame leaves alone: the tyre display's is redrawn only every few pictures, and on the others its copy
-    // onto the screen was not taken for HUD, so it jumped between its squeezed place and its 16:9 one (a flicker).
-    static uint8_t drawn[512]{};
-    bool seen[512]{}; // (drawn into this frame: its kind starts again)
     const auto fill = [&](const hal::GsPrim& p) {
         return p.type == 6 && p.count == 2 && !((p.prim >> 4) & 1) && screen(uint32_t(p.frame & 0x1FF));
     };
@@ -52,15 +82,29 @@ void UltrawideHud(hal::GsFrame& f)
         hal::GsPrim& p = f.prims[i];
         if (p.type == kDeadPrim)
             continue;
-        const uint32_t into = uint32_t(p.frame & 0x1FF);
-        if (!screen(into))
+        if (p.Mark() == hal::GsPrim::kMarkWide)
         {
-            if (!seen[into])
-                seen[into] = true, drawn[into] = 0;
-            drawn[into] |= p.type == 6 && p.fbTex < 0 && !p.Mem() ? 1 : 2;
+            const uint32_t bits = p.MarkId();
+            memcpy(&markK, &bits, sizeof markK), sinceMark = 0;
+        }
+        const uint32_t into = uint32_t(p.frame & 0x1FF);
+        if (p.IsLocalCopy())
+        {
+            if (!p.Mark() && (p.tex0 & 31) == 0)
+                screens[into] = { screens[(p.tex0 >> 5) & 0x1FF].k, at, true };
             continue;
         }
-        if ((p.fbTex >= 0 && drawn[(uint32_t(p.fbTex) / 32) & 0x1FF] != 1) || p.Mem() || p.count < 1)
+        const bool piece = HudPiece(p, w), full = float(((p.frame >> 16) & 63) * 64) >= w;
+        if (p.type == 6 && p.fbTex >= 0 && !piece && full && ((p.tex0 >> 20) & 0x30) != 0x30) // a picture's copy (not a Z buffer's)
+        {
+            if (const uint32_t from = (uint32_t(p.fbTex) / 32) & 0x1FF; from != into)
+                screens[into] = { screens[from].k, at, true };
+        }
+        else if (p.fbTex < 0 && full && !screen(into)) // the world: this picture's own mark is a few frames back at most
+            screens[into] = { sinceMark <= 8 ? markK : 1.0f, at };
+        if (!screen(into))
+            continue;
+        if ((p.fbTex >= 0 && !piece) || p.Mem() || p.count < 1)
             continue;
         if (i >= across && fill(p) && p.v[0].x <= x0 + 1)
         {
@@ -68,9 +112,15 @@ void UltrawideHud(hal::GsFrame& f)
             while (e < f.prims.size() && fill(f.prims[e]) && std::abs(f.prims[e].v[0].x - f.prims[e - 1].v[1].x) < 1 && f.prims[e].v[0].y == p.v[0].y && f.prims[e].v[1].y == p.v[1].y)
                 e++;
             if (f.prims[e - 1].v[1].x >= x0 + w - 1)
+            {
                 across = e;
+                // (not one over the world's copy: the pause menu, too, begins with one, of nothing but depth like the pages')
+                if (!((p.prim >> 6) & 1) && std::abs(p.v[1].y - p.v[0].y) >= h * 0.9f && !screens[into].world)
+                    screens[into] = { 1.0f, at };
+            }
         }
-        if (i < across)
+        const float k = screens[into].k;
+        if (i < across || k >= 1.0f)
             continue;
         if (p.batch)
             if (const auto& e = extent[p.batch]; e.first <= x0 + 1 && e.second >= x0 + w - 1)
@@ -177,21 +227,14 @@ void VrHud(hal::GsFrame& f, int eye)
             for (int n = 0; n < p.count; n++)
                 it->second.first = std::min(it->second.first, p.v[n].x), it->second.second = std::max(it->second.second, p.v[n].x);
         }
-    static uint8_t drawn[512]{}; // (as UltrawideHud's: a small buffer of plain sprites, the tyre display's, is HUD too, also
-    bool seen[512]{};            // on a picture that leaves it as it was)
     for (hal::GsPrim& p : f.prims)
     {
         if (p.type == kDeadPrim)
             continue;
         const uint32_t into = uint32_t(p.frame & 0x1FF);
         if (into * 32 != fbp)
-        {
-            if (!seen[into])
-                seen[into] = true, drawn[into] = 0;
-            drawn[into] |= p.type == 6 && p.fbTex < 0 && !p.Mem() ? 1 : 2;
             continue;
-        }
-        if ((p.fbTex >= 0 && drawn[(uint32_t(p.fbTex) / 32) & 0x1FF] != 1) || p.Mem() || p.count < 1)
+        if ((p.fbTex >= 0 && !HudPiece(p, w)) || p.Mem() || p.count < 1)
             continue;
         if (p.batch)
             if (const auto& e = extent[p.batch]; e.first <= x0 + 1 && e.second >= x0 + w - 1)
@@ -243,20 +286,13 @@ void TripleHud(hal::GsFrame& f)
         w = 640;
     const float x0 = float((f.displayFb >> 32) & 0x7FF);
     size_t dropped = 0;
-    static uint8_t drawn[512]{}; // (as UltrawideHud's: a small buffer of plain sprites, the tyre display's, is HUD too, also
-    bool seen[512]{};            // on a picture that leaves it as it was)
     std::erase_if(f.prims, [&](const hal::GsPrim& p) {
         if (p.type == kDeadPrim)
             return false;
         const uint32_t into = uint32_t(p.frame & 0x1FF);
         if (into * 32 != fbp)
-        {
-            if (!seen[into])
-                seen[into] = true, drawn[into] = 0;
-            drawn[into] |= p.type == 6 && p.fbTex < 0 && !p.Mem() ? 1 : 2;
             return false;
-        }
-        if ((p.fbTex >= 0 && drawn[(uint32_t(p.fbTex) / 32) & 0x1FF] != 1) || p.Mem() || p.count < 1)
+        if ((p.fbTex >= 0 && !HudPiece(p, w)) || p.Mem() || p.count < 1)
             return false;
         float lo = p.v[0].x, hi = p.v[0].x;
         bool perspective = false;
