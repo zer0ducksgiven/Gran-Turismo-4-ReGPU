@@ -36,7 +36,8 @@ moves that point sideways by the car's *offset* and sets throttle and brake afte
 and its recovery after a spin, and a car in the pits or on its way back to the road is GT4's altogether.
 
 **The road.** When a race is set up, the line is sampled every 4 m: its place, heading and bend, and the paved road on both sides.
-The width is walked out on the course's triangles, 25 cm at a time, until the paving or a wall ends it (15 m at most).
+The width is walked out on the course's triangles, 25 cm at a time, until the paving or a wall ends it (15 m at most). The line's own
+height is rough, metres off the tarmac in some dips and on some crests, so the road is followed from one point to the next.
 
 **Looking.** Once a game frame, before anybody drives, every car's place on the line, its offset, speeds and size as it stands are
 written down (`gt4_ai_look`). All drivers of a frame decide on this same picture. That is why they may think on several cores at once
@@ -50,12 +51,12 @@ their own and vary a little from lap to lap. What the brakes can do comes from t
 
 1. How far may it go to each side: the road for the next two seconds, and the cars beside it. Two cars that share a corner share its
    road: the one outside leaves room for the one inside if that one's nose is up to its doors. Where there is no room for both, the one
-   behind lifts.
+   behind lifts; where there is none for three, the one in the middle.
 2. Where to: the line, where it is now, or past a car ahead on either side. Each is weighed: the time lost behind the slower car, the
    longer way, whether the road is wide enough until it is past, whether there is time to cross. It keeps to the side it has chosen, and
    gives up for a while if it gets no nearer.
-3. How fast: never faster than it can stop behind the car before it, should that one brake as hard as it can. Round a car that stands
-   it drives at walking pace if it has to.
+3. How fast: never faster than it can stop behind the car before it, should that one brake as hard as it can. Behind one that stands it
+   stops far enough back to drive round it, at walking pace if it has to.
 
 The player gets 30 cm more room, a longer gap and more patience than another computer's car: nobody can tell what they will do.
 A car about to be lapped goes off the leader's way.
