@@ -153,19 +153,20 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const bool textured = r.textured;
     const float dy = (f.smode2 & 3) == 3 ? (float((p.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
     const float ox = float(int32_t(p.xyoffset & 0xFFFF)) / 16.0f, oy = float(int32_t((p.xyoffset >> 32) & 0xFFFF)) / 16.0f;
-    alignas(16) float k[26][4]; // (every row is written below: 0..22 from the shape, 23..25 here)
-    memcpy(k, s.k, sizeof s.k);
+    static_assert(26 * 4 * sizeof(float) <= kShapeBytes);
+    // Copy rows 0..22 straight into upload memory once (avoiding a 416-byte stack bounce copy).
+    memcpy(out, s.k, sizeof s.k);
+    float* k6 = out + 6 * 4;
     for (int j = 0; j < 4; j++)
-        k[6][j] = native::SanitizeVuLimit(k[6][j]);
-    k[23][0] = s.k[4][0], k[23][1] = s.k[4][1], k[23][2] = s.k[4][2], k[23][3] = 1.0f / r.zmax;
-    k[24][0] = s.k[5][0], k[24][1] = s.k[5][1], k[24][2] = s.k[5][2], k[24][3] = r.zNear;
-    k[25][0] = 0.5f - ox, k[25][1] = 0.5f - oy + dy;
-    k[25][2] = 2.0f / float(kTargetW), k[25][3] = -2.0f / float(kTargetH);
+        k6[j] = native::SanitizeVuLimit(s.k[6][j]);
+    out[23 * 4 + 0] = s.k[4][0], out[23 * 4 + 1] = s.k[4][1], out[23 * 4 + 2] = s.k[4][2], out[23 * 4 + 3] = 1.0f / r.zmax;
+    out[24 * 4 + 0] = s.k[5][0], out[24 * 4 + 1] = s.k[5][1], out[24 * 4 + 2] = s.k[5][2], out[24 * 4 + 3] = r.zNear;
+    out[25 * 4 + 0] = 0.5f - ox, out[25 * 4 + 1] = 0.5f - oy + dy;
+    out[25 * 4 + 2] = 2.0f / float(kTargetW), out[25 * 4 + 3] = -2.0f / float(kTargetH);
     const float tw = float(1u << ((p.tex0 >> 26) & 0xF)), th = float(1u << ((p.tex0 >> 30) & 0xF));
-    k[4][0] = s.k[4][3], k[4][1] = s.k[5][3], k[4][2] = k[6][3], k[4][3] = s.mix;
-    k[5][0] = r.fbW > 0 ? tw / r.fbW : 1.0f, k[5][1] = r.fbW > 0 ? th / r.fbH : 1.0f, memcpy(&k[5][2], &s.mesh, 4);
+    out[4 * 4 + 0] = s.k[4][3], out[4 * 4 + 1] = s.k[5][3], out[4 * 4 + 2] = k6[3], out[4 * 4 + 3] = s.mix;
+    out[5 * 4 + 0] = r.fbW > 0 ? tw / r.fbW : 1.0f, out[5 * 4 + 1] = r.fbW > 0 ? th / r.fbH : 1.0f;
+    memcpy(out + 5 * 4 + 2, &s.mesh, 4);
     const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25;
-    memcpy(&k[5][3], &flags, 4);
-    static_assert(sizeof k <= kShapeBytes);
-    memcpy(out, k, sizeof k);
+    memcpy(out + 5 * 4 + 3, &flags, 4);
 }

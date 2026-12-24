@@ -4344,13 +4344,16 @@ void FillMips(const hal::GsTexture& tx, const MipPlan& plan, uint8_t* at, bool c
     }
 }
 
+struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
+std::vector<FrameTex> g_frameTex;
+uint64_t g_frameTexGen = 0;
+
 void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
 {
-    // the textures this picture's shapes want with mipmaps
-    static std::vector<uint8_t> wantMips;
-    static std::vector<TexPart> parts;
-    bool anyMips = false;
-    wantMips.assign(f.textures.size(), 0), parts.assign(f.textures.size(), TexPart{});
+    ++g_frameTexGen;
+    const size_t nTex = f.textures.size();
+    if (g_frameTex.size() < nTex)
+        g_frameTex.resize(nTex, { 0, 0, 0, false, false });
     if (static const bool count = getenv("GT4_SHARP_COUNT") != nullptr; count && f.prims.size() > 500) // which draws stay as they are, every 1000 pictures
     {
         static std::map<uint32_t, unsigned> n;
@@ -4366,10 +4369,47 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 if (c > 20000)
                     Log("sharp: %s mag %u min %u wms %u wmt %u atst %u abe %u: %.1f a picture", (k & 3) == 0 ? "texture" : (k & 3) == 1 ? "target" : "none", (k >> 2) & 1, (k >> 4) & 7, (k >> 8) & 3, (k >> 10) & 3, (k >> 12) & 7, (k >> 16) & 1, c / double(pics));
     }
-    if (SharpOn())
-        for (const hal::GsPrim& p : f.prims)
+    // Resolve every texture in the frame once into g_frameTex so DrawPicture never repeats the hash-table lookup.
+    bool anyMiss = false, anyNoMip = false;
+    for (size_t k = 0; k < nTex; k++)
+    {
+        const auto& sp = f.textures[k];
+        if (!sp || sp->w == 0 || sp->h == 0 || sp->pixels.size() < size_t(sp->w) * sp->h)
+            continue;
+        if (const auto it = g_r.textures.find(sp->hash); it != g_r.textures.end() && it->second.hash == sp->hash)
+        {
+            it->second.lastUse = g_r.number;
+            g_frameTex[k] = { g_frameTexGen, it->second.srv, it->second.alphaMin, it->second.cutout, it->second.mips };
+            if (!it->second.mips)
+                anyNoMip = true;
+        }
+        else
+            anyMiss = true;
+    }
+    const bool sharpOn = SharpOn();
+    if (!anyMiss && (!anyNoMip || !sharpOn))
+        return;
+    // the textures this picture's shapes want with mipmaps
+    static std::vector<uint8_t> wantMips;
+    static std::vector<TexPart> parts;
+    bool anyMips = false;
+    if (sharpOn)
+    {
+        bool initialized = false;
+        const size_t nPrims = f.prims.size();
+        const hal::GsPrim* const prims = f.prims.data();
+        for (size_t i = 0; i < nPrims; i++)
+        {
+            const hal::GsPrim& p = prims[i];
+            if (p.type != native::kPrimShape || p.tex < 0)
+                continue;
+            const FrameTex& ft = g_frameTex[size_t(p.tex)];
+            if (ft.gen == g_frameTexGen && ft.mips)
+                continue;
             if (SharpDraw(p) && f.textures[size_t(p.tex)])
             {
+                if (!initialized)
+                    wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{}), initialized = true;
                 wantMips[size_t(p.tex)] = 1;
                 const hal::GsTexture& tx = *f.textures[size_t(p.tex)];
                 TexPart& t = parts[size_t(p.tex)];
@@ -4378,19 +4418,28 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 t.u0 = std::min<uint16_t>(t.u0, uint16_t(ru ? std::min(uint32_t(p.clamp >> 4) & 0x3FF, lu) : 0)), t.u1 = std::max<uint16_t>(t.u1, uint16_t(ru ? std::min(uint32_t(p.clamp >> 14) & 0x3FF, lu) : lu));
                 t.v0 = std::min<uint16_t>(t.v0, uint16_t(rv ? std::min(uint32_t(p.clamp >> 24) & 0x3FF, lv) : 0)), t.v1 = std::max<uint16_t>(t.v1, uint16_t(rv ? std::min(uint32_t(p.clamp >> 34) & 0x3FF, lv) : lv));
             }
+        }
+        if (!anyMiss && !initialized)
+            return;
+        if (!initialized)
+            wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
+    }
+    else
+        wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
     struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; uint8_t alphaMin = 0; MipPlan plan{}; TexPart part{}; bool cutout = false; };
     static std::vector<Job> jobs;
     static std::unordered_set<uint64_t> seen;
     jobs.clear(), seen.clear();
     // (those first: a texture can be there twice, once for art that wants none)
     for (int pass = 0; pass < 2; pass++)
-        for (size_t k = 0; k < f.textures.size(); k++)
+        for (size_t k = 0; k < nTex; k++)
         {
             const auto& sp = f.textures[k];
             const bool mips = wantMips[k] != 0;
             if (mips != (pass == 0) || !sp || sp->w == 0 || sp->h == 0 || sp->pixels.size() < size_t(sp->w) * sp->h)
                 continue;
-            if (const auto it = g_r.textures.find(sp->hash); (it != g_r.textures.end() && (it->second.mips || !mips)) || !seen.insert(sp->hash).second)
+            const FrameTex& ft = g_frameTex[k];
+            if ((ft.gen == g_frameTexGen && (ft.mips || !mips)) || !seen.insert(sp->hash).second)
                 continue;
             jobs.push_back({ sp.get(), (sp->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr, 0, PlanMips(sp->w, sp->h, mips), parts[k] });
             anyMips = anyMips || mips;
@@ -4438,6 +4487,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
         RecordUpload(list, t.tex.Get(), j.from, j.off, j.tx->w, j.tx->h, j.pitch, &j.plan);
         g_hitch.textures++, g_hitch.uploadKb += j.tx->w * j.tx->h * 4 / 1024;
     }
+    ++g_frameTexGen; // (uploaded/upgraded textures: let DrawPicture refresh their slots via TextureFor)
     g_hitch.texMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -5745,21 +5795,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     };
     bindMeshes();
 
-    struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
-    static std::vector<FrameTex> frameTex;
-    static uint64_t frameTexGen = 0;
-    ++frameTexGen;
-    if (frameTex.size() < f.textures.size())
-        frameTex.resize(f.textures.size(), { 0, 0, 0, false, false });
     const auto texSlot = [&](int32_t idx) -> UINT {
-        FrameTex& c = frameTex[idx];
-        if (c.gen == frameTexGen)
+        FrameTex& c = g_frameTex[idx];
+        if (c.gen == g_frameTexGen)
         {
             g_texAlphaMin = c.alphaMin, g_texCut = c.cut, g_texMips = c.mips;
             return c.srv;
         }
         const UINT srv = TextureFor(*f.textures[idx], list);
-        c = { frameTexGen, srv, g_texAlphaMin, g_texCut, g_texMips };
+        c = { g_frameTexGen, srv, g_texAlphaMin, g_texCut, g_texMips };
         return srv;
     };
     Vertex* vb = g_r.vbMapped[g_r.frame];
