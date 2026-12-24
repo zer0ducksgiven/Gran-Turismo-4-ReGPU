@@ -114,6 +114,7 @@ unsigned g_doneFrames = 0; // frames g_done holds: more than one when the render
 alignas(64) std::atomic<uint32_t> g_stepsDrawn{0};
 alignas(64) std::atomic<uint32_t> g_stepsSent{0};
 std::atomic<uint64_t> g_stepFence[64];
+std::atomic<bool> g_stepBehind{false}; // the GPU does not keep up with a picture a step
 const int kStepAhead = getenv("GT4_STEP_AHEAD") ? atoi(getenv("GT4_STEP_AHEAD")) : 3;
 uint32_t g_stepTaken = 0; // (the renderer's: the newest step in the frame it is at)
 alignas(64) std::atomic<int> g_rendering{0}; // the renderer has taken a frame and not finished it (GsTakeFrame to GsRecycle)
@@ -2528,13 +2529,13 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // Two pictures of an uncapped race are never merged if a short wait avoids it: the merged frame takes
     // twice as long to draw and one of the two is never seen, which was nearly every slow frame with two
     // VU1 workers (325 of 349). The renderer takes one every 4-9 ms. GT4_FREE_MERGE=1: the old way.
-    // (25 ms while the steps queue without a limit. A GPU that needs longer then drew every picture and showed half;
-    // now the game waits meanwhile: gt4_race_step_wait)
+    // (longer while the game waits for a slow GPU, gt4_race_step_wait: at 25 ms one that needs more drew every
+    // picture and showed half)
     static const bool mergeFree = getenv("GT4_FREE_MERGE") && atoi(getenv("GT4_FREE_MERGE")) != 0;
     if (g_haveDone && g_done.racePic && g_building.racePic && !mergeFree)
     {
         GsBusyPause();
-        g_frameTaken.wait_for(lock, std::chrono::milliseconds(kStepAhead > 0 ? 200 : 25), [] { return !g_haveDone; });
+        g_frameTaken.wait_for(lock, std::chrono::milliseconds(g_stepBehind.load(std::memory_order_relaxed) ? 200 : 25), [] { return !g_haveDone; });
         GsBusyResume();
     }
     const bool merge = g_haveDone && !g_done.prims.empty();
@@ -3331,23 +3332,21 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
             g_eeStats.pipeNs += SteadyNs() - roundFrom, g_eeStats.pipeRounds++;
     }
 }
-// Before a race step: once more than GT4_STEP_AHEAD (default 3, 0: no limit) steps are drawn and not through the GPU, this step
-// and the ones after it wait until fewer than that are, and none gets later pictures, until 30 in a row found room. (Always
-// waiting at three, and with later pictures, cost a GPU that draws 80 a second every tenth step's picture.) Only the later
-// pictures of a step used to wait (gt4_race_free_wait): a GPU that needs longer than 16.7 ms for a picture got one a step
+// Before a race step: with a GPU that needs longer than a step lasts for a picture (StepsBehind) this step and the ones after it
+// wait until fewer than GT4_STEP_AHEAD (default 3, 0: never) are drawn and not through the GPU, and none gets later pictures,
+// until 30 in a row found room. Only the later pictures of a step used to wait (gt4_race_free_wait): such a GPU got one a step
 // whatever was still queued, and VIF1's, VU1's and the GS's queues filled until the controls were answered 1.4 to 1.8 s late
 // (report #113: 21 to 31 ms a picture). The VBLANKs that pass here are missed ones to the race loop: it makes up for them with
 // steps nobody draws, so the race keeps its speed and only pictures are left out. The clock and the pad go on meanwhile.
 // steps: how many the loop ran since the last call. 1: the GPU is behind (the loop then makes up for more than two). No wait for
 // a renderer that takes nothing (none, or one still building its shaders), and none longer than 75 ms, which the five steps make
-// up for: a menu's course took 350 ms for its first picture, and a button pressed and let go meanwhile was never seen.
+// up for.
 namespace
 {
 constexpr int64_t kStepWaitMost = 75000000;
 int64_t g_stepAt[64];     // (the EE thread) when step n began
 uint32_t g_stepSeen = 0;  // the newest one seen through the GPU
 int64_t g_stepBegan = 0;
-bool g_stepBehind = false; // the GPU does not keep up with a picture a step
 struct { unsigned n = 0, ran = 0, waits = 0, most = 0; int64_t waited = 0, late = 0, latest = 0; unsigned done = 0; uint64_t fromVs = 0; uint64_t ahead = 0; } g_stepStats;
 }
 static unsigned StepsOnTheWay()
@@ -3367,12 +3366,31 @@ static unsigned StepsOnTheWay()
     return unsigned(drawn - s);
 }
 static bool StepRoom() { return !g_stepBehind; }
-// Whether `most` steps or more are on their way and the oldest began over 40 ms ago. (At normal speed four always did; a race or a
-// menu's course run at 12 times that by a test has them all on the screen within 5 ms, and lost pictures and button presses.)
+// Whether `most` steps or more are on their way and the oldest began over 40 ms ago (at normal speed four always did; in a race run
+// at 12 times that by a test they are on the screen within 5 ms).
 static bool StepsLate(unsigned most)
 {
     const unsigned ahead = StepsOnTheWay();
     return ahead >= most && (ahead >= 64 || SteadyNs() - g_stepAt[(g_stepSeen + 1) & 63] > 40000000);
+}
+// Whether the GPU is too slow, not held up once: with steps late all along it finished four and more, each in over 14 ms. (Waiting
+// at any late picture held the game while a menu's course took 350 ms for its first one: a button pressed and let go meanwhile
+// was never seen. The GPU has made up for such a hitch a moment later.)
+static bool StepsBehind()
+{
+    static uint32_t seen = 0;
+    static int64_t since = 0; // (0: not late)
+    if (!StepsLate(unsigned(kStepAhead) + 1))
+        return since = 0, false;
+    const int64_t now = SteadyNs();
+    if (!since || g_stepSeen - seen > 64)
+        return since = now, seen = g_stepSeen, false;
+    const uint32_t n = g_stepSeen - seen;
+    if (n < 4)
+        return false;
+    const bool slow = (now - since) / n > 14000000;
+    since = now, seen = g_stepSeen;
+    return slow;
 }
 extern "C" void GT4_GAME_ABI gt4_race_step_drawn(void)
 {
@@ -3387,7 +3405,7 @@ extern "C" int GT4_GAME_ABI gt4_race_step_wait(int steps)
     int64_t now = from;
     bool waited = false;
     static int calm = 0; // steps since the last one that waited
-    if (kStepAhead > 0 && StepsLate(unsigned(kStepAhead) + 1))
+    if (kStepAhead > 0 && StepsBehind())
         g_stepBehind = true, calm = 0;
     if (g_stepBehind)
         while (StepsLate(unsigned(kStepAhead)) && now - from < kStepWaitMost &&

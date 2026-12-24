@@ -133,10 +133,11 @@ the later pictures of a step waited), until the queues of VIF1, VU1 and the GS w
 the race itself ran at 42 steps a second instead of 60, held up by the full queues.
 
 `gt4_race_step_wait` (gs.cpp), before each step in the game's loop: each frame carries the number of the newest step drawn in
-it (`GsFrame::step`), and the presenter's fence says when the GPU is through with it. Once more than `GT4_STEP_AHEAD` (3; 0: no
-limit) steps are on their way, the oldest for over 40 ms, the loop waits before each step until fewer are (75 ms at most, so that no button goes unseen in a hitch), draws one picture a step, and makes up for the
-VBLANKs that passed with steps nobody draws (up to five; two when the GPU isn't the reason). After 30 steps that found room
-all is as before. In all modes: uncapped, `frame_interpolation`, one picture a step, triple and VR, and Spec II's own loop.
+it (`GsFrame::step`), and the presenter's fence says when the GPU is through with it. Once pictures are over 40 ms old all along
+and the GPU finishes them, but each in more than 14 ms (one hitch is no slow GPU), the loop waits before each step until fewer
+than `GT4_STEP_AHEAD` (3; 0: never) are on their way, 75 ms at most, draws one picture a step, and makes up for the VBLANKs
+that passed with steps nobody draws (up to five; two when the GPU isn't the reason). After 30 steps that found room all is as
+before. In all modes: uncapped, `frame_interpolation`, one picture a step, triple and VR, and Spec II's own loop.
 
 | 25 ms a picture (`GT4_TEST_GPU_SLOW=25`) | before | now |
 |---|---|---|
