@@ -533,6 +533,12 @@ shaders are kept in the renderer's shader cache ([shader_cache.h](../src/host/sh
 0.4 s, not 3.7. Seattle, 6 cars, scale 4, Radeon RX 7900 XT, the
 whole GPU's time a picture, 0.10.1 and now: noon 2.64 and 2.02 ms, night 2.21 and 2.28, a storm at night 3.69 and 3.77.
 
+Where nothing falls and nothing lies on the ground (`Dry` in [envlight.cpp](../src/host/envlight.cpp)) the same shaders are used compiled with `DRY`,
+which has no rain, snow or wet road in it: the picture is the same (`TestDryShaders`; the sixth number in `GT4_ENV_LIVE`'s file, 1, or `GT4_ENV_NO_DRY=1` has the
+whole ones draw it). FXC works out both sides of a `?:`, so what is dear stands in an `if` with `[branch]`. Neighbouring barriers go in one call. Special
+Stage Route 5 at night, 6 cars, 1920 x 1080, the same card, the light's own passes: 0.249 ms a picture before, 0.10 now. `GT4_PROF=1`
+with `GT4_GPU_SECTIONS=1` counts each of them as `line 90NN` (`Mark`).
+
 What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
 white keeps `Noise`, which must be the numbers of the grip. A storm at night with 16 cars (Tsukuba, 1720 x 1440, scale 4, a Radeon RX
 7900): 190 pictures a second before, 264 now.

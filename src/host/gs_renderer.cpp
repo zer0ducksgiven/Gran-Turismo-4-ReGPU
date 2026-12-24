@@ -5846,7 +5846,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (!ground.empty())
                 if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
                 {
-                    copy = true;
+                    copy = true, PresenterGpuMark(9011u << 16);
                     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(g_r.abSinkRtv) };
                     list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
                     const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
@@ -5934,10 +5934,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             bool drawn = false;
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex)
             {
+                PresenterGpuMark(9008u << 16); // (the picture's copy, envlight.cpp's Mark)
                 Target& t = TargetFor(env->fbp, list);
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                PresenterGpuMark(9010u << 16);
                 Target& scene = SelfCopy(t, list);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);

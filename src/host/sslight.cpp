@@ -710,11 +710,16 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
     copies[at].used = NowNs();
     g.zcopy = copies[at].tex;
     dsv.ptr += SIZE_T(at) * step;
-    Barrier(list, depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    Barrier(list, g.zcopy.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
+    // (both in one go each time: the GPU stops for every call)
+    const auto both = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to, D3D12_RESOURCE_STATES copyFrom, D3D12_RESOURCE_STATES copyTo) {
+        D3D12_RESOURCE_BARRIER b[2]{};
+        b[0].Transition = { depth, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to };
+        b[1].Transition = { g.zcopy.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, copyFrom, copyTo };
+        list->ResourceBarrier(2, b);
+    };
+    both(D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(g.zcopy.Get(), depth);
-    Barrier(list, g.zcopy.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    Barrier(list, depth, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    both(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return dsv;
 }
 

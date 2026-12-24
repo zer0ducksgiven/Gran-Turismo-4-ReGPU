@@ -573,6 +573,60 @@ class TestShadowsOfTheSun(Race):
         self.assertGreater(sides[12], 1.0, sides)  # (1.1)
 
 
+class TestDryShaders(Race):
+    """Where nothing falls and nothing lies on the ground, shaders without all of that draw the light: quicker, and the same picture."""
+    settings, cars = {"course": "route5"}, 4
+    LIVE = ROOT / "build" / "rygar" / "weather" / "dry.txt"  # (the picture's hour, clouds, fog, rain, wet; 1: the whole shaders)
+    env = sky(NIGHT, CLEAR, GT4_ENV_LIVE=to_wine_path(LIVE))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.now(110)
+        super().setUpClass()
+
+    @classmethod
+    def now(cls, minute, wet=0, whole=0):
+        cls.LIVE.parent.mkdir(parents=True, exist_ok=True)
+        cls.LIVE.with_suffix(".new").write_text(f"{minute} 0 0 0 {wet} {whole}")
+        cls.LIVE.with_suffix(".new").replace(cls.LIVE)
+
+    def shot(self, *now):
+        """The same moment each time, both of its fields."""
+        from PIL import Image
+        self.now(*now)
+        self.g.load_snapshot("dry")
+        both = []
+        for n in (14, 1):
+            self.g.step(n)
+            time.sleep(0.1)
+            self.g.screenshot(str(SHOTS / "dry.png"), source="window")
+            both.append(Image.open(SHOTS / "dry.png").convert("RGB").resize((320, 180), Image.BOX))
+        return Image.blend(*both, 0.5)
+
+    def apart(self, a, b):
+        from PIL import ImageChops, ImageStat
+        return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+
+    def used(self):
+        return re.search(r"the shaders of (\w+) weather", logged(self.g, "envlight: the shaders of")[-1])[1]
+
+    def test_the_same_picture(self):
+        self.picture("dry_first", 705)
+        self.g.save_snapshot("dry")
+        for minute in (110, 1110, 720):
+            with self.subTest(minute=minute):
+                self.shot(minute)
+                dry = self.shot(minute)
+                self.assertEqual(self.used(), "dry")
+                whole = self.shot(minute, 0, 1)
+                self.assertEqual(self.used(), "wet")
+                again = self.shot(minute)  # (last: the clouds move on, so this one is the further away)
+                self.assertLess(self.apart(dry, whole), self.apart(dry, again) + 0.1)
+                wet = self.shot(minute, 0.5)
+                self.assertEqual(self.used(), "wet")
+                self.assertGreater(self.apart(dry, wet), self.apart(dry, again) + 0.5)  # (or it couldn't tell)
+
+
 class TestDayOverANightCourse(Race):
     """Route 5 is painted as a night: by day it has a blue sky with clouds, not a white one."""
     settings, env, cars = {"course": "route5"}, sky(NOON, CLEAR), 1
