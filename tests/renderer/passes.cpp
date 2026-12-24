@@ -162,4 +162,44 @@ int main()
     FoldScene(f);
     assert(f.prims[0].type == kDeadPrim && f.prims[3].composite.scene == 0);
     assert(f.prims[3].ReadsTarget(0) && f.prims[3].ReadsTarget(96));
+
+    // O(N) backward DropDead: chained dead Z-copies cascade out, while any later
+    // Z-test, fbTex, memIdxFbp, or blended color write keeps its Z-copy alive.
+    {
+        hal::GsPrim z1 = z; // scene(fbp 0) -> half(fbp 64)
+        z1.frame = (0x30 << 24) | 2;
+        z1.fbTex = 0;
+        hal::GsPrim z2 = z; // half(fbp 64) -> quarter(fbp 96)
+        z2.frame = (0x30 << 24) | 3;
+        z2.fbTex = 64;
+        f.prims = { z1, z2 };
+        DropDead(f);
+        assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
+
+        // Quarter read by a later Z-tested sprite keeps BOTH z2 and z1 alive.
+        hal::GsPrim spray{};
+        spray.type = 6;
+        spray.test = (1ull << 16) | (2ull << 17); // ZTE=1, ZTST=GEQUAL
+        spray.zbuf = (1ull << 32) | 3;            // ZBP=96
+        f.prims = { z1, z2, spray };
+        DropDead(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+
+        // Blended non-Z draw targeting fbp 96 keeps z2 (and therefore z1) alive.
+        hal::GsPrim blend{};
+        blend.type = 6;
+        blend.prim = 1 << 6;
+        blend.frame = 3; // fbp 96, PSMCT32
+        f.prims = { z1, z2, blend };
+        DropDead(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+
+        // Dead primitive between z2 and end must not keep z2 alive.
+        hal::GsPrim dead{};
+        dead.type = kDeadPrim;
+        dead.fbTex = 96;
+        f.prims = { z1, z2, dead };
+        DropDead(f);
+        assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
+    }
 }

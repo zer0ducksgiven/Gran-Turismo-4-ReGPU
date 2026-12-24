@@ -8,18 +8,20 @@ void FoldDarken(hal::GsFrame& f)
     if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)))
         return;
     std::vector<hal::GsPrim>& v = f.prims;
-    for (size_t i = 1; i < v.size(); i++)
+    const size_t n = v.size();
+    hal::GsPrim* const data = v.data();
+    for (size_t i = 1; i < n; i++)
     {
-        const hal::GsPrim& d = v[i];
+        const hal::GsPrim& d = data[i];
         if (d.type != 6 || ((d.prim >> 4) & 5) != 4 || (d.alpha & 0xFF) != 0xA9) // a sprite, blended, no texture: (Cd - 0) * FIX + 0
             continue;
         size_t end = i + 1;
-        while (end < v.size() && v[end].type == 6 && v[end].prim == d.prim && v[end].alpha == d.alpha && v[end].frame == d.frame && v[end].test == d.test && v[end].scissor == d.scissor && v[end].v[1].rgba == d.v[1].rgba)
+        while (end < n && data[end].type == 6 && data[end].prim == d.prim && data[end].alpha == d.alpha && data[end].frame == d.frame && data[end].test == d.test && data[end].scissor == d.scissor && data[end].v[1].rgba == d.v[1].rgba)
             end++;
-        const hal::GsPrim& g = v[i - 1];
+        const hal::GsPrim& g = data[i - 1];
         size_t from = i;
-        while (from > 0 && v[from - 1].type == 6 && v[from - 1].prim == g.prim && v[from - 1].tex0 == g.tex0 && v[from - 1].alpha == g.alpha && v[from - 1].frame == g.frame && v[from - 1].test == g.test &&
-               v[from - 1].scissor == g.scissor && v[from - 1].fbTex == g.fbTex)
+        while (from > 0 && data[from - 1].type == 6 && data[from - 1].prim == g.prim && data[from - 1].tex0 == g.tex0 && data[from - 1].alpha == g.alpha && data[from - 1].frame == g.frame && data[from - 1].test == g.test &&
+               data[from - 1].scissor == g.scissor && data[from - 1].fbTex == g.fbTex)
             from--;
         const auto plain = [](const hal::GsPrim& p) { return !(p.test & 0x4001) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1) && ((p.zbuf >> 32) & 1); };
         if (from < i && ((g.prim >> 4) & 5) == 5 && (g.alpha & 0xFF) == 0x58 && g.fbTex >= 0 && uint32_t(g.fbTex) != uint32_t(g.frame & 0x1FF) * 32 && g.frame == d.frame && !(g.frame >> 32) &&
@@ -66,89 +68,124 @@ void DropDead(hal::GsFrame& f)
     if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)))
         return;
     std::vector<hal::GsPrim>& v = f.prims;
+    const size_t n = v.size();
+    hal::GsPrim* const data = v.data();
     const auto fbpOf = [](const hal::GsPrim& p) { return uint32_t(p.frame & 0x1FF) * 32; };
-    const auto zbpOf = [](const hal::GsPrim& p) { return uint32_t(p.zbuf & 0x1FF) * 32; };
     const auto usesZ = [](const hal::GsPrim& p) { return ((p.test >> 16) & 1) && (((p.test >> 17) & 3) != 1 || !((p.zbuf >> 32) & 1)); };
     const auto zFormat = [](const hal::GsPrim& p) { return ((p.frame >> 24) & 0x30) == 0x30; };
-    static std::vector<uint8_t> dead;
+    static const bool dropLog = getenv("GT4_DROP_LOG") != nullptr;
     size_t dropped = 0;
-    // from the end: the second copy goes first, and then nothing reads the first
-    for (size_t e = v.size(); e > 0;)
+    // Single O(N) backward pass: track the 512 possible target FBP indices (blocks / 32) read, Z-tested/written,
+    // or blended by any surviving primitive after the current run. A Z-copy run whose destination is not in `live`
+    // is dropped immediately without adding its own reads, so chained dead copies (1/2 -> 1/4) cascade out together.
+    uint64_t live[8]{};
+    const auto markIdx = [&](uint32_t idx) { live[idx >> 6] |= 1ull << (idx & 63); };
+    const auto markBlocks = [&](int blocks) {
+        if (blocks >= 0 && (blocks & 31) == 0 && uint32_t(blocks >> 5) < 512)
+            markIdx(uint32_t(blocks >> 5));
+    };
+    const auto markPrim = [&](const hal::GsPrim& q) {
+        if (q.type == kDeadPrim)
+            return;
+        if (q.IsLocalCopy())
+        {
+            const uint32_t b = uint32_t(q.tex0 & 0x3FFF);
+            if ((b & 31) == 0)
+                markIdx(b >> 5);
+        }
+        else
+        {
+            if (q.fbTex >= 0)
+                markBlocks(q.fbTex);
+            if (q.memIdxFbp >= 0)
+                markBlocks(q.memIdxFbp);
+            if (q.memClutFbp >= 0)
+                markBlocks(q.memClutFbp);
+            if (q.darken && q.composite.scene >= 0)
+                markBlocks(q.composite.scene);
+        }
+        if (usesZ(q))
+            markIdx(uint32_t(q.zbuf & 0x1FF));
+        if (!zFormat(q) && ((q.prim >> 6) & 1))
+            markIdx(uint32_t(q.frame & 0x1FF));
+    };
+    for (size_t e = n; e > 0;)
     {
         size_t a = e - 1;
-        const hal::GsPrim& p = v[a];
+        const hal::GsPrim& p = data[a];
         // (depths copied as depths; from a buffer nothing was drawn to as colours they come as a texture of local memory)
         if (p.type != 6 || !zFormat(p) || !((p.prim >> 4) & 1) || ((p.tex0 >> 20) & 0x30) != 0x30 || p.Mem() || !((p.zbuf >> 32) & 1))
         {
+            markPrim(p);
             e = a;
             continue;
         }
-        while (a > 0 && v[a - 1].type == 6 && v[a - 1].frame == p.frame && ((v[a - 1].tex0 ^ p.tex0) & 0x3FFFFFF) == 0 && ((v[a - 1].prim ^ p.prim) & 0x7F0) == 0)
+        while (a > 0 && data[a - 1].type == 6 && data[a - 1].frame == p.frame && ((data[a - 1].tex0 ^ p.tex0) & 0x3FFFFFF) == 0 && ((data[a - 1].prim ^ p.prim) & 0x7F0) == 0)
             a--;
-        const uint32_t to = fbpOf(p);
-        bool used = false;
-        for (size_t k = e; k < v.size() && !used; k++)
-            used = (dead.size() != v.size() || !dead[k]) && (v[k].ReadsTarget(to) || (usesZ(v[k]) && zbpOf(v[k]) == to) || (fbpOf(v[k]) == to && !zFormat(v[k]) && ((v[k].prim >> 6) & 1)));
-        if (!used)
+        const uint32_t toIdx = uint32_t(p.frame & 0x1FF);
+        if ((live[toIdx >> 6] >> (toIdx & 63)) & 1)
         {
-            if (dead.size() != v.size())
-                dead.assign(v.size(), 0);
-            std::fill(dead.begin() + ptrdiff_t(a), dead.begin() + ptrdiff_t(e), uint8_t(1)), dropped += e - a;
+            for (size_t k = a; k < e; k++)
+                markPrim(data[k]);
+        }
+        else
+        {
+            for (size_t k = a; k < e; k++)
+                data[k].type = kDeadPrim;
+            dropped += e - a;
         }
         e = a;
     }
     // the picture's first run: a fill of the display buffer
-    if (!v.empty() && v[0].type == 6 && !((v[0].prim >> 4) & 1) && !((v[0].prim >> 6) & 1) && !((v[0].test >> 16) & 1) && !(v[0].test & 0x4001) && uint32_t(v[0].frame >> 32) == 0)
+    if (n && data[0].type == 6 && !((data[0].prim >> 4) & 1) && !((data[0].prim >> 6) & 1) && !((data[0].test >> 16) & 1) && !(data[0].test & 0x4001) && uint32_t(data[0].frame >> 32) == 0)
     {
-        const uint32_t to = fbpOf(v[0]);
+        const uint32_t to = fbpOf(data[0]);
         const auto boxOf = [&](size_t a, size_t e, float* o) {
             o[0] = o[1] = 1e9f, o[2] = o[3] = -1e9f;
             for (size_t k = a; k < e; k++)
             {
-                const float dy = (f.smode2 & 3) == 3 ? (float((v[k].xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f; // (PrimVertices)
+                const float dy = (f.smode2 & 3) == 3 ? (float((data[k].xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f; // (PrimVertices)
                 for (int c = 0; c < 2; c++)
-                    o[0] = std::min(o[0], v[k].v[c].x), o[1] = std::min(o[1], v[k].v[c].y + dy), o[2] = std::max(o[2], v[k].v[c].x), o[3] = std::max(o[3], v[k].v[c].y + dy);
+                    o[0] = std::min(o[0], data[k].v[c].x), o[1] = std::min(o[1], data[k].v[c].y + dy), o[2] = std::max(o[2], data[k].v[c].x), o[3] = std::max(o[3], data[k].v[c].y + dy);
             }
         };
         size_t fill = 1;
-        while (fill < v.size() && v[fill].frame == v[0].frame && v[fill].type == 6 && v[fill].prim == v[0].prim)
+        while (fill < n && data[fill].frame == data[0].frame && data[fill].type == 6 && data[fill].prim == data[0].prim)
             fill++;
-        for (size_t k = fill; k < v.size(); k++)
+        for (size_t k = fill; k < n; k++)
         {
-            if (v[k].type == kDeadPrim) // (FoldDarken's)
+            if (data[k].type == kDeadPrim) // (FoldDarken's or dropped Z-copy)
                 continue;
             // (a Z buffer at the same place is another texture here: GT4 keeps its depths in the display buffer not being drawn)
-            const bool read = v[k].ReadsTarget(to, false);
-            if (!read && fbpOf(v[k]) != to)
+            const bool read = data[k].ReadsTarget(to, false);
+            if (!read && fbpOf(data[k]) != to)
                 continue;
-            if (read || (usesZ(v[k]) && !((v[k].zbuf >> 32) & 1)) || v[k].type != 6)
+            if (read || (usesZ(data[k]) && !((data[k].zbuf >> 32) & 1)) || data[k].type != 6)
             {
-                if (static int told = 0; getenv("GT4_DROP_LOG") && hal::GameSeconds() > 10 && told++ < 6)
-                    Log("dropdead: FBP %u stopped at %zu: read %d z %d type %d fbTex %d prim %llX zbuf %llX test %llX", to, k, read, usesZ(v[k]), v[k].type, v[k].fbTex, (unsigned long long)v[k].prim, (unsigned long long)v[k].zbuf, (unsigned long long)v[k].test);
+                if (static int told = 0; dropLog && hal::GameSeconds() > 10 && told++ < 6)
+                    Log("dropdead: FBP %u stopped at %zu: read %d z %d type %d fbTex %d prim %llX zbuf %llX test %llX", to, k, read, usesZ(data[k]), data[k].type, data[k].fbTex, (unsigned long long)data[k].prim, (unsigned long long)data[k].zbuf, (unsigned long long)data[k].test);
                 break;
             }
             // (opaque, every pixel, the same channels: over it all)
-            if (v[k].memPal >= 0 && v[k].fbTex >= 0 && !((v[k].prim >> 6) & 1) && !(v[k].test & 0x4001) && ((v[k].frame ^ v[0].frame) & 0xFFFFFFFF3F000000ull) == 0)
+            if (data[k].memPal >= 0 && data[k].fbTex >= 0 && !((data[k].prim >> 6) & 1) && !(data[k].test & 0x4001) && ((data[k].frame ^ data[0].frame) & 0xFFFFFFFF3F000000ull) == 0)
             {
                 size_t end = k + 1;
-                while (end < v.size() && v[end].frame == v[k].frame && v[end].type == 6 && v[end].fbTex == v[k].fbTex && v[end].memPal >= 0 && v[end].prim == v[k].prim)
+                while (end < n && data[end].frame == data[k].frame && data[end].type == 6 && data[end].fbTex == data[k].fbTex && data[end].memPal >= 0 && data[end].prim == data[k].prim)
                     end++;
                 float a[4], b[4];
                 boxOf(0, fill, a), boxOf(k, end, b);
-                const uint64_t sc = v[k].scissor;
+                const uint64_t sc = data[k].scissor;
                 float area = 0;
-                for (size_t n = k; n < end; n++)
-                    area += (v[n].v[1].x - v[n].v[0].x) * (v[n].v[1].y - v[n].v[0].y);
+                for (size_t q = k; q < end; q++)
+                    area += (data[q].v[1].x - data[q].v[0].x) * (data[q].v[1].y - data[q].v[0].y);
                 if (b[0] <= a[0] + 0.01f && b[1] <= a[1] + 0.01f && b[2] >= a[2] - 0.01f && b[3] >= a[3] - 0.01f && std::fabs(area - (b[2] - b[0]) * (b[3] - b[1])) < 1.0f && (sc & 0x7FF) == 0 && ((sc >> 32) & 0x7FF) == 0 &&
                     float((sc >> 16) & 0x7FF) + 0.51f >= a[2] && float((sc >> 48) & 0x7FF) + 0.51f >= a[3])
                 {
-                    if (dead.size() != v.size())
-                        dead.assign(v.size(), 0);
-                    for (size_t n = 0; n < k; n++)
-                        if (fbpOf(v[n]) == to && !zFormat(v[n]) && !dead[n])
-                            dead[n] = 1, dropped++;
+                    for (size_t q = 0; q < k; q++)
+                        if (data[q].type != kDeadPrim && fbpOf(data[q]) == to && !zFormat(data[q]))
+                            data[q].type = kDeadPrim, dropped++;
                 }
-                else if (static int told = 0; getenv("GT4_DROP_LOG") && hal::GameSeconds() > 10 && told++ < 6)
+                else if (static int told = 0; dropLog && hal::GameSeconds() > 10 && told++ < 6)
                     Log("dropdead: FBP %u fill %.3f,%.3f-%.3f,%.3f scene %.3f,%.3f-%.3f,%.3f area %.1f scissor %llX, %zu between", to, a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], area, (unsigned long long)sc, k - fill);
                 break;
             }
@@ -156,14 +193,10 @@ void DropDead(hal::GsFrame& f)
     }
     if (dropped)
     {
-        for (size_t k = 0; k < v.size(); k++)
-            if (dead[k])
-                v[k].type = kDeadPrim;
         static int told = 0;
         if (told < 3)
             told++, Log("gs renderer: %zu primitives whose results nothing uses left out of a picture", dropped);
     }
-    dead.clear();
 }
 
 // The glare and the darkening (FoldDarken) are the last thing done to the scene; then it is copied into the display buffer,
@@ -486,7 +519,7 @@ void BatchTiles(hal::GsFrame& f)
     std::vector<hal::GsPrim>& v = f.prims;
     const auto fbpOf = [](const hal::GsPrim& p) { return uint32_t(p.frame & 0x1FF) * 32; };
     // the first half's sprites: indices from a target, the CLUT from local memory, into another buffer
-    const auto isIn = [&](const hal::GsPrim& p) { return p.type == 6 && p.count == 2 && p.memIdxFbp >= 0 && p.memClutFbp < 0 && uint32_t(p.memIdxFbp) != fbpOf(p); };
+    const auto isIn = [&](const hal::GsPrim& p) { return p.memIdxFbp >= 0 && p.type == 6 && p.count == 2 && p.memClutFbp < 0 && uint32_t(p.memIdxFbp) != fbpOf(p); };
     const auto same = [](const hal::GsPrim& a, const hal::GsPrim& b, uint64_t tex0Mask) {
         return ((a.tex0 ^ b.tex0) & tex0Mask) == 0 && a.prim == b.prim && a.type == b.type && a.count == b.count && a.tex1 == b.tex1 && a.clamp == b.clamp && a.alpha == b.alpha && a.test == b.test &&
                a.frame == b.frame && a.zbuf == b.zbuf && a.scissor == b.scissor && a.texa == b.texa && a.fogcol == b.fogcol && a.xyoffset == b.xyoffset && a.regBits == b.regBits && a.memIdxFbp == b.memIdxFbp &&
@@ -509,9 +542,9 @@ void BatchTiles(hal::GsFrame& f)
     constexpr uint64_t kTbp = 0x3FFF, kAll = ~0ull;
     static std::vector<uint32_t> pages;
     static std::vector<hal::GsPrim> out;
-    for (size_t i = 0; i < v.size(); i++)
+    for (size_t i = 0, vn = v.size(); i < vn; i++)
     {
-        if (!isIn(v[i]))
+        if (v[i].memIdxFbp < 0 || !isIn(v[i]))
             continue;
         const hal::GsPrim& p0 = v[i];
         const uint32_t buffer = fbpOf(p0), picture = uint32_t(p0.memIdxFbp), bufferW = uint32_t(p0.frame >> 16) & 0x3F;
@@ -563,6 +596,7 @@ void BatchTiles(hal::GsFrame& f)
         if (const size_t cut = FoldCurves(f, i, tiles, nIn, nOut, picture, buffer))
         {
             i -= cut; // (the tiles are gone, and the flicker filter's pass before them)
+            vn = v.size();
             continue;
         }
         // run by run (GsPrims alike one after the other), each with every tile's sprites
