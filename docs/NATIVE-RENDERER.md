@@ -134,7 +134,7 @@ the race itself ran at 42 steps a second instead of 60, held up by the full queu
 
 `gt4_race_step_wait` (gs.cpp), before each step in the game's loop: each frame carries the number of the newest step drawn in
 it (`GsFrame::step`), and the presenter's fence says when the GPU is through with it. Once more than `GT4_STEP_AHEAD` (3; 0: no
-limit) steps are on their way the loop waits before each step until fewer are, draws one picture a step, and makes up for the
+limit) steps are on their way, the oldest for over 40 ms, the loop waits before each step until fewer are (75 ms at most, so that no button goes unseen in a hitch), draws one picture a step, and makes up for the
 VBLANKs that passed with steps nobody draws (up to five; two when the GPU isn't the reason). After 30 steps that found room
 all is as before. In all modes: uncapped, `frame_interpolation`, one picture a step, triple and VR, and Spec II's own loop.
 
@@ -144,7 +144,7 @@ all is as before. In all modes: uncapped, `frame_interpolation`, one picture a s
 | the same at 60 Hz | 1.0 s, at most 1.8 s | 77 ms |
 | race steps a second | 42 | 60 |
 
-At 60 ms a picture (17 a second) the race still runs at four fifths of its speed. A GPU that keeps up isn't held: 775 and 773
+At 60 ms a picture (17 a second) the race still runs at its full speed. A GPU that keeps up isn't held: 775 and 773
 pictures a second with and without. In the log: `steps: N race steps in N VBLANKs, ...` every 10 s of a race in which the GPU
 fell behind (always with `GT4_HFR_STATS=1`). A triple screen's catch-up steps had never run (`gt4port_hfr_between` was still
 set): its race was slow by every VBLANK it missed, 37 steps a second at 25 ms a picture. `TestSlowGpuE2E`, `TestSlowGpu60E2E`.

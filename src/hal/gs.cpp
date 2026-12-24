@@ -3339,9 +3339,11 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
 // (report #113: 21 to 31 ms a picture). The VBLANKs that pass here are missed ones to the race loop: it makes up for them with
 // steps nobody draws, so the race keeps its speed and only pictures are left out. The clock and the pad go on meanwhile.
 // steps: how many the loop ran since the last call. 1: the GPU is behind (the loop then makes up for more than two). No wait for
-// a renderer that takes nothing (none, or one still building its shaders), and never one longer than a second.
+// a renderer that takes nothing (none, or one still building its shaders), and none longer than 75 ms, which the five steps make
+// up for: a menu's course took 350 ms for its first picture, and a button pressed and let go meanwhile was never seen.
 namespace
 {
+constexpr int64_t kStepWaitMost = 75000000;
 int64_t g_stepAt[64];     // (the EE thread) when step n began
 uint32_t g_stepSeen = 0;  // the newest one seen through the GPU
 int64_t g_stepBegan = 0;
@@ -3365,6 +3367,13 @@ static unsigned StepsOnTheWay()
     return unsigned(drawn - s);
 }
 static bool StepRoom() { return !g_stepBehind; }
+// Whether `most` steps or more are on their way and the oldest began over 40 ms ago. (At normal speed four always did; a race or a
+// menu's course run at 12 times that by a test has them all on the screen within 5 ms, and lost pictures and button presses.)
+static bool StepsLate(unsigned most)
+{
+    const unsigned ahead = StepsOnTheWay();
+    return ahead >= most && (ahead >= 64 || SteadyNs() - g_stepAt[(g_stepSeen + 1) & 63] > 40000000);
+}
 extern "C" void GT4_GAME_ABI gt4_race_step_drawn(void)
 {
     const uint32_t n = g_stepsDrawn.load(std::memory_order_relaxed) + 1;
@@ -3378,10 +3387,10 @@ extern "C" int GT4_GAME_ABI gt4_race_step_wait(int steps)
     int64_t now = from;
     bool waited = false;
     static int calm = 0; // steps since the last one that waited
-    if (kStepAhead > 0 && ahead > unsigned(kStepAhead))
+    if (kStepAhead > 0 && StepsLate(unsigned(kStepAhead) + 1))
         g_stepBehind = true, calm = 0;
     if (g_stepBehind)
-        while (StepsOnTheWay() >= unsigned(kStepAhead) && now - from < 1000000000ll &&
+        while (StepsLate(unsigned(kStepAhead)) && now - from < kStepWaitMost &&
                std::chrono::steady_clock::now() - hal::GsLastTake() < std::chrono::seconds(1))
         {
             hal::KernelPoll(); // (VIF1's lists stop for this thread to answer: kernel.cpp gt4_irq_take)

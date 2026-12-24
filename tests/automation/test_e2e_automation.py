@@ -563,7 +563,7 @@ class TestSlowGpuE2E(unittest.TestCase):
             found = gt4.wait_until(lambda: (line.findall(inst.log_path.read_text(errors="replace")) + [None, None])[1], timeout=90)
         steps, vblanks, drawn, ahead, late = map(int, found)
         self.assertLess(drawn, vblanks * 0.8, "the GPU was not slow")
-        self.assertLessEqual(ahead, 4)
+        self.assertLessEqual(ahead, 6)
         self.assertLess(late, 160, "ms from a step to its picture")
         self.assertGreater(steps, vblanks * 0.95, "the race ran slow")
 
