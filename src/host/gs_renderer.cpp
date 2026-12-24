@@ -3063,7 +3063,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
 
 struct BarrierBatch
 {
-    D3D12_RESOURCE_BARRIER b[8]{};
+    D3D12_RESOURCE_BARRIER b[12]{};
     UINT n = 0;
     void Tex(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
     {
@@ -3075,6 +3075,8 @@ struct BarrierBatch
         }
         if (t.state == to)
             return;
+        if (n == std::size(b))
+            Flush(list);
         NoteBarrierAt(line);
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
@@ -3090,6 +3092,8 @@ struct BarrierBatch
         }
         if (!t.ab || t.abState == to)
             return;
+        if (n == std::size(b))
+            Flush(list);
         NoteBarrier();
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
@@ -3599,15 +3603,25 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
         D3D12_RECT r{ LONG(box->left), LONG(box->top), LONG(box->right), LONG(box->bottom) };
         l1->ResolveSubresourceRegion(c.tex.Get(), 0, box->left, box->top, t.ms.Get(), 0, &r, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
         g_cnt.worked = true, g_cnt.copies++, g_cnt.msBox++;
-        MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET } });
-        c.state = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+        MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET }, { c.tex.Get(), D3D12_RESOURCE_STATE_RESOLVE_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE } });
+        c.state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         c.w = t.w, c.h = t.h;
         return c;
+    }
+    const bool copyAb = withAb && !box;
+    if (copyAb && !c.ab)
+    {
+        c.ab = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8_UNORM);
+        c.abState = D3D12_RESOURCE_STATE_COPY_DEST;
+        c.abSrv = AllocSrv();
+        MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
     }
     {
         BarrierBatch bb;
         bb.Tex(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, __LINE__);
         bb.Tex(list, c, D3D12_RESOURCE_STATE_COPY_DEST, __LINE__);
+        if (copyAb)
+            bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE), bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
         bb.Flush(list);
     }
     if (box) // (only what the draw reads: the rest of the copy is left as it was)
@@ -3619,27 +3633,16 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
     else
         CopyWhole(list, c.tex.Get(), t.tex.Get());
     // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80)
-    if (withAb && !box)
-    {
-        if (!c.ab)
-        {
-            c.ab = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8_UNORM);
-            c.abState = D3D12_RESOURCE_STATE_COPY_DEST;
-            c.abSrv = AllocSrv();
-            MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
-        }
-        {
-            BarrierBatch bb;
-            bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
-            bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
-            bb.Flush(list);
-        }
+    if (copyAb)
         CopyWhole(list, c.ab.Get(), t.ab.Get());
-        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    {
+        BarrierBatch bb;
+        bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+        bb.Tex(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+        if (copyAb)
+            bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET), bb.Ab(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        bb.Flush(list);
     }
-    else
-        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     c.w = t.w, c.h = t.h;
     return c;
 }
@@ -6165,7 +6168,6 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             const float s = t.sx, sy = t.sy; // (this run's)
             t.writeNum = g_r.number, t.writeView = g_drawView;
-            Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
                 g_r.drawn.push_back(fbp);
             if (p0.type == kCurvePass) // (FoldCurves)
@@ -6179,8 +6181,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv);
                 else
                     was = &SelfCopy(t, list);
-                Transition(list, *was, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                {
+                    BarrierBatch bb;
+                    bb.Tex(list, *was, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+                    bb.Flush(list);
+                }
                 const UINT curves = TextureFor(*f.textures[p0.memPal], list);
                 const D3D12_CPU_DESCRIPTOR_HANDLE rt = Rtv(t.rtv);
                 list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
@@ -6233,12 +6239,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (h != g_viewHist.end() && h->second.tex)
                     fb = &h->second;
             }
-            if (dc)
-                Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             // (MSAA: a target read as a texture, of an MSAA target drawn into since: only the box its UVs cover resolved, when
             // the run's UVs are known here and stay inside the texture. GT4's light tests read spots of the scene several times a
             // picture, and a resolve of all of it each time cost Hong Kong most of its pictures. GT4_MSAA_BOXES=0: all of it)
             static const bool msBoxes = !getenv("GT4_MSAA_BOXES") || atoi(getenv("GT4_MSAA_BOXES")) != 0;
+            bool fbMsHold = false;
             if (fb && fb != &t && fb->msLive && !fb->msSynced && msBoxes && !p0.Mem() && p0.type != native::kPrimShape && p0.type != kCurvePass)
             {
                 const bool fst = (p0.prim >> 8) & 1;
@@ -6271,13 +6276,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (box.right > box.left && box.bottom > box.top)
                     {
                         MsResolveBox(list, *fb, box);
-                        g_msHold = true;
+                        fbMsHold = true;
                     }
                 }
             }
-            if (fb)
-                Transition(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            g_msHold = false;
             // an 8-bit texture read through GS addressing (hal::GsPrim::Mem): t0 the indices (a target, or
             // the raw indices), t1 the CLUT (a target, or its colours)
             const bool mem = textured && p0.Mem();
@@ -6297,18 +6299,6 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // 1.0 at most). GT4's light flares copy and reduce each lamp's test patch, alpha 0xFF where it
             // passed, and use the result as As in Cs As >> 7.
             Target* fbAb = fb && !mi && fb->ab && ((p0.tex0 >> 20) & 0x3F) == 0 ? fb : nullptr; // (PSMCT32 reads: 16 and 24 bit alpha comes from TEXA)
-            {
-                BarrierBatch bb;
-                if (mi && !idxAlpha)
-                    bb.Tex(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
-                if (mi)
-                    bb.Ab(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                if (mc)
-                    bb.Tex(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__), bb.Ab(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                if (fbAb)
-                    bb.Ab(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                bb.Flush(list);
-            }
             UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
                      : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
             const unsigned texLeast = g_texAlphaMin; // (p0.tex's, TextureFor's last)
@@ -6585,6 +6575,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             bool msNow = msN > 1 && t.msOk && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
             Target* other = nullptr; // (OtherOf: the target as it was)
             UINT alphaSrv = 0;       // (SelfCopyAlpha)
+            // RT1: the target's alpha bytes when the draw writes alpha, else a sink
+            const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
+            bool alphaDirect = false;
             if ((used > first || drawShapes) && dcBox)
             {
                 float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -6629,13 +6622,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     MsSync(list, t); // (no box: all of it)
                 g_msHold = msNow;
                 if (lighter && date && !shaderBlend)
-                    alphaSrv = SelfCopyAlpha(t, list, box);
-                else
                 {
-                    if (!other)
-                        dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
-                    Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    // When the draw writes no alpha bytes (RT1 is abSinkRtv), t.ab is not written and can be read directly.
+                    if (!writesAlpha && !msNow && !t.msLive)
+                        alphaSrv = t.abSrv, alphaDirect = true;
+                    else
+                        alphaSrv = SelfCopyAlpha(t, list, box);
                 }
+                else if (!other)
+                    dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
                 g_msHold = false;
             }
             // A Z buffer read as a texture of its own Z format (PSMZ32/24/16/16S) into a frame buffer of
@@ -6650,10 +6645,6 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                !shapes && Find(g_r.depths, g_r.depthAt, uint32_t(p0.fbTex) / 32, false) != nullptr;
             if (used > first || drawShapes)
             {
-                // RT1: the target's alpha bytes when the draw writes alpha, else a sink
-                const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
-                if (writesAlpha)
-                    AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 g_makeGrid = { t.sx, t.sy };
                 Depth& zb = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
                 g_makeGrid = {};
@@ -6695,14 +6686,42 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         MsSeed(list, t);
                     if (!readsItself)
                         t.msSynced = false; // (drawn into below)
-                    else
-                        Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE); // (read below: what it holds is up to date)
                 }
                 else
                 {
                     MsResolve(list, t); // (drawn into as it is)
                     if (usesZ && zFits)
                         MsDepthResolve(list, zb);
+                }
+                {
+                    BarrierBatch bb;
+                    if (!msNow && !readsItself)
+                        bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+                    if (writesAlpha && !msNow)
+                        bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    else if (alphaDirect)
+                        bb.Ab(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (dc)
+                        bb.Tex(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    if (fb)
+                    {
+                        g_msHold = fbMsHold;
+                        bb.Tex(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                        g_msHold = false;
+                    }
+                    if (mi && !idxAlpha)
+                        bb.Tex(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    if (mi && (!writesAlpha || mi != &t))
+                        bb.Ab(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (mc)
+                        bb.Tex(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__), bb.Ab(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (fbAb)
+                    {
+                        g_msHold = fbMsHold;
+                        bb.Ab(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                        g_msHold = false;
+                    }
+                    bb.Flush(list);
                 }
                 const D3D12_RESOURCE_DESC msd = msNow ? t.ms->GetDesc() : D3D12_RESOURCE_DESC{};
                 const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) },
