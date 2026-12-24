@@ -211,6 +211,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "fullscreen") s.fullscreen = ParseBool(value);
         else if (key == "vsync") s.vsync = ParseBool(value);
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
+        else if (key == "menu_fps") s.menuFps = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 4u) * 60;
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "settings_version" || key == "profile") {} // already applied
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;

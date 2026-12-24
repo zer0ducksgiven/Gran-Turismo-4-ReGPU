@@ -16,9 +16,8 @@ int gt4_ai_line(const char *car, int line);       /* GT4 wants it on another lin
 int gt4_ai_ground(const char *pilot, int node, int kind, float *grip); /* the surface at a piece of its line in the race's weather */
 /* two cars have touched: where the first was pushed, and their speeds before */
 void gt4_ai_contact(char *a, char *b, float nx, float ny, float ax, float ay, float bx, float by, float amount);
-int gt4_ai_blameless(const char *car);
-/* ... and within the last two seconds of being run into: what the car then hits, or where it ends up, is not its driver's fault either */
-int gt4_ai_shoved(const char *car);            /* the contact just now was the other car's fault */
+int gt4_ai_blameless(const char *car);            /* the contact just now was the other car's fault */
+int gt4_ai_shoved(const char *car);               /* it was run into within the last two seconds: what it hits then, or where it ends up, isn't its driver's fault */
 int gt4_ai_replay_load(int kept);                 /* what a replay keeps of it (func_0034DB30.cpp), 0: GT4's own drivers */
 int gt4_ai_replay_save(void);
 int gt4_ai_state(int what);                       /* the automation's */
@@ -26,6 +25,8 @@ int gt4_ai_contact_state(int i, int what);
 int gt4_ai_line_state(int i, int what);
 /* the host's: the setting for this race (its label): 0 GT4's own, else ours at that strength in percent; the road beside the line */
 int gt4_ai_drivers(const char *label);
+void gt4_ai_driving(const void *car);             /* the car whose driver this thread is thinking for (they think on several), 0 none */
+const char *gt4_ai_driving_now(void);
 struct AiStation;
 void gt4_ai_road(const void *runway, struct AiStation *at, int count);
 #ifdef __cplusplus

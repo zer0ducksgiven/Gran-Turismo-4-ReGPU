@@ -28,6 +28,11 @@ extern "C" int GT4_GAME_ABI gt4_ai_drivers(const char* label)
     return std::clamp(strength, 80, 110);
 }
 
+// The car whose driver this thread is thinking for: the cars are driven on several (car_pool.cpp)
+static thread_local const void* t_driving = nullptr;
+extern "C" void GT4_GAME_ABI gt4_ai_driving(const void* car) { t_driving = car; }
+extern "C" const void* GT4_GAME_ABI gt4_ai_driving_now() { return t_driving; }
+
 extern "C" void GT4_GAME_ABI gt4_ai_road(const void* runway, AiStation* at, int count)
 {
     hal::rygar::RoadMesh m;

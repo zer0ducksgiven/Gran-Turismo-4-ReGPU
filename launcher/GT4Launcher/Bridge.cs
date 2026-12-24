@@ -439,6 +439,7 @@ public sealed class Bridge
                 aspects = Options.Aspects.Select(x => new { value = x.Value, name = x.Name }),
                 fps = Options.Fps,
                 physicsHz = Options.PhysicsHz,
+                menuFps = Options.MenuFps,
                 gridCars = Options.GridCars,
                 lapMultipliers = Options.LapMultipliers,
                 aiDrivers = Options.AiDrivers.Select(x => new { value = x.Value, name = x.Name }),

@@ -26,7 +26,7 @@ struct SettingsProfile
         if (name == "original" || name == "original_hd")
         {
             s.profile = name == "original" ? Profile::Original : Profile::OriginalHD;
-            s.physicsHz = 60;
+            s.physicsHz = s.menuFps = 60;
             s.aspect = AspectMode::Classic;
             s.carDetail = 0;
             s.sharpHud = s.ultrawide = s.texturePacks = s.clarity = false;

@@ -84,6 +84,7 @@ public sealed class GameSettings
     public bool Fullscreen { get; set; }
     public bool Vsync { get; set; } = true;
     public int MaxFps { get; set; }
+    public int MenuFps { get; set; } = 180;
     public bool FrameInterpolation { get; set; }
     /// <summary>Race physics steps a second: 60 (the PS2's) or a multiple up to 960 (physics_hz, src/host/settings.h).</summary>
     public int PhysicsHz { get; set; } = 360;
@@ -249,7 +250,7 @@ public sealed class GameSettings
         "original" or "original_hd" => new()
         {
             Profile = name, NativeLines = name == "original_hd", RenderScale = name == "original" ? 1 : 0,
-            PhysicsHz = 60, Aspect = "4:3", CarDetail = "original",
+            PhysicsHz = 60, MenuFps = 60, Aspect = "4:3", CarDetail = "original",
             SharpUi = false, Ultrawide = false, TexturePacks = false, Clarity = false, Deflicker = true,
             ClearSound = false, TriggerEffects = false, LookCamera = false, ShowroomRotate = false, ChaseCamera = false
         },
@@ -263,7 +264,7 @@ public sealed class GameSettings
         var s = ForProfile(name);
         return new
         {
-            s.Profile, s.PhysicsHz, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
+            s.Profile, s.PhysicsHz, s.MenuFps, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
             s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
             s.Tonemap, s.Hdr, s.SsLighting, s.PaintCoat, s.RtShadows, s.SharpUi, s.UiUpscale,
             s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
@@ -329,6 +330,7 @@ public sealed class GameSettings
                 case "fullscreen": s.Fullscreen = Bool(v); break;
                 case "vsync": s.Vsync = Bool(v); break;
                 case "max_fps": s.MaxFps = int.TryParse(v, out var f) ? Math.Max(0, f) : 0; break;
+                case "menu_fps": s.MenuFps = Options.MenuFpsOf(v); break;
                 case "frame_interpolation": s.FrameInterpolation = Bool(v); break;
                 case "physics_hz": s.PhysicsHz = Options.PhysicsHzOf(v); break;
                 case "aspect": s.Aspect = v is "16:9" or "4:3" ? v : "native"; break;
@@ -464,6 +466,7 @@ public sealed class GameSettings
             ("fullscreen", B(Fullscreen)),
             ("vsync", B(Vsync)),
             ("max_fps", Math.Clamp(MaxFps, 0, 1000).ToString(CultureInfo.InvariantCulture)),
+            ("menu_fps", Options.MenuFpsOf(MenuFps.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("frame_interpolation", B(FrameInterpolation)),
             ("physics_hz", Options.PhysicsHzOf(PhysicsHz.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
@@ -676,6 +679,7 @@ public static partial class Options
     }
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
+    public static readonly int[] MenuFps = [60, 120, 180, 240];
     /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
     public const int GridCarsMax = 64;
     public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
@@ -719,6 +723,9 @@ public static partial class Options
     /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
     public static int PhysicsHzOf(string v) =>
         int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;
+    /// <summary>As the game reads menu_fps: the nearest of 60, 120, 180 and 240 (nothing it can read: 60).</summary>
+    public static int MenuFpsOf(string v) =>
+        int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fps) ? Math.Clamp((Math.Clamp(fps, 0, 1000) + 30) / 60, 1, 4) * 60 : 60;
     public static readonly (string Value, string Name)[] Aspects =
         [("native", "Fill the screen (widescreen)"), ("16:9", "16:9"), ("4:3", "4:3 (as on the PS2)")];
     // render_scale: native (0), the window's own resolution, or the PS2's 640x448 picture times this, per axis.

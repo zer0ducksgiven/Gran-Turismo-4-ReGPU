@@ -417,6 +417,7 @@ void gt4_ai_after(char *car)
     const int me = index_of(car);
     const float dt = F(b, 0x448);
     float throttle, brake, v, slide;
+    gt4_ai_driving(0);
     if (me >= AI_CARS || !gt4_ai_on(P(car, 4)) || !g.drives[me] || U8(pilot, 0x1B) != 0 || U8(b, 0x4BC))
         return; /* (+0x1B: GT4's driver turns the car round or backs it off a wall) */
     numbers = func_00463BB8(pilot);
@@ -448,25 +449,25 @@ void gt4_ai_after(char *car)
 }
 
 /* What GT4's driver aims at, relative to its car: the same point, beside the line */
-static const char *g_driving;
 void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
 {
     const int me = index_of(car);
     float heading;
-    g_driving = 0;
+    gt4_ai_driving(0);
     if (line != LINE || me >= AI_CARS || !gt4_ai_on(P(car, 4)) || !g.drives[me])
         return;
-    g_driving = car;
+    gt4_ai_driving(car);
     heading = g_at[ai_station(&g.line, F(car, BODY + 0x4A4) + distance)].heading;
     *x += g.mind[me].offset * func_0057D1F0(heading);
     *y += g.mind[me].offset * func_0057D2B8(heading);
 }
 void gt4_ai_point(int line, float distance, float heading, float *x, float *y)
 {
-    if (line != LINE || !g_driving || F(g_driving, BODY + 0x4A4) != distance)
+    const char *car = line == LINE ? gt4_ai_driving_now() : 0;
+    if (!car || F(car, BODY + 0x4A4) != distance)
         return;
-    *x += g.mind[index_of(g_driving)].offset * func_0057D1F0(heading);
-    *y += g.mind[index_of(g_driving)].offset * func_0057D2B8(heading);
+    *x += g.mind[index_of(car)].offset * func_0057D1F0(heading);
+    *y += g.mind[index_of(car)].offset * func_0057D2B8(heading);
 }
 int gt4_ai_line(const char *car, int line)
 {

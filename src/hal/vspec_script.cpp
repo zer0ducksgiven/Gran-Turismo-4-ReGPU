@@ -3,10 +3,12 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <iterator>
 #include <map>
 #include <set>
@@ -90,6 +92,9 @@ bool CheatCodes(std::string& d)
             end = i;
         }
     if (!end || !InsertText(now, "craft", "craft_index", end, { { "event", 1 } }, "if (event.keysym != 65379) { return 1; }"))
+        return false;
+    // a button held a quarter of a second comes again and again: only its first press is the code's (the rest began it anew)
+    if (!InsertText(now, "craft", "craft_index", 0, { { "event", 1 } }, "if (craft_index > 0) { if (event.repeat) { return 1; } }"))
         return false;
     // the event code's gold went to the event's result, which only a championship shows: a single race shows its spot_result
     if (!Find(now, "doCraft", "putRunRaceEvent", f))
@@ -624,6 +629,34 @@ struct UsedPoolCar
     std::string label;
     int price;
 };
+using UsedLabels = std::array<std::vector<std::string>, 3>;
+void AddLabel(UsedLabels& labels, int lot, const std::string& label)
+{
+    if (std::find(labels[lot].begin(), labels[lot].end(), label) == labels[lot].end())
+        labels[lot].push_back(label);
+}
+// the cars GT4's hundred lists have, a lot each. Read once, by a thread of its own from when GT Mode's script
+// loads: the lists are a hundred files, and the game stood still for them as the first lot opened.
+const std::shared_future<UsedLabels>& UsedDiscLabels()
+{
+    static const std::shared_future<UsedLabels> made = std::async(std::launch::async, [] {
+        UsedLabels labels;
+        for (int w = 0; w < 100; w++)
+        {
+            char path[32];
+            snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
+            const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
+            const std::string d(b.begin(), b.end());
+            std::vector<size_t> cars[3], colours[3];
+            if (!d.empty() && UsedLists(d, cars, colours))
+                for (int l = 0; l < 3; l++)
+                    for (const size_t at : cars[l])
+                        AddLabel(labels, l, UsedString(d, at));
+        }
+        return labels;
+    }).share();
+    return made;
+}
 const std::vector<UsedPoolCar>& UsedPool(int lot)
 {
     static std::vector<UsedPoolCar> pools[3];
@@ -631,23 +664,8 @@ const std::vector<UsedPoolCar>& UsedPool(int lot)
     if (made)
         return pools[lot];
     made = true;
-    std::vector<std::string> labels[3];
-    const auto add = [&](int l, const std::string& label) {
-        if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
-            labels[l].push_back(label);
-    };
-    for (int w = 0; w < 100; w++)
-    {
-        char path[32];
-        snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
-        const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
-        const std::string d(b.begin(), b.end());
-        std::vector<size_t> cars[3], colours[3];
-        if (!d.empty() && UsedLists(d, cars, colours))
-            for (int l = 0; l < 3; l++)
-                for (const size_t at : cars[l])
-                    add(l, UsedString(d, at));
-    }
+    UsedLabels labels = UsedDiscLabels().get();
+    const auto add = [&](int l, const std::string& label) { AddLabel(labels, l, label); };
     if (hal::VspecFeature("used_cars"))
     {
         for (const UsedCar& c : kUsed80s)
@@ -2374,6 +2392,7 @@ bool QuickMenu(std::string& d)
         // gives 0 whether it is the code's next or not), and a Select that is shuts the menu, the code going on in the page
         FunctionText("onKeyPress", { "context", "event" }, R"(
             if (vspecCodeOn == 1) {
+                if (craft_index > 0) { if (event.repeat) { return 2; } }
                 vspecNext = 0;
                 if (craft_index > 0) {
                     if (event.keysym == vspecCodeList[craft_index]) { vspecNext = 1; }
@@ -2388,7 +2407,10 @@ bool QuickMenu(std::string& d)
                     return 2;
                 }
             }
-            if (event.keysym == 65379) { return onCancel(context); }
+            if (event.keysym == 65379) {
+                if (event.repeat) { return 2; }
+                return onCancel(context);
+            }
             return 0;
         )"),
         FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
@@ -2493,6 +2515,7 @@ bool QuickMenu(std::string& d)
     // pointer goes to the race chosen: shutting the menu chooses the one under it
     if (!InsertText(now, "craft", "craft_index", 0, { { "context", 0 }, { "event", 1 }, { "command_list", 2 }, { "func", 3 } }, R"(
             if (event.keysym == 65379) {
+                if (event.repeat) { return 1; }
                 if (vspecCodeOn == 0) {
                     vspecOpen = 0;
                     if (craft_index == 0) { vspecOpen = 1; }
@@ -5546,6 +5569,8 @@ bool hal::VspecFile(const char* path, std::string& text)
         return false;
     bool changed = false;
     text.clear();
+    if (VspecOn() && path && strstr(path, "projects/gtmode/") && VspecFeature("random_lots"))
+        UsedDiscLabels(); // (started)
     if (VspecOn())
         changed = Apply(path, text, kPatches, "vspec", "ztune", [](const Patch& p) {
             return *p.feature && !VspecFeature(p.feature) ? std::string(p.feature) + " is off" : SkipPatch(p.what) ? "GT4_VSPEC_SKIP" : ""; // (tests: names

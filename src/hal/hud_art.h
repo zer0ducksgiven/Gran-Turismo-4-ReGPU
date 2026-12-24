@@ -29,6 +29,9 @@ constexpr uint32_t kHudLaneLong = 40; // (HudArt's `live`)
 // no colours but where to find them in this other, small one: its red is how much of the colour (the rest is black), its green
 // the column (1.0: kHudLaneLong), its blue the row (in steps of 32 / 255). For one thread (the renderer's).
 const GsTexture* HudArt(const GsTexture& tx, uint64_t clamp, float& room, int& some, const GsTexture*& live);
+// A picture of HudArt's that a thread reads: kept until it is let go (any thread)
+void HudArtHold(const GsTexture* art);
+void HudArtFree(const GsTexture* art);
 // Whether the part of that lettering between these corners, in texels, is a character that is redrawn.
 bool HudArtHas(int some, float u0, float v0, float u1, float v1);
 // One character by itself (the race gauges', dial_art.h), as coverage, kHudArtScale times its w x h texels: a race numeral
