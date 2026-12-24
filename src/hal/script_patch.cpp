@@ -33,18 +33,20 @@ struct Reader
         at += bytes;
         return v;
     }
-    std::string String()
+    // (looked at where it is: every change reads the whole script, and with a copy of each name some 250 of them
+    // held the game up for 290 ms as GT Mode opened)
+    std::string_view String()
     {
         const uint32_t n = Number(2);
         if (!ok || at + n > d.size())
-            return ok = false, std::string();
+            return ok = false, std::string_view();
         at += n;
-        return d.substr(at - n, n);
+        return std::string_view(d).substr(at - n, n);
     }
 };
 
 // the code at r; the functions (and methods) called want go to found
-void Code(Reader& r, const std::string& self, const std::string& want, std::vector<Function>& found, int depth = 0)
+void Code(Reader& r, std::string_view self, std::string_view want, std::vector<Function>& found, int depth = 0)
 {
     r.String();
     for (uint32_t n = r.Number(4); r.ok && n; n--)
@@ -65,7 +67,7 @@ void Code(Reader& r, const std::string& self, const std::string& want, std::vect
         }
         if (mine)
             f.list.push_back({ uint8_t(op), r.at });
-        std::string name;
+        std::string_view name;
         for (const char* k = kOperands[op]; *k && r.ok; k++)
             switch (*k)
             {
@@ -101,7 +103,8 @@ bool Find(const std::string& d, const char* name, const char* known, Function& f
     {
         const size_t bar = rest.find('|');
         const std::string k = Text(std::string(rest.substr(0, bar)));
-        std::erase_if(all, [&](const Function& a) { return d.find(k, a.body) >= a.end; });
+        // (it starts in the function: no need to look past that)
+        std::erase_if(all, [&](const Function& a) { return std::string_view(d).substr(0, a.end + k.size() - 1).find(k, a.body) == std::string_view::npos; });
         if (bar == std::string_view::npos)
             break;
         rest.remove_prefix(bar + 1);
@@ -433,11 +436,12 @@ struct Compiler
         }
         else
         {
+            const bool global = Is("global"); // global a = b; gives the project's own variable a value
             const char* from = at;
             Space();
             const std::string name = Word_(); // a bare name that gets a value is the function's own from here on
             Space();
-            if (*at == '=' && at[1] != '=')
+            if (!global && *at == '=' && at[1] != '=')
                 own.push_back(name);
             at = from;
             Expression();

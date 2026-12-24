@@ -4,7 +4,7 @@
 int main()
 {
     const auto enhanced = [](const Settings& v) {
-        assert(v.profile == Profile::Enhanced && v.physicsHz == 360 && !v.frameInterpolation);
+        assert(v.profile == Profile::Enhanced && v.physicsHz == 360 && v.menuFps == 180 && !v.frameInterpolation);
         assert(v.renderScale == 0 && v.nativeLines && v.aspect == AspectMode::Native);
         assert(v.sharpHud && v.ultrawide && v.clarity && !v.deflicker && v.texturePacks && v.carDetail == 1);
         assert(v.triggerEffects && v.lookCamera && v.showroomRotate && v.chase.inCycle && v.clearSound);
@@ -38,7 +38,7 @@ int main()
     p.Note("profile", "original");
     s = p.Defaults();
     p.Migrate(s);
-    assert(s.renderScale == 1 && !s.nativeLines && s.physicsHz == 60);
+    assert(s.renderScale == 1 && !s.nativeLines && s.physicsHz == 60 && s.menuFps == 60);
     p.Note("profile", "enhanced");
     assert(p.Defaults().physicsHz == 360);
     p.Note("profile", "original_hd");

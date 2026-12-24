@@ -362,6 +362,7 @@ static void look_view(char *cam, f32 t) {
    window's shape (GT4's widescreen option, D_006184F0, says what shape the game drew it for) */
 extern "C" void gt4_wide_projection(f32 *p, s32 gameWide);
 extern "C" void gt4_wide_squeeze(f32 *v);
+extern "C" void gt4_wide_mark(void);
 extern int D_006184F0;
 /* port: triple screen (src/hal/triple.h): the frame loop runs this once a screen (gt4port_view 0
    left, 1 centre, 2 right), each pass's projection mapped to its screen's (in place of the
@@ -435,6 +436,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     { f32 vm[16]; func_004A7550(vm); gt4_sun_view(gt4port_view, vm, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800) && !gt4_rygar_weather_sunless());
       gt4_rygar_scene_begin(self, gt4port_view, vm, t);
       gt4_coop_names_view(proj, vm, look_car(cam), t); }
+    gt4_wide_mark();
     func_00397CE0(scene);
     if (I(self, 0xE340)) {
         func_00396B80(course, P(course, 0x54), -1, one, 1000.0f);

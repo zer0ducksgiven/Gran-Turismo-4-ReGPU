@@ -54,6 +54,7 @@ function triFigures(L) {
 
 let triLinked = null // "Same angle both sides" (kept on the page only)
 
+const cantPlay = (c) => !c.exe ? "gt4pc.exe is missing from this install. If your antivirus took it away, allow it there." : c.running ? "The game is running already." : !c.disc && "Choose your Gran Turismo 4 disc image first, under Options, Disc."
 function tripleRender() {
   if (!state || !state.settings) return
   const set = state.settings, o = state.options
@@ -75,21 +76,20 @@ function tripleRender() {
   for (const e of document.querySelectorAll(".tri-simple")) e.hidden = physical
   for (const b of $("tri-mode").children) b.classList.toggle("on", b.dataset.mode === (physical ? "physical" : "auto"))
   for (const b of $("tri-angle-mode").children) b.classList.toggle("on", (b.dataset.amode === "manual") === manual)
-  for (const e of document.querySelectorAll(".tri-angle")) e.classList.toggle("off", !manual || !physical)
-  for (const id of ["tri-left", "tri-left-r", "tri-right", "tri-right-r", "tri-link"]) $(id).disabled = !manual || !physical
+  const simple = !physical && "Simple uses none of your screens' measurements. Set Field of view to From these screens first."
+  for (const id of ["tri-left", "tri-left-r", "tri-right", "tri-right-r", "tri-link"]) block($(id), simple || !manual && "The angles are worked out so that the screens face you. Set Side screen angles to Manual to choose them.")
   // Simple uses none of the screens' measurements: they're greyed out (they only count in From these screens)
   for (const id of ["tri-diag", "tri-bezel", "tri-gap", "tri-dist"]) {
-    $(id).disabled = $(id + "-r").disabled = !physical
-    $(id).closest(".field").classList.toggle("off", !physical)
+    block($(id), simple); block($(id + "-r"), simple)
   }
   put("tripleCarSize", set.tripleCarSize)
   $("tripleCarSize-v").textContent = set.tripleCarSize ? Math.round(set.tripleCarSize) + "%" : "Off"
   $("tri-angle-mode").classList.toggle("off", !physical)
-  for (const b of $("tri-angle-mode").children) b.disabled = !physical
+  for (const b of $("tri-angle-mode").children) block(b, simple)
   $("tri-simple-note").hidden = physical
   $("tri-rec").textContent = `facing you: ${(L.facing / TRI_D2R).toFixed(1)}°`
   if (document.activeElement !== $("tripleFov")) fill($("tripleFov"), o.tripleFov, set.tripleFov)
-  // The run's window: the Triple screens tab's own ("same" = the Graphics tab's), the three screens together.
+  // The run's window: the Triple screens page's own ("same" = Graphics'), the three screens together.
   const listed = o.tripleResolutions.map((r) => ({ value: r, name: res(r) }))
   if (set.tripleResolution !== "same" && !o.tripleResolutions.includes(set.tripleResolution)) listed.push({ value: set.tripleResolution, name: res(set.tripleResolution) })
   if (document.activeElement !== $("tri-res-pick")) fill($("tri-res-pick"), [{ value: "same", name: `Same as Graphics (${res(set.resolution)})` }, ...listed], set.tripleResolution)
@@ -105,7 +105,7 @@ function tripleRender() {
     kv("Window", `${rw}×${rh}${own ? "" : " (Graphics)"}: ${each}×${Math.min(rh, Math.round(each * 9 / 16))} per screen`)
     if (Math.abs(rw / rh - 48 / 9) > 0.05) kv("Note", "not 3 × 16:9: pick three screens side by side (e.g. 7680×1440) under Play on triple screens")
   }
-  if (set.aspect !== "native") kv("Note", `the aspect ratio is ${set.aspect} on the Graphics tab: set it to Fill the screen, or races show one ${set.aspect} picture with bars`)
+  if (set.aspect !== "native") kv("Note", `the aspect ratio is ${set.aspect} under Graphics, Picture: set it to Fill the screen, or races show one ${set.aspect} picture with bars`)
   const ppd = rw ? (Math.floor(rw / 3) / F.hfovCentre).toFixed(0) : "–"
   // Figures.
   const figs = $("tri-figs")
@@ -123,7 +123,8 @@ function tripleRender() {
   warn.hidden = !F.behind || !physical
   warn.textContent = "A side screen is turned so far that part of it is behind your eyes: turn it in less, or sit further back."
   const c = state.checks
-  $("tri-launch").disabled = !c.exe || !c.disc || c.running
+  $("tri-launch").disabled = false
+  block($("tri-launch"), cantPlay(c))
   $("tri-launch").textContent = c.running ? "Running" : "Play on triple screens"
   triDraw(L)
   vrRender()
@@ -211,7 +212,8 @@ function vrRender() {
     $(k + "-v").textContent = fmt(set[k])
   }
   $("vr-missing").hidden = !!c.openxr
-  $("vr-launch").disabled = !c.exe || !c.disc || c.running || !c.openxr
+  $("vr-launch").disabled = false
+  block($("vr-launch"), cantPlay(c) || !c.openxr && "openxr_loader.dll is missing from this install: put it beside gt4pc.exe.")
   $("vr-launch").textContent = c.running ? "Running" : "Play in VR"
 }
 $("vrMode").onchange = (e) => change({ vrMode: e.target.value })
@@ -227,7 +229,7 @@ function triLaunch(button, statusId, mode, started) {
     status.textContent = "Starting…"
     try {
       clearTimeout(saveTimer)
-      await call("launch", { settings: state.settings, mode })
+      await call("launch", { settings: state.settings, shown: state.shown, mode })
       status.className = "status done"
       status.textContent = started
       setTimeout(refresh, 2500)

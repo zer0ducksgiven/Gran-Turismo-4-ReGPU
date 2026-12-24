@@ -37,6 +37,12 @@ bool PresenterFenceDone(uint64_t value);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();
+// GT4_PRESENTLOG=file.csv: every picture presented, menus too (tools/presentlog.py). What the next one is: kind 0 a new frame's
+// own, 1 one between two frames, 2 a frame shown again; the pictures its frame has (below 0: why it has none between, InBetweenPlan), its primitives, frames merged
+// (shows: the moment of the game's motion it shows, steady_clock ns of the VBLANK it was drawn for: tools/menumotion.py)
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged, double shows = 0);
+// the next picture presented is an uncapped race's (its number, hal::GsFrame::racePic; 0: none): when the GPU has done it, hal::RacePicShown
+void PresenterRacePic(uint64_t n);
 // Time spent waiting on a vsynced screen (for a back buffer, in Present, at a simulated refresh),
 // all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
 // paced by their due times, not by how long the screen held the last one back)
@@ -48,6 +54,9 @@ bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& 
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
 unsigned PresenterGpuPending();
+bool PresenterInFront(); // the window in use (a hidden test run's: always)
+void GpuKeepWarm();     // a menu's frame: the GPU's clocks kept up while it is in use (gpu_warm.cpp)
+void GpuWarmTouched();  // something pressed or pointed at
 bool PresenterGpuBound();
 // GT4_GPU_SECTIONS: a GPU timestamp tagged (source line << 16 | target), summed to the next one
 void PresenterGpuMark(uint32_t tag);

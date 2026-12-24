@@ -104,6 +104,9 @@ struct Settings
     // VBLANK gets a catch-up step, so race time keeps to real time.
     // Off by default: races run uncapped with physics above 60 Hz (the default), which leaves it unused.
     bool frameInterpolation = false;
+    // menu_fps = 60 | 120 | 180 | 240: menus at this many pictures a second, those between the game's own 60 made by the
+    // renderer (InBetweenPlan, src/host/gs_renderer.cpp). The screen's refresh (vsync) and max_fps still hold; 60 is GT4's own.
+    uint32_t menuFps = 180;
     // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
     // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
@@ -127,6 +130,9 @@ struct Settings
     bool crashBlur = true;
     // stick_shift: while driving, the right stick up and down changes gear, and only turns the view left and right
     bool stickShift = false;
+    // What the buttons do in a race, the same as in the save (src/hal/pad_layout.cpp). pad_layout = forza | shoulder | modern |
+    // original | custom | auto, custom with pad_buttons; wheel_buttons = original, or a list like pad_buttons'. Empty: the save's own
+    std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
@@ -145,7 +151,8 @@ struct Settings
     uint32_t startType = 0;
     // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
     bool skipMissionWait = false;
-    // driving_aids = original | tcs | off: ASM and TCS in GT Mode, whatever each car is set to
+    // driving_aids = original | tcs | off: ASM and TCS. The garage's cars are set to it once each (src/game/runtime/car_aids.c), and Arcade,
+    // licences and missions start with it
     uint32_t drivingAids = 0;
     // race_gauge = original | arc | sweep | heritage | ring: the chase view's revs, gear and speed, the game's own digital
     // readout or another gauge (src/game/runtime/dial_hud.c); GT4_RACE_GAUGE overrides it

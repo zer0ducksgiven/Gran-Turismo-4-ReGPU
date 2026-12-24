@@ -108,6 +108,15 @@ static void mark(int what, int id)
     *(unsigned **)(s + 0x1F8) = p + 12;
 }
 
+/* An ultrawide window's picture is begun: the renderer tells it from a menu's by this (UltrawideHud) */
+int gt4_wide_id(void); /* src/hal/ultrawide.cpp */
+void gt4_wide_mark(void)
+{
+    const int id = gt4_wide_id();
+    if (id)
+        mark(6, id);
+}
+
 /* Whether a car is there in the picture: GT4 draws it (RacePS2Base::isRenderCar: in the menus before and after a race the
  * cameras show none), or it is the one the camera rides in, which isn't drawn then but lights the road */
 static int shown(char *race, char *cam, char *car, float t)

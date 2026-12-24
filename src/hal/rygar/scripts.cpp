@@ -8,6 +8,7 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/modules.h"
+#include "hal/rygar/auction_page.h"
 #include "hal/rygar/circuit_page.h"
 #include "hal/rygar/dealer.h"
 #include "hal/rygar/event_page.h"
@@ -17,6 +18,7 @@
 #include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
+#include "hal/vspec.h"
 #include "host/log.h"
 
 // the game's side (src/game/runtime/rygar_qualify.c)
@@ -148,6 +150,8 @@ constexpr Patch kPatches[] = {
     { "projects/quick-championship/quick-championship.adc", "The weather before a round", ChampForecast, "weather" },
     { "projects/gtmode/gtmode.mproject", "The used car dealer, its page", hal::rygar::DealerLayout, "dealer" },
     { "projects/gtmode/gtmode.adc", "The used car dealer", hal::rygar::DealerScript, "dealer" },
+    { "projects/gtmode/gtmode.mproject", "The Auction's cars on the dealer's cards", hal::rygar::AuctionCards, "dealer" },
+    { "projects/gtmode/gtmode.adc", "The Auction on the dealer's cards", hal::rygar::AuctionScript, "dealer" },
     { "projects/gtmode/gtmode.mproject", "Buy Used on an event's page, its button", hal::rygar::BuyUsedLayout, "dealer" },
     { "projects/gtmode/gtmode.adc", "Buy Used on an event's page", hal::rygar::BuyUsedScript, "dealer" },
     { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
@@ -162,7 +166,12 @@ constexpr Patch kPatches[] = {
 
 bool hal::rygar::MenuFile(const char* path, std::string& text)
 {
-    return ModuleOn(kId) && Apply(path, text, kPatches, "rygar", kId, [](const Patch& p) { return *p.feature && !ModuleFeatureOn(kId, p.feature) ? std::string(p.feature) + " is off" : std::string(); });
+    return ModuleOn(kId) && Apply(path, text, kPatches, "rygar", kId, [](const Patch& p) -> std::string {
+        if (*p.feature && !ModuleFeatureOn(kId, p.feature))
+            return std::string(p.feature) + " is off";
+        const bool auction = p.apply == hal::rygar::AuctionCards || p.apply == hal::rygar::AuctionScript; // (Z-tune's page: on this file already)
+        return auction && !(VspecOn() && VspecFeature("auction")) ? "there is no Auction" : "";
+    });
 }
 std::vector<std::string> hal::rygar::MenuFiles()
 {
@@ -182,6 +191,8 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
     static const char* const kPlace[] = { "st", "nd", "rd" };
     if (what && !strncmp(what, "dealer|", 7))
         return hal::GameString(hal::rygar::DealerText(what + 7).c_str());
+    if (what && !strncmp(what, "auction|", 8))
+        return hal::GameString(hal::rygar::AuctionPageText(what + 8).c_str());
     if (what && !strncmp(what, "circuit|", 8))
         return hal::GameString(hal::rygar::CircuitText(what + 8).c_str());
     if (what && !strncmp(what, "tip|", 4))

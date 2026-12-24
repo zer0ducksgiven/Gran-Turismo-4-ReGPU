@@ -26,6 +26,7 @@
 #include "hal/memory.h"
 #include "hal/spu2.h"
 #include "chase_camera.h"
+#include "pad_layout.h"
 #include "pause_menu.h"
 #include "triple.h"
 #include "host/automation.h"
@@ -429,26 +430,12 @@ uint16_t BootRaceButtons()
 //   pointer the mouse moves it and left click is its own click), Esc/Backspace/right click go back
 //   (Triangle: GT4's menus take Circle as a second confirm), X Circle, F Square, Q/E L1/R1, 1/2
 //   L2/R2, P/Pause/middle click Start, Tab Select; the wheel steps through lists.
-// - Driving (a race running, not paused): W/Up accelerate (Cross), S/Down brake (Square), A/D and
-//   Left/Right steer (the left stick, full lock), Space handbrake (Circle), E/Shift shift up (R2),
-//   Q/Ctrl shift down (L2), R reverse (Triangle), C look back (L1), V/Tab change view (Select),
-//   Esc/P/Pause pause (Start). The buttons named are GT4's first ones (DrivingBit).
+// - Driving (a race running, not paused): W/Up accelerate, S/Down brake, A/D and Left/Right steer (the
+//   left stick, full lock), Space handbrake, E/Shift shift up, Q/Ctrl shift down, R reverse, C look back,
+//   V/Tab change view, Esc/P/Pause pause: each presses the controller button that has that function in the
+//   player's layout (pad_layout.cpp), or gives the function itself where no button has it.
 // The mouse comes from the window's own messages (Windows scrolls the window under the cursor even
 // when it is not focused).
-// A driving key presses the button that has its function in GT4's controller set-up, which may not be the
-// one GT4 first gives it (Z-tune's modern controller layout, or the player's own): g_functionButton, told by
-// func_0043CF90's override each step. A function on no button keeps GT4's first one.
-struct FunctionButton { int id; int bit; }; // GT4's function, its first button
-constexpr FunctionButton kFunctionButtons[] = { { 2, 8 }, { 3, 9 }, { 10, 10 }, { 7, 12 }, { 6, 13 }, { 4, 14 }, { 5, 15 } };
-std::atomic<uint32_t> g_functionButton{ 0 }; // 4 bits each, as kFunctionButtons; 0 = not told yet
-int DrivingBit(int bit)
-{
-    const uint32_t now = g_functionButton;
-    for (size_t k = 0; now && k < std::size(kFunctionButtons); k++)
-        if (kFunctionButtons[k].bit == bit)
-            return int(now >> (k * 4) & 15);
-    return bit;
-}
 struct Key { int vk; int bit; }; // bit 16: steer left, 17: steer right
 const Key kMenuKeys[] = {
     { VK_TAB, 0 }, { 'P', 3 }, { VK_PAUSE, 3 },
@@ -456,12 +443,17 @@ const Key kMenuKeys[] = {
     { '1', 8 }, { '2', 9 }, { 'Q', 10 }, { 'E', 11 }, { VK_ESCAPE, 12 }, { VK_BACK, 12 },
     { 'X', 13 }, { VK_SPACE, 14 }, { VK_RETURN, 14 }, { 'F', 15 },
 };
-const Key kDrivingKeys[] = {
-    { 'V', 0 }, { VK_TAB, 0 }, { VK_ESCAPE, 3 }, { 'P', 3 }, { VK_PAUSE, 3 },
-    { 'Q', 8 }, { VK_CONTROL, 8 }, { 'E', 9 }, { VK_SHIFT, 9 }, { 'C', 10 }, { 'R', 12 },
-    { VK_SPACE, 13 }, { 'W', 14 }, { VK_UP, 14 }, { 'S', 15 }, { VK_DOWN, 15 },
-    { 'A', 16 }, { VK_LEFT, 16 }, { 'D', 17 }, { VK_RIGHT, 17 },
+// The driving keys' functions, by GT4's numbers (pad_layout.cpp)
+enum { kSteerLeft, kSteerRight, kShiftDown, kShiftUp, kAccelerate, kBrake, kHandbrake, kReverse, kChangeView = 9, kLookBack, kPause = 17 };
+struct DrivingKey { int vk; int function; };
+const DrivingKey kDrivingKeys[] = {
+    { 'V', kChangeView }, { VK_TAB, kChangeView }, { VK_ESCAPE, kPause }, { 'P', kPause }, { VK_PAUSE, kPause },
+    { 'Q', kShiftDown }, { VK_CONTROL, kShiftDown }, { 'E', kShiftUp }, { VK_SHIFT, kShiftUp }, { 'C', kLookBack }, { 'R', kReverse },
+    { VK_SPACE, kHandbrake }, { 'W', kAccelerate }, { VK_UP, kAccelerate }, { 'S', kBrake }, { VK_DOWN, kBrake },
+    { 'A', kSteerLeft }, { VK_LEFT, kSteerLeft }, { 'D', kSteerRight }, { VK_RIGHT, kSteerRight },
 };
+std::atomic<uint32_t> g_keyFunctions{ 0 }; // the pressed ones no button has, a bit each
+extern "C" uint32_t GT4_GAME_ABI gt4_key_functions(void) { return g_keyFunctions.load(std::memory_order_relaxed); }
 
 // Whether one of this process's windows has focus (the keyboard counts only then, and the controller too with
 // gt4.ini's controller_background off)
@@ -478,17 +470,32 @@ uint16_t KeyboardButtons(int& steer)
     ScriptedMouse();
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     const bool driving = Driving();
-    const Key* map = driving ? kDrivingKeys : kMenuKeys;
-    const size_t count = driving ? std::size(kDrivingKeys) : std::size(kMenuKeys);
-    uint32_t keys = 0;
+    uint32_t keys = 0, functions = 0;
     const bool focused = Focused();
     const bool typing = CoopTyping(); // (letters go to the co-op lobby's keyboard)
-    for (size_t k = 0; k < count; k++)
-        if (typing && ((map[k].vk >= '0' && map[k].vk <= 'Z') || map[k].vk == VK_SPACE || map[k].vk == VK_BACK || (map[k].vk == VK_RETURN && CoopTypedLast())))
-            continue;
-        else
-        if ((focused && (GetAsyncKeyState(map[k].vk) & 0x8000)) || ScriptedKey(map[k].vk))
-            keys |= 1u << (driving ? DrivingBit(map[k].bit) : map[k].bit);
+    const auto down = [&](int vk) {
+        if (typing && ((vk >= '0' && vk <= 'Z') || vk == VK_SPACE || vk == VK_BACK || (vk == VK_RETURN && CoopTypedLast())))
+            return false;
+        return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk);
+    };
+    if (!driving)
+    {
+        for (const Key& k : kMenuKeys)
+            if (down(k.vk))
+                keys |= 1u << k.bit;
+    }
+    else
+        for (const DrivingKey& k : kDrivingKeys)
+            if (down(k.vk))
+            {
+                if (k.function <= kSteerRight)
+                    keys |= 1u << (16 + k.function);
+                else if (const int bit = PadBitOf(k.function); bit >= 0)
+                    keys |= 1u << bit;
+                else
+                    functions |= 1u << k.function;
+            }
+    g_keyFunctions = functions;
     static uint32_t lastKeys = 0;
     if (keys & ~lastKeys)
         PresenterKeyInput(); // keyboard navigation: the menu pointer follows the focus again
@@ -1077,6 +1084,8 @@ void WriteReport(uint32_t socket)
         if (g_resultsAt >= 0 && ScriptNow() < g_resultsAt + 0.25)
             pressed &= uint16_t(~((1u << 10) | (1u << 11))), sticks[0] = sticks[1] = 0x80;
     }
+    if (pressed || std::any_of(sticks, sticks + 4, [](uint8_t s) { return s < 0x60 || s > 0xA0; }))
+        GpuWarmTouched();
     const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
     {
@@ -1213,30 +1222,6 @@ void PadStop()
 
 // What a pad's L2 and R2 do in GT4's controller set-up (func_0043CF90's override): 4 accelerate, 5 brake
 extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse = uint32_t((l2 & 0xFF) << 8 | (r2 & 0xFF)); }
-
-// The functions of a pad's 12 buttons (Right, Left, Up, Down, Triangle, Circle, Cross, Square, L1, R1, L2, R2) in
-// that set-up. With two players each step tells both: the first player's, the lower in memory, counts.
-extern "C" void GT4_GAME_ABI gt4_pad_functions(const signed char* ids)
-{
-    static const int kBits[12] = { 5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9 };
-    static const signed char* last = nullptr;
-    static double lastAt = -1;
-    const double now = hal::FrameSeconds();
-    if (last && ids > last && now < lastAt + 0.25)
-        return;
-    last = ids, lastAt = now;
-    uint32_t all = 0;
-    for (size_t f = 0; f < std::size(kFunctionButtons); f++)
-    {
-        int bit = -1;
-        for (int k = 0; k < 12; k++)
-            if (ids[k] == kFunctionButtons[f].id && (bit < 0 || kBits[k] == kFunctionButtons[f].bit))
-                bit = kBits[k];
-        all |= uint32_t(bit < 0 ? kFunctionButtons[f].bit : bit) << (f * 4);
-    }
-    if (g_functionButton.exchange(all) != all)
-        Log("pad: accelerate is button bit %d, brake %d, shift up %d, shift down %d", all >> 20 & 15, all >> 24 & 15, all >> 4 & 15, all & 15);
-}
 
 // The player's car this simulation step (src/game/runtime/pad_feel.c): m/s, and 0..1 the ABS at work and
 // the driven wheels' slip. Both flicker from step to step at the limit, and every start of an effect moves

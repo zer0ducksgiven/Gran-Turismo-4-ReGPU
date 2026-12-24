@@ -45,6 +45,15 @@ def assert_non_black_png(png_bytes: bytes) -> None:
         pass
 
 
+def pictures_apart(a: bytes, b: bytes) -> float:
+    """The mean difference of two pictures' pixels, 0 to 255."""
+    import io
+    from PIL import Image, ImageChops, ImageStat
+
+    one, two = (Image.open(io.BytesIO(p)).convert("L") for p in (a, b))
+    return ImageStat.Stat(ImageChops.difference(one, two)).mean[0]
+
+
 class TestRaceAutomationE2E(unittest.TestCase):
     """Single shared hidden GPU instance for fast comprehensive race feature verification."""
 
@@ -238,12 +247,40 @@ class TestRaceAutomationE2E(unittest.TestCase):
         self.gt4.clear_spline(0)
         self.gt4.resume()
 
+    def test_05b_graphics_setting_on_a_race_that_stands_still(self) -> None:
+        """set_setting: the picture is another, and as it was when it is changed back."""
+        x, y, z = self.gt4.get_car(0)["pos"]
+        self.gt4.pause()
+        self.gt4.save_snapshot("setting")
+        self.gt4.set_camera(eye=[x + 6.0, y + 8.0, z + 6.0], target=[x, y + 0.5, z], fov=55.0)
+        def drawn(on: int) -> bytes:
+            self.gt4.set_setting("ss_lighting", on)
+            self.gt4.load_snapshot("setting")
+            self.gt4.step(2)
+            time.sleep(0.15)
+            return self.gt4.screenshot()[0]
+        off = drawn(0)
+        for _ in range(20): # (what the snapshot doesn't hold comes to rest first)
+            before, off = off, drawn(0)
+            if pictures_apart(before, off) < 0.05:
+                break
+        on, again = drawn(1), drawn(0)
+        lit, back = pictures_apart(off, on), pictures_apart(off, again)
+        self.assertGreater(lit, 0.5)
+        self.assertLess(back, lit / 4)
+        with self.assertRaises(Exception):
+            self.gt4.set_setting("msaa", 4)
+        self.gt4.resume()
+
     def test_06_free_camera_and_hot_race_switch(self) -> None:
         c0 = self.gt4.get_car(0)
         x, y, z = c0["pos"]
         self.gt4.set_camera(eye=[x + 6.0, y + 8.0, z + 6.0], target=[x, y + 0.5, z], fov=55.0)
-        time.sleep(0.15)
-        cam = self.gt4.get_camera()
+        for _ in range(20): # (it is there with the next picture)
+            time.sleep(0.15)
+            cam = self.gt4.get_camera()
+            if abs(cam["eye"][0] - x - 6.0) < 0.5:
+                break
         self.assertTrue(cam.get("override_active"))
         self.assertTrue(cam.get("has_view"))
         self.assertTrue(cam.get("has_proj"))

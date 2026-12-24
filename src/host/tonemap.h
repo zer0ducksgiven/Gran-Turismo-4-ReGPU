@@ -27,6 +27,8 @@ struct TonemapTarget
     DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 };
 
+// Its shaders and pipelines made now, if it is on (at boot, before anything draws; else the first picture makes them)
+void TonemapPrepare(ID3D12Device* device);
 // The picture (RGBA8, `w` x `h`, in PIXEL_SHADER_RESOURCE) into `dst` (a render target of its size).
 // False when the pass could not be made (the caller then copies the picture as it is).
 bool TonemapDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* picture, D3D12_CPU_DESCRIPTOR_HANDLE dst, UINT w, UINT h,

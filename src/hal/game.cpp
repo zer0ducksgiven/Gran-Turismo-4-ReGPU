@@ -83,6 +83,8 @@ extern "C" void GT4_GAME_ABI gt4_dbg(const char* fmt, GT4_VARARGS)
 // (mRootWindow__virtual_89) waits until they have gone by, as long as the PS2's disc load lasts, and the
 // page fades to about a seventh of its brightness as in PCSX2 (mCrossTransition__end). GT4_CROSS_DIM_FRAMES=n
 // changes it, 0 is the port's own load time.
+void GpuKeepWarm(); // (src/host/gpu_warm.cpp)
+extern "C" void GT4_GAME_ABI gt4port_cross_note() { GpuKeepWarm(); }
 extern "C" int GT4_GAME_ABI gt4port_cross_min_out_frames()
 {
     static const int frames = getenv("GT4_CROSS_DIM_FRAMES") ? atoi(getenv("GT4_CROSS_DIM_FRAMES")) : 40;
@@ -621,13 +623,54 @@ extern "C" int GT4_GAME_ABI gt4_test_laps_host(void) // test runs: career races 
     return n ? atoi(n) : 0;
 }
 
+// The number a variable is set to, or `unset`: read once for each name (a literal: its address tells it), as races ask for
+// some of these many times a frame and the system's own look-up takes a lock and compares every variable there is.
+static int EnvNumber(const char* name, int unset)
+{
+    struct Known
+    {
+        std::atomic<const char*> name{ nullptr };
+        int value = 0;
+        bool set = false;
+    };
+    static Known known[64];
+    static std::mutex adding;
+    const size_t at = (uintptr_t(name) >> 2) % std::size(known);
+    const auto find = [&]() -> const Known* {
+        for (size_t k = 0; k < std::size(known); k++)
+        {
+            const Known& e = known[(at + k) % std::size(known)];
+            const char* n = e.name.load(std::memory_order_acquire);
+            if (n == name)
+                return &e;
+            if (!n)
+                break;
+        }
+        return nullptr;
+    };
+    if (const Known* e = find())
+        return e->set ? e->value : unset;
+    char num[16];
+    const DWORD n = GetEnvironmentVariableA(name, num, sizeof num);
+    const bool set = n > 0 && n < sizeof num;
+    std::lock_guard<std::mutex> lk(adding);
+    if (!find())
+        for (size_t k = 0; k < std::size(known); k++)
+            if (Known& e = known[(at + k) % std::size(known)]; !e.name.load(std::memory_order_relaxed))
+            {
+                e.value = set ? atoi(num) : 0;
+                e.set = set;
+                e.name.store(name, std::memory_order_release);
+                break;
+            }
+    return set ? atoi(num) : unset;
+}
+
 // The race options (src/game/include/race_options.h): gt4.ini or the game's own Options screen, read as each race is
 // set up; the variables are for test runs.
 static int RaceOption(const char* variable, uint32_t setting)
 {
-    char num[16];
-    DWORD n = GetEnvironmentVariableA(variable, num, sizeof num);
-    return n > 0 && n < sizeof num ? atoi(num) : int(setting);
+    return EnvNumber(variable, int(setting));
 }
 extern "C" int GT4_GAME_ABI gt4_start_type(void)
 {
@@ -660,9 +703,4 @@ extern "C" int GT4_GAME_ABI gt4_envflag(const char* name)
     return n > 0 && n < sizeof buf && !(n == 1 && buf[0] == '0');
 }
 // the same, the number it is set to (-1 when it is not set)
-extern "C" int GT4_GAME_ABI gt4_envint(const char* name)
-{
-    char buf[16];
-    DWORD n = GetEnvironmentVariableA(name, buf, sizeof buf);
-    return n > 0 && n < sizeof buf ? atoi(buf) : -1;
-}
+extern "C" int GT4_GAME_ABI gt4_envint(const char* name) { return EnvNumber(name, -1); }

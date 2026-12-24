@@ -58,6 +58,8 @@ namespace
 {
 std::mutex g_mutex;
 std::condition_variable g_frameReady;
+std::condition_variable g_prepWake, g_prepDone; // (GsPrepareWith)
+bool g_prepBusy = false; // g_done is being prepared: no one else touches it
 std::condition_variable g_frameTaken; // the renderer took the finished frame (FinishBuilding's back-pressure)
 // local -> host readbacks: the rectangles read back so far, and what the renderer drew in them
 // Rectangles read back once per screen change are mirrored from the start: a one-off read before the
@@ -1097,7 +1099,7 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
         if (p.tex != lastTex || p.clamp != lastClamp || g_buildSerial != lastSerial)
         {
             lastTex = p.tex, lastClamp = p.clamp, lastSerial = g_buildSerial;
-            pack = hal::PackFind(g_mem, g_clut, p.tex0, p.clamp, g_building.textures[size_t(p.tex)]->hash);
+            pack = hal::PackFind(g_mem, g_clut, p.tex0, p.clamp, *g_building.textures[size_t(p.tex)]);
         }
         p.pack = pack;
     }
@@ -2061,6 +2063,7 @@ void GsBatch(uint64_t key)
     g_batch = n ? (key ^ (uint64_t(n) * 0x9E3779B97F4A7C15ull)) | 1 : key;
 }
 
+void MenuPicturesNote(); // (MenuPictures and InBetweens worked out, once a frame)
 void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose);
 void ViewsClosed(int view); // a view's frame closed (gt4_views_free_t)
 extern "C" uint64_t gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t): its number
@@ -2071,7 +2074,8 @@ void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int vi
     static const bool batchLog = getenv("GT4_INTERP_STATS") != nullptr || getenv("GT4_PRIMLOG") != nullptr;
     uint32_t ow = 0, oh = 0;
     PresenterOutputSize(ow, oh);
-    const bool needBatch = batchLog || GetSettings().frameInterpolation || UltrawideSqueeze(ow, oh) < 1.0f || MultiviewVr();
+    MenuPicturesNote();
+    const bool needBatch = batchLog || InBetweens() || UltrawideSqueeze(ow, oh) < 1.0f || MultiviewVr();
     g_trackBatch.store(needBatch, std::memory_order_relaxed);
     CloseRec c{};
     memcpy(c.priv, priv, sizeof c.priv);
@@ -2468,6 +2472,8 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     static const bool mergeViews = getenv("GT4_VIEWS_MERGE") != nullptr; // (A/B)
     // (a readback's early frame merges as ever: waiting here held the readback's own wait to its 1 s
     // timeout, the game stalled; the renderer leaves that view's slot as it was: a split frame)
+    const auto settled = [&] { g_prepDone.wait(lock, [] { return !g_prepBusy; }); }; // (g_done is no one else's: after every wait)
+    settled();
     const bool views = !mergeViews && g_haveDone && !g_building.sync && g_done.view != g_building.view && (g_done.view >= 0 || g_building.view >= 0);
     // The uncapped loop's extra pictures (Mid, view -1) are never merged either. Merged, a frame holds the whole
     // drawing of each, all drawn and the last one shown, and takes as many times as long to draw, so as many more
@@ -2489,6 +2495,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
                 g_frameTaken.wait_for(lock, std::chrono::milliseconds(500), [] { return !g_haveDone || g_ready.size() < g_readyMost; });
             GsBusyResume();
         }
+        settled();
         if (g_haveDone && g_ready.size() < g_readyMost)
         {
             g_ready.push_back(std::move(g_done));
@@ -2513,6 +2520,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
         g_frameTaken.wait_for(lock, std::chrono::milliseconds(25), [] { return !g_haveDone; });
         GsBusyResume();
     }
+    settled();
     const bool merge = g_haveDone && !g_done.prims.empty();
     const unsigned frames = merge ? g_doneFrames + 1 : 1;
     // A frame the renderer has not taken hands on its readback sync, merged or not: a sync frame
@@ -2545,6 +2553,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
         for (hal::GsTileSet t : g_building.tileSets)
             t.begin += uint32_t(nd), t.end += uint32_t(nd), g_done.tileSets.push_back(t);
         g_building.tileSets = std::move(g_done.tileSets);
+        g_building.own = std::move(g_done.own); // (prepared: its primitives name them)
         g_building.prims.clear();
         if (g_primPool.size() < 3)
             g_primPool.push_back(std::move(g_building.prims));
@@ -2558,6 +2567,8 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     g_haveDone = true;
     g_doneBehind.store(g_doneFrames + unsigned(g_ready.size()), std::memory_order_relaxed);
     g_frameReady.notify_one();
+    if (g_done.racePic)
+        g_prepWake.notify_one();
     const size_t prims = g_done.prims.size(), textures = g_done.textures.size(), shapes = g_done.shapes.size();
     g_building = {};
     g_frameWrites.Reset();
@@ -2672,9 +2683,36 @@ void GsRendererAlive()
     g_rendererAlive = std::chrono::steady_clock::now();
 }
 
+void GsPrepareWith(void (*passes)(GsFrame&))
+{
+    static const bool on = getenv("GT4_PREPARE") ? atoi(getenv("GT4_PREPARE")) != 0 : std::thread::hardware_concurrency() >= 8;
+    if (!on)
+        return;
+    std::thread([passes] {
+        SetThreadDescription(GetCurrentThread(), L"gt4 prepare");
+        BusyThread();
+        std::unique_lock lock(g_mutex);
+        for (;;)
+        {
+            // (only while the renderer is at another: free, it takes this one itself)
+            g_prepWake.wait(lock, [] {
+                return g_haveDone && g_done.racePic && !g_done.prepared && !g_done.sync && g_done.view < 0 && g_doneFrames == 1 && g_rendering.load(std::memory_order_relaxed);
+            });
+            g_prepBusy = true;
+            lock.unlock();
+            passes(g_done);
+            lock.lock();
+            g_done.prepared = true;
+            g_prepBusy = false;
+            g_prepDone.notify_all();
+        }
+    }).detach();
+}
+
 bool GsTakeFrame(GsFrame& out)
 {
-    std::lock_guard lock(g_mutex);
+    std::unique_lock lock(g_mutex);
+    g_prepDone.wait(lock, [] { return !g_prepBusy; });
     if (!g_ready.empty()) // (older than g_done)
     {
         out = std::move(g_ready.front());
@@ -2834,12 +2872,42 @@ std::atomic<int64_t> g_freeGap{3000000};  // smoothed ns between closes, the pip
 std::atomic<int64_t> g_freeIdle{3000000}; // smoothed ns from a start into an idle pipeline to its close
 std::atomic<int64_t> g_freeStarts[64];  // start time by queued index (ns), negative: started idle
 hal::RacePic g_racePics[64];            // by the same index (each field written once, before the next thread reads it)
+// and from its close to the GPU's end of it (hal::RacePicShown, the presenter's watcher)
+std::atomic<uint64_t> g_shownN{0};        // the last picture done
+int64_t g_shownAt[64];                    // when, by number (written before g_shownN)
+std::atomic<int64_t> g_shownGap{1000000}; // smoothed ns between two done, the later one waiting behind the other
+std::atomic<int64_t> g_shownTail{4000000}; // smoothed ns from a close to its end, nothing ahead of it
 double g_freePeak = 0;                  // latest close a step after its VBLANK (ns), followed
 int64_t g_freePeakVb = 0, g_freeStepMax = 0;
 }
 // picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
 static std::atomic<int64_t> g_hfrRaceAt{ 0 };
 int64_t hal::HfrRaceAt() { return g_hfrRaceAt.load(std::memory_order_relaxed); }
+// GT4_MENU_FPS=n (test runs) over menu_fps; GT4_MENU_HFR=0 or GT4_HFR=0: none
+static std::atomic<unsigned> g_menuPictures{ 1 };
+static std::atomic<bool> g_inBetweens{ false };
+unsigned hal::MenuPictures() { return g_menuPictures.load(std::memory_order_relaxed); }
+bool hal::InBetweens() { return g_inBetweens.load(std::memory_order_relaxed); }
+void hal::MenuPicturesNote()
+{
+    static const int fps = getenv("GT4_MENU_FPS") ? atoi(getenv("GT4_MENU_FPS")) : 0;
+    static const bool off = (getenv("GT4_MENU_HFR") && !atoi(getenv("GT4_MENU_HFR"))) || (getenv("GT4_HFR") && !atoi(getenv("GT4_HFR")));
+    const Settings& s = GetSettings();
+    unsigned n = std::clamp((fps > 0 ? unsigned(fps) : s.menuFps) / 60u, 1u, 16u);
+    if (s.frameInterpolation && !gt4_race_free())
+        n = std::max(n, 2u);
+    if (const unsigned cap = PresenterPicturesPerFrame())
+        n = std::min(n, cap);
+    if (s.maxFps)
+        n = std::min(n, std::max(1u, (s.maxFps + 1) / 60));
+    if (off || MultiviewVr())
+        n = 1;
+    g_menuPictures.store(n, std::memory_order_relaxed);
+    const int64_t race = HfrRaceAt();
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    // (a race draws its own pictures, and without this work)
+    g_inBetweens.store(s.frameInterpolation || (n > 1 && (!race || now - race > 150000000)), std::memory_order_relaxed);
+}
 extern "C" void GT4_GAME_ABI gt4_hfr_shown(int k, int n)
 {
     g_hfrRaceAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
@@ -3089,6 +3157,30 @@ extern "C" uint64_t gt4_free_closed(void)
     }
     return n;
 }
+void hal::RacePicShown(uint64_t n, int64_t presented, int64_t done)
+{
+    static uint64_t lastN = 0;
+    static int64_t lastPresented = 0, lastDone = 0;
+    const int64_t closed = g_racePics[n & 63].closed;
+    if (closed && done > closed && done - closed < 100000000)
+    {
+        // (queued behind the one before it, for the renderer or for the GPU: the pace of whichever is the limit)
+        if (n == lastN + 1 && (closed < lastPresented || presented < lastDone))
+        {
+            const int64_t v = g_shownGap.load(std::memory_order_relaxed);
+            g_shownGap.store(v + (std::min(done - lastDone, 4 * v + 1000000) - v) / 16, std::memory_order_relaxed);
+        }
+        else
+        {
+            const int64_t v = g_shownTail.load(std::memory_order_relaxed);
+            g_shownTail.store(v + (std::min(done - closed, 2 * v + 1000000) - v) / 16, std::memory_order_relaxed);
+        }
+    }
+    lastN = n, lastPresented = presented, lastDone = done;
+    g_shownAt[n & 63] = done;
+    g_shownN.store(n, std::memory_order_release);
+    EeWake(); // (the GPU has one less: gt4_race_free_wait)
+}
 extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
 {
     const int64_t now = SteadyNs();
@@ -3108,15 +3200,34 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
     int64_t at = now + g_freeIdle.load(std::memory_order_relaxed);
     if (ahead)
         at = std::max(at, g_freeClosedAt.load(std::memory_order_relaxed) + (ahead + 1) * g_freeGap.load(std::memory_order_relaxed));
+    // With vsync off a picture is seen when the GPU has done it. Timed by its close alone, pictures the GPU showed an even
+    // 3.2 ms apart had moved the race on by 1 to 7 ms (a high render scale, 32 cars): the renderer and the GPU even out
+    // the closes. GT4_FREE_SHOWN=0: by the close.
+    static const bool byShown = !getenv("GT4_FREE_SHOWN") || atoi(getenv("GT4_FREE_SHOWN")) != 0;
+    double most = 16683350.0;
+    if (byShown && !PresenterPicturesPerFrame())
+    {
+        const uint64_t done = g_shownN.load(std::memory_order_acquire);
+        at += g_shownTail.load(std::memory_order_relaxed);
+        if (done && queued + 1 > done && queued + 1 - done < 16)
+            at = std::max(at, g_shownAt[done & 63] + int64_t(queued + 1 - done) * g_shownGap.load(std::memory_order_relaxed));
+        most *= 3; // (pictures on their way for longer than a step)
+    }
     // the shift: a step's latest close past one step after its VBLANK, followed up at once, down slowly
     const int64_t past = at - vb;
     if (vb != g_freePeakVb)
     {
-        g_freePeak = g_freeStepMax > g_freePeak ? double(g_freeStepMax) : g_freePeak + (double(g_freeStepMax) - g_freePeak) * 0.02;
+        // (up only as far as two steps running were late: one hitch alone moved the race's time back for the best
+        // part of a second, pictures standing still at the start of each step meanwhile. GT4_FREE_PEAK=0: at once)
+        static const bool two = !getenv("GT4_FREE_PEAK") || atoi(getenv("GT4_FREE_PEAK")) != 0;
+        static int64_t last = 0;
+        const double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
+        g_freePeak = up > g_freePeak ? up : g_freePeak + (std::min(double(g_freeStepMax), g_freePeak) - g_freePeak) * 0.02;
+        last = g_freeStepMax;
         g_freePeakVb = vb, g_freeStepMax = 0;
     }
     g_freeStepMax = std::max(g_freeStepMax, past);
-    const double shift = std::clamp(g_freePeak - 16683350.0 + 500000.0, 0.0, 16683350.0);
+    const double shift = std::clamp(g_freePeak - 16683350.0 + 500000.0, 0.0, most);
     const double phase = (double(past) - shift) / 16683350.0;
     static const bool flog = getenv("GT4_FREE_LOG") != nullptr;
     if (flog)
@@ -3194,7 +3305,7 @@ struct EeWaitStats
 // hits logged every 5 s. (tools/port_link.py host_names lets the game reach these)
 extern "C" unsigned gt4_div_cache = 1;
 extern "C" unsigned long long gt4_div_counts[2] = {};
-extern "C" alignas(16) unsigned char gt4_div_slots[16384 * 16] = {}; // (the game's struct DivSlot[16384]: 16 bytes or less each)
+extern "C" alignas(16) unsigned char gt4_div_slots[16384 * 16] = {}; // (the game's: 32768 words, or its 32-bit build's struct DivSlot[16384])
 static const bool g_divCacheEnv = [] { if (const char* e = getenv("GT4_DIV_CACHE")) gt4_div_cache = unsigned(atoi(e)); return true; }();
 extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
 {
@@ -3322,6 +3433,10 @@ extern "C" void GT4_GAME_ABI gt4_race_free_shown(int first)
         if (hitchAt && ++later == hitchAt)
             c = 49e6;
         g_freeLater = true;
+        // (a hitch is no cost: unclipped, one kept the steps after it from starting pictures. GT4_FREE_CLIP=0)
+        static const bool clip = !getenv("GT4_FREE_CLIP") || atoi(getenv("GT4_FREE_CLIP")) != 0;
+        if (clip)
+            c = std::min(c, g_freeCost + 4.0 * g_freeDev + 1e6);
         g_freeDev += (std::fabs(c - g_freeCost) - g_freeDev) * 0.1;
         g_freeCost += (c - g_freeCost) * 0.1;
     }

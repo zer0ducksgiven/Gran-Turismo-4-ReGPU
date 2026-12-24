@@ -213,12 +213,16 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "fullscreen") s.fullscreen = ParseBool(value);
         else if (key == "vsync") s.vsync = ParseBool(value);
         else if (key == "max_fps") s.maxFps = uint32_t(std::strtoul(value.c_str(), nullptr, 10));
+        else if (key == "menu_fps") s.menuFps = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 4u) * 60;
         else if (key == "frame_interpolation") s.frameInterpolation = ParseBool(value);
         else if (key == "settings_version" || key == "profile") {} // already applied
         else if (key == "physics_hz") s.physicsHz = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10) + 30) / 60, 1u, 16u) * 60;
         else if (MemorySetting(s, key, value)) {}
         else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
         else if (key == "crash_blur") s.crashBlur = ParseBool(value);
+        else if (key == "pad_layout") s.padLayout = value;
+        else if (key == "pad_buttons") s.padButtons = value;
+        else if (key == "wheel_buttons") s.wheelButtons = value;
         else if (key == "stick_shift") s.stickShift = ParseBool(value);
         else if (key == "race_view_bumper") s.raceViews[0] = ParseBool(value);
         else if (key == "race_view_bonnet") s.raceViews[1] = ParseBool(value);

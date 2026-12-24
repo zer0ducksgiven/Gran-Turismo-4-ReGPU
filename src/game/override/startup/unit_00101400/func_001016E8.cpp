@@ -35,6 +35,8 @@ extern "C" s32 func_00107878(s32);
 extern "C" int gt4_hfr_render_behind(void);
 extern "C" int gt4_hfr_render_wait(int k, int n); /* src/hal/gs.cpp */
 extern "C" int gt4_hfr_limit(int which);
+extern "C" void gt4_race_step_mark(void); /* src/hal/gs.cpp */
+extern "C" void gt4_loop_mark(int phase); /* src/hal/stall_log.cpp (tests) */
 extern "C" void func_004A0690(void);
 extern "C" void func_004A06F0(void);
 extern "C" void func_00576788(void *);
@@ -276,6 +278,7 @@ extern "C" void func_001016E8(void) {
     func_00107788();
     if (D_00617D84 == 0) {
         do {
+            gt4_loop_mark(0);
             func_004A0690();
             func_001077F8();
             if (v != 0) func_00578B10(1000);
@@ -295,6 +298,7 @@ extern "C" void func_001016E8(void) {
             const unsigned stepFrom = gt4_hfr_now_us();
             func_00100E40((s32)D_00617CB8); /* func_00101400: the update list, */
             gt4_step_time(gt4port_hfr_steps, gt4_hfr_now_us() - stepFrom); /* (GT4_STEP_LOG) */
+            gt4_loop_mark(1);
             if (gt4port_start_wait > 240 && skip_wait() != 0)
                 hfr = fr = 0; /* one picture a pass meanwhile, and no VBLANKs to catch up on */
             const int n = hfr && gt4port_hfr_steps != 0 ? hfr_pictures() : 1;
@@ -308,6 +312,8 @@ extern "C" void func_001016E8(void) {
             gt4port_view = -1;
             gt4port_hfr_t = 0.0f;
             const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
+            /* (every race, one drawn once a step too: the renderer's in-between pictures are for the menus) */
+            if (gt4port_hfr_race) gt4_race_step_mark();
             func_00107840();
             func_004A06F0();
             func_00101430();
@@ -331,7 +337,9 @@ extern "C" void func_001016E8(void) {
             func_005767C0(D_006D67B0);
             if (gt4port_hfr_steps != 0 && gt4_coop_racing()) gt4_coop_test_slow();
             const unsigned waitFrom = gt4_hfr_now_us();
+            gt4_loop_mark(2);
             v = func_00107878(D_00617D84);
+            gt4_loop_mark(3);
             if (hfr) {
                 const unsigned slack = gt4_hfr_now_us() - waitFrom;
                 const unsigned vs = gt4_hfr_vsyncs();

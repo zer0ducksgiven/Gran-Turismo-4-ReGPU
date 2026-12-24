@@ -45,14 +45,17 @@ extern "C" void gt4port_carry_reset(void) throw() { /* a race (or its replay) st
         g_carry[i].car = 0;
 }
 static float *carry_for(void *car) {
-    int free = -1;
-    for (int i = 0; i < GT4_GRID_MAX; i++) {
+    int free;
+    for (int i = 0; i < GT4_GRID_MAX; i++)
         if (g_carry[i].car == car) return g_carry[i].rest;
-        if (free < 0 && g_carry[i].car == 0) free = i;
-    }
-    if (free < 0) free = (int)(((unsigned)(unsigned long)car >> 4) % GT4_GRID_MAX);
-    g_carry[free].car = car;
+    /* a new car's first time: one thread at a time (func_0034DB30's cars run on several) */
+    static int lock = 0;
+    while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) ;
+    for (free = 0; free < GT4_GRID_MAX && g_carry[free].car != 0; free++) ;
+    if (free == GT4_GRID_MAX) free = (int)(((unsigned)(unsigned long)car >> 4) % GT4_GRID_MAX);
     g_carry[free].rest[0] = g_carry[free].rest[1] = 0.0f;
+    __atomic_store_n(&g_carry[free].car, car, __ATOMIC_RELEASE);
+    __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
     return g_carry[free].rest;
 }
 

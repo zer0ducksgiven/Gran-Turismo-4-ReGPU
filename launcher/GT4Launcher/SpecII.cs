@@ -120,7 +120,7 @@ public static class SpecII
         if (!Game.IsDiscImage(path)) throw new ArgumentException($"{Path.GetFileName(path)} isn't a PS2 DVD image (an .iso of the disc).");
         var size = new FileInfo(path).Length;
         if (size == RetailBytes)
-            throw new ArgumentException("That's the retail Gran Turismo 4 disc, which is played from the Play page. Spec II needs the GT4 Online beta disc patched with Spec II 1.10.");
+            throw new ArgumentException("That's the retail Gran Turismo 4 disc, which is played from the garage. Spec II needs the GT4 Online beta disc patched with Spec II 1.10.");
         if (size != DiscBytes && size != BetaBytes)
             throw new ArgumentException($"This isn't the Spec II 1.10 disc image: it is {size:N0} bytes, and the patched image is {DiscBytes:N0} bytes.");
         var md5 = Md5Of(path, progress);

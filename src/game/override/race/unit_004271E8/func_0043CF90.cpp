@@ -14,7 +14,6 @@ extern "C" int func_0055F048(void *, int);
 extern "C" int func_0055F0A0(void *, int);
 extern "C" void *func_0055F1F0(void *);
 extern "C" void gt4_pad_trigger_use(int l2, int r2) throw(); /* hal/iop_pad.cpp */
-extern "C" void gt4_pad_functions(const signed char *ids) throw(); /* hal/iop_pad.cpp: the driving keys follow them */
 extern "C" int gt4_pad_pressure_linear(void) throw(); /* hal/iop_pad.cpp: 0 with GT4_PS2_PRESSURE=1 */
 
 /* port: func_0043BBC0 (no decomp source; R5900 disassembly at 0x43BE90-0x43C064) maps each of a
@@ -28,7 +27,6 @@ extern "C" int gt4_pad_pressure_linear(void) throw(); /* hal/iop_pad.cpp: 0 with
 static const unsigned char kPressureChannel[12] = { 5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }; /* D_006A64E0 */
 static void linear_pressures(char *cfg, void *state, char *words, int mode) {
     gt4_pad_trigger_use(*(signed char *)(cfg + 0x1D + 10), *(signed char *)(cfg + 0x1D + 11)); /* what L2 and R2 do */
-    gt4_pad_functions((const signed char *)(cfg + 0x1D));
     if (!gt4_pad_pressure_linear()) return;
     char *out = *(char **)state;
     for (int k = 0; k < 12; k++) {
@@ -61,6 +59,14 @@ extern "C" int gt4_stick_shift(void);
 static void stick_shift(void *out) {
     const int id = gt4_stick_shift();
     if (id >= 0) func_00438870(out, id, 1);
+}
+/* port: the driving keys that no controller button of the player's layout stands for (src/hal/iop_pad.cpp) */
+extern "C" unsigned gt4_key_functions(void);
+extern "C" void gt4_layout_poll(void); /* src/game/runtime/pad_layout.c */
+static void key_functions(void *out) {
+    const unsigned keys = gt4_key_functions();
+    for (int id = 0; id < 18; id++)
+        if (keys >> id & 1) func_00438870(out, id, 1);
 }
 static inline int word(char *p) { return M2C_FIELD(p,u16 *,2); }
 static inline int has(int v, int mask) { return (v & mask) == mask; }
@@ -121,6 +127,7 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
                 func_0043BBC0(arg0 + 0x18, arg1, arg2, arg3);
                 if (temp_v0 == 5) linear_pressures(arg0 + 0x18, arg1, temp_s0, arg3); /* port */
                 stick_shift(arg1); /* port */
+                key_functions(arg1); /* port */
             }
         }
         var_v1 = word(arg2) & 0xF;
@@ -155,4 +162,4 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
     return arg1;
 }
 
-extern "C" void *func_0043CF90(char *a, void *b, char *c, int d) { return run(a,b,c,d,2); }
+extern "C" void *func_0043CF90(char *a, void *b, char *c, int d) { gt4_layout_poll(); return run(a,b,c,d,2); }

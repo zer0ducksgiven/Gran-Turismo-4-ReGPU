@@ -22,6 +22,7 @@ extern int gt4_vspec_on(void);
 extern int gt4_vspec_feature(const char *key);
 extern char *g_ro_game __asm__("_D_00622F4C");
 extern void gt4_wide_apply(int *config); /* func_004365B8's override */
+extern void gt4_car_aids_riding(void *game);
 
 #define ROWS 10      /* at most, a page */
 #define PER_ROW 5    /* tiles */
@@ -264,6 +265,7 @@ int gt4_regpu_activate(char *widget, char *context)
         }
         gt4_regpu_apply(p, index, r);
         gt4_wide_apply((int *)(g_ro_game + 0x38CB0)); /* (the aspect ratio may have changed) */
+        gt4_car_aids_riding(g_ro_game);               /* (and the driving aids) */
     }
     start_page(context, root, "OptionRoot");
     return 1;

@@ -25,6 +25,137 @@ void RecordUpload(ID3D12GraphicsCommandList* list, ID3D12Resource* tex, ID3D12Re
     NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
 }
 
+// The sharp UI's sheets of lettering (hud_art.h, up to 40 MB each) go to the GPU on a thread of their own, over a copy
+// queue: made and copied here, one took the renderer 5-8 ms, two at the World Map's opening 16. Until a sheet is
+// there (a few pictures) the game's own letters stay. They are kept apart from the textures TrimTextures counts:
+// in with them, three sheets filled half its room and were thrown out and made again from page to page.
+struct ArtJob
+{
+    ComPtr<ID3D12Resource> tex;
+    uint8_t alphaMin = 0;
+    std::atomic<int> state{ 0 }; // 0: on its way, 1: there, 2: failed (TextureFor makes it after all)
+};
+constexpr size_t kArtLeast = 1u << 18; // (texels: smaller ones are made where they are drawn)
+void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
+{
+    static ComPtr<ID3D12CommandQueue> queue;
+    static ComPtr<ID3D12CommandAllocator> alloc;
+    static ComPtr<ID3D12GraphicsCommandList> list;
+    static ComPtr<ID3D12Fence> fence;
+    static uint64_t value = 0;
+    static HANDLE event = nullptr;
+    const auto t0 = std::chrono::steady_clock::now();
+    ID3D12Device* const d = g_r.device;
+    const auto ok = [&]() -> bool {
+        if (!queue)
+        {
+            const D3D12_COMMAND_QUEUE_DESC qd{ D3D12_COMMAND_LIST_TYPE_COPY };
+            if (FAILED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&alloc))) ||
+                FAILED(d->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, alloc.Get(), nullptr, IID_PPV_ARGS(&list))) ||
+                FAILED(d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))) || !(event = CreateEventW(nullptr, FALSE, FALSE, nullptr)) ||
+                FAILED(list->Close()) || FAILED(d->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue))))
+                return false;
+        }
+        const UINT pitch = (tx.w * 4 + 255) & ~255u;
+        D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT }, up{ D3D12_HEAP_TYPE_UPLOAD };
+        D3D12_RESOURCE_DESC rd{};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        rd.Width = tx.w, rd.Height = tx.h, rd.DepthOrArraySize = rd.MipLevels = 1, rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM, rd.SampleDesc.Count = 1;
+        D3D12_RESOURCE_DESC bd{};
+        bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        bd.Width = UINT64(pitch) * tx.h, bd.Height = bd.DepthOrArraySize = bd.MipLevels = 1, bd.SampleDesc.Count = 1, bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        // (COMMON: what a copy queue leaves it in, and any picture may read it from there without a barrier)
+        ComPtr<ID3D12Resource> from;
+        uint8_t* p = nullptr;
+        if (FAILED(d->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&job.tex))) ||
+            FAILED(d->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&from))) ||
+            FAILED(from->Map(0, nullptr, reinterpret_cast<void**>(&p))))
+            return false;
+        for (uint32_t y = 0; y < tx.h; y++)
+            memcpy(p + size_t(y) * pitch, &tx.pixels[size_t(y) * tx.w], tx.w * 4);
+        // (opened only now: left open by a return above, the next sheets' resets would all fail)
+        if (FAILED(alloc->Reset()) || FAILED(list->Reset(alloc.Get(), nullptr)))
+            return false;
+        D3D12_TEXTURE_COPY_LOCATION dst{ job.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ from.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+        src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tx.w, tx.h, 1, pitch };
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        if (FAILED(list->Close()))
+            return false;
+        ID3D12CommandList* const l[] = { list.Get() };
+        queue->ExecuteCommandLists(1, l);
+        if (FAILED(queue->Signal(fence.Get(), ++value)) || FAILED(fence->SetEventOnCompletion(value, event)))
+            return false;
+        WaitForSingleObject(event, INFINITE);
+        return d->GetDeviceRemovedReason() == S_OK;
+    }();
+    if (ok)
+        job.alphaMin = LeastAlpha(tx);
+    else if (d->GetDeviceRemovedReason() == S_OK)
+        job.tex.Reset();
+    Log("gs renderer: %ux%u of lettering %s in %.1f ms", tx.w, tx.h, ok ? "uploaded" : "not uploaded", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    job.state.store(ok ? 1 : 2, std::memory_order_release);
+}
+UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list);
+// a redrawn picture's texture: 0 while it is on its way
+UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
+{
+    static const bool here = getenv("GT4_ART_HERE") != nullptr; // (tests: as it was)
+    if (here || tx.pixels.size() < kArtLeast)
+        return TextureFor(tx, list);
+    struct Art { std::shared_ptr<ArtJob> job; UINT srv = 0; uint64_t lastUse = 0, bytes = 0; };
+    static std::unordered_map<uint64_t, Art> arts;
+    static uint64_t held = 0;
+    Art& a = arts[tx.hash];
+    a.lastUse = g_r.number;
+    if (a.srv)
+        return g_texAlphaMin = a.job->alphaMin, g_texMips = g_texCut = false, a.srv;
+    if (!a.job)
+    {
+        // over the room (as TrimTextures has it, 192 to 384 MB), the longest unused goes first
+        static const uint64_t room = std::clamp<uint64_t>(uint64_t(PresenterVideoMemoryBudget()) / 16, 192ull << 20, 384ull << 20);
+        a.bytes = uint64_t(tx.pixels.size()) * 4, held += a.bytes;
+        while (held > room)
+        {
+            auto old = arts.end();
+            for (auto it = arts.begin(); it != arts.end(); ++it)
+                if (it->first != tx.hash && it->second.job && it->second.job->state.load(std::memory_order_acquire) && it->second.lastUse + kFrames < g_r.number &&
+                    (!it->second.srv || renderer::CanRetire(it->second.srv, it->second.lastUse, g_r.number, kFrames)) && (old == arts.end() || it->second.lastUse < old->second.lastUse))
+                    old = it;
+            if (old == arts.end())
+                break;
+            held -= old->second.bytes;
+            if (old->second.srv)
+                g_r.freeSrv.push_back(old->second.srv);
+            std::vector<ComPtr<ID3D12Resource>> dead;
+            dead.push_back(std::move(old->second.job->tex));
+            ReleaseLater(std::move(dead));
+            arts.erase(old);
+        }
+        // the pixels are copied for the thread (hud_art.cpp lets go of its own as others are drawn): 40 MB, 4 ms; so it
+        // asks for them held instead
+        auto job = std::make_shared<ArtJob>();
+        arts[tx.hash].job = job;
+        hal::HudArtHold(&tx);
+        static std::mutex one;
+        std::thread([job, px = &tx] {
+            {
+                std::lock_guard lock(one);
+                ArtUpload(*px, *job);
+            }
+            hal::HudArtFree(px);
+        }).detach();
+        return 0;
+    }
+    const int state = a.job->state.load(std::memory_order_acquire);
+    if (state == 2)
+        return held -= a.bytes, a.bytes = 0, TextureFor(tx, list);
+    if (state == 0)
+        return 0;
+    a.srv = AllocSrv();
+    MakeSrv(a.job->tex.Get(), a.srv);
+    return g_texAlphaMin = a.job->alphaMin, g_texMips = g_texCut = false, a.srv;
+}
+
 // A texture for TEX0, decoded from local memory: 32/24/16-bit colour, and 8/4-bit indices through the CLUT.
 UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
 {

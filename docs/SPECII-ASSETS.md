@@ -85,6 +85,10 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
   concepts, then race cars; the 905 with Peugeot's legends.
 - Tested: each car in a direct race at Tsukuba; the Primera on sale at Nissan's with its price, logo and specs.
 
+**Saves without the image.** The ten cars' rows and files are kept in `specii_cars.bin` beside `gt4pc.exe`, with a copy in
+`memcard` beside the cards (2026-12-23), and either is used when the image is not there: a save that has one of these cars
+crashes in the garage without them. To move a save to another folder or computer, take the whole `memcard` folder along.
+
 **4. Engine sounds (2026-12-19).** Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
 number (187 sounds); with the image, those rows take Spec II's number (+0x18), and every sound the cars use is served
 from `carsound/` as the disc's `sound/engine/<n>`, `sound/normal0/<n>` and `sound/turbo0/<n>`. Retail's sound plays the

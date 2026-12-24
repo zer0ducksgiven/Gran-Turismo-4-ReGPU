@@ -507,7 +507,7 @@ public static class Mods
         if (ext.Contains(".glb")) return $"{start} of GT4's. A mod that adds a car has a cars folder with the car's .ini in it, which this one doesn't.";
         if (p.Files.Any(f => f.Path.Replace('\\', '/').Split('/') is [.., "events", _]) && ext.Contains(".ini")) return $"{start} of GT4's. Its events need switches of their own to be used here: docs/MODS.md, \"Switches and options\".";
         if (p.Files.Any(f => f.Path.Replace('\\', '/').Contains("liveries/"))) return $"{start} of GT4's. Mods with liveries and paint colours aren't supported yet.";
-        if (ext.Overlaps([".dds", ".png"])) return $"{start} of GT4's. It looks like a texture pack: put its folder in the textures folder (Graphics page).";
+        if (ext.Overlaps([".dds", ".png"])) return $"{start} of GT4's. It looks like a texture pack: put its folder in the textures folder (Options, Graphics).";
         if (ext.Contains(".mp3")) return $"{start} of GT4's. Songs go in the mp3 folder (Enhancements, Sound).";
         if (ext.Contains(".xdelta") || ext.Contains(".iso")) return $"{start} of GT4's: it's a disc image or a patch for one, which can't be installed here.";
         if (ext.Contains(".pnach")) return $"{start} of GT4's: .pnach files are PCSX2 cheats, which can't be used here.";
@@ -547,7 +547,7 @@ public static class Mods
     static async Task<(Dictionary<string, string> All, ILookup<string, string> ByName)> Volume()
     {
         var disc = GameSettings.Load().Disc;
-        if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page): its list of files tells where a mod's files go.");
+        if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Options, Disc): its list of files tells where a mod's files go.");
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
         var key = disc + "|" + File.GetLastWriteTimeUtc(disc).Ticks;
         if (_volume is { } v && v.Key == key) return (v.All, v.ByName);

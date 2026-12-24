@@ -415,7 +415,7 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
             Log("native: mesh ring busy, keeping queued draws and running this shape on VU1");
         return g_n.left++, false;
     }
-    ShapeDraw s;
+    ShapeDraw s{}; // (the light's unused rows too: frames are compared, InBetweenPlan)
     bool behind = false;
     const bool visible = mesh && Box(c, *mesh, s, behind);
     // VU1 clips before calculating fog for the new vertices. A vertex at

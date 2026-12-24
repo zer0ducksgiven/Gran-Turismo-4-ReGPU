@@ -1,20 +1,9 @@
 "use strict"
 // The launcher's page: state from the host (Bridge.cs) drawn; every change saved back to gt4.ini.
-// The same page as the FM2 and PGR4 launchers', with GT4's settings.
+// Its settings, by the ids of their controls. What is on the screen, and moving about in it, is shell.js.
 
 const $ = (id) => document.getElementById(id)
 
-// ---- theme: light or dark colours, or follow Windows; remembered here too so the next start draws in it at once
-const darkQuery = matchMedia("(prefers-color-scheme: dark)")
-let themeChoice = localStorage.getItem("launcherTheme") || "system"
-function applyTheme(choice) {
-  themeChoice = choice === "light" || choice === "dark" ? choice : "system"
-  try { localStorage.setItem("launcherTheme", themeChoice) } catch {}
-  const dark = themeChoice === "dark" || (themeChoice === "system" && darkQuery.matches)
-  document.documentElement.dataset.theme = dark ? "dark" : "light"
-}
-darkQuery.addEventListener("change", () => applyTheme(themeChoice))
-applyTheme(themeChoice)
 let state = null
 let update = null
 let nextId = 1
@@ -22,23 +11,32 @@ const pending = new Map()
 
 // ---- host calls
 
+// what the launcher tells of its own accord, by its name: garage and pads are home.js's and shell.js's
+const events = { progress: (d) => onProgress(d), specii: (d) => onSpecIIProgress(d), wheel: (d) => wmEvent(d) }
+
 // (host: wwwroot/host.js, the window's message channel)
 if (host) host.addEventListener("message", (e) => {
   const m = e.data
-  if (m.event === "progress") return onProgress(m.data)
-  if (m.event === "specii") return onSpecIIProgress(m.data)
-  if (m.event === "wheel") return wmEvent(m.data)
+  if (m.event) return events[m.event] && events[m.event](m.data)
   const p = pending.get(m.id)
   if (!p) return
   pending.delete(m.id)
   m.ok ? p.resolve(m.result) : p.reject(new Error(m.error))
 })
 
+// What was changed and isn't in gt4.ini yet. An answer on its way when a choice is made doesn't know of it:
+// without this it put the old value back, and the choice was never saved.
+const unsaved = {}
+
 function call(cmd, args) {
   if (!host) return Promise.reject(new Error("Not running inside the launcher."))
-  const id = nextId++
+  const id = nextId++, sent = args && args.settings ? { ...unsaved } : {}
+  const written = () => { for (const k in sent) if (unsaved[k] === sent[k]) delete unsaved[k] }
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject })
+    pending.set(id, {
+      resolve: (r) => { written(); if (r && r.settings && r.shown) Object.assign(r.settings, unsaved); resolve(r) },
+      reject: (e) => { written(); reject(e) },
+    })
     host.postMessage({ id, cmd, args })
   })
 }
@@ -69,23 +67,26 @@ function confirmBox(title, text, yes) {
 }
 // The same dialog with a text box (opts.input: its starting text) or a list (opts.options: [{value, name}]):
 // resolves to what was entered or picked, or null when cancelled.
+let answer = null // what closes the question that is open
 function askBox(title, text, yes, opts) {
   opts = opts || {}
   return new Promise((resolve) => {
     $("confirm-title").textContent = title
     $("confirm-text").textContent = text
     $("confirm-yes").textContent = yes || "OK"
+    $("confirm").querySelector("[data-choice=no]").hidden = !!opts.say
     const input = $("confirm-input"), select = $("confirm-select")
     input.hidden = opts.input === undefined
     select.hidden = !opts.options
     if (!input.hidden) input.value = opts.input
     if (opts.options) fill(select, opts.options, opts.options.length ? opts.options[0].value : "")
     const box = $("confirm")
-    box.hidden = false
+    openLayer(box, null, opts.say ? "disable" : "ok")
     if (!input.hidden) { input.focus(); input.select() }
-    const done = (ok) => {
-      box.hidden = true
+    const done = answer = (ok) => {
+      answer = null
       input.onkeydown = null
+      closeLayer(box)
       resolve(!ok ? null : !input.hidden ? input.value.trim() : opts.options ? select.value : true)
     }
     input.onkeydown = (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false) }
@@ -100,59 +101,18 @@ async function guarded(fn) {
   try { return await fn() } catch (e) { toast(e.message) }
 }
 
-// ---- tooltips: any element with data-tip, shown after a short hover
-
-let tipTimer = 0
-let tipFor = null
-document.addEventListener("mouseover", (e) => {
-  const t = e.target.closest && e.target.closest("[data-tip]")
-  if (t === tipFor) return
-  hideTip()
-  if (!t) return
-  tipFor = t
-  tipTimer = setTimeout(() => showTip(t), 450)
-})
-document.addEventListener("mousedown", hideTip)
-document.addEventListener("scroll", hideTip, true)
-function showTip(t) {
-  const tip = $("tooltip")
-  tip.textContent = t.dataset.tip
-  tip.hidden = false
-  const r = t.getBoundingClientRect()
-  const w = tip.offsetWidth, h = tip.offsetHeight
-  let x = r.left + Math.min(r.width / 2, 120) - 20
-  let y = r.bottom + 8
-  if (y + h > innerHeight - 8) y = r.top - h - 8
-  x = Math.max(8, Math.min(x, innerWidth - w - 8))
-  tip.style.left = x + "px"
-  tip.style.top = y + "px"
-  requestAnimationFrame(() => tip.classList.add("on"))
+// An option that can't be changed now is greyed, and says why when it is chosen (shell.js, whyNot). `why`: the reason, or
+// nothing when it can be changed. (`disabled` is only for what is busy for a moment.)
+function block(e, why) {
+  if ((e.dataset.why || "") === (why || "")) return
+  if (why) { e.dataset.why = why; e.setAttribute("aria-disabled", "true") } else { delete e.dataset.why; e.removeAttribute("aria-disabled") }
+  if (e.tagName === "INPUT" && e.type !== "range") e.readOnly = !!why
+  const row = e.closest(".toggle-row, .field")
+  if (row) row.classList.toggle("off", !!row.querySelector("[data-why]"))
 }
-function hideTip() {
-  clearTimeout(tipTimer)
-  tipFor = null
-  const tip = $("tooltip")
-  tip.classList.remove("on")
-  tip.hidden = true
-}
-
-// ---- tabs
-
-const PAGES = ["play", "evo", "specii", "saves", "graphics", "triple", "vr", "enhancements", "mods", "wheel", "settings", "report", "updates"]
-$("tabs").onclick = (e) => {
-  const b = e.target.closest("button")
-  if (!b) return
-  for (const t of $("tabs").children) t.classList.toggle("on", t === b)
-  for (const p of PAGES) $("page-" + p).hidden = p !== b.dataset.tab
-  if (b.dataset.tab === "saves") loadSaves()
-  else if (b.dataset.tab === "specii" || b.dataset.tab === "evo") loadSpecII()
-  else if (b.dataset.tab === "report") loadReport()
-  else if (b.dataset.tab === "wheel") { refresh(); wheelTab(true) }
-  else refresh()
-  if (b.dataset.tab === "enhancements") { gt2Status(""); loadGt2() }
-  if (b.dataset.tab === "mods") { if (!modsBusy) modsSay(""); loadMods() }
-  if (b.dataset.tab !== "wheel") wheelTab(false)
-}
+const CLOSE_GAME = "The game is running. Close it first."
+// for what takes whole rows with it
+function blockRows(rows, why) { for (const row of document.querySelectorAll(rows)) for (const e of row.querySelectorAll("select, input, .switch, .ghost")) block(e, why) }
 
 // ---- drawing
 
@@ -169,53 +129,20 @@ function fill(select, items, value) {
 const fpsName = (f) => f ? f + " fps" : "Unlimited"
 const res = (r) => r.replace("x", " × ")
 
+const NEED_ZTUNE = "This is part of Z-tune. Turn Z-tune on first: it has its own page, Z-tune, on the bar."
 function render() {
   const s = state, set = s.settings, o = s.options, c = s.checks
-  $("version").textContent = "Version " + s.version + " · native PC port"
-
-  const chips = $("chips")
-  chips.replaceChildren()
-  const chip = (cls, text, tip) => { const ch = el("span", "chip " + cls); ch.append(el("span", "dot"), text); if (tip) ch.dataset.tip = tip; chips.append(ch) }
-  chip(c.exe ? "ok" : "bad", c.exe ? "gt4pc.exe" : "gt4pc.exe missing", "The PC port of the game, in this install.")
-  chip(c.disc ? "ok" : "bad", c.disc ? "Disc image" : "No disc image", "Your own Gran Turismo 4 disc as an .iso: the game reads its data from it.")
-  chip(c.save ? "ok" : "warn", c.save ? "Save data" : "No save yet", "Your GT4 save on the memory card (made the first time you play).")
-  chip(c.running ? "warn" : "ok", c.running ? "Game running" : "Not running")
-
-  // play page
   $("disc-name").textContent = c.discName || "None picked"
   $("disc-name").classList.toggle("missing", !c.disc)
   $("disc-note").textContent = c.discName && !c.disc ? "That disc image isn't there any more: choose it again." : ""
-  $("disc-pick").disabled = c.running
+  block($("disc-pick"), c.running && CLOSE_GAME)
 
-  $("summary").replaceChildren()
-  const line = (label, value) => { const d = el("div"); d.append(label + ": "); d.append(el("b", "", value)); $("summary").append(d) }
-  line("Display", set.fullscreen ? "Fullscreen" : `${res(set.resolution)} window`)
-  line("Aspect", (o.aspects.find((a) => a.value === set.aspect) || { name: "Fill the screen" }).name)
-  line("Internal resolution", (o.renderScale.find((r) => r.value === set.renderScale) || { name: set.renderScale + "x" }).name)
   const free = set.physicsHz > 60 // races run uncapped then, and the high frame rate option is off (gt4_race_free)
-  line("Frame rate", `${fpsName(set.maxFps)}, VSync ${set.vsync ? "on" : "off"}${free ? ", uncapped races" : set.frameInterpolation ? ", high frame rate races" : ""}`)
-  line("Physics", set.physicsHz === 60 ? "60 Hz (PS2)" : `${set.physicsHz} Hz`)
-  line("Sharp UI", set.sharpUi ? "On" : "Off")
-  line("Ultracam", set.chaseCamera ? "On" : "Off")
-  line("Race gauge", (o.raceGauges.find((g) => g.value === set.raceGauge) || o.raceGauges[0]).name)
 
-  const cl = $("checklist")
-  cl.replaceChildren()
-  const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
-  item(c.exe, c.exe ? "gt4pc.exe found" : "gt4pc.exe is missing from this install")
-  item(c.disc, c.disc ? `Disc image: ${c.discName}` : "Choose your Gran Turismo 4 disc image")
-  $("launch").disabled = !c.exe || !c.disc || c.running
-  $("launch").textContent = c.running ? "Running" : "Play"
-
-  // graphics page
-  const names = { original: "Original (1×)", original_hd: "Original HD", enhanced: "Enhanced" }
-  const choices = o.profiles.map(p => ({ value: p.profile, name: names[p.profile] }))
-  const match = o.profiles.find(p => Object.entries(p).every(([key, value]) => set[key] === value))
-  if (!match) choices.unshift({ value: "", name: "Custom" })
-  fill($("profile"), choices, match?.profile ?? "")
+  // graphics pages
   fill($("resolution"), o.resolutions.map((r) => ({ value: r, name: res(r) })), set.resolution)
-  $("resolution").disabled = set.fullscreen
-  for (const b of $("display").children) b.classList.toggle("on", (b.dataset.full === "1") === set.fullscreen)
+  block($("resolution"), set.fullscreen && "Fullscreen always uses your display's own size. Set Display to Window to choose another one.")
+  fill($("display"), [{ value: "0", name: "Window" }, { value: "1", name: "Fullscreen" }], set.fullscreen ? "1" : "0")
   fill($("aspect"), o.aspects, set.aspect)
   fill($("renderScale"), o.renderScale, set.renderScale)
   fill($("carDetail"), o.carDetails, set.carDetail)
@@ -223,39 +150,43 @@ function render() {
   const hzName = (h) => h === 60 ? "60 Hz (PS2)" : h + " Hz"
   const hz = o.physicsHz.includes(set.physicsHz) ? o.physicsHz : [...o.physicsHz, set.physicsHz].sort((x, y) => x - y) // a rate set by hand
   fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
+  fill($("menuFps"), o.menuFps.map((f) => ({ value: f, name: f === 60 ? "60 fps (GT4's own)" : f + " fps" })), set.menuFps)
   fill($("gridCars"), o.gridCars.map((n) => ({ value: n, name: n === 6 ? "6 cars (GT4's own)" : n + " cars" })), set.gridCars)
   const laps = o.lapMultipliers.includes(set.lapMultiplier) ? o.lapMultipliers : [...o.lapMultipliers, set.lapMultiplier].sort((x, y) => x - y) // one set by hand
   fill($("lapMultiplier"), laps.map((m) => ({ value: m, name: m === 1 ? "1x (GT4's own laps)" : m + "x" })), set.lapMultiplier)
   fill($("startType"), o.startTypes, set.startType)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
+  // (custom: what was set on the game's own Controller page; nothing yet: whatever the save has)
+  const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
+  fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
   renderModules()
-  $("launcherTheme").value = set.launcherTheme || "system"; applyTheme(set.launcherTheme)
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
   $("legacy-panel").hidden = !state.checks.specii
-  $("tab-specii").hidden = !oldSpecII
-  if (!oldSpecII && !$("page-specii").hidden) $("tabs").querySelector('[data-tab="settings"]').click()
+  $("legacy-body").hidden = !oldSpecII
   fill($("telemetryFormat"), [{ value: "fm7", name: "Forza Motorsport 7" }, { value: "horizon", name: "Forza Horizon 4 / 5" }], set.telemetryFormat)
   if (document.activeElement !== $("telemetryTarget")) $("telemetryTarget").value = set.telemetryTarget
-  for (const id of ["telemetryFormat-field", "telemetryTarget-field"]) $(id).classList.toggle("off", !set.telemetry)
-  for (const e of document.querySelectorAll(".sslight-only")) e.classList.toggle("off", !set.ssLighting || set.oldRenderer)
-  for (const e of document.querySelectorAll(".new-renderer-only")) e.classList.toggle("off", set.oldRenderer)
+  blockRows("#telemetryFormat-field, #telemetryTarget-field", !set.telemetry && "This is part of Telemetry out. Turn Telemetry out on first.")
+  const old = set.oldRenderer && "The older renderer can't draw this. Turn Older renderer off first: it is under Graphics, Advanced, Fixes."
+  blockRows(".new-renderer-only", old)
+  blockRows(".sslight-only", old || !set.ssLighting && "This is part of Screen-space lighting. Turn Screen-space lighting on first.")
   document.body.classList.toggle("linux", state.platform === "linux")
   if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
   $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
   if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
   $("paintCoat-v").textContent = set.paintCoat ? Math.round(set.paintCoat * 100) + "%" : "Off (GT4's)"
-  for (const e of document.querySelectorAll(".hdr-only")) e.classList.toggle("off", !set.hdr)
-  for (const e of document.querySelectorAll(".colour-only")) e.classList.toggle("off", !set.tonemap && !set.hdr)
+  const linux = state.platform === "linux", flat = !set.tonemap && !set.hdr && `This is part of GT7's tone mapping. Turn GT7 tone mapping${linux ? "" : " or HDR output"} on first.`
+  blockRows(".hdr-only", !set.hdr && (linux ? "This is for HDR output, which the game has only on Windows." : "This is for HDR output. Turn HDR output on first."))
+  blockRows(".colour-only", flat)
   for (const k of ["vibrance", "wideGamut"]) {
     if (document.activeElement !== $(k)) $(k).value = set[k]
     $(k + "-v").textContent = set[k] ? Math.round(set[k] * 100) + "%" : "Off"
   }
   const gt7 = Math.abs(set.vibrance - 0.3) < 0.01 && Math.abs(set.wideGamut - 0.6) < 0.01
   $("gt7look-v").textContent = gt7 ? "On: GT7-like vibrance and gamut" : "Custom"
-  $("gt7look").disabled = gt7
+  block($("gt7look"), flat || gt7 && "Vibrance and Wide colour gamut are at this strength already.")
   if (document.activeElement !== $("hdrHighlights")) $("hdrHighlights").value = set.hdrHighlights
   $("hdrHighlights-v").textContent = set.hdrHighlights ? `${set.hdrHighlights}x white` : "Off"
   if (document.activeElement !== $("hdrPaperWhite")) $("hdrPaperWhite").value = set.hdrPaperWhite
@@ -263,7 +194,7 @@ function render() {
   const peaks = [0, 400, 600, 800, 1000, 1400, 2000, 4000]
   if (!peaks.includes(set.hdrPeak)) peaks.push(set.hdrPeak)
   if (document.activeElement !== $("hdrPeak")) fill($("hdrPeak"), peaks.sort((x, y) => x - y).map((p) => ({ value: p, name: p ? p + " nits" : "Auto (as the system reports)" })), set.hdrPeak)
-  $("frameInterpolation").disabled = free
+  block($("frameInterpolation"), free && `Races already draw as many pictures as they can, because the physics run at ${set.physicsHz} Hz. This option is for physics at 60 Hz.`)
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
 
@@ -282,7 +213,7 @@ function render() {
   }
   for (const k of ["randomPrizes", "randomTracks"]) {
     $(k).classList.toggle("on", set.vspec && set[k])
-    $(k).disabled = !set.vspec
+    block($(k), !set.vspec && NEED_ZTUNE)
   }
   $("random-off").hidden = set.vspec
   $("seed-field").hidden = $("seed-hint").hidden = !set.vspec || !(set.randomPrizes || set.randomTracks)
@@ -290,11 +221,10 @@ function render() {
   const gauges = $("raceGauge")
   if (gauges.children.length !== o.raceGauges.length)
     gauges.replaceChildren(...o.raceGauges.map((g) => {
-      const b = el("button", "gauge"), img = el("img")
+      const b = el("button", "gauge"), img = newArt(`gauge_${g.value}.jpg`, "", { cover: [.5, 1] })
       b.dataset.value = g.value
+      b.dataset.tip = GAUGE_TIPS[g.value] || g.about
       b.setAttribute("role", "radio")
-      img.src = `gauge_${g.value}.jpg`
-      img.alt = ""
       b.append(img, el("span", "gauge-name", g.name), el("span", "gauge-about", g.about))
       return b
     }))
@@ -309,15 +239,16 @@ function render() {
   kv($("memcard"), [["Card", c.card], ["Folder", s.paths.memcard], ["GT4 save", c.save ? "Yes" : "Not yet"]])
   kv($("folders"), [["Install", s.paths.root], ["Game", s.paths.game], ["Settings", s.paths.settings]])
 
-  // triple screens and VR pages (triple.js)
-  if (typeof tripleRender === "function") tripleRender()
+  tripleRender() // (triple.js)
+  shellRender() // (shell.js)
+  homeRender() // (home.js)
 }
 
 function renderUpdate() {
   const u = update
   $("v-installed").textContent = (u && u.installed) || (state && state.version) || "-"
   $("v-latest").textContent = (u && u.latest) || "-"
-  $("update-badge").hidden = !(u && u.available)
+  shellRender()
   const us = $("update-state")
   if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
   else if (u.available) {
@@ -326,9 +257,9 @@ function renderUpdate() {
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
-  $("update-apply").disabled = !(u && u.available && u.hasPatch) || (state && state.checks.running)
+  block($("update-apply"), !(u && u.available) ? "You have the latest version." : !u.hasPatch ? "This version has no patch to install from here. Get it from the release page." : state && state.checks.running && CLOSE_GAME)
   $("update-apply").textContent = u && u.patchBytes ? `Download & install (${size(u.patchBytes)})` : "Download & install"
-  $("notes-title").textContent = u && u.name ? u.name : "Release notes"
+  if (at("update")) $("side-title").textContent = u && u.name ? u.name : "Release notes"
   if (!u) return // still asking GitHub (or it failed: checkUpdates says so)
   const n = $("notes")
   n.replaceChildren()
@@ -369,34 +300,32 @@ let saveTimer = 0
 const stickDeadzoneStart = 15 // where the sliders start when the custom deadzones are turned on
 function change(patch) {
   Object.assign(state.settings, patch)
+  Object.assign(unsaved, patch)
   render()
   clearTimeout(saveTimer)
   // (saveTimer stays set until the save is answered: the 5 s refresh leaves the settings alone meanwhile, or it
   // put the old value back, as the FM2 launcher found on Linux)
-  saveTimer = setTimeout(() => guarded(async () => { try { state = await call("save", state.settings); render() } finally { saveTimer = 0 } }), 250)
-}
-$("profile").onchange = (e) => {
-  const preset = state.options.profiles.find(p => p.profile === e.target.value)
-  if (preset) change(preset)
+  saveTimer = setTimeout(() => guarded(async () => { try { state = await call("save", { settings: state.settings, shown: state.shown }); render() } finally { saveTimer = 0 } }), 250)
 }
 $("resolution").onchange = (e) => change({ resolution: e.target.value })
 $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("carDetail").onchange = (e) => change({ carDetail: e.target.value })
-$("launcherTheme").onchange = (e) => change({ launcherTheme: e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
+$("menuFps").onchange = (e) => change({ menuFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ raceGauge: b.dataset.value }) }
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("lapMultiplier").onchange = (e) => change({ lapMultiplier: +e.target.value })
 $("startType").onchange = (e) => change({ startType: e.target.value })
+$("padLayout").onchange = (e) => change({ padLayout: e.target.value })
 $("drivingAids").onchange = (e) => change({ drivingAids: e.target.value })
 $("stickDeadzones").onclick = () => {
   const s = state.settings, v = s.stickDeadzoneLeft >= 0 || s.stickDeadzoneRight >= 0 ? -1 : stickDeadzoneStart
   change({ stickDeadzoneLeft: v, stickDeadzoneRight: v })
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
-$("display").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ fullscreen: b.dataset.full === "1" }) }
+$("display").onchange = (e) => change({ fullscreen: e.target.value === "1" })
 for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
@@ -409,13 +338,56 @@ $("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
 $("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
 $("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
 
-// ---- the Z-tune tab's features (evo_features.js; gt4.ini evo_off lists those turned off)
+// ---- the Z-tune page's features (evo_features.js; gt4.ini evo_off lists those turned off)
 
+// what the game's own short lines leave out (its menus have no room for more)
+const EVO_MORE = {
+  shown_power: "GT4 prints ---- for the power and torque of some cars. This shows the real figures on every car's sheet.",
+  vauxhall: "Adds a Vauxhall dealership with six cars to the British showroom.",
+  plain_ford_gt: "The Ford GT without its racing stripes, sold beside the striped one at the dealer's and there to pick in Arcade mode.",
+  superchargers: "Superchargers in the tune shop for 110 road cars, most of which GT4 sells neither a turbo nor a supercharger for.",
+  title_logo: "Shows the Z-tune logo under the Gran Turismo 4 logo on the title screen.",
+  quick_menu: "Press Select in GT Mode to jump straight to the garage, the dealers, GT Auto, the used car lots, the licences and more.",
+  l1r1_jump: "L1 and R1 move 10 lines at a time in long lists, and 10 steps at a time on sliders.",
+  map_shortcuts: "On the world map L2 goes to GT Auto and R2 to the Tuner Village, beside GT4's own L1 for Home and R1 for your car's maker.",
+  makers_az: "The garage lists its makers in alphabetical order.",
+  engine_names: "The engine's name on a car's spec sheet and in the descriptions.",
+  home_week: "Shows the number of the week after the days on the Home page. Used cars and sales change with the weeks.",
+  home_car: "Shows the power, weight and engine of the car you are in, under the garage door on the Home page.",
+  prize_car: "Shows the car an event gives on the event's page, before you enter.",
+  prize_paint: "Shows the name of the prize car's paint on the prize screen.",
+  best_points: "Shows the most A-spec points you have won in an event, on the event's page.",
+  licence_times: "Shows your best time of each test on the licence pages.",
+  licence_prizes: "Shows the prize cars in the licence hall and the missions, before you have won them.",
+  next_prizes: "Shows the next prize car and the next course you can open, in Game Status.",
+  cars_owned_count: "Game Status counts the different cars you own out of all there are, for example 3 cars (3 of 721).",
+  confirm_theater: "Asks before the Replay Theater opens, so that a wrong press doesn't take you there.",
+  arcade_laps: "Up to 99 laps in Arcade and 2 Player races, where GT4 stops at 50. Set in the game's Options.",
+  synth: "Make your own races: the course, laps, difficulty, rivals and number of cars.",
+  champ: "Make your own championships: the courses, entry rules, length and difficulty. They are saved, and winning one wins a prize car.",
+  awd: "All-wheel drive for two-wheel-drive road cars, 25,000 Cr. in the tune shop.",
+  endurance_20: "Endurance events open once 20% of the game is done.",
+}
+const GAUGE_TIPS = {
+  original: "Gran Turismo 4's own digital readout: the speed, the gear and a bar for the revs.",
+  sweep: "A digital dash of the nineties: the revs are a bar, without a needle.",
+  arc: "GT4's own blue blocks for the revs, bent round the gear.",
+  heritage: "A painted dial, as in classic sports cars, with the speed on a drum counter.",
+  ring: "The gear, large, with a thin line for the revs round it.",
+}
 const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
-// a feature's row: compact (the tab: two columns, what it does in the tooltip) or full (the pop-out window)
+// Z-tune's pages: which groups each has, in how many columns, and whether what a feature does is on its row (else in the help below)
+const EVO_PAGES = [
+  { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
+  { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
+  { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
+  { at: "races", name: "Races", about: "Races of your own, damage and backfires", groups: null, cols: 2, full: true }, // (and any other group)
+]
+const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
+// a feature's row: its name alone, or full, with what it does
 function evoRow(f, full) {
   const row = el("div", "toggle-row evo-row")
-  if (f.about) row.dataset.tip = f.about
+  row.dataset.tip = EVO_MORE[f.key] || f.about
   const text = el("div")
   text.append(el("div", "toggle-title", f.name))
   if (full && f.about) text.append(el("div", "toggle-sub", f.about))
@@ -445,74 +417,92 @@ function damageDrivingRow(full) {
   row.append(text, sw)
   return row
 }
-// the groups, each with its own On and Off
-function evoGroups(box, full) {
-  if (box.childElementCount) return
-  for (const group of [...new Set(EVO_FEATURES.map((f) => f.group))]) {
-    const keys = EVO_FEATURES.filter((f) => f.group === group)
-    const sec = el("div", "evo-group")
-    const head = el("div", "evo-group-head")
-    head.append(el("span", "", group))
-    for (const [label, on] of [["On", true], ["Off", false]]) {
-      const b = el("button", "link-button", label)
+// the groups, each saying how many of its features are on, with one button for all of them
+function evoRows() {
+  if ($("evo-cards").childElementCount) return
+  for (const page of EVO_PAGES) {
+    const box = document.querySelector(`[data-evo-page="${page.at}"]`), all = evoOf(page)
+    const card = el("button", "cardrow"), text = el("span", "", page.name), sum = el("b", "evo-count")
+    card.dataset.go = "ztune/" + page.at
+    card.dataset.tip = `${page.name}: ${page.about}.`
+    text.append(el("small", "", page.about))
+    sum.dataset.evoSum = page.at
+    card.append(text, sum)
+    $("evo-cards").append(card)
+    for (const group of [...new Set(all.map((f) => f.group))]) {
+      const keys = all.filter((f) => f.group === group)
+      const sec = el("div", "evo-group")
+      const head = el("div", "evo-group-head")
+      const b = el("button", "ghost small")
       b.dataset.evoGroup = group
-      b.onclick = () => {
-        const off = evoOffSet(state.settings)
-        for (const f of keys) if (on) off.delete(f.key); else off.add(f.key)
-        change({ evoOff: [...off].join(",") })
+      b.dataset.tip = `Turns all of ${group} on or off with one press. You can still change each one after.`
+      b.onclick = () => evoAll(keys)
+      const count = el("b", "evo-count")
+      count.dataset.evoCount = group
+      head.append(el("span", "", group), count, b)
+      const rows = el("div", "evo-rows c" + page.cols)
+      rows.dataset.cols = page.cols
+      for (const f of keys) {
+        rows.append(evoRow(f, page.full))
+        if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
       }
-      head.append(b)
+      while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
+      sec.append(head, rows)
+      box.append(sec)
     }
-    const rows = el("div", full ? "evo-rows" : "evo-rows two")
-    for (const f of keys) {
-      rows.append(evoRow(f, full))
-      if (f.key === "car_damage") rows.append(damageDrivingRow(full))
-    }
-    sec.append(head, rows)
-    box.append(sec)
   }
 }
-function evoRows() {
-  evoGroups($("evo-features"), false)
-  evoGroups($("evo-pop-features"), true)
+// everything on, or off if it is on already
+function evoAll(features) {
+  const off = evoOffSet(state.settings), on = features.some((f) => off.has(f.key))
+  for (const f of features) if (on) off.delete(f.key); else off.add(f.key)
+  change({ evoOff: [...off].join(",") })
 }
 function renderEvo(set) {
   evoRows()
   const off = evoOffSet(set)
   for (const sw of document.querySelectorAll("[data-evo]")) {
     sw.classList.toggle("on", set.vspec && !off.has(sw.dataset.evo))
-    sw.disabled = !set.vspec
+    block(sw, !set.vspec && NEED_ZTUNE)
+    if (sw.dataset.evo === "modern_pad" && set.vspec && set.padLayout && set.padLayout !== "auto") { // (a layout chosen goes before it)
+      sw.classList.toggle("on", set.padLayout === "modern")
+      block(sw, "Your buttons are set in Controls, which goes before this. Choose Modern or another layout there.")
+    }
   }
   for (const sw of document.querySelectorAll("[data-damage-driving]")) {
     const damage = set.vspec && !off.has("car_damage")
     sw.classList.toggle("on", damage && set.damageDriving)
-    sw.disabled = !damage
+    block(sw, !set.vspec ? NEED_ZTUNE : !damage && "This is part of Car damage. Turn Car damage on first.")
   }
-  $("evo-features-off").hidden = set.vspec
-  $("evo-pop-off").hidden = set.vspec
-  for (const b of [$("evo-all-on"), $("evo-all-off"), $("evo-pop-all-on"), $("evo-pop-all-off"), ...document.querySelectorAll("[data-evo-group]")]) b.disabled = !set.vspec
-  // a group whose features are all on (or all off) has nothing for that button to do
-  for (const b of document.querySelectorAll("[data-evo-group]")) {
-    const keys = EVO_FEATURES.filter((f) => f.group === b.dataset.evoGroup).map((f) => f.key)
-    if (set.vspec) b.disabled = b.textContent === "On" ? keys.every((k) => !off.has(k)) : keys.every((k) => off.has(k))
+  for (const e of document.querySelectorAll(".evo-on")) e.hidden = !set.vspec // (its features are there while it is on)
+  const say = (count, b, features, all) => {
+    const on = set.vspec ? features.filter((f) => !off.has(f.key)).length : 0
+    count.textContent = on === features.length ? `All ${on} on` : on ? `${on} of ${features.length} on` : "All off"
+    count.classList.toggle("some", on > 0)
+    b.textContent = on === features.length ? "Turn all off" : "Turn all on"
+    block(b, !set.vspec && NEED_ZTUNE)
+    b.setAttribute("aria-label", `${all}: ${b.textContent}`)
+  }
+  for (const b of document.querySelectorAll("[data-evo-group]")) say(b.previousElementSibling, b, EVO_FEATURES.filter((f) => f.group === b.dataset.evoGroup), b.dataset.evoGroup)
+  say($("evo-count"), $("evo-all"), EVO_FEATURES, "Every feature")
+  for (const page of EVO_PAGES) {
+    const all = evoOf(page), on = all.filter((f) => !off.has(f.key)).length
+    document.querySelector(`[data-evo-sum="${page.at}"]`).textContent = on === all.length ? `All ${on} on` : on ? `${on} of ${all.length} on` : "All off"
   }
   const image = !!(spec && spec.disc)
   $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
-  $("useSpecIIImage").disabled = !set.vspec || !image
+  const noImage = !set.vspec ? NEED_ZTUNE : !image && "This reads your own Spec II 1.10 disc image. Choose it first, on this page."
+  block($("useSpecIIImage"), noImage)
   for (const k of ["specIISounds", "specIIEventChanges"]) {
     $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
-    $(k).disabled = !set.vspec || !set.useSpecIIImage || !image
+    block($(k), noImage || !set.useSpecIIImage && "Turn on the Spec II disc image first.")
   }
-  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image below first"
+  $("specii-parts").hidden = !set.vspec || !set.useSpecIIImage || !image
+  $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image first"
 }
-$("evo-all-on").onclick = $("evo-pop-all-on").onclick = () => change({ evoOff: "" })
-$("evo-all-off").onclick = $("evo-pop-all-off").onclick = () => change({ evoOff: EVO_FEATURES.map((f) => f.key).join(",") })
-$("evo-pop").onclick = () => { $("evo-modal").hidden = false }
-$("evo-story-open").onclick = () => { $("evo-story").hidden = false }
-$("evo-story-close").onclick = () => { $("evo-story").hidden = true }
-$("evo-story").onclick = (e) => { if (e.target === $("evo-story")) $("evo-story").hidden = true }
-$("evo-modal-close").onclick = () => { $("evo-modal").hidden = true }
-$("evo-modal").onclick = (e) => { if (e.target === $("evo-modal")) $("evo-modal").hidden = true }
+$("evo-all").onclick = () => evoAll(EVO_FEATURES)
+$("evo-story-open").onclick = () => openLayer($("evo-story"))
+$("evo-story-close").onclick = () => closeLayer()
 
 // the randomizer's seed: typed, or eight letters and digits that are hard to mix up
 function newSeed() {
@@ -565,7 +555,7 @@ $("launch").onclick = () => guarded(async () => {
   status.textContent = "Starting…"
   try {
     clearTimeout(saveTimer); saveTimer = 0
-    await call("launch", { settings: state.settings })
+    await call("launch", { settings: state.settings, shown: state.shown })
     status.className = "status done"
     status.textContent = "Game started."
     setTimeout(refresh, 2500)
@@ -646,7 +636,7 @@ $("update-apply").onclick = () => guarded(async () => {
     $("update-status").textContent = e.message
     renderUpdate()
   } finally {
-    $("update-check").disabled = false
+    $("update-check").disabled = $("update-apply").disabled = false
     $("progress").classList.remove("on")
   }
 })
@@ -656,7 +646,7 @@ function onProgress(d) {
 }
 
 async function refresh() {
-  await guarded(async () => { state = await call("state"); render(); renderUpdate() })
+  await guarded(async () => { state = await call("state"); render(); renderUpdate(); afterState() })
 }
 
 
@@ -667,7 +657,7 @@ let modsBusy = false
 async function loadMods() {
   await guarded(async () => {
     const now = await call("mods.state")
-    if (modsBusy || JSON.stringify(now) === JSON.stringify(mods)) return // (the tab asks again every few seconds)
+    if (modsBusy || JSON.stringify(now) === JSON.stringify(mods)) return // (the page asks again every few seconds)
     mods = now
     renderMods()
   })
@@ -681,12 +671,13 @@ function modsSay(text, kind) {
 function modsStatus() {
   const [text, kind] = modsSaid[0] ? modsSaid
     : mods.running ? ["The game is running: close it to add, switch or remove mods.", ""]
-    : mods.disc ? ["", ""] : ["Pick your disc image on the Play page first: its list of files tells where a mod's files go.", ""]
+    : mods.disc ? ["", ""] : ["Pick your disc image under Options, Disc first: its list of files tells where a mod's files go.", ""]
   $("mods-status").textContent = text
   $("mods-status").className = "status " + kind
 }
+const modsWait = () => mods.running ? CLOSE_GAME : modsBusy && "A mod is being installed. Wait until it is done."
 function renderMods() {
-  const list = $("mod-list"), stop = modsBusy || mods.running
+  const list = $("mod-list"), stop = modsWait()
   list.replaceChildren()
   if (!mods.mods.length) list.append(el("div", "empty", "No mods installed. Add zip or files… installs one."))
   for (const m of mods.mods) {
@@ -706,10 +697,10 @@ function renderMods() {
     sw.setAttribute("aria-checked", m.on)
     sw.setAttribute("aria-label", m.title)
     sw.dataset.tip = m.on ? "On. Switch it off to play without it; its files are kept." : "Off. Switch it on to use it from the next start."
-    sw.disabled = stop
+    block(sw, stop)
     sw.onclick = () => modSwitch(m, !m.on)
     const del = el("button", "ghost small danger", "Remove")
-    del.disabled = stop
+    block(del, stop)
     del.onclick = () => guarded(async () => {
       if (!await confirmBox(`Remove ${m.title}?`, m.adds.some((a) => a.kind === "car") ? "Its files are deleted from the mods folder, and its cars leave the game. One that is in your garage stays there, with the looks of one of GT4's own cars until you install the mod again." : "Its files are deleted from the mods folder, and GT4's own come back. To use it again, install it again.", "Remove")) return
       mods = await call("mods.remove", { name: m.name })
@@ -721,7 +712,7 @@ function renderMods() {
   }
   $("mods-loose").hidden = !mods.loose
   $("mods-loose").textContent = mods.loose ? `${mods.loose} file${mods.loose === 1 ? " was" : "s were"} put straight into the mods folder by hand. GT4 uses ${mods.loose === 1 ? "it" : "them"} before any mod's; Open folder to take ${mods.loose === 1 ? "it" : "them"} out.` : ""
-  for (const id of ["mods-files", "mods-folder"]) $(id).disabled = stop || !mods.disc
+  for (const id of ["mods-files", "mods-folder"]) block($(id), stop || !mods.disc && "Choose your Gran Turismo 4 disc image first, under Options, Disc: its list of files tells where a mod's files go.")
   modsStatus()
   moduleRefresh()
 }
@@ -780,23 +771,20 @@ function playing(badge, x) {
   if (x) badge.textContent = x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "Playing in Spec II"
 }
 
+const cardNew = $("card-new")
+const savedOn = (d) => "Saved " + d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" })
 function renderSaves() {
   const cs = saves.cards, running = saves.running
   if (!cs.some((x) => x.name === cardSel)) cardSel = (cs.find((x) => x.active) || cs[0] || {}).name || null
-  const list = $("card-list")
+  const list = $("card-list"), here = list.contains(document.activeElement) && document.activeElement !== cardNew
   list.replaceChildren()
   for (const x of cs) {
-    const it = el("button", "item pick" + (x.name === cardSel ? " on" : ""))
-    const main = el("div", "main")
-    const title = el("div", "title", x.name)
-    if (x.specii || x.speciiActive) title.append(el("span", "badge-spec", "Spec II"))
-    if (x.active) title.append(el("span", "badge-on", x.speciiActive ? "Playing in both" : "Playing"))
-    else if (x.speciiActive) title.append(el("span", "badge-on", "Playing in Spec II"))
-    if (cheatsOn(x)) title.append(el("span", "badge-spec", "Cheats"))
-    const others = x.saves.length - (x.gt4 ? 1 : 0) - (x.specii ? 1 : 0)
-    const what = [x.gt4 && "GT4 save", x.specii && "Spec II save", others > 0 && `${others} other save${others === 1 ? "" : "s"}`].filter(Boolean).join(", ") || "Empty"
-    main.append(title, el("div", "meta", `${what} · ${x.bytes ? size(x.bytes) : "0 KB"} · ${x.lastSaved ? "saved " + new Date(x.lastSaved).toLocaleDateString() : "never saved"}`))
-    it.append(main)
+    const it = el("button", "mc" + (x.name === cardSel ? " on" : "")), pic = el("span", "p"), tags = el("span", "tags")
+    pic.append(newArt(`icons/card_${x.gt4 ? "gt4" : x.specii ? "specii" : "empty"}.svg`))
+    if (x.active || x.speciiActive) tags.append(el("i", "", x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "In Spec II"))
+    if (cheatsOn(x)) tags.append(el("i", "dim", "Cheats"))
+    it.append(pic, tags, el("b", "", x.name), el("small", "", x.lastSaved ? savedOn(new Date(x.lastSaved)) : "Empty"))
+    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? "Play this card in Spec II" : "Play this card"}`
     it.onclick = () => {
       cardSel = x.name
       renderSaves()
@@ -806,41 +794,44 @@ function renderSaves() {
       else if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${later}.`)
     }
     list.append(it)
+    if (here && x.name === cardSel) focusOn(it, true)
   }
+  list.append(cardNew)
 
   const x = selectedCard()
-  $("card-title").textContent = x ? x.name : "Card"
-  for (const id of ["card-active", "card-modal-active"]) playing($(id), x)
-  $("card-spec").hidden = !(x && (x.specii || x.speciiActive))
+  if (at("saves") || at("saves/backups")) $("side-title").textContent = x ? x.name : "Card"
+  playing($("card-modal-active"), x)
   const info = $("card-info")
   info.replaceChildren()
   if (x) {
-    const rows = [["GT4 save", x.gt4 ? "Yes" : "None yet"]]
-    if (x.specii || x.speciiActive) rows.push(["Spec II save", x.specii ? "Yes" : "None yet"])
-    rows.push(["Last saved", when(x.lastSaved)], ["Size", x.bytes ? size(x.bytes) : "Empty"])
-    if (x.saves.length) rows.push(["On the card", x.saves.join(", ")])
+    const others = x.saves.length - (x.gt4 ? 1 : 0) - (x.specii ? 1 : 0)
+    const holds = [x.gt4 && "GT4 save", x.specii && "Spec II save", others > 0 && `${others} other`].filter(Boolean).join(", ") || "Nothing yet"
+    const rows = [["Holds", holds], ["Last saved", x.lastSaved ? new Date(x.lastSaved).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never"]]
+    if (x.bytes) rows.push(["Size", size(x.bytes)])
     for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
   }
-  for (const id of ["card-manage", "card-open"]) $(id).disabled = !x
-  $("card-delete").disabled = !x || running
-  for (const id of ["card-import", "card-import-folder"]) $(id).disabled = running
+  const none = !x && "There is no memory card yet. Make one with New card, or start the game: it makes its own.", shut = running && CLOSE_GAME
+  for (const id of ["card-manage", "card-open"]) block($(id), none)
+  block($("card-delete"), none || shut)
+  for (const id of ["card-import", "card-import-folder"]) block($(id), shut)
   $("card-status").textContent = running ? "The game is running: close it to change, delete or restore cards. A card picked now is played next time." : ""
 
   for (const id in CHEATS) {
     const on = !!(x && x.cheats && x.cheats[CHEATS[id]])
     $(id).classList.toggle("on", on)
     $(id).setAttribute("aria-checked", on)
-    $(id).disabled = !x
+    block($(id), none)
   }
 
   $("card-modal-title").textContent = x ? x.name : "Card"
-  for (const id of ["card-backup", "card-export"]) $(id).disabled = !x || !x.bytes
-  for (const id of ["card-duplicate", "card-rename"]) $(id).disabled = !x || running
-  $("card-use-gt4").disabled = !x || x.active
+  for (const id of ["card-backup", "card-export"]) block($(id), none || !x.bytes && "This card is empty: there is nothing on it to keep.")
+  for (const id of ["card-duplicate", "card-rename"]) block($(id), none || shut)
+  block($("card-use-gt4"), none || x.active && "GT4 plays this card already.")
   $("card-use-specii").hidden = !saves.speciiInstalled
-  $("card-use-specii").disabled = !x || x.speciiActive
-  $("card-export-psu").disabled = !x || !x.gt4
-  $("card-copy").disabled = !x || !x.gt4 || running || cs.length < 2
+  block($("card-use-specii"), none || x.speciiActive && "Spec II plays this card already.")
+  const noSave = none || !x.gt4 && "This card has no GT4 save yet."
+  block($("card-export-psu"), noSave)
+  block($("card-copy"), noSave || shut || cs.length < 2 && "There is no other card to copy it to. Make one with New card first.")
   $("card-modal-status").textContent = running ? "The game is running: close it to duplicate, rename or copy saves." : ""
 
   const bl = $("card-backups")
@@ -852,7 +843,7 @@ function renderSaves() {
     main.append(el("div", "title", b.card + (b.tag ? ` (${b.tag})` : "")), el("div", "meta", `${when(b.made)} · ${size(b.bytes)}`))
     const restore = el("button", "ghost small", "Restore")
     restore.dataset.tip = "Puts this backup back as the card it came from. That card's current contents are backed up first."
-    restore.disabled = running
+    block(restore, shut)
     restore.onclick = () => guarded(async () => {
       if (!await confirmBox(`Restore ${b.card}?`, `The ${b.card} card goes back to this backup from ${when(b.made)}. Its current contents are backed up first.`, "Restore")) return
       const r = await call("saves.restore", { file: b.file })
@@ -886,9 +877,8 @@ for (const id in CHEATS) $(id).onclick = () => {
   if (!x) return
   return savesCall("saves.cheats", { name: x.name, cheats: { ...x.cheats, [key]: !(x.cheats && x.cheats[key]) } }, saves.running ? "Takes effect the next time the game starts." : "")
 }
-$("card-manage").onclick = () => { $("card-modal").hidden = false }
-$("card-modal-close").onclick = () => { $("card-modal").hidden = true }
-$("card-modal").onclick = (e) => { if (e.target === $("card-modal")) $("card-modal").hidden = true }
+$("card-manage").onclick = () => openLayer($("card-modal"))
+$("card-modal-close").onclick = () => closeLayer()
 $("card-new").onclick = async () => {
   const name = await askBox("New memory card", "A name of up to 32 letters.", "Create", { input: "" })
   if (name) await savesCall("saves.create", { name }, `${name} made. Pick it in the list to play it.`)
@@ -918,16 +908,8 @@ $("card-open").onclick = () => guarded(() => call("saves.open", { name: cardSel 
 $("card-backups-open").onclick = () => guarded(() => call("saves.open", {}))
 $("card-delete").onclick = async () => {
   if (!await confirmBox("Are you sure you want to delete this card?", `${cardSel}: everything on it is deleted. A backup is made first, so you can restore it from the Backups list.`, "Delete")) return
+  closeLayer($("card-modal")) // (it would go on with the next card, Delete and all)
   await savesCall("saves.delete", { name: cardSel }, "Deleted (a backup was kept).")
-}
-
-// ---- the Enhancements page's sections
-
-$("enh-nav").onclick = (e) => {
-  const b = e.target.closest("button")
-  if (!b) return
-  for (const x of $("enh-nav").querySelectorAll("button")) x.classList.toggle("on", x === b)
-  for (const x of document.querySelectorAll(".enh-body > section")) x.hidden = x.dataset.enh !== b.dataset.enh
 }
 
 // ---- the GT2 music pack, on the Enhancements page (Gt2Music.cs)
@@ -985,7 +967,8 @@ function renderSpecII() {
   $("sp-disc-name").classList.toggle("missing", !p.disc)
   $("sp-disc-note").textContent = p.discChanged ? "That disc image was moved or changed since it was checked: choose it again."
     : p.disc ? "Checked: Spec II 1.10." : "Choose your own Spec II 1.10 disc image."
-  $("sp-disc-pick").disabled = specBusy || running
+  $("sp-disc-pick").disabled = specBusy
+  block($("sp-disc-pick"), running && CLOSE_GAME)
   const cl = $("sp-checklist")
   cl.replaceChildren()
   const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
@@ -997,11 +980,12 @@ function renderSpecII() {
     : p.game === "download" ? `Spec II's game downloads when you press Play${p.downloadBytes ? ` (${size(p.downloadBytes)})` : ""}`
     : !p.releaseKnown ? "Couldn't reach GitHub for Spec II's game: check your connection (tried again every minute)"
     : "Spec II's game isn't in a release yet")
-  $("sp-launch").disabled = !canPlay || !p.disc || running || specBusy
+  $("sp-launch").disabled = specBusy
+  block($("sp-launch"), running ? "The game is running already." : !p.disc ? "Choose your own Spec II 1.10 disc image first, under Z-tune, Spec II content." : !canPlay && "Spec II's game isn't here yet. The list above says why.")
   $("sp-launch").textContent = running ? "Running" : "Play Spec II"
   // "Spec II started." stays while it runs; a launch error stays until the next try
-  if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
-  $("sp-log").disabled = !p.log
+  if (!running && $("sp-status").classList.contains("done") && !$("sp-launch").disabled && !$("sp-launch").dataset.why) { $("sp-status").textContent = ""; $("sp-status").className = "status" }
+  block($("sp-log"), !p.log && "There is no log yet: Spec II writes it when it runs.")
   if (state) renderEvo(state.settings)
 }
 function onSpecIIProgress(d) {
@@ -1045,7 +1029,7 @@ $("sp-launch").onclick = () => guarded(async () => {
   if (spec && spec.game === "download") $("sp-progress").classList.add("on")
   try {
     clearTimeout(saveTimer); saveTimer = 0
-    await call("specii.launch", { settings: state.settings })
+    await call("specii.launch", { settings: state.settings, shown: state.shown })
     status.className = "status done"
     status.textContent = "Spec II started."
     if (spec) spec.running = true // until the next state says otherwise (a game that closed early shows then)
@@ -1061,36 +1045,11 @@ $("sp-launch").onclick = () => guarded(async () => {
   }
 })
 
-// ---- the header cube: GT4's menu chime (read from the user's disc, DiscSound.cs), then the About box
+for (const b of document.querySelectorAll("[data-url]")) if (!b.id.startsWith("mods-")) b.onclick = () => guarded(() => call("url", b.dataset.url))
 
-let chime = null // { disc, audio }: per picked disc ("" lets the host find one in the install)
-async function loadChime(quiet) {
-  const disc = state ? state.settings.disc || "" : ""
-  if (!chime || chime.disc !== disc || (!chime.audio && !quiet)) {
-    try { chime = { disc, audio: new Audio(await call("sound.ok")) } }
-    catch (e) { chime = { disc, audio: null }; if (!quiet) toast(e.message) }
-  }
-  return chime.audio
-}
-$("mark-btn").addEventListener("click", async () => {
-  $("about-version").textContent = "Version " + (state ? state.version : "-")
-  $("about").hidden = false
-  const audio = await loadChime(false)
-  if (audio) { audio.currentTime = 0; audio.play().catch((e) => toast("Couldn't play the chime: " + e.message)) }
-})
-$("about").addEventListener("click", (e) => {
-  if (e.target.dataset.url) return call("url", e.target.dataset.url).catch((x) => toast(x.message))
-  if (e.target === $("about") || e.target.hasAttribute("data-close")) $("about").hidden = true
-})
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("about").hidden = true; $("card-modal").hidden = true; $("evo-modal").hidden = true; $("evo-story").hidden = true } })
-
-// (once every script is in: wheelmap.js, after this one, has the Wheel tab's wheelTab)
-document.addEventListener("DOMContentLoaded", () => {
-  const startTab = document.querySelector(`#tabs [data-tab="${location.hash.slice(1)}"]`)
-  if (startTab) startTab.click()
-  refresh().then(() => { loadChime(true); checkUpdates(true) }) // (its answer draws the Mods page too: modules.js)
-})
+// (once every script is in: shell.js picks the first page)
+document.addEventListener("DOMContentLoaded", () => begin())
 setInterval(() => {
-  if (document.hidden || saveTimer || !$("confirm").hidden || !$("about").hidden || !$("card-modal").hidden || document.activeElement.tagName === "SELECT") return
-  if (!$("page-saves").hidden) loadSaves(); else if (!$("page-specii").hidden || !$("page-evo").hidden) { if (!specBusy) loadSpecII() } else { refresh(); if (!$("page-mods").hidden && !modsBusy) loadMods() }
+  if (document.hidden || saveTimer || !state || layer() || document.activeElement.tagName === "SELECT") return
+  if (at("saves") || at("saves/backups")) loadSaves(); else if (at("options/legacy") || at("ztune") || at("ztune/specii")) { if (!specBusy) loadSpecII() } else { refresh(); if (at("mods/installed") && !modsBusy) loadMods() }
 }, 5000)

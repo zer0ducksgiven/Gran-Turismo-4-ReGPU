@@ -97,11 +97,13 @@ extern "C" int mSelectBox__onKeyPress(Obj *self, int arg1, Event *event) {
     if (gt4_vspec_feature("l1r1_jump") && (key == 0xFFC8 || key == 0xFF55 || key == 0xFFD2 || key == 0xFF56)) {
         const int on = key == 0xFFD2 || key == 0xFF56;
         int i;
+        const int taken = mWidget__onKeyPress(self, arg1, event); /* the page's script first: the event page's button code has L1 and R1 */
+        if (taken) return taken;
         for (i = 0; i < 10; i++) {
             if (!(on ? func_002DB188(self, 1) : func_002DB240(self, 1))) break;
             changed = 1;
         }
-        if (!changed) unknown = 1;
+        if (!changed) return 0;
     } else if (self->orientation == 0) {
         if (key == 0xFF51 || key == 0xFF96) changed = func_002DB240(self, 1);
         else if (key == 0xFF53 || key == 0xFF98) changed = func_002DB188(self, 1);

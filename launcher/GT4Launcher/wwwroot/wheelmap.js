@@ -1,5 +1,5 @@
 "use strict"
-// The Wheel tab's controls: live inputs from gt4pc --wheel-watch (Bridge.cs "wheel" events) and the bindings in
+// The wheel's controls: live inputs from gt4pc --wheel-watch (Bridge.cs "wheel" events) and the bindings in
 // wheel_bindings.ini (WheelBindings.cs), read by the game at its start (src/host/wheel.cpp). As the PGR4 and FM2
 // launchers' Controls tab: Bind a control, then press the button, move the pedal or lever, push the hat or press
 // the key wanted for it, on any connected device.
@@ -84,7 +84,7 @@ async function wheelTab(on) {
   if (on === wmTabOn) return
   wmTabOn = on
   // the watch first, so an off sent while the bindings load can't be overtaken by this on
-  call("wheel.watch", { on }).catch((e) => { if (on) toast(e.message) })
+  call("wheel.watch", { on }).catch(() => { })
   if (!on) { wmListen = null; return }
   wmRender()
   try {
@@ -137,7 +137,7 @@ function wmDrawDevicePicker() {
   const items = wmDevices.map((d) => ({ value: d.id, name: d.name }))
   if (!items.length) items.push({ value: "", name: "Nothing connected" })
   fill($("wm-device"), items, wmShown || "")
-  $("wm-device").disabled = !wmDevices.length
+  block($("wm-device"), !wmDevices.length && "No wheel or controller is connected. Plug one in: it shows up here by itself.")
 }
 $("wm-device").onchange = (e) => { wmShown = e.target.value; wmDrawDevice() }
 
@@ -200,6 +200,7 @@ function wmOnState(states) {
     })
   }
   if (wmListen) wmCheckListen()
+  wheelLive() // (controls.js)
 }
 
 function wmSourceText(src) {
@@ -255,7 +256,7 @@ function wmDrawRows() {
     const list = wmBindings[t.key] || []
     const clear = el("button", "ghost small", "Default")
     clear.dataset.tip = "Back to the default: the wheel's own input for this, if it has one."
-    clear.disabled = !list.length
+    block(clear, !list.length && "This control is on its default already.")
     clear.onclick = () => { wmBindings[t.key] = []; wmSave() }
     acts.append(bind, add, clear)
     head.append(label, acts)
@@ -291,11 +292,11 @@ function wmDrawRows() {
 
 // ---- binding
 
-function wmStartListen(t, add) {
+function wmStartListen(t, add, then) {
   if (!wmLoaded) return toast("Still reading the bindings: try again in a moment.")
   if (!wmDevices.length && t.axisOnly) return toast("Plug the wheel in first: steering takes a wheel's axis.")
   const baseline = new Map([...wmLive].map(([id, s]) => [id, JSON.parse(JSON.stringify(s))]))
-  wmListen = { key: t.key, axisOnly: !!t.axisOnly, add, baseline, until: Date.now() + 10000 }
+  wmListen = { key: t.key, axisOnly: !!t.axisOnly, add, baseline, until: then ? Infinity : Date.now() + 10000, then }
   wmDrawRows()
   // with nothing connected no state comes to end the wait: check the time ourselves
   clearTimeout(wmStartListen.timer)
@@ -303,7 +304,7 @@ function wmStartListen(t, add) {
 }
 function wmStopListen() { wmListen = null; wmDrawRows() }
 
-function wmPageShown() { return !$("page-wheel").hidden }
+function wmPageShown() { return at("options/controls/bindings") }
 document.addEventListener("keydown", (e) => {
   if (!wmListen || !wmPageShown()) return
   if (e.key === "Escape") return wmStopListen()
@@ -328,8 +329,10 @@ function wmBind(src) {
   if (!list.includes(src)) list.push(src)
   const d = wmDevices.find((x) => x.id === src.split("/")[0])
   if (d) wmNames[d.id] = d.name
+  const then = wmListen.then
   wmListen = null
   wmSave()
+  if (then) then(src)
 }
 
 function wmCheckListen() {
@@ -340,6 +343,8 @@ function wmCheckListen() {
     let found = null
     // a wheel not touched yet reads 0 everywhere, then jumps to its real positions: not a press
     if (s.r && base.r) s.r.forEach((r, i) => { if (Math.abs(r - base.r[i]) > 1000) { base.r[i] = r; base.a[i] = s.a[i] } })
+    // a pedal still held from the step before, now let go, isn't the next one pressed
+    if (s.r && !wmListen.axisOnly) s.r.forEach((r, i) => { if (Math.abs(s.a[i] - r) < Math.abs(base.a[i] - r)) base.a[i] = s.a[i] })
     // the axis that moved most, once past a tenth of its range: a direct drive base set to 900 degrees or more
     // moves little for a normal turn, and some pedals don't reach their full range (the PGR4 port's numbers)
     let most = 6500
