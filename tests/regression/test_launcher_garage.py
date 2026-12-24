@@ -29,6 +29,7 @@ from typing import Dict, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gtmode  # noqa: E402
 import gt4_auto  # noqa: E402
+import gt4_env  # noqa: E402
 
 PIECES = ("card", "exit", "garage", "options", "wheel")
 
@@ -61,7 +62,7 @@ def install(name: str, variant: str, card: Optional[Path]) -> Path:
             shutil.copytree(src, dest / beside)
         elif src.is_file():
             shutil.copy2(src, dest / beside)
-    compiler = gt4_auto.find_d3dcompiler_x64()
+    compiler = gt4_env.d3dcompiler()
     if compiler:
         shutil.copy2(compiler, dest / "d3dcompiler_47.dll")
     (dest / "gt4.ini").write_text("\n".join(["settings_version = 4", "profile = enhanced", f"disc = {gt4_auto.find_default_disc()}", *gtmode.variant_ini(variant), ""]))
