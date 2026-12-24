@@ -407,18 +407,20 @@ struct Constants // the shader's C
     Vec sunOwn; float castOn;
     Vec roadShine; float shineCell;
     float shineAt[2], shineSize[2];
+    Vec shadeAt; float shadeNew;
 };
-static_assert(sizeof(Constants) == 44 * 16);
+static_assert(sizeof(Constants) == 45 * 16);
 
 struct Pass
 {
     std::atomic<int> state{ 0 }; // 0 nothing yet, 1 on its way, 2 ready, 3 failed
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, rest, half, dryMost, dryDark, dryHalf, dryRest, dryEnv, dryNight; // (env, by night dryNight: every pixel; most or dark, then rest: the same in two goes, see Env)
+    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, rest, half, dryMost, dryDark, dryHalf, dryRest, dryEnv, dryNight, shade; // (env, by night dryNight: every pixel; most or dark, then rest: the same in two goes, see Env)
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
     ComPtr<ID3D12Resource> mask, maskDepth, falling, sky, held; // and the depths it was made with; the drops in the air; the sky alone; a pixel a light (HeldPS)
     ComPtr<ID3D12Resource> air[3]; // AirPS's
+    ComPtr<ID3D12Resource> eyes;   // one pixel, ShadePS's: how much shade the eye is used to
     ComPtr<ID3D12Resource> marks; // a stencil as large as the target: which pixels are done
     ComPtr<ID3D12DescriptorHeap> marksAt;
     UINT maskW = 0, maskH = 0, airW = 0, airH = 0;
@@ -443,7 +445,7 @@ Pass g;
 constexpr int kField = 128; // the rain's map: places a side
 constexpr UINT kHeld = 1024; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 19, kRing = 256 * kViews; // descriptors, nineteen a pass, two passes a world
+constexpr UINT kViews = 20, kRing = 256 * kViews; // descriptors, twenty a pass, two passes a world
 
 // GT4_GPU_SECTIONS: what the GPU does from here on is counted as `line 90NN` (0 the sky's copy, 1 the course's shadows, 2 the road's
 // mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass, 7 the second, 8 the depths' copy they read,
@@ -497,7 +499,7 @@ bool Make(ID3D12Device* device)
             fclose(f);
             source = file.data(), length = file.size();
         }
-    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, dryNightPs, err, sig;
+    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, dryNightPs, shadePs, err, sig;
     const uint64_t text = file.empty() ? ShaderTextHash(source, length) : 0;
     const auto compile = [source, length, text](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
         ComPtr<ID3DBlob> err;
@@ -526,7 +528,7 @@ bool Make(ID3D12Device* device)
         std::async(std::launch::async, compile, "EnvNightPS", "ps_5_0", std::ref(dryNightPs), true),
         std::async(std::launch::async, compile, "AirPS", "ps_5_0", std::ref(dryAirPs), true),
     };
-    bool good = compile("FullVS", "vs_5_0", full) && compile("EnvVS", "vs_5_0", envVs) && compile("GroundVS", "vs_5_0", groundVs) && compile("GroundPS", "ps_5_0", groundPs) && compile("DropVS", "vs_5_0", dropVs) && compile("DropPS", "ps_5_0", dropPs) && compile("HeldPS", "ps_5_0", heldPs);
+    bool good = compile("FullVS", "vs_5_0", full) && compile("EnvVS", "vs_5_0", envVs) && compile("GroundVS", "vs_5_0", groundVs) && compile("GroundPS", "ps_5_0", groundPs) && compile("DropVS", "vs_5_0", dropVs) && compile("DropPS", "ps_5_0", dropPs) && compile("HeldPS", "ps_5_0", heldPs) && compile("ShadePS", "ps_5_0", shadePs);
     for (std::future<bool>& b : big)
         good &= b.get();
     if (!good)
@@ -535,7 +537,8 @@ bool Make(ID3D12Device* device)
     // with a size: what is read past them is 0, where a bare address in the root lets the GPU read on into memory that isn't there, and
     // hang), t8 the depths of the mask, t9 the drops, t10 the sky alone,
     // t11 which lamps hang on something, t12 the rain's map, t13 random numbers,
-    // t14..t16 the lamps and the mist at half the width and height (AirPS), t17 the sun's shadows (castshadow.h), t18 how much the road mirrors
+    // t14..t16 the lamps and the mist at half the width and height (AirPS), t17 the sun's shadows (castshadow.h), t18 how much the road mirrors, t19 how much
+    // shade the eye is used to
     const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kViews, 0, 0, 0 };
     D3D12_ROOT_PARAMETER params[2]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -580,16 +583,19 @@ bool Make(ID3D12Device* device)
             const bool first = &out != &g.rest && &out != &g.dryRest;
             pd.DepthStencilState.FrontFace = pd.DepthStencilState.BackFace = { D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, first ? D3D12_STENCIL_OP_REPLACE : D3D12_STENCIL_OP_KEEP, first ? D3D12_COMPARISON_FUNC_ALWAYS : D3D12_COMPARISON_FUNC_NOT_EQUAL };
         }
+        if (ps == shadePs.Get()) // (a share of the new, the rest stays)
+            pd.BlendState.RenderTarget[0] = { TRUE, FALSE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL };
         if (ps == dropPs.Get())
             pd.BlendState.RenderTarget[0] = { TRUE, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL };
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
     if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
         !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
-        !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryEnv) || !pipeline(envVs.Get(), dryNightPs.Get(), g.dryNight))
+        !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryEnv) || !pipeline(envVs.Get(), dryNightPs.Get(), g.dryNight) ||
+        !pipeline(full.Get(), shadePs.Get(), g.shade, false, DXGI_FORMAT_R32_FLOAT))
         return Log("envlight: pipelines failed"), false;
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kRing, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
-    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 8, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
+    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 9, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
     if (!g.srvs && (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g.srvs))) || FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&g.rtvs)))))
         return false;
     g.srvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -1179,6 +1185,7 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
     memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel);
     const float* own = p.ground->casters.sun;
     c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
+    c.shadeAt = centre;
     const float* shine = p.ground->casters.shine;
     if (g.shine)
         c.roadShine = { shine[0], shine[1], shine[2] };
@@ -1280,7 +1287,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         sd.Texture2DArray.MipLevels = 1, sd.Texture2DArray.ArraySize = castshadow::kMaps;
         device->CreateShaderResourceView(castshadow::Texture(), &sd, cpu), cpu.ptr += g.srvStep;
     }
-    picture(g.shine.Get(), DXGI_FORMAT_R8_UNORM);
+    picture(g.shine.Get(), DXGI_FORMAT_R8_UNORM), picture(g.eyes.Get(), DXGI_FORMAT_R32_FLOAT);
 
     ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
     list->SetDescriptorHeaps(1, heaps);
@@ -1371,6 +1378,60 @@ void Air(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants&
     list->SetPipelineState(Dry(made) ? g.dryHalf.Get() : g.half.Get());
     list->DrawInstanced(3, 1, 0, 0);
     Barriers(list, { { g.air[0].Get(), kDrawn, kRead }, { g.air[1].Get(), kDrawn, kRead }, { g.air[2].Get(), kDrawn, kRead } });
+}
+// How much shade there is round here (ShadePS): one value for all the screens and the mirror. It changes with the metres the camera goes,
+// a tenth of the way in a hundred: along a street with crossings the shadows would get lighter and darker all the time, and a race that
+// stands keeps it. Afresh on another course only. After Shadows and Bind; leaves its own viewport
+constexpr D3D12_RESOURCE_STATES kReadAll = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+struct Shaded
+{
+    uint32_t course = 0;
+    Vec at;
+} g_shaded;
+void EyesFor(ID3D12Device* device)
+{
+    if (g.eyes)
+        return;
+    D3D12_HEAP_PROPERTIES hp{};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = 1, rd.Height = 1, rd.DepthOrArraySize = 1, rd.MipLevels = 1, rd.SampleDesc.Count = 1, rd.Format = DXGI_FORMAT_R32_FLOAT;
+    rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = rd.Format;
+    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, kReadAll, &clear, IID_PPV_ARGS(&g.eyes))))
+        return;
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += 8 * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    device->CreateRenderTargetView(g.eyes.Get(), nullptr, rtv);
+    g_shaded = {};
+}
+// How much of what is there now is new (made.shadeNew); before Bind
+void ShadeStep(ID3D12Device* device, const Picture& p, Constants& made)
+{
+    EyesFor(device);
+    if (made.castOn <= 0 || p.sun.strength <= 0 || !p.ground || (p.mirror && g_shaded.course == p.ground->serial))
+        return;
+    constexpr float kMetres = 1000, kCut = 5; // (from one camera to the next is no way gone)
+    const float way = (made.shadeAt - g_shaded.at).Length();
+    made.shadeNew = g_shaded.course != p.ground->serial ? 1 : 1 - std::exp(-std::min(way, kCut) / kMetres);
+    g_shaded = { p.ground->serial, made.shadeAt };
+}
+void Shade(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
+{
+    if (made.shadeNew <= 0 || !g.eyes)
+        return;
+    Barrier(list, g.eyes.Get(), kReadAll, kDrawn);
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    rtv.ptr += 8 * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    const D3D12_VIEWPORT vp{ 0, 0, 1, 1, 0, 1 };
+    const D3D12_RECT rect{ 0, 0, 1, 1 };
+    list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
+    list->SetPipelineState(g.shade.Get());
+    list->DrawInstanced(3, 1, 0, 0);
+    Barrier(list, g.eyes.Get(), kDrawn, kReadAll);
 }
 std::shared_ptr<const Picture> Of(uint32_t picture)
 {
@@ -1466,7 +1527,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     memcpy(tiles, packed.data(), packed.size() * 4);
     const Piece tileRows = PieceAt(t, tilesAt);
     const Piece field = FieldFor(device, t, *p, made);
-    Mark(1), Shadows(device, list, *p, made);
+    Mark(1), Shadows(device, list, *p, made), ShadeStep(device, *p, made);
     made.bare = std::none_of(lights.begin(), lights.end(), [](const Light& a) { return a.kind < 3; }) && made.fieldSide <= 0 && (made.fog <= 0 || !made.roofX) ? 1.0f : 0.0f;
     if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field))
         return false;
@@ -1478,6 +1539,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     Mark(3), Falling(device, list, made);
     Mark(4), Holds(device, list, made);
     Mark(5), Air(device, list, made);
+    Shade(device, list, made);
     Mark(6);
     {
         const D3D12_VIEWPORT vp{ made.area[0], made.area[1], made.area[2], made.area[3], 0, 1 };

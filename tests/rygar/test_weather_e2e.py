@@ -573,6 +573,38 @@ class TestShadowsOfTheSun(Race):
         self.assertGreater(sides[12], 1.0, sides)  # (1.1)
 
 
+class TestShadowsKeepTheirLight(Race):
+    """A stretch of road in New York's shade is as bright from 26 m nearer: how dark the shadows are goes by the shade around the camera,
+    and jumped with every crossing (a sort of flicker, all over the picture)."""
+    settings, cars = {"course": "r_newyork"}, 1
+    WHEN = ROOT / "build" / "rygar" / "weather" / "street.txt"
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text("681 0 0 0 0")
+        super().setUpClass()
+
+    def test_the_road(self):
+        self.track.put(150)
+        self.g.step(90)
+        def at(d):
+            a, b, f = *(self.track.points[int(d // 5) + i] for i in (0, 1)), d % 5 / 5
+            return [a[c] * (1 - f) + b[c] * f for c in "xyz"]
+        x, y, z = at(254)
+        seen = {}
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        for d in (210, 236):
+            eye, half = at(d), 700 // (254 - d)
+            self.g.set_camera((eye[0], eye[1] + 1.6, eye[2]), (x, y + .05, z), fov=60)
+            self.g.step(2)
+            self.g.screenshot(str(SHOTS / f"street_{d}.png"))
+            seen[d] = mean(SHOTS / f"street_{d}.png", (320 - half, 224 - half // 4, 320 + half, 224 + half // 4))[0]
+        self.assertLess(seen[236], 70, seen)  # (it lies in the shade: 50; 90 in the sun)
+        self.assertAlmostEqual(seen[210] / seen[236], 1, delta=.08, msg=seen)  # (1.00; 0.80 when it jumped)
+
+
 class TestACloudBeforeTheSun(Race):
     """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
     settings, cars = {"course": "seattle"}, 1

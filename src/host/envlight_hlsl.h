@@ -42,6 +42,7 @@ cbuffer C : register(b0)
     float3 sunOwn; float castOn;      // towards the one GT4 has painted the course for (0: none)
     float3 roadShine; float shineCell;   // how bright a dry road shines towards the sun; the map of where (casters.h): metres a place,
     float2 shineAt, shineSize;        // its corner, how many places
+    float3 shadeAt; float shadeNew;   // the middle of the sun's maps; how much of what ShadePS finds there is new
 };
 #ifdef DRY // (nothing falls and nothing lies on the ground: Dry in envlight.cpp. Code for it costs time even where it isn't run)
 #define wet 0.0
@@ -69,6 +70,7 @@ Texture2D<float4> nearGlow : register(t16);  // the glow of the lamps themselves
 Buffer<float> field : register(t12);     // the rain
 Texture2D<float4> rough : register(t13); // 256 x 256 random numbers, each with its three neighbours' (Soft)
 Texture2D<float2> maskDep : register(t8); // and the ground's slope (SlopeIn), beside the depth the mask was made with: what has come before it since is no road
+Texture2D<float> eyes : register(t19);   // one pixel: how much shade there is around here, all told (ShadePS)
 Texture2DArray<float> castMap : register(t17); // the course as the sun sees it, near to far, and from straight above
 SamplerComparisonState behind_ : register(s0);
 SamplerState nearest_ : register(s1), smooth_ : register(s2);
@@ -416,24 +418,27 @@ float SkySeen(float3 w, float3 N, float wide) // how open it is above, that many
     return edge > 0 ? lerp(1, CastOne(3, w + float3(0, .4, 0), N, wide / castTexel.w), edge) : 1;
 }
 
-// How much of what is around the camera lies in the shade: the eye gets used to it (GT4's streets between high houses are painted that way)
+// How much of what is around the camera lies in the shade: the eye gets used to it (GT4's streets between high houses are painted that
+// way). All the shadows in the picture go by it, so it must not jump: a pixel keeps it from picture to picture (eyes), and ShadePS adds a
+// little of what is there now, by how far the camera has come (Shade in envlight.cpp)
+float4 ShadePS() : SV_Target
+{
+    float dark_ = 0;
+    [loop] for (int i = 0; i < 256; i++)
+    {
+        const float a = i * 2.39996, r = 48 * sqrt((i + .5) / 256);
+        const float3 q = CastAt(1, shadeAt + float3(cos(a) * r, 1.5, sin(a) * r));
+        dark_ += 1 - castMap.SampleCmpLevelZero(behind_, float3(q.xy, 1), q.z - .001);
+    }
+    return float4(smoothstep(.55, 1, dark_ / 256), 0, 0, shadeNew);
+}
 static float shut = 0;
 struct EnvOut { float4 pos : SV_Position; nointerpolation float shut : TEXCOORD0; };
 EnvOut EnvVS(uint id : SV_VertexID)
 {
     EnvOut o;
     const float2 uv = float2((id << 1) & 2, id & 2);
-    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), o.shut = 0;
-    if (castOn <= 0 || sunOn <= 0)
-        return o;
-    const float3 eye = World(float3(0, 0, 0)), ahead = WorldDir(float3(0, 0, 1));
-    [loop] for (int i = 0; i < 32; i++)
-    {
-        const float a = i * 2.39996, r = 34 * sqrt((i + .5) / 32);
-        const float3 q = CastAt(1, eye + ahead * float3(16, 0, 16) + float3(cos(a) * r, 1.5, sin(a) * r));
-        o.shut += (1 - castMap.SampleCmpLevelZero(behind_, float3(q.xy, 1), q.z - .001)) / 32;
-    }
-    o.shut = smoothstep(.55, 1, o.shut) * sunOn;
+    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), o.shut = castOn > 0 ? eyes.Load(int3(0, 0, 0)) * sunOn : 0;
     return o;
 }
 
