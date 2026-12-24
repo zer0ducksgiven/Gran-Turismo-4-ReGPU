@@ -204,7 +204,7 @@
         <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
         <button class="switch" id="oldRenderer" role="switch"></button>
       </div>
-      <div class="toggle-row" data-tip="Gran Turismo 7's tone mapping (Polyphony Digital, SIGGRAPH 2025) as the picture's last step: GT7's contrast curve, and highlights that roll off towards white instead of clipping or shifting in colour. GT4's picture is SDR, so on an SDR screen this is a subtle grade.">
+      <div class="toggle-row not-mac" data-tip="Gran Turismo 7's tone mapping (Polyphony Digital, SIGGRAPH 2025) as the picture's last step: GT7's contrast curve, and highlights that roll off towards white instead of clipping or shifting in colour. GT4's picture is SDR, so on an SDR screen this is a subtle grade.">
         <div><div class="toggle-title">GT7 tone mapping</div><div class="toggle-sub">GT7's contrast and highlight roll-off</div></div>
         <button class="switch" id="tonemap" role="switch"></button>
       </div>
@@ -212,7 +212,7 @@
         <div><div class="toggle-title">HDR output</div><div class="toggle-sub">HDR10, GT7 tone mapped</div></div>
         <button class="switch" id="hdr" role="switch"></button>
       </div>
-      <div class="toggle-row new-renderer-only" data-tip="Light that behaves more like path tracing, without ray tracing: soft shadows where surfaces meet (the road around and under the cars, wheel arches, the foot of walls, barriers and trees), worked out from the race's depth each frame. Leaves the HUD and menus alone. About a millisecond a frame.">
+      <div class="toggle-row new-renderer-only not-mac" data-tip="Light that behaves more like path tracing, without ray tracing: soft shadows where surfaces meet (the road around and under the cars, wheel arches, the foot of walls, barriers and trees), worked out from the race's depth each frame. Leaves the HUD and menus alone. About a millisecond a frame.">
         <div><div class="toggle-title">Screen-space lighting</div><div class="toggle-sub">Ambient occlusion in races</div></div>
         <button class="switch" id="ssLighting" role="switch"></button>
       </div>
@@ -256,11 +256,11 @@
         <span>HDR peak brightness</span>
         <select id="hdrPeak"></select>
       </label>
-      <div class="toggle-row" data-tip="Draws the pictures of texture packs made for PCSX2 in place of the game's own. Put a pack's folder (SCUS-97328, or its replacements folder) into the textures folder; PNG, JPG and DDS pictures are read. Needs video memory: large packs are kept to about a third of your card's.">
+      <div class="toggle-row not-mac" data-tip="Draws the pictures of texture packs made for PCSX2 in place of the game's own. Put a pack's folder (SCUS-97328, or its replacements folder) into the textures folder; PNG, JPG and DDS pictures are read. Needs video memory: large packs are kept to about a third of your card's.">
         <div><div class="toggle-title">Texture packs</div><div class="toggle-sub">PCSX2 packs, from the textures folder</div></div>
         <button class="switch" id="texturePacks" role="switch"></button>
       </div>
-      <button class="ghost" data-open="textures">Open the textures folder</button>
+      <button class="ghost not-mac" data-open="textures">Open the textures folder</button>
     </section>
 
     <section class="panel">
@@ -426,7 +426,7 @@
     <nav class="enh-nav" id="enh-nav">
       <button class="item pick on" data-enh="display"><span class="main"><span class="title">Race display</span><span class="meta">Sharp UI, race gauge</span></span></button>
       <button class="item pick" data-enh="racing"><span class="main"><span class="title">Racing</span><span class="meta">Cameras, starts, aids, grid</span></span></button>
-      <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI and mp3 songs</span></span></button>
+      <button class="item pick" data-enh="sound"><span class="main"><span class="title">Sound</span><span class="meta">Clear sound, GT2 music, MIDI<span class="not-mac"> and mp3</span> songs</span></span></button>
       <button class="item pick" data-enh="controller"><span class="main"><span class="title">Controller</span><span class="meta">Triggers, showroom, deadzones</span></span></button>
       <p class="hint">Changes take effect the next time the game starts. Point at a setting to read more about it.</p>
     </nav>
@@ -497,10 +497,10 @@
         <p class="hint lead">Put MIDI files (.mid) in the midi folder and GT4 plays them on the World Map, every other time you open it.</p>
         <button class="ghost" data-open="midi" data-tip="The World Map is GT Mode's main menu. The other menus keep their own music. You can add songs while the game runs.">Open the midi folder</button>
         <p class="hint">Played by GT4's own music player with GT4's own instruments. Menus only, not races. Not in Spec II.</p>
-        <div class="sub-head">Your own mp3 songs</div>
-        <p class="hint lead">Put mp3 files in the mp3 folder and they join the Jukebox Library, with their own title, artist and genre. Add them to the Race or Slideshow playlist there, like GT4's own songs.</p>
-        <button class="ghost" data-open="mp3" data-tip="The Jukebox is the music icon at the top right of the World Map. Up to 63 songs. Add songs before starting the game.">Open the mp3 folder</button>
-        <p class="hint">Not in Spec II.</p>
+        <div class="sub-head not-mac">Your own mp3 songs</div>
+        <p class="hint lead not-mac">Put mp3 files in the mp3 folder and they join the Jukebox Library, with their own title, artist and genre. Add them to the Race or Slideshow playlist there, like GT4's own songs.</p>
+        <button class="ghost not-mac" data-open="mp3" data-tip="The Jukebox is the music icon at the top right of the World Map. Up to 63 songs. Add songs before starting the game.">Open the mp3 folder</button>
+        <p class="hint not-mac">Not in Spec II.</p>
       </section>
       <section class="panel" data-enh="controller" hidden>
         <div class="panel-head"><h2>Controller</h2></div>
@@ -760,7 +760,7 @@
       </div>
       <div class="update-state" id="update-state"></div>
       <div class="buttons-col">
-        <button class="primary win-only" id="update-apply" disabled data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
+        <button class="primary not-linux" id="update-apply" disabled data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
         <button class="ghost" id="update-check" data-tip="Asks GitHub for the latest release.">Check again</button>
         <button class="ghost" id="update-page" data-tip="Opens the release page in your browser.">Release page</button>
       </div>
@@ -880,12 +880,13 @@
         project's decompiled C and C++, runs as PC code, with the PS2's hardware replaced rather than emulated.</p>
       <p>On top of the original it adds any resolution and ultrawide, high frame rate races with 360 Hz physics,
         HDR, triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
-        Mode overhaul. It runs on Windows, and on Linux through Proton.</p>
+        Mode overhaul. It runs on Windows, on Linux through Proton,
+        and on Apple Silicon Macs, where some of these are still to come.</p>
       <h3>How it was made</h3>
       <ul>
-        <li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl (with a 32-bit build kept as a fallback). Every place the PS2 and the PC disagree (calling conventions,
+        <li>The game code is gt4-decomp's, compiled for 64-bit Windows and for Apple Silicon with clang. Every place the PS2 and the PC disagree (calling conventions,
           float maths, 64-bit values) was found and fixed one function at a time.</li>
-        <li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 renderer builds the game's shapes on the GPU
+        <li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 (on a Mac, Metal) renderer builds the game's shapes on the GPU
           and draws them in place of the PS2's vector units and Graphics Synthesizer, and the sound chip and the disc,
           memory card and music servers are rewritten for the PC.</li>
         <li>Pictures were matched against PCSX2 screenshots, then taken further.</li>

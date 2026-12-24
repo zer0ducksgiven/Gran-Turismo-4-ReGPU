@@ -58,7 +58,7 @@ wsl.exe -e bash -c "cd ~/gt4mac/repo && cp build/game/macos/triage.json /tmp/ 2>
 if [ "${GT4_MAC_LINK:-1}" != 0 ]; then
     (cd "$here" && tar cf - CMakeLists.txt src/hal src/host src/main.cpp src/platform src/game/runtime src/game/include tools/macos/*.py tools/macos/*.txt tools/macos/guestptr/GuestPtr.cpp) |
         ssh -o BatchMode=yes "$MAC" 'cd ~/gt4test/repo && tar xf - && export PATH=/opt/homebrew/bin:$PATH &&
-            (cd tools/macos/guestptr && if [ GuestPtr.cpp -nt GuestPtr.dylib ] || [ GuestPtr.dylib -nt GuestPtr.cpp ]; then L=/opt/homebrew/opt/llvm/bin;
+            (cd tools/macos/guestptr && if [ ! -f GuestPtr.dylib ] || [ GuestPtr.cpp -nt GuestPtr.dylib ] || [ GuestPtr.dylib -nt GuestPtr.cpp ]; then L=/opt/homebrew/opt/llvm/bin;
                $L/clang++ -std=c++17 -shared -fPIC -O1 $($L/llvm-config --cxxflags) GuestPtr.cpp -o GuestPtr.dylib -undefined dynamic_lookup &&
                touch -r GuestPtr.cpp GuestPtr.dylib && echo "guestptr: Mac plug-in rebuilt"; fi);
             python3.12 tools/macos/link_game.py | tail -1;

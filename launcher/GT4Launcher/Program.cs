@@ -64,7 +64,7 @@ internal static class Program
         if (Platform.Translocated)
         {
             Platform.Error(Title, "macOS is running the launcher from a temporary copy, so it can't find the game beside it. " +
-                "Move the GT4 ReGPU folder where you want it, then in Terminal run:\n\nxattr -dr com.apple.quarantine <the GT4 ReGPU folder>\n\nand open the launcher again.");
+                "In Terminal, type this with a space after it, drag the whole GT4-ReGPU-Mac folder onto the window and press Return:\n\nxattr -dr com.apple.quarantine\n\nThen open the launcher again. README-MAC.md in the folder has the steps.");
             return 1;
         }
         LauncherLog.Note($"launcher: {Environment.OSVersion}, game {Paths.Exe}");

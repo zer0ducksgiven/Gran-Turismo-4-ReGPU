@@ -5,6 +5,7 @@ objects (tools/macos/build_host.py) into build/host_macos/gt4pc.
 
 Run on the Mac after link_game.py and build_host.py.
 """
+import os
 import re
 import subprocess
 import sys
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GEN = ROOT / "build/game/macos/gen"
 HOST = ROOT / "build/host_macos"
 CHDR = ROOT / "build/libchdr-mac"
+DEPS = Path(os.environ.get("GT4_MAC_DEPS", Path.home() / "gt4deps"))  # build_deps.sh
 CLANGXX = "/opt/homebrew/opt/llvm/bin/clang++"
 OBJCOPY = "/opt/homebrew/opt/llvm/bin/llvm-objcopy"
 # The system libraries whose names the game side's own C runtime (src/game/runtime/x64_crt.c) may share
@@ -137,11 +139,11 @@ def main():
     (HOST / "host_objects.txt").write_text("\n".join(map(str, host)) + "\n")
     exe = HOST / "gt4pc"
     libs = [str(CHDR / "libchdr-static.a"), str(CHDR / "deps/lzma-26.02/libchdr-lzma.a"), str(CHDR / "deps/zstd-1.6.0/libzstd.a"),
-            str(CHDR / "deps/miniz-3.1.2/libminiz.a"), "-L/opt/homebrew/lib", "-lSDL3", "-lz",
+            str(CHDR / "deps/miniz-3.1.2/libminiz.a"), *([f"-L{DEPS / 'lib'}"] if (DEPS / "version.txt").exists() else []), "-L/opt/homebrew/lib", "-lSDL3", "-lz",
             # the GS renderer's shaders, HLSL to Metal at run time (d3d12_sdl.cpp's D3DCompile)
-            "-lglslang", "-lglslang-default-resource-limits", "-lSPIRV", "-lspirv-cross-c", "-lspirv-cross-msl", "-lspirv-cross-hlsl",
+            "-lglslang", "-lglslang-default-resource-limits", "-lSPIRV", *(["-lMachineIndependent", "-lGenericCodeGen", "-lOSDependent"] if (DEPS / "version.txt").exists() else []), "-lspirv-cross-c", "-lspirv-cross-msl", "-lspirv-cross-hlsl",
             "-lspirv-cross-cpp", "-lspirv-cross-reflect", "-lspirv-cross-glsl", "-lspirv-cross-util", "-lspirv-cross-core",
-            "-framework", "CoreFoundation", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "ImageIO", "-framework", "CoreVideo"]
+            "-framework", "CoreFoundation", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ImageIO", "-framework", "CoreVideo"]
     # As on Windows, the game objects go in as a library (gt4game.lib there): a member comes in only for a name
     # still undefined, so the runtime's own versions (gen/rt_*.o, linked as objects) and the host's win, and a
     # member nothing needs never meets its duplicates. The library is rebuilt when the object list is newer.

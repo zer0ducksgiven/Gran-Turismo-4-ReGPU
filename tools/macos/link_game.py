@@ -29,10 +29,19 @@ port_link.GEN = OUT / "gen"
 port_link.GAME = OUT  # link.json / link.md land beside the Mac objects
 port_link.host_names = lambda: set(bg.HOST.read_text().split())
 _run = port_link.run
+FAILED = []  # generated files that did not compile
 
 
 def mac_compile(clang, src, obj, args, ee=False):
     """port_link.compile_x64's stand-in: a generated C file -> an arm64 object through GuestPtr"""
+    obj.unlink(missing_ok=True)  # (a failure must not leave the last build's)
+    rc, out = compile_steps(src, obj, args)
+    if rc:
+        FAILED.append(src.name)
+    return rc, out
+
+
+def compile_steps(src, obj, args):
     ll, gbc = obj.with_suffix(".ll"), obj.with_suffix(".bc")
     rc, out = bg.run([bg.CLANG, *args, "-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", str(src), "-o", str(ll)])
     if rc:
@@ -100,6 +109,8 @@ def main():
     print(f"link: {'OK' if r.returncode == 0 else 'failed'}; {len(undefined)} undefined (host_needs.txt), {len(dupes)} duplicates")
     if r.returncode and not undefined and not dupes:
         print(r.stderr[-3000:])
+    if FAILED:
+        sys.exit("link_game: did not compile: " + " ".join(FAILED))
 
 
 if __name__ == "__main__":

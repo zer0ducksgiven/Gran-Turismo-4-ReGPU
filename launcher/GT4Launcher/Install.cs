@@ -808,14 +808,14 @@ public static class Wheels
 {
     public static async Task<JsonNode?> Probe(double seconds)
     {
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"{Paths.ExeName} is missing from this install.");
         var dir = Path.Combine(Path.GetTempPath(), "gt4pc-wheel");
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "wheels.json");
         File.Delete(file);
         var psi = Game.Command(Paths.Exe, ["--wheel-probe", Platform.WinePath(file), seconds.ToString(CultureInfo.InvariantCulture)],
             new() { ["GT4_LOG_DIR"] = Platform.WinePath(dir) });
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{Paths.ExeName} didn't start.");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 15));
         try { await p.WaitForExitAsync(cts.Token); }
         catch (OperationCanceledException)
@@ -1032,7 +1032,9 @@ public static class Game
     /// </summary>
     public static async Task Launch(string mode = "normal")
     {
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException(Platform.Mac
+            ? "The game isn't beside the launcher. Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest."
+            : $"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page, Disc image).");
@@ -1077,7 +1079,7 @@ public static class Game
             if (ex is System.ComponentModel.Win32Exception { NativeErrorCode: 623 }) // ERROR_ILLEGAL_DLL_RELOCATION
                 throw new InvalidOperationException($"Windows wouldn't start {name}: Mandatory ASLR is set to block programs that can't be moved in memory, and the game is one. Windows Security > App & browser control > Exploit protection > Program settings can make an exception for {name}.");
             if (Platform.Mac)
-                throw new InvalidOperationException($"macOS wouldn't start {name}: {ex.Message} If it was downloaded, clear its quarantine: xattr -dr com.apple.quarantine on the GT4 ReGPU folder.");
+                throw new InvalidOperationException($"macOS wouldn't start {name}: {ex.Message} If it was downloaded, clear its quarantine: xattr -dr com.apple.quarantine on the GT4-ReGPU-Mac folder (README-MAC.md).");
             throw new InvalidOperationException($"Windows wouldn't start {name}: {ex.Message} An antivirus that blocks the game can cause this.");
         }
         if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"{(Platform.Mac ? "macOS" : "Windows")} didn't start {name}."); }
@@ -1100,7 +1102,7 @@ public static class Game
                 0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
                 _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
             };
-            if (fallback) message += " If it keeps happening, turn on Older renderer on the Graphics page.";
+            if (fallback && !Platform.Mac) message += " If it keeps happening, turn on Older renderer on the Graphics page.";
             throw new InvalidOperationException(message);
         }
     }

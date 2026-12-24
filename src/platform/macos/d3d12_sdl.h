@@ -26,4 +26,5 @@ void* LastPresentToken();
 bool PresentDone(void* token);
 int PipelinesLeft(); // Metal pipelines still being made ahead of the draws
 uint64_t PresentsMade(); // pictures handed to the swapchain so far
+int64_t ShownAs(uint64_t present); // the window picture that present became; -1: overtaken by a newer one, -2: not sent yet
 }

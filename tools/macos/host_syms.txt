@@ -296,6 +296,7 @@ gt4_vu0_callms
 gt4_wheel_gear_shown
 gt4_wheel_handbrake
 gt4_wheel_shift
+gt4_wide_id
 gt4_wide_projection
 gt4_wide_squeeze
 gt4_x87_drop

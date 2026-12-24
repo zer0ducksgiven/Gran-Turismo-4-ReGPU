@@ -40,12 +40,15 @@ MAC_EXCLUDE = {
     "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp",
 }
 VERSION = re.search(r"project\(gt4pc VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
+# SDL3, glslang and SPIRV-Cross built for macOS 14 (build_deps.sh), else Homebrew's (then the game runs on this macOS only)
+DEPS = Path(os.environ.get("GT4_MAC_DEPS", Path.home() / "gt4deps"))
 CXX = ["/opt/homebrew/opt/llvm/bin/clang++", "-std=c++20"]  # the CLT SDK on this Mac has no usable libc++ headers
 CC = ["/opt/homebrew/opt/llvm/bin/clang", "-std=c17"]
 FLAGS = ["-arch", "arm64", "-mmacosx-version-min=14.0", "-O2", "-g", "-fno-strict-aliasing", "-w", "-ferror-limit=200",
          "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", f'-DGT4PC_VERSION="{VERSION}"',
          f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/platform/macos/include'}", f"-I{ROOT / 'build/gen'}",
-         "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}"]
+         f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={Path.home()}=~", # (no home folder in a released program)
+         f"-I{DEPS / 'include'}", "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}"]
 
 
 def sources():

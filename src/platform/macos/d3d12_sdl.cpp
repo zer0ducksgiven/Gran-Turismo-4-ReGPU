@@ -941,6 +941,11 @@ struct Submitted
 };
 std::shared_ptr<Submitted> g_lastSubmit; // the last command buffer sent
 uint64_t g_presentsMade = 0; // (PresentsMade)
+// GT4_FRAMELOG: which of the window's own pictures each present became (ShownAs): the present thread leaves out the ones a
+// newer one overtook. -2: not sent yet, -1: left out.
+std::atomic<int64_t> g_shownAs[1024];
+std::atomic<int64_t> g_windowPictures{ 0 };
+void NoteSent(uint64_t present, bool shown) { g_shownAs[present & 1023].store(shown ? g_windowPictures.fetch_add(1) : -1, std::memory_order_release); }
 SDL_GPUTransferBuffer* g_stageBuf = nullptr; // the lists' uploads (Replayer::Stage)
 uint64_t g_stageCap = 0;
 
@@ -3831,6 +3836,7 @@ struct Slot
 // (the last three: the presenter's own back buffers, drawn in turn, so that nothing is copied: FreeBack)
 Slot g_slots[6];
 int g_pending = -1, g_busy = -1; // slot waiting for the thread; slot the thread is drawing
+uint64_t g_pendingNo = 0;        // and the waiting one's present
 SDL_Window* g_window = nullptr;
 bool g_working = false;
 std::mutex g_m;
@@ -3852,10 +3858,12 @@ void Run()
     for (;;)
     {
         int k;
+        uint64_t no;
         SDL_Window* window;
         {
             std::unique_lock lk(g_m);
             g_cv.wait(lk, [] { return g_pending >= 0; });
+            no = g_pendingNo;
             k = g_pending, g_pending = -1, g_busy = k, g_working = true;
             window = g_window;
         }
@@ -3878,14 +3886,26 @@ void Run()
                 bi.filter = SDL_GPU_FILTER_LINEAR;
                 SDL_BlitGPUTexture(cb, &bi);
             }
+            NoteSent(no, swap != nullptr);
             SDL_SubmitGPUCommandBuffer(cb);
         }
+        else
+            NoteSent(no, false);
         {
             std::lock_guard lk(g_m);
             g_busy = -1, g_working = false;
         }
         g_cv.notify_all();
     }
+}
+
+// (g_m held) the slot for the thread to draw next
+void Queue(int slot, SDL_Window* window)
+{
+    if (g_pending >= 0)
+        NoteSent(g_pendingNo, false);
+    g_shownAs[g_presentsMade & 1023].store(-2, std::memory_order_relaxed);
+    g_pending = slot, g_pendingNo = g_presentsMade, g_window = window;
 }
 
 // the frame's picture handed to the thread: one of the presenter's back buffers (back >= 0) as it is, else copied into a free slot
@@ -3900,7 +3920,7 @@ bool Hand(SDL_Window* window, Resource* p, int back)
         {
             std::lock_guard lk(g_m);
             g_slots[3 + back] = { p->tex, Uint32(p->desc.Width), p->desc.Height };
-            g_pending = 3 + back, g_window = window;
+            Queue(3 + back, window);
         }
         g_cv.notify_all();
         return true;
@@ -3937,7 +3957,7 @@ bool Hand(SDL_Window* window, Resource* p, int back)
     g_lastSubmit = s;
     {
         std::lock_guard lk(g_m);
-        g_pending = k, g_window = window; // a copy still waiting is dropped for this newer one
+        Queue(k, window); // a copy still waiting is dropped for this newer one
     }
     g_cv.notify_all();
     return true;
@@ -4021,6 +4041,7 @@ bool Present(SDL_Window* window, ID3D12Resource* picture, int back)
     auto s = std::make_shared<Submitted>();
     s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
     g_lastSubmit = s;
+    NoteSent(g_presentsMade, true);
     g_presentsMade++;
     if (perf::On())
         perf::g_presentEnd = perf::Now(), perf::g_firstCmd = 0;
@@ -4035,6 +4056,7 @@ void WaitIdle()
         SDL_WaitForGPUIdle(g_dev);
 }
 uint64_t PresentsMade() { return g_presentsMade; }
+int64_t ShownAs(uint64_t present) { return g_shownAs[present & 1023].load(std::memory_order_acquire); }
 void* LastPresentToken() { return g_lastSubmit ? new std::shared_ptr<Submitted>(g_lastSubmit) : nullptr; }
 bool PresentDone(void* token)
 {

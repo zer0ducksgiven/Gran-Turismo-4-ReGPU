@@ -58,7 +58,7 @@ bool XrWantsFlat() { return false; }
 // texpack_load.cpp's WIC): none on the Mac yet ----
 void BootArtLoad() {}
 void BootScreenPreview(const char*) {}
-bool BootScreenCompose(uint32_t, uint32_t, const char*, uint32_t, uint32_t, const char*, double, std::vector<uint8_t>&) { return false; }
+// (BootScreenCompose: boot_screen_mac.cpp)
 // (one clear pixel: the renderer makes a texture of the size it is given, and Metal has none of 0 x 0)
 static void NoPicture(uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { w = h = 1, rgba.assign(4, 0); }
 void ShaderPanelCompose(float, const ShaderPanelInfo&, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }

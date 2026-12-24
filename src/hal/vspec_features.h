@@ -25,6 +25,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "auction", "GT Mode rules", "The Auction", "A World Map place with six cars a week, race cars among them, won by bidding against rivals." },
     { "trade_in", "GT Mode rules", "Trade-in at the dealers", "Part-exchange the car you are in: what it sells for comes off the new one's price." },
     { "sales", "GT Mode rules", "Dealership sales", "Each week three makers sell their cars for 20% less." },
+    { "cheat_codes", "GT Mode rules", "Cheat codes at any time", "GT4's button codes for money, gold results and licences work from the first day, not after 365." },
     { "earned_prizes", "GT Mode rules", "Prize cars on sale once earned", "A prize car no shop sells is at its maker's once its event is won." },
     // cars and parts
     { "car_stats", "Cars and parts", "Spec II's car corrections", "Weights, balance, grip, downforce, torque and more for 185 cars." },

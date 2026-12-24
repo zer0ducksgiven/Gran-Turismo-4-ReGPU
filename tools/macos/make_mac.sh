@@ -1,6 +1,6 @@
 #!/bin/bash
-# The macOS game folder (run on the Mac): the native gt4pc with the Homebrew libraries it links (SDL3, glslang and
-# theirs) copied into lib/ and pointed at there, the fonts and docs the Windows release has, and the launcher as
+# The macOS game folder (run on the Mac): the native gt4pc with the libraries it links from outside the system
+# (SDL3, from build_deps.sh) copied into lib/ and pointed at there, the fonts and docs the Windows release has, and the launcher as
 # "GT4 ReGPU.app" (launcher/GT4Launcher published for osx-arm64, self-contained, so no .NET to install). Everything is
 # signed ad hoc: Apple Silicon runs no unsigned code. Not notarised, so a downloaded copy needs its quarantine cleared
 # (README-MAC.md says how).
@@ -11,9 +11,10 @@
 #       REPO: a checkout holding assets/, the docs and tools/macos/README-MAC.md.
 #
 # The player's files (gt4.ini, memcard, logs, caches) live beside gt4pc, outside the app, so the app's signature
-# stays whole and an update can unpack over the folder.
+# stays whole. An update is the launcher's (Updater.cs, ApplyMac): it replaces files one by one. Dragging a new folder onto
+# the old one in Finder would delete the memory cards.
 set -euo pipefail
-OUT=$1 GAME=$2 LAUNCHER=$3 REPO=$4 VERSION=${5:-}
+OUT=$(mkdir -p "$1"; cd "$1"; pwd) GAME=$2 LAUNCHER=$3 REPO=$4 VERSION=${5:-}
 T="$OUT/GT4-ReGPU-Mac"
 APP="$T/GT4 ReGPU.app"
 rm -rf "$T"
@@ -22,6 +23,7 @@ mkdir -p "$T/lib" "$T/fonts" "$T/courses" "$APP/Contents/MacOS" "$APP/Contents/R
 # ---- the game and the libraries it needs from outside the system
 cp "$GAME" "$T/gt4pc"
 chmod 755 "$T/gt4pc"
+strip -S "$T/gt4pc" # debug notes: 100s of MB, and the build machine's folders. $GAME keeps them, for reading crash logs
 
 # a dependency's real file: absolute, or @rpath/@loader_path resolved against the file that names it
 resolve() { # $1 = the file naming it (its original path), $2 = the name
@@ -35,6 +37,7 @@ resolve() { # $1 = the file naming it (its original path), $2 = the name
                 [ -f "$r/${dep#@rpath/}" ] && { echo "$r/${dep#@rpath/}"; return; }
             done
             # Homebrew's own lib folder, the usual answer
+            [ -f "${GT4_MAC_DEPS:-$HOME/gt4deps}/lib/${dep#@rpath/}" ] && { echo "${GT4_MAC_DEPS:-$HOME/gt4deps}/lib/${dep#@rpath/}"; return; }
             [ -f "/opt/homebrew/lib/${dep#@rpath/}" ] && { echo "/opt/homebrew/lib/${dep#@rpath/}"; return; }
             echo "make_mac: can't find $dep (named by $from)" >&2; exit 1 ;;
         *) echo "$dep" ;;
@@ -63,17 +66,34 @@ bundle "$T/gt4pc" "$GAME" "@executable_path/lib"
 for f in "$T"/lib/*.dylib "$T/gt4pc"; do codesign --force -s - "$f" 2>/dev/null; done
 echo "libraries: $(ls "$T/lib" | tr '\n' ' ')"
 # nothing left pointing outside the folder
-if otool -L "$T/gt4pc" "$T"/lib/*.dylib | grep -e /opt/homebrew -e /usr/local; then echo "make_mac: Homebrew paths left" >&2; exit 1; fi
+if otool -L "$T/gt4pc" "$T"/lib/*.dylib | grep -v "^$T" | grep -e /opt/homebrew -e /usr/local -e "$HOME"; then echo "make_mac: paths outside the folder left" >&2; exit 1; fi
+
+# every program and library runs on the macOS the port supports
+MIN=14.0
+oldest() { # $@ = files
+    local f v
+    for f in "$@"; do
+        v=$(xcrun vtool -arch arm64 -show-build "$f" 2>/dev/null | awk '$1 == "minos" || $1 == "version" {print $2; exit}')
+        [ -z "$v" ] && continue # (not a program)
+        [ "$(printf '%s\n%s\n' "$v" "$MIN" | sort -V | tail -1)" = "$MIN" ] || { echo "make_mac: $f needs macOS $v (build_deps.sh)" >&2; exit 1; }
+    done
+}
+oldest "$T/gt4pc" "$T"/lib/*.dylib
 
 # ---- fonts, the courses' photos, docs, version
 cp "$REPO"/assets/fonts/* "$T/fonts/" 2>/dev/null || true
 cp "$REPO"/assets/courses/*.png "$T/courses/" # (Championship Builder: src/hal/course_photos.h)
 for pair in README.md:README.md LICENSE:LICENSE gt4.ini.example:gt4.ini.example cameras.ini.example:cameras.ini.example \
-            docs/MODS.md:MODS.md third_party/silent-cheats/LICENSE:LICENSE-silent-cheats.txt \
+            docs/MODS.md:MODS.md event.ini.example:event.ini.example patch.ini.example:patch.ini.example paint.ini.example:paint.ini.example third_party/silent-cheats/LICENSE:LICENSE-silent-cheats.txt \
             src/hal/gt4r/LICENSE:LICENSE-gt4-revisited.txt third_party/libchdr/NOTICE.txt:LICENSE-libchdr.txt \
             tools/macos/README-MAC.md:README-MAC.md; do
-    [ -f "$REPO/${pair%%:*}" ] && cp "$REPO/${pair%%:*}" "$T/${pair##*:}"
+    cp "$REPO/${pair%%:*}" "$T/${pair##*:}"
 done
+cp -R "$REPO/docs/sample-mod" "$T/"
+# the licences of what is built in: the repo's licences/ and the libraries' own (build_deps.sh)
+mkdir "$T/licences"
+cp "$REPO"/licences/* "$T/licences/"
+for l in SDL3 glslang SPIRV-Cross sse2neon; do cp "${GT4_MAC_DEPS:-$HOME/gt4deps}/licenses/$l.txt" "$T/licences/"; done
 [ -n "$VERSION" ] && printf '%s' "$VERSION" > "$T/version.txt"
 
 # ---- the launcher app
@@ -100,14 +120,19 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION:-0.0.0}</string>
     <key>CFBundleVersion</key><string>${VERSION:-0.0.0}</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.racing-games</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 EOF
+oldest "$APP/Contents/MacOS/GT4Launcher" "$APP"/Contents/MacOS/*.dylib
 codesign --force --deep -s - "$APP" 2>/dev/null
 codesign --verify --deep "$APP" && echo "app: signed (ad hoc)"
+
+# nothing that names the build machine's owner
+WHO="$(id -un)${GT4_BUILDER:+|$GT4_BUILDER}" # (GT4_BUILDER: the user's name on the PC that built the launcher)
+if grep -rlaE "[/\\\\](Users|home)[/\\\\]($WHO)[/\\\\]" "$T"; then echo "make_mac: the files above hold a home folder's path" >&2; exit 1; fi
 
 if [ -n "$VERSION" ]; then
     ZIP="$OUT/GT4-ReGPU-Mac-$VERSION.zip"

@@ -413,14 +413,23 @@ void PsPadStop()
 // ---- the window (presenter.h) -------------------------------------------------------------------------------
 bool PresenterInit()
 {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // (iop_pad.cpp asks controller_background itself)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
     {
         Log("presenter: SDL could not start (%s)", SDL_GetError());
         return false;
     }
     const Settings& s = GetSettings();
-    g_window = SDL_CreateWindow("Gran Turismo 4", int(std::max(s.width, 640u)), int(std::max(s.height, 448u)),
-                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    // The settings' size is in the screen's pixels, SDL's in points (half as many each way on a Retina screen); and never
+    // larger than the desktop has room for, in the same shape.
+    double ww = std::max(s.width, 640u), wh = std::max(s.height, 448u);
+    const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display); mode && mode->pixel_density > 0)
+        ww /= mode->pixel_density, wh /= mode->pixel_density;
+    if (SDL_Rect room; SDL_GetDisplayUsableBounds(display, &room) && room.w > 0 && room.h > 40)
+        if (const double fit = std::min(room.w / ww, (room.h - 32) / wh); fit < 1) // (32: the title bar)
+            ww *= fit, wh *= fit;
+    g_window = SDL_CreateWindow("Gran Turismo 4", int(ww), int(wh), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!g_window)
     {
         Log("presenter: no window (%s)", SDL_GetError());
@@ -534,24 +543,29 @@ void PresenterShutdown()
     if (g_window)
         SDL_DestroyWindow(g_window), g_window = nullptr;
 }
-// how many pictures a step the screen can show (gs.cpp's gt4_hfr_display_cap: 0 is no limit): the window's display's
-// refresh over 60 (a 120 Hz ProMotion screen: 2). Unlike Windows (presenter.cpp: no limit with vsync off, for tearing
-// screens), this holds with vsync off too: macOS composites every window and shows at most one picture a refresh, so
-// pictures past it were drawn and never seen. On the M1 Air (60 Hz) the showroom's menu in-betweens (InBetweenPlan,
-// which budgets the CPU's time, not the GPU's) were 3 extra pictures a frame that the GPU could not keep up with, and the
-// car select fell to ~13 fps at native scale. Races too (tried uncapped, d3f3279): on the Air's 60 Hz panel ~95-170
-// pictures a second showed as uneven motion, measured on screen at Laguna: 16-30% of refreshes repeated a frame and
-// 15-21% skipped one (capped: 7% each, vsync on: 0.1%), and the GPU flat out made the hot Air miss game steps.
-// GT4_MAC_UNCAPPED=1: no limit with vsync off (races and menus).
+// How many pictures a step may be made (gs.cpp's gt4_hfr_display_cap: 0 is no limit). The player's settings decide, as on
+// Windows: races with vsync off run to max_fps, or as fast as they can with no cap; with vsync on, the window's display's
+// refresh over 60 (a 120 Hz ProMotion screen: 2) or max_fps, whichever is less. A cap of 60 is one picture a step on the
+// screen lock below. macOS shows at most one picture a refresh, so past the refresh the newest is shown
+// (docs/MACOS-PLAN.md, "The launcher's cap decides", has each cap measured).
+// Menus keep to the refresh with vsync off too: their in-betweens (InBetweenPlan) are budgeted by the CPU's time, not the
+// GPU's, and the car select fell to ~13 fps at native scale.
+// GT4_MAC_UNCAPPED=1: menus too have no limit with vsync off; =0: races as well keep to the refresh.
+bool RaceRunning(); // (hal/iop_pad.cpp)
 unsigned PresenterPicturesPerFrame()
 {
-    static const bool uncapped = getenv("GT4_MAC_UNCAPPED") && atoi(getenv("GT4_MAC_UNCAPPED")) == 1;
-    if ((uncapped && !GetSettings().vsync) || !g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+    static const int forced = getenv("GT4_MAC_UNCAPPED") ? atoi(getenv("GT4_MAC_UNCAPPED")) : -1;
+    if (!g_window || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
         return 0;
+    const auto& s = GetSettings();
+    const unsigned capped = s.maxFps ? std::max(1u, s.maxFps / 60u) : 0; // (144: 2; the uncapped loop itself spaces pictures 1/144 s apart)
+    if (!s.vsync && (forced == 1 || (forced != 0 && RaceRunning())))
+        return capped;
     float hz = 60.0f;
     if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)); m && m->refresh_rate > 1.0f)
         hz = m->refresh_rate;
-    return std::max(1u, unsigned(hz / 59.94f + 0.05f));
+    const unsigned shown = std::max(1u, unsigned(hz / 59.94f + 0.05f));
+    return capped ? std::min(shown, capped) : shown;
 }
 // (PresenterGpuBusy, PresenterGpuPending, PresenterGpuBound: sdl_presenter.cpp)
 
@@ -603,7 +617,6 @@ bool ScreenLockOn()
     return on;
 }
 double RecentReadyLagMs(); // (sdl_presenter.cpp)
-bool RaceRunning();       // (hal/iop_pad.cpp)
 int64_t PresenterClockNudgeNs(int64_t vblankDueNs)
 {
     using namespace screen_lock;

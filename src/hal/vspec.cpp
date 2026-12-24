@@ -1923,7 +1923,8 @@ static const char* impl_gt4_vspec_number(const char* text)
     return number;
 }
 
-// the oil's life left, "0.85" from the script's float, as "85%%" (GT4's own shows it only as a colour on Home)
+// the oil's life left as "85%%", from the script's getOilLifeRate, which is how much of it is used up: 0 just changed, 1
+// worn out (GT4's own shows it only as a colour at the oil change)
 static const char* impl_gt4_vspec_oil(const char* rate);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_oil(const char* rate)
 {
@@ -1933,7 +1934,7 @@ static const char* impl_gt4_vspec_oil(const char* rate)
 {
     static char text[16];
     const double r = rate ? atof(rate) : 0;
-    wsprintfA(text, "%d%%%%", int(std::clamp(r, 0.0, 1.0) * 100 + 0.5)); // the list's texts are printf formats: "85%%" shows "85%"
+    wsprintfA(text, "%d%%%%", int((1 - std::clamp(r, 0.0, 1.0)) * 100 + 0.5)); // the list's texts are printf formats: "85%%" shows "85%"
     return text;
 }
 

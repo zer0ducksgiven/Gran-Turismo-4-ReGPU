@@ -548,7 +548,7 @@ public static class Mods
     {
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Play page): its list of files tells where a mod's files go.");
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"{Paths.ExeName} is missing from this install.");
         var key = disc + "|" + File.GetLastWriteTimeUtc(disc).Ticks;
         if (_volume is { } v && v.Key == key) return (v.All, v.ByName);
         var dir = Path.Combine(Path.GetTempPath(), "gt4pc-files");
@@ -557,7 +557,7 @@ public static class Mods
         File.Delete(file);
         var psi = Game.Command(Paths.Exe, ["--list-files", Platform.WinePath(disc), Platform.WinePath(file)],
             new() { ["GT4_LOG_DIR"] = Platform.WinePath(dir) }); // the player's gt4.log stays as it was
-        using (var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start."))
+        using (var p = Process.Start(psi) ?? throw new InvalidOperationException($"{Paths.ExeName} didn't start."))
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             try { await p.WaitForExitAsync(cts.Token); }

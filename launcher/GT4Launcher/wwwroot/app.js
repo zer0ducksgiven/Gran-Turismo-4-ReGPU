@@ -176,7 +176,8 @@ function render() {
   const chips = $("chips")
   chips.replaceChildren()
   const chip = (cls, text, tip) => { const ch = el("span", "chip " + cls); ch.append(el("span", "dot"), text); if (tip) ch.dataset.tip = tip; chips.append(ch) }
-  chip(c.exe ? "ok" : "bad", c.exe ? "gt4pc.exe" : "gt4pc.exe missing", "The PC port of the game, in this install.")
+  const exe = s.platform === "mac" ? "gt4pc" : "gt4pc.exe"
+  chip(c.exe ? "ok" : "bad", c.exe ? exe : exe + " missing", "The PC port of the game, in this install.")
   chip(c.disc ? "ok" : "bad", c.disc ? "Disc image" : "No disc image", "Your own Gran Turismo 4 disc as an .iso: the game reads its data from it.")
   chip(c.save ? "ok" : "warn", c.save ? "Save data" : "No save yet", "Your GT4 save on the memory card (made the first time you play).")
   chip(c.running ? "warn" : "ok", c.running ? "Game running" : "Not running")
@@ -202,7 +203,7 @@ function render() {
   const cl = $("checklist")
   cl.replaceChildren()
   const item = (ok, text) => { const d = el("div", "check-item " + (ok ? "ok" : "bad")); d.append(el("span", "dot"), text); cl.append(d) }
-  item(c.exe, c.exe ? "gt4pc.exe found" : "gt4pc.exe is missing from this install")
+  item(c.exe, c.exe ? exe + " found" : exe + " is missing from this install")
   item(c.disc, c.disc ? `Disc image: ${c.discName}` : "Choose your Gran Turismo 4 disc image")
   $("launch").disabled = !c.exe || !c.disc || c.running
   $("launch").textContent = c.running ? "Running" : "Play"
@@ -244,6 +245,7 @@ function render() {
   for (const e of document.querySelectorAll(".new-renderer-only")) e.classList.toggle("off", set.oldRenderer)
   document.body.classList.toggle("linux", state.platform === "linux")
   document.body.classList.toggle("mac", state.platform === "mac")
+  if (state.platform === "mac") macWords()
   if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
   $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
   if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
@@ -314,6 +316,19 @@ function render() {
   if (typeof tripleRender === "function") tripleRender()
 }
 
+// The page's own texts, in a Mac's words (once)
+let macWorded = false
+function macWords() {
+  if (macWorded) return
+  macWorded = true
+  const say = t => t.replaceAll("gt4pc.exe", "gt4pc").replaceAll("Windows' own", "the Mac's own").replaceAll("Match Windows", "Match macOS")
+    .replace("Off, races draw as many pictures as your PC can.", "Off, there is less lag, and races draw up to Max FPS, or as many pictures as your Mac can with no cap. The screen still shows only its own rate.")
+    .replaceAll("your PC", "your Mac")
+  for (const e of document.querySelectorAll("[data-tip]")) e.dataset.tip = say(e.dataset.tip)
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) if (say(walk.currentNode.data) !== walk.currentNode.data) walk.currentNode.data = say(walk.currentNode.data)
+}
+
 function renderUpdate() {
   const u = update
   $("v-installed").textContent = (u && u.installed) || (state && state.version) || "-"
@@ -324,7 +339,7 @@ function renderUpdate() {
   else if (u.available) {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
     us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.`
-      : state && state.platform === "mac" ? `Version ${u.latest} is available: download GT4-ReGPU-Mac from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+      : state && state.platform === "mac" && !u.hasPatch ? `Version ${u.latest} is out, but it has no Mac version yet.` : `Version ${u.latest} is available.`
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }

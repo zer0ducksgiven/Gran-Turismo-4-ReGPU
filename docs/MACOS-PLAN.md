@@ -678,3 +678,34 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
 - Test routes (scale 2, a card with a car opens on the map at ~16 s): Beginner Events `17:down,19.5:right,22:cross`; the Auction
   `17:up,19:right,21:right,24:cross`; the Builder `17:up,19:right,20.7:up*0.1,23:cross`. `GT4_VSPEC=1` turns Z-tune on (off by
   default: 1,042 table edits in the log are there either way).
+
+## Releasing the Mac version (2026-12-23)
+- **The zip:** `GT4_MAC=user@host bash tools/macos/release_mac.sh` on the release's own commit, after `tools/rebuild.sh`
+  and before `installer/build-release.ps1`, which adds it to `SHA256SUMS.txt`. The version is CMakeLists.txt's. It clears
+  the Mac's source copies, compiles the game in WSL and the host on the Mac, and stops if a source that compiles on
+  Windows didn't for the Mac (`check_game.py`), if a library needs a macOS newer than 14 (`make_mac.sh`), or if a home
+  folder's path is left in the package. The Mac must be awake; its game with debug notes stays in `~/gt4release`.
+- **Every release needs one,** hotfixes too: a Mac launcher offers a release only when it has a `GT4-ReGPU-Mac-*.zip`.
+- **Libraries:** Homebrew's only run on the macOS they were installed on or newer (27 here), so SDL3, glslang and
+  SPIRV-Cross are built from source for macOS 14 (`build_deps.sh`). .NET 10 asks for 14 too. Everything the program takes
+  from the system's C++ library is in macOS 13.3, checked against an older SDK, but it has only been run on macOS 27.
+- **Updates:** the launcher's Updates tab (`Updater.cs`, ApplyMac) replaces files one by one, swaps the app whole, and
+  writes `version.txt` last. A folder dragged over the old one in Finder would delete the memory cards.
+- **Not signed by Apple:** the player clears the quarantine once (`README-MAC.md`). `gt4pc` and the app are signed ad hoc.
+- **Licences:** `licences/` holds the texts of what is built in; `make_mac.sh` adds the libraries' own.
+- **Test before publishing:** unpack the zip in a new folder, start it with no `gt4.ini`, race to the results, open Gran
+  Turismo Mode, and update a copy of an older folder that has a save (`GT4Launcher --apply <zip>`).
+
+## The launcher's cap decides (2026-12-24)
+- Races with VSync off were held to the screen's rate whatever `max_fps` said (`PresenterPicturesPerFrame`, sdl_host.cpp). They now
+  run to `max_fps`, or with no limit at 0; 60 is one picture a step on the screen lock, as before. VSync on: the refresh, or the
+  cap if lower. Menus keep to the refresh. `GT4_MAC_UNCAPPED=0` brings the old limit back for a test, `=1` frees the menus too.
+- On screen (60 Hz Air, scale 2, 6 cars; refreshes with no new picture / motion off even, 95th percentile / picture's moment to
+  the screen). Tsukuba, 19 s each: VSync 0.2% / 0.5 ms / 65 ms; 60: 4.1% / 12 / 16; 120: 3.5% / 9 / 27; 240 (182 fps): 1.0% / 9 / 30;
+  no cap (246 fps): 0.4% / 8 / 33. Laguna, 87 s each: 60: 7.4% / 14 / 19; 120 (115 fps): 5.4% / 10 / 27; no cap (177 fps): 1.5% / 11 / 34.
+  So no cap is no choppier than 60, with ~15 ms more lag (pictures between two steps need the later step first, as on Windows),
+  and VSync on is much the smoothest. No cap elsewhere: Route 5 club with 16 cars 125 fps, native Tsukuba 135, native Route 5 club 92.
+- One uncapped Laguna run of 150 s had the GPU stop for 158-260 ms three times, and a 45 s run at 120 once for 83 ms; three runs of 100 s after
+  (60, 120, no cap) had none. Not explained.
+- The frame log's screen times were wrong above the refresh: pictures a newer one overtakes are never sent, so the count ran on.
+  `ShownAs` (d3d12_sdl.cpp) tells which were.

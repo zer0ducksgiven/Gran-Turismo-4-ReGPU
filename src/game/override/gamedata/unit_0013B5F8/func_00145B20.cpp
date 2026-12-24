@@ -41,6 +41,7 @@ extern "C" s32 func_00145B20(Target *self, const Source *src, s32 index) {
             func_00441298(self->car, (s32)(src->word8 << 30 >> 32) & 0x7F);
             func_003434A8(self->car + 0x4A0, src->member14);
             func_00440F78(self->car);
+            gt4_oil_show((const char *)src, (char *)self->car); /* GT4 port */
             result = 1;
         }
     }

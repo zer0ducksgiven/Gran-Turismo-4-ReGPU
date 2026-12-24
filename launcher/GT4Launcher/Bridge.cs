@@ -215,9 +215,8 @@ public sealed class Bridge
                 return UpdateInfo();
             case "update.apply":
                 {
-                    // (the patch is the Windows install's files)
+                    // (the patch is the Windows install's files; a Mac gets its own zip, Updater.ApplyMac)
                     if (Platform.Linux) throw new InvalidOperationException("On Linux, download GT4-ReGPU-Linux from the release page and unpack it over this folder.");
-                    if (Platform.Mac) throw new InvalidOperationException("On a Mac, download GT4-ReGPU-Mac from the release page and unpack it over this folder.");
                     _latest ??= await Updater.LatestAsync();
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
@@ -322,7 +321,7 @@ public sealed class Bridge
                     return null;
                 }
             case "restart":
-                System.Diagnostics.Process.Start(Environment.ProcessPath!);
+                Platform.StartLauncher();
                 _window.Invoke(_window.Close);
                 return null;
             default:
@@ -347,7 +346,7 @@ public sealed class Bridge
             page = _latest?.Page,
             published = _latest?.Published,
             patchBytes = _latest?.PatchBytes ?? 0,
-            hasPatch = OperatingSystem.IsWindows() && _latest?.PatchUrl is not null,
+            hasPatch = !Platform.Linux && _latest?.PatchUrl is not null,
             available = _latest is not null && Updater.IsNewer(_latest.Version, installed),
             repo = Updater.Repo,
         };

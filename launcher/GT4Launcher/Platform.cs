@@ -38,6 +38,14 @@ public static class Platform
     [DllImport("libglib-2.0.so.0")]
     static extern void g_set_prgname(string name);
 
+    /// <summary>This launcher once more (after an update). On a Mac through its .app, as Finder starts it.</summary>
+    public static void StartLauncher()
+    {
+        if (Mac && Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..")).TrimEnd('/') is var app && app.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            Start("open", "-n", app);
+        else Process.Start(Environment.ProcessPath!);
+    }
+
     /// <summary>A folder in Explorer, or the desktop's file manager.</summary>
     public static void OpenFolder(string path)
     {

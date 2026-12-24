@@ -277,6 +277,11 @@ const std::vector<Page>& Pages()
     if (!hal::VspecOn()) // Vspec's own rows
         for (Page& p : all)
             std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
+#if GT4_MACOS // no wheels or texture packs there yet
+    std::erase_if(all, [](const Page& p) { return !strcmp(p.name, "RegpuWheel"); });
+    for (Page& p : all)
+        std::erase_if(p.rows, [](const Row& r) { return !strcmp(r.key, "texture_packs"); });
+#endif
     all.push_back(RygarSwitches());
     if (hal::ModuleOn(hal::rygar::kId))
         all.push_back(RygarNumbers());

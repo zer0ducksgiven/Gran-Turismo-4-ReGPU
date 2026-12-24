@@ -366,6 +366,10 @@ void LoadSettings(const std::filesystem::path& ini)
     if (const char* e = getenv("GT4_FULLSCREEN"); e && *e)
         s.fullscreen = ParseBool(e);
     profile.Migrate(s);
+#if GT4_MACOS
+    // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
+    s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
+#endif
     if (OldRenderer())
     {
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;

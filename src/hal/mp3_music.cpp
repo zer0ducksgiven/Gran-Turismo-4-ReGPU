@@ -345,6 +345,9 @@ public:
 
 void hal::Mp3Start(const std::filesystem::path& dir)
 {
+#if GT4_MACOS
+    return; // no decoder there yet (Mp3Stream::Open): the songs would sit in the Jukebox and play nothing
+#endif
     std::error_code ec;
     std::vector<std::filesystem::path> files;
     for (std::filesystem::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec))

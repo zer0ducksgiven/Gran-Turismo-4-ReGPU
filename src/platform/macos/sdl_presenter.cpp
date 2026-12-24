@@ -290,7 +290,11 @@ void FlogThread()
         {
             static std::map<uint64_t, double> seen;
             static int read = 0;
-            for (int tries = 0; tries < 400 && !seen.count(it.seq); tries++)
+            int64_t as = gpu_shim::ShownAs(it.seq);
+            for (int tries = 0; tries < 400 && as == -2; tries++)
+                std::this_thread::sleep_for(std::chrono::microseconds(250)), as = gpu_shim::ShownAs(it.seq);
+            const uint64_t id = uint64_t(as);
+            for (int tries = 0; tries < 400 && as >= 0 && !seen.count(id); tries++)
             {
                 uint64_t ids[64];
                 double t[64];
@@ -301,12 +305,12 @@ void FlogThread()
                 if (!n)
                     std::this_thread::sleep_for(std::chrono::microseconds(250));
             }
-            if (auto s = seen.find(it.seq); s != seen.end() && s->second > 0)
+            if (auto s = seen.find(id); s != seen.end() && s->second > 0)
             {
                 const int64_t off = SteadyNs() - int64_t(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
                 shownMs = (double(int64_t(s->second * 1e9) + off) - double(base ? base : it.line.start)) * 1e-6;
             }
-            while (!seen.empty() && seen.begin()->first + 256 < it.seq)
+            while (as >= 0 && !seen.empty() && seen.begin()->first + 256 < id)
                 seen.erase(seen.begin());
         }
         if (!base)

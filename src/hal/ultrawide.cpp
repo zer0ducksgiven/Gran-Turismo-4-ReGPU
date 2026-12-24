@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "host/log.h"
 #include "host/presenter.h"
@@ -52,19 +53,6 @@ bool UltrawideFrame(float& squeeze)
     // draws up to 4 a step); 100 ms covers a slow frame without holding a menu wide for long
     squeeze = g_squeeze.load(std::memory_order_relaxed);
     return squeeze < 1.0f && Now() - g_at.load(std::memory_order_relaxed) < 100'000'000;
-}
-
-// The renderer's question, once a shown picture. A hitch can hold a race picture back longer than the time
-// above, and it was then shown 16:9 for a moment: it also counts as a race picture while no more than a few
-// have been shown since the last race draw, however long that took.
-bool UltrawidePicture(float& squeeze)
-{
-    static int64_t last = 0;
-    static int pictures = 0;
-    const int64_t at = g_at.load(std::memory_order_relaxed);
-    pictures = at == last ? std::min(pictures + 1, 1000) : 0;
-    last = at;
-    return UltrawideFrame(squeeze) || (squeeze < 1.0f && at && pictures <= 6);
 }
 
 // GT4's widescreen option (gt4_wide_apply in func_004365B8's override): by the shape of the picture, not
@@ -105,6 +93,16 @@ extern "C" void GT4_GAME_ABI gt4_wide_projection(float* p, int gameWide)
     if (k >= 1.0f)
         return;
     g_at.store(Now(), std::memory_order_relaxed);
+}
+
+// The mark of the picture being begun (gt4_wide_mark, src/game/runtime/rygar_scene.c): its factor's bits, 0 if it is not widened.
+extern "C" int GT4_GAME_ABI gt4_wide_id(void)
+{
+    float k;
+    int bits = 0;
+    if (UltrawideFrame(k))
+        memcpy(&bits, &k, sizeof bits);
+    return bits;
 }
 
 // A width drawn into the world's own picture that the window must not widen (the bumper view's
