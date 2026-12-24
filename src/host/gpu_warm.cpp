@@ -9,7 +9,8 @@
 // slowly if at all), nearly always busy when it is not, until it is again. (By how busy it was alone it settled at a
 // fifth of its clocks, busy enough.) Every other piece copies memory about: the memory has a clock of its own, which
 // fell from 10500 MHz to 810 all the same. Nothing reads what they work out.
-// GT4_GPU_WARM=0: off; =n: n hundredths busy.
+// Not on battery, nor with graphics that share the processor's memory and power (they would only take from the game).
+// GT4_GPU_WARM=0: off; =n: n hundredths busy. GT4_GPU_WARM_AS=battery or shared: as on such a PC (tests).
 #include "gs_renderer.h"
 #include "log.h"
 #include "precise_sleep.h"
@@ -173,6 +174,35 @@ void Warm()
 }
 }
 
+namespace
+{
+// a card with its own memory, on mains power (looked at every 2 s: a laptop is unplugged at any time)
+bool WorthIt()
+{
+    static const char* const as = getenv("GT4_GPU_WARM_AS");
+    static const bool shared = [] {
+        D3D12_FEATURE_DATA_ARCHITECTURE a{};
+        const bool is = (as && !strcmp(as, "shared")) || (SUCCEEDED(RenderDevice()->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &a, sizeof a)) && a.UMA);
+        if (is)
+            Log("gpu warm: off, the graphics share the processor's memory");
+        return is;
+    }();
+    if (shared)
+        return false;
+    static std::atomic<int64_t> looked{ -60'000'000'000 };
+    static std::atomic<bool> battery{ false };
+    if (const int64_t now = Now(); now - looked.load(std::memory_order_relaxed) > 2'000'000'000)
+    {
+        looked.store(now, std::memory_order_relaxed);
+        SYSTEM_POWER_STATUS s{};
+        const bool on = (as && !strcmp(as, "battery")) || (GetSystemPowerStatus(&s) && s.ACLineStatus == 0);
+        if (battery.exchange(on, std::memory_order_relaxed) != on)
+            Log("gpu warm: %s", on ? "off, on battery" : "on again, on mains power");
+    }
+    return !battery.load(std::memory_order_relaxed);
+}
+}
+
 // something pressed or pointed at (any thread)
 void GpuWarmTouched() { g_touched.store(Now(), std::memory_order_relaxed); }
 
@@ -180,7 +210,7 @@ void GpuWarmTouched() { g_touched.store(Now(), std::memory_order_relaxed); }
 void GpuKeepWarm()
 {
     static const bool off = getenv("GT4_GPU_WARM") && !atoi(getenv("GT4_GPU_WARM"));
-    if (off || !RenderDevice() || !PresenterInFront() || Now() - g_touched.load(std::memory_order_relaxed) > 60'000'000'000)
+    if (off || !RenderDevice() || !PresenterInFront() || Now() - g_touched.load(std::memory_order_relaxed) > 60'000'000'000 || !WorthIt())
         return;
     static const bool started = (std::thread(Warm).detach(), true);
     (void)started;
