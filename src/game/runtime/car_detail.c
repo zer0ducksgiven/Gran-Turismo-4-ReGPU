@@ -25,3 +25,9 @@ float gt4_wheel_lod_size(float size)
 {
     return size * Reach();
 }
+
+/* The mirror shows all of the course that the view ahead has, not GT4's short list for it (RacePS2Base::render_back_mirror) */
+int gt4_mirror_whole(void)
+{
+    return gt4_car_detail_host() != 0;
+}
