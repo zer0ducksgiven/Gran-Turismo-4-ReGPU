@@ -481,17 +481,20 @@ class TestCopiedRunsE2E(unittest.TestCase):
         try:
             gt4 = inst.client
             gt4.wait_for_race(timeout=60.0, min_cars=3)
-            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if what in str(line)] or [None])[-1], timeout=30.0)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
         finally:
             inst.close()
 
     def test_copied(self) -> None:
-        self.assertRegex(self.last("copied into FBP"), r"FBP \d+ copied into FBP \d+, \d+x\d+")
+        self.assertRegex(self.last(r"copied into FBP \d+, \d"), r"FBP \d+ copied into FBP \d+, \d+x\d+")
+
+    def test_the_next_car_s_only_where_it_was_drawn_over(self) -> None:
+        self.assertRegex(self.last("drawn over"), r"FBP \d+ copied into FBP \d+ again, only where it was drawn over")
 
     def test_the_copy_is_what_was_drawn(self) -> None:
         for how, name in (("2", "drawn"), ("3", "copied")):
-            with self.subTest(name):
-                self.assertRegex(self.last("copied runs:", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes \([1-9]\d* not 0\), 0 differ")
+            with self.subTest(name):  # (3: whole copies and those of a part in turn, 32 pictures each, one compared in 20)
+                self.assertRegex(self.last(r"copied runs: ([5-9]|\d\d) compared", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes \([1-9]\d* not 0\), 0 differ")
 
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")

@@ -449,6 +449,11 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   every pixel from its own place, as it is, no test, the same grid) is drawn by `copyps`, two loads. The GPU's time of a picture
   there 1.25 -> 1.05 ms. The same to the byte: `GT4_COPY_RUNS=2` compares what the GS shader drew with what it read, 3 what
   `copyps` did (`TestCopiedRunsE2E`). With `CopyTextureRegion` instead the GPU gained as much, and the drawing thread lost it again.
+  From the second car on the copy is the same again, but for what the car before had drawn over it, its lights in some
+  hundred triangles: `Target::copied` keeps those runs, and only their triangles are drawn once more, taking the source's
+  pixels. Whatever else writes to either target (`Target::writes`) makes it a whole copy again (`GT4_COPY_RUNS=4`: always). Where
+  the two have another number of lines (4.72 samples a line of 6), the nearest sample as the GS shader takes it; two lines of
+  the 1058 lie right between two, where that took one or the other by the rounding. With the six cars there 0.99 -> 0.82 ms.
 - `GT4_LAMP_TESTS`: the course's lamps glow as far as they show, which GT4 finds out lamp by lamp: the scene's alpha cleared
   around it, 0xFF where its depth passes, that patch taken into a small picture, made smaller there, its corner kept in a row
   the EE reads back. Each turned the scene from drawn to read and back. `FoldLampTests` (`passes.inl`) does each step for all of
@@ -456,6 +461,12 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   16352. With twenty in sight the GPU's time of a picture 1.06 -> 0.86 ms, the drawing thread's 1.17 -> 1.05: 834 -> 926 pictures
   a second, with the mod 735 -> 815. `GT4_LAMP_TESTS=3` does both in one picture and compares the row: the same to the byte
   at 1x, native and 4x, with and without `clarity` and MSAA (`TestLampTestsE2E`); 0 leaves them as GT4 draws them.
+- `GT4_PS_MERGE` is 2 now: the alpha test that always passes stays in the shapes' shader, and the sharp textures' two samplers
+  are one: a third fewer pipeline changes, the GPU's time 1.11 -> 1.04 ms, the drawing thread's 1.18 -> 1.10.
+- `GT4_SHAPE_INDIRECT`: a run of shapes is one `ExecuteIndirect` of indexed draws alone, each with its number from a vertex
+  buffer of numbers (`SHAPEID`), its constants from the picture's buffer of them: no root constant buffer a shape. 0: as before.
+- `DropDead` goes through the picture once, from its end, with the targets still needed in 512 bits. `PrepareTextures` finds each
+  texture once a picture (`g_frameTex`). A run's barriers go together in one call.
 - Without the mod the drawing thread, the GS's and the VU1's need 1.15 to 1.3 ms of each picture's 1.3: a quicker GPU alone shows
   no more pictures there.
 

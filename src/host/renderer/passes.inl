@@ -643,7 +643,7 @@ void BatchTiles(hal::GsFrame& f)
 // used over and over: here each lamp gets a column of its own in a target at an address GT4 draws nothing to (kLampPage). The last
 // lamp is tested as ever, so that GT4's own picture holds what it would.
 // GT4_LAMP_TESTS=0: each by itself, 2: in turn each second, 3: both, and the lamps' results compared (CompareCopy)
-constexpr uint32_t kLampPage = 511 * 32, kLampCheckPage = 510 * 32;
+constexpr uint32_t kLampPage = 511 * 32, kLampCheckPage = 510 * 32, kCopyCheckPage = 509 * 32;
 struct LampTest
 {
     uint32_t scene = 0, work = 0, out = 0; // the targets

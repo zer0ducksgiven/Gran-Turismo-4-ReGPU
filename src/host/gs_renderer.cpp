@@ -124,9 +124,20 @@ struct Target
     UINT msRtv = 0, msAbRtv = 0;
     bool msOk = false, msLive = false;
     bool msSynced = false; // (while msLive) tex holds the copy resolved, as nothing has been drawn into the copy since
+    // Counted up by every run drawn into it and every change to a state it can be written in: the same number, the same picture
+    uint32_t writes = 0;
+    // What it was copied from (plainCopy) in this picture, and the runs drawn over it since: the same copy again is those alone
+    // drawn once more, with the source's pixels. Good as long as neither target's `writes` says anything else happened.
+    struct Over { UINT first, count; D3D12_RECT rect; };
+    struct { uint64_t picture = 0; const void *from = nullptr, *tex = nullptr; uint32_t fromWrites = 0, writes = 0; D3D12_BOX box{}; std::vector<Over> over; } copied;
     uint64_t msShapesAt = ~0ull; // the picture that drew msShapes shapes into it (msOk from 64 a picture: a 3D scene)
     uint32_t msShapes = 0;
 };
+// (its colours or its alpha bytes are in this state now: one they can be written in?)
+inline void NoteState(Target& t, D3D12_RESOURCE_STATES to)
+{
+    t.writes += to == D3D12_RESOURCE_STATE_RENDER_TARGET || to == D3D12_RESOURCE_STATE_COPY_DEST || to == D3D12_RESOURCE_STATE_RESOLVE_DEST;
+}
 
 struct Depth
 {
@@ -215,6 +226,7 @@ struct Renderer
     ComPtr<ID3D12PipelineState> psoRescale;   // RescaleTarget
     ComPtr<ID3D12PipelineState> psoCurves;    // CurvePass
     ComPtr<ID3D12PipelineState> psoCopy;      // plainCopy
+    ComPtr<ID3D12PipelineState> psoCopyOver;  // the same where a run's vertices are (Target::copied)
     ComPtr<ID3D12PipelineState> psoDepthRescale; // GrowDepth, with other lines
     ComPtr<ID3D12PipelineState> psoZCopy;     // a Z buffer read as a texture into the Z buffer at FBP
     ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
@@ -1503,6 +1515,13 @@ bool Init()
         rs.PS = { codes[15]->GetBufferPointer(), codes[15]->GetBufferSize() };
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCopy)), "copy PSO"))
             return false;
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC over = g_r.pd; // (the runs' own vertex shader: the same pixels)
+            over.VS = { g_r.vsCode->GetBufferPointer(), g_r.vsCode->GetBufferSize() }, over.DSVFormat = DXGI_FORMAT_UNKNOWN;
+            over.PS = rs.PS, over.NumRenderTargets = 2, over.RTVFormats[0] = rs.RTVFormats[0], over.RTVFormats[1] = rs.RTVFormats[1], over.BlendState = rs.BlendState;
+            if (!Check(g_r.device->CreateGraphicsPipelineState(&over, IID_PPV_ARGS(&g_r.psoCopyOver)), "copy over PSO"))
+                return false;
+        }
         rs.PS = { codes[14]->GetBufferPointer(), codes[14]->GetBufferSize() };
         rs.NumRenderTargets = 1, rs.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCurves)), "curves PSO"))
@@ -3010,7 +3029,7 @@ void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     b.Transition.StateBefore = t.state;
     b.Transition.StateAfter = to;
     NoteBarrierAt(line), Noted(list, __LINE__)->ResourceBarrier(1, &b);
-    t.state = to;
+    t.state = to, NoteState(t, to);
 }
 
 void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
@@ -3029,7 +3048,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
     {
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
-        t.state = to;
+        t.state = to, NoteState(t, to);
         NoteBarrierAt(line);
         n++;
     }
@@ -3037,7 +3056,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
     {
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
-        t.abState = to;
+        t.abState = to, NoteState(t, to);
         NoteBarrier();
         n++;
     }
@@ -3064,7 +3083,7 @@ struct BarrierBatch
         NoteBarrierAt(line);
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
-        t.state = to;
+        t.state = to, NoteState(t, to);
         n++;
     }
     void Ab(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
@@ -3081,7 +3100,7 @@ struct BarrierBatch
         NoteBarrier();
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
-        t.abState = to;
+        t.abState = to, NoteState(t, to);
         n++;
     }
     void Flush(ID3D12GraphicsCommandList* list)
@@ -3104,7 +3123,7 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     b.Transition.StateBefore = t.abState;
     b.Transition.StateAfter = to;
     NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
-    t.abState = to;
+    t.abState = to, NoteState(t, to);
 }
 
 // ---- MSAA (gt4.ini msaa = 2, 4 or 8; GT4_MSAA over it) ----
@@ -3260,6 +3279,7 @@ void MsSync(ID3D12GraphicsCommandList* list, Target& t)
     MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE }, { t.msAb.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE },
                        { t.tex.Get(), t.state, D3D12_RESOURCE_STATE_RESOLVE_DEST }, { t.ab.Get(), t.abState, D3D12_RESOURCE_STATE_RESOLVE_DEST } });
     t.state = t.abState = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+    t.writes++;
     Noted(list, __LINE__)->ResolveSubresource(t.tex.Get(), 0, t.ms.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
     Noted(list, __LINE__)->ResolveSubresource(t.ab.Get(), 0, t.msAb.Get(), 0, DXGI_FORMAT_R8_UNORM);
     g_cnt.worked = true, g_cnt.copies += 2;
@@ -3288,6 +3308,7 @@ void MsResolveBox(ID3D12GraphicsCommandList* list, Target& t, const D3D12_BOX& b
     MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE }, { t.msAb.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE },
                        { t.tex.Get(), t.state, D3D12_RESOURCE_STATE_RESOLVE_DEST }, { t.ab.Get(), t.abState, D3D12_RESOURCE_STATE_RESOLVE_DEST } });
     t.state = t.abState = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+    t.writes++;
     D3D12_RECT r{ LONG(box.left), LONG(box.top), LONG(box.right), LONG(box.bottom) };
     g_cnt.msBox++;
     l1->ResolveSubresourceRegion(t.tex.Get(), 0, box.left, box.top, t.ms.Get(), 0, &r, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
@@ -5808,6 +5829,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     };
     Vertex* vb = g_r.vbMapped[g_r.frame];
     UINT used = 0;
+    static uint64_t pictureDrawn = 0; // (Target::copied: vertices are this call's own)
+    pictureDrawn++;
     const UINT s = Scale();
     const float sy = float(ScaleY());
     g_native = NativeSize();
@@ -6072,6 +6095,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, ssl.zbp, false) ? &DepthFor(ssl.zbp, list, ssl.f.gsW, ssl.f.gsH) : nullptr; zb && zb->tex)
             {
                 Target& t = TargetFor(ssl.fbp, list);
+                t.writes++;
                 MsResolve(list, t), MsDepthResolve(list, *zb); // (drawn into and read as they are)
                 {
                     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -6097,6 +6121,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             {
                 PresenterGpuMark(9008u << 16); // (the picture's copy, envlight.cpp's Mark)
                 Target& t = TargetFor(env->fbp, list);
+                t.writes++;
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
@@ -6118,6 +6143,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (!envlight::Has(picture))
                 return;
             Target& t = TargetFor(env->fbp, list);
+                t.writes++;
             MsResolve(list, t);
             Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
             envlight::KeepSky(g_r.device, list, picture, t.tex.Get(), { nullptr, nullptr, {}, g_drawView, std::min(env->w, t.w), std::min(env->h, t.h), t.sx, t.sy, UINT(g_r.frame), g_r.number });
@@ -6128,6 +6154,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
             {
                 Target& t = TargetFor(env->fbp, list);
+                t.writes++;
                 MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = groundDepths(t, zb, env->ground, env->zbp);
@@ -6255,6 +6282,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             const float s = t.sx, sy = t.sy; // (this run's)
             t.writeNum = g_r.number, t.writeView = g_drawView;
+            const bool copyHeld = t.copied.picture == pictureDrawn && t.copied.writes == t.writes && t.copied.tex == t.tex.Get();
+            t.writes++;
             if (std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
                 g_r.drawn.push_back(fbp);
             if (p0.type == kCurvePass) // (FoldCurves)
@@ -6915,13 +6944,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // Sprites side by side that take a target's pixels each to its own place, as they are: a copy. GT4 does this for each
                 // car, its reflections' background (256 x 256) into a picture of its own, blended Cs 0x80 >> 7: six times the shader
                 // for all of the GS on a million pixels each was a sixth of the GPU's time. GT4_COPY_RUNS=0: drawn, 2: drawn and
-                // compared with what it was drawn from, 3: copied and compared (CompareCopy)
-                D3D12_BOX copyBox{};
-                bool plainCopy = false;
+                // compared with what it was drawn from, 3: copied and compared (CompareCopy), 4: always copied whole.
+                // (another number of samples a GS pixel: the nearest, as the GS's shader takes it)
                 static const int copyRuns = getenv("GT4_COPY_RUNS") ? atoi(getenv("GT4_COPY_RUNS")) : 1;
+                D3D12_BOX copyBox{};
+                bool plainCopy = false, copyOver = false, copyDrawn = copyRuns == 2; // (copyDrawn: by the GS's shader for once)
                 const bool asItIs = !blend || ((p0.alpha & 0xFF) == 0xA8 && ((p0.alpha >> 32) & 0xFF) == 0x80); // ((Cs - 0) FIX >> 7 + 0, FIX 0x80)
+                const bool sameGrid = fb && fb->sx == t.sx && fb->sy == t.sy; // (another grid: the sample the GS shader takes, the nearest)
                 if (copyRuns && fb && fb != &t && !mem && !curved && !dc && !dcBox && !msNow && !fb->msLive && p0.type == 6 && asItIs && !date && atst == 1 && ztst <= 1 && !zwrite && fb->ab && fbAb == fb &&
-                    ((p0.frame >> 24) & 0x3F) == 0 && uint32_t(p0.frame >> 32) == 0 && ((p0.tex0 >> 34) & 1) && tfx <= 1 && !((p0.clamp & 2) || (p0.clamp & 8)) && !((p0.regBits >> 1) & 3) && fb->sx == t.sx && fb->sy == t.sy)
+                    ((p0.frame >> 24) & 0x3F) == 0 && uint32_t(p0.frame >> 32) == 0 && ((p0.tex0 >> 34) & 1) && tfx <= 1 && !((p0.clamp & 2) || (p0.clamp & 8)) && !((p0.regBits >> 1) & 3) && (sameGrid || !((p0.tex1 >> 5) & 15)))
                 {
                     const hal::GsVertex &first0 = p0.v[0], &last1 = f.prims[j - 1].v[1];
                     const float field = (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f; // (PrimVertices' dy)
@@ -6943,11 +6974,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         const auto from = [](float v, float by) { return int32_t(std::ceil((v + 0.5f) * by - 0.5f)); };
                         const D3D12_RESOURCE_DESC to = t.tex->GetDesc(), have = fb->tex->GetDesc();
                         const LONG x0 = std::max(rect.left, LONG(from(first0.x, float(s)))), y0 = std::max(rect.top, LONG(from(first0.y, float(sy)))), x1 = std::min(rect.right, LONG(from(last1.x, float(s)))), y1 = std::min(rect.bottom, LONG(from(last1.y, float(sy))));
-                        plainCopy = x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 && x1 <= LONG(std::min(to.Width, have.Width)) && y1 <= LONG(std::min(to.Height, have.Height)) &&
+                        plainCopy = x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 && x1 <= LONG(to.Width) && y1 <= LONG(to.Height) && (!sameGrid || (x1 <= LONG(have.Width) && y1 <= LONG(have.Height))) &&
                                     last1.x < float(1u << ((p0.tex0 >> 26) & 0xF)) && last1.y < float(1u << ((p0.tex0 >> 30) & 0xF)) && last1.x < float(fb->w) && last1.y < float(fb->h);
                         copyBox = { UINT(x0), UINT(y0), 0, UINT(x1), UINT(y1), 1 };
+                        // the same copy as the car before had, and only a few lights drawn over it: those alone
+                        copyOver = plainCopy && copyHeld && !copyDrawn && copyRuns != 4 && t.copied.from == fb->tex.Get() && t.copied.fromWrites == fb->writes && !memcmp(&t.copied.box, &copyBox, sizeof copyBox);
+                        copyDrawn = copyDrawn || (copyRuns == 3 && !sameGrid && !(g_r.number >> 5 & 1));
+                        copyOver = copyOver && !copyDrawn;
                     }
                 }
+                const auto copyConsts = [&] {
+                    float consts[kConsts] = {};
+                    if (g_bound.constants)
+                        memcpy(consts, g_bound.consts, sizeof consts);
+                    consts[0] = 2.0f / float(kTargetW * s), consts[1] = 2.0f / float(kTargetH * sy); // (vs's scale, as below)
+                    consts[48] = sameGrid ? 0.0f : 1.0f / (float(s) * float(fb->w)), consts[49] = sameGrid ? 0.0f : 1.0f / (float(sy) * float(fb->h));
+                    g_bound.Constants(list, consts);
+                };
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
                 // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
@@ -6985,12 +7028,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             mask |= 1u << c;
                     if (alphaPass)
                         mask = 8;
-                    if (plainCopy && copyRuns != 2)
+                    if (plainCopy && !copyDrawn)
                     {
+                        copyConsts();
                         if (static int told = 0; told < 2)
                             told++, Log("gs renderer: FBP %d copied into FBP %u, %ux%u", p0.fbTex, fbp, copyBox.right - copyBox.left, copyBox.bottom - copyBox.top);
                         // (by a shader that does nothing else. CopyTextureRegion takes the GPU as long, and the drawing thread longer: the
                         // Vulkan driver saves its state and sets it again round each)
+                        if (copyOver)
+                        {
+                            g_bound.Vertices(list, g_r.vbGpu[g_r.frame], kMaxVertices, sizeof(Vertex));
+                            g_bound.Pso(list, g_r.psoCopyOver.Get());
+                            for (const Target::Over& o : t.copied.over)
+                            {
+                                const D3D12_RECT in{ std::max(o.rect.left, LONG(copyBox.left)), std::max(o.rect.top, LONG(copyBox.top)), std::min(o.rect.right, LONG(copyBox.right)), std::min(o.rect.bottom, LONG(copyBox.bottom)) };
+                                if (in.right > in.left && in.bottom > in.top)
+                                    g_bound.Rect(list, vp, in), g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(o.count, 1, o.first, 0);
+                            }
+                            if (static bool told = false; !told)
+                                told = true, Log("gs renderer: FBP %d copied into FBP %u again, only where it was drawn over", p0.fbTex, fbp);
+                            continue;
+                        }
                         g_bound.Rect(list, vp, { LONG(copyBox.left), LONG(copyBox.top), LONG(copyBox.right), LONG(copyBox.bottom) });
                         g_bound.Pso(list, g_r.psoCopy.Get());
                         g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0);
@@ -7280,8 +7338,30 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             told++, Log("gs renderer: Z buffer %u read as a texture into the Z buffer at %u", uint32_t(p0.fbTex), fbp);
                     }
                 }
-                if (plainCopy && copyRuns >= 2)
-                    CompareCopy(list, *fb, t, copyBox);
+                if (plainCopy && (copyRuns == 2 ? sameGrid : copyRuns == 3 && copyOver == bool(g_r.number >> 5 & 1))) // (3: whole copies and those of a part in turn)
+                {
+                    if (sameGrid)
+                        CompareCopy(list, *fb, t, copyBox);
+                    else // (with a whole copy beside it; the whole ones here drawn by the GS's shader)
+                    {
+                        g_makeGrid = { t.sx, t.sy };
+                        Target& beside = TargetFor(kCopyCheckPage, list, t.w, t.h);
+                        g_makeGrid = {};
+                        BarrierBatch bb;
+                        bb.Tex(list, beside, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__), bb.Ab(list, beside, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                        bb.Flush(list);
+                        const D3D12_CPU_DESCRIPTOR_HANDLE to[2] = { Rtv(beside.rtv), Rtv(beside.abRtv) };
+                        list->OMSetRenderTargets(2, to, FALSE, nullptr);
+                        copyConsts(), g_bound.Rect(list, vp, { LONG(copyBox.left), LONG(copyBox.top), LONG(copyBox.right), LONG(copyBox.bottom) }), g_bound.Pso(list, g_r.psoCopy.Get());
+                        Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0), g_bound.target = false;
+                        if (beside.sx == t.sx && beside.sy == t.sy)
+                            CompareCopy(list, beside, t, copyBox);
+                    }
+                }
+                if (plainCopy)
+                    t.copied = { pictureDrawn, fb->tex.Get(), t.tex.Get(), fb->writes, t.writes, copyBox, std::move(t.copied.over) }, t.copied.over.clear();
+                else if (copyHeld && !shapes && !flatFill && !msNow && !viewEach && used > first && used - first <= 6000 && t.copied.over.size() < 4)
+                    t.copied.over.push_back({ first, used - first, rect }), t.copied.writes = t.writes;
                 if (g_lampCheck.at && j == g_lampCheck.at + 1)
                     if (Target* own = Find(g_r.targets, g_r.targetAt, g_lampCheck.out, true); own && own->sx == t.sx && own->sy == t.sy)
 {
