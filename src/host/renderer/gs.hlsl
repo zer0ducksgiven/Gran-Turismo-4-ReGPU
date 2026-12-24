@@ -278,8 +278,8 @@ float4 Sampled(float2 uv, float q) {
     const float2 gx = ddx(uv), gy = ddy(uv);
 #ifndef REPEATED
     const uint wms = uint(m3.z) & 3u, wmt = uint(m3.z) >> 2; // (1: the whole texture, 2: MIN to MAX)
-    const float2 lo = float2(wms == 0u ? -1e9 : wms == 2u ? m4.x + 0.5 : 0.5, wmt == 0u ? -1e9 : wmt == 2u ? m4.z + 0.5 : 0.5) / size;
-    const float2 hi = float2(wms == 0u ? 1e9 : wms == 2u ? m4.y + 0.5 : size.x - 0.5, wmt == 0u ? 1e9 : wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size;
+    const float2 lo = float2(wms == 0u ? -1e9 : (wms == 2u ? m4.x + 0.5 : 0.5) / size.x, wmt == 0u ? -1e9 : (wmt == 2u ? m4.z + 0.5 : 0.5) / size.y);
+    const float2 hi = float2(wms == 0u ? 1e9 : (wms == 2u ? m4.y + 0.5 : size.x - 0.5) / size.x, wmt == 0u ? 1e9 : (wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size.y);
     uv = clamp(uv, lo, hi);
 #else
     const float2 lo = -1e9, hi = 1e9;

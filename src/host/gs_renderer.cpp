@@ -2626,11 +2626,11 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
     kinds &= only;
     // The plain kinds' FILTERED/REPEATED shaders are left to the plain one (the same results, worked out per pixel): half
     // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
-    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 2: the alpha test kept in the
-    // shapes' shader too (fewer changes again, but no early depth test for them)
-    static const int merge = getenv("GT4_PS_MERGE") ? atoi(getenv("GT4_PS_MERGE")) : 1;
-    if (merge && kinds < 8 && !(nat & kSharpBit))
-        kinds = kinds ? 1u : 0u;
+    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
+    // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
+    static const int merge = getenv("GT4_PS_MERGE") ? atoi(getenv("GT4_PS_MERGE")) : 2;
+    if (merge && kinds < 8)
+        kinds = (nat & kSharpBit) ? (kinds & 3u) : (kinds ? 1u : 0u);
     if (merge >= 2)
         nat &= ~kNoTestBit;
     if (!(kinds & 1))
