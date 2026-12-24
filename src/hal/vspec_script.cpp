@@ -93,6 +93,9 @@ bool CheatCodes(std::string& d)
         }
     if (!end || !InsertText(now, "craft", "craft_index", end, { { "event", 1 } }, "if (event.keysym != 65379) { return 1; }"))
         return false;
+    // a button held a quarter of a second comes again and again: only its first press is the code's (the rest began it anew)
+    if (!InsertText(now, "craft", "craft_index", 0, { { "event", 1 } }, "if (craft_index > 0) { if (event.repeat) { return 1; } }"))
+        return false;
     // the event code's gold went to the event's result, which only a championship shows: a single race shows its spot_result
     if (!Find(now, "doCraft", "putRunRaceEvent", f))
         return false;
@@ -2389,6 +2392,7 @@ bool QuickMenu(std::string& d)
         // gives 0 whether it is the code's next or not), and a Select that is shuts the menu, the code going on in the page
         FunctionText("onKeyPress", { "context", "event" }, R"(
             if (vspecCodeOn == 1) {
+                if (craft_index > 0) { if (event.repeat) { return 2; } }
                 vspecNext = 0;
                 if (craft_index > 0) {
                     if (event.keysym == vspecCodeList[craft_index]) { vspecNext = 1; }
@@ -2403,7 +2407,10 @@ bool QuickMenu(std::string& d)
                     return 2;
                 }
             }
-            if (event.keysym == 65379) { return onCancel(context); }
+            if (event.keysym == 65379) {
+                if (event.repeat) { return 2; }
+                return onCancel(context);
+            }
             return 0;
         )"),
         FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
@@ -2508,6 +2515,7 @@ bool QuickMenu(std::string& d)
     // pointer goes to the race chosen: shutting the menu chooses the one under it
     if (!InsertText(now, "craft", "craft_index", 0, { { "context", 0 }, { "event", 1 }, { "command_list", 2 }, { "func", 3 } }, R"(
             if (event.keysym == 65379) {
+                if (event.repeat) { return 1; }
                 if (vspecCodeOn == 0) {
                     vspecOpen = 0;
                     if (craft_index == 0) { vspecOpen = 1; }
