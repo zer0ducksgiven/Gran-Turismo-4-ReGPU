@@ -7,6 +7,7 @@
  * Adapted from the PS2 mod's rygar_hook.c by its author's permission. */
 #include "../include/grid_ext.h"
 #include "../include/rygar.h"
+#include "../include/ai_race.h"
 #include "../include/race_options.h"
 
 typedef unsigned char u8;
@@ -155,7 +156,7 @@ int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, flo
 static int index_of(const char *car) { return U8(car, BODY + 0x440); }
 static int ours(const char *car) { return g.conductor && P(car, 4) == g.conductor && index_of(car) < g.cars && g.side[index_of(car)]; }
 static int rolling(const char *car) { return U8(car, BODY + 0x467) == 1 && S16(car, BODY + LAP) == 0; }
-static int fading(const char *car) { return S16(car, BODY + LAP) == 1 && U8(car, BODY + 0x466) != 0 && g.fade[index_of(car)] > 0.0f; }
+static int fading(const char *car) { return !gt4_ai_on(P(car, 4)) && S16(car, BODY + LAP) == 1 && U8(car, BODY + 0x466) != 0 && g.fade[index_of(car)] > 0.0f; }
 static float progress(const char *car, float length) /* metres from the line, below 0 on the run-up */
 {
     return (S16(car, BODY + LAP) - 1) * length + F(car, BODY + 0x4A4);

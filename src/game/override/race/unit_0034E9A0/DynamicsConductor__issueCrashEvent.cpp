@@ -1,5 +1,6 @@
 /* GT4 port: Rygar Edition: a cone counts too, and each penalty keeps its reason (src/game/runtime/rygar_race.c) */
 #include "rygar.h"
+#include "ai_race.h"
 struct Cfg { char p[0x48]; float m48; };
 struct W { char p[0x466]; signed char m466; unsigned char m467; char p1[0x4B2 - 0x468]; unsigned char m4B2; char p2[0x62E - 0x4B3]; unsigned char m62E; };
 struct Car { char p[0x10]; Cfg *cfg; char p1[0x104 - 0x14]; W w; };
@@ -26,7 +27,7 @@ extern "C" void DynamicsConductor__issueCrashEvent(Self *self, Car *car, int k, 
                     r = func_0035FC10(self->mF861, f / car->cfg->m48);
                 break;
             case 1:
-                if (func_0035FBC8(a3) < 3)
+                if (func_0035FBC8(a3) < 3 && !gt4_ai_blameless((char *)car)) /* GT4 port: not for being run into */
                     r = func_0035FC10(self->mF860, f * 100.0f);
                 break;
             case 2: /* GT4 port: GT4 lets cones be */

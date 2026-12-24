@@ -541,6 +541,11 @@ class GT4Client:
             clear_spline=clear_spline,
         )
 
+    def get_ai_line(self) -> List[List[float]]:
+        """The racing line as the computer drivers have it, a point every 4 m or so: x, z, height, the road left and right of it (m),
+        its bend (1/m), the surface, the piece of the line, the triangle of the course's mesh."""
+        return self.call("get_ai_line")["points"]
+
     def set_car_ai(
         self,
         car: int = 0,

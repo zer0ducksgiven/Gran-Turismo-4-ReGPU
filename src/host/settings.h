@@ -146,6 +146,10 @@ struct Settings
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;
+    // ai_drivers = auto | modern | original: the computer's drivers in races (docs/AI-DRIVERS.md); auto: the port's own with Rygar
+    // Edition, GT4's without it. ai_strength: how fast the port's own are, in percent (80 to 110) of what the event asks of them
+    uint32_t aiDrivers = 0;
+    uint32_t aiStrength = 100;
     // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
     bool skipMissionWait = false;
     // driving_aids = original | tcs | off: ASM and TCS. The garage's cars are set to it once each (src/game/runtime/car_aids.c), and Arcade,
