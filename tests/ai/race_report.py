@@ -33,7 +33,7 @@ def report(course="autumn", cars=6, seconds=120, sky=0, drivers=1, pace=0.0, lap
     env = {"GT4_AI_DRIVERS": str(drivers), "GT4_RYGAR_SEED": str(seed), "GT4_RYGAR_TIME": "3", **(env or {})}
     if sky:
         env["GT4_RYGAR_SKY"] = str(sky)
-    ini = ["rygar = true", *(() if sky else ("rygar_off = weather",)), *ini]
+    ini = ["rygar = true", *([f"grid_cars = {cars}"] if cars > 6 else []), *(() if sky else ("rygar_off = weather",)), *ini]
     spec = {"course": course, "car": car, "race": race, "opponents": opponents if isinstance(opponents, list) else [opponents or ""] * (cars - 1), "grid_cars": cars, "laps": laps, "skip_countdown": True, **more}
     if not opponents:
         spec["opponents"] = [SPORT[i % len(SPORT)] for i in range(cars - 1)]

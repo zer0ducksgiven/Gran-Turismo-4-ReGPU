@@ -260,6 +260,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     float lo, hi, road_lo, road_hi, tried[NEAR * 2 + 6], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend;
     int side = 0, limited = 0;
     const float swing = ai_clamp(ai_min(.35f * v, 1.2f + .06f * v), .1f, 3.4f) * ai_root(grip); /* how fast it can move over */
+    const float slip = .45f * (1 - ai_min(grip, 1)); /* cars slide on such ground: more room */
     p->speed = AI_FAST;
     p->easy = 1;
     p->squeezed = 0;
@@ -284,7 +285,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     for (k = 0; k < n; k++)
     {
         const AiSeen *o = cars + near[k];
-        const float halves = c->half + o->half, keep = halves + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE);
+        const float halves = c->half + o->half, keep = halves + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE) + slip;
         const float quick = o->vs - v, away = o->d - c->d;
         const int right = away > 0 || (away == 0 && near[k] > me);
         float at, bound;
@@ -340,7 +341,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         if (gap[k] > -1)
         {
             const AiSeen *o = cars + near[k];
-            const float keep = c->half + o->half + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE) + .1f, at = ai_later(o, 1);
+            const float keep = c->half + o->half + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE) + slip + .1f, at = ai_later(o, 1);
             if (at - keep >= lo && at - keep <= hi)
                 tried[tries++] = at - keep;
             if (at + keep >= lo && at + keep <= hi)
@@ -456,7 +457,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             continue;
         if (gap[k] < 0 && ai_abs(o->d - c->d) > (c->half + o->half) * .9f)
             continue; /* (beside it already: that is a matter of room) */
-        cap = ai_behind(gap[k] - room, o->vs, brake * .95f, brake * (o->human ? 1.05f : 1), o->human ? .3f : .2f);
+        cap = ai_behind(gap[k] - room, o->vs, brake * (.95f - .3f * (1 - ai_min(grip, 1))), brake * (o->human ? 1.05f : 1), o->human ? .3f : .2f); /* (what is slippery it cannot judge as well) */
         /* round one that hardly moves, slowly: the gap is long enough to turn out of it */
         if (o->vs < 4 && gap[k] > .5f && ai_abs(m->want - there) >= need && (need - ai_abs(there - c->d)) < gap[k] * .5f)
             cap = ai_max(cap, 3 + ai_max(o->vs, 0));

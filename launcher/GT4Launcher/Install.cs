@@ -153,6 +153,10 @@ public sealed class GameSettings
     public double LapMultiplier { get; set; } = 1;
     /// <summary>Enhancements, race options: how ordinary races start, original, rolling or standing (start_type).</summary>
     public string StartType { get; set; } = "original";
+    /// <summary>The computer's drivers: auto (the port's own with Rygar Edition), modern or original (ai_drivers).</summary>
+    public string AiDrivers { get; set; } = "auto";
+    /// <summary>How fast the port's own drivers are, in percent of what the event asks of them (ai_strength).</summary>
+    public int AiStrength { get; set; } = 100;
     /// <summary>Enhancements, race options: missions that hold the player's car run that wait at speed (skip_mission_wait).</summary>
     public bool SkipMissionWait { get; set; }
     /// <summary>What the controller's buttons do in a race (pad_layout; pad_buttons for custom), and the wheel's (wheel_buttons).
@@ -369,6 +373,8 @@ public sealed class GameSettings
                 case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
+                case "ai_drivers": s.AiDrivers = Options.OneOf(Options.AiDrivers, v); break;
+                case "ai_strength": s.AiStrength = (int)Num(v, 80, 110, 100); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
                 case "damage_driving": s.DamageDriving = Bool(v); break;
                 case "pad_layout": s.PadLayout = Options.LayoutOf(v); break;
@@ -501,6 +507,8 @@ public sealed class GameSettings
             ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),
             ("start_type", Options.OneOf(Options.StartTypes, StartType)),
+            ("ai_drivers", Options.OneOf(Options.AiDrivers, AiDrivers)),
+            ("ai_strength", N(Math.Clamp(AiStrength, 80, 110))),
             ("skip_mission_wait", B(SkipMissionWait)),
             ("damage_driving", B(DamageDriving)),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
@@ -675,6 +683,8 @@ public static partial class Options
     public const double LapMultiplierMax = 10;
     public static readonly double[] LapMultipliers = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, LapMultiplierMax];
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
+    public static readonly (string Value, string Name)[] AiDrivers = [("auto", "Automatic"), ("modern", "Modern"), ("original", "Original")];
+    public static readonly int[] AiStrengths = [80, 85, 90, 95, 100, 105, 110];
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] PadLayouts =
         [("modern", "Modern"), ("forza", "Forza"), ("shoulder", "Bumpers"), ("original", "Original")];
