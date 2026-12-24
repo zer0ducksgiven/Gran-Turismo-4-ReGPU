@@ -270,6 +270,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     float lo, hi, road_lo, road_hi, edge_lo, edge_hi, cars_lo = -30, cars_hi = 30, slow = AI_FAST, tried[NEAR * 2 + 6], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend;
     int side = 0, limited = 0, passing = 0;
     const float swing = ai_clamp(ai_min(.35f * v, 1.2f + .06f * v), .1f, 3.4f) * ai_root(grip); /* how fast it can move over */
+    const float lift = ai_max(ai_min(free, 40) * .5f, 5); /* who gives way does no more than that: two that do it for each other would stop */
     const float slip = .45f * (1 - ai_min(grip, 1)); /* cars slide on such ground: more room */
     p->speed = AI_FAST;
     p->easy = 1;
@@ -355,7 +356,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             const int now = right ? bound < edge_lo : bound > edge_hi; /* it is at the narrow place */
             p->squeezed = 1;
             if (nose > (o->human ? .3f : ai_abs(away) < halves + .25f || now ? 0 : c->front))
-                p->speed = ai_min(p->speed, ai_max(o->vs - 2, 3));
+                p->speed = ai_min(p->speed, ai_max(o->vs - 2, lift));
         }
     }
     lo = ai_max(road_lo, cars_lo);
@@ -364,7 +365,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     {
         /* between two with no room for three: the one in the middle gives way */
         if (cars_lo > cars_hi + .5f && slow < AI_FAST)
-            p->speed = ai_min(p->speed, ai_max(slow - 2, 3));
+            p->speed = ai_min(p->speed, ai_max(slow - 2, lift));
         /* no nearer to the others than to the road's own edge: what narrows further on can wait until one has given way,
          * or until it is past one that won't: the player, or one that is much slower */
         if (passing)
