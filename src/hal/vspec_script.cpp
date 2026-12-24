@@ -3,10 +3,12 @@
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <iterator>
 #include <map>
 #include <set>
@@ -624,6 +626,34 @@ struct UsedPoolCar
     std::string label;
     int price;
 };
+using UsedLabels = std::array<std::vector<std::string>, 3>;
+void AddLabel(UsedLabels& labels, int lot, const std::string& label)
+{
+    if (std::find(labels[lot].begin(), labels[lot].end(), label) == labels[lot].end())
+        labels[lot].push_back(label);
+}
+// the cars GT4's hundred lists have, a lot each. Read once, by a thread of its own from when GT Mode's script
+// loads: the lists are a hundred files, and the game stood still for them as the first lot opened.
+const std::shared_future<UsedLabels>& UsedDiscLabels()
+{
+    static const std::shared_future<UsedLabels> made = std::async(std::launch::async, [] {
+        UsedLabels labels;
+        for (int w = 0; w < 100; w++)
+        {
+            char path[32];
+            snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
+            const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
+            const std::string d(b.begin(), b.end());
+            std::vector<size_t> cars[3], colours[3];
+            if (!d.empty() && UsedLists(d, cars, colours))
+                for (int l = 0; l < 3; l++)
+                    for (const size_t at : cars[l])
+                        AddLabel(labels, l, UsedString(d, at));
+        }
+        return labels;
+    }).share();
+    return made;
+}
 const std::vector<UsedPoolCar>& UsedPool(int lot)
 {
     static std::vector<UsedPoolCar> pools[3];
@@ -631,23 +661,8 @@ const std::vector<UsedPoolCar>& UsedPool(int lot)
     if (made)
         return pools[lot];
     made = true;
-    std::vector<std::string> labels[3];
-    const auto add = [&](int l, const std::string& label) {
-        if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
-            labels[l].push_back(label);
-    };
-    for (int w = 0; w < 100; w++)
-    {
-        char path[32];
-        snprintf(path, sizeof path, "usedcar/US_used%04d.adc", w);
-        const std::vector<uint8_t> b = hal::DiscVolumeFile(path);
-        const std::string d(b.begin(), b.end());
-        std::vector<size_t> cars[3], colours[3];
-        if (!d.empty() && UsedLists(d, cars, colours))
-            for (int l = 0; l < 3; l++)
-                for (const size_t at : cars[l])
-                    add(l, UsedString(d, at));
-    }
+    UsedLabels labels = UsedDiscLabels().get();
+    const auto add = [&](int l, const std::string& label) { AddLabel(labels, l, label); };
     if (hal::VspecFeature("used_cars"))
     {
         for (const UsedCar& c : kUsed80s)
@@ -5546,6 +5561,8 @@ bool hal::VspecFile(const char* path, std::string& text)
         return false;
     bool changed = false;
     text.clear();
+    if (VspecOn() && path && strstr(path, "projects/gtmode/") && VspecFeature("random_lots"))
+        UsedDiscLabels(); // (started)
     if (VspecOn())
         changed = Apply(path, text, kPatches, "vspec", "ztune", [](const Patch& p) {
             return *p.feature && !VspecFeature(p.feature) ? std::string(p.feature) + " is off" : SkipPatch(p.what) ? "GT4_VSPEC_SKIP" : ""; // (tests: names

@@ -697,9 +697,20 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
         hd.SizeInBytes = size;
         hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
         hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+        // (not zeroed: a target is cleared when it is made. Zeroing held a picture up for 16 ms a target. An older
+        // Windows without that flag refuses it.)
+        static std::atomic<bool> plain{ false };
+        const auto t0 = std::chrono::steady_clock::now();
         hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES;
-        if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
-            return nullptr;
+        if (plain || FAILED(g_r.device->CreateHeap(&(hd.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_ZEROED, hd), IID_PPV_ARGS(&heap))))
+        {
+            hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES;
+            if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
+                return nullptr;
+            plain = true;
+        }
+        if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ms > 4)
+            Log("gs renderer: %.1f ms for a heap of %u MB", ms, unsigned(size >> 20));
         std::lock_guard lock(g_bigHeaps.m);
         g_bigHeaps.usedBytes += size, g_bigHeaps.made++;
     }
@@ -5140,6 +5151,7 @@ void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
 void InBetweenPictures(hal::GsFrame& f, bool after);
 uint64_t InShownFb();
+void InAloneWait(const hal::GsFrame& f);
 void KeepFrame(hal::GsFrame& f);
 double InCostNs();
 
@@ -5304,6 +5316,10 @@ void GsRendererFrame()
     const int plan = have && !hold && g_tri.view < 0 && !g_tri.untagged ? InBetweenPlan(f, takenAt) : 0;
     if (plan == 1)
         InBetweenPictures(f, false);
+    else if (plan == 0 && have && g_inPictures < 0)
+        InAloneWait(f);
+    if (have && hal::MenuPictures() >= 2 && (!hal::HfrRaceAt() || f.vblankAt - hal::HfrRaceAt() > int64_t(250e6)))
+        GpuKeepWarm();
     const auto t0 = std::chrono::steady_clock::now();
     const int64_t paced0 = PresenterPacedNs();
     std::unique_ptr<CommandReplay> replay;
@@ -5330,7 +5346,12 @@ void GsRendererFrame()
     }
     host::AutomationNoteRenderFrame(uint32_t(f.prims.size()), f.merged);
     PresenterRacePic(have ? f.racePic : 0);
-    PresenterNext(have ? 0 : 2, have ? g_inPictures : 1, uint32_t(f.prims.size()), f.merged);
+    // (GT4_PRESENTLOG: a double-buffered frame shows the one before it, drawn a VBLANK ago)
+    static const bool logged = getenv("GT4_PRESENTLOG") != nullptr;
+    static double shows = 0;
+    if (logged && have && f.vblankAt && !f.prims.empty()) // (nothing drawn: what was shown stays)
+        shows = double(f.vblankAt) - (std::any_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == uint32_t(f.displayFb & 0x1FF); }) ? 0.0 : 1e9 / 59.94);
+    PresenterNext(have ? 0 : 2, have ? g_inPictures : 1, uint32_t(f.prims.size()), f.merged, shows);
     DrawPicture(f, have, false, f.displayFb);
     g_drawView = -1;
     g_triSkipSlot = false;
@@ -6402,12 +6423,17 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if ((!(p.type == 6 && p.count == 2) && !(hudRoom <= 0 && p.type >= 3 && p.type <= 5 && p.count == 3 && (fst || (p.v[0].q == p.v[1].q && p.v[1].q == p.v[2].q)))) || !hal::HudArtHas(hudSome, u0, v0, u1, v1))
                         hud = nullptr, hudRoom = 0;
                 }
+            const uint8_t ownAlphaMin = g_texAlphaMin;
+            const bool ownMips = g_texMips, ownCut = g_texCut;
+            const UINT hudSrv = hud ? ArtFor(*hud, list) : 0; // (0: on its way to the GPU)
+            if (hud && !hudSrv)
+                hudRoom = 0, hudLive = nullptr, g_texAlphaMin = ownAlphaMin, g_texMips = ownMips, g_texCut = ownCut;
             const Renderer::CarPicture* car = !hud && !pack && srv && !mem && !fb && textured && p0.tex >= 0 && SharpHud() ? CarFor(*f.textures[p0.tex], p0.tex0) : nullptr;
             if (pack)
                 srv = pack, uiScale = float(p0.pack & 3);
-            else if (hud)
+            else if (hud && hudSrv)
             {
-                srv = TextureFor(*hud, list), uiScale = float(hal::kHudArtScale) + (hudRoom > 0 ? 0.75f : 0.25f);
+                srv = hudSrv, uiScale = float(hal::kHudArtScale) + (hudRoom > 0 ? 0.75f : 0.25f);
                 if (hudLive)
                     uiBase = TextureFor(*hudLive, list), uiScale = float(hal::kHudArtScale) + 0.5f;
             }
@@ -9297,12 +9323,17 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     // half), each in the buffer it drew for showing
     {
         const uint32_t into = flips ? lastShownFbp : shownFbp, lastInto = flips ? shownFbp : lastShownFbp;
+        // (what it lacks is the last the frame before drew: a frame cut short. A blinking light of the World
+        // Map's gone from the middle, 8 times a second, is no reason.)
         uint32_t flat = 0, lastFlat = 0;
+        size_t last = SIZE_MAX;
         for (const hal::GsPrim& b : f.prims)
             flat += !b.batch && uint32_t(b.frame & 0x1FF) == into;
-        for (const hal::GsPrim& a : p.prims)
-            lastFlat += !a.batch && uint32_t(a.frame & 0x1FF) == lastInto;
-        if (flat < lastFlat)
+        for (size_t i = 0; i < p.prims.size(); i++)
+            if (!p.prims[i].batch && uint32_t(p.prims[i].frame & 0x1FF) == lastInto)
+                lastFlat++, last = i;
+        static const bool strict = getenv("GT4_INB_STRICT") != nullptr; // (tests: as it was)
+        if (flat < lastFlat && (strict || flat * 4 < lastFlat * 3 || !g_in.used[last]))
             return alone(11);
     }
     // else pictures before the frame only where it draws into the buffer it shows
@@ -9357,10 +9388,17 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
         blendAll(a);
         if (at > std::chrono::steady_clock::now())
             PreciseSleepUntil(at, 300);
+        // nor one the GPU has no time for, the last still in hand when this one is due (its clocks fall while a
+        // page stands still, and a new page's first pictures take it 10 ms each): a queue of them had the frames
+        // themselves seen late, 45 ms at each page's opening. The frame's own picture is always drawn.
+        // (Not with vsync: there a picture done waits its turn, and that is no sign of a busy GPU.)
+        static const bool queue = getenv("GT4_INB_QUEUE") != nullptr; // (tests: as it was)
+        if (!queue && !PresenterPicturesPerFrame() && PresenterGpuPending() > 0)
+            continue;
         const auto t0 = std::chrono::steady_clock::now();
         const int64_t paced0 = PresenterPacedNs();
         g_r.shadowGen++;
-        PresenterNext(1, n, uint32_t(f.prims.size()), f.merged);
+        PresenterNext(1, n, uint32_t(f.prims.size()), f.merged, double(f.vblankAt) - (1.0 - a) * kFrameNs);
         DrawPicture(f, true, true, g_in.shownFb);
         NoteCost(std::chrono::steady_clock::now() - t0 - std::chrono::nanoseconds(PresenterPacedNs() - paced0));
         // GT4_INB_TIMING=1: each in-between picture's start (ms after the VBLANK) and cost
@@ -9394,6 +9432,28 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
             frames = pictures = paired = afters = 0;
         }
     }
+}
+
+// A frame with no in-between pictures goes up when it would have after its own: at once, it was seen a part of a
+// frame early and the next one late, a jerk in whatever moves (a double-buffered screen's shows the frame before,
+// at once as always).
+void InAloneWait(const hal::GsFrame& f)
+{
+    static const bool off = getenv("GT4_INB_EARLY") != nullptr; // (tests: as it was)
+    if (off || !g_in.on || g_in.n < 2 || hal::MenuPictures() < 2 || !f.vblankAt || f.why != uint8_t(hal::GsClose::Vblank) || g_in.lagNs <= 0)
+        return;
+    // (nor one something waits for, nor when the renderer is behind: waiting would keep it there)
+    if (g_inPictures == -3 || g_inPictures == -4 || g_inPictures == -7)
+        return;
+    if (const int64_t race = hal::HfrRaceAt(); race && f.vblankAt - race < int64_t(250e6))
+        return;
+    if (f.displayFb != g_in.prev.displayFb ||
+        std::none_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == uint32_t(f.displayFb & 0x1FF); }))
+        return;
+    const auto at = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(int64_t(double(f.vblankAt) + std::min(g_in.lagNs, 0.5 * kFrameNs) + (g_in.n - 1) * kFrameNs / g_in.n)));
+    const auto now = std::chrono::steady_clock::now();
+    if (at > now && at - now < std::chrono::milliseconds(17))
+        PreciseSleepUntil(at, 300);
 }
 
 unsigned GsRendererScale() { return BaseScale(); }

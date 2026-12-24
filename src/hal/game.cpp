@@ -83,6 +83,8 @@ extern "C" void GT4_GAME_ABI gt4_dbg(const char* fmt, GT4_VARARGS)
 // (mRootWindow__virtual_89) waits until they have gone by, as long as the PS2's disc load lasts, and the
 // page fades to about a seventh of its brightness as in PCSX2 (mCrossTransition__end). GT4_CROSS_DIM_FRAMES=n
 // changes it, 0 is the port's own load time.
+void GpuKeepWarm(); // (src/host/gpu_warm.cpp)
+extern "C" void GT4_GAME_ABI gt4port_cross_note() { GpuKeepWarm(); }
 extern "C" int GT4_GAME_ABI gt4port_cross_min_out_frames()
 {
     static const int frames = getenv("GT4_CROSS_DIM_FRAMES") ? atoi(getenv("GT4_CROSS_DIM_FRAMES")) : 40;

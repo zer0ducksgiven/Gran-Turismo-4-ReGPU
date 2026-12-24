@@ -1376,6 +1376,13 @@ uint32_t ThreadFuncOfHost(unsigned long tid)
     return 0;
 }
 
+void* RunningGameThread(int& id) // unlocked: a diagnostic (stall_log.cpp)
+{
+    id = g_current;
+    const auto t = id ? g_threads.find(id) : g_threads.end();
+    return t != g_threads.end() ? t->second.host : nullptr;
+}
+
 // On the EE an interrupt preempts the running thread at any instruction; here handlers run at the
 // running thread's next kernel call. A thread that polls a device for a long time without one
 // (the movie decoder issues an IPU command per macroblock and spins on IPU_CTRL: a whole picture,
