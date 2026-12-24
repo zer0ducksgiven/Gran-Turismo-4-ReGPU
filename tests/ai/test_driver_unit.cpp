@@ -287,6 +287,19 @@ static void Fields(int only)
         r.Run(150);
         CHECK(!r.touches, "24 cars: %d frames touching, %s", r.touches, r.told.c_str());
     }
+    // the biggest grid, two abreast and close together: the car before it counts, not the first ones of the list
+    if (!only || only == 8)
+    {
+        const Track t(1500, 120, 14);
+        Race r(t);
+        for (int i = 0; i < 64; i++)
+            r.Add(100 + i * 5.0f, i & 1 ? 1.8f : -1.8f, 40 + (i * 5 % 13)); // (the last of the list is first on the road)
+        r.Start(12);
+        r.Run(60);
+        CHECK(r.touches < 60, "64 cars: %d frames touching, %s", r.touches, r.told.c_str());
+        if (only)
+            printf("64 cars: %d frames touching, nearest %.2f, %d beside the road\n", r.touches, r.nearest, r.off);
+    }
     // fields of any size on any road: a touch now and then where they are tightest, no more
     if (!only || only == 3 || only >= 100)
     {

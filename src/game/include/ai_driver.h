@@ -267,18 +267,28 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     ai_room(l, c->s, c->half, look, &road_lo, &road_hi);
     lo = road_lo;
     hi = road_hi;
-    for (i = 0; i < count && n < NEAR; i++)
+    for (i = 0; i < count; i++)
     {
         float to;
+        int at = n;
         if (i == me || !cars[i].here)
             continue;
         to = ai_gap(c->s, cars[i].s, l->length);
         if (to < -45 || to > look + 25)
             continue;
-        near[n] = i;
-        gap[n] = to - cars[i].rear - c->front;
-        back[n] = -to - c->rear - cars[i].front;
-        n++;
+        if (n < NEAR)
+            n++;
+        else /* a crowd: the nearest ones count */
+        {
+            for (at = 0, k = 1; k < n; k++)
+                if (ai_max(gap[k], back[k]) > ai_max(gap[at], back[at]))
+                    at = k;
+            if (ai_max(gap[at], back[at]) <= ai_max(to - cars[i].rear - c->front, -to - c->rear - cars[i].front))
+                continue;
+        }
+        near[at] = i;
+        gap[at] = to - cars[i].rear - c->front;
+        back[at] = -to - c->rear - cars[i].front;
     }
 
     /* the cars beside it, and those about to be: how far it may go towards them */
