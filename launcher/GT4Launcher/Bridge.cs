@@ -15,12 +15,14 @@ public sealed class Bridge
     Updater.Release? _latest;
     DateTime _lastAsked; // the Spec II page's own release lookups
     readonly WheelWatch _watch;
+    readonly Pads _pads;
 
     public Bridge(PhotinoWindow window)
     {
         _window = window;
-        // the Wheel tab's live inputs: each line from gt4pc --wheel-watch is already JSON
+        // the wheel's live inputs: each line from gt4pc --wheel-watch is already JSON
         _watch = new WheelWatch(line => { if (line.StartsWith("{")) _window.SendWebMessage("{\"event\":\"wheel\",\"data\":" + line + "}"); });
+        _pads = new Pads(now => Push("pads", now)); // (Linux only: WebView2 has the Gamepad API)
         window.RegisterWebMessageReceivedHandler((_, text) => OnMessage(text));
     }
 
@@ -69,18 +71,13 @@ public sealed class Bridge
             case "trace": LauncherLog.Note("page: " + a?.GetValue<string>()); return null;
             case "save":
                 {
-                    var s = a.Deserialize<GameSettings>(Json) ?? throw new ArgumentException("No settings.");
-                    var on = GameSettings.Load();
-                    s.Disc = on.Disc; // picked with disc.pick only
-                    s.MemoryCard = on.MemoryCard; // picked on the Saves page only
-                    s.Save();
+                    GameSettings.FromPage(a, Json).Save();
                     return State();
                 }
             case "launch":
                 {
                     _watch.Stop();
-                    var s = a?["settings"]?.Deserialize<GameSettings>(Json);
-                    if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
+                    if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
                     await Game.Launch(a?["mode"]?.GetValue<string>() ?? "normal");
                     return null;
                 }
@@ -89,14 +86,11 @@ public sealed class Bridge
                     var files = await OpenFiles("Choose your Gran Turismo 4 disc image", null, false,
                         [("PS2 disc images", ["*.iso", "*.chd", "*.bin", "*.img"]), ("All files", ["*.*"])]);
                     if (files is not { Length: > 0 }) return State();
-                    var file = files[0];
-                    if (file.Contains('#')) throw new ArgumentException("The game can't read a path with # in it: move or rename the image.");
-                    if (!Game.IsDiscImage(file)) throw new ArgumentException($"{Path.GetFileName(file)} isn't a PS2 DVD image (an .iso of the disc, or a .chd).");
-                    var s = GameSettings.Load();
-                    s.Disc = file;
-                    s.Save();
-                    return State();
+                    return TakeDisc(files[0]);
                 }
+            case "disc.find": return await Task.Run(() => Discs.Find());
+            case "disc.look": return Discs.Look(GameSettings.Load().Disc is { Length: > 0 } image && File.Exists(image) ? image : throw new ArgumentException("No disc image picked."));
+            case "disc.use": return TakeDisc(Str(a, "path"));
             case "font.pick":
                 {
                     var files = await OpenFiles("Choose a font for the game's text", null, false,
@@ -154,9 +148,16 @@ public sealed class Bridge
                 return await Task.Run(Mods.State);
             case "wheel.probe": // the wheels; with seconds, the axis moved in them
                 return await Wheels.Probe(Math.Clamp(a?["seconds"]?.GetValue<double>() ?? 0, 0, 10));
-            case "wheel.watch": // the Wheel tab shown (live inputs as "wheel" events) or left
+            case "wheel.watch": // a page of the wheel shown (live inputs as "wheel" events) or left
                 if (a?["on"]?.GetValue<bool>() == true) _watch.Start(); else _watch.Stop();
                 return null;
+            case "wheel.pull": // the setup: one push to the left (the watch lets go of the wheel meanwhile)
+                {
+                    if (Game.Running) throw new InvalidOperationException("Close the game first.");
+                    _watch.Stop();
+                    try { await Wheels.Pull(Str(a, "device")); } finally { _watch.Start(); }
+                    return null;
+                }
             case "wheel.bindings":
                 {
                     var (map, names) = WheelBindings.Load();
@@ -204,12 +205,45 @@ public sealed class Bridge
                     Platform.OpenUrl(url);
                     return null;
                 }
-            case "sound.ok":
+            // ---- the menus' sounds, songs and garage, all out of the player's disc (DiscSound.cs, MenuMusic.cs, Garage.cs)
+            case "sound.menu":
                 {
                     var disc = GameSettings.Load().Disc;
-                    var wav = await Task.Run(() => DiscSound.Ok(disc));
-                    return "data:audio/wav;base64," + Convert.ToBase64String(wav);
+                    return (await Task.Run(() => DiscSound.All(disc))).ToDictionary(s => s.Key, s => Convert.ToBase64String(s.Value));
                 }
+            case "music.list":
+                {
+                    var disc = GameSettings.Load().Disc;
+                    var artist = await Task.Run(() => MenuMusic.Artist(disc));
+                    return MenuMusic.Tracks.Select(t => new { name = t.Name, artist });
+                }
+            case "music.song": // answered with where the page finds it (Web.Song)
+                {
+                    var disc = GameSettings.Load().Disc;
+                    int n = Math.Clamp(a?["track"]?.GetValue<int>() ?? 0, 0, MenuMusic.Tracks.Length - 1);
+                    Web.Song = await Task.Run(() => MenuMusic.Render(disc, n));
+                    return $"song.wav?n={n}&t={Environment.TickCount64}";
+                }
+            case "pads.watch":
+                _pads.Start();
+                return Platform.Linux;
+            case "pads.fine":
+                _pads.Fine = a?["on"]?.GetValue<bool>() == true;
+                return null;
+            case "window.full":
+                {
+                    bool full = a?["on"]?.GetValue<bool>() == true;
+                    _window.Invoke(() => { if (_window.FullScreen != full) _window.SetFullScreen(full); });
+                    return null;
+                }
+            case "exit":
+                _watch.Stop();
+                _ = Garage.Stop().ContinueWith(_ => _window.Invoke(_window.Close));
+                return null;
+            case "garage.state": return Garage.State();
+            case "garage.make":
+                await Garage.Make(text => Push("garage", new { text }));
+                return Garage.State();
             case "update.check":
                 _latest = await Updater.LatestAsync();
                 return UpdateInfo();
@@ -307,8 +341,7 @@ public sealed class Bridge
             case "specii.launch":
                 {
                     _watch.Stop();
-                    var s = a?["settings"]?.Deserialize<GameSettings>(Json);
-                    if (s is not null) { var on = GameSettings.Load(); s.Disc = on.Disc; s.MemoryCard = on.MemoryCard; s.Save(); }
+                    if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
                     if (_latest is null) try { _latest = await Updater.LatestAsync(); } catch { } // offline: the installed exe, if any
                     await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
                     await SpecII.Launch();
@@ -327,6 +360,15 @@ public sealed class Bridge
             default:
                 throw new ArgumentException($"Unknown command {cmd}.");
         }
+    }
+
+    object TakeDisc(string file)
+    {
+        if (Discs.Problem(file) is { } wrong) throw new ArgumentException(wrong);
+        var s = GameSettings.Load();
+        s.Disc = file;
+        s.Save();
+        return State();
     }
 
     static string Str(JsonNode? a, string key) => a?[key]?.GetValue<string>() ?? throw new ArgumentException($"No {key}.");
@@ -371,9 +413,12 @@ public sealed class Bridge
         return new
         {
             settings,
+            shown = settings, // as the page got them: it sends them back with what it changed (GameSettings.FromPage)
             moduleStatus = ModuleStatus(),
             platform = Platform.Mac ? "mac" : Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
+            bigPicture = Web.BigPicture,
+            silent = Environment.GetEnvironmentVariable("GT4_AUDIO") == "0", // (tests, as for the game)
             version = Updater.InstalledVersion(),
             paths = new { root = Paths.Root, game = Paths.GameDir, settings = Paths.SettingsFile, memcard = mc },
             checks = new
@@ -389,6 +434,7 @@ public sealed class Bridge
             },
             options = new
             {
+                experiences = GameSettings.Experiences.Select(x => new { key = x.Key, patch = GameSettings.ExperiencePatch(x.Key, Json) }),
                 profiles = new[] { "enhanced", "original", "original_hd" }.Select(GameSettings.ProfilePatch),
                 resolutions,
                 aspects = Options.Aspects.Select(x => new { value = x.Value, name = x.Name }),
@@ -397,6 +443,7 @@ public sealed class Bridge
                 gridCars = Options.GridCars,
                 lapMultipliers = Options.LapMultipliers,
                 startTypes = Options.StartTypes.Select(x => new { value = x.Value, name = x.Name }),
+                padLayouts = Options.PadLayouts.Select(x => new { value = x.Value, name = x.Name }),
                 drivingAids = Options.DrivingAids.Select(x => new { value = x.Value, name = x.Name }),
                 raceGauges = Options.RaceGauges.Select(x => new { value = x.Value, name = x.Name, about = x.About }),
                 renderScale = scales,

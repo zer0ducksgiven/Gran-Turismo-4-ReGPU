@@ -28,6 +28,7 @@ extern "C" void func_00434E38(O *o, long long a1, int a2, int a3) {
     o->w.b1 = 0;
     o->w.b9 = 0;
     o->w.b32 = 0;
+    o->w.b45 = 0; /* GT4 port: nor given the driving aids option yet (gt4_car_aids) */
     o->f10 = o->f10 & (int)0xFF000000;
     func_0043DC20(sp);
     func_00440EC8(sp, a1);

@@ -209,7 +209,7 @@ const std::vector<Page>& Pages()
                 [](double v) { S().startType = uint32_t(v); }, { { "Original", 0, "original" }, { "Rolling", 1, "rolling" }, { "Standing", 2, "standing" } } },
               { "Mission waits", "Missions that hold your car while the others drive off.", "skip_mission_wait", [] { return double(S().skipMissionWait); },
                 [](double v) { S().skipMissionWait = v != 0; }, { { "Original", 0, "false" }, { "Skip", 1, "true" } } },
-              { "Driving aids", "ASM and TCS in GT Mode. Original leaves it to each car's settings.", "driving_aids", [] { return double(S().drivingAids); },
+              { "Driving aids", "ASM and TCS of every car in the garage and every race. One car can still have its own.", "driving_aids", [] { return double(S().drivingAids); },
                 [](double v) { S().drivingAids = uint32_t(v); }, { { "Original", 0, "original" }, { "TCS only", 1, "tcs" }, { "Off", 2, "off" } } },
               { "Physics rate", "How often a race steps its cars. 60 Hz is the PS2's own.", "physics_hz", [] { return double(S().physicsHz); }, [](double v) { S().physicsHz = uint32_t(v); },
                 { { "60 Hz", 60, "60" }, { "120 Hz", 120, "120" }, { "180 Hz", 180, "180" }, { "240 Hz", 240, "240" }, { "360 Hz", 360, "360" } } },

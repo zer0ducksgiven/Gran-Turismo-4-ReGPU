@@ -1099,6 +1099,7 @@ DWORD GetFileAttributesW(const char* name) { return GetFileAttributesA(name); }
 BOOL GetFileAttributesExW(const char* name, GET_FILEEX_INFO_LEVELS l, LPVOID out) { return GetFileAttributesExW(gt4_widen(name).c_str(), l, out); }
 BOOL DeleteFileW(const char* name) { return DeleteFileA(name); }
 BOOL MoveFileExW(const char* from, const char* to, DWORD flags) { return MoveFileExW(gt4_widen(from).c_str(), gt4_widen(to).c_str(), flags); }
+BOOL CopyFileW(const char* from, const char* to, BOOL failIfExists) { return CopyFileW(gt4_widen(from).c_str(), gt4_widen(to).c_str(), failIfExists); }
 BOOL CreateDirectoryW(const char* name, LPSECURITY_ATTRIBUTES sa) { return CreateDirectoryA(name, sa); }
 UINT GetPrivateProfileIntW(LPCWSTR section, LPCWSTR key, int fallback, const char* file) { return GetPrivateProfileIntW(section, key, fallback, gt4_widen(file).c_str()); }
 FILE* _wfopen(const char* name, const wchar_t* mode) { return fopen(name, gt4_narrow(mode).c_str()); }

@@ -4,8 +4,9 @@ using System.Text;
 namespace GT4Launcher;
 
 /// <summary>
-/// GT4's own menu sound, read from the user's disc image: the system sound "ok" (the menus' confirm chime), played
-/// when the header cube is clicked. Nothing is shipped: the sound comes out of the disc the user picked.
+/// GT4's own menu sounds, read from the user's disc image: "cursor", "ok", "cancel" and "disable", which the launcher's
+/// pages make as the game's menus do. Nothing is shipped: the sounds come out of the disc the user picked. The menus'
+/// songs are in MenuMusic.cs, which reads the disc through here.
 ///
 /// The chain, all on the disc:
 /// - ISO 9660 root: GT4.VOL.
@@ -19,7 +20,8 @@ namespace GT4Launcher;
 ///   /sound/gt4sys.ins (the game loads them in that order, func_00463000).
 /// - /sound/gt4sys.ins: "INST", 0x500 byte header ("SShd"), then SPU ADPCM. Sound n's track is at 0x122 +
 ///   u16[0x124 + 2n]'s second u16; its first event is a0 (key on) with the note. Note 0x20 + k's sample is
-///   record k at 0x3AE (16 bytes a record): sample offset / 8 at +12. Pitch and level: see Synth.
+///   record k at 0x3AE (16 bytes a record): level at +2, the key that plays it at 44100 Hz at +8, that key's sixteenths of
+///   a semitone at +9, sample offset / 8 at +12.
 /// </summary>
 public static class DiscSound
 {
@@ -28,25 +30,56 @@ public static class DiscSound
     const uint OffsetKey = 0x14AC327A;
 
     static readonly object Lock = new();
-    static (string Key, byte[] Wav)? _cache;
+    static (string Key, Dictionary<string, byte[]> Wavs)? _cache;
+    static readonly string[] Names = ["cursor", "ok", "cancel", "disable"];
 
-    /// <summary>The "ok" sound as a WAV file, from the picked disc image or else a GT4 image found in the install
+    /// <summary>The menus' sounds as WAV files, from the picked disc image or else a GT4 image found in the install
     /// (Find); throws with the reason when there is none. Cached per image.</summary>
-    public static byte[] Ok(string picked)
+    public static Dictionary<string, byte[]> All(string picked)
     {
-        var chd = File.Exists(picked) && IsChdFile(picked);
-        var disc = File.Exists(picked) && !chd ? picked : Find()
-            ?? throw new InvalidOperationException(chd ? "The chime plays from an .iso of the disc; yours is a .chd."
-                                                       : "Pick your Gran Turismo 4 disc image (Play page) to hear its chime.");
+        var disc = Image(picked);
         var key = disc + "|" + File.GetLastWriteTimeUtc(disc).Ticks;
         lock (Lock)
         {
-            if (_cache is { } c && c.Key == key) return c.Wav;
-            using var iso = new FileStream(disc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var wav = Read(iso, "ok");
-            _cache = (key, wav);
-            return wav;
+            if (_cache is { } c && c.Key == key) return c.Wavs;
+            var files = Files(disc, "sound", ["gt4se.inf", "gt4sys.ins"]);
+            var wavs = Names.ToDictionary(n => n, n => Synth(files[0], files[1], n));
+            _cache = (key, wavs);
+            return wavs;
         }
+    }
+
+    /// <summary>The image the sounds and songs are read from: the picked one, else one found in the install.</summary>
+    public static string Image(string picked)
+    {
+        var chd = File.Exists(picked) && IsChdFile(picked);
+        return File.Exists(picked) && !chd ? picked : Find()
+            ?? throw new InvalidOperationException(chd ? "The menu sounds are read from an .iso of the disc; yours is a .chd."
+                                                       : "Pick your Gran Turismo 4 disc image to hear its menu sounds.");
+    }
+
+    /// <summary>Files of GT4.VOL on a disc image: a path of folders ("music/us") and the names in it.</summary>
+    public static byte[][] Files(string disc, string folder, string[] names)
+    {
+        using var iso = new FileStream(disc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var fs = new Volume(iso, FindIsoFile(iso, "GT4.VOL") ?? throw new InvalidDataException("No GT4.VOL on this disc."));
+        uint dir = 1;
+        foreach (var part in folder.Split('/')) dir = fs.Directory(dir, part);
+        return [.. names.Select(n => fs.File(dir, n))];
+    }
+
+    /// <summary>A disc image's own name (SCUS_973.28) and version (1.01), from its SYSTEM.CNF; null: it can't be read here (a .chd), or isn't a PS2 disc.</summary>
+    public static (string Serial, string Version)? Identify(string disc)
+    {
+        try
+        {
+            using var f = new FileStream(disc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (f.Length < 1 << 20 || FindIsoFile(f, "SYSTEM.CNF") is not { } at) return null;
+            var text = Encoding.ASCII.GetString(ReadAt(f, at, 512));
+            var boot = System.Text.RegularExpressions.Regex.Match(text, @"BOOT2\s*=\s*cdrom0:\\([A-Z]{4}_\d{3}\.\d{2})");
+            return boot.Success ? (boot.Groups[1].Value, System.Text.RegularExpressions.Regex.Match(text, @"VER\s*=\s*([\d.]+)").Groups[1].Value) : null;
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return null; }
     }
 
     static bool IsChdFile(string path)
@@ -73,16 +106,6 @@ public static class DiscSound
             }
         }
         return null;
-    }
-
-    static byte[] Read(Stream iso, string name)
-    {
-        long vol = FindIsoFile(iso, "GT4.VOL") ?? throw new InvalidDataException("No GT4.VOL on this disc.");
-        var fs = new Volume(iso, vol);
-        uint soundDir = fs.Directory(1, "sound");
-        var inf = fs.File(soundDir, "gt4se.inf");
-        var ins = fs.File(soundDir, "gt4sys.ins");
-        return Synth(inf, ins, name);
     }
 
     // ---- ISO 9660: a file in the root directory, its byte offset
@@ -199,18 +222,18 @@ public static class DiscSound
         if (k < 0 || records + 16 * k + 14 > body) throw new InvalidDataException("The sound's note has no sample.");
         int sample = body + BitConverter.ToUInt16(ins, records + 16 * k + 12) * 8;
         var pcm = DecodeAdpcm(ins, sample);
-        // Pitch and level as the game plays it in the menus (gt4pc's GT4_SPU_LOG, voices on this sample at
-        // 0x1E0000 + 0x7900): SPU pitch 0x0DA0 (48 kHz x 0x0DA0 / 0x1000) and voice volume 0x130F, about 30% of
-        // full scale. The record's centre note alone gives a pitch 1.8 semitones too high: SDDRV adds its own.
-        const int pitch = 0x0DA0, volume = 0x130F;
-        for (int i = 0; i < pcm.Length; i++) pcm[i] = (short)(pcm[i] * volume * 2 / 0x8000);
-        return Wav(pcm, 48000 * pitch / 0x1000);
+        // The level as the game plays "ok" in its menus (gt4pc's GT4_SPU_LOG): voice volume 0x130F, about 30% of full
+        // scale, for a record of level 0x6E.
+        double volume = 0x130F * 2 / 32768.0 * ins[records + 16 * k + 2] / 0x6E;
+        double rate = 44100 * Math.Pow(2, (note - ins[records + 16 * k + 8] + (sbyte)ins[records + 16 * k + 9] / 16.0) / 12);
+        for (int i = 0; i < pcm.Length; i++) pcm[i] = (short)Math.Clamp(pcm[i] * volume, short.MinValue, short.MaxValue);
+        return Wav(pcm, (int)Math.Round(rate));
     }
 
     static readonly int[,] Filter = { { 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 } };
 
     // PS2 SPU ADPCM: 16 byte blocks of 28 samples, up to the block with the end flag
-    static short[] DecodeAdpcm(byte[] d, int at)
+    public static short[] DecodeAdpcm(byte[] d, int at)
     {
         var o = new List<short>();
         int h1 = 0, h2 = 0;
@@ -232,14 +255,14 @@ public static class DiscSound
         return [.. o];
     }
 
-    static byte[] Wav(short[] pcm, int rate)
+    public static byte[] Wav(short[] pcm, int rate, int channels = 1)
     {
         using var m = new MemoryStream();
         using var w = new BinaryWriter(m);
         w.Write("RIFF"u8); w.Write(36 + pcm.Length * 2); w.Write("WAVE"u8);
-        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate); w.Write(rate * 2 * channels); w.Write((short)(2 * channels)); w.Write((short)16);
         w.Write("data"u8); w.Write(pcm.Length * 2);
-        foreach (var s in pcm) w.Write(s);
+        w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pcm.AsSpan()));
         w.Flush();
         return m.ToArray();
     }

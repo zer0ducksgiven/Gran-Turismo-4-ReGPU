@@ -46,6 +46,34 @@ public static class Platform
         else Process.Start(Environment.ProcessPath!);
     }
 
+    /// <summary>What the page's process (WebKitGTK) is started with. One that is set already stays as it is.</summary>
+    public static readonly (string Name, string Value)[] PageVariables =
+    [
+        // Its DMA-BUF renderer fails on some Wayland setups (Gdk "Error 71 (Protocol error)", FM2 issue 16).
+        ("WEBKIT_DISABLE_DMABUF_RENDERER", "1"),
+        // Without a working GPU path (WSL, some NVIDIA drivers) its compositing leaves the window blank: the pages
+        // are plain enough to draw without it.
+        ("WEBKIT_DISABLE_COMPOSITING_MODE", "1"),
+        // The header's turning icon (WebGL) was still drawn on the graphics card and read back every frame, which
+        // hung AMD's driver and reset the card, with the desktop on it. Mesa's software renderer draws it instead,
+        // and the processor the rest: the page never opens the graphics card.
+        ("LIBGL_ALWAYS_SOFTWARE", "1"),
+        ("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1"),
+    ];
+
+    /// <summary>Linux: the page is drawn without the graphics card (before the window is made).</summary>
+    public static void PageOnTheProcessor()
+    {
+        // .NET keeps its own copy of the variables, taken when they are first listed, and starts programs with that
+        // copy. Taken now, the game and the browser don't get these; the page's process does, from setenv.
+        _ = Environment.GetEnvironmentVariables();
+        foreach (var (name, value) in PageVariables)
+            if (Environment.GetEnvironmentVariable(name) is null) setenv(name, value, 0);
+    }
+
+    [DllImport("libc")]
+    static extern int setenv(string name, string value, int overwrite);
+
     /// <summary>A folder in Explorer, or the desktop's file manager.</summary>
     public static void OpenFolder(string path)
     {
@@ -98,6 +126,18 @@ public static class Platform
     /// <summary>macOS runs an unsigned app from a downloaded zip from a random read-only copy (App Translocation)
     /// until its quarantine is cleared: the game beside it can't be found from there.</summary>
     public static bool Translocated => Mac && AppContext.BaseDirectory.Contains("/AppTranslocation/", StringComparison.Ordinal);
+
+    /// <summary>What a program of the system prints. What it complains of (xrandr does under Wayland, each time) isn't
+    /// the player's business: it is read and dropped, or it would show in the launcher's own terminal.</summary>
+    public static string Said(string file, params string[] args)
+    {
+        using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        p.ErrorDataReceived += (_, _) => { };
+        p.BeginErrorReadLine();
+        var said = p.StandardOutput.ReadToEnd();
+        p.WaitForExit(2000);
+        return said;
+    }
 
     static Process? Start(string file, params string[] args)
     {

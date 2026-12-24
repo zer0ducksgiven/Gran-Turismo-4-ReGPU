@@ -413,6 +413,11 @@ void PsPadStop()
 // ---- the window (presenter.h) -------------------------------------------------------------------------------
 bool PresenterInit()
 {
+    // GT4_HIDDEN=1 (the launcher's garage picture, tests): a window nobody sees, no Dock icon, and the front app stays in front
+    const char* hide = getenv("GT4_HIDDEN");
+    const bool hidden = hide && atoi(hide) != 0;
+    if (hidden)
+        SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // (iop_pad.cpp asks controller_background itself)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
     {
@@ -426,16 +431,16 @@ bool PresenterInit()
     const SDL_DisplayID display = SDL_GetPrimaryDisplay();
     if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display); mode && mode->pixel_density > 0)
         ww /= mode->pixel_density, wh /= mode->pixel_density;
-    if (SDL_Rect room; SDL_GetDisplayUsableBounds(display, &room) && room.w > 0 && room.h > 40)
+    if (SDL_Rect room; !hidden && SDL_GetDisplayUsableBounds(display, &room) && room.w > 0 && room.h > 40)
         if (const double fit = std::min(room.w / ww, (room.h - 32) / wh); fit < 1) // (32: the title bar)
             ww *= fit, wh *= fit;
-    g_window = SDL_CreateWindow("Gran Turismo 4", int(ww), int(wh), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    g_window = SDL_CreateWindow("Gran Turismo 4", int(ww), int(wh), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0));
     if (!g_window)
     {
         Log("presenter: no window (%s)", SDL_GetError());
         return false;
     }
-    if (s.fullscreen)
+    if (s.fullscreen && !hidden)
         g_fullscreenWanted = true;
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(g_window, &w, &h);

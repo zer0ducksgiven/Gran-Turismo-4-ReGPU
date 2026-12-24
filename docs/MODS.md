@@ -17,7 +17,7 @@ out brings the game's own files back.
 
 ## Installing a mod
 
-In the launcher, open the **Mods** tab. Pick your disc image on the Play page first: the launcher uses
+In the launcher, open **Mods**, then the group Mods. The disc image must have been picked (**Options**, Disc): the launcher uses
 its list of files to know where a mod's files go.
 
 | You have | Use |
@@ -140,7 +140,7 @@ Paints with "metallic", "silver", "pearl" or "mica" in their name are lit as GT4
 | `events/` (races) without `format = 2` | Left out, and the launcher says so. See [Switches and options](#switches-and-options). |
 | `liveries/` (paint and stickers for other cars) | Left out, and the launcher says so. |
 | `[car] records` (a car exported with its own records) | The car is left out. |
-| `replacements/` (a PCSX2 texture pack) | Left out. Put that folder in `textures` instead (**Graphics** in the launcher). |
+| `replacements/` (a PCSX2 texture pack) | Left out. Put that folder in `textures` instead (**Options**, Graphics in the launcher). |
 | `textures/` | Left out. |
 | `[shape]` on one of the disc's rims | The rim keeps its own shape. |
 | A rim whose brand has no page in the rim shop | It is sold on another brand's page. |
@@ -304,7 +304,7 @@ A `.txt` or `.md` read-me is kept with the mod. Pictures and other files that ar
 
 | This | Goes here instead |
 | --- | --- |
-| Texture packs made for PCSX2 (`.png`, `.dds`) | The `textures` folder: **Graphics** in the launcher |
+| Texture packs made for PCSX2 (`.png`, `.dds`) | The `textures` folder: **Options**, Graphics in the launcher |
 | Songs for the Jukebox (`.mp3`) | The `mp3` folder: **Enhancements**, **Sound** |
 | MIDI songs for the World Map (`.mid`) | The `midi` folder: **Enhancements**, **Sound** |
 | Race cameras | `cameras.ini` beside `gt4pc.exe` (see `cameras.ini.example`) |
@@ -319,7 +319,7 @@ A `.txt` or `.md` read-me is kept with the mod. Pictures and other files that ar
 
 ## For AI agents and scripts
 
-The launcher does everything its Mods tab does from the command line too, without opening a window or asking anything.
+The launcher does everything its Mods page does from the command line too, without opening a window or asking anything.
 To have an AI assistant make or install a mod, point it at this file: a copy is in the game's folder, beside
 `gt4pc.exe`.
 

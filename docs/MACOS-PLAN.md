@@ -709,3 +709,16 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
   (60, 120, no cap) had none. Not explained.
 - The frame log's screen times were wrong above the refresh: pictures a newer one overtakes are never sent, so the count ran on.
   `ShownAs` (d3d12_sdl.cpp) tells which were.
+
+## 0.10.2 and its new launcher (2026-12-24)
+- Main d1b65211 merged. The page is 0.10.2's; the Mac's parts are classes on it: `not-mac` (pages and rows the Mac hasn't
+  got), `mac-only` (FPS counter), `win-only`. `usable()` in shell.js reads the classes, so a hidden page has no group either.
+  `macWords()` puts the texts in a Mac's words. tests/launcher/page.mjs runs the page as a Mac too.
+- The disc search looks only where macOS asks nothing (not Desktop, Documents, Downloads or other drives).
+- The garage's picture (Garage.cs) runs the game with GT4_HIDDEN=1: sdl_host.cpp makes a hidden window (no Dock icon, the
+  front app stays in front, the full size asked for) and sdl_presenter.cpp makes the pictures without presenting them.
+  `GT4Launcher --garage` makes one from Terminal; GT4_GARAGE_KEEP=<folder> keeps the game's whole pages.
+- Checked from the finished 0.10.2 zip on the Mac: all 28 launcher pages and the first start in the real window, the garage
+  (5 s), menu music, updating a 0.10.1 folder, Tsukuba to the results and replay, Route 5 Clubman at 60, GT Mode, Play.
+  Physics: 1,460 frames equal to Windows but for heap pointers. Not by hand: sound in the game, controllers.
+- A game started by a launchd job dies with the job: test Play with `open -n "GT4 ReGPU.app" --args --play`.

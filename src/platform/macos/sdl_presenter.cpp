@@ -133,7 +133,11 @@ void PresenterEndFrame()
     g_list->Close();
     ID3D12CommandList* lists[] = { g_list.Get() };
     gpu_shim::Queue()->ExecuteCommandLists(1, lists);
-    const bool shown = !g_hold && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get(), gpu_shim::FreeBack() >= 0 ? g_ringAt : -1);
+    // (a hidden window has no screen to give drawables: its pictures are made and read back, never shown)
+    static const bool hidden = SDL_GetWindowFlags(static_cast<SDL_Window*>(PresenterWindow())) & SDL_WINDOW_HIDDEN;
+    if (hidden && !g_hold)
+        NotePresentTime();
+    const bool shown = !g_hold && !hidden && gpu_shim::Present(static_cast<SDL_Window*>(PresenterWindow()), g_back.Get(), gpu_shim::FreeBack() >= 0 ? g_ringAt : -1);
     if (shown)
         NotePresentTime();
     if (shown && PresenterFrameLogOn())

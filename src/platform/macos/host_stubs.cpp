@@ -86,6 +86,7 @@ void WheelEffectDestroy(int) {}
 void WheelSettingsChanged() {}
 int WheelProbe(const wchar_t*, double) { return 1; }
 int WheelWatch() { return 1; }
+int WheelPull(const wchar_t*) { return 1; }
 extern "C" void GT4_GAME_ABI gt4_wheel_gear_shown(int) {}
 extern "C" int GT4_GAME_ABI gt4_wheel_handbrake(void) { return 0; }
 extern "C" int GT4_GAME_ABI gt4_wheel_shift(void) { return 0; }

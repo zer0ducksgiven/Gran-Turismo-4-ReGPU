@@ -15,7 +15,8 @@
 GT4_RO_C int gt4_start_type(void);
 /* skip_mission_wait: 1 runs the seconds a mission holds the player's car at speed */
 GT4_RO_C int gt4_skip_mission_wait(void);
-/* driving_aids in GT Mode: 0 each car's own settings, 1 TCS only, 2 none */
+/* driving_aids: 0 the game's own (each car's settings in GT Mode, the save's choice in Arcade), 1 TCS only, 2 none. The garage's
+ * cars themselves are set to it (src/game/runtime/car_aids.c), which GT Mode's races go by */
 GT4_RO_C int gt4_driving_aids(void);
 GT4_RO_C void gt4_dbg(const char *, ...);
 #endif

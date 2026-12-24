@@ -415,6 +415,7 @@ DWORD GetFileAttributesW(const char*);
 BOOL GetFileAttributesExW(const char*, GET_FILEEX_INFO_LEVELS, LPVOID);
 BOOL DeleteFileW(const char*);
 BOOL MoveFileExW(const char* from, const char* to, DWORD flags);
+BOOL CopyFileW(const char* from, const char* to, BOOL failIfExists);
 BOOL CreateDirectoryW(const char*, LPSECURITY_ATTRIBUTES);
 UINT GetPrivateProfileIntW(LPCWSTR section, LPCWSTR key, int fallback, const char* file);
 FILE* _wfopen(const char* name, const wchar_t* mode);

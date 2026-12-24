@@ -230,6 +230,7 @@ back in the response. Every response includes `"ok": true` or `{"ok": false, "er
 |---|---|---|
 | `set_camera` | `eye: [x,y,z]`, `target: [x,y,z]`, `up: [0,1,0]`, `fov=0` (deg; `0` keeps game FOV) | Overrides view (and optional projection FOV) matrix |
 | `clear_camera` | — | Restores GT4's own camera |
+| `set_setting` | `key` (a `gt4.ini` name), `value` (number; `1`/`0` for on/off) | Changes a graphics setting while the game runs, without keeping it: `ss_lighting`, `ss_lighting_strength`, `ss_shadows`, `rt_shadows`, `paint_coat`, `sharp_textures`, `scene_lines`, `clarity`, `deflicker`, `car_detail` and `race_gauge` (`0`, `1`, …), `sharp_ui`, `gt3_camera`, `hud` (the whole race display) |
 | `get_camera` | — | `override_active`, `has_view`, `has_proj`, `camera_kind`, `eye`, `forward`, `target`, `up`, `fov_deg`, `aspect`, `view[16]`, `proj[16]` |
 | `screenshot` | `source="target"`\|`"window"`, `alpha=false`, `path?`, `include_data=true`, `timeout_ms=10000` | Captures GPU frame as PNG (`width`, `height`, `png_base64`, optional `path`) |
 

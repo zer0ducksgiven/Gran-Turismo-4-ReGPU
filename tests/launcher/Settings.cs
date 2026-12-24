@@ -1,5 +1,7 @@
 // What the launcher keeps of the built-in mods in gt4.ini: read, changed, written, and everything else in the file left alone.
-// And the installed mods (ModTests.cs).
+// And the installed mods (ModTests.cs), and what the first start stands on (StartTests.cs).
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using GT4Launcher;
 
@@ -14,8 +16,55 @@ static class Tests
     }
     static string Line(string file, string key) => File.ReadLines(file).FirstOrDefault(l => l.StartsWith(key + " =")) ?? "";
 
+    // The page's process gets what keeps it off the graphics card; a program the launcher starts (the game) doesn't.
+    static void PageVariables()
+    {
+        foreach (var (name, _) in Platform.PageVariables) unsetenv(name); // (not .NET's own: that takes its copy of them all)
+        Platform.PageOnTheProcessor();
+        foreach (var name in new[] { "WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE", "LIBGL_ALWAYS_SOFTWARE", "WEBKIT_SKIA_ENABLE_CPU_RENDERING" })
+        {
+            Same("1", Marshal.PtrToStringUTF8(getenv(name)) ?? "", $"{name} for the page");
+            using var p = Process.Start(new ProcessStartInfo("printenv", name) { RedirectStandardOutput = true, UseShellExecute = false })!;
+            Same("", p.StandardOutput.ReadToEnd().Trim(), $"{name} for the game");
+        }
+    }
+    [DllImport("libc")] static extern IntPtr getenv(string name);
+    [DllImport("libc")] static extern int unsetenv(string name);
+
+    // The launcher is open while something is changed in the game: a save from the page keeps that, and changes only its own.
+    static void FromPage(string file, JsonSerializerOptions web)
+    {
+        File.WriteAllText(file, "pad_layout = forza\ndriving_aids = off\ngrid_cars = 8\nmemory_card = mine\n");
+        var shown = JsonSerializer.SerializeToNode(GameSettings.Load(file), web)!;
+        File.WriteAllText(file, "pad_layout = custom\npad_buttons = cross:shift_up l1:none evil#\nwheel_buttons = original\ndriving_aids = tcs\ngrid_cars = 8\nmemory_card = other\n");
+        var page = shown.DeepClone();
+        page["gridCars"] = 12;
+        GameSettings.FromPage(new System.Text.Json.Nodes.JsonObject { ["settings"] = page.DeepClone(), ["shown"] = shown.DeepClone() }, web, file).Save(file);
+        Same("grid_cars = 12", Line(file, "grid_cars"), "changed on the page");
+        Same("pad_layout = custom", Line(file, "pad_layout"), "the layout changed in the game");
+        Same("pad_buttons = cross:shift_up l1:none", Line(file, "pad_buttons"), "its buttons");
+        Same("wheel_buttons = original", Line(file, "wheel_buttons"), "the wheel's");
+        Same("driving_aids = tcs", Line(file, "driving_aids"), "the driving aids changed in the game");
+        Same("memory_card = other", Line(file, "memory_card"), "the card");
+        page["padLayout"] = "shoulder";
+        GameSettings.FromPage(new System.Text.Json.Nodes.JsonObject { ["settings"] = page, ["shown"] = shown }, web, file).Save(file);
+        Same("pad_layout = shoulder", Line(file, "pad_layout"), "the layout chosen on the page");
+        foreach (var layout in new[] { "auto", "modern" })
+        {
+            File.WriteAllText(file, $"pad_layout = {layout}\n");
+            GameSettings.Load(file).Save(file);
+            Same("pad_layout = " + layout, Line(file, "pad_layout"), "the layout as the game wrote it");
+        }
+        File.WriteAllText(file, "race_gauge = console\n");
+        Same("arc", GameSettings.Load(file).RaceGauge, "the gauge of up to 0.9.11");
+        File.WriteAllText(file, "disc = x\n");
+        GameSettings.Load(file).Save(file);
+        Same("", Line(file, "pad_layout"), "no layout chosen: the save's own is kept");
+    }
+
     static int Main(string[] args)
     {
+        if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
         ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
         var file = Path.GetTempFileName();
         File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
@@ -48,6 +97,8 @@ static class Tests
         var again = File.ReadAllText(file);
         GameSettings.Load(file).Save(file);
         Same(again, File.ReadAllText(file), "saved twice");
+        FromPage(file, web);
+        StartTests.Run(web, Same);
         File.Delete(file);
         Console.WriteLine(_bad == 0 ? "settings: all right" : $"settings: {_bad} wrong");
         return _bad == 0 ? 0 : 1;

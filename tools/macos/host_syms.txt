@@ -109,7 +109,11 @@ gt4_ipu_wr128
 gt4_irq_gfx
 gt4_irq_take
 gt4_jmpbuf
+gt4_key_functions
 gt4_lap_percent_host
+gt4_layout_keep
+gt4_layout_live
+gt4_layout_take
 gt4_log_missing
 gt4_look_hides_mirror
 gt4_look_view
@@ -140,7 +144,6 @@ gt4_music_page
 gt4_music_stale
 gt4_on_thread_stack
 gt4_pad_feel
-gt4_pad_functions
 gt4_pad_list_scroll
 gt4_pad_pressure_linear
 gt4_pad_race_step
