@@ -11,6 +11,9 @@
 /src/hal/parts_sheet.h
 /src/hal/ztune_logo.h
 /src/hal/map_models.h
+/src/hal/auction_icons.h
+/src/hal/auction_hall.h
+/src/hal/auction_gavel.h
 /src/hal/rygar/icons.h
 /src/hal/rygar/light_data.h
 /src/hal/rygar/circuit_gates.h

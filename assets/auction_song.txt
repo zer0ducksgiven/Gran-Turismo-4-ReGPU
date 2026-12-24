@@ -1,0 +1,3 @@
+auction_song.mid is "maybe" by Fredrik Johansson (https://fredrikj.net), from https://github.com/fredrik-johansson/midi,
+unchanged. It is licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), and so is the game's own
+playing of it, on GT4's instruments. The port's MIT licence does not cover it.

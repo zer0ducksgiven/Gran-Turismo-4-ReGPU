@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
-project(gt4pc VERSION 0.9.10 LANGUAGES C CXX RC)
+project(gt4pc VERSION 0.10.2 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -127,6 +127,8 @@ if(NOT GT4_PGO STREQUAL "off" AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 # the bundled text font (Enhancements, PC font: TeX Gyre Adventor, GUST Font License) in fonts beside the exe
 add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc>/fonts")
+# the courses' photos (Championship Builder, src/hal/course_photos.h)
+add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/courses" "$<TARGET_FILE_DIR:gt4pc>/courses")
 # VR (src/host/xr.h): the OpenXR loader (Khronos, 32-bit; loaded at run time, not linked) beside the exe
 if(GT4_X64) # the 64-bit loader (bin64) under the same name; the 32-bit build's is bin's
     add_custom_command(TARGET gt4pc POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/openxr/bin64/openxr_loader.dll" "$<TARGET_FILE_DIR:gt4pc>/openxr_loader.dll")

@@ -190,6 +190,8 @@ public static class Updater
                 if (Directory.Exists(dir))
                     foreach (var f in Directory.EnumerateFiles(dir, "*.old", SearchOption.AllDirectories))
                         try { File.Delete(f); } catch { }
+            // (a script of the launcher up to 0.10.1)
+            try { File.Delete(Path.Combine(AppContext.BaseDirectory, "wwwroot", "mark.js")); } catch { }
             // releases up to 0.9.9 had a 32-bit game beside the 64-bit one: an update only adds and replaces files
             if (!Platform.Linux && Game.Is64(Paths.Exe))
                 foreach (var f in new[] { "gt4pc-x86.exe", "openxr_loader32.dll" })

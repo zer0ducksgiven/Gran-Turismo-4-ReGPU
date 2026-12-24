@@ -111,6 +111,13 @@ def exe():
     return None
 
 
+def copy_folders(exe, to):
+    """The folders the build puts beside gt4pc.exe (CMakeLists.txt), for a copy of the game elsewhere: its font, the courses' photos."""
+    for name in ("fonts", "courses"):
+        if (exe.parent / name).is_dir():
+            shutil.copytree(exe.parent / name, to / name)
+
+
 def shader_cache():
     """The newest shader cache of a game played or tested here. The game takes from it what fits its own shaders."""
     found = []

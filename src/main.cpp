@@ -1645,6 +1645,14 @@ int wmain(int argc, wchar_t** argv)
             TerminateProcess(GetCurrentProcess(), UINT(rc));
             return rc;
         }
+        // the launcher's wheel setup: one gentle push to the left
+        if (wcscmp(argv[i], L"--wheel-pull") == 0)
+        {
+            const int rc = WheelPull(i + 1 < argc ? argv[i + 1] : L"");
+            LogFlush();
+            TerminateProcess(GetCurrentProcess(), UINT(rc));
+            return rc;
+        }
         // the launcher's Wheel tab: every device's inputs as JSON lines on stdout until the launcher closes it
         if (wcscmp(argv[i], L"--wheel-watch") == 0)
         {

@@ -1303,6 +1303,59 @@ int WheelProbe(const wchar_t* file, double seconds)
     return 0;
 }
 
+int WheelPull(const wchar_t* device)
+{
+    if (FAILED(DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8W, reinterpret_cast<void**>(&g.di), nullptr)))
+        return 3;
+    const std::string want = device ? Narrow(device) : "";
+    const DevInfo* pick = nullptr;
+    const auto list = ListDevices(g.di);
+    for (const DevInfo& d : list)
+        if (d.ffb && (want.empty() ? d.driving : d.id == want))
+        {
+            pick = &d;
+            break;
+        }
+    if (!pick || !OpenDevice(*pick, true))
+        return 2;
+    const WheelSettings& ws = GetSettings().wheel;
+    g.steer = ParseAxis(ws.steer, "x");
+    IDirectInputDevice8W* dev = g.devs[0].dev;
+    // DirectInput gives a device's forces to a window of the program's own only
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"gt4pc wheel pull", WS_OVERLAPPED, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    dev->SetCooperativeLevel(hwnd, DISCL_EXCLUSIVE | DISCL_BACKGROUND);
+    DIPROPDWORD off{ { sizeof(DIPROPDWORD), sizeof(DIPROPHEADER), 0, DIPH_DEVICE }, DIPROPAUTOCENTER_OFF };
+    dev->SetProperty(DIPROP_AUTOCENTER, &off.diph);
+    DIPROPDWORD gain{ { sizeof(DIPROPDWORD), sizeof(DIPROPHEADER), 0, DIPH_DEVICE }, DI_FFNOMINALMAX };
+    dev->SetProperty(DIPROP_FFGAIN, &gain.diph);
+    HRESULT hr = dev->Acquire();
+    // two fifths of what the player's strength allows, and never more than a quarter of the wheel's own: the strongest
+    // wheels can hurt a hand that holds them loosely
+    const LONG most = std::min(LONG(ws.gain * 40.0f), LONG(DI_FFNOMINALMAX / 4));
+    DICONSTANTFORCE cf{ -most * (g.steer.sign < 0 ? -1 : 1) * (ws.invert ? -1 : 1) }; // (left, as Params has it)
+    DWORD axis = DWORD(g.steer.offset);
+    LONG direction = 0;
+    DIENVELOPE soft{ sizeof soft, 0, 150000, 0, 150000 };
+    DIEFFECT de{ sizeof de };
+    de.dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS;
+    de.dwDuration = 500000, de.dwGain = DI_FFNOMINALMAX, de.dwTriggerButton = DIEB_NOTRIGGER;
+    de.cAxes = 1, de.rgdwAxes = &axis, de.rglDirection = &direction, de.lpEnvelope = &soft;
+    de.cbTypeSpecificParams = sizeof cf, de.lpvTypeSpecificParams = &cf;
+    IDirectInputEffect* fx = nullptr;
+    if (SUCCEEDED(hr))
+        hr = dev->CreateEffect(GUID_ConstantForce, &de, &fx, nullptr);
+    if (SUCCEEDED(hr))
+        hr = fx->Start(1, 0);
+    Log("wheel: a pull on '%s', force %d: %08lX", pick->name.c_str(), int(cf.lMagnitude), (unsigned long)hr);
+    if (SUCCEEDED(hr))
+        Sleep(600);
+    if (fx)
+        fx->Stop(), fx->Release();
+    dev->Unacquire();
+    DestroyWindow(hwnd);
+    return SUCCEEDED(hr) ? 0 : 3;
+}
+
 int WheelWatch()
 {
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);

@@ -103,9 +103,7 @@ def own_folder(exe: Path, folder: Path) -> Path:
             os.link(p, folder / p.name)  # (a symbolic link needs rights there)
         except OSError:  # (another drive)
             shutil.copy2(p, folder / p.name)
-    fonts = exe.parent / "fonts"
-    if fonts.is_dir():
-        shutil.copytree(fonts, folder / "fonts")
+    gt4_env.copy_folders(exe, folder)
     return folder / exe.name
 
 
@@ -697,6 +695,10 @@ class GT4Client:
 
     def clear_camera(self) -> Dict[str, Any]:
         return self.call("clear_camera")
+
+    def set_setting(self, key: str, value: float) -> Dict[str, Any]:
+        """A graphics setting by its gt4.ini name, changed while the game runs (not kept)."""
+        return self.call("set_setting", key=key, value=float(value))
 
     def screenshot(
         self,

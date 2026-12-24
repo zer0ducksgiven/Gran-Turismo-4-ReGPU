@@ -84,8 +84,9 @@ class GameFolder(Temp):
                 self.file(f"published/{rel}", rel.encode())
         fonts = self.dir / "fonts"
         self.file("fonts/a.otf", b"font")
+        self.file("photos/suzuka.png", b"photo")
         return make_linux.game_files(str(self.file("gt4pc.exe", b"exe")), dll or str(self.file("ms.dll", pe(0x8664))),
-                                     str(fonts), [(str(self.file("README.md", b"readme")), "README.md")], str(launcher))
+                                     str(fonts), [(str(self.file("README.md", b"readme")), "README.md")], str(launcher), str(self.dir / "photos"))
 
     def test_layout_and_kept_files(self):
         files, problem = self.files()
@@ -103,6 +104,7 @@ class GameFolder(Temp):
         self.assertEqual((game / "version.txt").read_text(), "9.9.9")
         self.assertEqual((game / "d3dcompiler_47.dll").read_bytes(), pe(0x8664))
         self.assertTrue((game / "fonts/a.otf").is_file())
+        self.assertTrue((game / "courses/suzuka.png").is_file())
         for exe in ("play.sh", "launcher/GT4Launcher", "launcher/Photino.Native.so"):
             self.assertTrue(os.stat(game / exe).st_mode & stat.S_IXUSR, f"{exe} can't run")
         self.assertNotIn(b"\r\n", (game / "play.sh").read_bytes())

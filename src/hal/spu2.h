@@ -37,6 +37,7 @@ uint16_t GetCoreAttr(uint16_t entry);
 void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear);
 
 // sound RAM (2 MB), byte addresses
+void SetRoom(float times); // the echo of the game's sound, times what the game asks for
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);
 void ReadRam(uint32_t byteAddr, void* dst, uint32_t bytes);
 
@@ -55,6 +56,7 @@ void SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames));
 void SetAmbience(bool (*pull)(int16_t* out, uint32_t frames));
 // Sound effects of the port's own: in with the game's, at its volume and through its reverb
 void SetShots(void (*pull)(int16_t* out, uint32_t frames));
+void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
 inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)

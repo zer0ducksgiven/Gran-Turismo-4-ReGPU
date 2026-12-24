@@ -96,6 +96,12 @@ inline constexpr Said kTexts[] = {
     { "dealer.tip.rare", { ".  A rare find" } },
     { "dealer.tip.tuned", { ".  Tuned: its own page lists the parts" } },
     { "dealer.tip.sold", { ".  Sold" } },
+    // Z-tune's Auction on the dealer's cards (auction_page.cpp)
+    { "auction.tip.open", { ".  Opening bid" } },
+    { "auction.tip.deal", { ".  A good deal: a low opening bid" } },
+    { "auction.tip.sold", { ".  A rival has bought it" } },
+    { "auction.tip.won", { ".  You have won it" } },
+    { "auction.tip.past", { ".  Sold last week" } },
     // the event's page (event_page.cpp)
     { "buy.used", { "Buy Used" } },
     { "rule.qualifying", { "Qualify" } },

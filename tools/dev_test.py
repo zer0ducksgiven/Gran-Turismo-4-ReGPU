@@ -142,8 +142,7 @@ def freeze():
         shutil.rmtree(new, ignore_errors=True)
         new.mkdir(parents=True)
         shutil.copy2(exe, new / "gt4pc.exe")
-        if (exe.parent / "fonts").is_dir():
-            shutil.copytree(exe.parent / "fonts", new / "fonts")
+        env.copy_folders(exe, new)
         dll = env.d3dcompiler()
         if dll and not WINDOWS:
             shutil.copy2(dll, new / "d3dcompiler_47.dll")

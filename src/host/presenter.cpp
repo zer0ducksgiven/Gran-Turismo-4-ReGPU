@@ -148,6 +148,27 @@ void ToastMove(HWND hwnd, uint32_t xy)
         g_toastUntil = now + 2500;
 }
 
+// The Windows arrow over the game hides once the mouse has rested for 2 s with the game in front (window thread).
+// Only the menus under the mouse draw their own; with a controller, or back from another window, it stayed up.
+constexpr UINT_PTR kPointerTimer = 7;
+bool RestingPointer(HWND hwnd)
+{
+    static POINT rest{ -99999, 0 };
+    static uint64_t since = 0;
+    POINT pt{};
+    if (!GetCursorPos(&pt))
+        return false;
+    const uint64_t now = GetTickCount64();
+    if (std::abs(pt.x - rest.x) > 3 || std::abs(pt.y - rest.y) > 3) // (a mouse at rest can drift by a pixel)
+        rest = pt, since = now;
+    if (now - since < 2000 || GetForegroundWindow() != hwnd)
+        return false;
+    if (g_mouseMode && now - g_raceMenuAt < 250)
+        return false; // the race menus point with it
+    ScreenToClient(hwnd, &pt);
+    return !(hal::DebugPanelOpen() && hal::DebugPanelHit(pt.x, pt.y, int(g_p.width), int(g_p.height)));
+}
+
 void AddWheel(int axis, int delta)
 {
     g_wheelRest[axis] += delta;
@@ -665,6 +686,19 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ToastMove(hwnd, xy);
         return 0;
     }
+    case WM_CREATE:
+        SetTimer(hwnd, kPointerTimer, 250, nullptr);
+        break;
+    case WM_TIMER:
+        if (wp == kPointerTimer)
+        {
+            POINT pt{};
+            RECT client{};
+            if (RestingPointer(hwnd) && GetCursorPos(&pt) && WindowFromPoint(pt) == hwnd && ScreenToClient(hwnd, &pt) && GetClientRect(hwnd, &client) && PtInRect(&client, pt))
+                SetCursor(nullptr);
+            return 0;
+        }
+        break;
     case WM_MOUSELEAVE: // off to another screen or window: nothing to ask
         g_stretch.on = g_stretch.leaveAsked = false;
         g_toastUntil = 0;
@@ -681,9 +715,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return TRUE;
             }
         }
-        if (LOWORD(lp) == HTCLIENT && PresenterGamePointerShown())
+        if (LOWORD(lp) == HTCLIENT && (PresenterGamePointerShown() || RestingPointer(hwnd)))
         {
-            SetCursor(nullptr); // the game draws its own arrow
+            SetCursor(nullptr); // the game draws its own arrow, or the mouse is at rest
             return TRUE;
         }
         break;

@@ -117,7 +117,7 @@ uint32_t ParseCarDetail(std::string v)
 uint32_t ParseRaceGauge(std::string v)
 {
     std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return v == "console" ? 1 : v == "sweep" ? 2 : v == "heritage" ? 3 : 0;
+    return v == "arc" || v == "console" /* (up to 0.9.11, the one it replaced) */ ? 1 : v == "sweep" ? 2 : v == "heritage" ? 3 : v == "ring" ? 4 : 0;
 }
 
 void Settings::PictureRect(uint32_t outW, uint32_t outH, uint32_t& x, uint32_t& y, uint32_t& w, uint32_t& h) const
@@ -217,6 +217,9 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (MemorySetting(s, key, value)) {}
         else if (key == "bumper_lean") s.bumperLean = ParseBool(value);
         else if (key == "crash_blur") s.crashBlur = ParseBool(value);
+        else if (key == "pad_layout") s.padLayout = value;
+        else if (key == "pad_buttons") s.padButtons = value;
+        else if (key == "wheel_buttons") s.wheelButtons = value;
         else if (key == "stick_shift") s.stickShift = ParseBool(value);
         else if (key == "race_view_bumper") s.raceViews[0] = ParseBool(value);
         else if (key == "race_view_bonnet") s.raceViews[1] = ParseBool(value);
