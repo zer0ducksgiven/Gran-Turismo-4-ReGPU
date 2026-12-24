@@ -22,6 +22,7 @@
 
 #include "log.h"
 #include "settings.h"
+#include "shader_cache.h"
 #include "sslight_rt_ps.h"
 #include "sslight_rt_vs.h"
 
@@ -267,7 +268,7 @@ bool Init(ID3D12Device* device)
     g.failed = true;
     ComPtr<ID3DBlob> vs, ao, ap, err;
     const auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& out) {
-        if (SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, "sslight", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
+        if (CompileShaderCached("sslight", kShader, sizeof kShader - 1, entry, target, out, err))
             return true;
         Log("sslight: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
@@ -566,6 +567,12 @@ bool SsLightRtOn(ID3D12Device* device)
     if (!(env >= 0 ? env != 0 : GetSettings().rtShadows) || !SsLightOn())
         return false;
     return Init(device) && RtInit(device);
+}
+
+void SsLightPrepare(ID3D12Device* device)
+{
+    if (SsLightOn() && Init(device))
+        SsLightRtOn(device);
 }
 
 void SsLightCamera(int view, float fx, float ox, float fy, float oy, float yaw)

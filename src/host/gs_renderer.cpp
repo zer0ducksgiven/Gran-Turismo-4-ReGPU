@@ -50,10 +50,12 @@
 #include "host/xr.h"
 #include "envlight.h"
 #include "sslight.h"
+#include "tonemap.h"
 #include "png.h"
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "shader_cache.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
 #include "ui_font.h"
@@ -1315,7 +1317,11 @@ struct BootScreen
 
 UINT Scale();
 void PrecompilePsos();
-size_t PsoKeyCount();
+std::set<uint32_t> PsoKeysWanted();
+std::string PlainEntry(uint32_t v);
+uint32_t PlainOf(uint32_t key);
+bool MsReady();
+UINT MsaaSamples();
 UINT ScaleY();
 struct Grid { float x = 0, y = 0; bool operator==(const Grid&) const = default; }; // samples a GS pixel
 constexpr int kCurvePass = hal::GsPrim::kCurvePass; // and: a whole target through the colour curves (CurvePass)
@@ -1409,29 +1415,39 @@ bool Init()
     constexpr int kRescaleVs = 11;
     static const char* const kEntries[15][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
                                                 { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" } };
-    constexpr int kCodes = 15;
-    ComPtr<ID3DBlob> codes[kCodes];
+    // those, then the PLAIN ones of the pipelines to be made (PsoFast)
+    std::vector<std::pair<std::string, const char*>> programs;
+    for (const auto& e : kEntries)
+        programs.emplace_back(e[0], e[1]);
+    std::vector<uint32_t> plains;
+    const std::set<uint32_t> wanted = PsoKeysWanted();
+    for (const uint32_t key : wanted)
+        if (const uint32_t v = PlainOf(key); v && std::find(plains.begin(), plains.end(), v) == plains.end())
+            plains.push_back(v), programs.emplace_back(PlainEntry(v), "ps_5_0");
+    const int kCodes = int(programs.size());
+    std::vector<ComPtr<ID3DBlob>> codes(kCodes);
     BootScreen boot;
-    boot.total = uint32_t(kCodes + PsoKeyCount());
+    boot.total = uint32_t(kCodes + wanted.size());
     {
         bool cached = true;
         {
             std::lock_guard lock(g_sc.m);
-            for (const auto& e : kEntries)
-                cached = cached && g_sc.code.count(e[0]);
+            for (const auto& e : programs)
+                cached = cached && g_sc.code.count(e.first);
         }
         if (cached)
             for (int i = 0; i < kCodes; i++)
-                codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
+                codes[i] = Compile(programs[i].first.c_str(), programs[i].second);
         else
         {
-            // (the uber shader takes ~0.5 s a program: six threads, one each)
-            std::atomic<unsigned> left{ kCodes };
-            std::thread threads[kCodes];
-            for (int i = 0; i < kCodes; i++)
-                threads[i] = std::thread([&, i] {
-                    codes[i] = Compile(kEntries[i][0], kEntries[i][1]);
-                    left--;
+            // (the uber shader takes ~0.5 s a program: as many at once as the CPU has threads)
+            std::atomic<unsigned> left{ unsigned(kCodes) };
+            std::atomic<int> next{ 0 };
+            std::vector<std::thread> threads;
+            for (unsigned t = std::clamp(std::thread::hardware_concurrency(), 4u, 16u); t; t--)
+                threads.emplace_back([&] {
+                    for (int i; (i = next++) < kCodes;)
+                        codes[i] = Compile(programs[i].first.c_str(), programs[i].second), left--;
                 });
             while (left)
             {
@@ -1469,6 +1485,8 @@ bool Init()
     pd.SampleDesc.Count = 1;
     g_r.vsCode = vs;
     g_nativeVs = codes[9], g_plainPs[32] = codes[10];
+    for (size_t i = 0; i < plains.size(); i++)
+        g_plainPs[plains[i]] = codes[std::size(kEntries) + i];
     g_r.psCode = ps;
     g_r.pd = pd;
     g_r.pd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
@@ -1555,14 +1573,18 @@ bool Init()
     g_rtHeaps.spare = MakeTexHeap(g_rtHeaps.heapFlags);
     Log("gs renderer: shaders ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileT0).count());
     PrecompilePsos();
+    // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
+    // the first picture that wanted them, each time the game ran
+    std::atomic<unsigned> passes{ 3 };
+    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }) };
     // With the screen up (or able to come up) the pipelines are all made before the game draws:
     // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
     // them to the worker threads while the game starts (the shader compile panel shows them).
     if (boot.mode != 0)
     {
-        while (g_act.aheadRunning)
+        while (g_act.aheadRunning || passes)
         {
-            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", 6 + g_act.aheadDone, g_act.aheadMade > 2);
+            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", uint32_t(kCodes) + g_act.aheadDone, g_act.aheadMade > 2);
             AliveIfFirst();
             if (boot.shown)
                 PresenterPump();
@@ -1572,6 +1594,8 @@ bool Init()
         std::lock_guard lock(g_act.m);
         g_act.aheadEnd = {}; // (all made before the game drew: nothing for the panel)
     }
+    for (auto& t : passThreads)
+        t.join();
 
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvs }; // two per frame buffer target (64 overflowed in a race load: 64 distinct FBPs, then a null write in the driver)
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.rtvHeap));
@@ -1829,6 +1853,33 @@ void GiveNotes(uint32_t fbp, Target& t)
 }
 }
 Grid GridFor(const Target& t);
+bool CompileShaderCached(const char* group, const char* source, size_t length, const char* entry, const char* target, ComPtr<ID3DBlob>& code, ComPtr<ID3DBlob>& errors)
+{
+    char hash[17];
+    snprintf(hash, sizeof hash, "%016llx", (unsigned long long)Fnv(source, length));
+    const std::string first = std::string(group) + "/" + entry + "/", name = first + hash;
+    {
+        std::lock_guard lock(g_sc.m);
+        if (const auto c = g_sc.code.find(name); c != g_sc.code.end() && SUCCEEDED(D3DCreateBlob(c->second.size(), code.ReleaseAndGetAddressOf())))
+        {
+            memcpy(code->GetBufferPointer(), c->second.data(), c->second.size());
+            return true;
+        }
+    }
+    if (FAILED(D3DCompile(source, length, group, nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf())))
+        return false;
+    if (name.size() <= 64) // (as LoadShaderCache reads them)
+    {
+        const uint8_t* b = static_cast<const uint8_t*>(code->GetBufferPointer());
+        std::lock_guard lock(g_sc.m);
+        for (auto it = g_sc.code.lower_bound(first); it != g_sc.code.end() && it->first.starts_with(first);) // (an older source's)
+            it = g_sc.code.erase(it);
+        g_sc.code[name].assign(b, b + code->GetBufferSize());
+        g_sc.lastNew = std::chrono::steady_clock::now(), g_sc.dirty = true;
+    }
+    return true;
+}
+
 namespace
 {
 // (a new one made to hold w x h GS pixels: the draw that makes it would grow it at once, a second
@@ -2437,8 +2488,110 @@ constexpr uint32_t kKnownPsos[] = {
     0x00041588, 0x00079558, 0x00079588, 0x000795A8, 0x0007A958, 0x03039348, 0x0303A144, 0x0303A148, 0x0303A344, 0x0303A348,
     0x0303E000, 0x0303E144, 0x0303E344, 0x03042000, 0x03079148, 0x0307A144, 0x0307A158, 0x0307A168, 0x0307A958, 0x0307E000,
     0x0307E144, 0x0B006000,
+    // seen in the caches and logs of every copy played or tested up to 0.10.2 (142 of them, 2026-12-24)
+    0x00006000, 0x00039121, 0x00039300, 0x00039336, 0x00039362, 0x000393A4, 0x00039758, 0x0003A342, 0x0003A358, 0x0003E342,
+    0x00041148, 0x00041158, 0x00079100, 0x00079144, 0x00079154, 0x0007A148, 0x03006000, 0x03039144, 0x0303A000, 0x0303A158,
+    0x0303A358, 0x03041144, 0x03042144, 0x0307A000, 0x0307A164,
+    // and the PLAIN versions (PsoFast), which no list or cache kept: each start of the game made them again as they were first drawn
+    0x00085000, 0x00091364, 0x000B9000, 0x000B9144, 0x000B9300, 0x000B9321, 0x000B9336, 0x000B9344, 0x000B9348, 0x000B9362,
+    0x000B9364, 0x000B93A4, 0x000BA000, 0x000BA144, 0x000BA148, 0x000BA158, 0x000BA342, 0x000BA344, 0x000BA348, 0x000BE000,
+    0x000BE144, 0x000BE344, 0x000C1000, 0x000C2000, 0x000C2144, 0x000C5000, 0x000F9000, 0x000F9144, 0x000F9164, 0x000FA000,
+    0x000FA144, 0x000FA148, 0x000FA158, 0x000FA168, 0x000FE000, 0x000FE144, 0x00481000, 0x00485000, 0x00485144, 0x004B9000,
+    0x004B9144, 0x004B9300, 0x004B9336, 0x004B9344, 0x004B9364, 0x004B9368, 0x004BA000, 0x004BA144, 0x004BA148, 0x004BA342,
+    0x004BE000, 0x004BE342, 0x004C1000, 0x004C1144, 0x004C1148, 0x004C1158, 0x004F9000, 0x004F9164, 0x004FA000, 0x004FA144,
+    0x004FA158, 0x004FD000, 0x004FE000, 0x004FE144, 0x005F9558, 0x006B9000, 0x00889364, 0x00891364, 0x008B9000, 0x008B9144,
+    0x008B9164, 0x008B9364, 0x008B9368, 0x008BA000, 0x008BA344, 0x008F9000, 0x008F9154, 0x008F9158, 0x008FA000, 0x008FA144,
+    0x009F9558, 0x00AB9000, 0x00ABA000, 0x00BB9758, 0x00CC2000, 0x00CF9100, 0x00CFA158, 0x00CFA958, 0x030BA344, 0x030BE000,
+    0x030BE344, 0x030FA000, 0x030FA144, 0x030FE000, 0x030FE144, 0x034BA144, 0x034FA158, 0x034FE000, 0x034FE144, 0x03CC2000,
+    0x03CFA000, 0x03CFA158, 0x03CFA958, 0x0B0B9144, 0x0B0B9348, 0x0B0BA144, 0x0B0BA148, 0x0B0BA158, 0x0B0BA344, 0x0B0BA348,
+    0x0B0BA358, 0x0B0BE000, 0x0B0BE144, 0x0B0BE344, 0x0B0C1144, 0x0B0C2000, 0x0B0C2144, 0x0B0F9148, 0x0B0FA144, 0x0B0FA158,
+    0x0B0FA168, 0x0B0FE000, 0x0B0FE144,
 };
 std::atomic<unsigned> g_precompileLeft{ 0 };
+
+// The pixel shader of g_plainPs's place v (PsoFast's kinds, 32 for native shapes, 64 without the alpha test, 128 sharp),
+// as Compile takes it; empty: no such one
+std::string PlainEntry(uint32_t v)
+{
+    const uint32_t kinds = v & 31, more = v >> 5;
+    std::string e;
+    switch (kinds)
+    {
+    case 1: e = "ps:PLAIN"; break;
+    case 3: e = "ps:PLAIN,FILTERED"; break;
+    case 5: e = "ps:PLAIN,REPEATED"; break;
+    case 7: e = "ps:PLAIN,FILTERED,REPEATED"; break;
+    case 9: e = "ps:PLAIN,TARGET"; break;
+    case 11: e = "ps:PLAIN,TARGET,GLARE"; break;
+    case 13: e = "ps:PLAIN,TARGET,CURVED"; break;
+    case 15: e = "ps:PLAIN,TARGET,GLARE,CURVED"; break;
+    case 17: e = "ps:PLAIN,TARGET,LEAN"; break;
+    case 19: e = "ps:PLAIN,TARGET,GLARE,LEAN"; break;
+    case 21: e = "ps:PLAIN,TARGET,CURVED,LEAN"; break;
+    case 23: e = "ps:PLAIN,TARGET,GLARE,CURVED,LEAN"; break;
+    case 25: e = "ps:PLAIN,TARGET,DATED"; break;
+    default: return {};
+    }
+    if ((more & 6) && (!(more & 1) || kinds > 7))
+        return {};
+    if ((more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
+        return {};
+    if (more & 1)
+        e += ",NATIVE";
+    if (more & 4)
+        e += ",SHARP";
+    if (more & 2)
+        e += ",NOTEST";
+    return e;
+}
+// a key's place in g_plainPs; 0: the shader for everything (or none)
+uint32_t PlainOf(uint32_t key)
+{
+    const uint32_t kinds = key >> kPlainShift & 31;
+    return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
+}
+bool PlainReady(uint32_t v)
+{
+    {
+        std::lock_guard lock(g_sc.m);
+        if (g_plainPs[v])
+            return true;
+    }
+    const std::string e = PlainEntry(v);
+    const ComPtr<ID3DBlob> code = e.empty() ? nullptr : Compile(e.c_str(), "ps_5_0");
+    std::lock_guard lock(g_sc.m);
+    if (!g_plainPs[v]) // (never replaced: a pipeline may be being made from it)
+        g_plainPs[v] = code;
+    return g_plainPs[v] != nullptr;
+}
+
+// The pipelines to make at boot: those known and the cache file's, as far as these settings draw with them, and the same
+// again for the settings that change every pipeline (sharp_textures, msaa)
+std::set<uint32_t> PsoKeysWanted()
+{
+    const bool ms = MsaaSamples() > 1, sharp = getenv("GT4_SHARP") ? atoi(getenv("GT4_SHARP")) != 0 : GetSettings().sharpTextures;
+    std::set<uint32_t> all;
+    const auto add = [&](uint32_t k) {
+        if ((k >> 30 & 1 && !ms) || (k >> 28 & 1 && !sharp) || (PlainOf(k) && PlainEntry(PlainOf(k)).empty()))
+            return;
+        all.insert(k);
+        if (sharp && (k >> 24 & 1) && (k >> kPlainShift & 31) == 1)
+            for (const uint32_t kinds : { 3u, 7u })
+                all.insert((k & ~(31u << kPlainShift)) | kinds << kPlainShift | kSharpBit);
+    };
+    for (const uint32_t k : kKnownPsos)
+        add(k);
+    {
+        std::lock_guard lock(g_sc.m);
+        for (const uint32_t k : g_sc.keys)
+            add(k);
+    }
+    if (ms)
+        for (const uint32_t k : std::set<uint32_t>(all))
+            if (const uint32_t kinds = k >> kPlainShift & 31; kinds < 8 || kinds == 9 || kinds == 25) // (not the passes over a whole picture)
+                all.insert(k | kMsaaBit);
+    return all;
+}
 
 void PrecompilePsos()
 {
@@ -2463,16 +2616,19 @@ void PrecompilePsos()
     }
     auto keys = std::make_shared<std::vector<uint32_t>>();
     {
-        std::set<uint32_t> all(std::begin(kKnownPsos), std::end(kKnownPsos));
-        all.insert(g_sc.keys.begin(), g_sc.keys.end());
-        if (all.size() > g_sc.keys.size())
+        const std::set<uint32_t> all = PsoKeysWanted();
+        std::lock_guard lock(g_sc.m);
+        const size_t had = g_sc.keys.size();
+        g_sc.keys.insert(all.begin(), all.end());
+        if (g_sc.keys.size() > had)
             g_sc.dirty = true;
-        g_sc.keys = all;
         keys->assign(all.begin(), all.end());
     }
     auto next = std::make_shared<std::atomic<size_t>>(0);
     auto loadedN = std::make_shared<std::atomic<unsigned>>(0);
-    const unsigned threads = std::max(1u, std::min(3u, std::thread::hardware_concurrency() / 2));
+    // (the boot screen waits for them, so most of the CPU may be used; without it the game is starting meanwhile)
+    const bool waited = !getenv("GT4_BOOT_SCREEN") || atoi(getenv("GT4_BOOT_SCREEN")) != 0;
+    const unsigned cpus = std::max(1u, std::thread::hardware_concurrency()), threads = waited ? std::clamp(cpus - 1, 1u, 8u) : std::clamp(cpus / 2, 1u, 3u);
     g_precompileLeft = threads;
     g_act.aheadTotal = unsigned(keys->size());
     g_act.aheadDone = 0;
@@ -2492,6 +2648,8 @@ void PrecompilePsos()
                     }
                 }
                 bool loaded = false;
+                if (const uint32_t v = PlainOf(key))
+                    PlainReady(v);
                 ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
                 *loadedN += loaded;
                 g_act.aheadMade += !loaded;
@@ -2515,13 +2673,6 @@ void PrecompilePsos()
                     SaveShaderCache();
             }
         }).detach();
-}
-
-size_t PsoKeyCount()
-{
-    std::set<uint32_t> all(std::begin(kKnownPsos), std::end(kKnownPsos));
-    all.insert(g_sc.keys.begin(), g_sc.keys.end());
-    return all.size();
 }
 
 uint32_t PsoKey(unsigned blend, unsigned ztst, bool zwrite, unsigned mask) { return blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15; }
@@ -2571,22 +2722,6 @@ std::condition_variable g_plainWake;
 std::vector<uint32_t> g_plainAsked;
 void PlainPsoThread()
 {
-    static const struct { uint32_t v; const char* entry; } kinds[] = { { 1, "ps:PLAIN" }, { 3, "ps:PLAIN,FILTERED" }, { 5, "ps:PLAIN,REPEATED" }, { 7, "ps:PLAIN,FILTERED,REPEATED" },
-                                                                    { 9, "ps:PLAIN,TARGET" }, { 13, "ps:PLAIN,TARGET,CURVED" }, { 11, "ps:PLAIN,TARGET,GLARE" }, { 15, "ps:PLAIN,TARGET,GLARE,CURVED" }, { 25, "ps:PLAIN,TARGET,DATED" },
-                                                                    { 17, "ps:PLAIN,TARGET,LEAN" }, { 19, "ps:PLAIN,TARGET,GLARE,LEAN" }, { 21, "ps:PLAIN,TARGET,CURVED,LEAN" }, { 23, "ps:PLAIN,TARGET,GLARE,CURVED,LEAN" } };
-    for (const auto& k : kinds)
-    {
-        ComPtr<ID3DBlob> code = Compile(k.entry, "ps_5_0"), nat = Compile((std::string(k.entry) + ",NATIVE").c_str(), "ps_5_0"), noTest = k.v < 8 ? Compile((std::string(k.entry) + ",NATIVE,NOTEST").c_str(), "ps_5_0") : nullptr;
-        std::lock_guard lock(g_sc.m);
-        g_plainPs[k.v] = code, g_plainPs[k.v | 32] = nat, g_plainPs[k.v | 96] = noTest;
-    }
-    for (const uint32_t v : { 3u, 7u }) // (the bilinear ones, sharp)
-        for (const uint32_t test : { 0u, 64u })
-        {
-            ComPtr<ID3DBlob> code = Compile((std::string(v == 3 ? "ps:PLAIN,FILTERED,NATIVE,SHARP" : "ps:PLAIN,FILTERED,REPEATED,NATIVE,SHARP") + (test ? ",NOTEST" : "")).c_str(), "ps_5_0");
-            std::lock_guard lock(g_sc.m);
-            g_plainPs[v | 32 | 128 | test] = code;
-        }
     for (;;)
     {
         uint32_t key;
@@ -2596,12 +2731,17 @@ void PlainPsoThread()
             key = g_plainAsked.back(), g_plainAsked.pop_back();
         }
         bool loaded = false;
+        const auto t0 = std::chrono::steady_clock::now();
+        PlainReady(PlainOf(key));
         ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
         std::lock_guard lock(g_sc.m);
         if (pso)
             g_r.pso[key] = pso;
-        if (!loaded) // (one the library had: nothing new to write)
+        if (g_sc.keys.insert(key).second || !loaded) // (made at boot from the next start on)
             g_sc.dirty = true, g_sc.lastNew = std::chrono::steady_clock::now();
+        static unsigned told = 0;
+        if (told++ < 200)
+            Log("gs renderer: PSO %08X made behind the drawing in %.2f ms", key, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
 }
 ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigned mask, uint32_t kinds, uint32_t nat = 0)

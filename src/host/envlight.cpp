@@ -29,6 +29,7 @@
 #include "hal/rygar/weather.h"
 #include "log.h"
 #include "settings.h"
+#include "shader_cache.h"
 #include "sslight.h"
 
 using Microsoft::WRL::ComPtr;
@@ -427,7 +428,7 @@ bool Make(ID3D12Device* device)
         }
     ComPtr<ID3DBlob> full, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, airPs, err, sig;
     const auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& out) {
-        if (SUCCEEDED(D3DCompile(source, length, "envlight", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
+        if (CompileShaderCached("envlight", source, length, entry, target, out, err))
             return true;
         Log("envlight: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
