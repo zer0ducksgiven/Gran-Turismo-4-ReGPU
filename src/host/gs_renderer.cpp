@@ -6487,19 +6487,24 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // native shapes: runs of their own, each an indexed draw (no vertices here)
             const auto operation = p0.Operation();
             const bool shapes = operation == hal::GsPrim::Op::Shape;
-            for (; j < f.prims.size() && used + 12 <= kMaxVertices; j++)
+            const size_t nPrims = f.prims.size();
+            const hal::GsPrim* const prims = f.prims.data();
+            for (; j < nPrims && used + 12 <= kMaxVertices; j++)
             {
-                const hal::GsPrim& p = f.prims[j];
-                if (p.Operation() != operation || (darkens && p.composite != p0.composite))
-                    break;
-                // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
-                // height, and again. Each step reads what the one before drew.
-                if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
-                    break;
-                if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
-                                  p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
-                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
-                    break;
+                const hal::GsPrim& p = prims[j];
+                if (j > i)
+                {
+                    if (p.Operation() != operation || (darkens && p.composite != p0.composite))
+                        break;
+                    // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
+                    // height, and again. Each step reads what the one before drew.
+                    if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
+                        break;
+                    if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
+                                      p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
+                        p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
+                        break;
+                }
                 // (its vertices built below, once all runs are recorded)
                 // (a line, PRIM 1 or 2: a quad one GS pixel wide, as two triangles)
                 const UINT n = p.type == 6 ? 6 : p.type >= 3 && p.type <= 5 ? 3 : (p.type == 1 || p.type == 2) && p.count >= 2 ? 6 : 0;
@@ -6542,7 +6547,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             const unsigned need = (minPass * 128u + texLeast - 1u) / texLeast;
                             unsigned least = 128;
                             for (size_t k = i; k < j && least >= need; k++)
-                                least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
+                                least = std::min<unsigned>(least, f.shapes[prims[k].shapeIndex].alphaMin);
                             if (least >= need)
                                 atst = 1;
                         }
@@ -6551,7 +6556,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     {
                         unsigned least = 128;
                         for (size_t k = i; k < j && least >= minPass; k++)
-                            least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
+                            least = std::min<unsigned>(least, f.shapes[prims[k].shapeIndex].alphaMin);
                         if (least >= minPass)
                             atst = 1;
                     }
@@ -7164,12 +7169,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         }
                         else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
                         {
+                            static const bool foldedCull = native::FoldedCull();
                             for (size_t k = i; k < j;)
                             {
-                                const uint32_t c = f.shapes[f.prims[k].shapeIndex].cull;
-                                size_t m = k + 1;
-                                while (m < j && f.shapes[f.prims[m].shapeIndex].cull == c)
-                                    m++;
+                                const uint32_t c = foldedCull ? 1u : f.shapes[prims[k].shapeIndex].cull;
+                                size_t m = foldedCull ? j : k + 1;
+                                if (!foldedCull)
+                                    while (m < j && f.shapes[prims[m].shapeIndex].cull == c)
+                                        m++;
                                 if (c != cull)
                                     cull = c, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kInstancedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
                                 if (drawable)
@@ -7177,7 +7184,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                     const UINT count = UINT(m - k);
                                     if (count == 1)
                                     {
-                                        const uint32_t at = f.prims[k].shapeIndex;
+                                        const uint32_t at = prims[k].shapeIndex;
                                         const native::ShapeDraw& sd = f.shapes[at];
                                         Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, at);
                                     }
@@ -7186,7 +7193,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                         const size_t argStart = drawArgUsed;
                                         for (size_t q = k; q < m; q++)
                                         {
-                                            const uint32_t at = f.prims[q].shapeIndex;
+                                            const uint32_t at = prims[q].shapeIndex;
                                             const native::ShapeDraw& sd = f.shapes[at];
                                             drawArgMem[drawArgUsed++] = { sd.indices, 1, sd.index, 0, at };
                                         }

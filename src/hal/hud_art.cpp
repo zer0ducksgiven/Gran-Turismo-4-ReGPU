@@ -1965,7 +1965,10 @@ template <class Get> const GsTexture* Later(uint64_t hash, uint32_t tw, uint32_t
 const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, int& some, const GsTexture*& live)
 {
     static const bool started = [] { std::thread(DrawAll).detach(); return true; }();
-    const size_t ready = g_ready.load(std::memory_order_acquire);
+    static bool allReady = false;
+    const size_t ready = allReady ? std::size(kKnown) : g_ready.load(std::memory_order_acquire);
+    if (ready >= std::size(kKnown))
+        allReady = true;
     if (!started || !ready)
         return nullptr;
     if ((clamp & 15) != 10 || (clamp & 0x3FF0) || ((clamp >> 24) & 0x3FF)) // (a region from 0, 0)
