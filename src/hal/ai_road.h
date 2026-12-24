@@ -42,12 +42,11 @@ struct RoadUnder // finds the mesh's triangle under a point
         }
         return true;
     }
-    // the one nearest in height to y, at most 3 m from it; its height
-    int Find(float x, float z, float y, float* height) const
+    // the one nearest in height to y, less than `least` from it; its height
+    int Find(float x, float z, float y, float* height, float least = 3) const
     {
         const auto g = grid.find(rygar::road::Cloud::Key(int(std::floor(x / kCell)), int(std::floor(z / kCell))));
         int best = -1;
-        float least = 3;
         if (g == grid.end())
             return -1;
         for (const int i : g->second)
@@ -101,13 +100,18 @@ inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
 {
     constexpr float kStep = .25f, kFar = 15, kGap = .6f, kWall = .4f; // (narrower than that is a painted line's or a gutter's)
     const RoadUnder under(m);
+    float above = 0; // the road over the line: the line's own height is rough, metres off in a dip or on a crest
     for (int n = 0; n < count; n++)
     {
         AiStation& s = at[n];
         // the game's course plane has y where the world has -z
         const float c = std::cos(s.heading), k = std::sin(s.heading);
-        float here = s.z;
-        const int middle = under.Find(s.x, -s.y, s.z, &here);
+        float here = s.z + above;
+        int middle = under.Find(s.x, -s.y, here, &here);
+        if (middle < 0)
+            middle = under.Find(s.x, -s.y, s.z, &here, 8);
+        if (middle >= 0)
+            above = here - s.z;
         s.triangle = middle < 0 ? 0xFFFF : uint16_t(middle);
         s.surface = middle < 0 ? 0 : uint8_t(under.Surface(middle));
         for (int side = -1; side <= 1; side += 2)

@@ -473,10 +473,16 @@ static void Road()
     for (int i = 0; i < 20; i++)
         at[size_t(i)].y = float(i * 8 - 76);
     m.walls = walls[0].data(), m.wallIndex = index.data();
-    hal::MeasureRoad(m, at.data(), 20);
-    for (int i = 0; i < 20; i++)
-        CHECK(std::abs(at[size_t(i)].minus - 4) < .3f && std::abs(at[size_t(i)].plus - (std::abs(at[size_t(i)].y) < 29 ? 4.6f : 7)) < .3f && at[size_t(i)].surface == 0 && at[size_t(i)].triangle != 0xFFFF, "at %.0f: %.2f left, %.2f right, surface %d",
-            at[size_t(i)].y, at[size_t(i)].minus, at[size_t(i)].plus, at[size_t(i)].surface);
+    // the line's own height is rough: where it is metres off the road (and nearer to the bridge), the road is still the one it was on
+    for (const float off : { 0.0f, .6f, -.6f })
+    {
+        for (int i = 0; i < 20; i++)
+            at[size_t(i)].z = off * float(i < 10 ? i : 19 - i);
+        hal::MeasureRoad(m, at.data(), 20);
+        for (int i = 0; i < 20; i++)
+            CHECK(std::abs(at[size_t(i)].minus - 4) < .3f && std::abs(at[size_t(i)].plus - (std::abs(at[size_t(i)].y) < 29 ? 4.6f : 7)) < .3f && at[size_t(i)].surface == 0 && at[size_t(i)].triangle != 0xFFFF, "the line %.1f off, at %.0f: %.2f left, %.2f right, surface %d", at[size_t(i)].z,
+                at[size_t(i)].y, at[size_t(i)].minus, at[size_t(i)].plus, at[size_t(i)].surface);
+    }
 }
 
 int main(int argc, char** argv)
