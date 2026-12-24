@@ -986,7 +986,7 @@ static void Shadows(const std::string& folder)
 {
     using namespace hal::rygar;
     CHECK(MakeCasters({}).solid.empty());
-    for (const std::string name : { "highspeedring", "tsukuba", "seattle", "r_autumn" })
+    for (const std::string name : { "highspeedring", "tsukuba", "seattle", "r_autumn", "newyork", "yosemite" })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + name);
         const Casters c = MakeCasters(d);
@@ -1035,6 +1035,9 @@ static void Shadows(const std::string& folder)
         CHECK(name == "r_autumn" ? c.paintedRoad > 800 : c.paintedRoad < 400 || printf("%s: %zu corners of its road\n", name.c_str(), c.paintedRoad) < 0);
         CHECK(c.shine[0] >= 0 && c.shine[0] < .5f && (c.shine[0] == 0 || c.shineMap.size() == size_t(c.shineW) * c.shineH));
         CHECK(name != "seattle" || c.paintedTextures > 0 || printf("seattle: %zu painted\n", c.paintedTextures) < 0);
+        // black pictures drawn with bright corners: New York's buildings and fire stairs, and El Capitan's trees, whose pictures count from 1
+        CHECK(name != "newyork" || (c.paint.size() > 5000 && c.paint.size() < 7000) || printf("newyork: %zu painted corners\n", c.paint.size()) < 0);
+        CHECK(name != "yosemite" || c.paint.size() > 8500 || printf("yosemite: %zu painted corners\n", c.paint.size()) < 0);
         for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash
             MakeCasters(std::span(d).first(cut));
         printf("%s: %zu solid, %zu leaves, %u pictures, %zu painted corners in %zu pictures, shine %.2f\n", name.c_str(), c.solid.size() / 3, c.leaves.size() / 3, c.pictureCount, c.paint.size(), c.paintedTextures, c.shine[0]);

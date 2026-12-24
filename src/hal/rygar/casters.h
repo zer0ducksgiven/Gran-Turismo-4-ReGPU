@@ -102,8 +102,11 @@ struct Pictures
         loaded = set;
         return true;
     }
-    bool Alpha(uint32_t set, uint32_t number, uint8_t* to)
+    // number: as a packet has it, which counts them from 1 (0: none) and has something else in its upper bits. black: whether what there
+    // is of it has no light at all, whatever the colour it is drawn with
+    bool Alpha(uint32_t set, uint32_t number, uint8_t* to, bool* black = nullptr)
     {
+        number = (number & 0x1FF) - 1;
         if (!Load(set) || number >= Read<uint16_t>(d, set + 0x14))
             return false;
         const uint64_t t = Read<uint64_t>(d, set + Read<uint32_t>(d, set + 0x18) + number * 0x28);
@@ -112,6 +115,7 @@ struct Pictures
             return false;
         constexpr uint32_t side = Casters::kSide;
         std::array<uint32_t, side * side> sum{}, count{};
+        uint64_t light = 0, all = 0;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++)
             {
@@ -123,8 +127,12 @@ struct Pictures
                     c = gsmem::Load32(memory.data(), gsmem::Addr32(colours, 1, format == 0x13 ? c & 15 : c & 7, format == 0x13 ? c >> 4 : c >> 3));
                 }
                 const size_t i = size_t(y * side / h) * side + x * side / w;
-                sum[i] += std::min(255u, (c >> 24) * 2), count[i]++;
+                const uint32_t there = std::min(255u, (c >> 24) * 2);
+                sum[i] += there, count[i]++;
+                light += uint64_t(there) * std::max({ c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF }), all += there;
             }
+        if (black)
+            *black = all && light < all * 12;
         for (uint32_t y = 0; y < side; y++) // (a small picture has fewer: each of its own spreads over the places it covers)
             for (uint32_t x = 0; x < side; x++)
             {
@@ -358,6 +366,9 @@ inline Casters MakeCasters(std::span<const uint8_t> file)
         {
             uint32_t all = 0, dark = 0, shaded = 0, blue = 0;
             uint32_t bright[3]{}, brights = 0;
+            float black = 0, neutral = 0, under = 0; // square metres of its dark triangles: all, those of no other colour, what is in the shade
+            bool looked = false, ink = false; // ink: the picture itself is black: dark whatever its corners say
+            bool among = false;               // the black pictures of its set are shadows, taken together
         };
         std::unordered_map<int, Seen> seen;
         std::map<std::array<uint8_t, 3>, uint32_t> shadows; // the colours of what is in the shade
@@ -368,31 +379,79 @@ inline Casters MakeCasters(std::span<const uint8_t> file)
             Seen& s = seen[corners[i].texture];
             s.all++;
             if (dark(v))
-                s.dark++, s.blue += v[2] > v[0] + 1, s.shaded += in[i] = shaded(corners[i].p);
+                s.dark++, s.blue += v[2] > v[0] + (v[0] < 8 ? 0 : 1), s.shaded += in[i] = shaded(corners[i].p);
             else
                 s.bright[0] += v[0], s.bright[1] += v[1], s.bright[2] += v[2], s.brights++;
         }
+        const auto triangles = [&](auto&& each) { // of all the dark shapes: the picture, the corners and where their colours are
+            for (const uint32_t shape : painted)
+                ShapePackets(d, shape, [&](const Packet& p) {
+                    if (!p.colours || p.colourSize != 4)
+                        return;
+                    const int texture = int(sets[shape] >> 4 << 10 ^ uint32_t(p.texture));
+                    size_t from = 0;
+                    for (const size_t n : p.strips)
+                    {
+                        for (size_t i = from; i + 2 < std::min(from + n, p.v.size()); i++)
+                            if (sane(p.v[i]) && sane(p.v[i + 1]) && sane(p.v[i + 2]))
+                                each(texture, Triangle{ { p.v[i], p.v[i + 1], p.v[i + 2] } }, uint32_t(p.colours + i * 4));
+                        from += n;
+                    }
+                });
+        };
+        const auto black = [&](uint32_t at) { return dark(colour({ {}, at })) && dark(colour({ {}, at + 4 })) && dark(colour({ {}, at + 8 })); };
+        {
+            std::array<uint8_t, size_t(Casters::kSide) * Casters::kSide> picture;
+            for (const Shape& s : shapes) // (one set after the other)
+                if (s.blended && s.noDepth && s.onlyColour && s.set)
+                    ShapePackets(d, s.shape, [&](const Packet& p) {
+                        const auto at = seen.find(int(sets[s.shape] >> 4 << 10 ^ uint32_t(p.texture)));
+                        if (at != seen.end() && !at->second.looked)
+                            at->second.looked = true, pictures.Alpha(sets[s.shape], p.texture, picture.data(), &at->second.ink);
+                    });
+        }
+        triangles([&](int texture, const Triangle& t, uint32_t at) {
+            if (!seen[texture].ink && !black(at))
+                return;
+            const Point &a = t.p[0], &b = t.p[1], &e = t.p[2];
+            const float area = std::fabs((b.x - a.x) * (e.z - a.z) - (b.z - a.z) * (e.x - a.x)) / 2;
+            int in_ = 0;
+            for (int k = 0; k < 10; k++)
+            {
+                const float u = (k % 4 + .5f) / 4.5f, v = (1 - u) * (k / 4 + .5f) / 3;
+                in_ += shaded({ a.x + (b.x - a.x) * u + (e.x - a.x) * v, a.y + (b.y - a.y) * u + (e.y - a.y) * v, a.z + (b.z - a.z) * u + (e.z - a.z) * v });
+            }
+            const auto v = colour({ {}, at });
+            Seen& s = seen[texture];
+            s.black += area, s.under += area * in_ / 10;
+            if (s.ink || std::max({ v[0], v[1], v[2] }) <= 35 && v[0] <= v[2] + 4 && v[2] <= v[0] + 14)
+                s.neutral += area;
+        });
         // (GT4's shadows are blue but for a few courses', and nearly all of them in the shade; its rubber on the road is grey or brown,
-        // and in the shade by chance: 30 to 70% of it)
+        // and in the shade by chance: 3 to 70% of it)
         const auto shadow = [](const Seen& s) { return s.dark * 10 >= s.all * 9 && (s.shaded * 100 >= s.dark * 74 || s.blue * 10 >= s.dark * 8); };
+        // Or a picture is black itself, whatever colour it is drawn with (New York's), or only a part of what it is drawn for is dark: then
+        // its dark triangles are looked at, by how much road they cover. Black ones are shadows from 78% of it in the shade (the silhouettes
+        // of trees), or if all the black ones of their set are together; black rubber has 76% at most. Of the others, New York's rubber
+        // has 86%, as its streets are; and Hong Kong's patches of asphalt and what is written on the Nurburgring, all in the shade, are
+        // brown and coloured
+        constexpr float most = .88f, ofBlack = .78f;
+        std::unordered_map<int, std::array<float, 2>> together;
         for (const auto& [texture, s] : seen)
-            c.paintedTextures += shadow(s);
+            if (s.ink)
+                together[texture >> 10][0] += s.black, together[texture >> 10][1] += s.under;
+        for (auto& [texture, s] : seen)
+            s.among = s.ink && together[texture >> 10][0] > 1000 && together[texture >> 10][1] > together[texture >> 10][0] * most;
+        const auto partly = [&](const Seen& s) { return !shadow(s) && (s.among || (s.black > 100 && s.under > s.black * (s.ink ? ofBlack : most) && s.neutral > s.black * .8f)); };
+        for (const auto& [texture, s] : seen)
+            c.paintedTextures += shadow(s) || partly(s);
         for (const Corner& k : corners)
-            if (const auto v = colour(k); dark(v) && shadow(seen[k.texture]))
+            if (const auto v = colour(k); dark(v) && (shadow(seen[k.texture]) || partly(seen[k.texture])))
                 shadows[{ v[0], v[1], v[2] }]++;
-        for (const uint32_t shape : painted)
-            ShapePackets(d, shape, [&](const Packet& p) {
-                if (const auto at = seen.find(int(sets[shape] >> 4 << 10 ^ uint32_t(p.texture))); !p.colours || p.colourSize != 4 || at == seen.end() || !shadow(at->second))
-                    return;
-                size_t from = 0;
-                for (const size_t n : p.strips)
-                {
-                    for (size_t i = from; i + 2 < std::min(from + n, p.v.size()); i++)
-                        if (sane(p.v[i]) && sane(p.v[i + 1]) && sane(p.v[i + 2]))
-                            shade.push_back({ { p.v[i], p.v[i + 1], p.v[i + 2] } });
-                    from += n;
-                }
-            });
+        triangles([&](int texture, const Triangle& t, uint32_t at) {
+            if (const Seen& s = seen[texture]; shadow(s) || (partly(s) && (s.ink || black(at))))
+                shade.push_back(t);
+        });
         const uint32_t base = uint32_t(d.data() - file.data());
         std::unordered_map<uint32_t, uint8_t> done;
         for (size_t i = 0; i < corners.size(); i++)
@@ -401,7 +460,7 @@ inline Casters MakeCasters(std::span<const uint8_t> file)
             const Seen& s = seen[k.texture];
             const auto was = colour(k);
             auto now = was;
-            if (shadow(s))
+            if (shadow(s) || ((s.ink || dark(was)) && partly(s)))
                 now[3] = 0; // (none of it)
             else if (dark(was) && in[i] && std::max({ was[0], was[1], was[2] }) > 8 && s.brights * 10 > s.all && shadows.count({ was[0], was[1], was[2] })) // a line that runs through a shadow
                 for (int a = 0; a < 3; a++)

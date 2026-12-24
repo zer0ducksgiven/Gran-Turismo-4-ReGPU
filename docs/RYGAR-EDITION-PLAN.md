@@ -503,11 +503,14 @@ on the road and the walls, and stay there at noon and at night.
 
 - The painted ones are taken away while there is weather (their corners get the colour of a clear road in the course's file as it lies
   in memory) and put back when there is none (`gt4_rygar_course_paint`). A skid mark is drawn like a shadow: a shadow is what
-  has something between itself and GT4's own sun. Those of some bridges (Autumn Ring's) are no shapes but the road's own colours: from
+  has something between itself and GT4's own sun. Some (New York's, El Capitan's) are black pictures drawn with bright corners: the picture
+  itself is looked at, and how much of what it covers is in that shade. Those of some bridges (Autumn Ring's) are no shapes but the road's own colours: from
   their hard edge on, the dark part of the road gets the brightness of the road beside it.
 - Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures, into three maps round the
   camera; a map is made anew only when the camera or the sun has moved far enough. A fourth map looks straight down: how much sky a
   place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+- They get weaker from 0.7 of clouds (of 2) on and are gone from 1.1 (`rygar_weather_sun`): by how much of the sky is covered, not by
+  where a single cloud is.
 - They are as dark and as blue as the painted ones were. In a street that lies wholly in the shade the eye gets used to it, as GT4 has
   painted it (`shut` in `EnvVS`). At GT4's own hour the 32 asphalt courses are as bright as GT4 has them (`TestShadowsOfTheSun`).
 - GT4's shine on a dry road towards its sun (`RacePS2Base::render_reflection`) has holes where the painted shadows are. Ours is laid in its
