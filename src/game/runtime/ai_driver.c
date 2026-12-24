@@ -78,6 +78,8 @@ static struct
     float speeds[AI_CARS][PIECES];
     float brake[AI_CARS], grip[AI_CARS], tc[AI_CARS], abs[AI_CARS], throttle[AI_CARS], pedal[AI_CARS], free[AI_CARS], need[AI_CARS];
     float push[AI_CARS]; /* what it adds to a corner's speed, m/s, once it has it in hand */
+    float still[AI_CARS];
+    int moved[AI_CARS], going; /* it has driven off; frames since the first one did */
     int near[AI_CARS], fresh[AI_CARS], drives[AI_CARS];
     AiSeen seen[AI_CARS];
     AiMind mind[AI_CARS];
@@ -162,7 +164,7 @@ void gt4_ai_begin(void *conductor)
     const int ours = P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable || P(conductor, 0x10140) == DynamicsConductorFreePractice__vtable;
     int i, kept;
     g.conductor = conductor;
-    g.frame = g.contact_count = 0;
+    g.frame = g.contact_count = g.going = 0;
     g.line.count = 0;
     g.cars = I(conductor, 0xF8A0);
     if (g.cars > AI_CARS)
@@ -177,6 +179,8 @@ void gt4_ai_begin(void *conductor)
     for (i = 0; i < AI_CARS; i++)
     {
         g.near[i] = -1;
+        g.moved[i] = 0;
+        g.still[i] = 0;
         g.fresh[i] = 1;
         g.drives[i] = 0;
         g.tc[i] = g.abs[i] = g.grip[i] = 1;
@@ -241,6 +245,12 @@ void gt4_ai_look(void *conductor)
         o->human = S8(b, 0x466) != 2;
         o->here = ai_abs(o->d) < 25 && !((line == 3 || line == 4 || U8(b, 0x467) == 2) && ai_abs(o->d) > 5);
         o->want = !o->human && g.drives[i] ? g.mind[i].offset + ai_clamp(g.mind[i].want - g.mind[i].offset, -1.5f, 1.5f) : o->d;
+        if (o->vs > 5)
+            g.moved[i] = 1;
+        if (g.moved[i] && !g.going)
+            g.going = g.frame;
+        g.still[i] = ai_abs(o->vs) < 4 && (g.moved[i] || g.going && g.frame - g.going > 180) ? g.still[i] + 1 / 60.0f : 0;
+        o->still = g.still[i];
         o->progress = (S16(b, 0x4AC) - 1) * g.line.length + F(b, 0x4A4);
     }
 }
