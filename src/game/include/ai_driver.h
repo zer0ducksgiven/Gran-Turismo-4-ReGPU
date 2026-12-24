@@ -174,18 +174,18 @@ static inline float ai_corners(const AiPiece *p, const float *speeds, int count,
     return need;
 }
 
-/* The pedals for it. need: ai_corners'; speed: the least of the limits; soft: that limit is a car ahead */
-static inline void ai_pedals(float v, float need, float speed, float *throttle, float *brake)
+/* The pedals for it. need: ai_corners'; speed: what the piece it is on allows; cap: what the cars around it do, which matters more */
+static inline void ai_pedals(float v, float need, float speed, float cap, float *throttle, float *brake)
 {
-    const float over = v - speed;
-    *throttle = over < -1.2f ? 1 : ai_clamp(.4f - over * .5f, 0, 1);
-    *brake = 0;
-    if (over > .5f)
-        *brake = ai_clamp((over - .5f) * .4f, 0, 1);
+    const float over = v - speed, near = v - cap;
+    *throttle = ai_min(over < -1.2f ? 1 : ai_clamp(.4f - over * .5f, 0, 1), near < -1.2f ? 1 : ai_clamp(.4f - near * .5f, 0, 1));
+    *brake = ai_max(ai_clamp((over - .5f) * .4f, 0, 1), ai_clamp((near - .25f) * .9f, 0, 1));
     if (need > .86f) /* off the throttle, then onto the brakes */
         *throttle = 0;
     if (need > .9f)
         *brake = ai_max(*brake, ai_clamp((need - .88f) * 8, 0, 1));
+    if (cap < .3f) /* it is to stand */
+        *throttle = 0, *brake = 1;
 }
 
 /* ---- Traffic ---- */
@@ -212,7 +212,7 @@ static inline void ai_room(const AiLine *l, float s, float half, float look, flo
  * to notice */
 static inline float ai_behind(float gap, float ahead, float brake, float theirs, float wait)
 {
-    const float w = brake * wait;
+    const float w = brake * wait + .4f;
     if (gap <= 0)
         return ai_max(ahead - 2, 0);
     return ai_max(ai_root(w * w + 2 * brake * gap + ahead * ahead * brake / theirs) - w, 0);
@@ -259,6 +259,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     float gap[NEAR], back[NEAR]; /* bumper to bumper: how far ahead of it that one is, and how far behind it */
     float lo, hi, road_lo, road_hi, tried[NEAR * 2 + 6], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend;
     int side = 0, limited = 0;
+    const float swing = ai_clamp(ai_min(.35f * v, 1.2f + .06f * v), .1f, 3.4f) * ai_root(grip); /* how fast it can move over */
     p->speed = AI_FAST;
     p->easy = 1;
     p->squeezed = 0;
@@ -288,7 +289,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         const int right = away > 0 || (away == 0 && near[k] > me);
         float at, bound;
         const int beside = gap[k] < .5f && back[k] < .5f;
-        if (!beside && !(gap[k] < 0 ? back[k] < (o->human ? 4.5f : 3) + ai_max(quick, 0) * .9f : gap[k] < 1.5f + ai_max(-quick, 0) * .5f))
+        if (!beside && !(gap[k] < 0 ? back[k] < (o->human ? 4.5f : 3) + ai_max(quick, 0) * 1.4f : gap[k] < 1.5f + ai_max(-quick, 0) * .5f))
             continue;
         if (ai_abs(away) < halves * .6f && !beside)
             continue; /* one behind the other: not a matter of room */
@@ -298,6 +299,14 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             const float soon = ai_later(o, .45f);
             if (right ? soon < at : soon > at)
                 at = soon;
+            /* a corner that leaves it no room on its side: it will need some of ours, if its nose is up to our doors. If not, the corner
+             * is ours, and it sees to that itself (below) */
+            if (beside && ai_gap(c->s, o->s, l->length) + o->front > (o->human ? -.8f : 0))
+            {
+                float its_lo, its_hi;
+                ai_room(l, o->s, o->half, ai_min(look, 60), &its_lo, &its_hi);
+                at = right ? ai_min(at, its_hi) : ai_max(at, its_lo);
+            }
         }
         bound = right ? at - keep : at + keep;
         if (!beside) /* it only comes no nearer */
@@ -311,7 +320,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         {
             const float nose = ai_gap(c->s + c->front, o->s + o->front, l->length);
             p->squeezed = 1;
-            if (nose > .3f || (nose > -.3f && (o->human || near[k] < me)))
+            if (nose > (o->human ? .3f : ai_abs(away) < halves + .25f ? 0 : c->front))
                 p->speed = ai_min(p->speed, ai_max(o->vs - 2, 3));
         }
     }
@@ -370,14 +379,19 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             {
                 /* past it: worth it when the road is wide enough for long enough. It stays on the side it has chosen */
                 const float quicker = ai_max(v - o->vs, 1.2f + ai_max(m->held, 0) * .5f);
-                const float takes = ai_min(v * (gap[k] + c->front + c->rear + o->front + o->rear + 3) / quicker, look), holds = ai_holds(l, c->s, c->half, at, takes);
-                if (gap[k] < look * .6f)
+                const float reach = v * ai_max(gap[k], 0) / quicker, takes = ai_min(v * (gap[k] + c->front + c->rear + o->front + o->rear + 3) / quicker, 220);
+                const float holds = ai_holds(l, c->s, c->half, at, takes);
+                /* on its other side from here: is there the time to cross behind it? */
+                const int late = (c->d - there) * (at - there) < 0 && v - o->vs > 1 && ai_abs(at - c->d) / swing + .4f > 1.5f * gap[k] / (v - o->vs); /* (it brakes meanwhile) */
+                if (holds >= ai_min(reach, 180) && !late)
                 {
                     effort = ai_max(effort, 1.6f * (1 - holds / ai_max(takes, 1)));
                     if (near[k] == m->prey && (at > there ? 1 : -1) != m->side)
                         effort += 1.5f;
+                    continue;
                 }
-                continue;
+                if (late)
+                    effort += 2;
             }
             /* behind it: what that costs, less the further away it is */
             want = ai_max(v - o->vs, ai_min(fast - o->vs, (m->held - .8f / m->bold) * 1.6f * m->bold));
@@ -388,7 +402,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         score -= ai_abs(at) * (.22f + 10 * ai_abs(bend)) ;
         if (bend * at < 0) /* the inside: the shorter way */
             score += ai_min(ai_abs(at), 3) * 6 * ai_abs(bend);
-        score -= ai_abs(at - m->want) * .3f;
+        score -= ai_abs(at - m->want) * .12f;
         if (i == 0)
             stay = score;
         if (score > best_score)
@@ -422,7 +436,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
 
     /* it moves over, no faster than the ground allows */
     {
-        const float most = ai_clamp(.06f * v, .3f, 3) * ai_root(grip), pull = 3.2f * grip, to = ai_clamp((m->want - m->offset) * 1.4f, -most, most);
+        const float most = swing, pull = 3.2f * grip, to = ai_clamp((m->want - m->offset) * 1.4f, -most, most);
         m->rate += ai_clamp(to - m->rate, -pull * dt, pull * dt);
         m->offset += m->rate * dt;
         if (ai_abs(c->d - m->offset) > 2.5f) /* it was pushed off its way */
@@ -436,13 +450,16 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         const AiSeen *o = cars + near[k];
         const float need = c->half + o->half + (o->human ? .3f : .15f), soon = c->d + ai_clamp(m->offset + m->rate * .5f - c->d, -1.2f, 1.2f), there = ai_later(o, .5f);
         const float mine_lo = ai_min(c->d, soon) - need, mine_hi = ai_max(c->d, soon) + need, other_lo = ai_min(o->d, there), other_hi = ai_max(o->d, there);
-        const float room = 1 + .012f * v + (o->human ? .8f : 0);
+        const float room = 1 + .012f * v + (o->human ? .8f : 0) + ai_clamp(4 - o->vs, 0, 4) * 1.6f; /* (room to drive round one that stands) */
         float cap;
         if (gap[k] < -(c->front + o->rear) * .5f || other_hi < mine_lo || other_lo > mine_hi)
             continue;
         if (gap[k] < 0 && ai_abs(o->d - c->d) > (c->half + o->half) * .9f)
             continue; /* (beside it already: that is a matter of room) */
-        cap = ai_behind(gap[k] - room, o->vs, brake * .85f, brake * (o->human ? 1.1f : 1), o->human ? .32f : .2f);
+        cap = ai_behind(gap[k] - room, o->vs, brake * .95f, brake * (o->human ? 1.05f : 1), o->human ? .3f : .2f);
+        /* round one that hardly moves, slowly: the gap is long enough to turn out of it */
+        if (o->vs < 4 && gap[k] > .5f && ai_abs(m->want - there) >= need && (need - ai_abs(there - c->d)) < gap[k] * .5f)
+            cap = ai_max(cap, 3 + ai_max(o->vs, 0));
         if (cap < p->speed)
             p->speed = cap, m->rival = near[k];
     }

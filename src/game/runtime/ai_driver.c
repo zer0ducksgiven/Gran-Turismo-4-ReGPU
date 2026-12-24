@@ -421,7 +421,7 @@ void gt4_ai_after(char *car)
     v = F(b, 0x53C);
     if (v < -.5f)
         return;
-    ai_pedals(v, g.need[me], ai_min(g.free[me], g.plan[me].speed), &throttle, &brake);
+    ai_pedals(v, g.need[me], g.free[me], g.plan[me].speed, &throttle, &brake);
     throttle *= g.plan[me].easy;
     if (F(numbers, 0x6C) < 1)
         throttle *= F(numbers, 0x6C);

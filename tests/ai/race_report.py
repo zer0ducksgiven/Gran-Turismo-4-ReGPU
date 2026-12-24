@@ -53,6 +53,8 @@ def report(course="autumn", cars=6, seconds=120, sky=0, drivers=1, pace=0.0, lap
         while time.time() < until:
             st = g.get_race_state()
             f = st["ai"]["frame"]
+            if len(st["cars"]) < cars or len(st["ai"]["cars"]) < cars:
+                continue
             if f == last:
                 time.sleep(.01)
                 continue
