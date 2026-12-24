@@ -23,6 +23,7 @@
 #include "tonemap.h"
 
 #include <d3dcompiler.h>
+#include <mutex>
 #include <windows.h>
 #include <wrl/client.h>
 
@@ -163,6 +164,9 @@ State g;
 
 bool Init(ID3D12Device* device)
 {
+    // (at the start one thread makes it while the boot screen may want it)
+    static std::mutex m;
+    std::lock_guard lock(m);
     if (g.root || g.failed)
         return !g.failed;
     g.failed = true;

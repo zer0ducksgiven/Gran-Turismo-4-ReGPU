@@ -5458,7 +5458,8 @@ void GsRendererFrame()
         InBetweenPictures(f, false);
     else if (plan == 0 && have && g_inPictures < 0)
         InAloneWait(f);
-    if (have && hal::MenuPictures() >= 2 && (!hal::HfrRaceAt() || f.vblankAt - hal::HfrRaceAt() > int64_t(250e6)))
+    // (at one picture a frame too: a 60 Hz screen with vsync, menu_fps = 60. Every race marks HfrRaceAt)
+    if (have && (!hal::HfrRaceAt() || f.vblankAt - hal::HfrRaceAt() > int64_t(250e6)))
         GpuKeepWarm();
     const auto t0 = std::chrono::steady_clock::now();
     const int64_t paced0 = PresenterPacedNs();

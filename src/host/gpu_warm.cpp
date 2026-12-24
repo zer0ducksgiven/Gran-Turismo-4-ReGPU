@@ -157,7 +157,10 @@ void Warm()
         s.now = s.now > 0 ? s.now + (done - s.now) * 0.3 : done;
         s.best = std::max(s.best, s.now);
         const bool was = slow;
-        slow = Now() - woke < 200'000'000 || speed[0].now < speed[0].best * (slow ? 0.8 : 0.6) || speed[1].now < speed[1].best * 0.3;
+        // (once slow, a quarter of a second of it at least and until the memory is well up too: at a middling clock of the
+        // memory's it was slow and not slow by turns, every few ms, and the clocks never came up)
+        slow = Now() - woke < 200'000'000 || (slow && Now() - pushed < 250'000'000) || speed[0].now < speed[0].best * (slow ? 0.8 : 0.6) ||
+               speed[1].now < speed[1].best * (slow ? 0.55 : 0.3);
         if (slow && !was)
             pushed = Now();
         // (3 s of it for nothing, on battery or too hot: this is as fast as it goes)
