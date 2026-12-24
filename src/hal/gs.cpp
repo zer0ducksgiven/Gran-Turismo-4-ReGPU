@@ -1105,7 +1105,7 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
         if (p.tex != lastTex || p.clamp != lastClamp || g_buildSerial != lastSerial)
         {
             lastTex = p.tex, lastClamp = p.clamp, lastSerial = g_buildSerial;
-            pack = hal::PackFind(g_mem, g_clut, p.tex0, p.clamp, *g_building.textures[size_t(p.tex)]);
+            pack = hal::PackFind(g_mem, g_clut, p.tex0, p.clamp, *g_building.textures[size_t(p.tex)], [](uint32_t pg) { Settle(pg); });
         }
         p.pack = pack;
     }
