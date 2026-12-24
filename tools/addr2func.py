@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native address(es) -> function, from the linker map (build/Release/gt4pc.map).
+"""Native address(es) -> function, from the linker map of the last build (build/Release/gt4pc.map, on Linux build/linux/gt4pc.map).
 
 Usage: py -3 tools/addr2func.py 6001A2B4 [more addresses]   (or pipe a crash log line in)
 """
@@ -8,7 +8,8 @@ import re
 import sys
 from pathlib import Path
 
-MAP = Path(__file__).resolve().parent.parent / "build" / "Release" / "gt4pc.map"
+BUILD = Path(__file__).resolve().parent.parent / "build"
+MAP = max((BUILD / d / "gt4pc.map" for d in ("Release", "linux")), key=lambda p: p.stat().st_mtime if p.is_file() else 0)
 
 
 def load():

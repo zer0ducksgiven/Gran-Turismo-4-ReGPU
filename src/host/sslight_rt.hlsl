@@ -1,7 +1,7 @@
 // Ray-traced sun shadows (src/host/sslight.h): one ray a pixel from the race world's depth towards the sun,
 // against the cars' triangles of the picture (built each picture into an acceleration structure from what
 // GT4 drew). Inline ray queries (DXR tier 1.1, shader model 6.5): compiled ahead with the Windows SDK's
-// dxc into sslight_rt.h, by tools/build_sslight_rt.cmd. The constants are sslight.cpp's AoPS ones.
+// dxc into sslight_rt_vs.h and sslight_rt_ps.h, by tools/build_sslight_rt.cmd (.sh on Linux). The constants are sslight.cpp's AoPS ones.
 cbuffer C : register(b0)
 {
     float2 texSize;
@@ -45,24 +45,33 @@ float Pattern(uint2 p, uint k)
     return (b[((p.y + k) & 3) * 4 + ((p.x + k * 3) & 3)] + 0.5) / 16.0;
 }
 
+// A ray from nowhere (no number) or infinitely far away is undefined, and the GPU may follow it for good: the bits are looked at, as
+// the compiler takes every number for a number
+bool Sound(float3 v, float most) { return all((asuint(v) & 0x7FFFFFFF) < asuint(most)); }
+
 // written into the occlusion's green channel: 1 lit, 0 in a car's shadow
 float4 RtPS(float4 sv : SV_Position) : SV_Target
 {
     const int2 tc = int2(floor(sv.xy * scl / occScl));
     const float d = dep.Load(int3(tc, 0));
-    if (d <= 0 || sunOn < 0.5)
+    if (!(d > 0) || sunOn < 0.5)
         return 1;
     const float3 P = PosAt(tc);
-    if (P.z > farW)
+    if (!(P.z <= farW))
         return 1;
     const float3 l = PosAt(tc - int2(1, 0)), r = PosAt(tc + int2(1, 0)), u = PosAt(tc - int2(0, 1)), b = PosAt(tc + int2(0, 1));
-    const float3 dx = abs(r.z - P.z) < abs(P.z - l.z) ? r - P : P - l;
-    const float3 dy = abs(b.z - P.z) < abs(P.z - u.z) ? b - P : P - u;
-    float3 N = normalize(cross(dx, dy));
+    // (along the picture's left and top edge there is only the other side: PosAt gives the pixel itself, and no slope at all)
+    const float3 dx = tc.x < 1 || abs(r.z - P.z) < abs(P.z - l.z) ? r - P : P - l;
+    const float3 dy = tc.y < 1 || abs(b.z - P.z) < abs(P.z - u.z) ? b - P : P - u;
+    const float3 across = cross(dx, dy);
+    const float size = dot(across, across);
+    if (!(size > 1e-30))
+        return 1;
+    float3 N = across / sqrt(size);
     if (dot(N, -P) < 0)
         N = -N;
     // what faces away from the sun GT4 shades itself
-    if (dot(N, sun) <= 0.02)
+    if (!(dot(N, sun) > 0.02))
         return 1;
     // the sun's disc and a little more (a soft edge once blurred): the direction jittered in a 4x4 pattern
     const float a = Pattern(uint2(sv.xy), 0) * 6.2831853, rr = sqrt(Pattern(uint2(sv.xy), 2)) * 0.035;
@@ -74,6 +83,8 @@ float4 RtPS(float4 sv : SV_Position) : SV_Target
     ray.TMin = 0.03;
     ray.Direction = L;
     ray.TMax = 300;
+    if (!Sound(ray.Origin, 1e5) || !Sound(ray.Direction, 2))
+        return 1;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_FORCE_OPAQUE> q;
     q.TraceRayInline(scene, 0, 0xFF, ray);
     q.Proceed();

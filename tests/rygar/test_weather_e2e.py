@@ -18,7 +18,8 @@ from common import ROOT, Track, logged, race, ready, run, still  # noqa: E402
 
 DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
 CLEAR, CLOUDS, RAIN, STORM, SNOW, FOG = range(1, 7)
-SHOTS = ROOT / "build" / "rygar" / "weather"
+# (a folder for each class that runs by itself, as tools/dev test has them: two at a time, some with pictures of one name)
+SHOTS = ROOT / "build" / "rygar" / "weather" / "_".join(a for a in sys.argv[1:] if a.startswith("Test"))
 
 
 def sky(time_=0, sky_=0, seed=5, **more):
