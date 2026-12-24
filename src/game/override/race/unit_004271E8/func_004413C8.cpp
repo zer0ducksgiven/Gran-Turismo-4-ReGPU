@@ -95,6 +95,17 @@ struct Rows {
  * boost (the turbine's, set in f113 above) or a supercharger for one to do anything. */
 extern "C" int gt4_vspec_feature(const char *key);
 
+/* GT4 port: each engine part multiplies the torque at low revs (f10C, in hundredths), which is one byte. A supercharger's is
+ * 2.25, so with the exhaust, chip, polish and balancing the product passed 255 and began again at 0: one more part and the
+ * car lost power. It stops at 255 here. The part works on 100, which leaves its own share to multiply by. */
+static void fit(void (*part)(void *, void *, void *), Src *a, Dst *d, void *row) {
+    const int low = d->f10C;
+    d->f10C = 100;
+    part(a, d, row);
+    const int now = low * d->f10C / 100;
+    d->f10C = (u8)(now > 255 ? 255 : now);
+}
+
 extern "C" void func_004413C8(Src *a, Dst *d) {
     Rows rows;
     int i;
@@ -134,26 +145,26 @@ extern "C" void func_004413C8(Src *a, Dst *d) {
     func_00442800(a, d, rows.r0);
     if (a->f88 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->f88, rows.r0);
-        func_004428B8(a, d, rows.r0);
+        fit(func_004428B8, a, d, rows.r0);
     }
     if (a->f90 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->f90, rows.r0);
-        func_00442900(a, d, rows.r0);
+        fit(func_00442900, a, d, rows.r0);
     }
     if (a->f98 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->f98, rows.r0);
-        func_00442A58(a, d, rows.r0);
+        fit(func_00442A58, a, d, rows.r0);
     }
     if (a->fA0 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fA0, rows.r0);
-        func_00442AA0(a, d, rows.r0);
+        fit(func_00442AA0, a, d, rows.r0);
     }
     if (a->fA8 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fA8, rows.r0);
-        func_00442AE8(a, d, rows.r0);
+        fit(func_00442AE8, a, d, rows.r0);
     }
     SPEC_DATABASE__DatabaseStorage__getRow(st, a->fB0, rows.r0);
-    func_00442C40(a, d, rows.r0);
+    fit(func_00442C40, a, d, rows.r0);
     if (a->fB8 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fB8, rows.r0);
         func_00442CE0(a, d, rows.r0);
@@ -168,15 +179,15 @@ extern "C" void func_004413C8(Src *a, Dst *d) {
     }
     if (a->fD0 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fD0, rows.r0);
-        func_00442E80(a, d, rows.r0);
+        fit(func_00442E80, a, d, rows.r0);
     }
     if (a->fD8 != -1 && (d->f113 || a->f108 != -1 || !gt4_vspec_feature("missing_parts"))) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->fD8, rows.r0);
-        func_00442EC8(a, d, rows.r0);
+        fit(func_00442EC8, a, d, rows.r0);
     }
     if (a->f108 != -1) {
         SPEC_DATABASE__DatabaseStorage__getRow(st, a->f108, rows.r0);
-        func_004431F8(a, d, rows.r0);
+        fit(func_004431F8, a, d, rows.r0);
     }
     SPEC_DATABASE__DatabaseStorage__getRow(st, a->fE0, rows.r0);
     func_00442F10(a, d, rows.r0);
