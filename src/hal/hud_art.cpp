@@ -1972,7 +1972,11 @@ const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, i
         return nullptr;
     bool size = false;
     for (const Known& k : kKnown)
-        size = size || (k.w == w && k.h == h && k.tw == tx.w && k.th == tx.h);
+        if (k.w == w && k.h == h && k.tw == tx.w && k.th == tx.h)
+        {
+            size = true;
+            break;
+        }
     const bool map = tx.w == 256 && tx.h == 256 && w >= 120 && w <= 248 && h >= 120 && h <= 248; // (180 x 180, or near it)
     if (!size && !map)
         return nullptr;

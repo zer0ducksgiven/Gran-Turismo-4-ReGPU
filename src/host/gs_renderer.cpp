@@ -225,6 +225,8 @@ struct Renderer
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     ComPtr<ID3DBlob> vsCode, psCode;
     ComPtr<ID3D12DescriptorHeap> rtvHeap, srvHeap, dsvHeap;
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvStart{}, srvCpuStart{}, dsvStart{};
+    D3D12_GPU_DESCRIPTOR_HANDLE srvGpuStart{};
     UINT dsvStride = 0, nextDsv = 0;
     std::map<uint32_t, Depth> depths;             // by ZBP
     UINT rtvStride = 0, srvStride = 0;
@@ -240,6 +242,7 @@ struct Renderer
     struct SelfCopyTex { Target t; std::chrono::steady_clock::time_point lastUse{}; };
     std::map<uint64_t, SelfCopyTex> selfCopies; // by width << 32 | height
     ComPtr<ID3D12Resource> vb[kFrames];
+    D3D12_GPU_VIRTUAL_ADDRESS vbGpu[kFrames] = {};
     Vertex* vbMapped[kFrames] = {};
     std::vector<ComPtr<ID3D12Resource>> uploads[kFrames]; // texture upload buffers kept until the frame retires
     UINT frame = 0;
@@ -369,18 +372,18 @@ struct Bound
     D3D12_CPU_DESCRIPTOR_HANDLE rtv[2], dsv;
     D3D12_RECT rect;
     D3D12_VIEWPORT view;
-    UINT64 table[5];
+    UINT table[5];
     float blend;
     float consts[kConsts];
     ID3D12PipelineState* pso;
     bool target = false, rects = false, tables = false, factor = false, constants = false;
     D3D12_GPU_VIRTUAL_ADDRESS vb = 0; // the picture's whole vertex buffer, bound (a run draws from its first vertex in it)
     void Forget() { target = rects = tables = factor = constants = false, pso = nullptr, vb = 0; }
-    void Vertices(ID3D12GraphicsCommandList* l, ID3D12Resource* buf, UINT vertices, UINT stride)
+    void Vertices(ID3D12GraphicsCommandList* l, D3D12_GPU_VIRTUAL_ADDRESS addr, UINT vertices, UINT stride)
     {
-        if (vb == buf->GetGPUVirtualAddress())
+        if (vb == addr)
             return;
-        const D3D12_VERTEX_BUFFER_VIEW v{ vb = buf->GetGPUVirtualAddress(), vertices * stride, stride };
+        const D3D12_VERTEX_BUFFER_VIEW v{ vb = addr, vertices * stride, stride };
         l->IASetVertexBuffers(0, 1, &v);
     }
     void Targets(ID3D12GraphicsCommandList* l, const D3D12_CPU_DESCRIPTOR_HANDLE* r, D3D12_CPU_DESCRIPTOR_HANDLE d)
@@ -394,15 +397,16 @@ struct Bound
     {
         if (!rects || view.Width != vp.Width || view.Height != vp.Height)
             l->RSSetViewports(1, &vp), view = vp;
-        if (!rects || memcmp(&rect, &r, sizeof r))
+        if (!rects || rect.left != r.left || rect.top != r.top || rect.right != r.right || rect.bottom != r.bottom)
             l->RSSetScissorRects(1, &r), g_cnt.setRect++;
         rects = true, rect = r;
     }
-    void Tables(ID3D12GraphicsCommandList* l, const D3D12_GPU_DESCRIPTOR_HANDLE (&t)[5])
+    void Tables(ID3D12GraphicsCommandList* l, UINT t0, UINT t1, UINT t2, UINT t3, UINT t4)
     {
+        const UINT t[5] = { t0, t1, t2, t3, t4 };
         for (UINT k = 0; k < 5; k++)
-            if (!tables || table[k] != t[k].ptr)
-                l->SetGraphicsRootDescriptorTable(1 + k, t[k]), table[k] = t[k].ptr, g_cnt.setTable++;
+            if (!tables || table[k] != t[k])
+                l->SetGraphicsRootDescriptorTable(1 + k, { g_r.srvGpuStart.ptr + UINT64(t[k]) * g_r.srvStride }), table[k] = t[k], g_cnt.setTable++;
         tables = true;
     }
     void Factor(ID3D12GraphicsCommandList* l, float f)
@@ -438,54 +442,25 @@ bool Check(HRESULT hr, const char* what)
     return true;
 }
 
-// A heap's first descriptor, asked of D3D12 once a heap (each lookup is a call into the runtime: thousands a picture)
-// (g_heapsMade: Init made them anew, perhaps where old ones were)
-unsigned g_heapsMade = 0;
-template <bool Gpu>
-auto HeapStart(ID3D12DescriptorHeap* heap)
-{
-    using H = std::conditional_t<Gpu, D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE>;
-    struct Seen { ID3D12DescriptorHeap* heap; unsigned made; H start; };
-    static Seen seen[4]{};
-    for (Seen& k : seen)
-        if (k.heap == heap && k.made == g_heapsMade)
-            return k.start;
-    static unsigned next = 0;
-    Seen& k = seen[next++ & 3];
-    k.heap = heap, k.made = g_heapsMade;
-    if constexpr (Gpu)
-        k.start = heap->GetGPUDescriptorHandleForHeapStart();
-    else
-        k.start = heap->GetCPUDescriptorHandleForHeapStart();
-    return k.start;
-}
-
-D3D12_CPU_DESCRIPTOR_HANDLE Rtv(UINT i)
-{
-    auto h = HeapStart<false>(g_r.rtvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.rtvStride;
-    return h;
-}
-D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(UINT i)
-{
-    auto h = HeapStart<false>(g_r.srvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.srvStride;
-    return h;
-}
-D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(UINT i)
-{
-    auto h = HeapStart<true>(g_r.srvHeap.Get());
-    h.ptr += UINT64(i) * g_r.srvStride;
-    return h;
-}
+inline D3D12_CPU_DESCRIPTOR_HANDLE Rtv(UINT i) { return { g_r.rtvStart.ptr + SIZE_T(i) * g_r.rtvStride }; }
+inline D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(UINT i) { return { g_r.srvCpuStart.ptr + SIZE_T(i) * g_r.srvStride }; }
+inline D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(UINT i) { return { g_r.srvGpuStart.ptr + UINT64(i) * g_r.srvStride }; }
 
 // Noted(list, __LINE__)->CopyResource(...): a copy, clear or barrier counted among the draws in the log a GPU hang
 // leaves (PresenterOp), from here to the end of the statement
 struct Noted
 {
     ID3D12GraphicsCommandList* list;
-    Noted(ID3D12GraphicsCommandList* l, int line) : list(l) { PresenterOp(line); }
-    ~Noted() { PresenterOpDone(); }
+    Noted(ID3D12GraphicsCommandList* l, int line) : list(l)
+    {
+        if (g_presenterOps) [[unlikely]]
+            PresenterOp(line);
+    }
+    ~Noted()
+    {
+        if (g_presenterOps) [[unlikely]]
+            PresenterOpDone();
+    }
     ID3D12GraphicsCommandList* operator->() const { return list; }
 };
 
@@ -1591,14 +1566,17 @@ bool Init()
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvs };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.dsvHeap));
-    g_heapsMade++; // (and looked up now, before other threads use them: from here on they only read)
-    HeapStart<false>(g_r.rtvHeap.Get()), HeapStart<false>(g_r.srvHeap.Get()), HeapStart<false>(g_r.dsvHeap.Get()), HeapStart<true>(g_r.srvHeap.Get());
+    g_r.rtvStart = g_r.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    g_r.srvCpuStart = g_r.srvHeap->GetCPUDescriptorHandleForHeapStart();
+    g_r.srvGpuStart = g_r.srvHeap->GetGPUDescriptorHandleForHeapStart();
+    g_r.dsvStart = g_r.dsvHeap->GetCPUDescriptorHandleForHeapStart();
     g_r.dsvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     g_r.rtvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     g_r.srvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     for (UINT i = 0; i < kFrames; i++)
     {
         g_r.vb[i] = Buffer(sizeof(Vertex) * kMaxVertices, D3D12_HEAP_TYPE_UPLOAD);
+        g_r.vbGpu[i] = g_r.vb[i]->GetGPUVirtualAddress();
         g_r.vb[i]->Map(0, nullptr, reinterpret_cast<void**>(&g_r.vbMapped[i]));
     }
     g_r.white = Texture2D(1, 1, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON, nullptr);
@@ -1692,7 +1670,7 @@ bool NativeNow()
 {
     static const bool turn = getenv("GT4_NATIVE_LINES") && atoi(getenv("GT4_NATIVE_LINES")) == 9;
     static const double once = getenv("GT4_NATIVE_FROM") ? atof(getenv("GT4_NATIVE_FROM")) : 0.0; // (one change, at that second: tests)
-    if (hal::GameSeconds() < once)
+    if (once > 0.0 && hal::GameSeconds() < once)
         return false;
     return g_native.h && (!turn || (int(hal::GameSeconds()) & 1));
 }
@@ -2098,12 +2076,7 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
     g_bound.Forget();
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
-{
-    auto h = HeapStart<false>(g_r.dsvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.dsvStride;
-    return h;
-}
+inline D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i) { return { g_r.dsvStart.ptr + SIZE_T(i) * g_r.dsvStride }; }
 
 // The Z buffer at ZBUF.ZBP, the size of a frame buffer target. GS depth grows towards the viewer
 // (tests are GEQUAL / GREATER), so it starts at 0.
@@ -5772,6 +5745,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     };
     bindMeshes();
 
+    struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
+    static std::vector<FrameTex> frameTex;
+    static uint64_t frameTexGen = 0;
+    ++frameTexGen;
+    if (frameTex.size() < f.textures.size())
+        frameTex.resize(f.textures.size(), { 0, 0, 0, false, false });
+    const auto texSlot = [&](int32_t idx) -> UINT {
+        FrameTex& c = frameTex[idx];
+        if (c.gen == frameTexGen)
+        {
+            g_texAlphaMin = c.alphaMin, g_texCut = c.cut, g_texMips = c.mips;
+            return c.srv;
+        }
+        const UINT srv = TextureFor(*f.textures[idx], list);
+        c = { frameTexGen, srv, g_texAlphaMin, g_texCut, g_texMips };
+        return srv;
+    };
     Vertex* vb = g_r.vbMapped[g_r.frame];
     UINT used = 0;
     const UINT s = Scale();
@@ -6161,13 +6151,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (i >= segEnd)
             {
                 segW = segH = 0;
-                for (segEnd = i; segEnd < f.prims.size() && f.prims[segEnd].frame == p0.frame; segEnd++)
+                const size_t nPrims = f.prims.size();
+                for (segEnd = i; segEnd < nPrims && f.prims[segEnd].frame == p0.frame; segEnd++)
                 {
                     const hal::GsPrim& p = f.prims[segEnd];
+                    const UINT sw = UINT((p.scissor >> 16) & 0x7FF) + 1, sh = UINT((p.scissor >> 48) & 0x7FF) + 1;
+                    if (sw <= segW && sh <= segH)
+                        continue;
                     float mx = 0, my = 0;
                     for (int n = 0; n < p.count; n++)
                         mx = std::max(mx, p.v[n].x), my = std::max(my, p.v[n].y);
-                    const UINT sw = UINT((p.scissor >> 16) & 0x7FF) + 1, sh = UINT((p.scissor >> 48) & 0x7FF) + 1;
                     // (0..2048: through int, as float to unsigned is a library call here)
                     segW = std::max(segW, std::min(sw, UINT(int32_t(std::min(mx, 2048.0f))) + 2));
                     segH = std::max(segH, std::min(sh, UINT(int32_t(std::min(my, 2048.0f))) + 2));
@@ -6237,7 +6230,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
                     bb.Flush(list);
                 }
-                const UINT curves = TextureFor(*f.textures[p0.memPal], list);
+                const UINT curves = texSlot(p0.memPal);
                 const D3D12_CPU_DESCRIPTOR_HANDLE rt = Rtv(t.rtv);
                 list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
                 const D3D12_VIEWPORT vp{ 0, 0, float(td.Width), float(td.Height), 0, 1 };
@@ -6349,8 +6342,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // 1.0 at most). GT4's light flares copy and reduce each lamp's test patch, alpha 0xFF where it
             // passed, and use the result as As in Cs As >> 7.
             Target* fbAb = fb && !mi && fb->ab && ((p0.tex0 >> 20) & 0x3F) == 0 ? fb : nullptr; // (PSMCT32 reads: 16 and 24 bit alpha comes from TEXA)
-            UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
-                     : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : texSlot(p0.memIdx))
+                     : fb ? fb->srv : textured && p0.tex >= 0 ? texSlot(p0.tex) : 0;
             const unsigned texLeast = g_texAlphaMin; // (p0.tex's, TextureFor's last)
             const bool texCut = g_texCut, sharp = g_texMips && SharpOn() && SharpDraw(p0);
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
@@ -6362,7 +6355,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const hal::GsTexture* hudLive = nullptr;
             // a texture pack's picture goes before the port's own art: it was put there by hand
             const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? PackFor(p0.pack / 4) : 0;
-            const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
+            const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && (p0.clamp & 0x3FF003FFFull) == 10 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
             // (text with any character that is not redrawn keeps the game's own throughout: the two do not mix in a line)
             if (hud && hudSome)
                 for (size_t k = i; hud && k < f.prims.size() && f.prims[k].tex == p0.tex && f.prims[k].tex0 == p0.tex0 && ((f.prims[k].prim >> 4) & 1); k++)
@@ -6393,7 +6386,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     uiBase = srv, srv = hs, uiScale = float(up);
             const bool curved = fb && !mem && p0.memPal >= 0; // (FoldCurves)
-            const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : curved ? TextureFor(*f.textures[p0.memPal], list) : uiBase;
+            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : uiBase;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
@@ -6410,7 +6403,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             float paintCoat = 0.0f, paintCam[4] = {};
             if (sslWanted && ssl.at != SIZE_MAX && fb && !selfTex && blend && (p0.alpha & 0xFF) == 0x58 && fbp == ssl.fbp && GetSettings().paintCoat > 0.0f &&
                 SsLightCameraGet(g_drawView, paintCam))
-                paintCoat = GetSettings().paintCoat * (getenv("GT4_PAINT_SPLIT") ? -1.0f : 1.0f);
+            {
+                static const bool paintSplit = getenv("GT4_PAINT_SPLIT") != nullptr;
+                paintCoat = GetSettings().paintCoat * (paintSplit ? -1.0f : 1.0f);
+            }
             size_t j = i;
             // The 8-bit index passes (GT4's colour curves: a target read as indices, written back
             // through a CLUT drawn into another, in 8x16 and 8x32 sprites): GS pixel i covers target
@@ -6483,15 +6479,39 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             static const int alphaKnown = getenv("GT4_ALPHA_KNOWN") ? atoi(getenv("GT4_ALPHA_KNOWN")) : 1; // (0: always tested, 2: every other second)
             if (drawShapes && (atst == 5 || atst == 6) && !fb && !mem && !date && alphaKnown && (alphaKnown != 2 || (int(hal::GameSeconds()) & 1)))
             {
-                unsigned least = 128;
-                for (size_t k = i; k < j; k++)
-                    least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
-                if (textured && ((p0.tex0 >> 34) & 1))
-                    least = p0.tex < 0 ? 0 : tfx == 0 ? texLeast * least / 128 : tfx == 1 ? texLeast : 0;
-                else if (textured && tfx > 1)
-                    least = 0;
-                if (atst == 5 ? least >= aref : least > aref)
+                const unsigned minPass = atst == 5 ? aref : aref + 1;
+                if (minPass == 0)
                     atst = 1;
+                else
+                {
+                    const bool useTex = textured && ((p0.tex0 >> 34) & 1);
+                    if (useTex)
+                    {
+                        if (p0.tex >= 0 && tfx == 1)
+                        {
+                            if (texLeast >= minPass)
+                                atst = 1;
+                        }
+                        else if (p0.tex >= 0 && tfx == 0 && texLeast >= minPass)
+                        {
+                            // Need texLeast * least / 128 >= minPass <=> least >= ceil(minPass * 128 / texLeast).
+                            const unsigned need = (minPass * 128u + texLeast - 1u) / texLeast;
+                            unsigned least = 128;
+                            for (size_t k = i; k < j && least >= need; k++)
+                                least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
+                            if (least >= need)
+                                atst = 1;
+                        }
+                    }
+                    else if (!textured || tfx <= 1)
+                    {
+                        unsigned least = 128;
+                        for (size_t k = i; k < j && least >= minPass; k++)
+                            least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
+                        if (least >= minPass)
+                            atst = 1;
+                    }
+                }
             }
             // a cut-out (alpha > 0 passes, nothing blended): at half its alpha, where its smoothed edge really is. By the GS's
             // rule every texel bleeds half a texel out, and a mipmap's whole
@@ -6802,15 +6822,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const UINT xs = UINT(sc & 0x7FF), ys = UINT((sc >> 32) & 0x7FF);
                 const D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
                 g_bound.Rect(list, vp, rect);
-                g_bound.Tables(list, { SrvGpu(srv), SrvGpu(srv1), SrvGpu(mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0), SrvGpu(mc ? mc->abSrv : 0), SrvGpu(alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0) });
+                g_bound.Tables(list, srv, srv1, mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0, mc ? mc->abSrv : 0, alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0);
                 // (the whole buffer, bound once: each run draws from its first vertex. GT4_VB_RUNS=1: a view each, as before (test))
                 static const bool viewEach = getenv("GT4_VB_RUNS") && atoi(getenv("GT4_VB_RUNS")) == 1;
-                D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
-                                              sizeof(Vertex) };
-                if (!shapes && viewEach)
-                    list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
-                else if (!shapes)
-                    g_bound.Vertices(list, g_r.vb[g_r.frame].Get(), kMaxVertices, sizeof(Vertex));
+                if (!shapes)
+                {
+                    if (viewEach)
+                    {
+                        const D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vbGpu[g_r.frame] + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)), sizeof(Vertex) };
+                        list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
+                    }
+                    else
+                        g_bound.Vertices(list, g_r.vbGpu[g_r.frame], kMaxVertices, sizeof(Vertex));
+                }
                 // Sprites side by side in one colour at one depth, no texture: a rectangle filled. As a clear the GPU
                 // need not run a shader on each of its pixels (GT4 clears the screen, and its depths twice, for the
                 // picture and for each thing the cars reflect)

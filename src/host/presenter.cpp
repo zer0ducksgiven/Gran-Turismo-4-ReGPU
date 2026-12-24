@@ -234,6 +234,7 @@ void StartDrawMarks()
     if (FAILED(g_p.device->CreatePlacedResource(heap.Get(), 0, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_drawAtBuffer))))
         return;
     g_drawAt = static_cast<volatile uint32_t*>(mem);
+    g_presenterOps = true;
     Log("presenter: the GPU hung here lately: its draws are noted for the log");
 }
 void MarkDraw(UINT value, bool done)
@@ -1207,6 +1208,8 @@ void PresenterDraw(ID3D12GraphicsCommandList* list, int line, uint32_t vertices,
     if (g_drawAt)
         MarkDraw(f.n, true);
 }
+
+bool g_presenterOps = false;
 
 void PresenterOp(int line)
 {
