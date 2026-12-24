@@ -3,7 +3,7 @@
   tools/dev test                          the quick ones: no game is opened (under a minute)
   tools/dev test check                    the foundation's tests and checkers (tools/check_all.sh)
   tools/dev test regression               player journeys through GT Mode (tests/regression)
-  tools/dev test rygar | automation       Rygar Edition's live tests | the automation's
+  tools/dev test rygar | ai | automation  the live tests of Rygar Edition | the computer's drivers | the automation
   tools/dev test tests/rygar/test_race_e2e.py            one file
   tools/dev test TestWalls test_start_e2e.TestWall       classes by name, wherever they are
   tools/dev test regression -k ztune_new                 only what has this in its name
@@ -53,6 +53,7 @@ def quick():
     out = [Test("tools/dev", py(ROOT / "tests/dev/test_dev.py")),
            Test("automation core (C++)", sh("tests/automation/run_unit.sh")),
            Test("automation client", py(ROOT / "tests/automation/test_gt4_auto.py")),
+           Test("computer drivers", sh("tests/ai/run_unit.sh")),
            Test("renderer (C++)", sh("tests/renderer/run.sh")),
            Test("renderer (Python)", py("-m", "unittest", "discover", "-s", ROOT / "tests/renderer")),
            Test("shader compiler", sh("tests/shadercompiler/build_shader_compiler.sh")),
@@ -94,7 +95,7 @@ def live_file(path, only=None):
     return out
 
 
-LIVE = {"regression": "tests/regression/test_*.py", "rygar": "tests/rygar/test_*_e2e.py", "automation": "tests/automation/test_e2e_automation.py"}
+LIVE = {"regression": "tests/regression/test_*.py", "ai": "tests/ai/test_*_e2e.py", "rygar": "tests/rygar/test_*_e2e.py", "automation": "tests/automation/test_e2e_automation.py"}
 SUITES = {"quick": quick, "check": lambda: [Test("check_all", sh("tools/check_all.sh"), limit=1800)],
           "launcher": lambda: [Test("launcher", sh("tests/launcher/run.sh"), limit=900)],
           **{k: (lambda g=g: [t for p in sorted(ROOT.glob(g)) for t in live_file(p)]) for k, g in LIVE.items()}}
