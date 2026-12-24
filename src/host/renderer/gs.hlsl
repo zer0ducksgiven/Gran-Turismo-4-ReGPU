@@ -656,6 +656,8 @@ float msdepthps(float4 p : SV_Position) : SV_Depth {
     return d;
 }
 #endif
+// A run of sprites that takes a target's pixels as they are, each to its own place (plainCopy): the colours and the alpha bytes
+Two copyps(float4 p : SV_Position) { Two o; o.c = tex.Load(int3(p.xy, 0)); o.a = abi.Load(int3(p.xy, 0)).r; return o; }
 // A target through the colour curves (CurvePass): t0 what it holds, t1 the 256 colours; m0: the rectangle, in its pixels
 float4 curvesps(float4 p : SV_Position) : SV_Target {
     float4 c = tex.Load(int3(p.xy, 0));

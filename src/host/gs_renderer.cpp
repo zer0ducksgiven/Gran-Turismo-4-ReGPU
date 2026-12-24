@@ -213,6 +213,7 @@ struct Renderer
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
     ComPtr<ID3D12PipelineState> psoRescale;   // RescaleTarget
     ComPtr<ID3D12PipelineState> psoCurves;    // CurvePass
+    ComPtr<ID3D12PipelineState> psoCopy;      // plainCopy
     ComPtr<ID3D12PipelineState> psoDepthRescale; // GrowDepth, with other lines
     ComPtr<ID3D12PipelineState> psoZCopy;     // a Z buffer read as a texture into the Z buffer at FBP
     ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
@@ -1409,9 +1410,9 @@ bool Init()
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
-    static const char* const kEntries[15][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
-                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" } };
-    constexpr int kCodes = 15;
+    static const char* const kEntries[16][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" }, { "copyps", "ps_5_0" } };
+    constexpr int kCodes = 16;
     ComPtr<ID3DBlob> codes[kCodes];
     BootScreen boot;
     boot.total = uint32_t(kCodes + PsoKeyCount());
@@ -1518,7 +1519,10 @@ bool Init()
         rs.BlendState.RenderTarget[0].RenderTargetWriteMask = rs.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoRescale)), "rescale PSO"))
             return false;
-        if (!codes[14])
+        if (!codes[14] || !codes[15])
+            return false;
+        rs.PS = { codes[15]->GetBufferPointer(), codes[15]->GetBufferSize() };
+        if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCopy)), "copy PSO"))
             return false;
         rs.PS = { codes[14]->GetBufferPointer(), codes[14]->GetBufferSize() };
         rs.NumRenderTargets = 1, rs.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
@@ -3427,6 +3431,63 @@ void MsTargetDrop(Target& t)
         g_r.uploads[g_r.frame].push_back(std::move(t.ms)), g_r.uploads[g_r.frame].push_back(std::move(t.msAb));
     if (t.msRtv)
         g_r.freeRtv.push_back(t.msRtv), g_r.freeRtv.push_back(t.msAbRtv), t.msRtv = t.msAbRtv = 0;
+}
+
+// GT4_COPY_RUNS=2 and 3: is a run that is copied (2: drawn as any other for once) the same as what it is taken from? Both targets' colours and alpha bytes
+// come back to memory and are compared once the GPU is through
+void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, const D3D12_BOX& box)
+{
+    struct Check { ComPtr<ID3D12Resource> memory; uint64_t at; UINT w, h; };
+    static std::vector<Check> checks;
+    static uint64_t last = 0, compared = 0, runs = 0, apart = 0;
+    const UINT w = box.right - box.left, h = box.bottom - box.top, wide = (w * 4 + 255) & ~255u, narrow = (w + 255) & ~255u;
+    for (size_t k = 0; k < checks.size(); k++)
+        if (Check& c = checks[k]; c.at + 16 < g_r.number) // (more pictures than are ever on their way)
+        {
+            const UINT pitch = (c.w * 4 + 255) & ~255u, bytes = (c.w + 255) & ~255u;
+            uint8_t* m = nullptr;
+            if (SUCCEEDED(c.memory->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+            {
+                for (UINT y = 0; y < c.h; y++)
+                {
+                    const uint8_t *a = m + size_t(y) * pitch, *b = m + size_t(c.h) * pitch + size_t(y) * pitch, *d = m + size_t(c.h) * pitch * 2 + size_t(y) * bytes, *e = d + size_t(c.h) * bytes;
+                    for (UINT x = 0; x < c.w * 4; x++)
+                        apart += a[x] != b[x];
+                    for (UINT x = 0; x < c.w; x++)
+                        apart += d[x] != e[x];
+                }
+                compared += uint64_t(c.w) * c.h * 5, runs++;
+                c.memory->Unmap(0, nullptr);
+            }
+            checks.erase(checks.begin() + ptrdiff_t(k)), k--;
+            Log("gs renderer: copied runs: %llu compared, %llu bytes, %llu differ", (unsigned long long)runs, (unsigned long long)compared, (unsigned long long)apart);
+        }
+    if (last + 20 > g_r.number || runs >= 40)
+        return;
+    last = g_r.number;
+    D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, rd.Width = UINT64(wide) * h * 2 + UINT64(narrow) * h * 2, rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1, rd.SampleDesc.Count = 1, rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    Check c{ nullptr, g_r.number, w, h };
+    if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&c.memory))))
+        return;
+    UINT64 at = 0;
+    for (const bool ab : { false, true })
+        for (Target* t : { &from, &to })
+        {
+            BarrierBatch bb;
+            ab ? bb.Ab(list, *t, D3D12_RESOURCE_STATE_COPY_SOURCE) : bb.Tex(list, *t, D3D12_RESOURCE_STATE_COPY_SOURCE, __LINE__);
+            bb.Flush(list);
+            D3D12_TEXTURE_COPY_LOCATION dst{ c.memory.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {} };
+            const D3D12_TEXTURE_COPY_LOCATION src{ ab ? t->ab.Get() : t->tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+            dst.PlacedFootprint = { at, { ab ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, ab ? narrow : wide } };
+            Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+            at += UINT64(ab ? narrow : wide) * h;
+        }
+    BarrierBatch bb;
+    bb.Tex(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__), bb.Ab(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    bb.Flush(list);
+    checks.push_back(std::move(c));
 }
 
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
@@ -6696,6 +6757,42 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (fillRect.right <= fillRect.left || fillRect.bottom <= fillRect.top)
                         flatFill = false;
                 }
+                // Sprites side by side that take a target's pixels each to its own place, as they are: a copy. GT4 does this for each
+                // car, its reflections' background (256 x 256) into a picture of its own, blended Cs 0x80 >> 7: six times the shader
+                // for all of the GS on a million pixels each was a sixth of the GPU's time. GT4_COPY_RUNS=0: drawn, 2: drawn and
+                // compared with what it was drawn from, 3: copied and compared (CompareCopy)
+                D3D12_BOX copyBox{};
+                bool plainCopy = false;
+                static const int copyRuns = getenv("GT4_COPY_RUNS") ? atoi(getenv("GT4_COPY_RUNS")) : 1;
+                const bool asItIs = !blend || ((p0.alpha & 0xFF) == 0xA8 && ((p0.alpha >> 32) & 0xFF) == 0x80); // ((Cs - 0) FIX >> 7 + 0, FIX 0x80)
+                if (copyRuns && fb && fb != &t && !mem && !curved && !dc && !dcBox && !msNow && !fb->msLive && p0.type == 6 && asItIs && !date && atst == 1 && ztst <= 1 && !zwrite && fb->ab && fbAb == fb &&
+                    ((p0.frame >> 24) & 0x3F) == 0 && uint32_t(p0.frame >> 32) == 0 && ((p0.tex0 >> 34) & 1) && tfx <= 1 && !((p0.clamp & 2) || (p0.clamp & 8)) && !((p0.regBits >> 1) & 3) && fb->sx == t.sx && fb->sy == t.sy)
+                {
+                    const hal::GsVertex &first0 = p0.v[0], &last1 = f.prims[j - 1].v[1];
+                    const float field = (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f; // (PrimVertices' dy)
+                    plainCopy = field == 0;
+                    for (size_t k = i; k < j && plainCopy; k++)
+                    {
+                        const hal::GsPrim& q = f.prims[k];
+                        const hal::GsVertex &a = q.v[0], &b = q.v[1];
+                        // (UVs, no fog, no edges smoothed; each pixel's middle on its own texel's)
+                        plainCopy = q.count == 2 && (q.prim & 0x1B0) == 0x110 && b.x > a.x && b.y > a.y && a.s == a.x + 0.5f && a.t == a.y + 0.5f && b.s == b.x + 0.5f && b.t == b.y + 0.5f &&
+                                    q.xyoffset == p0.xyoffset && q.clamp == p0.clamp && (tfx == 1 || (a.rgba == 0x80808080 && b.rgba == 0x80808080));
+                        if (k == i || a.y != f.prims[k - 1].v[0].y) // (in rows, as a fill)
+                            plainCopy = plainCopy && a.x == first0.x && (k == i || (a.y == f.prims[k - 1].v[1].y && f.prims[k - 1].v[1].x == last1.x));
+                        else
+                            plainCopy = plainCopy && a.x == f.prims[k - 1].v[1].x && b.y == f.prims[k - 1].v[1].y;
+                    }
+                    if (plainCopy)
+                    {
+                        const auto from = [](float v, float by) { return int32_t(std::ceil((v + 0.5f) * by - 0.5f)); };
+                        const D3D12_RESOURCE_DESC to = t.tex->GetDesc(), have = fb->tex->GetDesc();
+                        const LONG x0 = std::max(rect.left, LONG(from(first0.x, float(s)))), y0 = std::max(rect.top, LONG(from(first0.y, float(sy)))), x1 = std::min(rect.right, LONG(from(last1.x, float(s)))), y1 = std::min(rect.bottom, LONG(from(last1.y, float(sy))));
+                        plainCopy = x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 && x1 <= LONG(std::min(to.Width, have.Width)) && y1 <= LONG(std::min(to.Height, have.Height)) &&
+                                    last1.x < float(1u << ((p0.tex0 >> 26) & 0xF)) && last1.y < float(1u << ((p0.tex0 >> 30) & 0xF)) && last1.x < float(fb->w) && last1.y < float(fb->h);
+                        copyBox = { UINT(x0), UINT(y0), 0, UINT(x1), UINT(y1), 1 };
+                    }
+                }
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
                 // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
@@ -6733,6 +6830,17 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             mask |= 1u << c;
                     if (alphaPass)
                         mask = 8;
+                    if (plainCopy && copyRuns != 2)
+                    {
+                        if (static int told = 0; told < 2)
+                            told++, Log("gs renderer: FBP %d copied into FBP %u, %ux%u", p0.fbTex, fbp, copyBox.right - copyBox.left, copyBox.bottom - copyBox.top);
+                        // (by a shader that does nothing else. CopyTextureRegion takes the GPU as long, and the drawing thread longer: the
+                        // Vulkan driver saves its state and sets it again round each)
+                        g_bound.Rect(list, vp, { LONG(copyBox.left), LONG(copyBox.top), LONG(copyBox.right), LONG(copyBox.bottom) });
+                        g_bound.Pso(list, g_r.psoCopy.Get());
+                        g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0);
+                        continue;
+                    }
                     // a flat rectangle over everything: a clear (below)
                     if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7)))
                     {
@@ -6979,6 +7087,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             told++, Log("gs renderer: Z buffer %u read as a texture into the Z buffer at %u", uint32_t(p0.fbTex), fbp);
                     }
                 }
+                if (plainCopy && copyRuns >= 2)
+                    CompareCopy(list, *fb, t, copyBox);
             }
             i = std::max(j, i + 1);
         }

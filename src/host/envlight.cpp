@@ -96,6 +96,7 @@ struct Picture
     float light = 1; // the night's brightness
 };
 std::mutex g_lock;
+const bool g_debug = getenv("GT4_ENV_DEBUG") != nullptr; // (asking for it is slow)
 std::atomic<bool> g_notDry{ false }; // (GT4_ENV_LIVE: Dry says no)
 std::map<uint32_t, std::shared_ptr<Picture>> g_pictures; // the last ones
 std::shared_ptr<Picture> g_now;                          // (the game's thread's)
@@ -337,7 +338,7 @@ bool envlight::Has(uint32_t picture)
 namespace
 {
 constexpr float kPlainLens = 1.75f; // the race's own views' focal length; (as in the shader)
-constexpr int kTilesX = 32, kTilesY = 18, kTile = 64; // (as in the shader)
+constexpr int kTilesX = 32, kTilesY = 18, kTile = 64; // (as in the shader: a count and up to 63 lights)
 struct Light
 {
     Vec pos;
@@ -1016,11 +1017,11 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
 void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* tiles)
 {
     constexpr uint32_t kLit = 0x10000, kSeen = 0x20000, kBox = 0x40000;
-    memset(tiles, 0, sizeof(uint32_t) * kTilesX * kTilesY * kTile);
+    for (int k = 0; k < kTilesX * kTilesY; k++) // (what is past a tile's count is never read)
+        tiles[k * kTile] = 0;
     struct Range
     {
         int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
-        bool Has(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
     };
     const auto cover = [&](const Vec& p, float r) { // the tiles a ball is in
         Range k;
@@ -1052,14 +1053,18 @@ void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* til
         else if (l.kind == 0 && l.cosOuter > 0)
             at = l.pos + l.dir * (l.reach * std::min(l.cosOuter, .7071f)), r = l.reach * (l.cosOuter < .7071f ? std::sqrt(1 - l.cosOuter * l.cosOuter) : .7071f);
         const Range lit = l.kind == 1 && l.cosOuter == kOnlySeen ? Range{} : cover(at, r), seen = l.kind < 3 && !(l.kind == 1 && l.cosOuter == kOnlyLit) ? cover(l.pos, 5) : Range{};
-        for (int y = std::min(lit.y1 >= lit.y0 ? lit.y0 : kTilesY, seen.y1 >= seen.y0 ? seen.y0 : kTilesY); y <= std::max(lit.y1, seen.y1); y++)
-            for (int x = std::min(lit.x1 >= lit.x0 ? lit.x0 : kTilesX, seen.x1 >= seen.x0 ? seen.x0 : kTilesX); x <= std::max(lit.x1, seen.x1); x++)
-                if (const uint32_t what = (lit.Has(x, y) ? kLit : 0) | (seen.Has(x, y) ? kSeen : 0))
-                {
-                    uint32_t* t = tiles + (y * kTilesX + x) * kTile;
-                    if (t[0] < uint32_t(kTile - 1))
-                        t[++t[0]] = uint32_t(i) | what | (l.kind > 2.5f ? kBox : 0);
-                }
+        const uint32_t own = uint32_t(i) | (l.kind > 2.5f ? kBox : 0);
+        for (int y = 0; y < kTilesY; y++)
+        {
+            const bool lights_ = y >= lit.y0 && y <= lit.y1 && lit.x1 >= lit.x0, sees = y >= seen.y0 && y <= seen.y1 && seen.x1 >= seen.x0;
+            if (!lights_ && !sees)
+                continue;
+            const int from = !lights_ ? seen.x0 : !sees ? lit.x0 : std::min(lit.x0, seen.x0), to = !lights_ ? seen.x1 : !sees ? lit.x1 : std::max(lit.x1, seen.x1);
+            uint32_t* t = tiles + (y * kTilesX + from) * kTile;
+            for (int x = from; x <= to; x++, t += kTile)
+                if (const uint32_t what = (lights_ && x >= lit.x0 && x <= lit.x1 ? kLit : 0) | (sees && x >= seen.x0 && x <= seen.x1 ? kSeen : 0); what && t[0] < uint32_t(kTile - 1))
+                    t[++t[0]] = own | what;
+        }
     }
 }
 
@@ -1204,7 +1209,7 @@ Piece FieldFor(ID3D12Device* device, const envlight::Target& t, const Picture& p
 bool Odd(const float cam[4], float depthK) { return !(std::fabs(cam[0]) > 1e-3f && std::fabs(cam[0]) < 1e4f && std::fabs(cam[2]) > 1e-3f && std::fabs(cam[2]) < 1e4f && std::fabs(cam[1]) < 1e4f && std::fabs(cam[3]) < 1e4f && std::isfinite(depthK)); }
 
 // What both passes are drawn with: the constants, the views, the part of the picture. False: no memory for it
-bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, const Piece& lights = {}, const Piece& tiles = {}, const Piece& field = {})
+bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, const Piece& lights = {}, const Piece& tiles = {}, UINT inTiles = 0, const Piece& field = {})
 {
     D3D12_GPU_VIRTUAL_ADDRESS constants;
     uint8_t* c = Take(device, t, sizeof made, constants);
@@ -1230,7 +1235,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         device->CreateShaderResourceView(n ? r : nullptr, &sd, cpu), cpu.ptr += g.srvStep;
     };
     static_assert(256 % sizeof(Light) == 0);
-    rows(lights.memory, lights.at, lights.memory ? made.lights : 0, sizeof(Light)), rows(tiles.memory, tiles.at, tiles.memory ? kTilesX * kTilesY * kTile : 0, 4);
+    rows(lights.memory, lights.at, lights.memory ? made.lights : 0, sizeof(Light)), rows(tiles.memory, tiles.at, tiles.memory ? inTiles : 0, 4);
     rows(g.corners.Get(), 0, g.corners ? g.cornerCount : 0, sizeof(Corner));
     for (const bool tops : { false, true })
     {
@@ -1415,26 +1420,36 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
     const Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
-    auto* tiles = reinterpret_cast<uint32_t*>(Take(device, t, sizeof(uint32_t) * kTilesX * kTilesY * kTile, tilesAt));
-    if (!l || !tiles)
+    if (!l)
         return false;
-    const Piece tileRows = PieceAt(t, tilesAt);
     Constants made;
     Fill(made, *p, t, cam, w, h);
     if (!AirFor(device, w, h))
         made.quality = 2; // (no room for it: pixel by pixel)
-    if (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0 && !p->cars.empty())
+    if (g_debug && g.next % 60 == 0 && !p->cars.empty())
         Log("envlight: car 0 at %.3f %.3f %.3f, up %.3f %.3f %.3f, eye %.3f %.3f %.3f, view up %.4f %.4f %.4f", p->cars[0].at.x, p->cars[0].at.y, p->cars[0].at.z, p->cars[0].up.x, p->cars[0].up.y, p->cars[0].up.z, p->eye.x, p->eye.y, p->eye.z, p->to[0][1], p->to[1][1], p->to[2][1]);
     made.lights = uint32_t(lights.size()), made.skyKept = g.skyOf == picture ? 1.0f : 0.0f;
     memcpy(l, lights.data(), lights.size() * sizeof(Light));
-    static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile); // (not worked out in the upload memory, which is slow to read)
+    // the tiles' lights one after the other, behind a word for each tile: where its own begin, and how many (TileOf in the shader). Only
+    // what is there goes to the upload memory, which is slow
+    static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile), packed;
     TilesOf(lights, cam, table.data());
-    for (size_t at = 0; at < table.size(); at += kTile) // (of most tiles only the count is written)
-        memcpy(tiles + at, &table[at], (1 + table[at]) * 4);
+    packed.resize(kTilesX * kTilesY);
+    for (size_t k = 0; k < size_t(kTilesX) * kTilesY; k++)
+    {
+        const uint32_t *own = &table[k * kTile], n = own[0];
+        packed[k] = uint32_t(packed.size()) << 8 | n;
+        packed.insert(packed.end(), own + 1, own + 1 + n);
+    }
+    uint8_t* tiles = Take(device, t, packed.size() * 4, tilesAt);
+    if (!tiles)
+        return false;
+    memcpy(tiles, packed.data(), packed.size() * 4);
+    const Piece tileRows = PieceAt(t, tilesAt);
     const Piece field = FieldFor(device, t, *p, made);
     Mark(1), Shadows(device, list, *p, made);
     made.bare = std::none_of(lights.begin(), lights.end(), [](const Light& a) { return a.kind < 3; }) && made.fieldSide <= 0 && (made.fog <= 0 || !made.roofX) ? 1.0f : 0.0f;
-    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, field))
+    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Mark(2);
@@ -1477,7 +1492,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     if (static int was = -1, turns = 0; was != int(Dry(made)) && turns < 20)
         was = Dry(made), turns++, Log("envlight: the shaders of %s weather", was ? "dry" : "wet");
     static int told = 0;
-    if (told < 3 || (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0))
+    if (told < 3 || (g_debug && g.next % 60 == 0))
         told++, Log("envlight: view %d%s: %ux%u, %02d:%02d, night %.2f, %zu cars, %zu lights, %u corners of the course; camera %.3f %.3f %.3f %.3f, depth %.5f %.7f", t.view, p->mirror ? " mirror" : "", w, h, int(p->shown.plan.now.minute) % 1440 / 60, int(p->shown.plan.now.minute) % 60, made.night,
             p->cars.size(), lights.size(), g.cornerCount, cam[0], cam[1], cam[2], cam[3], p->depthK, p->depthBase);
     return true;

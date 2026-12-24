@@ -443,6 +443,15 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   sky's depth marking kept in MSAA (a seed and a Z seed fewer a picture). 8x on capri (one screen, an early build): 259.
   Physics identical with 4x (hongkong, 1460 frames). MSAA off: all six tracks as before within 1%.
 
+24 December (Special Stage Route 5, 6 cars, 1920 x 1080, Radeon RX 7900 XT, a mark at every kind of run: `GT4_GPU_SECTIONS=2`):
+- `GT4_COPY_RUNS`: where the course gives each car reflections of its own, GT4 starts each with a copy of the course's (256 x 256,
+  four strips side by side, `Cs 0x80 >> 7`): 768 x 1209 samples by the whole GS shader, 31 us a car. Such a run (`plainCopy`:
+  every pixel from its own place, as it is, no test, the same grid) is drawn by `copyps`, two loads. The GPU's time of a picture
+  there 1.25 -> 1.05 ms. The same to the byte: `GT4_COPY_RUNS=2` compares what the GS shader drew with what it read, 3 what
+  `copyps` did (`TestCopiedRunsE2E`). With `CopyTextureRegion` instead the GPU gained as much, and the drawing thread lost it again.
+- Without the mod the drawing thread, the GS's and the VU1's need 1.15 to 1.3 ms of each picture's 1.3: a quicker GPU alone shows
+  no more pictures there.
+
 Testing notes:
 - The game draws one picture and the next half a line apart: two shots of a paused race can differ at every edge (~12%
   of pixels > 2). `GT4_SHOT_FINAL` takes up to 8 times now; compare the best pair of two in a row each second (scratch

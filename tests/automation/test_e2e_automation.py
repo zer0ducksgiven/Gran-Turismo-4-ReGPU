@@ -472,6 +472,28 @@ class TestParallelInstancesE2E(unittest.TestCase):
 
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestCopiedRunsE2E(unittest.TestCase):
+    """Special Stage Route 5 draws each car's reflections over a copy of the course's: that is copied, not drawn with the GS's shader."""
+
+    def last(self, what: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(direct_race={"course": "route5", "car": "ka_01", "grid_cars": 3, "skip_countdown": True}, extra_env=env)
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=3)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if what in str(line)] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_copied(self) -> None:
+        self.assertRegex(self.last("copied into FBP"), r"FBP \d+ copied into FBP \d+, \d+x\d+")
+
+    def test_the_copy_is_what_was_drawn(self) -> None:
+        for how, name in (("2", "drawn"), ("3", "copied")):
+            with self.subTest(name):
+                self.assertRegex(self.last("copied runs:", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes, 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
 class TestStuckGpuE2E(unittest.TestCase):
     """A GPU that never finishes a picture (it is made to wait, not hung) ends the game, whose log says where it was."""
 

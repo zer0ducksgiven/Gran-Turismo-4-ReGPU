@@ -74,7 +74,7 @@ SamplerComparisonState behind_ : register(s0);
 SamplerState nearest_ : register(s1), smooth_ : register(s2);
 Texture2D<float> shineMap : register(t18);
 static const uint2 TILES = uint2(32, 18);
-static const uint TILE = 64; // a count and up to 63 lights: their numbers, and what for
+static const uint TILE = 63; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
 static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
 static const float BACK = .34; // a rough thing throws a beam back at where it came from, however flat it falls on it: a road, a kerb and a wall along it alike
@@ -458,20 +458,26 @@ float Past(float3 P, float3 l, float away, uint box)
     const float through = min(min(out_.x, min(out_.y, out_.z)), away) - max(max(in_.x, max(in_.y, in_.z)), 0);
     return 1 - smoothstep(.12, .85, through);
 }
+// A tile's lights in `tile`: the first, how many. (The tiles' own words come first, what is in them after that: numbers, and what for)
+uint2 TileOf(uint2 at)
+{
+    const uint w = tile[min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)];
+    return uint2(w >> 8, min(w & 255, TILE));
+}
 // sum: the lamps' light; shine: what a wet road mirrors of them; glow: the lamps themselves in the damp air
 void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out float3 sum, out float3 shine, out float3 glow)
 {
     float3 spec = 0, masts = 0;
     sum = glow = 0;
-    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
-    const uint n = min(tile[t], TILE - 1);
+    const uint2 own = TileOf(at);
+    const uint t = own.x, n = own.y;
     uint boxes = 0; // (the cars' come first in a tile)
     const float haze = 1 + 7 * saturate(fog * 60) + 3 * saturate(rain + snow);
     // a bridge over this place keeps the light of the masts that are higher than it
     float under = castOn > 0 ? -1 : 0, roof = 0; // (-1: not looked for yet)
     [loop] for (uint k = 0; k < n; k++)
     {
-        const uint entry = tile[t + 1 + k];
+        const uint entry = tile[t + k];
         const uint which = entry & 0xFFFF; // (all of a lamp is read only where it counts)
         [branch] if (entry & BOX)
         {
@@ -522,7 +528,7 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                         if (under > 0 && dot(toWorld[1], float4(place, 1)) > roof)
                             a *= 1 - under;
                         [loop] for (uint c = 0; c < boxes; c++)
-                            a *= Past(P, l, away, tile[t + 1 + c] & 0xFFFF);
+                            a *= Past(P, l, away, tile[t + c] & 0xFFFF);
                     }
                 }
                 sum += s.colour * (a * shape * (s.kind > .5 ? smoothstep(-.02, .03, dot(N, l)) * (BACK + (1 - BACK) * nl) : .15 + .85 * nl));
@@ -667,11 +673,11 @@ float2 DropPS(DropOut i) : SV_Target
 // On a car itself, not on the road round it
 bool OfCar(float3 P, uint2 at)
 {
-    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
-    const uint n = min(tile[t], TILE - 1);
+    const uint2 own = TileOf(at);
+    const uint t = own.x, n = own.y;
     [loop] for (uint k = 0; k < n; k++)
     {
-        const uint box = tile[t + 1 + k] & 0xFFFF;
+        const uint box = tile[t + k] & 0xFFFF;
         if (light[box].kind < 2.5)
             return false;
         const float3 q = P - light[box].pos;
@@ -683,11 +689,11 @@ bool OfCar(float3 P, uint2 at)
 }
 bool OnCar(float3 P, uint2 at)
 {
-    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
-    const uint n = min(tile[t], TILE - 1);
+    const uint2 own = TileOf(at);
+    const uint t = own.x, n = own.y;
     [loop] for (uint k = 0; k < n; k++)
     {
-        const Light s = light[tile[t + 1 + k] & 0xFFFF];
+        const Light s = light[tile[t + k] & 0xFFFF];
         if (s.kind < 2.5) // (the boxes come first)
             return false;
         const float3 q = P - s.pos;
@@ -700,11 +706,11 @@ bool OnCar(float3 P, uint2 at)
 // A way through a car: what the road under it mirrors is its floor, which the picture doesn't show
 bool ThroughCar(float3 P, float3 R, uint2 at)
 {
-    const uint t = (min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * TILE;
-    const uint n = min(tile[t], TILE - 1);
+    const uint2 own = TileOf(at);
+    const uint t = own.x, n = own.y;
     [loop] for (uint k = 0; k < n; k++)
     {
-        const Light s = light[tile[t + 1 + k] & 0xFFFF];
+        const Light s = light[tile[t + k] & 0xFFFF];
         if (s.kind < 2.5)
             return false;
         const float3 side = cross(s.up, s.dir), q = P - s.pos;
