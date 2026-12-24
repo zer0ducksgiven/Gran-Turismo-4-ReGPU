@@ -33,7 +33,7 @@ def report(course="autumn", cars=6, seconds=120, sky=0, drivers=1, pace=0.0, lap
     env = {"GT4_AI_DRIVERS": str(drivers), "GT4_RYGAR_SEED": str(seed), "GT4_RYGAR_TIME": "3", **(env or {})}
     if sky:
         env["GT4_RYGAR_SKY"] = str(sky)
-    ini = ["rygar = true", *([f"grid_cars = {cars}"] if cars > 6 else []), *(() if sky else ("rygar_off = weather",)), *ini]
+    ini = ["rygar = true", *([f"grid_cars = {cars}"] if cars > 6 else []), "rygar_off = disqualification" + ("" if sky else ",weather"), *ini]
     spec = {"course": course, "car": car, "race": race, "opponents": opponents if isinstance(opponents, list) else [opponents or ""] * (cars - 1), "grid_cars": cars, "laps": laps, "skip_countdown": True, **more}
     if not opponents:
         spec["opponents"] = [SPORT[i % len(SPORT)] for i in range(cars - 1)]
@@ -49,10 +49,12 @@ def report(course="autumn", cars=6, seconds=120, sky=0, drivers=1, pace=0.0, lap
         off_road, samples, spun, turned, away, times, lap, worst = [0] * cars, 0, [0] * cars, [False] * cars, [0.0] * cars, [[] for _ in range(cars)], {}, 0.0
         stopped = [0] * cars
         until = time.time() + wall
-        last = -1
+        last, generation = -1, g.get_race_state()["race_generation"]
         while time.time() < until:
             st = g.get_race_state()
             f = st["ai"]["frame"]
+            if st["race_generation"] != generation:
+                raise RuntimeError(f"the race ended after {f} frames")
             if len(st["cars"]) < cars or len(st["ai"]["cars"]) < cars:
                 continue
             if f == last:

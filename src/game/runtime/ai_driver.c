@@ -83,6 +83,7 @@ static struct
     AiMind mind[AI_CARS];
     AiPlan plan[AI_CARS];
     float blame[AI_CARS]; /* of the contact just now */
+    int shoved[AI_CARS];  /* the frame another's fault last hit it */
     Contact contacts[CONTACTS];
     int contact_count;
 } g;
@@ -182,6 +183,7 @@ void gt4_ai_begin(void *conductor)
         g.push[i] = 0;
         g.brake[i] = 9;
         g.blame[i] = 1;
+        g.shoved[i] = -1000;
         g.seen[i].here = 0;
         ai_forget(g.mind + i, 0, .75f + (i * 37 % 11) * .05f);
     }
@@ -492,6 +494,10 @@ void gt4_ai_contact(char *a, char *b, float nx, float ny, float ax, float ay, fl
     blame = ai_blame(nx, ny, tx, ty, ax, ay, bx, by, ahead, (g.seen[i].front + g.seen[i].rear + g.seen[k].front + g.seen[k].rear) * .5f);
     g.blame[i] = blame;
     g.blame[k] = 1 - blame;
+    if (amount > .04f && blame < .35f)
+        g.shoved[i] = g.frame;
+    if (amount > .04f && blame > .65f)
+        g.shoved[k] = g.frame;
     /* the log: one line a scuffle */
     for (j = g.contact_count - 1; j >= 0 && j >= g.contact_count - 24; j--)
         if (g.frame - g.contacts[j % CONTACTS].frame < 45 && (g.contacts[j % CONTACTS].a == i && g.contacts[j % CONTACTS].b == k || g.contacts[j % CONTACTS].a == k && g.contacts[j % CONTACTS].b == i))
@@ -518,6 +524,10 @@ void gt4_ai_contact(char *a, char *b, float nx, float ny, float ax, float ay, fl
 int gt4_ai_blameless(const char *car)
 {
     return P(car, 4) == g.conductor && g.fault && g.line.count && index_of(car) < AI_CARS && g.blame[index_of(car)] <= .5f;
+}
+int gt4_ai_shoved(const char *car)
+{
+    return P(car, 4) == g.conductor && g.fault && g.line.count && index_of(car) < AI_CARS && g.frame - g.shoved[index_of(car)] < 120;
 }
 
 /* ---- Its replay, and the automation ---- */
