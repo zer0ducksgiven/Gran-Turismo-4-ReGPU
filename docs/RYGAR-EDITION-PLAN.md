@@ -503,7 +503,8 @@ on the road and the walls, and stay there at noon and at night.
 
 - The painted ones are taken away while there is weather (their corners get the colour of a clear road in the course's file as it lies
   in memory) and put back when there is none (`gt4_rygar_course_paint`). A skid mark is drawn like a shadow: a shadow is what
-  has something between itself and GT4's own sun.
+  has something between itself and GT4's own sun. Those of some bridges (Autumn Ring's) are no shapes but the road's own colours: from
+  their hard edge on, the dark part of the road gets the brightness of the road beside it.
 - Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures, into three maps round the
   camera; a map is made anew only when the camera or the sun has moved far enough. A fourth map looks straight down: how much sky a
   place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.

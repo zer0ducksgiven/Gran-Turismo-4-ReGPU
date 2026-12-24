@@ -986,7 +986,7 @@ static void Shadows(const std::string& folder)
 {
     using namespace hal::rygar;
     CHECK(MakeCasters({}).solid.empty());
-    for (const std::string name : { "highspeedring", "tsukuba", "seattle" })
+    for (const std::string name : { "highspeedring", "tsukuba", "seattle", "r_autumn" })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + name);
         const Casters c = MakeCasters(d);
@@ -1026,6 +1026,13 @@ static void Shadows(const std::string& folder)
         for (const Casters::Paint& p : c.paint)
             wrong += p.at + 4 > d.size() || memcmp(&d[p.at], p.was.data(), 4) || p.was == p.now;
         CHECK(wrong == 0);
+        // those in the road's own colours: it gets as bright as the road beside them (Autumn Ring's two bridges), and no tunnel's does
+        size_t road = 0, odd = 0;
+        for (const Casters::Paint& p : c.paint)
+            if (p.now[3] == p.was[3] && p.now[3] && p.was[1] < 46 && p.now[1] > p.was[1] * 2)
+                road++, odd += name == "r_autumn" && p.now[1] < 60;
+        CHECK(road * 10 >= c.paintedRoad * 9 && odd == 0);
+        CHECK(name == "r_autumn" ? c.paintedRoad > 800 : c.paintedRoad < 400 || printf("%s: %zu corners of its road\n", name.c_str(), c.paintedRoad) < 0);
         CHECK(c.shine[0] >= 0 && c.shine[0] < .5f && (c.shine[0] == 0 || c.shineMap.size() == size_t(c.shineW) * c.shineH));
         CHECK(name != "seattle" || c.paintedTextures > 0 || printf("seattle: %zu painted\n", c.paintedTextures) < 0);
         for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash

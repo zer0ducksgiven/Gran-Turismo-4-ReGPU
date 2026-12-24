@@ -50,7 +50,7 @@ struct Casters
     float shineX = 0, shineZ = 0, shineCell = 0;
     int shineW = 0, shineH = 0;
     std::vector<uint8_t> shineMap;
-    size_t paintedTextures = 0, trees = 0;
+    size_t paintedTextures = 0, paintedRoad = 0, trees = 0; // paintedRoad: corners of the road itself
 };
 
 namespace casters
@@ -408,6 +408,164 @@ inline Casters MakeCasters(std::span<const uint8_t> file)
                     now[a] = uint8_t(s.bright[a] / s.brights);
             if (now != was && done.emplace(k.at, uint8_t(1)).second)
                 c.paint.push_back({ base + k.at, was, now });
+        }
+        // --- shadows in the road's own colours ---
+        // Those of some bridges (Autumn Ring's) are cut into the road itself: the corners inside one are dark, and at its
+        // edge each place has two of the same picture, a dark one and a bright one. From such an edge the dark part is followed through
+        // its triangles, and gets as much brighter as the edge says. What is as dark and no bridge's shadow: a tunnel's road (nothing but
+        // roof round it), the ground under a hall (all of it under the roof), fields and asphalt of another colour (large, out of the
+        // shade of GT4's sun, or not that much darker)
+        struct Floor
+        {
+            Point p;
+            uint32_t at, picture, light, part = 0; // light: its colours together; part: of which shadow, from 1
+            float more[3]{};
+        };
+        std::vector<Floor> floor; // three a triangle
+        been.clear();
+        for (const Shape& s : shapes)
+            if (s.blended)
+                been.emplace(s.shape, uint8_t(1));
+        std::unordered_map<uint32_t, uint8_t> placed;
+        for (const Drawn& s : DrawnShapes(d))
+            if (s.placed || !s.solid)
+                placed.emplace(s.shape, uint8_t(1));
+        for (const Shape& s : shapes)
+            if (!placed.count(s.shape) && been.emplace(s.shape, uint8_t(1)).second)
+                ShapePackets(d, s.shape, [&](const Packet& p) {
+                    if (!p.colours || p.colourSize != 4)
+                        return;
+                    size_t from = 0;
+                    for (const size_t n : p.strips)
+                    {
+                        for (size_t i = from; i + 2 < std::min(from + n, p.v.size()); i++)
+                        {
+                            const Point &a = p.v[i], &b = p.v[i + 1], &e = p.v[i + 2];
+                            const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = e.x - a.x, vy = e.y - a.y, vz = e.z - a.z;
+                            const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                            if (!sane(a) || !sane(b) || !sane(e) || !(std::fabs(ny) > .7f * std::sqrt(nx * nx + ny * ny + nz * nz))) // (no wall: rock is as dark by itself)
+                                continue;
+                            for (size_t k = i; k < i + 3; k++)
+                            {
+                                const uint32_t at = uint32_t(p.colours + k * 4);
+                                floor.push_back({ p.v[k], at, s.set << 4 ^ p.texture, uint32_t(d[at]) + d[at + 1] + d[at + 2] });
+                            }
+                        }
+                        from += n;
+                    }
+                });
+        const auto place = [](const Floor& f) { // (of one picture: the grass beside a road is darker than it)
+            const auto part = [](float v) { return uint64_t(int64_t(std::floor(v * 10 + .5f))) & 0xFFFFF; };
+            return (part(f.p.x) << 40 | part(f.p.z) << 20 | part(f.p.y)) * 0x9E3779B97F4A7C15ull ^ f.picture * 0xC2B2AE3D27D4EB4Full;
+        };
+        std::unordered_map<uint64_t, std::vector<uint32_t>> there;
+        for (uint32_t i = 0; i < floor.size(); i++)
+            there[place(floor[i])].push_back(i);
+        struct Part
+        {
+            uint32_t all = 0, shaded = 0, deep = 0, roofed = 0;
+            float area = 0;
+            bool goes = false;
+        };
+        std::vector<Part> parts(1);
+        std::vector<uint32_t> todo;
+        for (const auto& [_, group] : there)
+        {
+            const Floor& bright = floor[*std::max_element(group.begin(), group.end(), [&](uint32_t a, uint32_t b) { return floor[a].light < floor[b].light; })];
+            for (const uint32_t i : group)
+                if (Floor& f = floor[i]; !f.part && f.light > 24 && f.light * 5 < bright.light * 2 && shaded(f.p))
+                {
+                    for (int a = 0; a < 3; a++)
+                        f.more[a] = float(d[bright.at + a]) / std::max<int>(d[f.at + a], 1);
+                    f.part = uint32_t(parts.size());
+                    todo.push_back(i);
+                    for (size_t next = todo.size() - 1; next < todo.size(); next++)
+                    {
+                        const Floor from = floor[todo[next]];
+                        const auto spread = [&](uint32_t k) {
+                            if (Floor& to = floor[k]; !to.part && to.light * 4 < from.light * 5)
+                                to.part = from.part, std::copy(from.more, from.more + 3, to.more), todo.push_back(k);
+                        };
+                        const uint32_t first = todo[next] / 3 * 3;
+                        for (uint32_t k = first; k < first + 3; k++)
+                            spread(k);
+                        for (const uint32_t k : there[place(from)])
+                            spread(k);
+                    }
+                    parts.emplace_back();
+                }
+        }
+        if (!todo.empty())
+        {
+            // the course from above: how high its highest is, two metres a place
+            float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+            for (const uint32_t i : todo)
+                u0 = std::min(u0, floor[i].p.x - 16), u1 = std::max(u1, floor[i].p.x + 16), v0 = std::min(v0, floor[i].p.z - 16), v1 = std::max(v1, floor[i].p.z + 16);
+            const float cell = std::max({ 2.f, (u1 - u0) / 2000, (v1 - v0) / 2000 });
+            const int w = int((u1 - u0) / cell) + 1, h = int((v1 - v0) / cell) + 1;
+            std::vector<float> top(size_t(w) * h, -1e9f);
+            for (const Triangle& t : solid)
+            {
+                const Point &a = t.p[0], &b = t.p[1], &e = t.p[2];
+                const float turn = (b.z - e.z) * (a.x - e.x) + (e.x - b.x) * (a.z - e.z);
+                if (std::fabs(turn) < 1e-4f)
+                    continue;
+                const int x0 = std::max(int(std::ceil((std::min({ a.x, b.x, e.x }) - u0) / cell - .5f)), 0), x1 = std::min(int(std::floor((std::max({ a.x, b.x, e.x }) - u0) / cell - .5f)), w - 1);
+                const int z0 = std::max(int(std::ceil((std::min({ a.z, b.z, e.z }) - v0) / cell - .5f)), 0), z1 = std::min(int(std::floor((std::max({ a.z, b.z, e.z }) - v0) / cell - .5f)), h - 1);
+                for (int z = z0; z <= z1; z++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        const float gx = u0 + (x + .5f) * cell - e.x, gz = v0 + (z + .5f) * cell - e.z, u = ((b.z - e.z) * gx + (e.x - b.x) * gz) / turn, v = ((e.z - a.z) * gx + (a.x - e.x) * gz) / turn;
+                        if (u >= 0 && v >= 0 && u + v <= 1)
+                            top[size_t(z) * w + x] = std::max(top[size_t(z) * w + x], u * a.y + v * b.y + (1 - u - v) * e.y);
+                    }
+            }
+            const auto roof = [&](const Point& p) { // 1: one is over it; 2: and all round it
+                int roofs = 0;
+                for (int k = 0; k < 9; k++) // (the ninth is right over it)
+                {
+                    const float a = k * .7854f, r = k < 8 ? 13.f : 0.f;
+                    const int x = int((p.x + r * std::cos(a) - u0) / cell), z = int((p.z + r * std::sin(a) - v0) / cell);
+                    const bool over = x >= 0 && z >= 0 && x < w && z < h && top[size_t(z) * w + x] > p.y + 2.5f;
+                    roofs += over;
+                    if (k == 8)
+                        return over ? roofs == 9 ? 2 : 1 : 0;
+                }
+                return 0;
+            };
+            for (const uint32_t i : todo)
+            {
+                Part& part = parts[floor[i].part];
+                const Point &a = floor[i / 3 * 3].p, &b = floor[i / 3 * 3 + 1].p, &e = floor[i / 3 * 3 + 2].p;
+                const int over = roof({ (a.x + b.x + e.x) / 3, a.y, (a.z + b.z + e.z) / 3 });
+                part.all++, part.shaded += shaded(floor[i].p), part.deep += over == 2, part.roofed += over > 0;
+                part.area += std::fabs((b.x - a.x) * (e.z - a.z) - (b.z - a.z) * (e.x - a.x)) / 6;
+            }
+            // (one shadow is several parts, a picture each: one that touches another that goes needs no roof of its own)
+            const auto spot = [](const Point& p) { return std::array<int, 3>{ int(std::floor(p.x * 2)), int(std::floor(p.y * 2)), int(std::floor(p.z * 2)) }; };
+            std::map<std::array<int, 3>, uint8_t> gone;
+            for (bool more = true, first = true; more; first = false)
+            {
+                std::vector<uint8_t> next(parts.size());
+                for (const uint32_t i : todo)
+                    if (const Part& part = parts[floor[i].part]; !part.goes && part.shaded * 20 >= part.all * 19 && part.deep * 10 <= part.all && part.area < 1500)
+                        next[floor[i].part] |= first ? part.roofed * 10 >= part.all && part.roofed * 10 <= part.all * 9 : gone.count(spot(floor[i].p)) > 0;
+                more = false;
+                for (const uint32_t i : todo)
+                    if (next[floor[i].part])
+                        parts[floor[i].part].goes = more = true, gone.emplace(spot(floor[i].p), uint8_t(1));
+            }
+            for (const uint32_t i : todo)
+            {
+                const Floor& f = floor[i];
+                if (!parts[f.part].goes || !done.emplace(f.at, uint8_t(1)).second)
+                    continue;
+                std::array<uint8_t, 4> was{ d[f.at], d[f.at + 1], d[f.at + 2], d[f.at + 3] }, now = was;
+                for (int a = 0; a < 3; a++)
+                    now[a] = uint8_t(std::min(was[a] * f.more[a] + .5f, 255.f));
+                if (now != was)
+                    c.paint.push_back({ base + f.at, was, now }), c.paintedRoad++;
+            }
         }
     }
 
