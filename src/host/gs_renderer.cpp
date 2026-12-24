@@ -68,7 +68,7 @@ constexpr UINT kRtvs = 1024, kDsvs = 256; // render target and Z buffer views (t
 constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame buffer target
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 5; // (pictures recorded and on the GPU at once: three were one triple screen set)
-constexpr UINT kSrvs = 4096; // normal descriptor budget for targets and cached textures
+constexpr UINT kSrvs = 8192; // normal descriptor budget for targets and cached textures
 constexpr UINT kSrvCapacity = kSrvs * 2; // burst space for frames whose views cannot retire yet
 constexpr UINT kConsts = 52; // the shader's cbuffer C, in 32-bit values
 constexpr UINT kUpRtvs = 16;  // UpscaledFor's render target views
@@ -3593,7 +3593,7 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
     {
         if (r.buf)
             g_r.uploads[g_r.frame].push_back(r.buf); // (copies recorded from it still run)
-        r.size = std::max<UINT64>(std::max<UINT64>(r.size * 2, 8u << 20), bytes);
+        r.size = std::max<UINT64>(std::max<UINT64>(r.size * 2, 32u << 20), bytes); // (grown in the middle of a picture, it cost that picture 2.4 ms)
         r.buf = Buffer(r.size, D3D12_HEAP_TYPE_UPLOAD);
         r.buf->Map(0, nullptr, reinterpret_cast<void**>(&r.map));
         off = 0;
@@ -3896,34 +3896,49 @@ void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / k
 // across the worker threads (device calls are free-threaded) and their pixels copied into the ring
 // there, then the copies recorded here. A frame bringing in 50-75 textures took 20-35 ms, made one
 // by one where each was first drawn.
-// The textures kept are held to 192 MB (down to 128 MB, the longest unused first; none a frame
-// in flight can still read). They went only when the 4096 descriptors ran out: the intro movie's
-// 1 MB frames (one a frame) piled up to gigabytes of video memory.
+// The textures kept are held to a sixteenth of the video memory, 192 to 384 MB (a race of 32 cars wants more than 192: at a
+// cut it made 500 anew in one picture), and to three quarters of the descriptors. Over that the longest unused go, a third
+// of them, 64 a picture (900 at once were a late picture); none a frame in flight can still read. They went only when the
+// 4096 descriptors ran out: the intro movie's 1 MB frames (one a frame) piled up to gigabytes of video memory.
 void TrimTextures()
 {
     // (upscaled UI textures are 9-16 times the size: more room with them on)
     static const uint64_t mb = getenv("GT4_TEX_MB") ? uint64_t(atoi(getenv("GT4_TEX_MB"))) : 0; // (tests: the most kept, MB)
-    const uint64_t kMax = mb ? mb << 20 : (UiUpscale() > 1 ? 576ull : 192ull) << 20, kKeep = mb ? (mb << 20) / 3 * 2 : (UiUpscale() > 1 ? 384ull : 128ull) << 20;
-    if (g_texBytes <= kMax)
-        return;
+    static const uint64_t room = std::clamp<uint64_t>(uint64_t(PresenterVideoMemoryBudget()) / 16, 192ull << 20, 384ull << 20);
+    const uint64_t kMax = mb ? mb << 20 : UiUpscale() > 1 ? 576ull << 20 : room, kKeep = kMax / 3 * 2;
+    constexpr size_t kMost = kSrvs * 3 / 4, kLeft = kSrvs / 2;
     static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
-    order.clear();
-    for (const auto& [key, t] : g_r.textures)
-        if (renderer::CanRetire(t.srv, t.lastUse, g_r.number, kFrames))
-            order.push_back({ t.lastUse, key });
-    std::sort(order.begin(), order.end());
+    static size_t next = 0;
+    if (next >= order.size())
+    {
+        if (g_texBytes <= kMax && g_r.textures.size() <= kMost)
+            return;
+        order.clear(), next = 0;
+        for (const auto& [key, t] : g_r.textures)
+            if (renderer::CanRetire(t.srv, t.lastUse, g_r.number, kFrames))
+                order.push_back({ t.lastUse, key });
+        std::sort(order.begin(), order.end());
+    }
+    const bool now = g_texBytes > kMax + kMax / 4; // (they come faster than they go)
     std::vector<ComPtr<ID3D12Resource>> dead;
     const uint64_t before = g_texBytes;
-    for (const auto& [use, key] : order)
+    for (; next < order.size() && (now || dead.size() < 64); next++)
     {
-        if (g_texBytes <= kKeep)
+        if (g_texBytes <= kKeep && g_r.textures.size() <= kLeft)
+        {
+            next = order.size();
             break;
-        const auto it = g_r.textures.find(key);
+        }
+        const auto it = g_r.textures.find(order[next].second);
+        if (it == g_r.textures.end() || it->second.lastUse != order[next].first)
+            continue; // (gone, or drawn with since)
         g_r.freeSrv.push_back(it->second.srv);
         dead.push_back(std::move(it->second.tex));
         g_texBytes -= it->second.bytes;
         g_r.textures.erase(it);
     }
+    if (dead.empty())
+        return;
     g_hitch.released += unsigned(dead.size());
     static int told = 0;
     if (told < 20)
