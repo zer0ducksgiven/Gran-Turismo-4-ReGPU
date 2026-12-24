@@ -515,6 +515,8 @@ on the road and the walls, and stay there at noon and at night.
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
 blue sky by day (`TestDayOverANightCourse`). Clouds are heaps with frayed edges, lit from where the sun is (`Clouds`).
+Three races in ten have none, but while it rains or snows and before it does (`rygar_weather_clear`, since weather version 3; the odds of rain,
+snow and fog are the same), and neither has Arcade's Clear.
 
 **Each lamp's glow is its own.** GT4 tests whether a lamp can be seen with a patch that is read back some pictures late, when the lamps may
 have other numbers. Through a replay's long lens the headlights of a car hidden by the one before it took that one's light, and shone

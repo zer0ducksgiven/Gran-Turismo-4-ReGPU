@@ -316,6 +316,37 @@ static void Weathers()
             if (time == RW_TIME_NOON && sky != RW_SKY_FOG && sky)
                 CHECK(!a.lamps && rygar_weather_night(a.now.minute) == 0);
         }
+    // Clear means no cloud since way 3; a replay from before keeps the few it had
+    for (const int way : { 2, 3 })
+    {
+        rygar_weather_plan(&a, "sample_entry_6", RW_EXTREME, 99, 2005, 5, 5, 1320000, 1);
+        a.way = way;
+        rygar_weather_choose(&a, RW_TIME_NOON, RW_SKY_CLEAR);
+        CHECK((a.now.clouds == 0) == (way == 3));
+    }
+    // Three dry races in ten have no cloud at all, and nothing but the clouds is changed by it; none goes where something falls or is about to
+    for (int kind = RW_BEGINNER; kind <= RW_LIGHT_IA; kind++)
+    {
+        uint32_t s = 78;
+        int dry = 0, clear = 0;
+        for (int k = 0; k < 20000; k++)
+        {
+            rygar_weather_plan(&a, "pr_x_0001", kind, rw_word(&s), 2005, 5, 10, 1200000, 1);
+            b = a;
+            rygar_weather_clear(&a);
+            const auto falls = [&](int i) { return i < a.count && a.rows[i].rain + a.rows[i].snow > 0; };
+            bool fell = false, cloud = false;
+            for (int i = 0; i < a.count; i++)
+            {
+                fell |= falls(i), cloud |= a.rows[i].clouds > 0;
+                CHECK(a.rows[i].clouds == b.rows[i].clouds || (a.rows[i].clouds == 0 && !falls(i) && !falls(i + 1)));
+                b.rows[i].clouds = a.rows[i].clouds;
+            }
+            CHECK(!memcmp(a.rows, b.rows, sizeof a.rows) && a.lamps == b.lamps);
+            dry += !fell, clear += !fell && !cloud;
+        }
+        CHECK(dry < 1000 || std::abs(double(clear) / dry - RW_CLEAR) < .05 || printf("kind %d: %d of %d\n", kind, clear, dry) < 0);
+    }
     // The sun: seen by day, gone from dusk to dawn and behind weather, and never at once
     const auto sun = [](float minute, float clouds, float fog, float rain, float snow) {
         RygarWeatherRow r = {};

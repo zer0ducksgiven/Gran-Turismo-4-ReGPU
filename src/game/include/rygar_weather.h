@@ -9,7 +9,7 @@
 #ifndef GT4_RYGAR_WEATHER_H
 #define GT4_RYGAR_WEATHER_H
 
-#define RYGAR_WEATHER_VERSION 2 /* 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
+#define RYGAR_WEATHER_VERSION 3 /* 3: some skies without a cloud (rygar_weather_clear); 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
 #define RW_MAX_ROWS 24
 /* RW_LIGHT: Professional and regional cups without a licence or with B. A raises the odds of rain and snow, IB changes during the
  * race, IA has a little more of both and more weather in a part of the lap only. */
@@ -371,6 +371,21 @@ static inline void rygar_weather_plan(RygarWeatherPlan *p, const char *label, in
     rygar_weather_at(p, 0);
 }
 
+/* Since way 3: three races in ten have no cloud in the sky, but while something falls and before it does. The plan above leaves one in
+ * nearly every sky. A draw of its own, so hour, rain, snow, fog and wind stay the seed's. (Not for the first Sunday Cup's races.) */
+#define RW_CLEAR .30f
+static inline void rygar_weather_clear(RygarWeatherPlan *p)
+{
+    unsigned s = p->seed * 0x9E3779B1u; /* (multiplied: a seed with bits flipped would draw much like the plan's first word) */
+    int i;
+    if (p->count < 1 || rw_random(&s) >= RW_CLEAR)
+        return;
+    for (i = 0; i < p->count; ++i)
+        if (!(p->rows[i].rain + p->rows[i].snow > 0) && !(i + 1 < p->count && p->rows[i + 1].rain + p->rows[i + 1].snow > 0))
+            p->rows[i].clouds = 0;
+    rygar_weather_at(p, 0);
+}
+
 /* Arcade's own choices (0: as the seed has it). A chosen hour stands still. */
 enum { RW_TIME_RANDOM, RW_TIME_DAWN, RW_TIME_MORNING, RW_TIME_NOON, RW_TIME_DUSK, RW_TIME_NIGHT, RW_TIMES };
 enum { RW_SKY_RANDOM, RW_SKY_CLEAR, RW_SKY_CLOUDS, RW_SKY_RAIN, RW_SKY_STORM, RW_SKY_SNOW, RW_SKY_FOG, RW_SKIES };
@@ -390,7 +405,7 @@ static inline void rygar_weather_choose(RygarWeatherPlan *p, int time, int sky)
         if (sky > 0)
         {
             const unsigned char *k = skies[sky];
-            r->clouds = k[0] * .01f;
+            r->clouds = sky == RW_SKY_CLEAR && p->way >= 3 ? 0 : k[0] * .01f;
             r->fog = k[1] * .01f;
             r->rain = k[2] * .01f;
             r->snow = k[3] * .01f;

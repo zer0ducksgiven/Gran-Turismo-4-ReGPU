@@ -54,6 +54,8 @@ static void plan_of(const RygarWeatherSeed *s)
     static const char *const sunday[] = { "", "am_sunday_0001", "am_sunday_0002", "am_sunday_0003" };
     rygar_weather_plan(&w.plan, sunday[s->sunday & 3], s->category, s->seed, s->year, s->month, s->day, s->duration_ms, s->odds * .1f);
     w.plan.way = s->way;
+    if (s->way >= 3 && !(s->sunday & 3))
+        rygar_weather_clear(&w.plan);
     rygar_weather_choose(&w.plan, s->time, s->sky);
 }
 static void look(unsigned ms) /* the plan at a moment, and the grip then */

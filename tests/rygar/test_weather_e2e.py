@@ -640,7 +640,7 @@ class TestDryShadersHigh(TestDryShaders):
 
 
 class TestDayOverANightCourse(Race):
-    """Route 5 is painted as a night: by day it has a blue sky with clouds, not a white one."""
+    """Route 5 is painted as a night: by day it has a blue sky, not a white one."""
     settings, env, cars = {"course": "route5"}, sky(NOON, CLEAR), 1
 
     def test_the_sky_is_blue(self):
