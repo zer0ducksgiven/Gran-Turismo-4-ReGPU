@@ -35,6 +35,7 @@ extern "C" s32 func_00107878(s32);
 extern "C" int gt4_hfr_render_behind(void);
 extern "C" int gt4_hfr_render_wait(int k, int n); /* src/hal/gs.cpp */
 extern "C" int gt4_hfr_limit(int which);
+extern "C" void gt4_race_step_mark(void); /* src/hal/gs.cpp */
 extern "C" void func_004A0690(void);
 extern "C" void func_004A06F0(void);
 extern "C" void func_00576788(void *);
@@ -268,6 +269,8 @@ extern "C" void func_001016E8(void) {
             gt4port_view = -1;
             gt4port_hfr_t = 0.0f;
             const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
+            /* (every race, one drawn once a step too: the renderer's in-between pictures are for the menus) */
+            if (gt4port_hfr_race) gt4_race_step_mark();
             func_00107840();
             func_004A06F0();
             func_00101430();

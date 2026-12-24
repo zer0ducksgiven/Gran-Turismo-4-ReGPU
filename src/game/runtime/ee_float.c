@@ -163,6 +163,8 @@ static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, u32 q24, s32 e_b
     }
 #ifndef GT4_EE_SCRATCH
     if (gt4_div_cache == 2) gt4_div_counts[0]++;
+#else
+    (void)q24;
 #endif
     const u32 top = q >> 24;
     const s32 e = e_base + (s32)top;
