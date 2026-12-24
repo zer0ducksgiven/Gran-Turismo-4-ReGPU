@@ -1,5 +1,6 @@
 // The computer drivers' own thinking (src/game/include/ai_driver.h) without the game: its arithmetic, and fields of cars racing on a made-up
 // track, as points that go where they steer with a little delay. tests/ai/run_unit.sh
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -157,7 +158,7 @@ struct Race
                 puts("");
             }
             else if (watch >= 0 && watch < int(cars.size()) && frames % 15 == 0)
-                for (const int i : { watch, atoi(getenv("WITH") ? getenv("WITH") : "0") })
+                for (const int i : { watch, std::min(atoi(getenv("WITH") ? getenv("WITH") : "0"), int(cars.size()) - 1) })
                     printf("%s%.1f car %d s %.0f d %.2f v %.1f offset %.2f want %.2f cap %.1f held %.1f rival %d prey %d", i == watch ? "" : "   | ", frames * dt, i, cars[i].s, cars[i].d, cars[i].v, cars[i].mind.offset, cars[i].mind.want,
                         cars[i].plan.speed, cars[i].mind.held, cars[i].mind.rival, cars[i].mind.prey), printf(i == watch ? "" : "\n");
             for (Car& c : cars)
@@ -352,12 +353,38 @@ static void Fields(int only)
             r.Add(200 - i * 14.0f, 0, 55);
         r.Start(25);
         r.Run(150, kind == 0 ? nullptr : kind == 1 ? [](const Car&, float at) { return 2.5f * std::sin(at * .5f); } : [](const Car&, float at) { return int(at / 6) & 1 ? 2.0f : -2.0f; });
-        CHECK(r.touches <= (kind == 1 ? 30 : 0) /* (that one drives over whoever is beside it) */, "a slow player (%d): %d frames touching, %s", kind, r.touches, r.told.c_str());
+        CHECK(r.touches <= (kind ? 30 : 0) /* (those two drive over whoever is beside them) */, "a slow player (%d): %d frames touching, %s", kind, r.touches, r.told.c_str());
         int past = 0;
         for (size_t i = 1; i < r.cars.size(); i++)
             past += r.cars[i].went > r.cars[0].went;
         CHECK(past >= 4, "a slow player (%d): passed by %d of 5", kind, past);
     }
+    // a wide road whose one side ends within 40 m, as in a town: whoever is there comes over in time, one, two or three abreast (the
+    // third is the player, who holds their way)
+    if (!only || only == 9)
+        for (const bool right : { false, true })
+            for (int count = 1; count <= 3; count++)
+                for (const float ahead : { -3.0f, -1.0f, 0.0f, 1.0f, 3.0f })
+                {
+                    if (count == 3 && ahead < -1)
+                        continue; // (wedged in behind the player's nose: nobody's to solve)
+                    Track t(900, 120, 24);
+                    const float side = right ? 1.0f : -1.0f;
+                    for (int i = 0; i < t.line.count; i++)
+                        if (const float s = i * t.line.step; s < 700)
+                            (right ? t.at[size_t(i)].plus : t.at[size_t(i)].minus) = s < 300 ? 12 : std::max(12 - (s - 300) * .28f, 1.8f), (right ? t.at[size_t(i)].minus : t.at[size_t(i)].plus) = 12;
+                    Race r(t);
+                    r.Add(150 + ahead, side * 5.5f, 40);
+                    if (count > 1)
+                        r.Add(150, side * 2.8f, 40);
+                    if (count > 2)
+                        r.Add(150, 0, 34, true);
+                    r.Start(30);
+                    r.Run(12);
+                    if (only)
+                        printf("%d abreast, the outer %.0f m ahead on the %s: %d frames beside the road, %d touching %s\n", count, ahead, right ? "right" : "left", r.off, r.touches, r.told.c_str());
+                    CHECK(r.off < (count == 3 ? 65 : 1) /* (no room for three: along the edge for a moment) */ && !r.touches, "%d abreast, the outer %.0f m ahead, and the %s of the road ends: %d frames beside it, %d touching, %s", count, ahead, right ? "right" : "left", r.off, r.touches, r.told.c_str());
+                }
     // a car that stands on the line, half round a bend's exit
     if (!only || only == 4)
     {

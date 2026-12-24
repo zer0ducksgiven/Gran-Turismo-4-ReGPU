@@ -267,14 +267,15 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     const float v = ai_max(c->vs, 0), look = ai_clamp(v * 2.2f, 24, 110);
     int near[NEAR], n = 0, i, k, tries = 0;
     float gap[NEAR], back[NEAR]; /* bumper to bumper: how far ahead of it that one is, and how far behind it */
-    float lo, hi, road_lo, road_hi, cars_lo = -30, cars_hi = 30, tried[NEAR * 2 + 6], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend;
-    int side = 0, limited = 0;
+    float lo, hi, road_lo, road_hi, edge_lo, edge_hi, cars_lo = -30, cars_hi = 30, slow = AI_FAST, tried[NEAR * 2 + 6], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend;
+    int side = 0, limited = 0, passing = 0;
     const float swing = ai_clamp(ai_min(.35f * v, 1.2f + .06f * v), .1f, 3.4f) * ai_root(grip); /* how fast it can move over */
     const float slip = .45f * (1 - ai_min(grip, 1)); /* cars slide on such ground: more room */
     p->speed = AI_FAST;
     p->easy = 1;
     p->squeezed = 0;
-    ai_room(l, c->s, c->half, look, v * .7f, &road_lo, &road_hi);
+    ai_room(l, c->s, c->half, ai_max(look, 90), v * .7f, &road_lo, &road_hi); /* (from far out it takes long to come back) */
+    ai_room(l, c->s, c->half, v, v * .4f, &edge_lo, &edge_hi); /* the road's edge right here */
     for (i = 0; i < count; i++)
     {
         float to;
@@ -334,12 +335,16 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             cars_hi = ai_min(cars_hi, bound);
         else
             cars_lo = ai_max(cars_lo, bound);
+        passing |= o->human || o->vs < v * .8f - 2;
+        if (o->vs >= v * .8f - 2 && beside && ai_gap(c->s, o->s, l->length) + o->front > 0)
+            slow = ai_min(slow, o->vs);
         /* no room for both: the one that is behind, by its nose, gives way */
         if (beside && (right ? bound < road_lo - .25f : bound > road_hi + .25f))
         {
             const float nose = ai_gap(c->s + c->front, o->s + o->front, l->length);
+            const int now = right ? bound < edge_lo : bound > edge_hi; /* it is at the narrow place */
             p->squeezed = 1;
-            if (nose > (o->human ? .3f : ai_abs(away) < halves + .25f ? 0 : c->front))
+            if (nose > (o->human ? .3f : ai_abs(away) < halves + .25f || now ? 0 : c->front))
                 p->speed = ai_min(p->speed, ai_max(o->vs - 2, 3));
         }
     }
@@ -347,9 +352,13 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     hi = ai_min(road_hi, cars_hi);
     if (lo > hi)
     {
-        /* no nearer to the others than to the road's own edge right here: what narrows further on can wait until one has given way */
-        float edge_lo, edge_hi;
-        ai_room(l, c->s, c->half, v * .5f, 0, &edge_lo, &edge_hi);
+        /* between two with no room for three: the one in the middle gives way */
+        if (cars_lo > cars_hi + .5f && slow < AI_FAST)
+            p->speed = ai_min(p->speed, ai_max(slow - 2, 3));
+        /* no nearer to the others than to the road's own edge: what narrows further on can wait until one has given way,
+         * or until it is past one that won't: the player, or one that is much slower */
+        if (passing)
+            ai_room(l, c->s, c->half, v * .5f, 0, &edge_lo, &edge_hi);
         lo = hi = ai_clamp(cars_lo > cars_hi ? (cars_lo + cars_hi) * .5f : road_lo > cars_hi ? cars_hi : cars_lo, edge_lo, edge_hi);
         p->squeezed = 1;
     }
@@ -462,7 +471,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
 
     /* it moves over, no faster than the ground allows */
     {
-        const float most = swing, pull = 3.2f * grip, to = ai_clamp((m->want - m->offset) * 1.4f, -most, most);
+        const float most = swing, pull = 3.2f * grip, keen = !passing && (m->offset < road_lo - .6f || m->offset > road_hi + .6f) ? 2 : 1.4f /* (the road ends there) */, to = ai_clamp((m->want - m->offset) * keen, -most, most);
         m->rate += ai_clamp(to - m->rate, -pull * dt, pull * dt);
         m->offset += m->rate * dt;
         if (ai_abs(c->d - m->offset) > 2.5f) /* it was pushed off its way */
