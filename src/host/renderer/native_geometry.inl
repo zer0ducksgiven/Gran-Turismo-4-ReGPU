@@ -156,15 +156,15 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     static_assert(26 * 4 * sizeof(float) <= kShapeBytes);
     // Copy rows 0..22 straight into upload memory once (avoiding a 416-byte stack bounce copy).
     memcpy(out, s.k, sizeof s.k);
-    float* k6 = out + 6 * 4;
+    // (written only, never read back: slow memory)
     for (int j = 0; j < 4; j++)
-        k6[j] = native::SanitizeVuLimit(s.k[6][j]);
+        out[6 * 4 + j] = native::SanitizeVuLimit(s.k[6][j]);
     out[23 * 4 + 0] = s.k[4][0], out[23 * 4 + 1] = s.k[4][1], out[23 * 4 + 2] = s.k[4][2], out[23 * 4 + 3] = 1.0f / r.zmax;
     out[24 * 4 + 0] = s.k[5][0], out[24 * 4 + 1] = s.k[5][1], out[24 * 4 + 2] = s.k[5][2], out[24 * 4 + 3] = r.zNear;
     out[25 * 4 + 0] = 0.5f - ox, out[25 * 4 + 1] = 0.5f - oy + dy;
     out[25 * 4 + 2] = 2.0f / float(kTargetW), out[25 * 4 + 3] = -2.0f / float(kTargetH);
     const float tw = float(1u << ((p.tex0 >> 26) & 0xF)), th = float(1u << ((p.tex0 >> 30) & 0xF));
-    out[4 * 4 + 0] = s.k[4][3], out[4 * 4 + 1] = s.k[5][3], out[4 * 4 + 2] = k6[3], out[4 * 4 + 3] = s.mix;
+    out[4 * 4 + 0] = s.k[4][3], out[4 * 4 + 1] = s.k[5][3], out[4 * 4 + 2] = native::SanitizeVuLimit(s.k[6][3]), out[4 * 4 + 3] = s.mix;
     out[5 * 4 + 0] = r.fbW > 0 ? tw / r.fbW : 1.0f, out[5 * 4 + 1] = r.fbW > 0 ? th / r.fbH : 1.0f;
     memcpy(out + 5 * 4 + 2, &s.mesh, 4);
     const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25;
