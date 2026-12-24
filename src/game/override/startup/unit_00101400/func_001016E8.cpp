@@ -101,6 +101,7 @@ extern "C" float gt4_race_free_t(void);
 extern "C" int gt4_race_free_wait(unsigned vs);
 extern "C" void gt4_race_free_shown(int first);
 extern "C" int gt4_race_step_wait(int steps); /* before a race step: the steps drawn before have to get through the GPU */
+extern "C" int gt4_auto_race_paused(void);   /* src/host/automation.cpp */
 extern "C" void gt4_race_step_drawn(void);   /* a step drawn with neither of the loops below */
 extern "C" int gt4_views(void);                      /* src/hal/triple.cpp: 3 triple screen, 2 VR stereo, 0 */
 extern "C" void gt4_triple_shown(int view, int first); /* src/hal/gs.cpp */
@@ -164,6 +165,7 @@ static int skip_wait(void) {
    behind. Five while the loop waits for the GPU (gt4_race_step_wait): a step nobody draws costs that nothing, and
    the race keeps its speed down to 10 pictures a second. */
 static void catch_up(int missed, int waited) {
+    if (gt4_auto_race_paused()) return; /* (a race stepped by a tool stands still in between: that is no time missed) */
     for (int k = 0; k < missed && k < (waited ? 5 : 2); k++)
         func_00100E40((s32)D_00617CB8);
 }
