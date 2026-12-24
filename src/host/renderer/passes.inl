@@ -601,3 +601,174 @@ void BatchTiles(hal::GsFrame& f)
         i += tiles * n - 1;
     }
 }
+
+// Which lamps show: GT4 tests each by itself, eight sprites in a row (LampTest). Every one of them turned the scene from drawn to read and
+// back, and waited for the GPU to be through three times: eighteen lamps on Special Stage Route 5 were a quarter of the GPU's time and
+// a fifth of the drawing thread's. All the lamps' first steps together, then all the second ones... is the same where no lamp's
+// patch of the scene touches another's; those that do keep their order (Level). The small picture GT4 works each out in is one,
+// used over and over: here each lamp gets a column of its own in a target at an address GT4 draws nothing to (kLampPage). The last
+// lamp is tested as ever, so that GT4's own picture holds what it would.
+// GT4_LAMP_TESTS=0: each by itself, 2: in turn each second, 3: both, and the lamps' results compared (CompareCopy)
+constexpr uint32_t kLampPage = 511 * 32, kLampCheckPage = 510 * 32;
+struct LampTest
+{
+    uint32_t scene = 0, work = 0, out = 0; // the targets
+    float box[4]{};                         // its patch of the scene
+};
+// v[i] to v[i + 7]: the scene's alpha cleared around a lamp, 0xFF where the lamp's depth passes, that patch taken into the small
+// picture, made smaller there in four steps (the shader reads what was there before the first), and its first pixel kept
+bool LampTestAt(const std::vector<hal::GsPrim>& v, size_t i, LampTest& l)
+{
+    if (i + 8 > v.size() || v[i].type != 6 || uint32_t(v[i].frame >> 32) != 0x00FFFFFF)
+        return false;
+    const auto tme = [&](size_t k) { return bool(v[k].prim >> 4 & 1); };
+    const auto plain = [](const hal::GsPrim& p) { return !(p.test & 0x4001) && ((p.zbuf >> 32) & 1) && !((p.frame >> 24) & 0x3F) && !(p.regBits & 0x36) && !p.darken && !p.Mem(); };
+    const auto always = [](const hal::GsPrim& p) { return !((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1; };
+    for (size_t k = i; k < i + 8; k++)
+        if (v[k].type != 6 || v[k].count != 2 || !plain(v[k]) || tme(k) != (k >= i + 2) || !(v[k].v[1].x > v[k].v[0].x) || !(v[k].v[1].y > v[k].v[0].y))
+            return false;
+    const hal::GsPrim &clear = v[i], &seen = v[i + 1], &take = v[i + 2], &last = v[i + 6], &keep = v[i + 7];
+    l.scene = clear.Destination(), l.work = take.Destination(), l.out = keep.Destination();
+    if (seen.Destination() != l.scene || !always(clear) || ((clear.prim >> 6) & 1) || ((seen.prim >> 6) & 1) || uint32_t(seen.frame >> 32) != 0x00FFFFFF || l.work == l.scene || l.out == l.scene || l.out == l.work)
+        return false;
+    for (const uint32_t t : { l.scene, l.work, l.out })
+        if (t == kLampPage || t == kLampCheckPage)
+            return false;
+    const auto uv = [](const hal::GsPrim& p) { return (p.prim >> 8) & 1 && (p.clamp & 15) == 5 && !((p.tex0 >> 20) & 0x3F); }; // (texels, held at the edges, 32 bits)
+    if (take.fbTex != int(l.scene) || !uv(take) || ((take.prim >> 6) & 1) || uint32_t(take.frame >> 32) != 0x00FFFFFF || !always(take) || take.v[0].x != -.5f || take.v[0].y != -.5f || take.v[1].x > 13 || take.v[1].y > 15)
+        return false;
+    for (size_t k = i + 3; k < i + 7; k++)
+        if (v[k].fbTex != int(l.work) || v[k].Destination() != l.work || !uv(v[k]) || ((v[k].prim >> 6) & 1) || uint32_t(v[k].frame >> 32) != 0x00FFFFFF || !always(v[k]) || v[k].tex0 != last.tex0 || v[k].tex1 != last.tex1)
+            return false;
+    if (last.v[0].x != -.5f || last.v[0].y != -.5f || last.v[1].x < .5f || last.v[1].y < .5f || last.v[1].x > take.v[1].x || last.v[1].y > take.v[1].y || last.v[0].s < 0 || last.v[0].t < 0 ||
+        last.v[1].s > take.v[1].x || last.v[1].t > take.v[1].y || last.v[1].s < last.v[0].s || last.v[1].t < last.v[0].t)
+        return false;
+    // (a single place of the small picture, its corner; Cs As >> 7 or just Cs)
+    if (keep.fbTex != int(l.work) || !uv(keep) || !always(keep) || keep.v[0].s != 0 || keep.v[0].t != 0 || keep.v[1].s != 0 || keep.v[1].t != 0 || (((keep.prim >> 6) & 1) && (keep.alpha & 0xFF) != 0x88))
+        return false;
+    // (what is read of the scene and what is drawn there, a pixel to spare round it)
+    l.box[0] = std::min({ clear.v[0].x, seen.v[0].x, take.v[0].s }) - 1, l.box[1] = std::min({ clear.v[0].y, seen.v[0].y, take.v[0].t }) - 1;
+    l.box[2] = std::max({ clear.v[1].x, seen.v[1].x, take.v[1].s }) + 1, l.box[3] = std::max({ clear.v[1].y, seen.v[1].y, take.v[1].t }) + 1;
+    return true;
+}
+void FoldLampTests(hal::GsFrame& f)
+{
+    static const int setting = getenv("GT4_LAMP_TESTS") ? atoi(getenv("GT4_LAMP_TESTS")) : 1;
+    g_lampCheck = {};
+    static bool taken = false; // (GT4 draws there after all)
+    if (!setting || taken || (setting == 2 && (int(hal::GameSeconds()) & 1)))
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    static std::vector<LampTest> lamps;
+    size_t begin = 0;
+    lamps.clear();
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        LampTest l;
+        if (v[i].type != 6)
+            continue;
+        if (v[i].Destination() == kLampPage || v[i].fbTex == int(kLampPage))
+            return void(taken = true);
+        if (!lamps.empty() || !LampTestAt(v, i, l))
+            continue;
+        for (begin = i; LampTestAt(v, i, l) && (lamps.empty() || (l.scene == lamps[0].scene && l.work == lamps[0].work && l.out == lamps[0].out)); i += 8)
+            lamps.push_back(l);
+        if (lamps.size() < 3)
+            lamps.clear();
+        i--;
+    }
+    if (lamps.empty() || !begin)
+        return;
+    // the small picture's corner, which the steps leave its colour: drawn right before the first
+    const hal::GsPrim corner = v[begin - 1];
+    if (corner.type != 6 || corner.count != 2 || ((corner.prim >> 4) & 5) || corner.Destination() != lamps[0].work || corner.frame >> 32 || (corner.test & 0x4001) || ((corner.test >> 16) & 7) != 3 || !((corner.zbuf >> 32) & 1) ||
+        corner.v[0].x != -.5f || corner.v[0].y != -.5f || corner.v[1].x < .5f || corner.v[1].y < .5f || corner.v[1].x > 15 || corner.v[1].y > 15)
+        return;
+    // the columns: whole samples from one to the next, or their pixels would lie otherwise than the small picture's
+    float by[2], here[2];
+    if (!GridAt(lamps[0].work, by) || (GridAt(kLampPage, here) && (here[0] != by[0] || here[1] != by[1])))
+        return;
+    int step = 16;
+    while (step <= 128 && step * by[0] != std::floor(step * by[0]))
+        step *= 2;
+    const size_t n = lamps.size(), folded = n - 1;
+    if (step > 128 || folded * step > 1024)
+        return;
+    // no two lamps' results in one place, and the lamps that touch one another one after the other
+    static std::vector<int> level;
+    level.assign(n, 0);
+    int levels = 0;
+    for (size_t a = 0; a < n; a++)
+    {
+        const hal::GsVertex* at = v[begin + a * 8 + 7].v;
+        for (size_t b = 0; b < a; b++)
+        {
+            const hal::GsVertex* to = v[begin + b * 8 + 7].v;
+            if (at[0].x < to[1].x && to[0].x < at[1].x && at[0].y < to[1].y && to[0].y < at[1].y)
+                return;
+            const float *p = lamps[a].box, *q = lamps[b].box;
+            if (p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3])
+                level[a] = std::max(level[a], level[b] + 1);
+        }
+        if (a < folded)
+            levels = std::max(levels, level[a] + 1);
+    }
+    static std::vector<hal::GsPrim> now;
+    now.clear();
+    const auto there = [&](const hal::GsPrim& p, size_t lamp, bool reads) { // (into its column; reads: from there as well)
+        hal::GsPrim q = p;
+        const float dx = float(lamp * size_t(step));
+        q.frame = (q.frame & ~0x1FFull) | kLampPage / 32, q.scissor = (q.scissor & ~0x07FF07FFull) | 1023ull << 16;
+        q.v[0].x += dx, q.v[1].x += dx;
+        if (reads)
+            q.fbTex = int(kLampPage), q.tex0 = (q.tex0 & ~0x3C003FFFull) | kLampPage | 10ull << 26, q.v[0].s += dx, q.v[1].s += dx;
+        return q;
+    };
+    for (size_t k = 0; k < folded; k++)
+        now.push_back(there(corner, k, false));
+    for (int at = 0; at < levels; at++)
+        for (const int which : { 0, 1, 2, 6, 7 })
+            for (size_t k = 0; k < folded; k++)
+            {
+                if (level[k] != at)
+                    continue;
+                const hal::GsPrim& p = v[begin + k * 8 + size_t(which)];
+                now.push_back(which == 2 || which == 6 ? there(p, k, which == 6) : p);
+                if (which == 2 && k)
+                {
+                    // the GS's filter reads left of the small picture, where it is held at its first samples: these, there
+                    hal::GsPrim edge = now.back();
+                    edge.v[1].x = edge.v[0].x, edge.v[0].x -= 2, edge.v[0].s = edge.v[1].s = p.v[0].s + (p.v[1].s - p.v[0].s) / (p.v[1].x - p.v[0].x) * .5f / by[0];
+                    now.push_back(edge);
+                }
+                if (which != 7)
+                    continue;
+                // the corner's first sample, as at 0, 0 held at the edges: its very middle, or by the GS's filter the texel's
+                hal::GsPrim& q = now.back();
+                q.fbTex = int(kLampPage), q.tex0 = (q.tex0 & ~0x3C003FFFull) | kLampPage | 10ull << 26;
+                for (int c = 0; c < 2; c++)
+                    q.v[c].s = float(k * size_t(step)) + (GetSettings().clarity ? .5f / by[0] : .5f), q.v[c].t = GetSettings().clarity ? .5f / by[1] : .5f;
+                if (setting == 3)
+                    q.frame = (q.frame & ~0x1FFull) | kLampCheckPage / 32;
+            }
+    if (setting == 3) // (GT4's own way first, then ours beside it)
+    {
+        const size_t end = begin + n * 8;
+        g_lampCheck = { end + now.size() - 1, lamps[0].out, {} };
+        for (size_t k = 0; k < folded; k++)
+{
+            const hal::GsVertex* to = v[begin + k * 8 + 7].v;
+            g_lampCheck.of.push_back({ to[0].x + .5f, to[0].y + .5f, to[1].x + .5f, to[1].y + .5f });
+        }
+        v.insert(v.begin() + ptrdiff_t(end), now.begin(), now.end());
+    }
+    else
+    {
+        std::copy(now.begin(), now.end(), v.begin() + ptrdiff_t(begin)); // (seven for each eight at most)
+        for (size_t k = begin + now.size(); k < begin + folded * 8; k++)
+            v[k].type = kDeadPrim;
+    }
+    static size_t most = 0;
+    if (n > most)
+        most = n, Log("gs renderer: %zu lamps' tests in %d rounds, a column of %d for each", n, levels + 1, step);
+}

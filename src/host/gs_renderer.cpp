@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -3433,13 +3434,14 @@ void MsTargetDrop(Target& t)
         g_r.freeRtv.push_back(t.msRtv), g_r.freeRtv.push_back(t.msAbRtv), t.msRtv = t.msAbRtv = 0;
 }
 
-// GT4_COPY_RUNS=2 and 3: is a run that is copied (2: drawn as any other for once) the same as what it is taken from? Both targets' colours and alpha bytes
-// come back to memory and are compared once the GPU is through
-void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, const D3D12_BOX& box)
+// GT4_COPY_RUNS=2 and 3: is a run that is copied (2: drawn as any other for once) the same as what it is taken from?
+// GT4_LAMP_TESTS=3: are the lamps' tests the same either way? Both targets' colours and alpha bytes come back to memory and
+// are compared once the GPU is through (only: what of the box counts, when not all of it)
+void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, const D3D12_BOX& box, std::vector<D3D12_RECT> only = {})
 {
-    struct Check { ComPtr<ID3D12Resource> memory; uint64_t at; UINT w, h; };
+    struct Check { ComPtr<ID3D12Resource> memory; uint64_t at; UINT w, h; std::vector<D3D12_RECT> only; };
     static std::vector<Check> checks;
-    static uint64_t last = 0, compared = 0, runs = 0, apart = 0;
+    static uint64_t last = 0, compared = 0, runs = 0, apart = 0, set = 0;
     const UINT w = box.right - box.left, h = box.bottom - box.top, wide = (w * 4 + 255) & ~255u, narrow = (w + 255) & ~255u;
     for (size_t k = 0; k < checks.size(); k++)
         if (Check& c = checks[k]; c.at + 16 < g_r.number) // (more pictures than are ever on their way)
@@ -3448,19 +3450,20 @@ void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, cons
             uint8_t* m = nullptr;
             if (SUCCEEDED(c.memory->Map(0, nullptr, reinterpret_cast<void**>(&m))))
             {
-                for (UINT y = 0; y < c.h; y++)
-                {
-                    const uint8_t *a = m + size_t(y) * pitch, *b = m + size_t(c.h) * pitch + size_t(y) * pitch, *d = m + size_t(c.h) * pitch * 2 + size_t(y) * bytes, *e = d + size_t(c.h) * bytes;
-                    for (UINT x = 0; x < c.w * 4; x++)
-                        apart += a[x] != b[x];
-                    for (UINT x = 0; x < c.w; x++)
-                        apart += d[x] != e[x];
-                }
-                compared += uint64_t(c.w) * c.h * 5, runs++;
+                for (const D3D12_RECT& o : c.only)
+                    for (UINT y = UINT(o.top); y < UINT(o.bottom); y++)
+                    {
+                        const uint8_t *a = m + size_t(y) * pitch, *b = m + size_t(c.h) * pitch + size_t(y) * pitch, *d = m + size_t(c.h) * pitch * 2 + size_t(y) * bytes, *e = d + size_t(c.h) * bytes;
+                        for (UINT x = UINT(o.left) * 4; x < UINT(o.right) * 4; x++)
+                            apart += a[x] != b[x], set += a[x] != 0, compared++;
+                        for (UINT x = UINT(o.left); x < UINT(o.right); x++)
+                            apart += d[x] != e[x], set += d[x] != 0, compared++;
+                    }
+                runs++;
                 c.memory->Unmap(0, nullptr);
             }
             checks.erase(checks.begin() + ptrdiff_t(k)), k--;
-            Log("gs renderer: copied runs: %llu compared, %llu bytes, %llu differ", (unsigned long long)runs, (unsigned long long)compared, (unsigned long long)apart);
+            Log("gs renderer: copied runs: %llu compared, %llu bytes (%llu not 0), %llu differ", (unsigned long long)runs, (unsigned long long)compared, (unsigned long long)set, (unsigned long long)apart);
         }
     if (last + 20 > g_r.number || runs >= 40)
         return;
@@ -3468,7 +3471,9 @@ void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, cons
     D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, rd.Width = UINT64(wide) * h * 2 + UINT64(narrow) * h * 2, rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1, rd.SampleDesc.Count = 1, rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    Check c{ nullptr, g_r.number, w, h };
+    if (only.empty())
+        only.push_back({ 0, 0, LONG(w), LONG(h) });
+    Check c{ nullptr, g_r.number, w, h, std::move(only) };
     if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&c.memory))))
         return;
     UINT64 at = 0;
@@ -5124,6 +5129,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
 
 #include "renderer/multiview.inl"
 
+// The samples a GS pixel of the target at fbp; false: there is none
+bool GridAt(uint32_t fbp, float (&by)[2])
+{
+    const Target* t = Find(g_r.targets, g_r.targetAt, fbp, true);
+    return t ? by[0] = t->sx, by[1] = t->sy, true : false;
+}
+// GT4_LAMP_TESTS=3 (FoldLampTests): the primitive after which the two targets hold the lamps' results of either way, and what of them
+struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float, 4>> of; } g_lampCheck;
 #include "renderer/passes.inl"
 #include "renderer/command_replay.inl"
 
@@ -5199,7 +5212,7 @@ void GsRendererFrame()
     {
         TileSets(f);
         PhaseMark("tiles");
-        FoldDarken(f), DropDead(f);
+        FoldDarken(f), FoldLampTests(f), DropDead(f);
         if (GetSettings().frameInterpolation) // (matched with the last frame's, one by one)
             std::erase_if(f.prims, [](const hal::GsPrim& p) { return p.type == kDeadPrim; });
         PhaseMark("drop");
@@ -7089,6 +7102,18 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 if (plainCopy && copyRuns >= 2)
                     CompareCopy(list, *fb, t, copyBox);
+                if (g_lampCheck.at && j == g_lampCheck.at + 1)
+                    if (Target* own = Find(g_r.targets, g_r.targetAt, g_lampCheck.out, true); own && own->sx == t.sx && own->sy == t.sy)
+{
+                        std::vector<D3D12_RECT> only;
+                        D3D12_BOX all{ 0, 0, 0, 1, 1, 1 };
+                        for (const auto& o : g_lampCheck.of) // (the samples whose middles are inside)
+                        {
+                            only.push_back({ LONG(std::ceil(o[0] * s - .5f)), LONG(std::ceil(o[1] * sy - .5f)), LONG(std::ceil(o[2] * s - .5f)), LONG(std::ceil(o[3] * sy - .5f)) });
+                            all.right = std::max(all.right, UINT(only.back().right)), all.bottom = std::max(all.bottom, UINT(only.back().bottom));
+                        }
+                        CompareCopy(list, *own, t, all, std::move(only));
+                    }
             }
             i = std::max(j, i + 1);
         }

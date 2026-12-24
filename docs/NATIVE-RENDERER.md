@@ -449,6 +449,13 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   every pixel from its own place, as it is, no test, the same grid) is drawn by `copyps`, two loads. The GPU's time of a picture
   there 1.25 -> 1.05 ms. The same to the byte: `GT4_COPY_RUNS=2` compares what the GS shader drew with what it read, 3 what
   `copyps` did (`TestCopiedRunsE2E`). With `CopyTextureRegion` instead the GPU gained as much, and the drawing thread lost it again.
+- `GT4_LAMP_TESTS`: the course's lamps glow as far as they show, which GT4 finds out lamp by lamp: the scene's alpha cleared
+  around it, 0xFF where its depth passes, that patch taken into a small picture, made smaller there, its corner kept in a row
+  the EE reads back. Each turned the scene from drawn to read and back. `FoldLampTests` (`passes.inl`) does each step for all of
+  them at once (where two patches touch, in as many rounds as it takes), every lamp in a column of its own of a target at FBP
+  16352. With twenty in sight the GPU's time of a picture 1.06 -> 0.86 ms, the drawing thread's 1.17 -> 1.05: 834 -> 926 pictures
+  a second, with the mod 735 -> 815. `GT4_LAMP_TESTS=3` does both in one picture and compares the row: the same to the byte
+  at 1x, native and 4x, with and without `clarity` and MSAA (`TestLampTestsE2E`); 0 leaves them as GT4 draws them.
 - Without the mod the drawing thread, the GS's and the VU1's need 1.15 to 1.3 ms of each picture's 1.3: a quicker GPU alone shows
   no more pictures there.
 

@@ -20,6 +20,7 @@ Usage:
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -490,7 +491,32 @@ class TestCopiedRunsE2E(unittest.TestCase):
     def test_the_copy_is_what_was_drawn(self) -> None:
         for how, name in (("2", "drawn"), ("3", "copied")):
             with self.subTest(name):
-                self.assertRegex(self.last("copied runs:", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes, 0 differ")
+                self.assertRegex(self.last("copied runs:", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes \([1-9]\d* not 0\), 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestLampTestsE2E(unittest.TestCase):
+    """Special Stage Route 5's lamps are tested against the depths together (FoldLampTests): which show, and how much, is the same."""
+
+    def last(self, what: str, clarity: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "route5", "car": "ka_01", "grid_cars": 2, "skip_countdown": True}, extra_env=env, ini_extra=["clarity = " + clarity]
+        )
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=2)
+            gt4.teleport_car(car=0, distance=560.0, speed=0)  # (some twenty in sight, others' cars and walls before them)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_together(self) -> None:
+        self.assertRegex(self.last("lamps' tests in", "false"), r"[1-9]\d* lamps' tests in \d+ rounds")
+
+    def test_the_same_either_way(self) -> None:
+        for clarity in ("false", "true"):
+            with self.subTest(clarity=clarity):
+                self.assertRegex(self.last(r"copied runs:.*\([1-9]", clarity, GT4_LAMP_TESTS="3"), r"[1-9]\d* not 0\), 0 differ")
 
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
