@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "hal/cheats.h"
 #include "hal/data_patches.h"
 #include "hal/disc_volume.h"
 #include "hal/vspec_about.h"
@@ -646,6 +647,13 @@ std::filesystem::path SpecIICacheFile()
     GetModuleFileNameW(nullptr, p, MAX_PATH);
     return std::filesystem::path(p).parent_path() / L"specii_cars.bin";
 }
+// A second one lies in memcard, beside the cards, for saves taken to another folder or computer without the program's. (Not in a
+// card's own folder: it would go into each of the launcher's backups, and fill the card in versions before this one.)
+std::filesystem::path SpecIICacheCopy()
+{
+    const std::filesystem::path cards = hal::CardRoot().parent_path();
+    return _wcsicmp(cards.filename().c_str(), L"memcard") ? std::filesystem::path() : cards / L"specii_cars.bin";
+}
 constexpr char kCacheMagic[8] = { 'G', 'T', '4', 'S', '2', 'C', '0', '2' };
 // the rows with texts of ours (names, engines' texts, paints): those numbers are this run's, so the cache keeps the texts
 bool HasTexts(const std::string& table) { return table == "CAR_NAME_american" || table == "ENGINE" || table == "VARIATIONamerican"; }
@@ -666,6 +674,20 @@ Bytes ReadWhole(const std::filesystem::path& path, size_t most = ~size_t(0))
         d.clear();
     CloseHandle(f);
     return d;
+}
+// the file at `from` put at `to` too, unless it is there (its head, with the stamp, and its size tell)
+void CopySpecIICache(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+    std::error_code ec, ec2;
+    const Bytes head = ReadWhole(from, 12);
+    if (to.empty() || head.size() != 12 || memcmp(head.data(), kCacheMagic, 8) ||
+        (ReadWhole(to, 12) == head && std::filesystem::file_size(to, ec) == std::filesystem::file_size(from, ec2)))
+        return;
+    const std::filesystem::path temp = to.wstring() + L".new";
+    if (CopyFileW(from.c_str(), temp.c_str(), FALSE) && MoveFileExW(temp.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING))
+        Log("Spec II image: specii_cars.bin copied beside %s", to == SpecIICacheFile() ? "the game" : "the cards");
+    else
+        DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be copied beside %s", to == SpecIICacheFile() ? "the game" : "the cards");
 }
 void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t firstFile, const std::set<std::string>& newModels,
     const std::set<uint16_t>& newSounds)
@@ -736,12 +758,12 @@ void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t fi
     else
         DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be written");
 }
-// Without the image: the cars' rows into edits, their files into g_cachedFiles (when specii_cars.bin is there)
-void LoadSpecIICache(std::vector<Edit>& edits)
+// Without the image: the cars' rows into edits, their files into g_cachedFiles (when there is a specii_cars.bin at the path)
+bool ReadSpecIICache(const std::filesystem::path& path, std::vector<Edit>& edits)
 {
-    const Bytes d = ReadWhole(SpecIICacheFile());
+    const Bytes d = ReadWhole(path);
     if (d.size() < 16 || memcmp(d.data(), kCacheMagic, 8))
-        return;
+        return false;
     size_t at = 12;
     bool bad = false;
     const auto u32 = [&]() -> uint32_t { if (at + 4 > d.size()) { bad = true; return 0; } at += 4; return U32(&d[at - 4]); };
@@ -773,11 +795,20 @@ void LoadSpecIICache(std::vector<Edit>& edits)
         files.emplace_back(std::move(name), bytes());
     }
     if (bad)
-        return Log("Spec II image: not there; specii_cars.bin is damaged, left out");
+        return Log("Spec II image: not there; specii_cars.bin beside %s is damaged, left out", path == SpecIICacheFile() ? "the game" : "the cards"), false;
     Log("Spec II image: not there; Spec II's cars from specii_cars.bin (%u rows, %u files), so saves with them still load",
         unsigned(rows.size()), unsigned(files.size()));
     edits.insert(edits.end(), std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
     g_cachedFiles = std::move(files);
+    return true;
+}
+void LoadSpecIICache(std::vector<Edit>& edits)
+{
+    const std::filesystem::path own = SpecIICacheFile(), copy = SpecIICacheCopy();
+    if (ReadSpecIICache(own, edits))
+        CopySpecIICache(own, copy);
+    else if (!copy.empty() && ReadSpecIICache(copy, edits))
+        CopySpecIICache(copy, own);
 }
 void SpecIICars(std::vector<Edit>& edits)
 {
@@ -993,6 +1024,7 @@ void SpecIICars(std::vector<Edit>& edits)
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
     SaveSpecIICache(edits, firstEdit, firstFile, newModels, newSounds);
+    CopySpecIICache(SpecIICacheFile(), SpecIICacheCopy());
 }
 
 // Spec II's events the disc has not (docs/SPECII-ASSETS.md), from the user's own image, in the halls Spec II has them in.
@@ -1923,7 +1955,8 @@ static const char* impl_gt4_vspec_number(const char* text)
     return number;
 }
 
-// the oil's life left, "0.85" from the script's float, as "85%%" (GT4's own shows it only as a colour on Home)
+// the oil's life left as "85%%", from the script's getOilLifeRate, which is how much of it is used up: 0 just changed, 1
+// worn out (GT4's own shows it only as a colour at the oil change)
 static const char* impl_gt4_vspec_oil(const char* rate);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_oil(const char* rate)
 {
@@ -1933,7 +1966,7 @@ static const char* impl_gt4_vspec_oil(const char* rate)
 {
     static char text[16];
     const double r = rate ? atof(rate) : 0;
-    wsprintfA(text, "%d%%%%", int(std::clamp(r, 0.0, 1.0) * 100 + 0.5)); // the list's texts are printf formats: "85%%" shows "85%"
+    wsprintfA(text, "%d%%%%", int((1 - std::clamp(r, 0.0, 1.0)) * 100 + 0.5)); // the list's texts are printf formats: "85%%" shows "85%"
     return text;
 }
 

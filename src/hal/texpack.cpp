@@ -4,6 +4,7 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
+#include <fstream>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -119,7 +120,7 @@ void Scan(const std::filesystem::path& dir)
         else
             twice++;
     }
-    if (g_files.empty() && !getenv("GT4_PACK_NAMES"))
+    if (g_files.empty() && !getenv("GT4_PACK_NAMES") && !getenv("GT4_PACK_DUMP"))
         return;
     Log("texture packs: %zu pictures%s", g_files.size(), twice ? (" (" + std::to_string(twice) + " more for the same textures left out)").c_str() : "");
     g_on.store(true, std::memory_order_release);
@@ -229,6 +230,21 @@ std::string Text(const Name& n, bool indexed)
     snprintf(b + k, sizeof b - k, "-%08x", n.format);
     return b;
 }
+
+// GT4_PACK_DUMP=folder (test runs, tools/launcher_preview.py): every texture drawn, under the name a pack gives its picture
+void Dump(const std::filesystem::path& file, const hal::GsTexture& t, const Part& p)
+{
+    std::ofstream f(file, std::ios::binary);
+    const uint8_t head[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, uint8_t(p.w), uint8_t(p.w >> 8), uint8_t(p.h), uint8_t(p.h >> 8), 32, 0x28 };
+    f.write(reinterpret_cast<const char*>(head), sizeof head);
+    for (uint32_t y = p.y; y < p.y + p.h && y < t.h; y++)
+        for (uint32_t x = p.x; x < p.x + p.w && x < t.w; x++)
+        {
+            const uint32_t c = t.pixels[size_t(y) * t.w + x];
+            const uint8_t bgra[4] = { uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c), uint8_t(c >> 24) };
+            f.write(reinterpret_cast<const char*>(bgra), 4);
+        }
+}
 }
 
 namespace hal
@@ -238,19 +254,19 @@ void PackStart(const std::filesystem::path& dir)
     std::error_code ec;
     if (std::filesystem::is_directory(dir, ec))
         std::thread(Scan, dir).detach();
-    else if (getenv("GT4_PACK_NAMES"))
+    else if (getenv("GT4_PACK_NAMES") || getenv("GT4_PACK_DUMP"))
         g_on = true;
 }
 bool PackOn() { return g_on.load(std::memory_order_acquire); }
 int PackCount() { return PackOn() ? int(g_files.size()) : 0; }
 std::filesystem::path PackFile(int picture) { return g_files[size_t(picture)]; }
 
-int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, uint64_t texHash)
+int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, const GsTexture& tex)
 {
     if ((clamp & 3) == 3 || (clamp & 12) == 12) // REGION_REPEAT: a small tile out of the texture, not handled
         return -1;
     const Part p = PartOf(tex0, clamp);
-    const uint64_t key = Key(texHash, p);
+    const uint64_t key = Key(tex.hash, p);
     if (const auto it = g_found.find(key); it != g_found.end())
         return it->second;
     const auto n = NameOf(mem, clut, tex0, p);
@@ -262,6 +278,9 @@ int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t cla
     static const bool names = getenv("GT4_PACK_NAMES") != nullptr;
     if (names && n)
         Log("texname: %s%s", Text(*n, PsmIndexed(uint32_t(tex0 >> 20) & 0x3F)).c_str(), picture >= 0 ? " replaced" : "");
+    static const char* const dump = getenv("GT4_PACK_DUMP");
+    if (dump && n)
+        Dump(std::filesystem::path(dump) / (Text(*n, PsmIndexed(uint32_t(tex0 >> 20) & 0x3F)) + ".tga"), tex, p);
     if (g_found.size() > 200000)
         g_found.clear();
     g_found[key] = picture;

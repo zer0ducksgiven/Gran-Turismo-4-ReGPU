@@ -433,11 +433,12 @@ struct Compiler
         }
         else
         {
+            const bool global = Is("global"); // global a = b; gives the project's own variable a value
             const char* from = at;
             Space();
             const std::string name = Word_(); // a bare name that gets a value is the function's own from here on
             Space();
-            if (*at == '=' && at[1] != '=')
+            if (!global && *at == '=' && at[1] != '=')
                 own.push_back(name);
             at = from;
             Expression();

@@ -70,6 +70,38 @@ bool RefresherPrice(std::string& d)
         return c;
     });
 }
+// GT4's button codes (money, golds, licences: craft() with each page's craft_command) count from the first day, not
+// once a year has gone by:  main::game.calendar.getElapsedDate() > 365  ->  > -1
+bool CheatCodes(std::string& d)
+{
+    std::string now = d;
+    if (!SetCode(now, "craft", "craft_index", kIntConst, 365, [](uint32_t) { return Lines{ Line(kIntConst, Word(1)), Line(kUnaryOperator, Text("-@")) }; }))
+        return false;
+    // a key of a code under way is the code's alone (craft() gave 0 for it): L1 and R1 also moved along the event's races
+    Function f;
+    if (!Find(now, "craft", "craft_index", f))
+        return false;
+    size_t end = 0;
+    for (size_t i = 0; i < f.list.size(); i++)
+        if (f.list[i].op == kJump)
+        {
+            if (end)
+                return false;
+            end = i;
+        }
+    if (!end || !InsertText(now, "craft", "craft_index", end, { { "event", 1 } }, "if (event.keysym != 65379) { return 1; }"))
+        return false;
+    // the event code's gold went to the event's result, which only a championship shows: a single race shows its spot_result
+    if (!Find(now, "doCraft", "putRunRaceEvent", f))
+        return false;
+    const size_t put = After(now, f, kStringConst, Text("1"), kPop);
+    if (put >= f.list.size() ||
+        !InsertText(now, "doCraft", "putRunRaceEvent", put, { { "race_code", 4 }, { "unit", 5 } }, R"(if (getSeriesRaceCount(race_code) == 0) { unit.spot_result = "1"; })"))
+        return false;
+    d.swap(now);
+    return true;
+}
+
 // "Go to the Replay Theater?" before it opens (GT4 goes straight there): the game's own yes/no dialog, as its memory card
 // questions use it; No returns as a cancelled choice does
 bool ConfirmTheater(std::string& d)
@@ -1245,14 +1277,14 @@ bool MoreSortKeys(std::string& d, const char* garage, bool career)
     if (!has(items + 12, kArrayPush, Word(10)) || !has(items + 11, kStringConst, Text("aspiration")))
         return false;
     memcpy(&d[f.list[items + 12].operands], Word(career ? 16 : 14).data(), 4);
-    // and "Year" (13), the model year as GT4 has it; in GT Mode also "Mileage" and "Oil" (14 and 15): the odometer as the used
+    // and "Year" (13), the model year as GT4 has it; in GT Mode also "Mileage" and "Oil Life" (14 and 15): the odometer as the used
     // car lots write it, and the oil's life left
     static const auto names = [](uint32_t, uint32_t) {
         return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")) };
     };
     static const auto more = [](uint32_t, uint32_t) {
         return Lines{ Line(kStringConst, Text("Displacement")), Line(kStringConst, Text("Length")), Line(kStringConst, Text("Engine")), Line(kStringConst, Text("Year")),
-            Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil")) };
+            Line(kStringConst, Text("Mileage")), Line(kStringConst, Text("Oil Life")) };
     };
     if (!(career ? Insert(d, f, items + 12, more, 0) : Insert(d, f, items + 12, names, 0)))
         return false;
@@ -1545,9 +1577,16 @@ bool CourseHintLayout(std::string& t)
     };
     return AddChild(t, { "CourseEntryRoot" }, hint("VspecL2", "34 266 280 18", "3")) && AddChild(t, { "CourseEntryRoot" }, hint("VspecR2", "326 266 280 18", "5"));
 }
+// The launcher photographs Home's garage (GT4_GARAGE=1, launcher/GT4Launcher/Garage.cs): there our lines over the car are
+// written but not seen
+std::string HomeLine(const char* rgb, const char* shadow)
+{
+    static const bool seen = !std::getenv("GT4_GARAGE");
+    return "text_color RGBA {" + std::string(rgb) + (seen ? " 255}\nshadow digit {" + std::string(shadow) + "}\n" : " 0}\n");
+}
 bool HomeCarLayout(std::string& t)
 {
-    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", "text_color RGBA {255 255 255 255}\nfont string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {1}\n")));
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("CarSpec", "32 216 352 20", HomeLine("255 255 255", "1") + "font string {\"hm_16\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\n")));
 }
 bool HomeCar(std::string& d)
 {
@@ -2022,7 +2061,7 @@ Do you wish to get another car from your garage?")) {
 // a town says so under its makers' names
 bool SalesLayout(std::string& t)
 {
-    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("Sale", "32 232 352 20", "text_color RGBA {255 220 120 255}\nfont string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\nshadow digit {1}\n")));
+    return AddChild(t, { "HomeRoot", "Car" }, Node("TextFace", Box("Sale", "32 232 352 20", HomeLine("255 220 120", "1") + "font string {\"hm_16\"}\nscale_x digit {0.8}\nscale_y digit {0.8}\n")));
 }
 bool Sales(std::string& d)
 {
@@ -2325,14 +2364,38 @@ bool QuickMenu(std::string& d)
             QuickMenu.setFocus(Pane::Home);
         )"),
         FunctionText("onCancel", { "context" }, R"(
+            global vspecCodeOn = 0;
+            global craft_index = 0;
             main::sound.play("cancel");
             context.closePage(QuickMenu);
             return 2;
         )"),
-        FunctionText("onKeyPress", { "context", "event" }, ("if (event.keysym == " + std::to_string(kSelect) + ") { return onCancel(context); } return 0;").c_str()),
+        // GT4's button codes start with Select too: over a page that takes one, the menu hands each key to craft() (which
+        // gives 0 whether it is the code's next or not), and a Select that is shuts the menu, the code going on in the page
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            if (vspecCodeOn == 1) {
+                vspecNext = 0;
+                if (craft_index > 0) {
+                    if (event.keysym == vspecCodeList[craft_index]) { vspecNext = 1; }
+                }
+                craft(context, event, vspecCodeList, vspecCodeFunc);
+                if (vspecNext == 1) {
+                    if (event.keysym == 65379) {
+                        global vspecCodeOn = 0;
+                        main::sound.play("cancel");
+                        context.closePage(QuickMenu);
+                    }
+                    return 2;
+                }
+            }
+            if (event.keysym == 65379) { return onCancel(context); }
+            return 0;
+        )"),
         FunctionText("onFocusEnter", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 1; } return 2;)"),
         FunctionText("onFocusLeave", { "context", "event" }, R"(if (event.widget["sw"] != nil) { event.widget["sw"].visible = 0; } return 2;)"),
         FunctionText("vspecLeave", { "context" }, R"(
+            global vspecCodeOn = 0;
+            global craft_index = 0;
             while (main::game.menuRef() != nil) { main::game.menuPop(); }
             main::game.major_menu_widget = "";
             HomeRoot::at_home = 0;
@@ -2410,8 +2473,57 @@ bool QuickMenu(std::string& d)
             return 2;
         )") };
     std::string now = d;
-    // the map, the licence pages and the missions all ask craft() first (a list of keys to press one after another)
-    if (!InsertText(now, "craft", "craft_index", 0, { { "context", 0 }, { "event", 1 } }, QuickKey("1").c_str()) ||
+    // the menu's own variables, beside craft's: a page's code goes on in the menu, its keys and what it does
+    Function root;
+    if (!Find(now, "", "craft_index", root))
+        return false;
+    const size_t beside = After(now, root, kStaticDefine, Text("craft_index"), kPop);
+    if (beside >= root.list.size() || !Insert(now, root, beside, [](uint32_t slot, uint32_t) {
+            Lines c;
+            for (const char* name : { "vspecCodeOn", "vspecCodeList", "vspecCodeFunc" })
+                for (const std::string& l : { Line(kStaticDefine, Text(name)), Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(slot++)), Line(kIntConst, Word(0)),
+                         Line(kAssign), Line(kPop) })
+                    c.push_back(l);
+            return c;
+        }, 3))
+        return false;
+    // the map, the licence pages, the missions and the events all ask craft() first (a list of keys to press one after
+    // another); a Select in the middle of their code is the code's, and so are its Up and Down: some of them went to the
+    // menu, so the page's list would end on another race than the one the code is for. On the events' page (Select, L1) the
+    // pointer goes to the race chosen: shutting the menu chooses the one under it
+    if (!InsertText(now, "craft", "craft_index", 0, { { "context", 0 }, { "event", 1 }, { "command_list", 2 }, { "func", 3 } }, R"(
+            if (event.keysym == 65379) {
+                if (vspecCodeOn == 0) {
+                    vspecOpen = 0;
+                    if (craft_index == 0) { vspecOpen = 1; }
+                    if (command_list[craft_index] != 65379) { vspecOpen = 1; }
+                    if (vspecOpen == 1) {
+                        main::sound.play("ok");
+                        global vspecCodeList = command_list;
+                        global vspecCodeFunc = func;
+                        global vspecCodeOn = 1;
+                        global craft_index = 1;
+                        if (command_list[1] == 65480) { context.setMousePositionOnFocus(EventCourseRoot); }
+                        context.pushPage(QuickMenu);
+                        return 1;
+                    }
+                }
+            }
+            if (vspecCodeOn == 0) {
+                if (craft_index > 1) {
+                    vspecMove = 0;
+                    if (event.keysym == 65362) { vspecMove = 1; }
+                    if (event.keysym == 65364) { vspecMove = 1; }
+                    if (vspecMove == 1) {
+                        if (event.keysym == command_list[craft_index]) {
+                            global vspecCodeOn = 1;
+                            craft(context, event, command_list, func);
+                            global vspecCodeOn = 0;
+                            return 1;
+                        }
+                    }
+                }
+            })") ||
         !InsertText(now, "onKeyPress", "setting", 0, { { "context", 0 }, { "event", 1 } }, QuickKey("2").c_str()) ||
         !AddFunctions(now, { "GTmodeProject", "QuickMenu" }, page, true, { "GTmodeProject", "WheelPopup" }))
         return false;
@@ -5151,6 +5263,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "Trade-in at the dealers, its button", TradeInLayout, "trade_in" },
     { "projects/gtmode/gtmode.adc", "The engine's name on a car's data sheet", EngineOnSheet, "engine_names" },
     { "projects/gtmode/gtmode.mproject", "Quick Menu, its page", QuickLayout, "quick_menu" },
+    { "projects/gtmode/gtmode.adc", "Button codes at any time", CheatCodes, "cheat_codes" },
     { "projects/gtmode/gtmode.adc", "Quick Menu on Select", QuickMenu, "quick_menu" },
     { "projects/gtmode/gtmode.mproject", "Event Synthesizer, its page", SynthLayout, "synth" },
     { "projects/gtmode/gtmode.adc", "Event Synthesizer", Synth, "synth" },

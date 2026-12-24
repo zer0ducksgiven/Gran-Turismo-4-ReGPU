@@ -698,6 +698,10 @@ class GT4Client:
     def clear_camera(self) -> Dict[str, Any]:
         return self.call("clear_camera")
 
+    def set_setting(self, key: str, value: float) -> Dict[str, Any]:
+        """A graphics setting by its gt4.ini name, changed while the game runs (not kept)."""
+        return self.call("set_setting", key=key, value=float(value))
+
     def screenshot(
         self,
         path: Optional[Union[str, Path]] = None,

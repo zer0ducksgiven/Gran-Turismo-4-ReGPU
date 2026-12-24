@@ -262,6 +262,8 @@ class GTModeSession:
             elif f in CONFIRM_BUTTONS:
                 self.press("cross", settle=1.2)
                 typed_name = False  # (the keyboard again after this: the letter was lost, and it asked for a name)
+            elif page == "HomeRoot":  # a game saved at Home starts there
+                self.press("triangle", settle=1.5)
             else:
                 self.wait(0.4)
         ui = self.ui()

@@ -399,6 +399,8 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   paint, six at a time (settled by a prototype: 2.5 ms of GPU time). The focused one turns.
 - A purchase made for an event goes back to it, in the new car.
 - Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
+- Z-tune's Auction (`auction`, [AUCTION.md](AUCTION.md)): its list is drawn with the dealer's cards while the dealer is on. Only
+  the list: what is for sale, the prices and the bidding stay Z-tune's, and so does the page where one bids.
 - Z-tune's random lots (`random_lots`, 0.9.6): the page shows their cars, with the **RARE** and **TUNED** badges on the cards and
   in the line at the bottom. A tuned car's card shows its power and torque with the parts, the power as its Parts clipboard
   has it. A tuned car keeps its price and parts from the card to its own page and the garage.

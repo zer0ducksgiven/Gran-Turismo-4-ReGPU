@@ -18,8 +18,8 @@ bool PackOn();
 int PackCount();
 std::filesystem::path PackFile(int picture);
 
-// Back thread: the picture for the texture a primitive draws, whose decoded pixels hash to texHash, with this
+// Back thread: the picture for the texture a primitive draws, with this
 // TEX0 and CLAMP: its number * 4 + the axes CLAMP cuts a part out of the texture along (1 U, 2 V; the picture
 // is of that part alone), or -1.
-int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, uint64_t texHash);
+int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, const GsTexture& tex);
 }

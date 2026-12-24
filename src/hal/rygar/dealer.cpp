@@ -27,7 +27,6 @@ using namespace hal::script;
 using namespace hal::rygar;
 
 constexpr int kTop = 128, kCardW = 288, kCardH = 98, kStep = 101, kColumn[2] = { 22, 317 }, kBarH = 2 * kStep + kCardH;
-constexpr int kAim = 16; // the cursor's tip is at the left of what has it: a card begins this much in, so that the arrow is on its paint
 struct Menu
 {
     const char* name;
@@ -54,18 +53,25 @@ struct State
     std::string typed;
 } g;
 
-std::string Mark(const char* name, const std::string& rect, const char* picture)
+}
+
+std::string hal::rygar::Mark(const char* name, const std::string& rect, const char* picture)
 {
     return Node("ImageFace", Box(name, rect, "visible digit {0}\nimage_path string {\"image/rygar/" + std::string(picture) + ".png\"}\n"));
 }
 // Z-tune's badges for its random lots (UsedTagsLayout in vspec_script.cpp), in a card's size
-std::string Badge(const char* name, const char* word, const std::string& colour, int x)
+std::string hal::rygar::Badge(const char* name, const char* word, const std::string& colour, int x, int y, int w)
 {
-    return Node("Composite", Box(name, N(x) + " 80 50 14", "visible digit {0}\n" + Children({ Plain("edge", "0 0 50 14", colour), Plain("fill", "1 1 48 12", Rgba(255, 250, 240, 235)),
-        Words("label", "0 0 50 14", colour, "hb_24", "4", "0.5", {}, word) })));
+    return Node("Composite", Box(name, Rect(x, y, w, 14), "visible digit {0}\n" + Children({ Plain("edge", Rect(0, 0, w, 14), colour), Plain("fill", Rect(1, 1, w - 2, 12), Rgba(255, 250, 240, 235)),
+        Words("label", Rect(0, 0, w, 14), colour, "hb_24", "4", "0.5", {}, word) })));
 }
-// a card: the paint, the car, its name and price, and what it is
-std::string Card(int c, const std::string& face)
+// a word over the car, at a slant
+std::string hal::rygar::Stamp(const char* name, const std::string& colour, const std::string& more)
+{
+    return Words(name, Rect(14 - kAim, 40, 136, 40), colour, "hb_24", "4", "1", "visible digit {0}\nrotate digit {-12}\nshadow digit {2}\nshadow_color RGBA {0 0 0 191}\n" + more);
+}
+// the paint, the car, its name and price, what it is, and marks
+std::string hal::rygar::Card(const char* name, int c, const std::string& face, const Lines& marks)
 {
     const std::string ink = Rgba(40, 40, 44, 255);
     const auto at = [](int x) { return N(x - kAim) + " "; };
@@ -79,14 +85,30 @@ std::string Card(int c, const std::string& face)
     };
     for (int i = 0; i < 4; i++)
         in.push_back(Words(("Spec" + N(i)).c_str(), at(158) + N(30 + i * 16) + " 104 16", ink, "hm_16", "3", "0.8"));
-    in.push_back(Mark("Best", at(14) + "26 24 24", "best"));
     in.push_back(Mark("Owned", at(260) + "74 22 22", "owned"));
-    in.push_back(Badge("Rare", "RARE", Rgba(150, 20, 20, 255), 14 - kAim));
-    in.push_back(Badge("Tuned", "TUNED", Rgba(230, 120, 0, 255), 67 - kAim));
-    in.push_back(Words("SoldOut", at(14) + "40 136 40", Rgba(230, 134, 0, 255), "hb_24", "4", "1", "visible digit {0}\nrotate digit {-12}\nshadow digit {2}\nshadow_color RGBA {0 0 0 191}\nkey string {\"SOLDOUT\"}\n"));
-    return Node("Composite", Box(("Card" + N(c)).c_str(), N(kColumn[c % 2] + kAim) + " " + N(kTop + c / 2 * kStep) + " " + N(kCardW - kAim) + " " + N(kCardH),
+    in.insert(in.end(), marks.begin(), marks.end());
+    return Node("Composite", Box(name, N(kColumn[c % 2] + kAim) + " " + N(kTop + c / 2 * kStep) + " " + N(kCardW - kAim) + " " + N(kCardH),
         "can_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\ncursor_align digit {0}\n" + Children(in)));
 }
+// the showroom's car, nearer and from a little above, in a card
+std::string hal::rygar::CarFace(const std::string& t)
+{
+    const size_t page = t.find("name string {\"BuyCarRoot\"}"), from = page == t.npos ? page : t.find("CarFace {", page), to = from == t.npos ? from : t.find("Composite {", from);
+    if (to == t.npos)
+        return {};
+    std::string face = t.substr(from, to - from);
+    face.resize(face.find_last_not_of(" \t\r\n") + 1);
+    const std::string rect = "geometry rectangle {" + Rect(14 - kAim, 28, 140, 70) + "}";
+    for (const auto& [was, now] : { std::pair<const char*, const char*>{ "has_script digit {1}", rect.c_str() }, { "view_angle digit {25}", "view_angle digit {13}" }, { "digit {0.98}", "digit {2.4}" }, { "digit {-3}", "digit {-11.5}" } })
+        if (const size_t k = face.find(was); k != face.npos)
+            face.replace(k, strlen(was), now);
+        else
+            return {};
+    return face + "\n";
+}
+
+namespace
+{
 // a line to type in, as GT4's own pages have them
 std::string Field(const Menu& m)
 {
@@ -413,26 +435,14 @@ bool hal::rygar::DealerLayout(std::string& t)
     if (at == t.npos || end == t.npos || end < at)
         return false;
     at = t.rfind("RootWindow {", at), end = t.rfind("RootWindow {", end);
-    // the page's car: BuyCarRoot's, in a card
-    const size_t from = t.find("CarFace {", end), to = t.find("Composite {", from);
-    if (at == t.npos || end <= at || to == t.npos)
+    const std::string face = CarFace(t); // the page's car: BuyCarRoot's
+    if (at == t.npos || end <= at || face.empty())
         return false;
-    std::string face = t.substr(from, to - from);
-    face.resize(face.find_last_not_of(" \t\r\n") + 1);
-    const size_t script = face.find("has_script digit {1}");
-    if (script == face.npos)
-        return false;
-    face.replace(script, 20, "geometry rectangle {" + Rect(14 - kAim, 28, 140, 70) + "}");
-    // nearer, and from a little above
-    for (const auto& [was, now] : { std::pair<const char*, const char*>{ "view_angle digit {25}", "view_angle digit {13}" }, { "digit {0.98}", "digit {2.4}" }, { "digit {-3}", "digit {-11.5}" } })
-        if (const size_t k = face.find(was); k != face.npos)
-            face.replace(k, strlen(was), now);
-        else
-            return false;
-    face += "\n";
+    const Lines marks{ Mark("Best", Rect(14 - kAim, 26, 24, 24), "best"), Badge("Rare", "RARE", Rgba(150, 20, 20, 255), 14 - kAim), Badge("Tuned", "TUNED", Rgba(230, 120, 0, 255), 67 - kAim),
+        Stamp("SoldOut", Rgba(230, 134, 0, 255), "key string {\"SOLDOUT\"}\n") };
     Lines cards, menus, items;
     for (int c = 0; c < DealerList::kCards; c++)
-        cards.push_back(Card(c, face));
+        cards.push_back(Card(("Card" + N(c)).c_str(), c, face, marks));
     const auto label = [](const Menu& m) { return Words((std::string(m.name) + "Label").c_str(), Rect(m.x + 2, m.y - 13, kMenuW, 12), Rgba(0, 0, 0, 255), "hm_16", "3", "0.72", {}, Say(m.text)); };
     for (const Menu& m : kPrices)
         menus.push_back(label(m)), menus.push_back(Field(m));
